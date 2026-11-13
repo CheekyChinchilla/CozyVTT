@@ -9,6 +9,7 @@
  */
 
 import { spawnSync } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import type { Prisma } from '@prisma/client';
 import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
@@ -43,6 +44,13 @@ afterEach(() => {
 
 async function character(name: string, gameSystem: GameSystem | null, data: Sheet) {
   return prisma.character.create({ data: { userId, name, gameSystem, data: data as Prisma.InputJsonValue } });
+}
+
+/** A Horror d100 sheet in the shape before 1.7.0, from the server's fixtures of that shape. */
+function oldHorrorD100(name: string): Sheet {
+  const parsed: unknown = JSON.parse(fs.readFileSync(path.resolve(__dirname, `../../legacy/__fixtures__/horror-d100-sheets/${name}.json`), 'utf8'));
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error(`${name}.json holds no sheet`);
+  return { ...parsed };
 }
 
 const stored = async (id: string) => prisma.character.findUniqueOrThrow({ where: { id }, select: { gameSystem: true, data: true } });
@@ -105,7 +113,8 @@ const SHAPES: { name: string; shape: Sheet; guess: ReturnType<typeof inferGameSy
   },
   {
     name: 'the look of a Horror d100 sheet before 1.7.0',
-    shape: { occupation: 'Sailor', era: '1920s', characteristics: {} },
+    // The older sheet's profession and era, from a fixture of it, without its characteristics' numbers.
+    shape: { ...oldHorrorD100('v1.6.0-example-minimal'), characteristics: {} },
     guess: {
       system: 'HORROR_D100',
       confidence: 'medium',
@@ -172,7 +181,8 @@ describe('migrate:characters guesses a system from a sheet\'s shape', () => {
     expect(inferGameSystem({ class: 'Wizard', level: 0, race: 'Elf', stats: {} })).toEqual(NO_GUESS);
     expect(inferGameSystem({ ancestry: 'Elf', heritage: '', attributes: {} })).toEqual(NO_GUESS);
     expect(inferGameSystem({ profession: 'Sailor', era: '1920s' })).toEqual(NO_GUESS);
-    expect(inferGameSystem({ occupation: 'Sailor', characteristics: {} })).toEqual(NO_GUESS);
+    const { era: _era, ...olderWithoutEra } = SHAPES[6].shape;
+    expect(inferGameSystem(olderWithoutEra)).toEqual(NO_GUESS);
   });
 
   it('reads the Fantasy d20 signature from Perception as from a skill, and a value stored as null as there', () => {
@@ -335,11 +345,10 @@ describe('migrate:sheet-fields over sheets of every system and of none', () => {
     const fifthEdition = await character('A fifth', 'FIFTH_EDITION', { personalityTraits: 'Brave.', player: 'Old' });
     const fantasyD20 = await character('B fantasy', 'FANTASY_D20', { attacks: [{ name: 'Warhammer', range: 'melee' }] });
     const horrorD100 = await character('C horror', 'HORROR_D100', { playerName: 'Current', player: 'Old' });
-    const oldHorrorD100 = await character('D old horror', 'HORROR_D100', {
-      investigatorName: 'Ilse', occupation: 'Sailor', player: 'Second', playerName: 'First',
-      characteristics: { STR: { regular: 50, half: 25, fifth: 10 } },
-    });
-    const flexibleSheet = { personalityTraits: 'Brave.', attacks: [{ name: 'Warhammer', range: 'melee' }], investigatorName: 'Ilse' };
+    // A sheet in the older shape, given a second player name to keep.
+    const older = await character('D old horror', 'HORROR_D100', { ...oldHorrorD100('pre-1.3.0-player'), playerName: 'First' });
+    // A Flexible sheet keeps any key, the older sheet's among them.
+    const flexibleSheet = { personalityTraits: 'Brave.', attacks: [{ name: 'Warhammer', range: 'melee' }], ...oldHorrorD100('v1.6.0-example-minimal') };
     const flexible = await character('E flexible', null, flexibleSheet);
     const settled = await character('F settled', 'FIFTH_EDITION', { characterName: 'Aldra' });
 
@@ -351,7 +360,7 @@ describe('migrate:sheet-fields over sheets of every system and of none', () => {
       changed: [
         { id: fifthEdition.id, character: 'A fifth', system: 'FIFTH_EDITION', notes: ['moved 1 personality field(s)'] },
         { id: fantasyD20.id, character: 'B fantasy', system: 'FANTASY_D20', notes: ['moved 1 attack(s) to strikes'] },
-        { id: oldHorrorD100.id, character: 'D old horror', system: 'HORROR_D100', notes: ['converted to the rebuilt Horror d100 sheet', 'kept player: "Second"'] },
+        { id: older.id, character: 'D old horror', system: 'HORROR_D100', notes: ['converted to the rebuilt Horror d100 sheet', 'kept player: "  Sam Okafor "'] },
       ],
       kept: [
         { id: horrorD100.id, character: 'C horror', system: 'HORROR_D100', notes: ["kept 'player' (\"Old\"): playerName already holds \"Current\""] },
@@ -365,9 +374,9 @@ describe('migrate:sheet-fields over sheets of every system and of none', () => {
     expect((await stored(fifthEdition.id)).data).toEqual({ personality: { traits: 'Brave.' }, player: 'Old' });
     expect((await stored(fantasyD20.id)).data).toEqual({ strikes: [{ name: 'Warhammer', type: 'melee' }] });
     expect((await stored(horrorD100.id)).data).toEqual({ playerName: 'Current', player: 'Old' });
-    expect((await stored(oldHorrorD100.id)).data).toMatchObject({
-      characterName: 'Ilse', profession: 'Sailor', playerName: 'First', characteristics: { STR: 10 },
-      converted: { from: 1, characteristics: { STR: 50 }, kept: ['player: "Second"'] },
+    expect((await stored(older.id)).data).toMatchObject({
+      characterName: 'Nell Ashby', profession: 'Nurse', playerName: 'First', characteristics: { STR: 8 },
+      converted: { from: 1, characteristics: { STR: 40 }, kept: ['player: "  Sam Okafor "'] },
     });
     expect((await stored(flexible.id)).data).toEqual(flexibleSheet);
     expect((await stored(settled.id)).data).toEqual({ characterName: 'Aldra' });

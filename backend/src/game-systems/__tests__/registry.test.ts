@@ -3,6 +3,8 @@
  * character or campaign with no system or with a value CozyVTT does not know.
  */
 
+import fs from 'fs';
+import path from 'path';
 import { SUPPORTED_GAME_SYSTEMS } from '../index';
 import { NO_SYSTEM, builtInEntries, systemEntry } from '../registry';
 import { NO_SYSTEM_RULES, systemRules } from '../../utils/rules/systemRules';
@@ -168,11 +170,14 @@ describe('the game system registry', () => {
 
   it('converts a Horror d100 sheet in the older shape with what it kept listed, and hands any other back as it is', () => {
     const conversion = systemEntry('HORROR_D100').sheetConversion;
-    const old = { investigatorName: 'Ilse', player: 'Second', playerName: 'First' };
+    // A sheet in the older shape, from the server's fixtures of it, given a second player name to keep.
+    const parsed: unknown = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../legacy/__fixtures__/horror-d100-sheets/pre-1.3.0-player.json'), 'utf8'));
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('pre-1.3.0-player.json holds no sheet');
+    const old = { ...parsed, playerName: 'First' };
     const now = new Date('2026-01-02T03:04:05.000Z');
     expect(conversion?.converting(old, now)).toEqual({
-      sheet: expect.objectContaining({ characterName: 'Ilse', playerName: 'First', converted: expect.objectContaining({ from: 1, at: '2026-01-02T03:04:05.000Z' }) }),
-      kept: ['player: "Second"'],
+      sheet: expect.objectContaining({ characterName: 'Nell Ashby', playerName: 'First', converted: expect.objectContaining({ from: 1, at: '2026-01-02T03:04:05.000Z' }) }),
+      kept: ['player: "  Sam Okafor "'],
     });
     const rebuilt = { characterName: 'Ilse' };
     expect(conversion?.converting(rebuilt, now).sheet).toBe(rebuilt);
