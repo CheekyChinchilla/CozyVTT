@@ -90,16 +90,18 @@ of that campaign (the same route with `campaignId` null); it stays with its
 owner. A character left naming a campaign its owner is no longer in is its
 owner's alone, here as for reading and editing it.
 
-The top-level `notes` of a `HORROR_D100` sheet, which the editor calls
-GM's Notes, belong to the GM of the character's campaign, who alone
+The top-level keys of a sheet that its game system's rules list in
+`gmOnlyFields` belong to the GM of the character's campaign, who alone
 reads and writes them, and the owner only when they are that GM; a character
-in no campaign has no GM (`utils/gmNotes.ts`). Every reply that carries a sheet, and
-`character.updated`, passes it through `characterForReader`, which leaves the
-field out for anyone else. A save by anyone else keeps the stored notes
+in no campaign has no GM (`utils/gmNotes.ts`). Of the systems CozyVTT ships,
+a `HORROR_D100` sheet has one, its `notes`, which the editor calls GM's Notes;
+the rule holds for every key a system lists. Every reply that carries a sheet, and
+`character.updated`, passes it through `characterForReader`, which leaves each
+of them out for anyone else. A save by anyone else keeps them as stored
 (`sheetKeepingGmNotes`), and a create by anyone but the GM drops
 them. They are cleared when the character enters another campaign, by
 `POST /api/characters/:id/assign` or by accepting an invitation with it, and
-a copy has none.
+a copy has none. A template is stored and sent without them, whoever saves it.
 
 #### 5. Campaign GM or Player (Excludes Spectators)
 No route guard refuses spectators alone. Where spectators are refused, the

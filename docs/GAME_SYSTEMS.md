@@ -85,14 +85,16 @@ A sheet stored before a limit existed still loads, with every entry; its next sa
 
 ### A field only the GM sees: GM's Notes
 
-A sheet is read by the whole table, its player included, so a field meant for the GM alone has to be withheld by the server, never just hidden on the page. Horror d100 has one: the top-level `notes`, shown as **GM's Notes**. The system's rules name it in `gmOnlyFields` (`utils/rules/systemRules.ts`), and `backend/src/utils/gmNotes.ts` applies these rules to it:
+A sheet is read by the whole table, its player included, so a field meant for the GM alone has to be withheld by the server, never just hidden on the page. Horror d100 has one: the top-level `notes`, shown as **GM's Notes**. A system's rules name each such field in `gmOnlyFields` (`utils/rules/systemRules.ts`), as a top-level key of the sheet, and `backend/src/utils/gmNotes.ts` applies these rules to every key listed there:
 
-- **Reading.** Only the GM of the character's campaign is sent it, on `GET /api/characters/:id`, every save's reply and every `character.updated` event (the character list, `GET /api/characters`, carries no sheets). The GM is always sent it, as an empty string when nothing is written, and the editor offers the box exactly when the field arrives; anyone else, the character's owner included, never gets the key.
+- **Reading.** Only the GM of the character's campaign is sent it, on `GET /api/characters/:id`, every save's reply and every `character.updated` event (the character list, `GET /api/characters`, carries no sheets). The GM of a Horror d100 character is always sent it, as an empty string when nothing is written, and the editor offers the box exactly when the field arrives; anyone else, the character's owner included, never gets the key.
 - **Writing.** Only the GM can change it. A save by anyone else (the owner, a script) keeps the stored value, whatever it sent for the field. A character created by anyone but the GM of the campaign it is created in is stored without it.
 - **Moving.** A character entering a campaign it was not in (assigned to another campaign, or brought in when its owner accepts an invitation) loses it, and so does a copy. The notes were the last campaign's GM's, and a player who moved their character into a campaign they run would otherwise be its GM and read them.
 - **Templates.** A template is read by every user, so publishing or saving one stores it without the field, whoever saves it, the GM and a template editor included. A template also never keeps the sheet's `playerName`: a character made from it is given its own owner's.
 
-The notes stay inside the stored sheet, so an instance backup keeps them. A campaign export carries no character sheets at all, and a character's JSON export, made from `GET /api/characters/:id`, holds the notes only when the person exporting is the character's GM. To give another system such a field, name it in that system's `gmOnlyFields`; every route already goes through the helpers, which handle one such field for a system.
+The notes stay inside the stored sheet, so an instance backup keeps them. A campaign export carries no character sheets at all, and a character's JSON export, made from `GET /api/characters/:id`, holds the notes only when the person exporting is the character's GM. To give another system such a field, name it in that system's `gmOnlyFields`; every route already goes through the helpers, which handle every key a system lists. A key is one the sheet holds itself: a name every object answers to, such as `constructor`, is a key only where the sheet has it.
+
+A [package's entry](#a-packages-registry-entry) lists every stored part marked `gmOnly`, of any kind (a text, a resource, a table), and the same rules apply to each. Its GM is sent the sheet as stored, with nothing written in for a part not yet filled in: the package describes what an empty part is.
 
 ### Flexible sheets
 
@@ -468,7 +470,7 @@ Add the system to `BUILT_IN_RULES` in `utils/rules/systemRules.ts`. The file is 
 | Member | What to give |
 |---|---|
 | `nameField` | The sheet field holding the character's own name, `characterName` in every system so far. Creating a character writes its name into that field, and saving the sheet copies the field back to the character's name |
-| `gmOnlyFields` | The top-level sheet fields only the campaign's GM reads and writes, usually none ([GM's Notes](#a-field-only-the-gm-sees-gms-notes)) |
+| `gmOnlyFields` | The top-level sheet fields only the campaign's GM reads and writes, usually none; each one listed is kept to the GM ([GM's Notes](#a-field-only-the-gm-sees-gms-notes)) |
 | `hitPoints` | Where the sheet keeps hit points and how they change, or `null` for a sheet that keeps none (below) |
 | `hitPointMaximum` | The most hit points a sheet says its character has, or `null` when it says none. `hitPointsIn(field, temporary, stopsAtZero)` in the same file gives this and `hitPoints` together for a sheet that writes its maximum in the block |
 | `hitDice` | Whether the sheet tracks hit dice a player spends |
@@ -1067,7 +1069,7 @@ The build fails until the rules and both entries answer every member, and the te
 **Gates**
 - [ ] Every gate in DEVELOPMENT.md passes, and the manual pass is done
 
-Nothing to do in these, which ask the registry: `validateCharacterData` and the sheet's name field in `validators/game-systems/index.ts`, `getCharacterTemplate` in `utils/character-templates/index.ts`, the hit point and hit dice handlers in `websocket/handlers/characters.ts`, `utils/sheetFieldMigrations.ts`, which moves the fields of sheets written before 1.3.0 for a system whose entry has `oldFields` and leaves any other system's sheet as it is, `utils/gmNotes.ts`, which reads the GM's field from the system's `gmOnlyFields` ([GM's Notes](#a-field-only-the-gm-sees-gms-notes)), and the three character scripts in `scripts/`: `migrate-sheet-fields.ts`, `migrate-characters.ts` and `validate-characters.ts`. The help of `validate-characters.ts` lists the systems its `--system` option takes from `SUPPORTED_GAME_SYSTEMS`.
+Nothing to do in these, which ask the registry: `validateCharacterData` and the sheet's name field in `validators/game-systems/index.ts`, `getCharacterTemplate` in `utils/character-templates/index.ts`, the hit point and hit dice handlers in `websocket/handlers/characters.ts`, `utils/sheetFieldMigrations.ts`, which moves the fields of sheets written before 1.3.0 for a system whose entry has `oldFields` and leaves any other system's sheet as it is, `utils/gmNotes.ts`, which reads the GM's fields from the system's `gmOnlyFields` ([GM's Notes](#a-field-only-the-gm-sees-gms-notes)), and the three character scripts in `scripts/`: `migrate-sheet-fields.ts`, `migrate-characters.ts` and `validate-characters.ts`. The help of `validate-characters.ts` lists the systems its `--system` option takes from `SUPPORTED_GAME_SYSTEMS`.
 
 ---
 
