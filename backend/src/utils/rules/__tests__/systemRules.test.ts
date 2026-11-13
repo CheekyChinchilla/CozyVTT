@@ -232,6 +232,48 @@ describe('the hit points a sheet holds, by game system', () => {
   });
 });
 
+describe('the most hit points a sheet says its character has, by game system', () => {
+  // A sheet holding both blocks shows which one each system reads.
+  const sheet = {
+    hp: { maximum: 27, current: 11, temporary: 4 },
+    hitPoints: { maximum: 12, current: -2, temporary: 3 },
+  };
+
+  it.each(['FIFTH_EDITION', 'FANTASY_D20'])('is the maximum of hp in %s', (system) => {
+    expect(systemRules(system).hitPointMaximum(sheet)).toBe(27);
+    expect(systemRules(system).hitPointMaximum({ hitPoints: sheet.hitPoints })).toBeNull();
+  });
+
+  it('is the maximum of hitPoints in Horror d100', () => {
+    expect(systemRules('HORROR_D100').hitPointMaximum(sheet)).toBe(12);
+    expect(systemRules('HORROR_D100').hitPointMaximum({ hp: sheet.hp })).toBeNull();
+  });
+
+  it.each(['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100'])('is the number as %s stores it, and null where the sheet gives none', (system) => {
+    const field = systemRules(system).hitPoints?.field ?? '';
+    const maximum = (block: unknown) => systemRules(system).hitPointMaximum({ [field]: block });
+    expect(maximum({ maximum: 0 })).toBe(0);
+    expect(maximum({ maximum: 7.5 })).toBe(7.5);
+    for (const block of [{}, { maximum: '27' }, { maximum: null }, { maximum: NaN }, { maximum: Infinity }, { current: 5 }, null, 27, 'hp', [27]]) {
+      expect(maximum(block)).toBeNull();
+    }
+    for (const data of [null, undefined, 27, 'sheet', [], [sheet]]) expect(systemRules(system).hitPointMaximum(data)).toBeNull();
+    // A value a sheet's object inherits is not the sheet's.
+    expect(systemRules(system).hitPointMaximum(Object.create(sheet))).toBeNull();
+    expect(maximum(Object.create({ maximum: 27 }))).toBeNull();
+  });
+
+  it.each(NOT_A_SYSTEM)('is null for %s', (_label, system) => {
+    expect(systemRules(system).hitPointMaximum(sheet)).toBeNull();
+  });
+
+  it('agrees with the hit points read off the sheet wherever those are read', () => {
+    for (const system of ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100']) {
+      expect(systemRules(system).hitPointMaximum(sheet)).toBe(extractCharacterHp(system, sheet)?.max);
+    }
+  });
+});
+
 describe('the bounds on a stat block\'s numbers, by game system', () => {
   const standard = { minScore: 0, maxScore: 30, minSkill: -50, maxSkill: 50 };
 

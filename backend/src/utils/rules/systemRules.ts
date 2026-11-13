@@ -1,9 +1,10 @@
 /**
  * rules/systemRules.ts
  * What the server and the page must both know about each game system: where
- * its sheet keeps the character's name and hit points, which of its fields
- * are the GM's alone, whether it has temporary hit points and hit dice, the
- * scale of its stat blocks, and how it settles initiative.
+ * its sheet keeps the character's name and hit points, the most hit points
+ * a sheet says its character has, which of its fields are the GM's alone,
+ * whether it has temporary hit points and hit dice, the scale of its stat
+ * blocks, and how it settles initiative.
  *
  * ---------------------------------------------------------------------------
  * DUPLICATED FILE — these two copies must stay byte-for-byte identical:
@@ -34,7 +35,10 @@ export type BuiltInSystemId = (typeof BUILT_IN_SYSTEM_IDS)[number];
 
 /** Where a sheet keeps hit points and how a change is applied. */
 export interface HitPointRule {
-  /** Top-level sheet key holding `{ maximum, current, temporary? }`. */
+  /**
+   * Top-level sheet key holding `{ maximum, current, temporary? }`. Where a
+   * sheet's maximum is not written there, `hitPointMaximum` gives it.
+   */
   readonly field: string;
   /** Whether the system has temporary hit points. */
   readonly temporary: boolean;
@@ -52,6 +56,12 @@ export interface SystemRules {
   readonly gmOnlyFields: readonly string[];
   /** Where hit points are kept; null when the sheet tracks none. */
   readonly hitPoints: HitPointRule | null;
+  /**
+   * The most hit points the sheet says its character has; null when it says
+   * none. In each system CozyVTT ships it is the `maximum` written in the
+   * hit point block; a system may work it out from the rest of the sheet.
+   */
+  hitPointMaximum(data: unknown): number | null;
   /** Whether the sheet tracks hit dice a player spends. */
   readonly hitDice: boolean;
   readonly statBlockScale: StatBlockScale;
@@ -66,11 +76,32 @@ export const NO_SYSTEM_RULES: SystemRules = {
   nameField: null,
   gmOnlyFields: [],
   hitPoints: null,
+  hitPointMaximum: () => null,
   hitDice: false,
   statBlockScale: 'standard',
   characterInitiative: () => null,
   statBlockInitiative: () => null,
 };
+
+/** What a value holds under a key of its own; undefined for what is no object or has no such key. */
+function own(value: unknown, key: string): unknown {
+  if (typeof value !== 'object' || value === null || !Object.prototype.hasOwnProperty.call(value, key)) return undefined;
+  return (value as Record<string, unknown>)[key];
+}
+
+/**
+ * Hit points kept in a block under `field` with the maximum written in it:
+ * the rule, and the maximum read from the block.
+ */
+function hitPointsIn(field: string, temporary: boolean, stopsAtZero: boolean): Pick<SystemRules, 'hitPoints' | 'hitPointMaximum'> {
+  return {
+    hitPoints: { field, temporary, stopsAtZero },
+    hitPointMaximum: (data) => {
+      const maximum = own(own(data, field), 'maximum');
+      return typeof maximum === 'number' && Number.isFinite(maximum) ? maximum : null;
+    },
+  };
+}
 
 // rules/initiative.ts asks this file which system's rule applies, and this
 // file asks it for each rule, so each calls the other's functions only from
@@ -79,7 +110,7 @@ const BUILT_IN_RULES: Readonly<Record<BuiltInSystemId, SystemRules>> = {
   FIFTH_EDITION: {
     nameField: 'characterName',
     gmOnlyFields: [],
-    hitPoints: { field: 'hp', temporary: true, stopsAtZero: true },
+    ...hitPointsIn('hp', true, true),
     hitDice: true,
     statBlockScale: 'standard',
     characterInitiative: (data) => fifthEditionCharacterInitiative(data),
@@ -88,7 +119,7 @@ const BUILT_IN_RULES: Readonly<Record<BuiltInSystemId, SystemRules>> = {
   FANTASY_D20: {
     nameField: 'characterName',
     gmOnlyFields: [],
-    hitPoints: { field: 'hp', temporary: true, stopsAtZero: true },
+    ...hitPointsIn('hp', true, true),
     hitDice: false,
     statBlockScale: 'standard',
     characterInitiative: (data) => fantasyD20CharacterInitiative(data),
@@ -100,7 +131,7 @@ const BUILT_IN_RULES: Readonly<Record<BuiltInSystemId, SystemRules>> = {
     gmOnlyFields: ['notes'],
     // A character can lose more hit points than they have, and the sheet
     // keeps no temporary ones.
-    hitPoints: { field: 'hitPoints', temporary: false, stopsAtZero: false },
+    ...hitPointsIn('hitPoints', false, false),
     hitDice: false,
     statBlockScale: 'percentile',
     characterInitiative: (data) => horrorD100CharacterInitiative(data),

@@ -470,6 +470,7 @@ Add the system to `BUILT_IN_RULES` in `utils/rules/systemRules.ts`. The file is 
 | `nameField` | The sheet field holding the character's own name, `characterName` in every system so far. Creating a character writes its name into that field, and saving the sheet copies the field back to the character's name |
 | `gmOnlyFields` | The top-level sheet fields only the campaign's GM reads and writes, usually none ([GM's Notes](#a-field-only-the-gm-sees-gms-notes)) |
 | `hitPoints` | Where the sheet keeps hit points and how they change, or `null` for a sheet that keeps none (below) |
+| `hitPointMaximum` | The most hit points a sheet says its character has, or `null` when it says none. `hitPointsIn(field, temporary, stopsAtZero)` in the same file gives this and `hitPoints` together for a sheet that writes its maximum in the block |
 | `hitDice` | Whether the sheet tracks hit dice a player spends |
 | `statBlockScale` | `'standard'`, or `'percentile'` when its creatures' scores and skills are percentages |
 | `characterInitiative`, `statBlockInitiative` | How initiative is settled from a sheet and from a stat block (below) |
@@ -482,7 +483,7 @@ A system without hit points or an initiative rule still works: its characters sh
 
 **Hit points.** If the sheet keeps hit points:
 
-- Give `hitPoints` in the system's rules: `field`, the top-level sheet key holding `{ maximum, current, temporary }`; `temporary`, whether the system has temporary hit points; and `stopsAtZero`, whether current hit points stop at 0.
+- Give `hitPoints` in the system's rules: `field`, the top-level sheet key holding `{ maximum, current, temporary }`; `temporary`, whether the system has temporary hit points; and `stopsAtZero`, whether current hit points stop at 0. Write it as `...hitPointsIn('hp', true, true)`, which also gives `hitPointMaximum` as the block's `maximum`. Nothing reads `hitPointMaximum` yet: the three readers below take the maximum from the block themselves.
 - `extractCharacterHp` in `utils/characterHp.ts` (two copies, in `backend/src/utils/` and `frontend/src/utils/`, compared by `backend/src/utils/__tests__/characterHp.test.ts`) reads the sheet's maximum, current and temporary hit points through `field` and `temporary`. It feeds the roster cards, the HP bars on tokens and the `character.hp.updated` event, and reads none for a system whose rules say `hitPoints: null`.
 - `applyHpDelta` in `backend/src/websocket/handlers/characters.ts`, which applies the roster's damage and healing, and `takeTemporaryHp` beside it read the sheet through the same rules, and refuse both for a system whose rules say `hitPoints: null`.
 - `grantTemporaryHitPoints` in `utils/rules/hitPoints.ts` (two copies) reads `temporary` too. Where it is `false`, or the rules say `hitPoints: null`, **Temporary HP...** is not offered and the server refuses it.
