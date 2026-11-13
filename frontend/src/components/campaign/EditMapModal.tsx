@@ -47,11 +47,11 @@ interface OpenedValues {
   explorationEnabled: boolean;
 }
 
-/** The form's values for a map, with the same defaults the form fills in. */
 /** The line under each diagonal rule: the game systems whose default it is. */
 const FLAT_RULE_NOTE = diagonalRuleNote('flat');
 const ALTERNATING_RULE_NOTE = diagonalRuleNote('alternating');
 
+/** The form's values for a map, with the same defaults the form fills in. */
 function openedValues(map: CampaignMap): OpenedValues {
   return {
     name: map.name.trim(),
