@@ -38,13 +38,19 @@ export const FORMULA_LIMITS: { readonly length: 500; readonly tokens: 100; reado
 /** What a formula, a field or a lookup comes to. Text comes only from a lookup or a field. */
 export type FormulaValue = number | boolean | string | null;
 
+/** The mark on a Formula's type. It exists for the compiler alone; no object holds it. */
+declare const PARSED: unique symbol;
+
 /**
  * A formula that parseFormula has read. Its tree is kept in this module and
  * found by the object itself, so a copy, or an object made anywhere else,
- * is not a formula: it has no references and comes to null.
+ * is not a formula: it has no references and comes to null. The type
+ * carries a mark only parseFormula gives, so the compiler refuses an object
+ * written out as one; isFormula answers the same question of any value.
  */
 export interface Formula {
   readonly source: string;
+  readonly [PARSED]: true;
 }
 
 export type FormulaParse =
@@ -405,7 +411,7 @@ function readTree(tokens: readonly Token[], end: number): Parsed {
 }
 
 /** The tree of each formula parseFormula has made, found by the formula itself. */
-const READ = new WeakMap<Formula, Parsed>();
+const READ = new WeakMap<object, Parsed>();
 
 const NO_NAMES: readonly string[] = Object.freeze([]);
 
@@ -424,13 +430,18 @@ export function parseFormula(source: string): FormulaParse {
   try {
     const tokens = readTokens(source);
     if (tokens.length === 0) return { ok: false, reason: REASONS.empty, position: 0 };
-    const formula: Formula = Object.freeze({ source });
+    const formula = Object.freeze({ source }) as Formula;
     READ.set(formula, readTree(tokens, source.length));
     return { ok: true, formula };
   } catch (error) {
     if (error instanceof Refused) return { ok: false, reason: error.reason, position: error.position };
     return { ok: false, reason: REASONS.unreadable, position: 0 };
   }
+}
+
+/** Is this a formula that parseFormula made? True of that very object, and of no copy of it. */
+export function isFormula(value: unknown): value is Formula {
+  return typeof value === 'object' && value !== null && READ.has(value);
 }
 
 /** The fields and the lookup tables a formula reads, each once, in the order it meets them. */
@@ -589,8 +600,11 @@ export type FormulaOrder =
  * part (`hp.max`). A formula reads another when one of its references is
  * that key, whole: `hp.max` reads the formula keyed `hp.max` and not one
  * keyed `hp`. References that name no key are stored values and put nothing
- * in order. The formulas that read no other come first, in the order of the
- * map; each of the rest follows once everything it reads is placed.
+ * in order. A value in the map that is not a formula (isFormula) reads
+ * nothing and is ordered like any other; a caller that could hold one
+ * checks before it calls. The formulas that read no other come first, in
+ * the order of the map; each of the rest follows once everything it reads
+ * is placed.
  *
  * A cycle is given as keys, each reading the next and the last reading the
  * first; a formula that reads itself is a cycle of one.

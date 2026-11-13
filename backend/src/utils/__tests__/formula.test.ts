@@ -1,4 +1,4 @@
-import { FORMULA_LIMITS, evaluateFormula, formulaReferences, orderFormulas, parseFormula } from '../formula';
+import { FORMULA_LIMITS, evaluateFormula, formulaReferences, isFormula, orderFormulas, parseFormula } from '../formula';
 import type { Formula, FormulaScope, FormulaValue } from '../formula';
 
 /**
@@ -224,6 +224,24 @@ describe('parseFormula', () => {
       }
       expect(refusal('\u001b[31m\r\n<script>')).toEqual({ reason: STRAY, position: 0 });
     });
+  });
+});
+
+describe('isFormula', () => {
+  it('is true of what parseFormula made and of nothing else', () => {
+    const formula = parsed('a + 1');
+    expect(isFormula(formula)).toBe(true);
+    const others: unknown[] = [
+      { source: 'a + 1' }, { ...formula }, Object.freeze({ source: 'a + 1' }), JSON.parse(JSON.stringify(formula)),
+      Object.create(formula), undefined, null, 'a + 1', 7, true, Symbol('s'), () => formula, [formula],
+    ];
+    for (const other of others) expect(isFormula(other)).toBe(false);
+  });
+
+  it('and only parseFormula can type one', () => {
+    // @ts-expect-error A Formula carries a mark that no object written out can have.
+    const written: Formula = { source: 'a + 1' };
+    expect(isFormula(written)).toBe(false);
   });
 });
 
