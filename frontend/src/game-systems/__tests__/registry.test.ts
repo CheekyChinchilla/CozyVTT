@@ -1,0 +1,229 @@
+/**
+ * The game system registry: one entry for each system and one for no
+ * system, with the answers the page shows and plays by, and the rolls of
+ * each system's sheet beside it.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import type { CharacterData } from '@/types';
+import { GameSystem } from '@/types/gameSystem';
+import { FIFTH_EDITION_CONDITIONS, FIFTH_EDITION_EFFECTS } from '@/utils/conditions';
+import { NO_SYSTEM, GAME_CONTENT_NOTICES, builtInEntries, isKnownSystem, perSystem, systemEntry } from '../registry';
+
+const IDS = ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100'];
+const NOT_SYSTEMS = [null, undefined, '', 'SOMETHING_ELSE', 'constructor', 'toString', '__proto__', 'fifth_edition'];
+
+describe('the registry', () => {
+  it('has an entry for each game system, in the order they are listed', () => {
+    expect(builtInEntries().map((entry) => entry.id)).toEqual(Object.values(GameSystem));
+    expect(builtInEntries().map((entry) => entry.id)).toEqual(IDS);
+    for (const id of IDS) expect(systemEntry(id).id).toBe(id);
+  });
+
+  it('answers as no system for none, and for a value that is no system it knows', () => {
+    for (const value of NOT_SYSTEMS) expect(systemEntry(value)).toBe(NO_SYSTEM);
+    expect(NO_SYSTEM.id).toBeNull();
+  });
+
+  it('knows the three systems and nothing else', () => {
+    expect(IDS.map(isKnownSystem)).toEqual([true, true, true]);
+    expect([...NOT_SYSTEMS, 3, {}, ['FIFTH_EDITION']].map(isKnownSystem)).toEqual([...NOT_SYSTEMS, 3, {}, []].map(() => false));
+  });
+
+  it('gives one answer for each system, keyed by the system in order', () => {
+    expect(Object.entries(perSystem((entry) => entry.shortLabel))).toEqual([
+      ['FIFTH_EDITION', '5E'],
+      ['FANTASY_D20', 'ORC d20'],
+      ['HORROR_D100', 'd100'],
+    ]);
+  });
+});
+
+describe('each entry', () => {
+  it('names its system, in full and in short', () => {
+    expect(builtInEntries().map((entry) => entry.label)).toEqual(['5E (SRD 5.1)', 'Fantasy d20 (ORC)', 'Horror d100']);
+    expect(builtInEntries().map((entry) => entry.shortLabel)).toEqual(['5E', 'ORC d20', 'd100']);
+    expect(systemEntry(null).label).toBe('Flexible');
+    expect(NO_SYSTEM.shortLabel).toBe('Flexible');
+  });
+
+  it('describes its system and tints its badge; no system has neither', () => {
+    expect(builtInEntries().map((entry) => entry.description)).toEqual([
+      'Heroic fantasy with classes, levels and a d20. Compatible with fifth edition.',
+      'Tactical fantasy with three actions a turn, proficiency ranks and four degrees of success.',
+      'Investigative horror on percentile dice, with Sanity and Luck.',
+    ]);
+    expect(builtInEntries().map((entry) => entry.tint)).toEqual([
+      { bg: 'bg-danger/10', text: 'text-danger-ink', border: 'border-danger/30' },
+      { bg: 'bg-info/10', text: 'text-info-ink', border: 'border-info/30' },
+      { bg: 'bg-success/10', text: 'text-success-ink', border: 'border-success/30' },
+    ]);
+    expect(NO_SYSTEM.description).toBeNull();
+    expect(NO_SYSTEM.tint).toBeNull();
+  });
+
+  it('carries the credits of its rules; no system has none', () => {
+    expect(builtInEntries().map((entry) => entry.notice.length)).toEqual([3, 4, 4]);
+    expect(NO_SYSTEM.notice).toBeNull();
+    expect(GAME_CONTENT_NOTICES.map((notice) => notice.system)).toEqual(['5E (SRD 5.1)', 'Fantasy d20 (ORC)', 'Horror d100']);
+    expect(GAME_CONTENT_NOTICES.map((notice) => notice.lines)).toEqual(builtInEntries().map((entry) => entry.notice));
+    expect(GAME_CONTENT_NOTICES[0].lines[0]).toMatch(/^This work includes material taken from the System Reference Document 5\.1/);
+    expect(GAME_CONTENT_NOTICES[1].lines[1]).toBe('This product is based on the following Licensed Material:');
+    expect(GAME_CONTENT_NOTICES[2].lines[3]).toBe("CozyVTT's Horror d100 sheet follows this document's rules for a character, in CozyVTT's own words.");
+  });
+
+  it('lists the starting sheets a new character is offered', () => {
+    expect(builtInEntries().map((entry) => entry.starterPresets)).toEqual([
+      [
+        { value: 'blank', label: 'Blank Character Sheet', description: 'Start with an empty Level 1 character' },
+        { value: 'fighter', label: 'Level 1 Fighter (Example)', description: 'A pre-built Fighter with standard array stats' },
+      ],
+      [
+        { value: 'blank', label: 'Blank Character Sheet', description: 'Start with an empty Level 1 character' },
+        { value: 'fighter', label: 'Level 1 Fighter (Example)', description: 'A pre-built Dwarf Fighter' },
+      ],
+      [
+        { value: 'blank', label: 'Blank Character Sheet', description: 'Start with an empty character' },
+        { value: 'privateinvestigator', label: 'Private Detective (Example)', description: 'A gritty private eye ready for mysteries' },
+      ],
+    ]);
+    expect(NO_SYSTEM.starterPresets).toEqual([
+      { value: 'blank', label: 'Blank Character', description: 'Start with an empty flexible character sheet' },
+      { value: 'basic', label: 'Basic Template', description: 'Attributes, Skills, Inventory, and Background sections' },
+    ]);
+  });
+
+  it('names the roll modes where a d20 is rolled twice, and has none elsewhere', () => {
+    expect(systemEntry('FIFTH_EDITION').rollModes).toEqual({ normal: 'Normal', advantage: 'Advantage', disadvantage: 'Disadvantage' });
+    expect(systemEntry('FANTASY_D20').rollModes).toEqual({ normal: 'Normal', advantage: 'Fortune', disadvantage: 'Misfortune' });
+    expect(systemEntry('HORROR_D100').rollModes).toBeNull();
+    expect(NO_SYSTEM.rollModes).toBeNull();
+  });
+
+  it('titles the first group of a character\'s rolls', () => {
+    expect([...IDS, null].map((id) => systemEntry(id).abilitiesTitle)).toEqual(['Abilities', 'Abilities', 'Characteristics', 'Abilities']);
+  });
+
+  it('lists the conditions and effects the token editor offers', () => {
+    expect(systemEntry('FIFTH_EDITION').conditions).toBe(FIFTH_EDITION_CONDITIONS);
+    expect(systemEntry('FIFTH_EDITION').effects).toBe(FIFTH_EDITION_EFFECTS);
+    expect(systemEntry('FANTASY_D20').conditions).toEqual([]);
+    expect(systemEntry('HORROR_D100').conditions).toEqual(['Major Wound', 'Dying', 'Unconscious', 'Temporary Insanity']);
+    expect(NO_SYSTEM.conditions).toEqual([]);
+    expect(['FANTASY_D20', 'HORROR_D100', null].map((id) => systemEntry(id).effects)).toEqual([[], [], []]);
+  });
+
+  it('shapes a cone: a quarter circle in Fantasy d20, as wide as it is long elsewhere', () => {
+    expect([...IDS, null, 'SOMETHING_ELSE'].map((id) => systemEntry(id).coneRule)).toEqual([
+      'width-equals-distance', 'quarter-circle', 'width-equals-distance', 'width-equals-distance', 'width-equals-distance',
+    ]);
+  });
+
+  it('leaves a Horror d100 template\'s conversion record out of the sheet a new character starts from, and nothing else', () => {
+    const record = { from: 1, at: '2026-11-12T08:30:00.000Z' };
+    const sheet = { characterName: 'Old template', converted: record };
+    expect(systemEntry('HORROR_D100').sheetForNewCharacter(sheet)).toEqual({ characterName: 'Old template' });
+    for (const id of ['FIFTH_EDITION', 'FANTASY_D20', null]) expect(systemEntry(id).sheetForNewCharacter(sheet)).toBe(sheet);
+    const plain = { characterName: 'New template' };
+    expect(systemEntry('HORROR_D100').sheetForNewCharacter(plain)).toBe(plain);
+    expect(systemEntry('HORROR_D100').sheetForNewCharacter(null)).toBeNull();
+    expect(systemEntry('HORROR_D100').sheetForNewCharacter('text')).toBe('text');
+  });
+});
+
+// A built page throws where an entry is read before its file has run, which
+// happens when a file an entry imports asks the registry back and is the
+// first to load. So an entry imports only files that import nothing that
+// runs, the list of systems, and the entry type's file.
+describe('what the entries import', () => {
+  /** The registry's files and the two outside its folder the entries import, as text, by path. */
+  const SOURCES = import.meta.glob<string>(
+    ['/src/game-systems/*.{ts,tsx}', '/src/constants/gameContentNotices.ts', '/src/types/gameSystem.ts'],
+    { query: '?raw', import: 'default', eager: true },
+  );
+  const text = (file: string): string => {
+    const source = SOURCES[`/src/${file}`];
+    if (source === undefined) throw new Error(`${file} is not where this test reads it`);
+    return source;
+  };
+  /** The modules a file imports for more than their types. */
+  const runtimeImports = (file: string): string[] =>
+    [...text(file).matchAll(/^(?:import|export)\s+(type\s+)?(?:[^;]*?\sfrom\s+)?'([^']+)';/gm)]
+      .filter((match) => !match[1])
+      .map((match) => match[2]);
+
+  it.each(['fifthEdition.ts', 'fantasyD20.ts', 'horrorD100.ts', 'noSystem.ts'])('%s imports nothing that could ask the registry back', (entry) => {
+    const allowed = ['@/types/gameSystem', '@/constants/gameContentNotices', './conditionLists', './entry'];
+    expect(runtimeImports(`game-systems/${entry}`).filter((module) => !allowed.includes(module))).toEqual([]);
+  });
+
+  it.each([
+    ['game-systems/entry.ts'],
+    ['game-systems/conditionLists.ts'],
+    ['constants/gameContentNotices.ts'],
+    ['types/gameSystem.ts'],
+  ])('%s imports nothing that runs', (file) => {
+    expect(runtimeImports(file)).toEqual([]);
+  });
+
+  it('the registry imports the entries and the list of systems alone', () => {
+    expect(runtimeImports('game-systems/registry.ts').sort())
+      .toEqual(['./fantasyD20', './fifthEdition', './horrorD100', './noSystem', '@/types/gameSystem']);
+  });
+});
+
+// The registry's files and the helpers that ask it import one another, so
+// each has to load whichever of them a page happens to import first. This
+// runner gives undefined where a built page throws, so the check above is
+// the stricter one for the entries.
+describe('whichever file is loaded first', () => {
+  it.each([
+    '@/game-systems/registry',
+    '@/game-systems/fifthEdition',
+    '@/game-systems/fantasyD20',
+    '@/game-systems/horrorD100',
+    '@/game-systems/noSystem',
+    '@/game-systems/entry',
+    '@/game-systems/conditionLists',
+    '@/game-systems/sheetRolls',
+    '@/constants/game-systems',
+    '@/constants/gameContentNotices',
+    '@/utils/characterRolls',
+    '@/utils/rollModes',
+    '@/utils/conditions',
+    '@/utils/rules/systemRules',
+    '@/utils/rules/initiative',
+    '@/utils/temporaryHp',
+  ])('%s loads, and the registry answers', async (first) => {
+    vi.resetModules();
+    await import(/* @vite-ignore */ first);
+    const registry = await import('../registry');
+    const constants = await import('@/constants/game-systems');
+    expect(registry.builtInEntries().map((entry) => entry.label)).toEqual(['5E (SRD 5.1)', 'Fantasy d20 (ORC)', 'Horror d100']);
+    for (const entry of [...registry.builtInEntries(), registry.NO_SYSTEM]) {
+      const answers: Record<string, unknown> = { ...entry, conditions: entry.conditions, effects: entry.effects };
+      expect(Object.keys(answers).filter((member) => answers[member] === undefined)).toEqual([]);
+    }
+    expect(registry.builtInEntries().map((entry) => [entry.conditions.length, entry.effects.length, entry.notice.length]))
+      .toEqual([[15, 8, 3], [0, 0, 4], [4, 0, 4]]);
+    expect(Object.values(constants.GAME_SYSTEM_SHORT_LABELS)).toEqual(['5E', 'ORC d20', 'd100']);
+    const { sheetRolls } = await import('../sheetRolls');
+    const { getCharacterRolls } = await import('@/utils/characterRolls');
+    for (const id of ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100', null]) {
+      expect(sheetRolls(id, { sections: [] }).hitDice).toEqual([]);
+      expect(getCharacterRolls(id, { sections: [] }).hitDice).toEqual([]);
+    }
+  });
+});
+
+describe('the rolls of a sheet', () => {
+  it('are each system\'s own, and none for no system or a value that is no system', async () => {
+    const { sheetRolls } = await import('../sheetRolls');
+    const empty = { abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] };
+    const sheet = (data: object) => data as CharacterData;
+    expect(sheetRolls('FIFTH_EDITION', sheet({ stats: { strength: { modifier: 3 } } })).abilities[0])
+      .toEqual({ label: 'STR +3', expression: '1d20+3', purpose: 'Strength Check', supportsAdvantage: true });
+    expect(sheetRolls('FANTASY_D20', sheet({ attributes: { strength: { modifier: 4 } } })).abilities[0].expression).toBe('1d20+4');
+    expect(sheetRolls('HORROR_D100', sheet({ characteristics: { STR: 12 } })).abilities[0].expression).toBe('1d100');
+    for (const value of NOT_SYSTEMS) expect(sheetRolls(value, sheet({ stats: { strength: { modifier: 3 } } }))).toEqual(empty);
+  });
+});

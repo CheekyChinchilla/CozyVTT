@@ -202,7 +202,7 @@ export const OPEN_CONTENT_NAMES: Record<SupportedGameSystem, ReadonlyMap<string,
 
 /**
  * Where the SRD 5.1 has each effect the token editor offers a 5E table, the
- * list `FIFTH_EDITION_EFFECTS` in `frontend/src/utils/conditions.ts`. An effect is
+ * list `FIFTH_EDITION_EFFECTS` in `frontend/src/game-systems/conditionLists.ts`. An effect is
  * named for the state it leaves a creature in, so its source is the spell,
  * feature or action that causes it. `tokenEffectNames.test.ts` holds the list
  * to this map.

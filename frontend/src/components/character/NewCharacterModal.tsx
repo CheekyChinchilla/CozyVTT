@@ -8,6 +8,7 @@ import { Loader2, User, Sparkles } from 'lucide-react';
 import { Modal } from '@/components/ui';
 import { Character, GameSystem, Campaign } from '@/types';
 import { GAME_SYSTEM_OPTIONS, gameSystemName, playedGameSystem } from '@/constants/game-systems';
+import { systemEntry, type StarterPreset } from '@/game-systems/registry';
 import { SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import api from '@/services/api';
 import Button from '@/components/ui/Button';
@@ -34,51 +35,6 @@ interface NewCharacterModalProps {
   /** If provided, this game system will be pre-selected and locked */
   preselectedGameSystem?: GameSystem | null;
 }
-
-interface TemplateOption {
-  value: string;
-  label: string;
-  description: string;
-}
-
-const TEMPLATE_OPTIONS_BY_SYSTEM: Record<string, TemplateOption[]> = {
-  [GameSystem.FIFTH_EDITION]: [
-    {
-      value: 'blank',
-      label: 'Blank Character Sheet',
-      description: 'Start with an empty Level 1 character',
-    },
-    {
-      value: 'fighter',
-      label: 'Level 1 Fighter (Example)',
-      description: 'A pre-built Fighter with standard array stats',
-    },
-  ],
-  [GameSystem.FANTASY_D20]: [
-    {
-      value: 'blank',
-      label: 'Blank Character Sheet',
-      description: 'Start with an empty Level 1 character',
-    },
-    {
-      value: 'fighter',
-      label: 'Level 1 Fighter (Example)',
-      description: 'A pre-built Dwarf Fighter',
-    },
-  ],
-  [GameSystem.HORROR_D100]: [
-    {
-      value: 'blank',
-      label: 'Blank Character Sheet',
-      description: 'Start with an empty character',
-    },
-    {
-      value: 'privateinvestigator',
-      label: 'Private Detective (Example)',
-      description: 'A gritty private eye ready for mysteries',
-    },
-  ],
-};
 
 export default function NewCharacterModal({
   isOpen,
@@ -149,24 +105,9 @@ export default function NewCharacterModal({
     return false;
   };
 
-  const getTemplateOptions = (): TemplateOption[] => {
-    if (!gameSystem) {
-      return [
-        {
-          value: 'blank',
-          label: 'Blank Character',
-          description: 'Start with an empty flexible character sheet',
-        },
-        {
-          value: 'basic',
-          label: 'Basic Template',
-          description: 'Attributes, Skills, Inventory, and Background sections',
-        },
-      ];
-    }
-
-    return TEMPLATE_OPTIONS_BY_SYSTEM[gameSystem] || [];
-  };
+  // The starting sheets of the chosen system. They are listed only once a
+  // system is chosen.
+  const getTemplateOptions = (): readonly StarterPreset[] => systemEntry(gameSystem).starterPresets;
 
   /**
    * When true, the sheet is also published as a shared template after the

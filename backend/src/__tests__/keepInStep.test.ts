@@ -759,8 +759,8 @@ describe('the limits on a token\'s conditions', () => {
 // offers.
 describe('the conditions that cancel advantage on initiative', () => {
   it('are names in the shared 5E condition list', () => {
-    const list = /export const FIFTH_EDITION_CONDITIONS[^=]*=\s*\[([^\]]*)\]/.exec(read('frontend/src/utils/conditions.ts'));
-    if (!list) throw new Error('frontend/src/utils/conditions.ts no longer declares FIFTH_EDITION_CONDITIONS as a list');
+    const list = /export const FIFTH_EDITION_CONDITIONS[^=]*=\s*\[([^\]]*)\]/.exec(read('frontend/src/game-systems/conditionLists.ts'));
+    if (!list) throw new Error('frontend/src/game-systems/conditionLists.ts no longer declares FIFTH_EDITION_CONDITIONS as a list');
     const written = [...list[1].matchAll(/'([^']+)'/g)].map((m) => m[1].toLowerCase());
     expect(FIFTH_EDITION_CHECK_DISADVANTAGE_CONDITIONS.length).toBeGreaterThan(0);
     expect(FIFTH_EDITION_CHECK_DISADVANTAGE_CONDITIONS.filter((name) => !written.includes(name))).toEqual([]);
@@ -1272,6 +1272,7 @@ describe('a game system is named only by its registry', () => {
     { pattern: /(fifthEdition|fantasyD20|horrorD100)[^/]*$/i, reason: 'a file belonging to one system' },
     { pattern: /\/(fifth-edition|fantasy-d20|horror-d100)\//, reason: 'a folder belonging to one system' },
     { pattern: /^frontend\/src\/types\/gameSystem\.ts$/, reason: 'the frontend\'s list of systems' },
+    { pattern: /^frontend\/src\/types\/game-systems\/index\.ts$/, reason: 'the sheet type of each system, by system' },
     { pattern: /^backend\/src\/services\/creatureSeed\.ts$/, reason: 'the bundled creatures, which are 5E content' },
   ];
 
@@ -1283,7 +1284,6 @@ describe('a game system is named only by its registry', () => {
     'backend/src/scripts/migrate-characters.ts',
     'backend/src/scripts/migrate-sheet-fields.ts',
     'backend/src/scripts/validate-characters.ts',
-    'frontend/src/components/campaign/CharacterRollPicker.tsx',
     'frontend/src/components/campaign/CreateMapModal.tsx',
     'frontend/src/components/campaign/CreatureLibrary.tsx',
     'frontend/src/components/campaign/EditMapModal.tsx',
@@ -1293,18 +1293,7 @@ describe('a game system is named only by its registry', () => {
     'frontend/src/components/campaign/npc-stat-blocks/StatBlockEditor.tsx',
     'frontend/src/components/campaign/npc-stat-blocks/StatBlockViewer.tsx',
     'frontend/src/components/campaign/npc-stat-blocks/creatureModel.ts',
-    'frontend/src/components/character-sheets/CharacterSheetRouter.tsx',
-    'frontend/src/components/character/CharacterSheetEditorModal.tsx',
-    'frontend/src/components/character/CharacterSheetViewerModal.tsx',
-    'frontend/src/components/character/NewCharacterModal.tsx',
-    'frontend/src/constants/game-systems.ts',
-    'frontend/src/constants/gameContentNotices.ts',
-    'frontend/src/pages/CharacterTemplatesPage.tsx',
-    'frontend/src/types/game-systems/index.ts',
-    'frontend/src/utils/characterRolls.ts',
-    'frontend/src/utils/conditions.ts',
     'frontend/src/utils/npcRolls.ts',
-    'frontend/src/utils/rollModes.ts',
   ];
 
   const ids = SUPPORTED_GAME_SYSTEMS.join('|');

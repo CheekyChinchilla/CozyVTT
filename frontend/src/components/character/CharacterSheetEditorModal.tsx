@@ -15,11 +15,8 @@ import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { CharacterSheetErrorBoundary } from '../character-sheets/ErrorBoundary';
 import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
 
-// Import editor components
-import FifthEditionCharacterEditor from '../character-sheets/fifth-edition/FifthEditionCharacterEditor';
-import FantasyD20CharacterEditor from '../character-sheets/fantasy-d20/FantasyD20CharacterEditor';
-import HorrorD100CharacterEditor from '../character-sheets/horror-d100/HorrorD100CharacterEditor';
-import { FlexibleCharacterSheetEdit } from '../character-sheets/flexible/FlexibleCharacterSheetEdit';
+// The editor of each game system
+import { renderSheetEditor } from '@/game-systems/sheetWindows';
 import { UnsupportedSystemSheet } from '../character-sheets/UnsupportedSystemSheet';
 import { isSupportedOrNoSystem } from '@/constants/game-systems';
 import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
@@ -154,49 +151,13 @@ export default function CharacterSheetEditorModal({
     if (!isSupportedOrNoSystem(character.gameSystem)) {
       return <UnsupportedSystemSheet character={character} />;
     }
-    switch (character.gameSystem) {
-      case 'FIFTH_EDITION':
-        return (
-          <FifthEditionCharacterEditor
-            character={character}
-            onSave={handleSave}
-            onCancel={handleCancel}
-            onDirtyChange={setHasUnsavedChanges}
-            onDone={onClose}
-          />
-        );
-      case 'FANTASY_D20':
-        return (
-          <FantasyD20CharacterEditor
-            character={character}
-            onSave={handleSave}
-            onCancel={handleCancel}
-            onDirtyChange={setHasUnsavedChanges}
-            onDone={onClose}
-          />
-        );
-      case 'HORROR_D100':
-        return (
-          <HorrorD100CharacterEditor
-            character={character}
-            onSave={handleSave}
-            onCancel={handleCancel}
-            onDirtyChange={setHasUnsavedChanges}
-            onDone={onClose}
-          />
-        );
-      default:
-        // Flexible character sheet
-        return (
-          <FlexibleCharacterSheetEdit
-            character={character}
-            onSave={handleSave}
-            onCancel={handleCancel}
-            onDirtyChange={setHasUnsavedChanges}
-            onDone={onClose}
-          />
-        );
-    }
+    return renderSheetEditor(character.gameSystem, {
+      character,
+      onSave: handleSave,
+      onCancel: handleCancel,
+      onDirtyChange: setHasUnsavedChanges,
+      onDone: onClose,
+    });
   };
 
   // Portaled to the body, as the sheet it is opened over is (sheetShell.ts).

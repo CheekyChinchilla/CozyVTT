@@ -242,21 +242,29 @@ describe('the keys only the Horror d100 sheet before 1.7.0 had', () => {
   });
 });
 
-/** The window where a character is made, which asks the server for a starter sheet by template name. */
-const NEW_CHARACTER_WINDOW = 'frontend/src/components/character/NewCharacterModal.tsx';
+/**
+ * Where the starting sheets the window for a new character offers are listed:
+ * each game system's entry in the frontend's registry, and the entry for no
+ * system. The window asks the server for one by its template name.
+ */
+const REGISTRY_ENTRIES = 'frontend/src/game-systems/';
 
-/** The template names a list of the window's options gives, as `value: '<name>'`. */
+/** The template names a list of an entry's starting sheets gives, as `value: '<name>'`. */
 const valuesIn = (options: string): string[] => [...options.matchAll(/value: '([^']+)'/g)].map((match) => match[1]);
 
 /** The template names the window offers, by game system, and for a character with none. */
 function templateNamesSent(): { bySystem: Map<string, string[]>; flexible: string[] } {
-  const text = code.frontend.get(NEW_CHARACTER_WINDOW) ?? '';
   const bySystem = new Map<string, string[]>();
-  for (const [, system, options] of text.matchAll(/\[GameSystem\.(\w+)\]: \[([\s\S]*?)\n {2}\],/g)) {
-    bySystem.set(system, valuesIn(options));
+  let flexible: string[] = [];
+  for (const [rel, text] of code.frontend) {
+    if (!rel.startsWith(REGISTRY_ENTRIES)) continue;
+    const options = /\n {2}starterPresets: \[([\s\S]*?)\n {2}\],/.exec(text);
+    if (!options) continue;
+    const system = /\n {2}id: GameSystem\.(\w+),/.exec(text);
+    if (system) bySystem.set(system[1], valuesIn(options[1]));
+    else if (/\n {2}id: null,/.test(text)) flexible = valuesIn(options[1]);
   }
-  const flexible = /if \(!gameSystem\) \{\s*return \[([\s\S]*?)\];/.exec(text);
-  return { bySystem, flexible: flexible ? valuesIn(flexible[1]) : [] };
+  return { bySystem, flexible };
 }
 
 // The server answers a template name it does not know with the blank sheet,

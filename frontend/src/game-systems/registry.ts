@@ -1,0 +1,86 @@
+/**
+ * The game system registry: one entry for each game system, holding every
+ * answer the page needs about it, and one for a character, template or
+ * campaign with no system.
+ *
+ * What only the page has is here: the names and the tint a system is shown
+ * by, its credits, the starting sheets it offers, its roll modes, its
+ * conditions, the shape of its cones. The entries are entry.ts's types, one
+ * file each. What the server must know too (where a sheet keeps hit points,
+ * how initiative is settled) is asked of `systemRules` in
+ * utils/rules/systemRules.ts, the same file in both projects, by the same
+ * value and with the same answer for no system.
+ *
+ * `systemEntry` takes whatever a character or campaign holds and never
+ * throws: a value that is not a system CozyVTT knows is answered as no
+ * system. Where such a value is shown differently from none, as Unsupported
+ * system, the caller asks `isKnownSystem` first.
+ *
+ * Code that needs to know something about a system asks its entry. An answer
+ * no entry gives yet is added to the entry type, so every system, and no
+ * system, has to give it.
+ *
+ * This file is loaded with the sign-in page, which names the systems in
+ * About CozyVTT, so an entry holds no more than a page that only names a
+ * system should load. What takes more code is beside it, each file with one
+ * answer for every system or the build fails: the rolls of a sheet in
+ * sheetRolls.ts, and the sheets a system is read and edited on in
+ * sheetPages.tsx and sheetWindows.tsx. Nothing this file or an entry
+ * imports may import the registry back, a component, or anything built from
+ * the entries as it loads (constants/game-systems.ts): what an entry needs
+ * from elsewhere is in a file that imports nothing that runs, as
+ * conditionLists.ts and constants/gameContentNotices.ts are.
+ */
+
+import { GameSystem } from '@/types/gameSystem';
+import type { BuiltInSystemEntry, NoSystemEntry, SystemEntry } from './entry';
+import { fifthEdition } from './fifthEdition';
+import { fantasyD20 } from './fantasyD20';
+import { horrorD100 } from './horrorD100';
+import { noSystem } from './noSystem';
+
+export type { BuiltInSystemEntry, NoSystemEntry, StarterPreset, SystemEntry, SystemTint } from './entry';
+
+export const NO_SYSTEM: NoSystemEntry = noSystem;
+
+const BUILT_IN: Readonly<Record<GameSystem, BuiltInSystemEntry>> = {
+  [GameSystem.FIFTH_EDITION]: fifthEdition,
+  [GameSystem.FANTASY_D20]: fantasyD20,
+  [GameSystem.HORROR_D100]: horrorD100,
+};
+
+const SYSTEM_IDS: readonly GameSystem[] = Object.values(GameSystem);
+
+const BUILT_IN_ENTRIES: readonly BuiltInSystemEntry[] = SYSTEM_IDS.map((id) => BUILT_IN[id]);
+
+/**
+ * Whether `value` names a game system this build knows. A character or
+ * campaign stored with the value of a system CozyVTT no longer supports
+ * names one it does not, as can a file made on another instance.
+ */
+export function isKnownSystem(value: unknown): value is GameSystem {
+  return SYSTEM_IDS.some((id) => id === value);
+}
+
+/** The entry of a system; that of no system for null, undefined or a value CozyVTT does not know. */
+export function systemEntry(system: string | null | undefined): SystemEntry {
+  return isKnownSystem(system) ? BUILT_IN[system] : NO_SYSTEM;
+}
+
+/** The entries of the game systems, in the order they are listed. */
+export function builtInEntries(): readonly BuiltInSystemEntry[] {
+  return BUILT_IN_ENTRIES;
+}
+
+/** One answer from each system's entry, keyed by the system, in the order they are listed. */
+export function perSystem<T>(answer: (entry: BuiltInSystemEntry) => T): Record<GameSystem, T> {
+  return {
+    [GameSystem.FIFTH_EDITION]: answer(fifthEdition),
+    [GameSystem.FANTASY_D20]: answer(fantasyD20),
+    [GameSystem.HORROR_D100]: answer(horrorD100),
+  };
+}
+
+/** Each game system's credits, in the order the systems are offered. */
+export const GAME_CONTENT_NOTICES: readonly { system: string; lines: readonly string[] }[] =
+  BUILT_IN_ENTRIES.map((entry) => ({ system: entry.label, lines: entry.notice }));

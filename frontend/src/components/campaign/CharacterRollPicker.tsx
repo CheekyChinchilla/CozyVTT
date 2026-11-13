@@ -24,6 +24,7 @@ import {
 } from '@/utils/characterRolls';
 import { resolveCharacterInitiative } from '@/utils/rules/initiative';
 import { applyRollMode, getModeLabels, ROLL_MODES, systemSupportsAdvantage, type RollMode } from '@/utils/rollModes';
+import { systemEntry } from '@/game-systems/registry';
 import CustomRollFooter from './CustomRollFooter';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { flipOntoScreen } from '@/components/ui/menu';
@@ -327,7 +328,7 @@ export default function CharacterRollPicker({
         {!loading && !error && rolls && (
           <div className="divide-y divide-moss-green/10">
             {/* Headed as the sheet names them: a Horror d100 sheet has characteristics. */}
-            <Section title={gameSystem === 'HORROR_D100' ? 'Characteristics' : 'Abilities'} rolls={rolls.abilities} mode={mode} onRoll={handleRollOption} compact={compact} />
+            <Section title={systemEntry(gameSystem).abilitiesTitle} rolls={rolls.abilities} mode={mode} onRoll={handleRollOption} compact={compact} />
             <Section title="Skills" rolls={rolls.skills} mode={mode} onRoll={handleRollOption} compact={compact} />
             {rolls.savingThrows.length > 0 && (
               <Section title="Saving Throws" rolls={rolls.savingThrows} mode={mode} onRoll={handleRollOption} compact={compact} />

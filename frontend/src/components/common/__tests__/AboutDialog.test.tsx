@@ -8,7 +8,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AboutButton, SOURCE_CODE_URL } from '../AboutDialog';
-import { COZYVTT_ORC_STATEMENTS, GAME_CONTENT_NOTICES, INDEPENDENT_PRODUCT } from '@/constants/gameContentNotices';
+import { COZYVTT_ORC_STATEMENTS, INDEPENDENT_PRODUCT } from '@/constants/gameContentNotices';
+import { GAME_CONTENT_NOTICES } from '@/game-systems/registry';
 import { waitForDialogFocus } from '@/test/dialogFocus';
 import { version } from '../../../../package.json';
 

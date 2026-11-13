@@ -83,7 +83,7 @@ EXEMPT_NOTICE_LINES = {
     'GAME_CONTENT_NOTICES.md': set(ATTRIBUTIONS) | set(ORC_NOTICES),
     'THIRD_PARTY_NOTICES.txt': {f'  {text}' for text in ATTRIBUTIONS + ORC_NOTICES},
     'frontend/src/constants/gameContentNotices.ts': {f'  `{SRD_SENTENCE}`;'}
-    | {f'      `{text}`,' for text in (FANTASY_PLAYER_BOOK, FANTASY_GM_BOOK, D100_RULES) + ORC_NOTICES},
+    | {f'  `{text}`,' for text in (FANTASY_PLAYER_BOOK, FANTASY_GM_BOOK, D100_RULES) + ORC_NOTICES},
     # The check that the notices carry the SRD's sentence holds it.
     'backend/src/__tests__/documentedFacts.test.ts': {f"    '{SRD_SENTENCE}';"},
 }
