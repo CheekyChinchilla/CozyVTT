@@ -143,21 +143,29 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
   system's value, the Horror d100 sheet's stored keys and the schema's
   comments; see its changelog) and left these, to keep that migration to
   what the renames needed:
-  - Indexes for foreign keys that no index starts with:
-    `Message(userId)`, `DiceRoll(userId)`, `MapExploration(userId)`,
-    `CreatureFavorite(creatureId)`, `PersonalNote(campaignId)`,
-    `DiceMacro(campaignId)` and `CampaignInvitation(campaignId)`. Deleting an
-    account or a campaign reads through each of those tables in full, and chat
-    and dice history grow for as long as an instance runs. Not slow at the
-    sizes seen so far.
-  - The two indexes that repeat a unique index on the same column:
-    `User_email_idx` and `PasswordResetToken_token_idx`. They cost every write
-    to those tables and speed up nothing.
+  - **Done** in 1.8.0's migration: indexes for foreign keys that no index
+    started with, `Message(userId)`, `DiceRoll(userId)`,
+    `MapExploration(userId)`, `CreatureFavorite(creatureId)`,
+    `PersonalNote(campaignId)`, `DiceMacro(campaignId)` and
+    `CampaignInvitation(campaignId)`, and with them `Message(recipientId)`
+    and `MapDrawing(authorId)`. Deleting an account or a campaign no longer
+    reads through each of those tables in full.
+  - **Done** in 1.8.0's migration: the two indexes that repeated a unique
+    index on the same column, `User_email_idx` and
+    `PasswordResetToken_token_idx`, are dropped.
   - `Map.baseLayerUrl`, which every create, update and import has set to the
     same address as `imageUrl` since 1.0. Its readers (who may see a picture,
     what uses an asset, the campaign export) move to `imageUrl` first.
-  - `SystemSettings.timezone`, which nothing reads since setup stopped asking
-    for it.
+  - **Done** in 1.8.0's migration: `SystemSettings.timezone`, which nothing
+    read since setup stopped asking for it, is dropped.
+  - Four more foreign keys that no index starts with:
+    `CreatureFavorite(userId)`, `CampaignDocument(linkedById)`,
+    `TokenTemplate(createdById)` and `Campaign(currentMapId)`. Deleting an
+    account or a map reads each of those tables in full; all four are small.
+  - Four indexes that repeat the leading column or columns of a unique index
+    on the same table: `MapExploration_mapId_idx`,
+    `CampaignMembership_userId_idx`, `CampaignDocument_campaignId_idx` and
+    `CreatureFavorite_campaignId_userId_idx`.
 
 - **A backup of tens of thousands of uploaded files is slow to make.** yazl,
   which writes backups, looks through every entry before the one it writes

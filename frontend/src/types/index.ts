@@ -385,7 +385,6 @@ export interface SystemStats {
 export interface AdminSystemSettings {
   id: string;
   instanceName: string;
-  timezone: string;
   allowRegistration: boolean;
   requireAdminApproval: boolean;
   themeId: string;

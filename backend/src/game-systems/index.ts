@@ -1,34 +1,39 @@
 /**
- * The game systems a character or campaign can be set to.
+ * The game systems CozyVTT ships: the ones a character or campaign can be
+ * set to until an administrator can import more.
  *
- * Declared once, as the GameSystem enum in prisma/schema.prisma; this module
- * re-exports Prisma's so the rest of the backend imports it from one place.
- * What each system's sheet holds is decided by its Zod schema in
- * validators/game-systems/, and everything else the server knows about a
- * system is in its entry in registry.ts.
+ * Declared once, as BUILT_IN_SYSTEM_IDS in utils/rules/systemRules.ts, which
+ * both projects share; GameSystem here names each by its stored value, so
+ * the rest of the backend imports it from one place. What each system's
+ * sheet holds is decided by its Zod schema in validators/game-systems/, and
+ * everything else the server knows about a system is in its entry in
+ * registry.ts.
  *
- * Until 1.7.0 the enum held one value more, that of an unreleased system;
- * 1.7.0's migration gave its rows no system and dropped it, so every value
- * the enum holds is supported, and no stored row holds any other. Requests
- * may still name a system by the value an older version used
+ * In the database a game system is a row of InstalledGameSystem, and a
+ * campaign, a character, a template and a creature name one by its id, so
+ * what a row holds is text: `string | null`, not this type. Every system has
+ * its row: the migration that made the table inserts them, and
+ * ensureBuiltInSystems (services/builtInSystems.ts) inserts any that is
+ * missing before the server listens.
+ *
+ * Requests may still name a system by the value an older version used
  * (legacy/gameSystemAliases.ts). isSupportedGameSystem tells a supported
- * system from any other value a request or a file gives.
+ * system from any other value a request, a file or a row gives.
  */
-import { GameSystem } from '@prisma/client';
 import { BUILT_IN_SYSTEM_IDS, type BuiltInSystemId } from '../utils/rules/systemRules';
 
-export { GameSystem };
+/** Each built-in system under its own stored value: `GameSystem.<ID>` is `'<ID>'`. */
+export const GameSystem = Object.freeze(
+  Object.fromEntries(BUILT_IN_SYSTEM_IDS.map((id) => [id, id]))
+) as { readonly [Id in BuiltInSystemId]: Id };
 
-/** `true` when two unions hold the same members. */
-type SameUnion<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+export type GameSystem = BuiltInSystemId;
 
 /**
  * The game systems a character, campaign, template or creature may be given:
- * the ones the rules file lists, which both projects share. The build fails
- * here when they are not exactly the values of the database's enum.
+ * the ones the rules file lists.
  */
-export const SUPPORTED_GAME_SYSTEMS = BUILT_IN_SYSTEM_IDS satisfies
-  SameUnion<BuiltInSystemId, GameSystem> extends true ? readonly GameSystem[] : never;
+export const SUPPORTED_GAME_SYSTEMS: readonly GameSystem[] = BUILT_IN_SYSTEM_IDS;
 
 export type SupportedGameSystem = (typeof SUPPORTED_GAME_SYSTEMS)[number];
 

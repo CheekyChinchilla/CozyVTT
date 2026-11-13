@@ -16,7 +16,6 @@
  */
 
 import type { Prisma } from '@prisma/client';
-import type { GameSystem } from '../game-systems';
 import { systemEntry } from '../game-systems/registry';
 import { prisma } from '../config/database';
 import { toJson } from './prisma-json';
@@ -26,13 +25,13 @@ import { toJson } from './prisma-json';
  * rules list its GM-only fields as top-level keys of the sheet; none lists
  * more than one, and the functions here handle one.
  */
-function gmOnlyField(gameSystem: GameSystem | null): string | undefined {
+function gmOnlyField(gameSystem: string | null): string | undefined {
   const [field] = systemEntry(gameSystem).rules.gmOnlyFields;
   return field;
 }
 
 /** A stored sheet as it is read: one in an older shape converted in memory, nothing written. */
-function sheetAsRead(gameSystem: GameSystem | null, data: Prisma.JsonValue): Prisma.JsonValue {
+function sheetAsRead(gameSystem: string | null, data: Prisma.JsonValue): Prisma.JsonValue {
   return systemEntry(gameSystem).sheetConversion?.asRead(data) ?? data;
 }
 
@@ -41,7 +40,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** The sheet with its GM-only field taken out; any other sheet as it is. */
-export function sheetWithoutGmNotes<T>(gameSystem: GameSystem | null, data: T): T {
+export function sheetWithoutGmNotes<T>(gameSystem: string | null, data: T): T {
   const field = gmOnlyField(gameSystem);
   if (!field || !isPlainObject(data) || !(field in data)) return data;
   const { [field]: _dropped, ...rest } = data;
@@ -52,7 +51,7 @@ export function sheetWithoutGmNotes<T>(gameSystem: GameSystem | null, data: T): 
  * The sheet a save by someone other than the GM stores: what they sent,
  * with the GM-only field as it was stored, whatever they sent for it.
  */
-export function sheetKeepingGmNotes(gameSystem: GameSystem | null, incoming: unknown, stored: unknown): unknown {
+export function sheetKeepingGmNotes(gameSystem: string | null, incoming: unknown, stored: unknown): unknown {
   const field = gmOnlyField(gameSystem);
   if (!field || !isPlainObject(incoming)) return incoming;
   const without = sheetWithoutGmNotes(gameSystem, incoming);
@@ -65,7 +64,7 @@ export function sheetKeepingGmNotes(gameSystem: GameSystem | null, incoming: unk
  * anyone else never gets it. A Horror d100 sheet still in the shape before
  * 1.7.0 is sent converted, and nothing is written.
  */
-export function characterForReader<C extends { gameSystem: GameSystem | null; data: Prisma.JsonValue }>(
+export function characterForReader<C extends { gameSystem: string | null; data: Prisma.JsonValue }>(
   stored: C,
   isGm: boolean
 ): C {
@@ -108,6 +107,6 @@ export async function isGmOf(userId: string, campaignId: string | null): Promise
 }
 
 /** Whether a game system's sheets have a GM-only field at all. */
-export function hasGmNotes(gameSystem: GameSystem | null): boolean {
+export function hasGmNotes(gameSystem: string | null): boolean {
   return gmOnlyField(gameSystem) !== undefined;
 }

@@ -27,11 +27,11 @@ process.env.UPLOAD_DIR = UPLOAD_DIR;
 
 import { randomUUID } from 'crypto';
 import request from 'supertest';
-import { AssetType, GameSystem } from '@prisma/client';
+import { AssetType } from '@prisma/client';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { getBlankCharacterTemplate } from '../../validators/game-systems';
-import { GameSystem as AppGameSystem } from '../../game-systems';
+import { GameSystem } from '../../game-systems';
 
 const app = createTestApp();
 
@@ -46,7 +46,7 @@ let gm: ReturnType<typeof request.agent>;
 const assetIds: string[] = [];
 
 const commoner = { ac: 10, hpMax: 4, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 14, cha: 10 }, challengeRating: '0' };
-const fifthEditionSheet = { ...(getBlankCharacterTemplate(AppGameSystem.FIFTH_EDITION) as Record<string, unknown>), characterName: 'Picture Hero' };
+const fifthEditionSheet = { ...(getBlankCharacterTemplate(GameSystem.FIFTH_EDITION) as Record<string, unknown>), characterName: 'Picture Hero' };
 
 /**
  * A global asset the GM uploaded, so every read check passes, the character

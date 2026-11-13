@@ -15,7 +15,7 @@ import fs from 'fs';
 import path from 'path';
 import { io as ioc } from 'socket.io-client';
 import { prisma } from '../../config/database';
-import { Prisma, GameSystem } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { toJson, readTokens } from '../../utils/prisma-json';
 import { clearState as clearCombatState } from '../initiativeState';
 import {
@@ -753,7 +753,7 @@ describe('initiative', () => {
     /** Attach a character to the player's token so the server can find it. */
     async function linkCharacter(gameSystem: string, data: unknown) {
       const character = await prisma.character.create({
-        data: { userId: player1Id, campaignId, name: 'Initiative Test', gameSystem: gameSystem as GameSystem, data: toJson(data) },
+        data: { userId: player1Id, campaignId, name: 'Initiative Test', gameSystem, data: toJson(data) },
       });
       const map = await prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
       const tokens = readTokens(map.tokens).map((t) =>

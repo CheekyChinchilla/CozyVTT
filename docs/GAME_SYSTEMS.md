@@ -32,13 +32,13 @@ CozyVTT currently ships three systems you can choose: **5E**, **Fantasy d20** an
 
 ## How a game system is wired
 
-A character's data is stored as an unstructured JSON blob on the `Character.data` column. The `Character.gameSystem` column (a Prisma enum) tells the rest of the app how to interpret that blob. Nothing about the JSON is enforced by the database — **the Zod schema is the single enforcement point** and runs on every character create/update.
+A character's data is stored as an unstructured JSON blob on the `Character.data` column. The `Character.gameSystem` column tells the rest of the app how to interpret that blob: it holds the id of the system's row in the `InstalledGameSystem` table, or nothing for a Flexible sheet. Nothing about the JSON is enforced by the database — **the Zod schema is the single enforcement point** and runs on every character create/update.
 
 So a game system in CozyVTT is a stored value and the four things that answer for it:
 
 | Piece | Location | What it holds |
 |---|---|---|
-| The **stored value** | The `GameSystem` enum in `backend/prisma/schema.prisma`, `BUILT_IN_SYSTEM_IDS` in `utils/rules/systemRules.ts`, and the frontend's enum in `frontend/src/types/gameSystem.ts` | The identifier a character, campaign, template or creature is stored and sent with |
+| The **stored value** | `BUILT_IN_SYSTEM_IDS` in `utils/rules/systemRules.ts`, the frontend's enum in `frontend/src/types/gameSystem.ts`, and the system's row in the database's `InstalledGameSystem` table | The identifier a character, campaign, template or creature is stored and sent with |
 | Its **rules** | `utils/rules/systemRules.ts`, with the rules files beside it (`fifthEdition.ts`, `fantasyD20.ts`, `horrorD100.ts`, `initiative.ts`, `hitPoints.ts`). Each is the same file in `backend/src/utils/rules/` and `frontend/src/utils/rules/` | What the server and the page must both know: the sheet field that holds the character's name, the fields only the GM reads, where the sheet keeps hit points and how they change, whether it tracks hit dice, the scale of its stat blocks, and how it settles initiative |
 | Its **server entry** | `backend/src/game-systems/registry.ts` | What only the server has: the Zod schema its sheets are checked by (`validators/game-systems/`), its starter templates (`utils/character-templates/`), and, for a system an older version stored sheets of, their conversion, the move of their old fields and what one looks like with no system recorded |
 | Its **browser entry** | `frontend/src/game-systems/`: the system's own file, named in `registry.ts`, and its line in `sheetRolls.ts`, `sheetPages.tsx`, `sheetWindows.tsx`, `creatureRolls.ts` and `statBlocks.tsx` | What only the page has: labels, tint, credits, starting sheets, roll modes, conditions, the cone and diagonal rules, the creature model, and which sheet, rolls and stat block to draw |
@@ -52,7 +52,7 @@ So a game system in CozyVTT is a stored value and the four things that answer fo
 
 **What holds a new system to all of it.** Two things, which is why this guide lists no code point one by one:
 
-- **The build fails until every answer is given.** Adding the enum value breaks the backend build in `game-systems/index.ts` until `BUILT_IN_SYSTEM_IDS` lists it. Listing it there breaks both builds until the system has its rules in `systemRules.ts`, its entry in the server's registry, and, once the frontend's enum has the value, its entry in the browser's registry and its line in each of the five files beside it. The entry types have no optional member: an answer a system does not have is written as `null`, `false` or an empty list. The backend build also fails in three places in the tests that are typed by game system: `__tests__/helpers/openContentNames.ts`, and `RULES_ELEMENTS` and `SYSTEM_NAMES` in `exampleContent.test.ts`.
+- **The build fails until every answer is given.** Listing the value in `BUILT_IN_SYSTEM_IDS` breaks both builds until the system has its rules in `systemRules.ts`, its entry in the server's registry, and, once the frontend's enum has the value, its entry in the browser's registry and its line in each of the five files beside it. The entry types have no optional member: an answer a system does not have is written as `null`, `false` or an empty list. The backend build also fails in three places in the tests that are typed by game system: `__tests__/helpers/openContentNames.ts`, and `RULES_ELEMENTS` and `SYSTEM_NAMES` in `exampleContent.test.ts`.
 - **A test fails when any other file names the system.** `describe('a game system is named only by its registry')` in `backend/src/__tests__/keepInStep.test.ts` reads every source file of both projects and fails for one that writes a system's identifier unless the file is in its `ALLOWED` list: the two `game-systems/` folders, `systemRules.ts`, the `legacy/` folders, a file whose name begins with the system's (`fantasyD20-templates.ts`, `HorrorD100StatBlockView.tsx`), a system's sheet folder under `components/character-sheets/`, the frontend's `types/gameSystem.ts` and `types/game-systems/index.ts`, and the bundled creatures in `services/creatureSeed.ts`. The same test fails when anything on the server but the registry imports `legacy/sheetConversion.ts`. So code that needs to know something new about a system adds a member to the entry type, which every system and the entry of no system then have to answer.
 
 ### Design principle: almost everything is optional
@@ -381,7 +381,7 @@ Each system has one name, written in the form the table gives for each kind of f
 
 | Thing | Convention | Examples |
 |-------|-----------|----------|
-| Prisma / TS enum value | `SCREAMING_SNAKE` | `FIFTH_EDITION`, `HORROR_D100`: the values the database stores |
+| Stored value / TS enum value | `SCREAMING_SNAKE` | `FIFTH_EDITION`, `HORROR_D100`: the values the database stores |
 | Backend file stem | camelCase | `fifthEdition.ts`, `fantasyD20.ts`, `horrorD100.ts` |
 | Character-data type | `PascalCase…CharacterData` | `FifthEditionCharacterData`, `FantasyD20CharacterData` |
 | Zod schema const | `camelCase…CharacterDataSchema` | `fantasyD20CharacterDataSchema` |
@@ -398,61 +398,50 @@ This guide uses a running example system with id **`mySystem`**, folder **`my-sy
 
 **Settle the game content.** Every condition in [Game content sources](#game-content-sources) is met before the first line is written. If one cannot be met, open an issue and stop.
 
-**Agree the schema change.** A new game system adds a value to a database enum, which is a schema change. Open an issue and agree it with the maintainer before you write the migration. The same goes for a new npm package, which also brings its licence entries ([CONTRIBUTING.md](CONTRIBUTING.md)).
+**Agree the migration.** A new game system adds a row to a database table with a migration. Open an issue and agree it with the maintainer before you write it. The same goes for a new npm package, which also brings its licence entries ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ---
 
 ## The stored value
 
-The identifier is written in three places, which tests and the build hold equal: the database enum, the list in the rules file and the frontend's enum.
-
-### The database enum
-
-Add the value to `backend/prisma/schema.prisma`:
-
-```prisma
-enum GameSystem {
-  FIFTH_EDITION
-  FANTASY_D20
-  HORROR_D100
-  MY_SYSTEM          // ← add
-}
-```
+The identifier is written in three places, which tests and the build hold equal: the list in the rules file, the frontend's enum, and the system's row in the database.
 
 Until 1.7.0 the systems had other values; its migration renamed them, and `backend/src/legacy/gameSystemAliases.ts` reads the old ones wherever a request, archive or file still sends them. A new system needs no entry there.
 
-Then create the migration as [Running Migrations](DEVELOPMENT.md#running-migrations) describes. On a database the backend has never started against, in a terminal that can answer questions:
+### The list in the rules file
+
+Add the value to `BUILT_IN_SYSTEM_IDS` in `utils/rules/systemRules.ts`, in both copies of that file. `backend/src/game-systems/index.ts` builds its `GameSystem` (each system under its own stored value, `GameSystem.MY_SYSTEM`) and `SUPPORTED_GAME_SYSTEMS` from that list, so the value reaches every backend file from there. The build then fails until the system has its rules ([The rules](#the-rules)) and its entry in the server's registry ([The server entry](#the-server-entry)). The request schemas take only those values. A stored row's system is text (`string | null`), so code that reads one asks `isSupportedGameSystem` before using it as one of the list, or asks `systemEntry` in `game-systems/registry.ts`, which answers a value it does not know as it answers no system.
+
+### The row in the database
+
+A campaign, a character, a character template and a creature each name their system in a `gameSystem` column, which holds the id of a row of `InstalledGameSystem` and refers to it: the database refuses a system that has no row, and refuses to delete a row while anything names it. So a new system needs its row, and a migration inserts it. `schema.prisma` does not change.
+
+Make the migration's folder by hand, named with the time in UTC, and write its one statement:
 
 ```bash
 cd backend
-npx prisma migrate dev --name add_my_system
-npx prisma generate
+mkdir prisma/migrations/$(date -u +%Y%m%d%H%M%S)_add_my_system
 ```
-
-If `migrate dev` reports drift and offers a reset, answer no: a reset deletes everything in that database. Generate the migration with `prisma migrate diff` into a scratch database instead; the same section shows how.
-
-`prisma generate` regenerates the Prisma client so its `GameSystem` enum includes your value. The backend imports that enum from `@prisma/client`, or through `game-systems/index.ts`. Since Prisma 7, `migrate dev` no longer generates the client itself.
-
-The migration holds this one statement and nothing else that uses the value, because PostgreSQL does not let a new enum value be used in the transaction that adds it:
 
 ```sql
-ALTER TYPE "GameSystem" ADD VALUE 'MY_SYSTEM';
+-- prisma/migrations/<timestamp>_add_my_system/migration.sql
+INSERT INTO "InstalledGameSystem" ("id", "builtIn", "updatedAt") VALUES
+  ('MY_SYSTEM', true, CURRENT_TIMESTAMP)
+ON CONFLICT ("id") DO NOTHING;
 ```
 
-PostgreSQL cannot remove an enum value, so going back to an older release after this upgrade means restoring a backup taken before it. Then:
+`ON CONFLICT ... DO NOTHING` matters: the backend also inserts the row of any system in `BUILT_IN_SYSTEM_IDS` that has none before it listens (`ensureBuiltInSystems` in `src/services/builtInSystems.ts`), which is how a database laid out by `prisma db push`, such as the test database, gets its rows. `src/__tests__/installedGameSystemsMigration.test.ts` fails until the rows the migrations insert are exactly the systems the list holds.
 
-- Check that the migrations and the schema agree, as CI does. With `SHADOW_DATABASE_URL` set (see [Running Migrations](DEVELOPMENT.md#running-migrations)), this fails on any difference:
+An older release does not know the new system: it reads a character of it as one with no system. So going back to an older release once the system is in use means restoring a backup taken before the upgrade. Then:
+
+- Check that the migrations and the schema still agree, as CI does. With `SHADOW_DATABASE_URL` set (see [Running Migrations](DEVELOPMENT.md#running-migrations)), this fails on any difference; `src/__tests__/migrationsMatchSchema.test.ts` runs the same check in the suite:
 
   ```bash
   npx prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --exit-code
   ```
 
-- Describe the migration in `backend/DATABASE_MIGRATIONS.md`, including that going back means restoring a backup, and add the value to the enum table in `backend/prisma/README.md`.
+- Describe the migration in `backend/DATABASE_MIGRATIONS.md`, including that going back means restoring a backup.
 - Say under the changelog's **Upgrading** heading that there is a database change, made by itself on the first start.
-
-### The list in the rules file
-
-`backend/src/game-systems/index.ts` re-exports Prisma's `GameSystem`, so the value reaches every backend file through `prisma generate`. `SUPPORTED_GAME_SYSTEMS` in the same file is `BUILT_IN_SYSTEM_IDS` from `utils/rules/systemRules.ts`, so add the value there, in both copies of that file. The build fails while that list and the database enum differ, and then until the system has its rules ([The rules](#the-rules)) and its entry in the server's registry ([The server entry](#the-server-entry)). The request schemas take only those values, and code that reads a stored row asks `isSupportedGameSystem` before using its system, or asks `systemEntry` in `game-systems/registry.ts`, which answers a value it does not know as it answers no system.
 
 ### The frontend's enum
 
@@ -467,7 +456,7 @@ export enum GameSystem {
 }
 ```
 
-`backend/src/__tests__/keepInStep.test.ts` checks that it names exactly the values of `SUPPORTED_GAME_SYSTEMS`, in the same order, and that the database enum holds exactly those values. The frontend build then fails until the system has its sheet type ([The sheet](#the-sheet)) and its entry in the browser's registry ([The browser entry](#the-browser-entry)).
+`backend/src/__tests__/keepInStep.test.ts` checks that it names exactly the values of `SUPPORTED_GAME_SYSTEMS`, in the same order. The frontend build then fails until the system has its sheet type ([The sheet](#the-sheet)) and its entry in the browser's registry ([The browser entry](#the-browser-entry)).
 
 ---
 
@@ -1038,10 +1027,10 @@ The build fails until the rules and both entries answer every member, and the te
   - [ ] Every feature that expresses ORC rules offered under the ORC License (condition 7)
   - [ ] The numbers and the sheet's structure from the open document too (condition 8)
   - [ ] The licence of every source the content passes through checked (condition 9)
-- [ ] The schema change agreed with the maintainer in an issue, and any new npm package
+- [ ] The migration agreed with the maintainer in an issue, and any new npm package
 
 **Backend**
-- [ ] The stored value: `prisma/schema.prisma`, the `GameSystem` value; a migration of one `ALTER TYPE … ADD VALUE`; `prisma generate`; `migrate diff --exit-code` clean
+- [ ] The stored value's row: a migration of one `INSERT INTO "InstalledGameSystem" … ON CONFLICT DO NOTHING`; `migrate diff --exit-code` clean
 - [ ] The rules: `utils/rules/systemRules.ts` (two copies, kept identical), the value in `BUILT_IN_SYSTEM_IDS` and the system's rules in `BUILT_IN_RULES`; its initiative rule in `utils/rules/initiative.ts` (two copies); any rules module of your own, in both projects, with its parity test
 - [ ] The schema: `validators/game-systems/mySystem.schema.ts`, every text field limited and every list a `sheetList`, with the inferred type; imported and re-exported in `validators/game-systems/index.ts`
 - [ ] The templates: `utils/character-templates/mySystem-templates.ts`, with `getMySystemTemplates` and `getMySystemTemplate`

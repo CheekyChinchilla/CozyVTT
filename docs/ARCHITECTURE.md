@@ -151,6 +151,8 @@ src/
 │   │                  backups and restore
 │   └── adminStorage.ts Admin: files in the uploads folder that no asset names
 ├── services/          Business logic (called by routes and WebSocket handlers)
+│                      builtInSystems.ts inserts the row of each built-in game system that
+│                      has none, before the server listens
 ├── validators/        Zod validation schemas (one per domain, incl. game-systems/)
 ├── websocket/
 │   ├── index.ts       initializeWebSocket: the Socket.io server, the Express session
@@ -218,7 +220,7 @@ src/
 │   │                     close sockets, database and session store, then exit; an error nothing caught is
 │   │                     logged before the process exits 1
 │   └── logger.ts         Winston logger configuration
-├── game-systems/      The GameSystem enum and the three supported systems (index.ts), and
+├── game-systems/      GameSystem and the three supported systems (index.ts), and
 │                      registry.ts: one entry for each system, and one for no system, holding
 │                      what the server knows of it (its rules from utils/rules/systemRules.ts,
 │                      the sheet schema, the starter templates, the conversion of sheets an
@@ -526,7 +528,7 @@ erDiagram
         string id PK
         string name
         string description
-        GameSystem gameSystem
+        string gameSystem FK
         CampaignStatus status
         string ownerId FK
         string currentMapId FK
@@ -558,7 +560,7 @@ erDiagram
         string userId FK
         string campaignId FK
         string name
-        GameSystem gameSystem
+        string gameSystem FK
         json data
         string tokenImageUrl
     }
@@ -567,7 +569,7 @@ erDiagram
         string id PK
         string name
         string description
-        GameSystem gameSystem
+        string gameSystem FK
         json data
         string tokenImageUrl
         string createdById FK
@@ -647,6 +649,8 @@ erDiagram
         string userId FK
         string expression
         int result
+        int target
+        string outcome
         bool secret
     }
 
@@ -683,7 +687,7 @@ erDiagram
     CreatureTemplate {
         string id PK
         string name
-        GameSystem gameSystem
+        string gameSystem FK
         string source
         string challengeRating
         string creatureType
@@ -720,6 +724,17 @@ erDiagram
         string assetId FK
         string linkedById FK
         datetime createdAt
+    }
+
+    InstalledGameSystem {
+        string id PK
+        bool builtIn
+        bool enabled
+        string name
+        string version
+        json definition
+        string checksum
+        string importedById FK
     }
 
     SystemSettings {
@@ -785,6 +800,11 @@ erDiagram
     Asset ||--o{ DocumentPicture : "names, as a document"
     Asset ||--o{ DocumentPicture : "is named in"
     User ||--o{ CampaignDocument : "linked by"
+    InstalledGameSystem ||--o{ Campaign : "is the system of"
+    InstalledGameSystem ||--o{ Character : "is the system of"
+    InstalledGameSystem ||--o{ CharacterTemplate : "is the system of"
+    InstalledGameSystem ||--o{ CreatureTemplate : "is the system of"
+    User ||--o{ InstalledGameSystem : "imported"
 ```
 
 ### Key Schema Notes
@@ -1325,7 +1345,7 @@ Every question the app asks about a game system is answered by a registry: one e
 | `legacy/gameSystemAliases.ts`, `legacy/retiredGameSystem.ts` | `backend/src/__tests__/keepInStep.test.ts` |
 | `utils/formula.ts` (see [Formulas](#formulas)) | `backend/src/__tests__/keepInStep.test.ts` |
 
-The list of systems is written three times, in the database enum, in `BUILT_IN_SYSTEM_IDS` and in the frontend's `GameSystem` enum: the backend build fails when the first two differ (`game-systems/index.ts`), and `keepInStep.test.ts` when the frontend's differs.
+The list of systems is written in `BUILT_IN_SYSTEM_IDS`, which the backend's `GameSystem` is built from (`game-systems/index.ts`), and in the frontend's `GameSystem` enum; `keepInStep.test.ts` fails when the frontend's differs. In the database each system is a row of `InstalledGameSystem`, which a campaign, a character, a template and a creature name by its id in `gameSystem`, a foreign key that refuses the delete of a system in use. The rows of the built-in systems come from the migrations, held to the list by `installedGameSystemsMigration.test.ts`, and `ensureBuiltInSystems` (`services/builtInSystems.ts`) inserts any that is missing before the server listens. The table also has the columns an imported package's row will hold.
 
 **What keeps it so.** The entry types have no optional member, so a new answer added to one fails the build until every system and the entry of no system give it. `describe('a game system is named only by its registry')` in `backend/src/__tests__/keepInStep.test.ts` reads every source file of both projects and fails for one that writes a system's identifier outside its list of allowed files, each with its reason: the two `game-systems/` folders, `systemRules.ts`, the `legacy/` folders, a file named for the one system it belongs to, a system's sheet folder, the frontend's enum and its map of sheet types, and the bundled creatures. It also fails when anything on the server but the registry imports the conversion of older sheets (`legacy/sheetConversion.ts`).
 
@@ -1344,9 +1364,9 @@ utils/character-templates/            {System}CharacterSheet.tsx  ← the sheet
   {system}-templates.ts               (optionally split into a
   Named starting templates             …View / …Editor / components/ set)
 
-prisma/schema.prisma                game-systems/registry.ts
-  The GameSystem enum, which          The system's entry: labels, tint,
-  game-systems/index.ts re-exports    credits, starting sheets, roll modes,
+prisma/migrations/                  game-systems/registry.ts
+  The system's row in                 The system's entry: labels, tint,
+  InstalledGameSystem                 credits, starting sheets, roll modes,
                                       conditions, cone rule and creature
 game-systems/registry.ts              model, which constants/game-systems.ts
   The system's entry: its rules,      builds the labels and the

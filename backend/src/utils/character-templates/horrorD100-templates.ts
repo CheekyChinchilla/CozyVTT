@@ -8,7 +8,7 @@
  * from the open d100 rules' list of professions.
  */
 
-import { GameSystem } from '@prisma/client';
+import { GameSystem } from '../../game-systems';
 import { HORROR_D100_BLASPHEMOUS_LORE, HORROR_D100_HUMAN_MOVE, horrorD100NewSkills } from '../rules/horrorD100';
 import type { CharacterTemplate } from './types';
 

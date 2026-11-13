@@ -173,11 +173,13 @@
  * one by one, and one missing there is a change players are never sent. The
  * types are declared in each package, and compared here.
  *
- * The game systems. The database decides them (the GameSystem enum in
- * prisma/schema.prisma), the backend re-exports Prisma's, and the frontend
- * declares its own enum, which has to name the systems the backend supports
- * (SUPPORTED_GAME_SYSTEMS in game-systems/index.ts). Since 1.7.0's migration
- * the database enum holds exactly those. The values older versions used are
+ * The game systems. The rules file both projects share lists the ones
+ * CozyVTT ships (BUILT_IN_SYSTEM_IDS in utils/rules/systemRules.ts); the
+ * backend names each by its stored value (GameSystem in
+ * game-systems/index.ts), and the frontend declares its own enum, which has
+ * to name the same ones. In the database each is a row of
+ * InstalledGameSystem, and a model that names a system refers to a row; the
+ * schema has no enum of them. The values older versions used are
  * read through an alias table, held once in each package
  * (legacy/gameSystemAliases.ts), and the two copies are the same file.
  *
@@ -233,7 +235,8 @@ import {
 } from '../validators/drawings';
 import { UVTT_IMPORT_MAX_WAIT_MS, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/uvttImportQueue';
 import { Prisma, type MapDrawing } from '@prisma/client';
-import { SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
+import { GameSystem, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
+import { BUILT_IN_SYSTEM_IDS } from '../utils/rules/systemRules';
 import { drawingForArchive } from '../services/mapDrawings';
 import { MAP_FIELDS_SENT_TO_EVERYONE, MAP_FIELDS_DECIDED_PER_RECIPIENT, MAP_FIELDS_NEVER_SENT } from '../utils/spirit-layer';
 import { PASSWORD_FIELDS } from '../middleware/nulCharacter';
@@ -1236,10 +1239,9 @@ describe('the fields of a wall and a light', () => {
 });
 
 describe('the game systems', () => {
-  const prismaBlock = /enum GameSystem \{([^}]*)\}/.exec(read('backend/prisma/schema.prisma'));
+  const schema = read('backend/prisma/schema.prisma');
   const frontendBlock = /export enum GameSystem \{([^}]*)\}/.exec(read('frontend/src/types/gameSystem.ts'));
-  if (!prismaBlock || !frontendBlock) throw new Error('a GameSystem enum moved; update this test');
-  const prisma = prismaBlock[1].split('\n').map((l) => l.replace(/\/\/.*$/, '').trim()).filter(Boolean);
+  if (!frontendBlock) throw new Error('the frontend\'s GameSystem enum moved; update this test');
 
   it('are the supported ones in the frontend', () => {
     const frontend = [...frontendBlock[1].matchAll(/(\w+)\s*=\s*'(\w+)'/g)].map((m) => {
@@ -1249,9 +1251,23 @@ describe('the game systems', () => {
     expect(frontend).toEqual([...SUPPORTED_GAME_SYSTEMS]);
   });
 
-  it('are the ones the database schema holds, and no more', () => {
-    expect(prisma).toEqual([...SUPPORTED_GAME_SYSTEMS]);
-    expect(prisma.every((value) => isSupportedGameSystem(value))).toBe(true);
+  it('are the ones the rules file lists, each named by its own stored value', () => {
+    expect([...SUPPORTED_GAME_SYSTEMS]).toEqual([...BUILT_IN_SYSTEM_IDS]);
+    expect(Object.entries(GameSystem)).toEqual(BUILT_IN_SYSTEM_IDS.map((id) => [id, id]));
+    expect(BUILT_IN_SYSTEM_IDS.every((value) => isSupportedGameSystem(value))).toBe(true);
+  });
+
+  // The database lists them as rows of InstalledGameSystem, which the
+  // migration and ensureBuiltInSystems insert from the same list
+  // (installedGameSystemsMigration.test.ts, builtInSystems.test.ts).
+  it('are no enum of the database schema: each model that names one refers to a row, which cannot go while it is named', () => {
+    expect(schema).not.toMatch(/\benum GameSystem\b/);
+    const naming = [...schema.matchAll(/\nmodel (\w+) \{([\s\S]*?)\n\}/g)].filter(([, , body]) => /^\s+gameSystem\s/m.test(body));
+    expect(naming.map(([, model]) => model).sort()).toEqual(['Campaign', 'Character', 'CharacterTemplate', 'CreatureTemplate']);
+    for (const [, , body] of naming) {
+      expect(body).toMatch(/^\s+gameSystem\s+String\?$/m);
+      expect(body).toMatch(/^\s+system\s+InstalledGameSystem\?\s+@relation\(fields: \[gameSystem\], references: \[id\], onDelete: Restrict\)$/m);
+    }
   });
 
   it('are read from the values older versions used by the same alias table in the browser and on the server', () => {

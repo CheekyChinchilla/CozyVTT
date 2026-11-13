@@ -66,12 +66,6 @@ enum LogLevel {
   CRITICAL
 }
 
-enum GameSystem {
-  FIFTH_EDITION
-  FANTASY_D20
-  HORROR_D100
-}
-
 enum InvitationStatus {
   PENDING
   ACCEPTED
@@ -152,8 +146,7 @@ model User {
   mapExplorations     MapExploration[]
   drawings            MapDrawing[]
   documentLinks       CampaignDocument[]
-
-  @@index([email])
+  importedSystems     InstalledGameSystem[]
 }
 
 // ============================================
@@ -190,7 +183,6 @@ model PasswordResetToken {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([token])
   @@index([userId])
 }
 
@@ -204,8 +196,9 @@ model Campaign {
   description String?        @db.Text
   status      CampaignStatus @default(PREPARATION)
 
-  // Game System
-  gameSystem GameSystem?
+  // Game System: the id of an InstalledGameSystem row; null = Flexible
+  gameSystem String?
+  system     InstalledGameSystem? @relation(fields: [gameSystem], references: [id], onDelete: Restrict)
 
   // Ownership
   ownerId String
@@ -262,6 +255,7 @@ model Campaign {
 
   @@index([ownerId])
   @@index([status])
+  @@index([gameSystem])
 }
 
 model CampaignMembership {
@@ -299,6 +293,7 @@ model CampaignInvitation {
 
   @@unique([userId, campaignId])
   @@index([userId, status])
+  @@index([campaignId])
 }
 
 // ============================================
@@ -338,6 +333,8 @@ model PersonalNote {
   /// The only query shape there is: this user's notes in this campaign, most
   /// recently edited first.
   @@index([userId, campaignId, updatedAt])
+  /// Deleting a campaign finds its notes without reading every note.
+  @@index([campaignId])
 }
 
 model DiceMacro {
@@ -374,6 +371,8 @@ model DiceMacro {
   /// buttons people build muscle memory for; ordering by `updatedAt` the way
   /// notes do would move one to the front every time it was edited.
   @@index([userId, campaignId, createdAt])
+  /// Deleting a campaign finds its saved rolls without reading every one.
+  @@index([campaignId])
 }
 
 model CampaignDocument {
@@ -422,6 +421,54 @@ model Session {
 }
 
 // ============================================
+// GAME SYSTEMS
+// ============================================
+
+/// A game system this instance knows: the three CozyVTT ships (`builtIn`,
+/// whose sheets and rules are code, src/game-systems/registry.ts) and each
+/// package an administrator imported. `Campaign`, `Character`,
+/// `CharacterTemplate` and `CreatureTemplate` name one by its id in
+/// `gameSystem`, or none (a Flexible sheet). A row cannot be deleted while
+/// any of them names it.
+model InstalledGameSystem {
+  /// A built-in's stored value (`FIFTH_EDITION`) or a package's own id
+  /// (`[a-z0-9][a-z0-9-]{2,39}`), which an archive and a character file carry.
+  id String @id
+
+  /// One of the systems CozyVTT ships. Never imported, updated or removed.
+  builtIn Boolean @default(false)
+  /// Off: left out of the pickers; campaigns and characters already on it work as before.
+  enabled Boolean @default(true)
+
+  /// The package's name and version, as its file gives them. Null for a built-in.
+  name    String?
+  version String?
+
+  /// The package as checked and stored, keys in a fixed order. Null for a
+  /// built-in. Up to 1 MB: a list never selects it.
+  definition Json?
+  /// SHA-256 of `definition`, in hex. Null for a built-in.
+  checksum   String?
+  /// `definition` as it was before the last update. Null until one is made.
+  previousDefinition Json?
+
+  /// The administrator who imported it; null for a built-in, and once that
+  /// account is deleted.
+  importedById String?
+  importedBy   User?   @relation(fields: [importedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  campaigns          Campaign[]
+  characters         Character[]
+  characterTemplates CharacterTemplate[]
+  creatureTemplates  CreatureTemplate[]
+
+  @@index([importedById])
+}
+
+// ============================================
 // CHARACTER MANAGEMENT
 // ============================================
 
@@ -436,8 +483,9 @@ model Character {
   campaignId String?
   campaign   Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
 
-  // Game System
-  gameSystem GameSystem?
+  // Game System: the id of an InstalledGameSystem row; null = Flexible
+  gameSystem String?
+  system     InstalledGameSystem? @relation(fields: [gameSystem], references: [id], onDelete: Restrict)
 
   // Character Data
   name          String
@@ -473,7 +521,8 @@ model CharacterTemplate {
   description String? @db.Text
 
   // null = flexible / system-agnostic, matching Character.gameSystem
-  gameSystem GameSystem?
+  gameSystem String?
+  system     InstalledGameSystem? @relation(fields: [gameSystem], references: [id], onDelete: Restrict)
 
   /// Must reference a GLOBAL-scoped asset. A template is visible to everyone,
   /// so a USER-scoped image would 403 for every reader but its owner.
@@ -584,6 +633,8 @@ model MapDrawing {
   createdAt DateTime        @default(now())
 
   @@index([mapId])
+  /// Deleting an account finds its drawings without reading every drawing.
+  @@index([authorId])
 }
 
 /// What one player has explored on one map: the cells their vision has
@@ -602,6 +653,7 @@ model MapExploration {
 
   @@unique([mapId, userId])
   @@index([mapId])
+  @@index([userId])
 }
 
 // ============================================
@@ -713,6 +765,10 @@ model Message {
 
   @@index([campaignId, createdAt])
   @@index([campaignId, recipientId, createdAt])
+  /// Deleting an account finds its messages without reading the whole history.
+  @@index([userId])
+  /// The same for the whispers sent to it.
+  @@index([recipientId])
 }
 
 model DiceRoll {
@@ -736,6 +792,14 @@ model DiceRoll {
   characterName String?
   purpose       String? // e.g., "Attack roll", "Perception check"
 
+  // The check, for a roll made against a target. Both null for any other roll.
+  /// The number the total is compared with.
+  target  Int?
+  /// How the server judged the total against the target: `success` or
+  /// `failure`, checked by the validator so the list can grow. Null when the
+  /// system's check leaves the comparing to the table.
+  outcome String?
+
   // Visibility
   secret Boolean @default(false) // Secret rolls visible only to roller and GM
 
@@ -743,6 +807,8 @@ model DiceRoll {
   rolledAt DateTime @default(now())
 
   @@index([campaignId, rolledAt])
+  /// Deleting an account finds its rolls without reading the whole history.
+  @@index([userId])
 }
 
 // ============================================
@@ -754,7 +820,8 @@ model CreatureTemplate {
 
   // Classification
   name         String
-  gameSystem   GameSystem?
+  gameSystem   String?
+  system       InstalledGameSystem? @relation(fields: [gameSystem], references: [id], onDelete: Restrict)
   source       String      @default("custom") // "srd", "custom", or a homebrew source name
   challengeRating String?  // e.g. "1/4", "5", "20"
 
@@ -809,6 +876,7 @@ model CreatureFavorite {
 
   @@unique([campaignId, userId, creatureId])
   @@index([campaignId, userId])
+  @@index([creatureId])
 }
 
 // ============================================
@@ -874,7 +942,6 @@ model SystemSettings {
 
   // Instance Configuration
   instanceName String  @default("CozyVTT")
-  timezone     String  @default("UTC")
 
   // User Registration Settings
   allowRegistration Boolean @default(false)

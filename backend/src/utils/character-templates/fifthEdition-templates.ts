@@ -3,7 +3,7 @@
  * quick character creation. Every rules element they name is in the SRD 5.1.
  */
 
-import { GameSystem } from '@prisma/client';
+import { GameSystem } from '../../game-systems';
 import type { CharacterTemplate } from './types';
 
 /**

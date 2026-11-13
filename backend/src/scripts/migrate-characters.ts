@@ -18,8 +18,9 @@
 
 // Loads backend/.env, which the database client does not read itself.
 import 'dotenv/config';
-import { PrismaClient, type GameSystem, type Prisma } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import { createPrismaClient } from '../config/prismaClient';
+import type { GameSystem } from '../game-systems';
 import { builtInEntries, systemEntry } from '../game-systems/registry';
 import { toJson } from '../utils/prisma-json';
 
@@ -79,7 +80,7 @@ function inferGameSystem(rawData: unknown): {
 function holdBack(
   confidence: 'high' | 'medium' | 'low',
   inferred: GameSystem,
-  campaign: { gameSystem: GameSystem | null } | null
+  campaign: { gameSystem: string | null } | null
 ): string | null {
   if (confidence !== 'high') return `${confidence}-confidence guess, never applied`;
   if (campaign && campaign.gameSystem === null) return 'in a Flexible campaign, which a typed character cannot stay in';

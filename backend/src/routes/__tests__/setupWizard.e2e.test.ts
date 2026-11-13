@@ -177,7 +177,7 @@ describe('running setup', () => {
     expect(settings.setupCompleted).toBe(true);
     expect(settings.instanceName).toBe('Tuesday Table');
     expect(settings.allowRegistration).toBe(true);
-    expect(settings.timezone).toBe('UTC');
+    expect(settings).not.toHaveProperty('timezone');
   });
 
   it('opens the API once it has run', async () => {
