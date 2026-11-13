@@ -47,7 +47,7 @@ function expectWellFormed(result: PackageReadResult): void {
   expect(result.issues.length).toBeLessThanOrEqual(PACKAGE_ISSUES_LISTED);
   for (const issue of result.issues) {
     expect(issue.reason).toMatch(/^[\x20-\x7e]{1,400}$/);
-    expect(issue.path).toMatch(/^[\x20-\x7e]{0,2100}$/);
+    expect(issue.path).toMatch(/^[\x20-\x7e]{0,503}$/);
   }
 }
 

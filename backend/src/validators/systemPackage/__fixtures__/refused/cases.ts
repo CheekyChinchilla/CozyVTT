@@ -134,13 +134,32 @@ export const REFUSED: RefusedCase[] = [
   ]),
   changed('control character in a label', (pkg) => put(pkg, `${FIELDS}.0.label`, 'Grit\u001b[31m'), [[`${FIELDS}.0.label`, CONTROL]]),
   changed('null character in a preset', (pkg) => put(pkg, 'presets.1.data.motto', 'a\u0000b'), [['presets.1.data.motto', CONTROL]]),
-  changed('control character in a key', (pkg) => put(pkg, 'presets.1.data.a\u0007b', 1), [['presets.1.data.a?b', CONTROL]]),
+  changed('control character in a key', (pkg) => put(pkg, 'presets.1.data.a\u0007b', 1), [['presets.1.data."a?b"', CONTROL]]),
   changed('half a surrogate pair', (pkg) => put(pkg, 'name', 'Brine \ud83d'), [
     ['name', 'Text cannot hold half of a Unicode surrogate pair.'],
   ]),
   raw('a number too large to read', Buffer.from(JSON.stringify(exampleCopy()).replace('"grit":40', '"grit":1e999')), [
     ['presets.1.data.grit', 'This number is too large to read.'],
   ]),
+
+  // ── Keys of the file's own in a path ───────────────────────────────────
+  changed('a key with dots in it', (pkg) => { (pkg.lookups as JsonObject)['a.b.c'] = [[0, 1, 1]]; }, [['lookups."a.b.c"', BAD_ID]]),
+  changed('a key that is markup', (pkg) => { (pkg.lookups as JsonObject)['<script>alert(1)</script>'] = [[0, 1, 1]]; }, [
+    ['lookups."?script?alert?1???script?"', BAD_ID],
+  ]),
+  changed('a key of digits', (pkg) => { (pkg.lookups as JsonObject)['12'] = [[0, 1, 1]]; }, [['lookups."12"', BAD_ID]]),
+  changed('a key with a quote and a backslash', (pkg) => { (pkg.lookups as JsonObject)['a"b\\c'] = [[0, 1, 1]]; }, [['lookups."a?b?c"', BAD_ID]]),
+  changed('a key of 5,000 characters that are not ASCII', (pkg) => { (pkg.lookups as JsonObject)[`\u00e9\u00e8${'x'.repeat(5000)}`] = [[0, 1, 1]]; }, [
+    [`lookups."??${'x'.repeat(58)}..."`, BAD_ID],
+  ]),
+  changed('a key of 900,000 characters', (pkg) => { (pkg.lookups as JsonObject)['x'.repeat(900_000)] = [[0, 1, 1]]; }, [
+    [`lookups."${'x'.repeat(60)}..."`, BAD_ID],
+  ]),
+  changed('a path of long keys', (pkg) => {
+    let deep: JsonValue = 'a\u0001';
+    for (let i = 0; i < 20; i++) deep = { [`key ${i} ${'k'.repeat(80)}`]: deep };
+    put(pkg, 'presets.1.data.deep', deep);
+  }, [[`${['presets.1.data.deep', ...times(20, (i) => `"${`key ${19 - i} ${'k'.repeat(80)}`.slice(0, 60)}..."`)].join('.').slice(0, 500)}...`, CONTROL]]),
 
   // ── The format ─────────────────────────────────────────────────────────
   changed('unknown format number', (pkg) => put(pkg, 'cozyVttPackage', 2), [
@@ -152,7 +171,7 @@ export const REFUSED: RefusedCase[] = [
   changed('no format number', (pkg) => drop(pkg, 'cozyVttPackage'), [['cozyVttPackage', 'This key is missing.']]),
   changed('unknown key at the top', (pkg) => put(pkg, 'script', 'alert(1)'), [['script', UNKNOWN_KEY]]),
   changed('unknown key in a field', (pkg) => put(pkg, `${FIELDS}.0.help`, 'Roll under it.'), [[`${FIELDS}.0.help`, UNKNOWN_KEY]]),
-  changed('unknown key with an odd name', (pkg) => put(pkg, `on\u00e9 ${'x'.repeat(100)}`, 1), [[`on? ${'x'.repeat(56)}...`, UNKNOWN_KEY]]),
+  changed('unknown key with an odd name', (pkg) => put(pkg, `on\u00e9 ${'x'.repeat(100)}`, 1), [[`"on? ${'x'.repeat(56)}..."`, UNKNOWN_KEY]]),
   changed('unknown keys named like what every object answers to', (pkg) => {
     put(pkg, 'toString', 1);
     put(pkg, 'sheet.hasOwnProperty', 'x');
@@ -305,7 +324,7 @@ export const REFUSED: RefusedCase[] = [
   changed('bad id: 41 characters', (pkg) => put(pkg, 'sheet.sections.6.id', 'c'.repeat(41)), [['sheet.sections.6.id', BAD_ID]]),
   changed('bad id: empty', (pkg) => put(pkg, `${TOOLS}.columns.0.id`, ''), [[`${TOOLS}.columns.0.id`, BAD_ID]]),
   changed('bad id: a row', (pkg) => put(pkg, `${TRADES}.fixedRows.0.id`, 'caulk-seams'), [[`${TRADES}.fixedRows.0.id`, BAD_ID]]),
-  changed('bad id: a lookup', (pkg) => put(pkg, 'lookups.Strain Table', [[0, 1, 1]]), [['lookups.Strain Table', BAD_ID]]),
+  changed('bad id: a lookup', (pkg) => put(pkg, 'lookups.Strain Table', [[0, 1, 1]]), [['lookups."Strain Table"', BAD_ID]]),
   changed('bad id: a preset name', (pkg) => put(pkg, 'presets.1.name', 'Harbour pilot'), [['presets.1.name', BAD_ID]]),
   changed('bad package id: too short', (pkg) => put(pkg, 'id', 'bb'), [['id', BAD_PACKAGE_ID]]),
   changed('bad package id: a space', (pkg) => put(pkg, 'id', 'brine and bellows'), [['id', BAD_PACKAGE_ID]]),

@@ -19,17 +19,8 @@ import {
   PACKAGE_RESOURCE_PARTS, packageIdProblem,
   type PackageColumn, type PackageTableSection, type SystemPackage,
 } from './schema';
-import {
-  dicePlaceholders, diceWithPlaceholders, packageDice, packageFormulas, packageParts, pathText,
-  type PackagePart, type PackagePath,
-} from './parts';
-
-export interface PackageIssue {
-  /** Where in the file: keys and list positions with dots between them; empty for the file as a whole. */
-  path: string;
-  /** Why, as a sentence. It repeats nothing of the file but an id, which holds only lowercase letters, digits and underscores. */
-  reason: string;
-}
+import { Issues, pathText, type PackageIssue, type PackagePath } from './issues';
+import { dicePlaceholders, diceWithPlaceholders, packageDice, packageFormulas, packageParts, type PackagePart } from './parts';
 
 const count = (value: number): string => value.toLocaleString('en-US');
 
@@ -40,14 +31,6 @@ function plain(text: string): string {
 
 /** `one` or `many` after a number. */
 const plural = (value: number, one: string, many: string): string => `${value} ${value === 1 ? one : many}`;
-
-class Issues {
-  readonly found: PackageIssue[] = [];
-
-  add(path: PackagePath, reason: string): void {
-    this.found.push({ path: pathText(path), reason });
-  }
-}
 
 /** Holds each id of one namespace to being used once. */
 class Namespace {

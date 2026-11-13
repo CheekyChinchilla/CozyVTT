@@ -6,14 +6,8 @@
  * keys and list positions with dots between them.
  */
 
+import { pathText, type PackagePath } from './issues';
 import type { PackageField, PackageRoll, PackageSection, PackageTableSection, SystemPackage } from './schema';
-
-export type PackagePath = readonly (string | number)[];
-
-/** A path as text: `sheet.sections.0.fields.2.id`. */
-export function pathText(path: PackagePath): string {
-  return path.join('.');
-}
 
 /**
  * A part of the sheet that has an id of its own on a character's sheet: a

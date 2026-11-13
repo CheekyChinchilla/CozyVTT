@@ -21,18 +21,17 @@ import {
 } from '../game-systems/sheetLimits';
 import { JSON_DEPTH_MAX, jsonNestsDeeperThan } from '../../utils/jsonDepth';
 import { canonicalJson, packageChecksum, type JsonValue } from './canonical';
-import { checkPackage, type PackageIssue } from './check';
+import { checkPackage } from './check';
+import { PACKAGE_ISSUES_LISTED, packageIssue as issue, type PackageIssue, type PackagePath } from './issues';
 import { PACKAGE_FORMAT, SCHEMA_REASONS, SystemPackageSchema, type SystemPackage } from './schema';
 import { shapeIssues, type ShapeIssue } from './shape';
 
 export type { PackageIssue };
+export { PACKAGE_ISSUES_LISTED };
 
 export type PackageReadResult =
   | { ok: true; definition: SystemPackage; canonical: string; checksum: string }
   | { ok: false; issues: PackageIssue[] };
-
-/** The most issues a refusal lists. A file with more is refused with the first of them. */
-export const PACKAGE_ISSUES_LISTED = 50;
 
 const FORBIDDEN_KEYS: readonly string[] = ['__proto__', 'constructor', 'prototype'];
 
@@ -57,20 +56,6 @@ const REASONS = {
 } as const;
 
 const OWN_REASONS: ReadonlySet<string> = new Set(Object.values(SCHEMA_REASONS));
-
-type Path = readonly PropertyKey[];
-
-/**
- * One step of a path as an issue shows it. A key of the format is shown as
- * it is; any other key is the file's own text, so it is shown in printable
- * ASCII and cut short.
- */
-function step(key: PropertyKey): string {
-  const text = String(key).replace(/[^\x20-\x7e]/g, '?');
-  return text.length > 60 ? `${text.slice(0, 60)}...` : text;
-}
-
-const issue = (path: Path, reason: string): PackageIssue => ({ path: path.map(step).join('.'), reason });
 
 const refused = (issues: PackageIssue[]): PackageReadResult => ({ ok: false, issues: issues.slice(0, PACKAGE_ISSUES_LISTED) });
 
@@ -123,7 +108,7 @@ function findForbidden(value: JsonValue, path: PropertyKey[], found: PackageIssu
 }
 
 /** Whether the file has anything at `path`. Own keys only. */
-function holds(root: JsonValue, path: Path): boolean {
+function holds(root: JsonValue, path: PackagePath): boolean {
   let value: JsonValue = root;
   for (const key of path) {
     if (Array.isArray(value)) {
