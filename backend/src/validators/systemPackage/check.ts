@@ -14,7 +14,7 @@ import {
   PACKAGE_MAX_FORMULAS,
   PACKAGE_MAX_OPTIONS_TOTAL,
 } from '../game-systems/sheetLimits';
-import { DiceParserError, parseDiceExpression } from '../../utils/dice-parser';
+import { parseDiceExpression } from '../../utils/dice-parser';
 import {
   PACKAGE_RESOURCE_PARTS, packageIdProblem,
   type PackageColumn, type PackageTableSection, type SystemPackage,
@@ -23,11 +23,6 @@ import { Issues, pathText, type PackageIssue, type PackagePath } from './issues'
 import { dicePlaceholders, diceWithPlaceholders, packageDice, packageFormulas, packageParts, type PackagePart } from './parts';
 
 const count = (value: number): string => value.toLocaleString('en-US');
-
-/** Text from outside this file as a reason may carry it: printable ASCII, and not much of it. */
-function plain(text: string): string {
-  return text.replace(/[^\x20-\x7e]/g, '?').slice(0, 200);
-}
 
 /** `one` or `many` after a number. */
 const plural = (value: number, one: string, many: string): string => `${value} ${value === 1 ? one : many}`;
@@ -188,6 +183,9 @@ const PLACEHOLDER_SHAPE = new RegExp(`^(${ID})(?:\\.(${ID}))?$`);
 /** A placeholder with a digit, a letter or another placeholder against it. */
 const PLACEHOLDER_TOUCHING = /[0-9A-Za-z}]\{[^{}]*\}|\{[^{}]*\}[0-9A-Za-z{]/;
 
+/** The dice roller's shorthand for rolling a d20 twice, as the roller finds it: a word of its own, in any letter case. */
+const ROLL_MODE = /\b(adv|dis)\b/i;
+
 /** Whether a placeholder names a number the sheet has. */
 function namesANumber(placeholder: string, byId: Map<string, PackagePart['part']>, columns: readonly PackageColumn[]): boolean {
   const match = PLACEHOLDER_SHAPE.exec(placeholder);
@@ -226,11 +224,15 @@ function checkDice(definition: SystemPackage, byId: Map<string, PackagePart['par
       issues.add(path, 'A placeholder stands for a whole number, with an operator or nothing on each side.');
       continue;
     }
+    if (ROLL_MODE.test(source)) {
+      issues.add(path, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.');
+      continue;
+    }
     try {
       parseDiceExpression(diceWithPlaceholders(source, '0'));
-    } catch (error) {
-      const why = error instanceof DiceParserError ? error.message : 'It is not a dice expression.';
-      issues.add(path, `The dice roller does not take this roll, with 0 in place of each placeholder: ${plain(why)}`);
+    } catch {
+      // The roller's own message quotes the text it was given, so it is not passed on.
+      issues.add(path, 'The dice roller does not take this roll, with 0 in place of each placeholder.');
     }
   }
 }

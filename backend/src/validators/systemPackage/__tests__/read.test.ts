@@ -117,6 +117,12 @@ describe('readSystemPackage', () => {
     expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
   });
 
+  it('reads dice in either letter case', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.1.fields.5.roll.dice', '4D6KH3 + {haul}');
+    expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
+  });
+
   it('lets two tables give their columns and rows the same ids', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.5.columns.2.id', 'value');

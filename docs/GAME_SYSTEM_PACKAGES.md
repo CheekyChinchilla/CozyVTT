@@ -182,7 +182,7 @@ Each fixed row is an object with an `id` and `labels`: one text for each `label`
 
 A roll button is an object with `dice` (required) and, optionally, `target`. It is written as `roll` on a `number` or `computed` field, and as `rowRoll` on a table.
 
-**`dice`** is what CozyVTT's dice roller is asked to roll, up to 200 characters: dice such as `1d20`, `2d6` or `1d100`, whole numbers, and `+`, `-`, `*` and `/` between them. `4d6kh3` keeps the highest three dice, `2d20kl1` the lowest one, and `4d6dl1` drops the lowest one. The roller takes at most 100 dice in one roll, dice of at most 1,000 sides and plain numbers of at most 9,999.
+**`dice`** is what CozyVTT's dice roller is asked to roll, up to 200 characters: dice such as `1d20`, `2d6` or `1d100`, whole numbers, and `+`, `-`, `*` and `/` between them. `4d6kh3` keeps the highest three dice, `2d20kl1` the lowest one, and `4d6dl1` drops the lowest one. The roller takes at most 100 dice in one roll, dice of at most 1,000 sides and plain numbers of at most 9,999. Letter case does not matter: `1D20` is `1d20`. The roller's shorthand words `adv` and `dis` cannot be used in a package; the package's `dice.advantage` says whether the game rolls twice.
 
 A **placeholder** in the dice text stands for a number from the character's sheet. It is written in braces:
 

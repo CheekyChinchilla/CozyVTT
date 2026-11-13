@@ -385,19 +385,25 @@ export const REFUSED: RefusedCase[] = [
     [`${FIELDS}.5.roll.dice`, 'A placeholder stands for a whole number, with an operator or nothing on each side.'],
   ]),
   changed('dice the roller refuses: half an expression', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 +'), [
-    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder: Failed to evaluate expression'],
+    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
   ]),
   changed('dice the roller refuses: too many dice', (pkg) => put(pkg, 'table.initiative.expression', '101d6 + {knack_tens}'), [
-    ['table.initiative.expression', 'The dice roller does not take this roll, with 0 in place of each placeholder: Too many dice. Maximum 100 per roll.'],
+    ['table.initiative.expression', 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
   ]),
   changed('dice the roller refuses: a comparison', (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, '1d100 <= {value}'), [
-    [`${TRADES}.rowRoll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder: Missing an operator between "1d100" and "<="'],
+    [`${TRADES}.rowRoll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
   ]),
   changed('dice the roller refuses: a stray brace', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {haul'), [
-    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder: Invalid token: {haul'],
+    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
   ]),
+  changed('dice that would echo into the reason', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + <b>visit evil.example</b>'), [
+    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+  ]),
+  ...['adv', 'dis + {haul}', '1d6 + ADV', '1d6+Dis'].map((dice) => changed(`dice with a roll mode: ${dice}`, (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, dice), [
+    [`${FIELDS}.5.roll.dice`, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.'],
+  ])),
   changed('dice that could divide by zero', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 / {haul}'), [
-    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder: It could divide by zero'],
+    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
   ]),
   changed('select with no options', (pkg) => put(pkg, 'sheet.sections.0.fields.1.options', []), [
     ['sheet.sections.0.fields.1.options', 'This list needs at least 1 entry.'],
