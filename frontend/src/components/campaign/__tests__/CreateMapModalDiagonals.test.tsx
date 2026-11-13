@@ -43,3 +43,11 @@ it('names the game system whose default the alternating rule is by its short nam
   render(<CreateMapModal isOpen campaignId="campaign-1" onClose={vi.fn()} onCreated={vi.fn()} />);
   expect(screen.getByText('ORC d20 default')).toBeInTheDocument();
 });
+
+it('names each rule as the default of that one system and of no other', () => {
+  render(<CreateMapModal isOpen campaignId="campaign-1" onClose={vi.fn()} onCreated={vi.fn()} />);
+  const under = (value: string) => screen.getByDisplayValue(value).closest('label')?.querySelector('p')?.textContent;
+  expect(under('flat')).toBe('5E default');
+  expect(under('alternating')).toBe('ORC d20 default');
+  expect(screen.getAllByText(/ default$/).map((line) => line.textContent)).toEqual(['5E default', 'ORC d20 default']);
+});

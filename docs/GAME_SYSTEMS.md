@@ -53,9 +53,9 @@ So a "game system" in CozyVTT is really seven coordinated pieces:
 
 Pieces 3 and 4 each have a per-system file, and the system's entry in `backend/src/game-systems/registry.ts` names both: the schema its sheets are checked by and its starter templates. The entry also carries the system's rules from `utils/rules/systemRules.ts`, a file kept identical in both projects: the sheet field that holds the character's name, the fields only the GM reads, where the sheet keeps hit points and how they change, whether it tracks hit dice, the scale of its stat blocks, and how it settles initiative. Server code that needs one of these asks `systemEntry(gameSystem)`, which answers a missing value, or one it does not know, as it answers a character with no system.
 
-The frontend has a registry of its own, `frontend/src/game-systems/registry.ts`, with the same `systemEntry(gameSystem)` and the same answer for no system. Its entries hold what only the page has: the system's label, short label, description and badge tint, its credits, the starting sheets New Character lists, its roll modes, the heading over a character's rolls, the conditions and effects the token editor lists, the shape of its cones, and how a template's sheet becomes a new character's. `constants/game-systems.ts` builds its labels, tints and options from the entries. The registry is loaded with the sign-in page, so what takes more code sits in files beside it, each holding one answer for every system: the rolls of a sheet in `sheetRolls.ts`, the sheet the character page draws in `sheetPages.tsx`, and the sheets the two windows draw in `sheetWindows.tsx`. A value the page does not know is answered as no system; the places that show it as **Unsupported system** ask `isKnownSystem` first.
+The frontend has a registry of its own, `frontend/src/game-systems/registry.ts`, with the same `systemEntry(gameSystem)` and the same answer for no system. Its entries hold what only the page has: the system's label, short label, description and badge tint, its credits, the starting sheets New Character lists, its roll modes, the heading over a character's rolls, the conditions and effects the token editor lists, the shape of its cones, the diagonal rule a map's settings name as its default, how its creatures' numbers are written, and how a template's sheet becomes a new character's. `constants/game-systems.ts` builds its labels, tints and options from the entries. The registry is loaded with the sign-in page, so what takes more code sits in files beside it, each holding one answer for every system: the rolls of a sheet in `sheetRolls.ts`, the sheet the character page draws in `sheetPages.tsx`, the sheets the two windows draw in `sheetWindows.tsx`, the rolls of a creature's stat block in `creatureRolls.ts`, and the stat block a creature is shown in, in `statBlocks.tsx`. A value the page does not know is answered as no system; the places that show it as **Unsupported system** ask `isKnownSystem` first.
 
-Adding the enum value breaks the backend build in `game-systems/index.ts` until `BUILT_IN_SYSTEM_IDS` in `systemRules.ts` lists it, and listing it there breaks the build until the system has its rules in that file and its entry in the registry. The build also fails where a map is typed by game system: the test helper `__tests__/helpers/openContentNames.ts` and `RULES_ELEMENTS` in `exampleContent.test.ts` in the backend, and in the frontend the registry and the files beside it in `frontend/src/game-systems/`, each typed by game system: `BUILT_IN` and `perSystem` in `registry.ts`, and the one answer for every system in `sheetRolls.ts`, `sheetPages.tsx` and `sheetWindows.tsx`. The places that still name a system in a `switch` (the creature screens) have a `default` branch and fall back without an error; the [Full checklist](#full-checklist) lists them all.
+Adding the enum value breaks the backend build in `game-systems/index.ts` until `BUILT_IN_SYSTEM_IDS` in `systemRules.ts` lists it, and listing it there breaks the build until the system has its rules in that file and its entry in the registry. The build also fails where a map is typed by game system: the test helper `__tests__/helpers/openContentNames.ts` and `RULES_ELEMENTS` in `exampleContent.test.ts` in the backend, and in the frontend the registry and the files beside it in `frontend/src/game-systems/`, each typed by game system: `BUILT_IN` and `perSystem` in `registry.ts`, and the one answer for every system in `sheetRolls.ts`, `sheetPages.tsx`, `sheetWindows.tsx`, `creatureRolls.ts` and `statBlocks.tsx`. The [Full checklist](#full-checklist) lists them all.
 
 ### Design principle: almost everything is optional
 
@@ -340,14 +340,14 @@ so only taking the new ones is sent.
 
 ### Where creature code branches on system
 
-Eight places. Five are plain conditionals with a fallback; the roll modes, the conditions and the cone are answers of the system's entry in `frontend/src/game-systems/registry.ts`, which every system gives:
+Eight places, and every system answers in each. The two creature forms are plain conditionals on the model the system's entry in `frontend/src/game-systems/registry.ts` gives as `creatureModel`; the stat block shown and the rolls offered are in files beside the registry, one answer for every system; initiative is in the system's rules; the roll modes, the conditions and the cone are answers of the entry:
 
 | Location | What it decides |
 |---|---|
-| `npc-stat-blocks/StatBlockEditor.tsx` | CR vs Level, scores vs modifiers, which saves and skills editor, by `creatureModel` (`npc-stat-blocks/creatureModel.ts`): 5E's derived one, Fantasy d20's printed one, or skills typed and no rating for Horror d100. A system with no case gets 5E's |
+| `npc-stat-blocks/StatBlockEditor.tsx` | CR vs Level, scores vs modifiers, which saves and skills editor, by `creatureModel` (`npc-stat-blocks/creatureModel.ts`, which reads the entry's `creatureModel`): 5E's derived one, Fantasy d20's printed one, or skills typed and no rating for Horror d100. A campaign with no system gets 5E's |
 | `CreatureLibrary.tsx` (`CreatureForm`) | The Creature Library's own creature form: the same choices as `StatBlockEditor` |
-| `npc-stat-blocks/StatBlockViewer.tsx` | Which read-only stat block renderer |
-| `utils/npcRolls.ts` (`buildNpcRolls`) | What can be rolled. A system with no case is treated as 5E and offered d20 rolls; `HORROR_D100` returns nothing |
+| `game-systems/statBlocks.tsx` (`renderStatBlock`), which `npc-stat-blocks/StatBlockViewer.tsx` draws | Which read-only stat block renderer; `GenericStatBlock` for a campaign with no system |
+| `game-systems/creatureRolls.ts` (`creatureRolls`), which `buildNpcRolls` in `utils/npcRolls.ts` asks | What can be rolled. A campaign with no system is given the rolls of the system the no-system entry names as `creatureSystem`, which is 5E, and offered d20 rolls; `HORROR_D100` returns nothing |
 | The entry's `rollModes`, read by `utils/rollModes.ts` | Advantage-equivalent labels, and `null` where the system has none (the roll pickers and a character sheet's **Roll mode** and roll menu) |
 | `utils/rules/initiative.ts` (`resolveStatBlockInitiative`) | A creature's initiative: 5E's from its Dexterity, a flat d20 in any other system or for a stat block labelled with a system other than the campaign's |
 | The entry's `conditions` and `effects`, read by `utils/conditions.ts` (`conditionsOffered`, `effectsOffered`) | The conditions the token editor lists; an empty list where the GM types their own |
@@ -361,8 +361,9 @@ Optional: a system works without it, but its creatures are then handled as
 
 > **Returning no roll options is a valid, correct outcome.** Offering a d20 roll
 > for a d100 game is worse than offering nothing: the caller already falls back
-> to a custom roll input that works for any system. Since `buildNpcRolls` falls
-> back to 5E, a system that is not d20-based says so with a case of its own.
+> to a custom roll input that works for any system. Every system has an answer
+> of its own in `creatureRolls.ts`, so a system that is not d20-based says so
+> there.
 
 ---
 
@@ -666,6 +667,10 @@ export const mySystem: BuiltInSystemEntry = {
   conditions: [],                      // what the token editor lists (Step 12)
   effects: [],
   coneRule: 'width-equals-distance',   // or 'quarter-circle' (Step 12)
+  diagonalRule: null,                  // or 'flat' or 'alternating': the rule Create Map and Edit Map name as the system's default
+  creatureModel: 'derived',            // how a creature's numbers are written (Step 12)
+  creatureScoreNames: {},              // names for a stat block's six score slots, where they differ (Step 12)
+  creatureRollsModelled: false,        // whether a stat block's rolls have a structure of the system's own (Step 12)
   sheetForNewCharacter: (sheet) => sheet,
 };
 ```
@@ -886,7 +891,7 @@ A system without these still works: the character roll picker lists nothing for 
 
 ## Step 12: Creature support (optional)
 
-Skip this and your system's creatures are handled as 5E's: the generic stat block viewer, but 5E's editor (Challenge Rating, ability scores, and saves and skills worked out from them) in the token editor and the Creature Library, 5E rolls in the NPC roll picker, a flat d20 for initiative and 5E's cone. For a system that is not d20-based, do at least item 1, so the picker offers its custom roll input in place of d20 rolls. Add the rest when your system's creatures need a shape the shared `NpcStatBlock` does not already express, or when their rolls can be modelled.
+The build makes you answer items 1 and 2 and the entry's creature lines. Answer them as 5E does and your system's creatures are handled as 5E's: 5E's editor (Challenge Rating, ability scores, and saves and skills worked out from them) in the token editor and the Creature Library, 5E rolls in the NPC roll picker, a flat d20 for initiative and 5E's cone. For a system that is not d20-based, give no rolls in item 1, so the picker offers its custom roll input in place of d20 rolls. Add the rest when your system's creatures need a shape the shared `NpcStatBlock` does not already express, or when their rolls can be modelled.
 
 First decide the question from
 [Creature and NPC stat blocks](#creature-and-npc-stat-blocks): **are your
@@ -894,9 +899,9 @@ system's creature numbers derived from something, or printed as final values?**
 Answer that from the rulebook before writing code: deriving values a system
 does not derive fabricates numbers that look authoritative.
 
-1. **Roll building.** Add a `case` to `buildNpcRolls` (`frontend/src/utils/npcRolls.ts`). Its `default` is 5E, so a system without a d20-equivalent structure needs a case of its own returning `EMPTY_ROLLS`, as Horror d100 has; the picker then falls through to a custom roll. `systemSupportsNpcRolls` beside it is read only by its test: keep it in step.
-2. **Stat block renderer.** Add a `case` to `StatBlockViewer.tsx` pointing at a component beside `FifthEditionStatBlock.tsx`. `GenericStatBlock.tsx` is the fallback and is often good enough.
-3. **Editor branches.** The token editor's form (`StatBlockEditor.tsx`) and the Creature Library's (`CreatureForm` in `CreatureLibrary.tsx`) both branch on `creatureModel` in `npc-stat-blocks/creatureModel.ts`, whose default is 5E's. A system that prints its numbers and has no rating can join `printed`: no rating, the scores stored as typed under the names `scoreLabel` gives them, and skills typed in `PrintedSkillsEditor.tsx`. A system that needs other fields (a Level in place of a Challenge Rating, modifiers in place of scores) needs a model of its own and a branch in both forms. Add new fields to `NpcStatBlock` as **optional**, and to `backend/src/validators/statBlock.ts`; never repurpose an existing field, since a campaign can switch systems and the data has to survive.
+1. **Roll building.** Write the function that builds the rolls beside the others in `frontend/src/utils/npcRolls.ts` and name it for your system in `CREATURE_ROLLS` in `frontend/src/game-systems/creatureRolls.ts`, which `buildNpcRolls` asks. A system without a d20-equivalent structure gives `noNpcRolls()` there, as Horror d100 does; the picker then falls through to a custom roll. The entry's `creatureRollsModelled`, which `systemSupportsNpcRolls` returns, is read only by tests: keep it in step.
+2. **Stat block renderer.** Name a component beside `FifthEditionStatBlock.tsx` for your system in `STAT_BLOCKS` in `frontend/src/game-systems/statBlocks.tsx`, which `StatBlockViewer.tsx` draws. `GenericStatBlock.tsx`, which a campaign with no system gets, is often good enough: name that.
+3. **Editor branches.** The token editor's form (`StatBlockEditor.tsx`) and the Creature Library's (`CreatureForm` in `CreatureLibrary.tsx`) both branch on `creatureModel` in `npc-stat-blocks/creatureModel.ts`, which reads `creatureModel` from the system's entry in the frontend's registry; a campaign with no system gets 5E's. A system that prints its numbers and has no rating can give `'printed'`: no rating, the scores stored as typed under the names `scoreLabel` gives them (the entry's `creatureScoreNames`, or the slot's own), and skills typed in `PrintedSkillsEditor.tsx`. A system that needs other fields (a Level in place of a Challenge Rating, modifiers in place of scores) needs a model of its own, added to `CreatureModel` in `frontend/src/game-systems/entry.ts`, and a branch in both forms. Add new fields to `NpcStatBlock` as **optional**, and to `backend/src/validators/statBlock.ts`; never repurpose an existing field, since a campaign can switch systems and the data has to survive.
 4. **Proficiency editor.** If saves and skills are derived, model it on `ProficiencyEditor.tsx`. If they are printed, model it on `FantasyD20ProficiencyEditor.tsx`, which computes nothing on purpose.
 5. **Roll mode labels.** The entry's `rollModes` from [Step 11](#step-11-rolls-initiative-and-hit-points) serve the creature pickers too.
 6. **Initiative.** `statBlockInitiative` in the system's rules (`utils/rules/systemRules.ts`, two copies) is what `resolveStatBlockInitiative` asks. 5E's alone derives a creature's initiative, with `scoredStatBlockInitiative` in `utils/rules/initiative.ts` (two copies); any other creature rolls a flat d20, as does a stat block whose own `gameSystem` names a system other than the campaign's. Give your system's rules a function of their own if your stat blocks hold what initiative is worked out from.
@@ -1013,7 +1018,7 @@ Only the maps typed `Record<GameSystem, …>` fail to compile when a system is m
 - [ ] `types/gameSystem.ts`: the `GameSystem` value, in the order of `SUPPORTED_GAME_SYSTEMS`
 - [ ] `types/game-systems/mySystem.ts`: the sheet type, extending `SheetChrome`
 - [ ] `types/game-systems/index.ts`: `export *`, `CharacterDataBySystem`, `GameSystemCharacterData`; `types/index.ts`: the `CharacterData` union
-- [ ] `game-systems/mySystem.ts`: the system's entry, with its labels, description, tint, credits, starting sheets, roll modes, conditions and cone rule; `game-systems/registry.ts`: the entry in `BUILT_IN` and in `perSystem`
+- [ ] `game-systems/mySystem.ts`: the system's entry, with its labels, description, tint, credits, starting sheets, roll modes, conditions, cone rule, diagonal rule and creature answers; `game-systems/registry.ts`: the entry in `BUILT_IN` and in `perSystem`
 - [ ] `components/character-sheets/my-system/`: the sheet, view, editor and components; the editor takes `allowTokenPicture`; the view takes `onRoll` and marks what rolls
 - [ ] `game-systems/sheetPages.tsx`: the lazy sheet in `SHEET_PAGES`; `game-systems/sheetWindows.tsx`: the view in `VIEWS` and the editor in `EDITORS`
 - [ ] `utils/characterRolls.ts`: the function giving a sheet's rolls; `game-systems/sheetRolls.ts`: that function in `SHEET_ROLLS`
@@ -1021,13 +1026,13 @@ Only the maps typed `Record<GameSystem, …>` fail to compile when a system is m
 
 **Creatures (optional, see [Step 12](#step-12-creature-support-optional))**
 - [ ] Decided from the rulebook whether creature values are **derived** or **printed**
-- [ ] `utils/npcRolls.ts`: a `case` in `buildNpcRolls` (its default is 5E; `EMPTY_ROLLS` for a system that is not d20-based)
-- [ ] `StatBlockViewer.tsx`: a `case`, or left on `GenericStatBlock`
-- [ ] `npc-stat-blocks/creatureModel.ts`: your system's model, and branches in `StatBlockEditor.tsx` and `CreatureLibrary.tsx` for a model of its own
+- [ ] `utils/npcRolls.ts`: the function building a stat block's rolls; `game-systems/creatureRolls.ts`: that function in `CREATURE_ROLLS` (`noNpcRolls()` for a system that is not d20-based)
+- [ ] `game-systems/statBlocks.tsx`: the system's stat block in `STAT_BLOCKS`, its own or `GenericStatBlock`
+- [ ] The entry's `creatureModel`, `creatureScoreNames` and `creatureRollsModelled`; for a model of its own, `CreatureModel` in `game-systems/entry.ts` and branches in `StatBlockEditor.tsx` and `CreatureLibrary.tsx`
 - [ ] New `NpcStatBlock` fields added as **optional**, mirrored in `validators/statBlock.ts`
 - [ ] `utils/rules/systemRules.ts` (two copies): `statBlockInitiative`, with its function in `utils/rules/initiative.ts`, if creature initiative can be worked out
 - [ ] `game-systems/conditionLists.ts`: the system's list, named as `conditions` in its entry; `utils/conditions.ts`: the list handed on by name, `CONDITION_ABBREVIATIONS` and the lists in its test
-- [ ] The entry's `coneRule`, if the system's cones differ
+- [ ] The entry's `coneRule`, if the system's cones differ, and its `diagonalRule`, if Create Map and Edit Map should name a rule as its default
 
 **Docs (see [Step 13](#step-13-documentation))**
 - [ ] The count in this guide's first paragraph, and its per-system tables
@@ -1106,5 +1111,5 @@ The Horror d100 sheet follows the open d100 rules: its characteristics and their
 | Horror d100 | `backend/src/utils/character-templates/horrorD100-templates.ts`, `Examples/horror_d100_character.json`, `Examples/horror_d100_character_minimal.json` | The example characters' professions, specialties, weapons, wealth levels and equipment names |
 | Both | `frontend/src/utils/rules/initiative.ts`, `backend/src/utils/rules/initiative.ts`, `backend/src/websocket/handlers/initiative.ts` | Initiative: Fantasy d20 from Perception or a skill, Horror d100 in Dexterity order |
 | Both | `frontend/src/utils/characterRolls.ts` | The rolls a sheet offers: Fantasy d20 saves and skills, Horror d100 characteristic rolls and skill rolls |
-| Both | `frontend/src/components/campaign/npc-stat-blocks/creatureModel.ts`, `frontend/src/components/campaign/npc-stat-blocks/StatBlockEditor.tsx`, `frontend/src/components/campaign/npc-stat-blocks/StatBlockViewer.tsx`, `frontend/src/components/campaign/CreatureLibrary.tsx`, `frontend/src/types/index.ts` | How each system's creature is recorded, edited and shown |
+| Both | `frontend/src/components/campaign/npc-stat-blocks/creatureModel.ts`, `frontend/src/components/campaign/npc-stat-blocks/StatBlockEditor.tsx`, `frontend/src/components/campaign/npc-stat-blocks/FantasyD20StatBlockView.tsx`, `frontend/src/components/campaign/npc-stat-blocks/HorrorD100StatBlockView.tsx`, `frontend/src/game-systems/horrorD100.ts`, `frontend/src/components/campaign/CreatureLibrary.tsx`, `frontend/src/types/index.ts` | How each system's creature is recorded, edited and shown |
 | Both | `docs/USER_GUIDE.md`, `docs/PLAYER_GUIDE.md`, `docs/GM_GUIDE.md`, `docs/GAME_SYSTEMS.md` | The guides' descriptions of the two sheets and the open rules' terms they use |

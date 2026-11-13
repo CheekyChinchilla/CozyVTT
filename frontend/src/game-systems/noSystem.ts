@@ -3,6 +3,7 @@
  * and a campaign that plays by no system's rules.
  */
 
+import { GameSystem } from '@/types/gameSystem';
 import type { NoSystemEntry } from './entry';
 
 export const noSystem: NoSystemEntry = {
@@ -31,5 +32,10 @@ export const noSystem: NoSystemEntry = {
   conditions: [],
   effects: [],
   coneRule: 'width-equals-distance',
+  diagonalRule: null,
+  creatureModel: 'derived',
+  creatureScoreNames: {},
+  creatureRollsModelled: false,
+  creatureSystem: GameSystem.FIFTH_EDITION,
   sheetForNewCharacter: (sheet) => sheet,
 };

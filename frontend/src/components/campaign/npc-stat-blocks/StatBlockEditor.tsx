@@ -15,6 +15,7 @@ import ProficiencyEditor from './ProficiencyEditor';
 import FantasyD20ProficiencyEditor from './FantasyD20ProficiencyEditor';
 import PrintedSkillsEditor from './PrintedSkillsEditor';
 import { creatureModel, scoreLabel, withGameSystem } from './creatureModel';
+import { NO_SYSTEM } from '@/game-systems/registry';
 import NumberField from '@/components/ui/NumberField';
 import { SCORE_BOX_CLASS } from './scoreBox';
 import { changeAbilitiesOrRating } from './statBlockProficiency';
@@ -28,8 +29,9 @@ interface StatBlockEditorProps {
    * The campaign's game system. Decides how this stat block is interpreted:
    * 5E derives saves and skills from ability scores and Challenge Rating,
    * Fantasy d20 stores printed modifiers against a creature Level, and Horror
-   * d100 stores its scores and skills as typed (creatureModel). Defaults to
-   * 5E, which is the shape the stat block was designed around. Every change
+   * d100 stores its scores and skills as typed (creatureModel). Left out, it
+   * is 5E, which is the shape the stat block was designed around (the
+   * `creatureSystem` of the registry's entry for no system). Every change
    * names the stat block for it, which sets the bounds the server keeps on its
    * scores and skills.
    */
@@ -41,7 +43,7 @@ type ActionEntry = { name: string; description: string };
 export default function StatBlockEditor({
   statBlock,
   onChange: onChangeProp,
-  gameSystem = 'FIFTH_EDITION',
+  gameSystem = NO_SYSTEM.creatureSystem,
 }: StatBlockEditorProps) {
   const onChange = useCallback(
     (updated: NpcStatBlock) => onChangeProp(withGameSystem(updated, gameSystem)),

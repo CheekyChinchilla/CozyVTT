@@ -12,24 +12,20 @@
  *   skills, checked loosely against the level's benchmarks.
  * - `printed`: Horror d100, which has neither a rating nor a proficiency bonus.
  *   The scores and skills are stored as typed.
+ *
+ * Each system's entry in the registry says which is its own.
  */
 
 import type { NpcStatBlock } from '@/types';
 import { isGameSystem } from '@/constants/game-systems';
+import { systemEntry, type CreatureModel } from '@/game-systems/registry';
 import type { AbilityKey } from '@/utils/rules/fifthEdition';
 
-export type CreatureModel = 'derived' | 'fantasyD20' | 'printed';
+export type { CreatureModel };
 
 /** The model for a campaign's game system; 5E's for an unknown or unset one, as `buildNpcRolls` treats it. */
 export function creatureModel(gameSystem: string | null | undefined): CreatureModel {
-  switch (gameSystem) {
-    case 'FANTASY_D20':
-      return 'fantasyD20';
-    case 'HORROR_D100':
-      return 'printed';
-    default:
-      return 'derived';
-  }
+  return systemEntry(gameSystem).creatureModel;
 }
 
 /**
@@ -39,10 +35,7 @@ export function creatureModel(gameSystem: string | null | undefined): CreatureMo
  * slot's own name already gives.
  */
 export function scoreLabel(gameSystem: string | null | undefined, ability: AbilityKey): string {
-  if (gameSystem === 'HORROR_D100') {
-    if (ability === 'wis') return 'POW';
-  }
-  return ability.toUpperCase();
+  return systemEntry(gameSystem).creatureScoreNames[ability] ?? ability.toUpperCase();
 }
 
 /**

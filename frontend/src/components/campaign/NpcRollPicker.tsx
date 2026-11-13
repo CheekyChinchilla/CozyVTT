@@ -14,6 +14,7 @@ import { Dices, X, ChevronDown } from 'lucide-react';
 import type { Token } from '@/types';
 import type { RollOption, CharacterRolls } from '@/utils/characterRolls';
 import { buildNpcRolls } from '@/utils/npcRolls';
+import { NO_SYSTEM } from '@/game-systems/registry';
 import CustomRollFooter from './CustomRollFooter';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { flipOntoScreen } from '@/components/ui/menu';
@@ -29,7 +30,17 @@ import { applyRollMode, getModeLabels, ROLL_MODES, systemSupportsAdvantage, type
 
 interface NpcRollPickerProps {
   token: Token;
-  /** Optional game system override. Defaults to "FIFTH_EDITION" for advantage UI. */
+  /**
+   * The campaign's game system. Left out, it is the system a creature is
+   * rolled for where none is named (the `creatureSystem` of the registry's
+   * entry for no system), so its roll mode is offered.
+   */
+  // TODO(play): a campaign with no system is not answered the same way on
+  // every path. Left out, or as the map and the turn order hand it over
+  // (they put `creatureSystem` in place of none), the picker offers that
+  // system's rolls with its Roll mode. Handed null or a value CozyVTT does
+  // not know, it offers the same rolls with no Roll mode. One answer should
+  // serve both: decide whether such a campaign's creatures have a roll mode.
   gameSystem?: string | null;
   /**
    * Called with the expression, purpose, and the token's name. The name used to
@@ -86,7 +97,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
 
 export default function NpcRollPicker({
   token,
-  gameSystem = 'FIFTH_EDITION',
+  gameSystem = NO_SYSTEM.creatureSystem,
   onRoll,
   onClose,
   anchorX,

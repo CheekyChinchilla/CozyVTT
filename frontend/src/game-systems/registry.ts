@@ -5,7 +5,8 @@
  *
  * What only the page has is here: the names and the tint a system is shown
  * by, its credits, the starting sheets it offers, its roll modes, its
- * conditions, the shape of its cones. The entries are entry.ts's types, one
+ * conditions, the shape of its cones, how its creatures' numbers are
+ * written. The entries are entry.ts's types, one
  * file each. What the server must know too (where a sheet keeps hit points,
  * how initiative is settled) is asked of `systemRules` in
  * utils/rules/systemRules.ts, the same file in both projects, by the same
@@ -24,8 +25,10 @@
  * About CozyVTT, so an entry holds no more than a page that only names a
  * system should load. What takes more code is beside it, each file with one
  * answer for every system or the build fails: the rolls of a sheet in
- * sheetRolls.ts, and the sheets a system is read and edited on in
- * sheetPages.tsx and sheetWindows.tsx. Nothing this file or an entry
+ * sheetRolls.ts, the sheets a system is read and edited on in
+ * sheetPages.tsx and sheetWindows.tsx, the rolls of a creature's stat block
+ * in creatureRolls.ts and the stat block a creature is shown in, in
+ * statBlocks.tsx. Nothing this file or an entry
  * imports may import the registry back, a component, or anything built from
  * the entries as it loads (constants/game-systems.ts): what an entry needs
  * from elsewhere is in a file that imports nothing that runs, as
@@ -39,7 +42,7 @@ import { fantasyD20 } from './fantasyD20';
 import { horrorD100 } from './horrorD100';
 import { noSystem } from './noSystem';
 
-export type { BuiltInSystemEntry, NoSystemEntry, StarterPreset, SystemEntry, SystemTint } from './entry';
+export type { BuiltInSystemEntry, CreatureModel, NoSystemEntry, StarterPreset, SystemEntry, SystemTint } from './entry';
 
 export const NO_SYSTEM: NoSystemEntry = noSystem;
 
@@ -80,6 +83,9 @@ export function perSystem<T>(answer: (entry: BuiltInSystemEntry) => T): Record<G
     [GameSystem.HORROR_D100]: answer(horrorD100),
   };
 }
+
+/** The entry of the system the creatures CozyVTT can import are written for: the SRD 5.1's. */
+export const SRD_CREATURES_SYSTEM: BuiltInSystemEntry = fifthEdition;
 
 /** Each game system's credits, in the order the systems are offered. */
 export const GAME_CONTENT_NOTICES: readonly { system: string; lines: readonly string[] }[] =

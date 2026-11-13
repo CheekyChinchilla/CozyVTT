@@ -9,8 +9,8 @@
  * inside the description text — so attacks and damage are parsed out of that
  * prose. Abilities, saves and skills come from the structured fields.
  *
- * Dispatches on game system. This previously applied 5E maths to every
- * system, so a Horror d100 NPC was offered 1d20 + ability modifier rolls
+ * Each game system has its own (game-systems/creatureRolls.ts). This
+ * previously applied 5E maths to every system, so a Horror d100 NPC was offered 1d20 + ability modifier rolls
  * for a game that has neither d20s nor ability modifiers. Systems without a
  * derived model now return no options and the caller falls back to the
  * free-form custom roll input, which is honest rather than confidently wrong.
@@ -30,10 +30,17 @@ import {
   formatModifier,
   skillLabel,
 } from './rules/fifthEdition';
+import { systemEntry } from '@/game-systems/registry';
+import { creatureRolls } from '@/game-systems/creatureRolls';
 
 // A creature's stat block carries a `hitDice` string for working out its hit
 // points, not a pool it spends on a short rest, so there is nothing to offer.
 const EMPTY_ROLLS: CharacterRolls = { abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] };
+
+/** The rolls of a stat block in a system whose rolls it does not hold. */
+export function noNpcRolls(): CharacterRolls {
+  return EMPTY_ROLLS;
+}
 
 /** 5E ability modifier: floor((score - 10) / 2). */
 export { abilityModifier as abilityMod };
@@ -122,7 +129,9 @@ function buildCombatRolls(statBlock: NpcStatBlock): RollOption[] {
 // 5E
 // ---------------------------------------------------------------------------
 
-function buildFifthEditionRolls(statBlock: NpcStatBlock): CharacterRolls {
+// game-systems/creatureRolls.ts hands each system's stat blocks to one of these.
+
+export function fifthEditionNpcRolls(statBlock: NpcStatBlock): CharacterRolls {
   const abilities:    RollOption[] = [];
   const skills:       RollOption[] = [];
   const savingThrows: RollOption[] = [];
@@ -203,7 +212,7 @@ const FANTASY_D20_SAVE_LABELS: ReadonlyMap<string, string> = new Map([
   ['will', 'Will'],
 ]);
 
-function buildFantasyD20Rolls(statBlock: NpcStatBlock): CharacterRolls {
+export function fantasyD20NpcRolls(statBlock: NpcStatBlock): CharacterRolls {
   const abilities:    RollOption[] = [];
   const skills:       RollOption[] = [];
   const savingThrows: RollOption[] = [];
@@ -257,38 +266,27 @@ function buildFantasyD20Rolls(statBlock: NpcStatBlock): CharacterRolls {
 
 /** Game systems for which NPC stat blocks have a modelled roll structure. */
 export function systemSupportsNpcRolls(gameSystem: string | null | undefined): boolean {
-  return gameSystem === 'FIFTH_EDITION' || gameSystem === 'FANTASY_D20';
+  return systemEntry(gameSystem).creatureRollsModelled;
 }
 
 /**
  * Build the rollable options for an NPC stat block.
  *
  * @param statBlock  The token's stat block, if it has one.
- * @param gameSystem The campaign's game system. Defaults to 5E, which is
- *                   what the stat block structure was designed around and what
- *                   the only seeded content uses.
+ * @param gameSystem The campaign's game system. With none, or one CozyVTT
+ *                   does not know, the rolls are 5E's, which is what the
+ *                   stat block structure was designed around and what the
+ *                   only seeded content uses.
  *
  * Horror d100 returns no options: it uses d100 skills, with no ability-modifier
  * or proficiency concept, so there is nothing correct to offer from this data.
- * Callers fall back to the custom roll input. A system CozyVTT no longer
- * supports is read as one with none.
+ * Callers fall back to the custom roll input. Which system is given which
+ * rolls is in game-systems/creatureRolls.ts.
  */
 export function buildNpcRolls(
   statBlock: NpcStatBlock | null | undefined,
-  gameSystem: string | null = 'FIFTH_EDITION'
+  gameSystem?: string | null
 ): CharacterRolls {
   if (!statBlock) return EMPTY_ROLLS;
-
-  switch (gameSystem) {
-    case 'FANTASY_D20':
-      return buildFantasyD20Rolls(statBlock);
-    case 'FIFTH_EDITION':
-      return buildFifthEditionRolls(statBlock);
-    case 'HORROR_D100':
-      return EMPTY_ROLLS;
-    default:
-      // Unknown or unset system: the stat block shape is 5e's, so treat it as
-      // 5e rather than offering nothing at all.
-      return buildFifthEditionRolls(statBlock);
-  }
+  return creatureRolls(gameSystem, statBlock);
 }

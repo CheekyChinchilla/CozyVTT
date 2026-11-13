@@ -6,9 +6,18 @@
  * adds a member here.
  */
 
+import type { CampaignMap } from '@/types';
 import type { GameSystem } from '@/types/gameSystem';
 import type { RollMode } from '@/utils/rollModes';
+import type { AbilityKey } from '@/utils/rules/fifthEdition';
 import type { ConeRule } from '@/components/campaign/map/aoeGeometry';
+
+/**
+ * How a system writes a creature's numbers: worked out from its scores,
+ * printed against a level, or stored as typed. What each means for the
+ * creature editors is in components/campaign/npc-stat-blocks/creatureModel.ts.
+ */
+export type CreatureModel = 'derived' | 'fantasyD20' | 'printed';
 
 /** The classes a system's badge is drawn in. */
 export interface SystemTint {
@@ -49,6 +58,17 @@ interface EntryAnswers {
   readonly effects: readonly string[];
   /** The shape of a cone on the map. */
   readonly coneRule: ConeRule;
+  /**
+   * The diagonal rule a map's settings name as this system's default; null
+   * where they name neither rule as its.
+   */
+  readonly diagonalRule: CampaignMap['diagonalRule'] | null;
+  /** How a creature's numbers are written, which decides what the creature editors offer. */
+  readonly creatureModel: CreatureModel;
+  /** The names of a stat block's six score slots, where they are not the slots' own. */
+  readonly creatureScoreNames: Readonly<Partial<Record<AbilityKey, string>>>;
+  /** Whether the rolls of a stat block have a structure of this system's own. */
+  readonly creatureRollsModelled: boolean;
   /** A template's sheet as a new character starts from it. */
   sheetForNewCharacter(sheet: unknown): unknown;
 }
@@ -70,6 +90,14 @@ export interface NoSystemEntry extends EntryAnswers {
   /** No tint: each place that draws a badge has its own plain colours. */
   readonly tint: null;
   readonly notice: null;
+  /**
+   * The system a creature is rolled for and edited as where none is named:
+   * the stat block's shape is that system's. The Roll picker and the token
+   * editor's stat block take it when they are handed no system, the map and
+   * the turn order hand it to the picker in a campaign with no system, and a
+   * stat block's rolls are built by it for no system.
+   */
+  readonly creatureSystem: GameSystem;
 }
 
 export type SystemEntry = BuiltInSystemEntry | NoSystemEntry;

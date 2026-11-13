@@ -31,8 +31,8 @@ import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from '@/constants/statBlockLimits';
-import type { CreatureTemplate, NpcStatBlock } from '@/types';
-import { TokenType, GameSystem, AssetType, TokenDisposition } from '@/types';
+import type { CreatureTemplate, GameSystem, NpcStatBlock } from '@/types';
+import { TokenType, AssetType, TokenDisposition } from '@/types';
 import {
   StatBlockViewer,
   buildCreatureStatBlock,
@@ -47,6 +47,7 @@ import NumberField from '@/components/ui/NumberField';
 import { SCORE_BOX_CLASS } from './npc-stat-blocks/scoreBox';
 import { ABILITY_KEYS, CHALLENGE_RATINGS, type AbilityKey } from '@/utils/rules/fifthEdition';
 import { GAME_SYSTEM_SHORT_LABELS, isGameSystem, playedGameSystem } from '@/constants/game-systems';
+import { SRD_CREATURES_SYSTEM } from '@/game-systems/registry';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -73,7 +74,7 @@ const SOURCE_FILTERS = [
 ];
 
 /** The game system the SRD import seeds, whatever the campaign's. */
-const SRD_SYSTEM_LABEL = GAME_SYSTEM_SHORT_LABELS[GameSystem.FIFTH_EDITION];
+const SRD_SYSTEM_LABEL = SRD_CREATURES_SYSTEM.shortLabel;
 
 /**
  * The sentence the SRD 5.1's licence, CC BY 4.0, asks for wherever its
