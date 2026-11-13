@@ -1329,7 +1329,7 @@ docker compose logs backend | grep -i restore
 ./backend/scripts/restore.sh restore-me.sql.gz
 ```
 
-Then put the backup's uploaded files back over the existing ones, restart the backend straight away (the restart brings an older backup up to this version and converts its Horror d100 sheets; until then the running backend cannot read a backup from before 1.7.0 properly), and delete the working copy, which holds every credential:
+Then put the backup's uploaded files back over the existing ones, restart the backend straight away (the restart brings an older backup up to this version and converts its Horror d100 sheets; until then the running backend cannot read a backup from before 1.8.0 properly), and delete the working copy, which holds every credential:
 
 ```bash
 sudo unzip -o backend/backups/backup-2026-01-01T03-00-00.zip 'uploads/*' -d backend/
@@ -1395,7 +1395,9 @@ until the backend restarts. The restart also brings a backup from an older
 CozyVTT up to this version and converts its Horror d100 sheets to the rebuilt
 sheet. A backup from before 1.7.0 names the game systems and the GM's role as
 older versions did, which the running backend cannot read, so most pages fail
-until it restarts. The script prints the command when it finishes:
+until it restarts. A backup from 1.7.0 lacks what 1.8.0 added to the database,
+so until the restart a dice roll fails and the dice history does not load. The
+script prints the command when it finishes:
 
 ```bash
 docker compose restart backend
@@ -1681,7 +1683,7 @@ docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backe
 docker compose up -d
 ```
 
-The name above is 1.7.0's migration, which renames the stored game systems and the GM's role; put the name from your log in its place if it differs. `docker compose run` starts a container of its own for the one command, because `docker compose exec` needs a backend that is running. The first command should say the migration is marked as rolled back, and within a minute or two `docker compose ps` should show the backend as `healthy`. Check the log as in [Updating CozyVTT](#updating-cozyvtt).
+The name above is 1.7.0's migration, which renames the stored game systems and the GM's role; put the name from your log in its place if it differs. 1.8.0's is `20261113200959_add_installed_game_systems`. `docker compose run` starts a container of its own for the one command, because `docker compose exec` needs a backend that is running. The first command should say the migration is marked as rolled back, and within a minute or two `docker compose ps` should show the backend as `healthy`. Check the log as in [Updating CozyVTT](#updating-cozyvtt).
 
 Without Docker, the same two steps from the `backend` folder are:
 
@@ -1693,6 +1695,8 @@ npx prisma migrate deploy
 Then restart the backend the way you run it.
 
 If the migration fails again, take the last lines of the log and open an issue with them. To have a working instance meanwhile, go back to the version you came from, as [Going back to the version you came from](#going-back-to-the-version-you-came-from) describes.
+
+One message means starting again will not help: `Rows name a game system CozyVTT does not know`, followed by a count for each kind of row. 1.8.0's migration looks for it before it changes anything, so your data is as it was. A campaign, character, template or creature holds a game system that is none of CozyVTT's own, which only an edit made to the database by hand can put there. Open an issue with the message, and go back to the version you came from meanwhile.
 
 ### A container stops with "Permission denied", "Operation not permitted" or "Read-only file system"
 
@@ -1785,13 +1789,13 @@ docker compose up -d --build
 docker compose logs backend | grep -i migrat
 ```
 
-Database migrations run automatically via `prisma migrate deploy` on every startup. Downtime is typically under 30 seconds while containers restart; a release that changes many rows, as 1.7.0 does, takes longer on a large instance. If the log says `Migration failed`, see [The backend keeps restarting, and its log says `Migration failed`](#the-backend-keeps-restarting-and-its-log-says-migration-failed).
+Database migrations run automatically via `prisma migrate deploy` on every startup. Downtime is typically under 30 seconds while containers restart; a release that changes many rows or writes large tables again, as 1.7.0 and 1.8.0 do, takes longer on a large instance. If the log says `Migration failed`, see [The backend keeps restarting, and its log says `Migration failed`](#the-backend-keeps-restarting-and-its-log-says-migration-failed).
 
 > **Back up before you upgrade.** See [Database Backups](#database-backups): one command, `./backend/scripts/backup.sh`, and back up `backend/uploads/` alongside it.
 
 ### Going back to the version you came from
 
-A release's **Upgrading** notes say how to go back from it. Where the release changed the database, the older version cannot read it, and going back means restoring the backup you took before the upgrade. That is so for 1.7.0: 1.6.0 and older know neither the new names of the game systems and the GM's role nor the rebuilt Horror d100 sheet. Everything done since the upgrade goes with the restore.
+A release's **Upgrading** notes say how to go back from it. Where the release changed the database, the older version cannot read it, and going back means restoring the backup you took before the upgrade. That is so for 1.7.0: 1.6.0 and older know neither the new names of the game systems and the GM's role nor the rebuilt Horror d100 sheet. It is so for 1.8.0 too, which keeps the game systems in a table of their own that 1.7.0 does not know; 1.8.0 also has a second way back that keeps what you did since the upgrade, described [below](#going-back-from-180-without-a-restore-optional). Everything done since the upgrade goes with the restore.
 
 From the CozyVTT folder, with your own backup's name in the second line and the version you came from in the third:
 
@@ -1820,6 +1824,27 @@ Without Docker, the order is the same: stop the backend the way you run it (`pm2
 Afterwards, have everyone reload their CozyVTT tabs: a page still open from the newer version sends requests the older one refuses. To upgrade again later, run `git checkout main` before `git pull origin main`.
 
 Campaign archives and character files go forward only, too. A file exported by an older version imports into a newer one. One exported by 1.7.0 names the game systems by their new names, so 1.6.0 and older refuse such a character file, and import such a campaign archive with no game system and without its drawings for the GM alone.
+
+#### Going back from 1.8.0 without a restore (optional)
+
+Restoring the backup, above, always works. This way is for an instance that has been played on since the upgrade to 1.8.0 and wants to keep that play. It runs a script that puts the database back the way 1.7.0 keeps it. Every campaign, character, template and creature keeps its game system. One thing is lost: the target and the outcome noted on dice rolls made since the upgrade. The rolls and their totals stay.
+
+The script needs every game system package you imported to be removed first, from the Admin Panel. If one is still installed it stops and changes nothing.
+
+From the CozyVTT folder, still on 1.8.0:
+
+```bash
+docker compose stop backend
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -v ON_ERROR_STOP=1 < backend/prisma/reverse/add_installed_game_systems.sql
+git checkout v1.7.0
+docker compose up -d --build
+```
+
+1. The first line stops the backend, so nothing writes to the database while it changes. The database keeps running.
+2. The second line runs the script inside the database container. `-U` and `-d` are the database's user and name: put your own in place of `cozyvtt` if you set `DATABASE_USER` or `DATABASE_NAME` in `.env`. Its last line of output should be `COMMIT`. If it prints `ERROR:` instead, nothing was changed: read the reason, and do not go on to the third line.
+3. The last two lines put 1.7.0's files in place and start it. `docker compose ps` should show the backend as `healthy` within a minute or two.
+
+The script works as a single step that is undone as a whole if any part of it fails. Take a backup first all the same (`./backend/scripts/backup.sh`, before the first line). To upgrade again later, run `git checkout main` before `git pull origin main`; the upgrade then runs as it did the first time.
 
 ### One-off data migration (only if upgrading from before 1.3.0)
 

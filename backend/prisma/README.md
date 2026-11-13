@@ -7,7 +7,7 @@ through the `pg` driver (`src/config/prismaClient.ts`).
 
 ## Models
 
-The schema is in [`schema.prisma`](./schema.prisma) — 24 models grouped by domain:
+The schema is in [`schema.prisma`](./schema.prisma) — 25 models grouped by domain:
 
 **User & auth**
 - `User` — accounts with optional MFA, which an administrator must turn on within 7 days
@@ -15,13 +15,14 @@ The schema is in [`schema.prisma`](./schema.prisma) — 24 models grouped by dom
 - `LoginSession` — the `session` table where `connect-pg-simple` keeps sign-ins. `@@ignore` leaves it out of the Prisma client; the session store and `services/sessionStore.ts` read and write it with SQL of their own. Its migration, `20261015032229_add_login_session_table`, uses `IF NOT EXISTS`, so on an instance whose backend already made the table it changes nothing
 
 **Campaigns & membership**
-- `Campaign` — game-system, vibe settings, spirit-layer config, status, and whether players may draw on the map (`playersMayDraw`, default on)
+- `Campaign` — game system (`gameSystem`, the id of an `InstalledGameSystem` row, or null for none), vibe settings, spirit-layer config, status, and whether players may draw on the map (`playersMayDraw`, default on)
 - `CampaignMembership` — join table with role (`GM`, `PLAYER` or `SPECTATOR`)
 - `CampaignInvitation` — pending/accepted/declined invites
 - `Session` — live game sessions with full state snapshots
 
 **Game content**
-- `Character` — flexible JSON-backed character sheets, optionally bound to a campaign + game system
+- `Character` — flexible JSON-backed character sheets, optionally bound to a campaign + game system (`gameSystem`, the id of an `InstalledGameSystem` row, or null for a Flexible sheet)
+- `InstalledGameSystem` — a game system this instance knows: a row for each of the three CozyVTT ships (`builtIn`, whose sheets and rules are code in `src/game-systems/registry.ts`), and later one for each package an administrator imports (`name`, `version`, the checked `definition` and its `checksum`, the definition before the last update, and who imported it, null once that account is deleted). Its `id` is the stored value: `FIFTH_EDITION`, `FANTASY_D20` or `HORROR_D100` for a built-in. `Campaign`, `Character`, `CharacterTemplate` and `CreatureTemplate` name one in `gameSystem`, and a row cannot be deleted while any of them does. The migration that made the table inserts the built-in rows; `ensureBuiltInSystems` (`src/services/builtInSystems.ts`) inserts any that is missing before the server listens, and before the test suite runs on a database `prisma db push` laid out
 - `Map` — base + spirit layer, tokens, walls, lights, fog, annotations; per-map switches for fog of war, Global Illumination and explored memory (`fogEnabled`, `globalIllumination`, `explorationEnabled`, all default on so existing maps keep their behaviour); `drawnBackground`, the colour a map drawn in CozyVTT is made in (null for one made from a picture)
 - `MapExploration` — one player's explored cells on one map; never read when deciding which tokens to send
 - `MapDrawing` — one drawing on one map (a stroke, a shape or a text label): its kind, colours, width and points in whole map pixels from the top-left, who drew it (`authorId`, null once their account is deleted) and who is sent it (`audience`, `ALL` or `GM`). It goes with its map. `layer` is `MARKUP` for everything drawn so far; `GROUND`, `pattern` and `stamp` are kept for GM-drawn map art and not accepted yet
@@ -58,11 +59,11 @@ The schema is in [`schema.prisma`](./schema.prisma) — 24 models grouped by dom
 **Assets & messages**
 - `Asset` — file metadata (the actual files live in `backend/uploads/`); scoped GLOBAL / USER / CAMPAIGN. When the uploader's account is deleted, `uploadedById` becomes null on the uploads that stay (those in a campaign or the global library, and personal ones still in use or shared into a campaign); the avatar and every other personal upload are deleted, row and file (`services/accountDeletion.ts`). `picturesReadAt` is when a document's text was last read for `DocumentPicture`; it is null on every other asset, and on a document stored before those rows were kept until a request has read it
 - `Message` — chat history (player, GM, system, dice rolls, character actions, whispers). A `WHISPER` is for one member, named in `recipientId`; when that account is deleted the column becomes null and the whisper stays
-- `DiceRoll` — historical dice rolls with breakdowns; `userId` becomes null when the roller's account is deleted, and the roll stays
+- `DiceRoll` — historical dice rolls with breakdowns; `userId` becomes null when the roller's account is deleted, and the roll stays. `target` and `outcome` are for a roll made against a target: the number the total was compared with, and how it was judged (`success` or `failure`, text a validator checks). Both are null on every other roll; nothing writes them yet
 
 **Platform**
 - `SystemLog` — admin-visible audit log. The admin MFA rule also reads its rows: the policy's start date and each administrator's 7-day restart are lines there (`services/adminMfaPolicy.ts`)
-- `SystemSettings` — singleton row holding instance-wide config (setup state, instance name and timezone, registration policy, theme and branding, campaign export size limit; upload limits come from the environment)
+- `SystemSettings` — singleton row holding instance-wide config (setup state, instance name, registration policy, theme and branding, campaign export size limit; upload limits come from the environment)
 
 ## Enums
 
@@ -71,7 +72,6 @@ The schema is in [`schema.prisma`](./schema.prisma) — 24 models grouped by dom
 | `PlatformRole` | `ADMIN`, `USER` |
 | `CampaignStatus` | `PREPARATION`, `ACTIVE`, `PAUSED`, `INACTIVE`, `COMPLETED`, `ARCHIVED` |
 | `CampaignRole` | `GM`, `PLAYER`, `SPECTATOR` |
-| `GameSystem` | `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100` |
 | `AssetType` | `MAP`, `TOKEN`, `AUDIO`, `AVATAR`, `DOCUMENT`, `OTHER` |
 | `AssetScope` | `GLOBAL`, `USER`, `CAMPAIGN` |
 | `MessageType` | `PLAYER`, `GM`, `SYSTEM`, `DICE_ROLL`, `CHARACTER_ACTION`, `WHISPER` |
@@ -79,6 +79,12 @@ The schema is in [`schema.prisma`](./schema.prisma) — 24 models grouped by dom
 | `InvitationStatus` | `PENDING`, `ACCEPTED`, `DECLINED` |
 | `DrawingAudience` | `ALL`, `GM` |
 | `DrawingLayer` | `MARKUP`, `GROUND` |
+
+The game systems are not an enum: each is a row of `InstalledGameSystem`
+(above), so the list can grow without a change to a database type.
+`20261113200959_add_installed_game_systems` made the table and turned the
+four `gameSystem` columns from the `GameSystem` enum into text that refers to
+it, every stored value kept.
 
 Until 1.7.0 the game systems and the GM's value had other names; the
 `20261112013825_name_systems_and_gm_role` migration renamed every stored
@@ -96,6 +102,7 @@ Note: `AssetType` includes `OTHER`, but the upload route rejects it — only MAP
 - **Cascade deletions** — deleting a campaign removes its memberships, invitations, maps (and their explored memory and drawings), sessions, messages, dice rolls, creature templates and favourites, token templates, personal notes, dice macros and document links. Its campaign-scoped assets are kept: the delete route turns each into its uploader's USER asset first, and `Asset.campaignId` is `SetNull`
 - **Unbounded text is bounded by the validator, not the column** — `PersonalNote.content` is `TEXT`, which Postgres would let grow to a gigabyte. The 100,000-character limit lives in `validators/personalNotes.ts` so the column never has to change if it is revisited, and the list endpoint does not select the column at all
 - **Soft references** — `Character.campaignId` uses `SetNull` so deleting a campaign doesn't kill the player's character
+- **A game system that is named cannot be deleted** — the `gameSystem` foreign keys of `Campaign`, `Character`, `CharacterTemplate` and `CreatureTemplate` use `Restrict`, so the database refuses to delete an `InstalledGameSystem` row any of them names, and refuses a `gameSystem` that has no row (Prisma's P2003). A sheet never loses its system because the system went
 - **Deleting a user** keeps their chat messages, dice rolls, the uploads that stay (see `Asset` above), their published character templates and the creatures they made, with the user column set to null. Whispers sent to them stay too, with `Message.recipientId` set to null, and so does what they drew on maps, with `MapDrawing.authorId` set to null. `Campaign.ownerId` still refuses the deletion: `services/accountDeletion.ts` passes a campaign they own to its sitting GM first, and refuses while they hold the GM seat of any campaign, owned or not, or own one with nobody in the seat. It also refuses the instance's only admin
 
 ## JSON columns
@@ -124,6 +131,7 @@ Several models use Prisma's `Json` type for flexibility:
 | `CreatureTemplate.statBlock` | The creature's stat block |
 | `CharacterTemplate.data` | A published template's sheet, validated as a character's is |
 | `SystemSettings.customThemeColors` | The instance's custom theme colours |
+| `InstalledGameSystem.definition`, `.previousDefinition` | An imported package as checked and stored, and as it was before its last update; null for a built-in system |
 
 ## Commands
 
@@ -151,6 +159,7 @@ npx prisma migrate reset
 
 - Create schema migrations with Prisma's own tooling (`prisma migrate dev`, or `prisma migrate diff` where `migrate dev` refuses to run; `docs/DEVELOPMENT.md` shows both). A migration that changes rows is written by hand in SQL, and has to be safe to run twice and safe to fail half-way: `20260417000000_migrate_light_bright_dim`, which rewrites every map's lights, and `20261015033738_creature_template_author_set_null`, which clears the author of each creature whose author's account was already deleted, and `20261112013825_name_systems_and_gm_role`, which renames the game systems and the GM's value in the enums and in stat blocks' JSON, are the three so far. Never edit a migration that has shipped: a database that already ran it would no longer match the file.
 - **Production deployments** run `npx prisma migrate deploy` on backend startup — this only applies migrations that haven't run on the target DB. It never modifies existing migration history.
+- `reverse/` holds the SQL that takes a database back from a migration, where one is written: [`add_installed_game_systems.sql`](./reverse/add_installed_game_systems.sql) for `20261113200959_add_installed_game_systems`. [`../DATABASE_MIGRATIONS.md`](../DATABASE_MIGRATIONS.md) says when to run it. Prisma does not read the folder.
 - The `migrations/` directory is **tracked in git**. Every PR that touches `schema.prisma` should also commit the generated migration file alongside it.
 - Migrations are forward-only. There's no `prisma migrate down`. To "revert," write a new migration that undoes the previous change.
 
