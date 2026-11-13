@@ -17,7 +17,7 @@ import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
 import { prisma } from '../config/database';
 import {
-  GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS, type GameSystem,
+  GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS,
 } from '../game-systems';
 import { readEnumQuery } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
@@ -159,7 +159,7 @@ async function resolveTemplateImage(
  * Horror d100 sheet still in the shape before 1.7.0 converted, nothing
  * written, with the record that conversion gives.
  */
-function servedTemplate<T extends { gameSystem: GameSystem | null; data: Prisma.JsonValue }>(template: T): T {
+function servedTemplate<T extends { gameSystem: string | null; data: Prisma.JsonValue }>(template: T): T {
   const { gameSystem } = template;
   const conversion = systemEntry(gameSystem).sheetConversion;
   const data = conversion?.asRead(template.data) ?? template.data;
@@ -191,7 +191,7 @@ function servedTemplate<T extends { gameSystem: GameSystem | null; data: Prisma.
  * owner's: whoever saves one, a template editor included, both are left out.
  */
 function validateSheet(
-  gameSystem: GameSystem | null | undefined,
+  gameSystem: string | null | undefined,
   data: unknown
 ): { ok: true; data: unknown } | { ok: false; message: string; issues?: unknown[] } {
   if (gameSystem === null || gameSystem === undefined) {

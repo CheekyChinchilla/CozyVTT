@@ -24,8 +24,9 @@ import { CreatePersonalNoteSchema, UpdatePersonalNoteSchema, MAX_NOTES_PER_CAMPA
 import { UpdateSessionNotesSchema, EndSessionSchema } from '../validators/sessionNotes';
 import { listLeftCampaigns, getLeftCampaign, getLeftCampaignNote, getLeftCampaignNotes } from './leftCampaigns';
 import { leftNotesDownloadLimiter } from '../middleware/leftNotesDownloadLimiter';
-import { CampaignRole, type GameSystem, type Prisma } from '@prisma/client';
+import { CampaignRole, type Prisma } from '@prisma/client';
 import { normaliseRole } from '../legacy/gameSystemAliases';
+import type { GameSystem } from '../game-systems';
 import { systemEntry } from '../game-systems/registry';
 import { errorMessage } from '../utils/errors';
 import { inSerializableTransaction } from '../utils/serializable';
@@ -481,7 +482,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     }
     const { name, description, status, vibeSettings, spiritLayerEnabled, spiritLayerStyle, gameSystem, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } = parsed.data;
 
-    const updateData: Prisma.CampaignUpdateInput = {};
+    const updateData: Prisma.CampaignUncheckedUpdateInput = {};
     if (name !== undefined) updateData.name = name;
     if (description !== undefined) updateData.description = description;
     if (status !== undefined) updateData.status = status;
@@ -534,7 +535,8 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
           campaignId,
           name: campaign.name,
           description: campaign.description,
-          gameSystem: campaign.gameSystem,
+          // The row holds text; the page is sent a system it knows, or none.
+          gameSystem: systemEntry(campaign.gameSystem).id,
           chatCooldownEnabled: campaign.chatCooldownEnabled,
           chatCooldownSeconds: campaign.chatCooldownSeconds,
           playersMayDraw: campaign.playersMayDraw,

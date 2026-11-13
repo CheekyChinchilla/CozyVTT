@@ -3,7 +3,8 @@
  *
  * Version 1.7.0 gave the game systems and the GM's role CozyVTT's own names,
  * and its migration renamed every stored value. This holds the new names in
- * the database's enums and in the code that reads or writes them, and the
+ * the database's enums, in the list of game systems (rows of a table since
+ * 1.8.0) and in the code that reads or writes them, and the
  * old ones nowhere in either package but the two copies of the alias table
  * that read them as the new (legacy/gameSystemAliases.ts), which must take
  * each one. The route, the event and its fields, and the invitation's field
@@ -23,7 +24,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { CampaignRole, DrawingAudience, GameSystem, MessageType } from '@prisma/client';
+import { CampaignRole, DrawingAudience, MessageType } from '@prisma/client';
 import { SUPPORTED_GAME_SYSTEMS } from '../game-systems';
 import { getCharacterTemplate } from '../utils/character-templates';
 import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templates';
@@ -69,9 +70,8 @@ interface Kept {
   written: RegExp;
 }
 
-/** The database's enums that hold a game system or the GM, with the values each holds now. */
+/** The database's enums that hold the GM, with the values each holds now. */
 const ENUMS: Array<{ enumName: string; values: readonly string[]; expected: readonly string[] }> = [
-  { enumName: 'GameSystem', values: Object.values(GameSystem), expected: ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100'] },
   { enumName: 'CampaignRole', values: Object.values(CampaignRole), expected: ['GM', 'PLAYER', 'SPECTATOR'] },
   { enumName: 'MessageType', values: Object.values(MessageType), expected: ['PLAYER', 'GM', 'SYSTEM', 'DICE_ROLL', 'CHARACTER_ACTION', 'WHISPER'] },
   { enumName: 'DrawingAudience', values: Object.values(DrawingAudience), expected: ['ALL', 'GM'] },
@@ -149,6 +149,12 @@ const SENT_FOR_THIS_RELEASE: Kept[] = [
 describe('the names stored data and the wire use', () => {
   it.each(ENUMS)('the database enum $enumName holds $expected', ({ values, expected }) => {
     expect([...values]).toEqual([...expected]);
+  });
+
+  // A game system is stored as the id of its row since 1.8.0; the ids of the
+  // systems CozyVTT ships are the values the enum held.
+  it('the game systems CozyVTT ships are stored as FIFTH_EDITION, FANTASY_D20 and HORROR_D100', () => {
+    expect([...SUPPORTED_GAME_SYSTEMS]).toEqual(['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100']);
   });
 
   it.each(KEPT)('$name is written as $written in the $pkg code', ({ pkg, written }) => {

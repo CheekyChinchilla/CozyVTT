@@ -1,6 +1,6 @@
 import { Server } from 'socket.io';
 import { CampaignRole } from '@prisma/client';
-import type { GameSystem, Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { jsonOrNull } from '../utils/prisma-json';
@@ -71,7 +71,7 @@ export function announceRosterChange(userId: string, campaignIds: string[], acti
  * (utils/gmNotes.ts). `fields` are the rest of the payload, the same for
  * everyone.
  */
-export async function emitCharacterUpdated<C extends { gameSystem: GameSystem | null; data: Prisma.JsonValue }>(
+export async function emitCharacterUpdated<C extends { gameSystem: string | null; data: Prisma.JsonValue }>(
   campaignId: string,
   character: C,
   fields: Record<string, unknown>

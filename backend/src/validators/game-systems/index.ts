@@ -4,7 +4,7 @@
  */
 
 import { z } from 'zod';
-import { type GameSystem, type SupportedGameSystem } from '../../game-systems';
+import { type SupportedGameSystem } from '../../game-systems';
 import { NO_SYSTEM, systemEntry, type SystemSheet } from '../../game-systems/registry';
 import { withUnionChecks } from './unionIssues';
 import { getBlankTemplate } from '../../utils/character-templates';
@@ -61,12 +61,12 @@ function parseSheet<T>(schema: z.ZodType<T>, data: unknown): ValidationResult<T>
  * @returns Validation result with typed data or errors
  */
 export function validateCharacterData(
-  gameSystem: SupportedGameSystem,
+  gameSystem: string,
   data: unknown
 ): ValidationResult<SystemSheet> {
   const entry = systemEntry(gameSystem);
   if (entry.id === null) {
-    // The type prevents this; a value read from elsewhere could still be one.
+    // A request's system is checked before it gets here; a stored row's is text.
     const error = new z.ZodError([
       {
         code: 'custom',
@@ -92,7 +92,7 @@ export function validateFlexibleSheet(data: unknown): ValidationResult<FlexibleC
  * its system, the Flexible layout when it has none.
  */
 export function validateStoredSheet(
-  gameSystem: GameSystem | null,
+  gameSystem: string | null,
   data: unknown
 ): ValidationResult<SystemSheet | FlexibleCharacterData> {
   return parseSheet<SystemSheet | FlexibleCharacterData>(systemEntry(gameSystem).sheetSchema, data);
@@ -139,7 +139,7 @@ export function getBlankCharacterTemplate(gameSystem: SupportedGameSystem): Syst
  * The name field of a stored row's system; none for a row with no system, or
  * with a value CozyVTT does not know.
  */
-function sheetNameField(gameSystem: GameSystem | null | undefined): string | undefined {
+function sheetNameField(gameSystem: string | null | undefined): string | undefined {
   return systemEntry(gameSystem).rules.nameField ?? undefined;
 }
 
@@ -153,7 +153,7 @@ const PLAYER_NAME_FIELD = 'playerName';
  * existing one alone rather than blanking it.
  */
 export function sheetNameFor(
-  gameSystem: GameSystem | null | undefined,
+  gameSystem: string | null | undefined,
   data: Record<string, unknown> | null | undefined
 ): string | undefined {
   if (!data) return undefined;
@@ -179,7 +179,7 @@ export function sheetNameFor(
  * Returns a new object; the input is not mutated.
  */
 export function applyIdentityToSheet(
-  gameSystem: GameSystem | null | undefined,
+  gameSystem: string | null | undefined,
   data: Record<string, unknown> | null | undefined,
   characterName: string,
   playerDisplayName: string
@@ -217,7 +217,7 @@ export function applyIdentityToSheet(
  * owned the character it was saved from, and a character made from the
  * template is given its own owner's. Any other sheet is returned as it is.
  */
-export function sheetWithoutPlayerName<T>(gameSystem: GameSystem | null | undefined, data: T): T {
+export function sheetWithoutPlayerName<T>(gameSystem: string | null | undefined, data: T): T {
   if (!gameSystem || typeof data !== 'object' || data === null || Array.isArray(data)) return data;
   if (!(PLAYER_NAME_FIELD in data)) return data;
   const { [PLAYER_NAME_FIELD]: _dropped, ...rest } = data as Record<string, unknown>;

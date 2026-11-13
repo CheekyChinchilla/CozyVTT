@@ -40,7 +40,7 @@ import { errorCode } from '../utils/errors';
 interface ValidationIssue {
   characterId: string;
   characterName: string;
-  gameSystem: GameSystem | null;
+  gameSystem: string | null;
   errors: Array<{
     path: string;
     message: string;
@@ -54,7 +54,7 @@ interface ValidationReport {
   invalidCharacters: number;
   noGameSystem: number;
   systemBreakdown: {
-    [key in GameSystem]?: {
+    [system: string]: {
       total: number;
       valid: number;
       invalid: number;

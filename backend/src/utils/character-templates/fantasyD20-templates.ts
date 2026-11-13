@@ -8,7 +8,7 @@
  * for the player to fill.
  */
 
-import { GameSystem } from '@prisma/client';
+import { GameSystem } from '../../game-systems';
 import type { CharacterTemplate } from './types';
 
 /**

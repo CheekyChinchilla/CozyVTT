@@ -20,7 +20,7 @@
  */
 
 import request from 'supertest';
-import type { GameSystem } from '@prisma/client';
+import type { GameSystem } from '../../game-systems';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 

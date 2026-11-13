@@ -144,7 +144,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     const { name, data, tokenImageUrl, gameSystem, campaignId } = parsed.data;
 
     // Determine final gameSystem value
-    let finalGameSystem = gameSystem;
+    let finalGameSystem: string | null | undefined = gameSystem;
 
     // Creating straight into a campaign. The membership has to be checked here
     // and updated below, because campaign membership is recorded in two places:
