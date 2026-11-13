@@ -167,7 +167,14 @@ A number the package writes (`min`, `max`, `default`, a fixed `max`) can be at m
 
 ## Tables
 
-A `table` section has `rows` (required), `columns` (required, 1 to 50 of them) and, optionally, `rowRoll` and `gmOnly`.
+Beside its `id`, `title` and `type`, a `table` section has these keys:
+
+| Key | | What it holds |
+|---|---|---|
+| `rows` | required | Whether the package or the player decides the rows; see below. |
+| `columns` | required | The table's columns, 1 to 50 of them. |
+| `fixedRows` | | The rows, when the package decides them. |
+| `rowRoll` | | A [roll button](#rolls) for each row. |
 
 `rows` is one of:
 
@@ -194,8 +201,6 @@ Each fixed row is an object with an `id` and `labels`: an object with one text f
   { "id": "rig", "labels": { "trade": "Rig" } }
 ]
 ```
-
-`rowRoll` is a [roll button](#rolls) for each row.
 
 ## Rolls
 

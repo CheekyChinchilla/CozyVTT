@@ -372,6 +372,9 @@ export const PACKAGE_PIECES = {
   preset,
 } as const;
 
+/** The schemas of the smaller parts, by name, for what must be kept in step with them. */
+export const PACKAGE_SHAPES = { roll, option, initiative } as const;
+
 export type SystemPackage = z.infer<typeof SystemPackageSchema>;
 export type PackageSection = z.infer<typeof section>;
 export type PackageGroupSection = z.infer<typeof groupSection>;
