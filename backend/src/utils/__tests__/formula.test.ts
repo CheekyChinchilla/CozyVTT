@@ -584,3 +584,158 @@ describe('orderFormulas', () => {
     });
   });
 });
+
+/**
+ * Random input, from a seed so that a failure can be run again: the message
+ * names the seed, the case and the text. Three kinds: random characters,
+ * random tokens in any order, and expressions grown from the grammar, which
+ * must be accepted unless they pass a limit.
+ */
+describe('whatever it is given', () => {
+  const SEED = 20261113;
+  const CASES_OF_EACH_KIND = 4000;
+  const TIME_BOUND_MS = 5000;
+
+  /** A seeded generator of numbers from 0 up to 1 (mulberry32). */
+  function seeded(seed: number): () => number {
+    let state = seed >>> 0;
+    return () => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let mixed = state;
+      mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+      mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+      return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const CHARACTERS = [...'abcxyz_ABZ0123456789..++--**//%%(((()))),,<<>>==!!  \t\n"\'`{}[];:$#@&|^~?\\\u0000\u001b é 🎲'];
+  const TOKENS = [
+    '0', '1', '7', '2.5', '999999999999', '9'.repeat(310), '0.000001',
+    'a', 'b', 'c', 'hp.max', 'skills.climb.value', 'flag', 'text', 'missing', 'big', 'constructor', 'prototype',
+    '+', '-', '*', '/', '%', '<', '<=', '>', '>=', '==', '!=', 'and', 'or', 'not', '(', ')', ',',
+    'if(', 'min(', 'max(', 'floor(', 'ceil(', 'round(', 'abs(', 'clamp(', 'lookup(', 'lookup(t,',
+    '__proto__', 'toString', 'a.b.c.d', '.', '..', '=', '!', '"', 'sqrt(', '1e9', 'A',
+  ];
+  const NAMES = ['a', 'b', 'c', 'hp.max', 'skills.climb.value', 'flag', 'text', 'missing', 'big'];
+  const ARITHMETIC = ['+', '-', '*', '/', '%'];
+  const BINARY = [...ARITHMETIC, '<', '<=', '>', '>=', '==', '!=', 'and', 'or'];
+
+  /** A scope with a value of every kind, one that is missing and one that throws. */
+  const scope: FormulaScope = {
+    value: (reference) => {
+      if (reference === 'a') return 3;
+      if (reference === 'b') return 0;
+      if (reference === 'c') return -2.5;
+      if (reference === 'hp.max') return 20;
+      if (reference === 'flag') return true;
+      if (reference === 'text') return 'Warden';
+      if (reference === 'big') return 1e308;
+      if (reference === 'constructor') throw new Error('a scope that throws');
+      return null;
+    },
+    lookup: (table, value) => {
+      if (table !== 't') return null;
+      if (value < 0) throw new Error('a scope that throws');
+      return value < 5 ? 'low' : value < 10 ? value * 2 : null;
+    },
+  };
+
+  const LIMIT_REASONS = [TOO_LONG, TOO_MANY, TOO_DEEP];
+  const REFERENCE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,2}$/;
+
+  function isValue(value: unknown): boolean {
+    if (value === null || typeof value === 'boolean' || typeof value === 'string') return true;
+    return typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0);
+  }
+
+  /** What is wrong with how one text was read and worked out, or nothing. */
+  function fault(source: string, grown: boolean): string | undefined {
+    const result = parseFormula(source);
+    if (!result.ok) {
+      if (!/^[ -~]{1,100}$/.test(result.reason) || result.reason === 'The formula could not be read') return `refused with ${JSON.stringify(result.reason)}`;
+      if (!Number.isInteger(result.position) || result.position < 0 || result.position > source.length) return `refused at ${result.position}`;
+      if (grown && !LIMIT_REASONS.includes(result.reason)) return `a formula of the grammar was refused at ${result.position}: ${result.reason}`;
+      return undefined;
+    }
+    if (source.length > FORMULA_LIMITS.length) return 'accepted past the length limit';
+    const { fields, lookups } = formulaReferences(result.formula);
+    if (![...fields, ...lookups].every((name) => REFERENCE.test(name))) return `read the names ${JSON.stringify([...fields, ...lookups])}`;
+    const value = evaluateFormula(result.formula, scope);
+    if (!isValue(value)) return `came to ${String(value)}`;
+    if (evaluateFormula(result.formula, scope) !== value) return 'came to two answers';
+    return undefined;
+  }
+
+  it(`reads and works out ${3 * CASES_OF_EACH_KIND} random texts, never throwing, within ${TIME_BOUND_MS} ms`, () => {
+    const random = seeded(SEED);
+    const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)];
+    const upTo = (most: number) => Math.floor(random() * (most + 1));
+
+    const characters = () => {
+      const length = random() < 0.9 ? upTo(60) : upTo(600);
+      let text = '';
+      for (let index = 0; index < length; index += 1) text += pick(CHARACTERS);
+      return text;
+    };
+    const tokens = () => {
+      const count = 1 + (random() < 0.9 ? upTo(30) : upTo(130));
+      const parts: string[] = [];
+      for (let index = 0; index < count; index += 1) parts.push(pick(TOKENS));
+      return parts.join(random() < 0.5 ? ' ' : '');
+    };
+    const atom = () => (random() < 0.4 ? pick(['0', '1', '2', '7', '2.5', '100']) : pick(NAMES));
+    const grow = (depth: number): string => {
+      const choice = depth === 0 ? 0 : upTo(11);
+      const inner = () => grow(depth - 1);
+      switch (choice) {
+        case 1: return `(${inner()})`;
+        case 2: return `-${random() < 0.5 ? atom() : `(${inner()})`}`;
+        case 3: return `--${atom()}`;
+        case 4: return `not (${inner()})`;
+        case 5: return `(${inner()}) ${pick(BINARY)} (${inner()})`;
+        case 6: return `${atom()} ${pick(ARITHMETIC)} ${atom()} ${pick(ARITHMETIC)} ${atom()}`;
+        case 7: return `${pick(['floor', 'ceil', 'round', 'abs'])}(${inner()})`;
+        case 8: return `${pick(['min', 'max'])}(${inner()}, ${inner()}${random() < 0.3 ? `, ${inner()}` : ''})`;
+        case 9: return `clamp(${inner()}, ${inner()}, ${inner()})`;
+        case 10: return `if(${inner()}, ${inner()}, ${inner()})`;
+        case 11: return `lookup(${pick(['t', 'nowhere'])}, ${inner()})`;
+        default: return atom();
+      }
+    };
+
+    const kinds: [string, () => string][] = [['characters', characters], ['tokens', tokens], ['grown', () => grow(upTo(4))]];
+    const faults: string[] = [];
+    const accepted = new Map<string, Formula>();
+    let grownAccepted = 0;
+    const started = Date.now();
+
+    for (const [kind, make] of kinds) {
+      for (let index = 0; index < CASES_OF_EACH_KIND && faults.length < 5; index += 1) {
+        const source = make();
+        let found: string | undefined;
+        try {
+          found = fault(source, kind === 'grown');
+        } catch (error) {
+          found = `threw ${String(error)}`;
+        }
+        if (found !== undefined) faults.push(`seed ${SEED}, ${kind} ${index}, ${JSON.stringify(source)}: ${found}`);
+        const result = parseFormula(source);
+        if (result.ok) {
+          if (kind === 'grown') grownAccepted += 1;
+          // Keyed by a name the formulas read as often as not, so that some of them make cycles.
+          accepted.set(random() < 0.5 ? pick(NAMES) : `f${accepted.size}`, result.formula);
+        }
+      }
+    }
+
+    const ordered = orderFormulas(accepted);
+    const listed = ordered.ok ? ordered.order : ordered.cycle;
+    if (!listed.every((key) => accepted.has(key)) || new Set(listed).size !== listed.length) faults.push(`seed ${SEED}: the order or the cycle names a key twice or one it was not given`);
+    if (ordered.ok ? listed.length !== accepted.size : listed.length === 0) faults.push(`seed ${SEED}: the order leaves a formula out, or the cycle is empty`);
+
+    const took = Date.now() - started;
+    expect(faults).toEqual([]);
+    expect(grownAccepted).toBeGreaterThan(CASES_OF_EACH_KIND * 0.8);
+    expect(took).toBeLessThan(TIME_BOUND_MS);
+  });
+});
