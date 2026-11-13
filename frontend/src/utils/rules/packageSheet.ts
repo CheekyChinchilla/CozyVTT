@@ -122,6 +122,41 @@ export interface PackageRowRef {
   row: string;
 }
 
+/**
+ * One sheet's values, worked out once from the sheet as it was then. Each
+ * question after that costs only its own reading, so code that asks several
+ * (a roll with its placeholders and its target) asks them of one of these.
+ */
+export interface PackageSheetValues {
+  /** Every computed field and every maximum a formula gives, by the keys of `order`. A maximum is a number or null. */
+  readonly computed: ReadonlyMap<string, FormulaValue>;
+  /**
+   * The number a roll is held against: the roll of the field `part`, or of
+   * the row `row` of the table `part`. Null when the part has no target,
+   * the row is not on the sheet or the target comes to no number.
+   */
+  rollTarget(part: string, row?: string): number | null;
+  /**
+   * The number a placeholder of a roll's dice stands for, by what is written
+   * between its braces; `row` names the row being rolled, whose number
+   * columns it may read. A whole number, or null.
+   */
+  placeholder(reference: string, row?: PackageRowRef): number | null;
+  /**
+   * What a formula that named `reference` would read from the sheet: a
+   * number, true or false, a text a computed field came to, or null. Null
+   * also for a reference no formula could name.
+   */
+  value(reference: string, row?: PackageRowRef): FormulaValue;
+  /**
+   * The maximum of the resource `resource`, however it is given: the
+   * package's number, what its formula comes to, or the number the sheet
+   * stores when the package gives none. Null when there is none, and for
+   * what is no resource.
+   */
+  maximum(resource: string): number | null;
+}
+
 /** The formulas of one package, read. Built once for a package and used for every sheet of it. */
 export interface PackageSheet {
   /**
@@ -129,32 +164,17 @@ export interface PackageSheet {
    * computed field by its id, a resource's maximum as `<id>.maximum`.
    */
   readonly order: readonly string[];
-  /** Every computed field and every maximum a formula gives, by those keys. A maximum is a number or null. */
+  /** A sheet's values, worked out once. It never throws: a value that is no sheet is an empty one. */
+  over(data: PackageSheetData): PackageSheetValues;
+  /** `over(data).computed`. */
   compute(data: PackageSheetData): ReadonlyMap<string, FormulaValue>;
-  /**
-   * The number a roll is held against: the roll of the field `part`, or of
-   * the row `row` of the table `part`. Null when the part has no target,
-   * the row is not on the sheet or the target comes to no number.
-   */
+  /** `over(data).rollTarget(part, row)`. */
   rollTarget(part: string, data: PackageSheetData, row?: string): number | null;
-  /**
-   * The number a placeholder of a roll's dice stands for, by what is written
-   * between its braces; `row` names the row being rolled, whose number
-   * columns it may read. A whole number, or null.
-   */
+  /** `over(data).placeholder(reference, row)`. */
   placeholder(reference: string, data: PackageSheetData, row?: PackageRowRef): number | null;
-  /**
-   * What a formula that named `reference` would read from the sheet: a
-   * number, true or false, a text a computed field came to, or null. Null
-   * also for a reference no formula could name.
-   */
+  /** `over(data).value(reference, row)`. */
   value(reference: string, data: PackageSheetData, row?: PackageRowRef): FormulaValue;
-  /**
-   * The maximum of the resource `resource`, however it is given: the
-   * package's number, what its formula comes to, or the number the sheet
-   * stores when the package gives none. Null when there is none, and for
-   * what is no resource.
-   */
+  /** `over(data).maximum(resource)`. */
   maximum(resource: string, data: PackageSheetData): number | null;
   /** Whether the value under a key of `order` can be a text. */
   mayBeText(reference: string): boolean;
@@ -545,76 +565,84 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     return sheet;
   };
 
-  const nothing = (): ReadonlyMap<string, FormulaValue> => new Map(order.map((key) => [key, null]));
+  /** One sheet's values, worked out now and asked as often as needed. */
+  const over = (data: unknown): PackageSheetValues => {
+    let sheet: Sheet;
+    try {
+      sheet = workedOut(data);
+    } catch {
+      sheet = { top: NO_VALUES, computed: new Map(order.map((key) => [key, null])), maps: new Map(), row: null };
+    }
 
-  /** What `reference` reads from a sheet, for the row `row` when one is being rolled. */
-  const valueAt = (reference: unknown, data: unknown, row: PackageRowRef | undefined): FormulaValue => {
-    if (typeof reference !== 'string') return null;
-    const tableId: unknown = typeof row === 'object' && row !== null ? row.table : undefined;
-    const part = typeof tableId === 'string' ? parts.get(tableId) : undefined;
-    const table = part?.kind === 'table' ? part : null;
-    const found = resolved(reference, table);
-    if (!found.ok) return null;
-    const sheet = workedOut(data);
-    if (table !== null && typeof tableId === 'string') sheet.row = rowOf(sheet, tableId, table, row?.row);
-    return found.read(sheet);
+    /** What `reference` reads, for the row `row` when one is being rolled. */
+    const valueAt = (reference: unknown, row: PackageRowRef | undefined): FormulaValue => {
+      if (typeof reference !== 'string') return null;
+      const tableId: unknown = typeof row === 'object' && row !== null ? row.table : undefined;
+      const part = typeof tableId === 'string' ? parts.get(tableId) : undefined;
+      const table = part?.kind === 'table' ? part : null;
+      const found = resolved(reference, table);
+      if (!found.ok) return null;
+      // Set for every question, so one never reads the row of the last.
+      sheet.row = table !== null && typeof tableId === 'string' ? rowOf(sheet, tableId, table, row?.row) : null;
+      return found.read(sheet);
+    };
+
+    const values: PackageSheetValues = {
+      computed: sheet.computed,
+      rollTarget(part, row) {
+        try {
+          const target = targets.get(part);
+          if (target === undefined) return null;
+          sheet.row = target.table === null ? null : rowOf(sheet, target.owner, target.table, row);
+          if (target.table !== null && sheet.row === null) return null;
+          const value = valueOf(target, sheet);
+          return typeof value === 'number' ? value : null;
+        } catch {
+          return null;
+        }
+      },
+      placeholder(reference, row) {
+        try {
+          const value = valueAt(reference, row);
+          return typeof value === 'number' && Number.isInteger(value) ? value : null;
+        } catch {
+          return null;
+        }
+      },
+      value(reference, row) {
+        try {
+          return valueAt(reference, row);
+        } catch {
+          return null;
+        }
+      },
+      maximum(resource) {
+        try {
+          const part = parts.get(resource);
+          if (part?.kind !== 'resource') return null;
+          if (part.fixed !== null) return part.fixed;
+          if (part.reads.has('maximum')) {
+            // Given by a formula.
+            const value = sheet.computed.get(`${resource}.maximum`);
+            return typeof value === 'number' ? value : null;
+          }
+          return numberOrNull(mapOf(sheet, sheet.top.get(resource))?.get('maximum'), PACKAGE_RESOURCE_NUMBER);
+        } catch {
+          return null;
+        }
+      },
+    };
+    return Object.freeze(values);
   };
 
   const made: PackageSheet = {
     order,
-    compute(data) {
-      try {
-        return workedOut(data).computed;
-      } catch {
-        return nothing();
-      }
-    },
-    rollTarget(part, data, row) {
-      try {
-        const target = targets.get(part);
-        if (target === undefined) return null;
-        const sheet = workedOut(data);
-        if (target.table !== null) {
-          sheet.row = rowOf(sheet, target.owner, target.table, row);
-          if (sheet.row === null) return null;
-        }
-        const value = valueOf(target, sheet);
-        return typeof value === 'number' ? value : null;
-      } catch {
-        return null;
-      }
-    },
-    placeholder(reference, data, row) {
-      try {
-        const value = valueAt(reference, data, row);
-        return typeof value === 'number' && Number.isInteger(value) ? value : null;
-      } catch {
-        return null;
-      }
-    },
-    value(reference, data, row) {
-      try {
-        return valueAt(reference, data, row);
-      } catch {
-        return null;
-      }
-    },
-    maximum(resource, data) {
-      try {
-        const part = parts.get(resource);
-        if (part?.kind !== 'resource') return null;
-        if (part.fixed !== null) return part.fixed;
-        if (part.reads.has('maximum')) {
-          // Given by a formula.
-          const value = workedOut(data).computed.get(`${resource}.maximum`);
-          return typeof value === 'number' ? value : null;
-        }
-        const sheet = opened(data);
-        return numberOrNull(mapOf(sheet, sheet.top.get(resource))?.get('maximum'), PACKAGE_RESOURCE_NUMBER);
-      } catch {
-        return null;
-      }
-    },
+    over,
+    compute: (data) => over(data).computed,
+    rollTarget: (part, data, row) => over(data).rollTarget(part, row),
+    placeholder: (reference, data, row) => over(data).placeholder(reference, row),
+    value: (reference, data, row) => over(data).value(reference, row),
+    maximum: (resource, data) => over(data).maximum(resource),
     mayBeText: (reference) => text.has(reference),
   };
   return { ok: true, sheet: Object.freeze(made) };

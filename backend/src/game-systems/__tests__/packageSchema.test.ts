@@ -9,6 +9,7 @@ import { bytesOf, exampleCopy, put } from '../../validators/systemPackage/__fixt
 import { readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
+import { packageEntry } from '../packageEntry';
 import { SHEET_SCHEMA_CACHE_MAX, buildSheetSchema, sheetSchemaCacheSize, sheetSchemaOf } from '../packageSchema';
 import { builtInEntries } from '../registry';
 import { SHEET_CHROME } from '../../validators/game-systems/sheetChrome';
@@ -229,6 +230,30 @@ describe('the sheet schema built from a package', () => {
     expect(Object.keys(kept)).toEqual(['grit', 'strain', 'trades']);
     expect(Object.getPrototypeOf(kept)).toBe(Object.prototype);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('stores and reads fields whose ids are words code or an object gives a meaning to', () => {
+    const ids = [
+      'then', 'length', 'default', 'catch', 'valueof', 'tostring', 'hasownproperty', 'isprototypeof', 'parse', 'shape', 'type', 'data', 'values',
+      'current', 'maximum', 'temporary', 'text', 'checked', 'key', 'kind', 'name_2', 'min', 'max', 'if', 'lookup', 'floor', 'true', 'false', 'null',
+      'undefined', 'nan', 'infinity', 'this', 'new', 'function', 'return', 'eval', 'arguments', 'toplevel', 'theme_color', 'player_name',
+    ];
+    const odd = packageWith((pkg) => {
+      put(pkg, 'sheet.sections.7', {
+        id: 'odd', type: 'group', title: 'Odd', fields: [
+          ...ids.map((id) => ({ id, label: 'Odd', type: 'number', min: 0, max: 9 })),
+          { id: 'sum', label: 'Sum', type: 'computed', formula: ids.join(' + ') },
+        ],
+      });
+    });
+    const by = sheetSchemaOf(odd.definition).schema;
+    const sheet = Object.fromEntries(ids.map((id) => [id, 1]));
+    expect(stored(sheet, by)).toEqual(sheet);
+    expect(refusedAt(Object.fromEntries(ids.map((id) => [id, 10])), by)).toEqual(ids);
+    const made = packageEntry(odd.definition, odd.checksum);
+    if (!made.ok) throw new Error('no entry');
+    expect(made.entry.sheet.compute(sheet).get('sum')).toBe(ids.length);
+    expect(made.entry.sheet.compute({ ...sheet, then: 10 }).get('sum')).toBeNull();
   });
 
   it('carries the keys CozyVTT keeps on every sheet, as each built-in schema does', () => {

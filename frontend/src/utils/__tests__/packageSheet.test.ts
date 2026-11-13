@@ -665,6 +665,60 @@ describe('buildPackageSheet', () => {
     });
   });
 
+  describe('a sheet worked out once', () => {
+    const made = built(game());
+
+    it('answers as the package sheet does when asked with the sheet each time', () => {
+      const values = made.over(sheet);
+      expect(Object.fromEntries(values.computed)).toEqual(Object.fromEntries(made.compute(sheet)));
+      for (const part of ['grit', 'grit_half', 'knack', 'nothing', 'constructor']) expect(values.rollTarget(part)).toBe(made.rollTarget(part, sheet));
+      for (const row of ['caulk', 'rig', 'swim', 'constructor']) expect(values.rollTarget('trades', row)).toBe(made.rollTarget('trades', sheet, row));
+      for (const row of ['row-1', 'row-2', 'row-3']) expect(values.rollTarget('tools', row)).toBe(made.rollTarget('tools', sheet, row));
+      for (const reference of ['grit', 'knack_tens', 'rank', 'veteran', 'strain.current', 'stamina.maximum', 'trades.rig.value', 'heft', 'constructor']) {
+        expect(values.value(reference)).toBe(made.value(reference, sheet));
+        expect(values.placeholder(reference)).toBe(made.placeholder(reference, sheet));
+      }
+      for (const resource of ['strain', 'stamina', 'luck', 'grit', 'heft']) expect(values.maximum(resource)).toBe(made.maximum(resource, sheet));
+      expect(values.placeholder('edge', { table: 'tools', row: 'row-2' })).toBe(7);
+      expect(values.value('edge', { table: 'tools', row: 'row-2' })).toBe(7);
+    });
+
+    it('does not carry the row of one question into the next', () => {
+      const values = made.over(sheet);
+      expect(values.placeholder('edge', { table: 'tools', row: 'row-1' })).toBe(3);
+      expect(values.placeholder('edge')).toBeNull();
+      expect(values.value('edge')).toBeNull();
+      expect(values.rollTarget('tools', 'row-1')).toBe(9);
+      expect(values.rollTarget('tools')).toBeNull();
+      expect(values.rollTarget('trades', 'caulk')).toBe(30);
+      expect(values.rollTarget('grit')).toBe(41);
+      expect(values.placeholder('edge', { table: 'tools', row: 'row-2' })).toBe(7);
+      expect(values.placeholder('edge', { table: 'tools', row: 'row-9' })).toBeNull();
+    });
+
+    it('is not changed by what the sheet becomes afterwards', () => {
+      const changing: Record<string, unknown> = { ...sheet };
+      const values = made.over(changing);
+      changing.grit = 99;
+      expect(values.computed.get('grit_half')).toBe(20);
+      expect(values.rollTarget('grit_half')).toBe(20);
+      expect(made.over(changing).computed.get('grit_half')).toBe(49);
+    });
+
+    it('never throws, whatever the sheet is', () => {
+      const throwing = Object.defineProperty({}, 'grit', { enumerable: true, get: () => { throw new Error('no'); } }) as Record<string, unknown>;
+      for (const odd of [null, undefined, 7, [], throwing]) {
+        const values = made.over(odd as unknown as Record<string, unknown>);
+        expect(Object.fromEntries(values.computed)).toEqual(Object.fromEntries(made.compute({})));
+        expect(values.rollTarget('grit')).toBeNull();
+        expect(values.placeholder('grit')).toBeNull();
+        expect(values.value('grit')).toBeNull();
+        expect(values.maximum('luck')).toBeNull();
+        expect(values.maximum('strain')).toBe(10);
+      }
+    });
+  });
+
   describe('the scope answers nothing for constructor, __proto__ and toString paths', () => {
     it('a sheet whose keys are named for what every object has reads as it would without them', () => {
       const made = built(game());
@@ -820,6 +874,20 @@ describe('buildPackageSheet', () => {
         expect(value).toBeLessThanOrEqual(READS * 7);
       }
       expect(placeholder).toBe(values.get(last));
+    });
+
+    it(`reads a hundred placeholders and every row's target off one maximal sheet within ${COMPUTE_MS} ms`, () => {
+      const made = built(largest());
+      const data: Record<string, unknown> = Object.fromEntries(Array.from({ length: NUMBERS }, (_, index) => [`n${index}`, index]));
+      data.rows0 = Array.from({ length: 1000 }, (_, index) => ({ id: `row-${index}`, col: index }));
+      made.over(data);
+      const started = Date.now();
+      const values = made.over(data);
+      let sum = 0;
+      for (let index = 0; index < 100; index++) sum += values.placeholder(`c${index}`) ?? 0;
+      for (let index = 0; index < 1000; index += 50) sum += values.rollTarget('rows0', `row-${index}`) ?? 0;
+      expect(Date.now() - started).toBeLessThan(COMPUTE_MS);
+      expect(sum).toBeGreaterThanOrEqual(120 * READS);
     });
 
     it('refuses a circle through every formula quickly', () => {

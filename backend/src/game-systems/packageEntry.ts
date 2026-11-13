@@ -71,7 +71,8 @@ function initiativeOf(definition: SystemPackage, parts: readonly SheetPart[], sh
     if (!isSheet(data)) return null;
     // A placeholder with no whole number counts as 0: the package was read
     // with 0 in each, so the roll that makes is one the dice roller takes.
-    const expression = diceWithValues(initiative.expression, (placeholder) => sheet.placeholder(placeholder, data) ?? 0);
+    const values = sheet.over(data);
+    const expression = diceWithValues(initiative.expression, (placeholder) => values.placeholder(placeholder) ?? 0);
     try {
       parseDiceExpression(expression);
     } catch {
