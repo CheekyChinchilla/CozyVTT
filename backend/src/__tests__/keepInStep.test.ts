@@ -1316,8 +1316,12 @@ describe('a game system is named only by its registry', () => {
   ];
 
   const ids = SUPPORTED_GAME_SYSTEMS.join('|');
-  /** An identifier in quotes, or as a member of the GameSystem enum. */
-  const namesASystem = new RegExp(`['"\`](${ids})['"\`]|GameSystem\\.(${ids})\\b`);
+  /**
+   * An identifier as a whole word, wherever it is written: in quotes, as a
+   * member of the GameSystem enum or as an object's key. A longer name that
+   * starts or ends with one (a limit named after its system) is not one.
+   */
+  const namesASystem = new RegExp(`(?<![A-Za-z0-9_])(${ids})(?![A-Za-z0-9_])`);
 
   /** Every source file under `dir`: no tests, no fixtures, no declarations. */
   function sourceFiles(dir: string): string[] {

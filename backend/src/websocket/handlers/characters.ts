@@ -24,7 +24,7 @@ import { CharacterTemporaryHpSchema, TEMPORARY_HP_PAYLOAD_REFUSAL } from '../../
 /** The largest change of hit points one event may make, either way. */
 const MAX_HP_DELTA = 100_000;
 
-/** The hit point block of a character blob, the part these handlers touch. See `charData` below. */
+/** The hit point block of a character blob, the part these handlers touch. */
 interface HpBlock {
   current?: unknown;
   maximum?: unknown;
@@ -41,9 +41,14 @@ type CharacterHpData = Record<string, unknown>;
 
 type Refusal = { error: string };
 
+/** Whether a stored value is a sheet at all: an object, not a list. */
+function isSheet(stored: unknown): stored is CharacterHpData {
+  return typeof stored === 'object' && stored !== null && !Array.isArray(stored);
+}
+
 /** The hit point block a sheet keeps under `field`, read loosely; null when it keeps none there. */
-function hpBlockOf(sheet: CharacterHpData | null | undefined, field: string): HpBlock | null {
-  const block = sheet?.[field];
+function hpBlockOf(sheet: CharacterHpData, field: string): HpBlock | null {
+  const block = sheet[field];
   return typeof block === 'object' && block !== null ? block : null;
 }
 
@@ -67,9 +72,8 @@ function applyHpDelta(
 ): { data: CharacterHpData; hp: { current: number; max: number; temp: number } } | Refusal {
   const rule = systemEntry(gameSystem).rules.hitPoints;
   if (!rule) return { error: 'HP tracking not supported for this game system' };
-  const charData = stored as CharacterHpData;
-  const block = hpBlockOf(charData, rule.field);
-  if (!block || typeof block.maximum !== 'number') {
+  const block = isSheet(stored) ? hpBlockOf(stored, rule.field) : null;
+  if (!isSheet(stored) || !block || typeof block.maximum !== 'number') {
     return { error: 'Character does not have HP tracking' };
   }
   const max = block.maximum;
@@ -84,7 +88,7 @@ function applyHpDelta(
   // Hit Points). Healing stops at the maximum everywhere.
   const current = rule.stopsAtZero ? changed.current : Math.min(max, held + delta + (heldTemp - temp));
   const hp = temp !== heldTemp ? { ...block, current, temporary: temp } : { ...block, current };
-  return { data: { ...charData, [rule.field]: hp }, hp: { current, max, temp } };
+  return { data: { ...stored, [rule.field]: hp }, hp: { current, max, temp } };
 }
 
 /** The sheet with one die spent from the pool at `index`, or why it cannot be. */
@@ -112,17 +116,16 @@ function takeTemporaryHp(
   // A sheet with hit points and no temporary ones: the Horror d100 sheet
   // alone today, and the refusal says so.
   if (rule && !rule.temporary) return { error: 'Horror d100 sheets keep no temporary hit points' };
-  const charData = stored as CharacterHpData;
-  const block = rule ? hpBlockOf(charData, rule.field) : null;
+  const block = rule && isSheet(stored) ? hpBlockOf(stored, rule.field) : null;
   const heldTemp = typeof block?.temporary === 'number' ? block.temporary : 0;
   const grant = grantTemporaryHitPoints(heldTemp, temporary, gameSystem);
   if (!rule || !grant) return { error: 'Temporary hit points are not tracked for this game system' };
-  if (!block || typeof block.maximum !== 'number') {
+  if (!isSheet(stored) || !block || typeof block.maximum !== 'number') {
     return { error: 'Character does not have HP tracking' };
   }
   const max = block.maximum;
   const current = typeof block.current === 'number' ? block.current : max;
-  return { data: { ...charData, [rule.field]: { ...block, temporary: grant.take } }, hp: { current, max, temp: grant.take } };
+  return { data: { ...stored, [rule.field]: { ...block, temporary: grant.take } }, hp: { current, max, temp: grant.take } };
 }
 
 /**
