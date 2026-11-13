@@ -18,25 +18,14 @@ import api from '@/services/api';
 import type { CharacterTemplate, CharacterTemplateSummary } from '@/types';
 import { canModifyTemplate } from '@/utils/templatePermissions';
 import { apiErrorMessage } from '@/utils/errors';
-import { GAME_SYSTEM_OPTIONS, GAME_SYSTEM_SHORT_LABELS, UNSUPPORTED_SYSTEM_LABEL, isGameSystem, isSupportedOrNoSystem } from '@/constants/game-systems';
+import { FLEXIBLE_SYSTEM_LABEL, GAME_SYSTEM_OPTIONS, UNSUPPORTED_SYSTEM_LABEL, isSupportedOrNoSystem } from '@/constants/game-systems';
+import { isKnownSystem, systemEntry } from '@/game-systems/registry';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/common/EmptyState';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import NewCharacterTemplateModal from '@/components/character/NewCharacterTemplateModal';
 import CharacterTemplateEditorModal from '@/components/character/CharacterTemplateEditorModal';
 import ImportCharacterModal from '@/components/character/ImportCharacterModal';
-
-/**
- * A template's sheet as a new character starts from it. A Horror d100
- * template an older version stored carries the record of its own conversion:
- * those are the template's old values, so the character does not take them.
- */
-function sheetForNewCharacter(template: CharacterTemplate): unknown {
-  const sheet: unknown = template.data;
-  if (template.gameSystem !== 'HORROR_D100' || typeof sheet !== 'object' || sheet === null || !('converted' in sheet)) return sheet;
-  const { converted: _templates, ...rest } = sheet;
-  return rest;
-}
 
 export default function CharacterTemplatesPage() {
   const navigate = useNavigate();
@@ -90,7 +79,7 @@ export default function CharacterTemplatesPage() {
       const created = await api.createCharacter({
         name: template.name,
         gameSystem: template.gameSystem ?? undefined,
-        data: sheetForNewCharacter(template) as never,
+        data: systemEntry(template.gameSystem).sheetForNewCharacter(template.data) as never,
         tokenImageUrl: template.tokenImageUrl ?? undefined,
       });
       storeCharacterInList(queryClient, created.character);
@@ -266,8 +255,8 @@ export default function CharacterTemplatesPage() {
                     <h2 className="font-semibold text-brand-ink truncate">{template.name}</h2>
                     <p className="text-xs text-warm-gray truncate">
                       {template.gameSystem
-                        ? isGameSystem(template.gameSystem) ? GAME_SYSTEM_SHORT_LABELS[template.gameSystem] : UNSUPPORTED_SYSTEM_LABEL
-                        : 'Flexible'}
+                        ? isKnownSystem(template.gameSystem) ? systemEntry(template.gameSystem).shortLabel : UNSUPPORTED_SYSTEM_LABEL
+                        : FLEXIBLE_SYSTEM_LABEL}
                       {' · '}
                       {template.createdBy?.displayName ?? 'Unknown author'}
                     </p>

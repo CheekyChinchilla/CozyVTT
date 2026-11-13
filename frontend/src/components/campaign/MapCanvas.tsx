@@ -29,7 +29,7 @@ import type {
   Character,
   MapPingedBroadcast,
 } from '@/types';
-import { GameSystem, TokenLayer } from '@/types';
+import { TokenLayer } from '@/types';
 import type { WallSegment, FogState, LightSource } from '@/types/walls';
 import {
   drawMapImage,
@@ -163,6 +163,7 @@ import { mapImageState, pictureFor, PICTURE_DECODE_WAIT_MS, type LoadedPicture }
 import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
 import { playedGameSystem } from '@/constants/game-systems';
+import { systemEntry } from '@/game-systems/registry';
 
 /** Returns the accent color for the spirit layer style string. Used for spirit token ring. */
 function getSpiritAccentColor(style: string | null | undefined): string {
@@ -2178,7 +2179,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
             aimMapPx: aoeAimRef.current,
             hoverExact: aoeAltHeldRef.current || !aoeSnap,
             feetPerSquare: currentMap.feetPerSquare ?? 5,
-            coneRule: campaign?.gameSystem === GameSystem.FANTASY_D20 ? 'quarter-circle' : 'width-equals-distance',
+            coneRule: systemEntry(campaign?.gameSystem).coneRule,
           }, viewport);
         }
 

@@ -1284,7 +1284,6 @@ describe('a game system is named only by its registry', () => {
     'backend/src/scripts/migrate-characters.ts',
     'backend/src/scripts/migrate-sheet-fields.ts',
     'backend/src/scripts/validate-characters.ts',
-    'frontend/src/components/campaign/CharacterRollPicker.tsx',
     'frontend/src/components/campaign/CreateMapModal.tsx',
     'frontend/src/components/campaign/CreatureLibrary.tsx',
     'frontend/src/components/campaign/EditMapModal.tsx',
@@ -1294,8 +1293,6 @@ describe('a game system is named only by its registry', () => {
     'frontend/src/components/campaign/npc-stat-blocks/StatBlockEditor.tsx',
     'frontend/src/components/campaign/npc-stat-blocks/StatBlockViewer.tsx',
     'frontend/src/components/campaign/npc-stat-blocks/creatureModel.ts',
-    'frontend/src/components/character/NewCharacterModal.tsx',
-    'frontend/src/pages/CharacterTemplatesPage.tsx',
     'frontend/src/utils/npcRolls.ts',
   ];
 

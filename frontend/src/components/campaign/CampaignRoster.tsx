@@ -16,7 +16,8 @@ import { useCoarsePointer } from '@/hooks/useMediaQuery';
 import { useLongPress, type LongPressPoint } from '@/hooks/useLongPress';
 import { showRowWhileDraggedByGrip } from '@/utils/rowDrag';
 import { api } from '@/services/api';
-import { GAME_SYSTEM_SHORT_LABELS, GAME_SYSTEM_TINTS, UNSUPPORTED_SYSTEM_LABEL, isGameSystem } from '@/constants/game-systems';
+import { UNSUPPORTED_SYSTEM_LABEL } from '@/constants/game-systems';
+import { isKnownSystem, systemEntry } from '@/game-systems/registry';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { canRollAsCharacter, canEditCharacter, canRemoveCharacterFromCampaign } from '@/services/permissions';
 import { Users, Crown, Gamepad2, Eye, Edit, X, Minus, Plus, Dices, MapPin, GripVertical, ShieldPlus } from 'lucide-react';
@@ -674,9 +675,12 @@ function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: Ch
   const longPress = useLongPress(onMenu);
   const dragTitle = `Drag ${character.name} onto the map`;
   // A code this build does not know is shown as Unsupported system, untinted.
-  const system = isGameSystem(character.gameSystem) ? character.gameSystem : null;
-  const systemTint = system ? `${GAME_SYSTEM_TINTS[system].bg} ${GAME_SYSTEM_TINTS[system].text}` : 'bg-ink/10 text-ink';
-  const systemLabel = system ? GAME_SYSTEM_SHORT_LABELS[system] : UNSUPPORTED_SYSTEM_LABEL;
+  // TODO(ui): this chip should be GameSystemBadge. The two draw a system this
+  // build does not know in different plain colours, and only the badge has a
+  // border and names a character with no system.
+  const { tint, shortLabel } = systemEntry(character.gameSystem);
+  const systemTint = tint ? `${tint.bg} ${tint.text}` : 'bg-ink/10 text-ink';
+  const systemLabel = isKnownSystem(character.gameSystem) ? shortLabel : UNSUPPORTED_SYSTEM_LABEL;
   const rowDrags = canDrag && !coarsePointer;
   return (
     <div
