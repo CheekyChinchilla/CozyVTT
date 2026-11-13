@@ -1283,10 +1283,6 @@ describe('a game system is named only by its registry', () => {
     'backend/src/scripts/migrate-characters.ts',
     'backend/src/scripts/migrate-sheet-fields.ts',
     'backend/src/scripts/validate-characters.ts',
-    'backend/src/utils/characterHp.ts',
-    'backend/src/utils/rules/hitPoints.ts',
-    'backend/src/utils/rules/initiative.ts',
-    'backend/src/validators/statBlockLimits.ts',
     'frontend/src/components/campaign/CharacterRollPicker.tsx',
     'frontend/src/components/campaign/CreateMapModal.tsx',
     'frontend/src/components/campaign/CreatureLibrary.tsx',
@@ -1303,16 +1299,12 @@ describe('a game system is named only by its registry', () => {
     'frontend/src/components/character/NewCharacterModal.tsx',
     'frontend/src/constants/game-systems.ts',
     'frontend/src/constants/gameContentNotices.ts',
-    'frontend/src/constants/statBlockLimits.ts',
     'frontend/src/pages/CharacterTemplatesPage.tsx',
     'frontend/src/types/game-systems/index.ts',
-    'frontend/src/utils/characterHp.ts',
     'frontend/src/utils/characterRolls.ts',
     'frontend/src/utils/conditions.ts',
     'frontend/src/utils/npcRolls.ts',
     'frontend/src/utils/rollModes.ts',
-    'frontend/src/utils/rules/hitPoints.ts',
-    'frontend/src/utils/rules/initiative.ts',
   ];
 
   const ids = SUPPORTED_GAME_SYSTEMS.join('|');

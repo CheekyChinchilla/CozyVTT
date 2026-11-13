@@ -3,7 +3,7 @@
  * system, and for a value that is not a system: initiative
  * (rules/initiative.ts), temporary hit points (rules/hitPoints.ts), where a
  * sheet keeps hit points (characterHp.ts) and the bounds on a stat block's
- * numbers (validators/statBlockLimits.ts).
+ * numbers (validators/statBlockLimits.ts). Each asks rules/systemRules.ts.
  */
 
 import { systemRules } from '../systemRules';

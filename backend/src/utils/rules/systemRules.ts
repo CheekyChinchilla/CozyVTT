@@ -19,7 +19,12 @@
  * is, gets the answers of no system, so asking never throws.
  */
 
-import { resolveCharacterInitiative, resolveStatBlockInitiative } from './initiative';
+import {
+  fantasyD20CharacterInitiative,
+  fifthEditionCharacterInitiative,
+  horrorD100CharacterInitiative,
+  scoredStatBlockInitiative,
+} from './initiative';
 import type { InitiativeResolution } from './initiative';
 
 /** The game systems CozyVTT ships, as stored and sent, in the order they are listed. */
@@ -67,14 +72,9 @@ export const NO_SYSTEM_RULES: SystemRules = {
   statBlockInitiative: () => null,
 };
 
-/** The initiative answers of one system, from the initiative rules. */
-function initiativeOf(id: BuiltInSystemId): Pick<SystemRules, 'characterInitiative' | 'statBlockInitiative'> {
-  return {
-    characterInitiative: (data) => resolveCharacterInitiative(id, data),
-    statBlockInitiative: (statBlock) => resolveStatBlockInitiative(id, statBlock),
-  };
-}
-
+// rules/initiative.ts asks this file which system's rule applies, and this
+// file asks it for each rule, so each calls the other's functions only from
+// inside its own: neither may use the other while it loads.
 const BUILT_IN_RULES: Readonly<Record<BuiltInSystemId, SystemRules>> = {
   FIFTH_EDITION: {
     nameField: 'characterName',
@@ -82,7 +82,8 @@ const BUILT_IN_RULES: Readonly<Record<BuiltInSystemId, SystemRules>> = {
     hitPoints: { field: 'hp', temporary: true, stopsAtZero: true },
     hitDice: true,
     statBlockScale: 'standard',
-    ...initiativeOf('FIFTH_EDITION'),
+    characterInitiative: (data) => fifthEditionCharacterInitiative(data),
+    statBlockInitiative: (statBlock) => scoredStatBlockInitiative('FIFTH_EDITION', statBlock),
   },
   FANTASY_D20: {
     nameField: 'characterName',
@@ -90,7 +91,9 @@ const BUILT_IN_RULES: Readonly<Record<BuiltInSystemId, SystemRules>> = {
     hitPoints: { field: 'hp', temporary: true, stopsAtZero: true },
     hitDice: false,
     statBlockScale: 'standard',
-    ...initiativeOf('FANTASY_D20'),
+    characterInitiative: (data) => fantasyD20CharacterInitiative(data),
+    // A creature rolls a plain d20: its stat block holds nothing to work initiative out from.
+    statBlockInitiative: () => null,
   },
   HORROR_D100: {
     nameField: 'characterName',
@@ -100,7 +103,8 @@ const BUILT_IN_RULES: Readonly<Record<BuiltInSystemId, SystemRules>> = {
     hitPoints: { field: 'hitPoints', temporary: false, stopsAtZero: false },
     hitDice: false,
     statBlockScale: 'percentile',
-    ...initiativeOf('HORROR_D100'),
+    characterInitiative: (data) => horrorD100CharacterInitiative(data),
+    statBlockInitiative: () => null,
   },
 };
 

@@ -1290,7 +1290,7 @@ See [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the step-by-step guide.
 
 ### How It Works
 
-Each game system is a set of coordinated files that must be kept in sync. The server wires them in through the system's entry in `game-systems/registry.ts` and its rules in `utils/rules/systemRules.ts`, a file both projects hold; the frontend, and the hit point and initiative files both projects hold, through `switch`/enum registration points (see [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the exact list):
+Each game system is a set of coordinated files that must be kept in sync. The server wires them in through the system's entry in `game-systems/registry.ts` and its rules in `utils/rules/systemRules.ts`, a file both projects hold, which the files both projects hold for hit points, initiative and a stat block's bounds ask too; the frontend's own files, through `switch`/enum registration points (see [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the exact list):
 
 ```
 Backend                              Frontend
