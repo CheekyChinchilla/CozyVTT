@@ -61,7 +61,7 @@ const STRAY = 'This character is not part of a formula';
 const TEXT = 'Text cannot be written in a formula';
 const DOT = 'A dot belongs inside a number or a name; a value has no parts to read';
 const NAME = 'A name is lower-case letters, digits and underscores, and starts with a letter';
-const PARTS = 'A name has at most two dotted parts';
+const PARTS = 'A name has at most three parts, joined by dots';
 const NUMBER = 'The number is too large';
 const ASSIGN = 'A single = is not part of a formula; == compares';
 const UNKNOWN_FUNCTION = 'This is not a function a formula can call';
@@ -163,7 +163,7 @@ describe('parseFormula', () => {
       ['a number starting with a dot', '.5', 0, DOT],
       ['a number ending in a dot', '1.', 1, DOT],
       ['a part read off a number', '1.x', 1, DOT],
-      ['a third dotted part', 'a.b.c.d', 5, PARTS],
+      ['a fourth part', 'a.b.c.d', 5, PARTS],
 
       ['a name with a capital', 'Brawn', 0, NAME],
       ['a name starting with an underscore', '__proto__', 0, NAME],

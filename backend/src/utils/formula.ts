@@ -9,8 +9,8 @@
  * What a formula may hold, and nothing else:
  * - numbers: digits, with an optional decimal part (`7`, `2.5`)
  * - references: a name of lower-case letters, digits and underscores that
- *   starts with a letter, with up to two dotted parts (`brawn`, `hp.current`,
- *   `skills.climb.value`)
+ *   starts with a letter, or two or three such names joined by dots
+ *   (`brawn`, `hp.current`, `skills.climb.value`)
  * - `+ - * / %`, brackets and a leading minus
  * - `< <= > >= == !=`, which do not chain
  * - `and`, `or`, `not`
@@ -132,7 +132,7 @@ const REASONS = {
   text: 'Text cannot be written in a formula',
   dot: 'A dot belongs inside a number or a name; a value has no parts to read',
   name: 'A name is lower-case letters, digits and underscores, and starts with a letter',
-  parts: 'A name has at most two dotted parts',
+  parts: 'A name has at most three parts, joined by dots',
   number: 'The number is too large',
   assignment: 'A single = is not part of a formula; == compares',
   unknownFunction: 'This is not a function a formula can call',
