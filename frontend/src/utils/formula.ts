@@ -119,6 +119,12 @@ const FUNCTIONS: ReadonlyMap<string, FormulaFunction> = new Map<string, FormulaF
 
 const WORD_SIGNS: ReadonlyMap<string, Sign> = new Map<string, Sign>().set('and', 'and').set('or', 'or').set('not', 'not');
 
+/**
+ * The words a formula keeps for itself. One written alone is a sign and never
+ * a reference, so nothing a formula is to read can have one as its name.
+ */
+export const FORMULA_WORDS: readonly string[] = Object.freeze(Array.from(WORD_SIGNS.keys()));
+
 const ONE_CHARACTER_SIGNS: ReadonlyMap<string, Sign> = new Map<string, Sign>()
   .set('+', '+').set('-', '-').set('*', '*').set('/', '/').set('%', '%').set('(', '(').set(')', ')').set(',', ',');
 
@@ -597,6 +603,53 @@ export function evaluateFormula(formula: Formula, scope: FormulaScope): FormulaV
   return read === undefined ? null : worth(read.root, scope);
 }
 
+/**
+ * What may be text among the things a formula reads. `field` is asked for a
+ * reference as it is written and `lookup` for a table's name: whether the
+ * value there may be a text.
+ */
+export interface FormulaTextSources {
+  field(reference: string): boolean;
+  lookup(table: string): boolean;
+}
+
+/**
+ * Whether a tree may come to a text. Text passes through a reference, a
+ * lookup and the two branches of `if`, and nowhere else: arithmetic, a
+ * comparison, a condition and every other function give a number, a boolean
+ * or null. An answer that is not false, or that throws, counts as text.
+ */
+function mayBeText(node: Node, sources: FormulaTextSources): boolean {
+  switch (node.kind) {
+    case 'reference':
+      try {
+        return sources.field(node.name) !== false;
+      } catch {
+        return true;
+      }
+    case 'lookup':
+      try {
+        return sources.lookup(node.table) !== false;
+      } catch {
+        return true;
+      }
+    case 'if':
+      return mayBeText(node.then, sources) || mayBeText(node.otherwise, sources);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether a formula may come to a text, given which of the things it reads
+ * may be one. False means it comes to a number, a boolean or null whatever
+ * the sheet holds. It never throws, and what is no formula cannot.
+ */
+export function formulaMayBeText(formula: Formula, sources: FormulaTextSources): boolean {
+  const read = treeOf(formula);
+  return read === undefined ? false : mayBeText(read.root, sources);
+}
+
 export type FormulaOrder =
   | { ok: true; order: readonly string[] }
   | { ok: false; cycle: readonly string[] };
@@ -607,9 +660,9 @@ export type FormulaOrder =
  *
  * Each formula is keyed by the reference other formulas read its answer by:
  * a computed field's id (`brawn_mod`), or the dotted reference of a computed
- * part (`hp.max`). A formula reads another when one of its references is
- * that key, whole: `hp.max` reads the formula keyed `hp.max` and not one
- * keyed `hp`. References that name no key are stored values and put nothing
+ * part (`hp.maximum`). A formula reads another when one of its references is
+ * that key, whole: `hp.maximum` reads the formula keyed `hp.maximum` and not
+ * one keyed `hp`. References that name no key are stored values and put nothing
  * in order. A value in the map that is not a formula (isFormula) reads
  * nothing and is ordered like any other; a caller that could hold one
  * checks before it calls. The formulas that read no other come first, in
