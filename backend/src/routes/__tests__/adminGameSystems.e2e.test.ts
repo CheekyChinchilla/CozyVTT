@@ -18,6 +18,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
 import { REFUSED, bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { largePackageFile } from '../../validators/systemPackage/__fixtures__/largePackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { canonicalJson, definitionChecksum, packageChecksum } from '../../validators/systemPackage/canonical';
 import * as reader from '../../validators/systemPackage/read';
@@ -630,6 +631,37 @@ describe('PUT /api/admin/game-systems/:id', () => {
     expect(res.body).toMatchObject({ message: 'This is the package already installed. Nothing was changed.', changes: { added: [], removed: [], changed: [], gmOnlyChanged: [] } });
     expect(await stored(id)).toEqual(before);
     expect((await logged(id)).length).toBe(2);
+  });
+
+  it('a package whose file was at the limit is still read from its row: the same file is answered as installed, and a new one updates it', async () => {
+    const id = newId();
+    expect((await send(admin, 'post', ROOT, largePackageFile(id))).status).toBe(201);
+    const row = await stored(id);
+    expect(Buffer.byteLength(JSON.stringify(row?.definition))).toBeGreaterThan(PACKAGE_MAX_BYTES);
+    await prisma.character.create({ data: { userId: playerId, name: 'On it', gameSystem: id, data: {} } });
+
+    const same = await send(admin, 'put', `${ROOT}/${id}`, largePackageFile(id));
+    expect(same.status).toBe(200);
+    expect(same.body.message).toBe('This is the package already installed. Nothing was changed.');
+
+    const preview = await send(admin, 'post', `${ROOT}/preview`, largePackageFile(id, '1.0.1'));
+    expect(preview.body.summary.installed).toMatchObject({ changes: { added: [], removed: [], changed: [], gmOnlyChanged: [] }, updateRefused: false });
+
+    const next = await send(admin, 'put', `${ROOT}/${id}`, largePackageFile(id, '1.0.1'));
+    expect(next.status).toBe(200);
+    expect(next.body).toMatchObject({ message: 'Game system updated', changes: { added: [], removed: [], changed: [], gmOnlyChanged: [] }, characters: 1 });
+  });
+
+  it('the file already installed is answered as such even when the installed package cannot be read', async () => {
+    const id = await imported();
+    const { checksum } = (await stored(id))!;
+    await prisma.installedGameSystem.update({ where: { id }, data: { definition: { id, broken: true } } });
+    await prisma.character.create({ data: { userId: playerId, name: 'On it', gameSystem: id, data: {} } });
+
+    const res = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ message: 'This is the package already installed. Nothing was changed.', changes: { added: [], removed: [], changed: [], gmOnlyChanged: [] } });
+    expect(await stored(id)).toMatchObject({ checksum, definition: { id, broken: true }, previousDefinition: null });
   });
 
   it('an installed package that can no longer be read is replaced only while no sheet is on it', async () => {

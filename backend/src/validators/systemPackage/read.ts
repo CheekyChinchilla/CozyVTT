@@ -248,6 +248,37 @@ function read(bytes: Buffer): PackageReadResult {
   } catch {
     return refused([issue([], REASONS.notJson)]);
   }
+  return readParsed(root);
+}
+
+/**
+ * Whether a parsed value nests more than `max` deep, or holds something
+ * JSON has no way to write. Walked with a list of its own, so a value of
+ * any depth is measured and never recursed into.
+ */
+function nestsDeeperThanOrIsNotJson(root: unknown, max: number): 'deep' | 'notJson' | null {
+  const pending: { value: unknown; depth: number }[] = [{ value: root, depth: 0 }];
+  let seen = 0;
+  while (pending.length > 0) {
+    const { value, depth } = pending.pop() as { value: unknown; depth: number };
+    // A value that holds itself never ends; a package holds far fewer values than this.
+    if (++seen > PACKAGE_MAX_VALUES * 2) return 'deep';
+    if (value === null || typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') continue;
+    if (typeof value !== 'object') return 'notJson';
+    if (depth >= max) return 'deep';
+    if (Array.isArray(value)) {
+      for (const item of value as unknown[]) pending.push({ value: item, depth: depth + 1 });
+    } else {
+      const prototype: unknown = Object.getPrototypeOf(value);
+      if (prototype !== Object.prototype && prototype !== null) return 'notJson';
+      for (const key of Object.keys(value)) pending.push({ value: (value as Record<string, unknown>)[key], depth: depth + 1 });
+    }
+  }
+  return null;
+}
+
+/** Every stage that reads the package itself, on what JSON.parse gave, nested no deeper than the limit. */
+function readParsed(root: JsonValue): PackageReadResult {
   if (!isObject(root)) return refused([issue([], REASONS.notObject)]);
 
   const size = sizeIssue(root);
@@ -286,6 +317,31 @@ function read(bytes: Buffer): PackageReadResult {
   // the definition's, and its canonical text is the package's.
   const canonical = canonicalJson(root);
   return { ok: true, definition: parsed.data, canonical, checksum: packageChecksum(canonical) };
+}
+
+function readStored(definition: unknown): PackageReadResult {
+  const unfit = nestsDeeperThanOrIsNotJson(definition, JSON_DEPTH_MAX);
+  if (unfit === 'deep') return refused([issue([], REASONS.tooDeep)]);
+  if (unfit === 'notJson') return refused([issue([], REASONS.unreadable)]);
+  return readParsed(definition as JsonValue);
+}
+
+/**
+ * A package already parsed, as a stored row holds one, read by every stage
+ * but those about a file's bytes and text: its size, its encoding, and the
+ * nesting and first count made on the text. The value is held to the same
+ * nesting and the same count of values instead, so what a file's package
+ * passes, its stored copy passes, however long its text is written out
+ * again (`1e8` in a file is `100000000` in the copy). Answers as
+ * readSystemPackage does, and never throws. A zero with a minus sign in the
+ * value is made a plain zero in place.
+ */
+export function readStoredPackage(definition: unknown): PackageReadResult {
+  try {
+    return readStored(definition);
+  } catch {
+    return refused([issue([], REASONS.unreadable)]);
+  }
 }
 
 /**

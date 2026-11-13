@@ -25,7 +25,7 @@ import { errorCode } from '../utils/errors';
 import { toJson } from '../utils/prisma-json';
 import { packageChanges, changesStoredSheets, type PackageChangeReport } from '../game-systems/packageChanges';
 import { packageEntry } from '../game-systems/packageEntry';
-import { readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
+import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
 
 /** How many rows of each kind name a system. */
@@ -183,7 +183,8 @@ async function rowOf(db: Db, id: string, described?: Described): Promise<GameSys
  */
 function storedPackage(definition: Prisma.JsonValue | null): SystemPackage | null {
   if (definition === null) return null;
-  const read = readSystemPackage(Buffer.from(JSON.stringify(definition), 'utf8'));
+  // Read as the row holds it: its text written out again may be longer than a file may be.
+  const read = readStoredPackage(definition);
   return read.ok ? read.definition : null;
 }
 
@@ -227,6 +228,8 @@ export interface InstalledComparison {
   updateRefused: boolean;
 }
 
+const NO_CHANGES = (): PackageChangeReport => ({ added: [], removed: [], changed: [], gmOnlyChanged: [] });
+
 /** Whether an update with that report is held back while that many sheets are on the system. */
 function heldBack(changes: PackageChangeReport | null, sheets: { characters: number; characterTemplates: number }): boolean {
   return sheets.characters + sheets.characterTemplates > 0 && (changes === null || changesStoredSheets(changes));
@@ -245,8 +248,8 @@ export async function compareWithInstalled(accepted: AcceptedPackage): Promise<I
   });
   if (row === null) return null;
   if (row.builtIn) return 'builtIn';
-  const stored = storedPackage(row.definition);
-  const changes = stored === null ? null : packageChanges(stored, accepted.definition);
+  const stored = row.checksum === accepted.checksum ? null : storedPackage(row.definition);
+  const changes = row.checksum === accepted.checksum ? NO_CHANGES() : stored === null ? null : packageChanges(stored, accepted.definition);
   const sheets = await sheetCounts(prisma, id);
   return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes, ...sheets, updateRefused: heldBack(changes, sheets) };
 }
@@ -316,12 +319,13 @@ export async function updateGameSystem(id: string, accepted: AcceptedPackage): P
     if (row.builtIn) return { kind: 'builtIn' };
 
     const sheets = await sheetCounts(tx, id);
+    // The file already installed, by its checksum: nothing of the stored definition is needed to say so.
+    if (row.checksum === checksum) {
+      const unchanged = await rowOf(tx, id, describedBy(definition));
+      if (unchanged !== null) return { kind: 'unchanged', row: unchanged, changes: NO_CHANGES(), ...sheets };
+    }
     const stored = storedPackage(row.definition);
     const changes = stored === null ? null : packageChanges(stored, definition);
-    if (changes !== null && row.checksum === checksum) {
-      const unchanged = await rowOf(tx, id, describedBy(definition));
-      if (unchanged !== null) return { kind: 'unchanged', row: unchanged, changes, ...sheets };
-    }
     if (heldBack(changes, sheets)) return { kind: 'refused', changes, ...sheets };
 
     await tx.installedGameSystem.update({
