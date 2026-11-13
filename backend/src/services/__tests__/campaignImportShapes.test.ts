@@ -23,7 +23,7 @@ import path from 'path';
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-import-shapes-'));
 process.env.UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 
-import { importCampaign, jsonNestsDeeperThan, jsonListCut, jsonHoldsMoreValuesThan } from '../campaignImporter';
+import { importCampaign, jsonListCut, jsonHoldsMoreValuesThan } from '../campaignImporter';
 import { NpcStatBlockSchema } from '../../validators/statBlock';
 import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
 import { writeZip, type FixtureEntry } from '../../__tests__/helpers/zipFixtures';
@@ -232,15 +232,6 @@ describe('jsonHoldsMoreValuesThan', () => {
     expect(jsonHoldsMoreValuesThan('{"a":1,"b":[2,3]}', 3)).toBe(false);
     expect(jsonHoldsMoreValuesThan(JSON.stringify({ note: 'a, b, c, d, e' }), 1)).toBe(false);
     expect(jsonHoldsMoreValuesThan(JSON.stringify({ note: 'a \\" , , , ,' }), 1)).toBe(false);
-  });
-});
-
-describe('jsonNestsDeeperThan', () => {
-  it('counts objects and lists, and nothing inside a string', () => {
-    expect(jsonNestsDeeperThan('{"a":[{"b":1}]}', 3)).toBe(false);
-    expect(jsonNestsDeeperThan('{"a":[{"b":[1]}]}', 3)).toBe(true);
-    expect(jsonNestsDeeperThan(JSON.stringify({ note: '[[[[[[{{{{{{' }), 1)).toBe(false);
-    expect(jsonNestsDeeperThan(JSON.stringify({ note: 'a \\" quote [[[[' }), 1)).toBe(false);
   });
 });
 

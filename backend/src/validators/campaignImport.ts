@@ -16,6 +16,7 @@ import { TOKEN_LIMITS } from './tokenLimits';
 import { CAMPAIGN_LIMITS } from './campaignLimits';
 import { ASSET_LIMITS } from './assetLimits';
 import { tidyTags, isDrawnMapTag } from './assets';
+import { JSON_DEPTH_MAX } from '../utils/jsonDepth';
 
 // ── Limits ──────────────────────────────────────────────────────────────────
 
@@ -34,9 +35,8 @@ export const IMPORT_LIMITS = {
   MAX_FILE_COUNT: 1000,
   MAX_CREATURES: 2000,
   MAX_TOKEN_TEMPLATES: 2000,
-  // How deeply a data file may nest objects and lists. An export reaches
-  // six, at a map token's stat block's proficiencies; this is five times that.
-  MAX_JSON_DEPTH: 32,
+  // How deeply a data file may nest objects and lists (utils/jsonDepth.ts).
+  MAX_JSON_DEPTH: JSON_DEPTH_MAX,
   // How many values and members one map file may hold, counted on its text
   // before it is parsed. A map with a 500 by 500 fog, 5,000 walls and 1,000
   // tokens carrying the longest SRD stat block holds about 350,000, in

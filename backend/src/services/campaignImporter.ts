@@ -33,6 +33,7 @@ import path from 'path';
 import { shortenFileName, MAX_ORIGINAL_NAME_LENGTH } from '../validators/assets';
 import { ASSET_LIMITS } from '../validators/assetLimits';
 import { cutText } from '../utils/cutText';
+import { jsonNestsDeeperThan } from '../utils/jsonDepth';
 import { removeNulCharacters } from '../validators/nulCharacter';
 import fs from 'fs';
 import { Prisma } from '@prisma/client';
@@ -214,29 +215,6 @@ class NestedTooDeepError extends ArchiveRefusedError {
     );
     this.name = 'NestedTooDeepError';
   }
-}
-
-/**
- * Whether JSON text nests objects and lists more than `max` deep, read
- * without parsing it: a bracket inside a string does not count.
- */
-export function jsonNestsDeeperThan(text: string, max: number): boolean {
-  let depth = 0;
-  let inString = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    if (inString) {
-      if (c === 0x5c) i++; // a backslash escapes the next character
-      else if (c === 0x22) inString = false;
-    } else if (c === 0x22) {
-      inString = true;
-    } else if (c === 0x7b || c === 0x5b) {
-      if (++depth > max) return true;
-    } else if (c === 0x7d || c === 0x5d) {
-      depth--;
-    }
-  }
-  return false;
 }
 
 /**
