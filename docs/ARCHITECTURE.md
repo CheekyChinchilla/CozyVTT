@@ -182,6 +182,7 @@ src/
 │   │                  the GM-only fields, hit points, hit dice, initiative),
 │   │                  each byte-identical with the client's utils/rules/ (held by rules/__tests__)
 │   ├── dice-parser.ts    Dice expression parser and roller (shared, byte-identical with the client)
+│   ├── formula.ts        Formula parser and evaluator (shared, byte-identical with the client; see Formulas)
 │   ├── spirit-layer.ts   Spirit-layer + dynamic-lighting token filtering
 │   ├── visibilityRule.ts What a viewer makes out of a point (shared, see Vision model)
 │   ├── tokenCentre.ts    The point a token sees from and is seen at (shared)
@@ -1322,6 +1323,7 @@ Every question the app asks about a game system is answered by a registry: one e
 | `utils/rules/hitPoints.ts` | `backend/src/utils/rules/__tests__/hitPoints.test.ts` |
 | `utils/characterHp.ts` | `backend/src/utils/__tests__/characterHp.test.ts` |
 | `legacy/gameSystemAliases.ts`, `legacy/retiredGameSystem.ts` | `backend/src/__tests__/keepInStep.test.ts` |
+| `utils/formula.ts` (see [Formulas](#formulas)) | `backend/src/__tests__/keepInStep.test.ts` |
 
 The list of systems is written three times, in the database enum, in `BUILT_IN_SYSTEM_IDS` and in the frontend's `GameSystem` enum: the backend build fails when the first two differ (`game-systems/index.ts`), and `keepInStep.test.ts` when the frontend's differs.
 
@@ -1382,6 +1384,16 @@ User edits sheet → editor calls onSave(data, showToast?, tokenImageUrl?)
 → On load: GET /api/characters/:id returns character.data
 → CharacterSheetRouter asks game-systems/sheetPages.tsx for the sheet of character.gameSystem and hydrates it
 ```
+
+### Formulas
+
+`utils/formula.ts` reads and works out formulas such as `floor((brawn - 10) / 2)`: a small language for writing a sheet's computed values as data, so that a value's rule can be stored and checked as text and is never code. Nothing calls it yet. It treats every formula as written by a stranger.
+
+- **Two copies, no dependency.** The file is in `backend/src/utils/` and `frontend/src/utils/`, byte for byte, so the server and the page cannot read a formula differently. It imports nothing and uses no package: the whole language is the one file. Its tests are in each project's `utils/__tests__/formula.test.ts`, the frontend's being the backend's under one line importing Vitest. `keepInStep.test.ts` compares both pairs, and holds the source to no `eval`, no `Function`, no regular expression and no indexing but by a number.
+- **What a formula may hold.** Numbers; references (`brawn`, `hp.current`, `skills.climb.value`: lower-case names with up to two dotted parts); `+ - * / %`, brackets and a leading minus; `< <= > >= == !=`, which do not chain; `and`, `or`, `not`; and the functions `if`, `min`, `max`, `floor`, `ceil`, `round`, `abs`, `clamp` and `lookup(table, value)`. From loosest to tightest: `or`, `and`, `not`, a comparison, `+ -`, `* / %`, a leading minus. There is no text literal, no assignment, no reading a part off a value and no other call. A function's name is found with `Map.get` in a fixed table, and a reference is only ever handed, as text, to the caller's scope.
+- **Reading.** `parseFormula(source)` answers a `Formula` or a refusal: a fixed sentence and a position, never the text it refused. `FORMULA_LIMITS` caps a formula at 500 characters, 100 tokens and 20 levels of brackets, calls and leading signs, checked as the text is read, so the parser's recursion is bounded. The tree is kept inside the module and found by the `Formula` object itself; an object from anywhere else (a copy, parsed JSON) is not a formula and comes to null.
+- **Working out.** `evaluateFormula(formula, scope)` asks the scope for each reference (`scope.value`) and each lookup (`scope.lookup`) and answers a number, a boolean, a text or null. It never throws and always ends: a division or remainder by zero, a number too large, a missing value, a value of the wrong kind and a scope that throws all give null. Text comes only from the scope, passes through `if`, and gives null in any arithmetic or comparison. A condition is a boolean or a number, where any but zero is true. `if`, `and` and `or` work out only the side they take.
+- **Order.** `formulaReferences(formula)` lists the fields and lookup tables a formula reads. `orderFormulas(formulas)` takes formulas keyed by the reference their answer is read by and gives the order to work them out in, each after what it reads, or names a cycle. It uses a queue and no recursion, in time that grows with the number of formulas and references.
 
 ---
 
