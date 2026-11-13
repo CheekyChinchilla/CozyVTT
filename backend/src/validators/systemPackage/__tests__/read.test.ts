@@ -117,6 +117,42 @@ describe('readSystemPackage', () => {
     expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
   });
 
+  it('accepts a computed field for the GM only, and rolls for the GM that read what is the GM\'s', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, 'sheet.sections.1.fields.5.roll.dice', '1d6 + {haul} + {luck}');
+    put(pkg, 'sheet.sections.5.gmOnly', true);
+    put(pkg, 'sheet.sections.5.rowRoll.dice', '1d6 + {edge} + {luck}');
+    expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
+  it('counts the characters of a text as symbols, so one outside the first plane is one', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'table.conditions.0.abbreviation', '\u{1f525}'.repeat(4));
+    put(pkg, 'sheet.sections.1.fields.0.label', '\u{1f525}'.repeat(200));
+    put(pkg, 'table.conditions.0.name', '\u{1f525}'.repeat(30));
+    expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
+  it('reads a zero written with a minus sign as zero', () => {
+    const text = JSON.stringify(exampleCopy()).replace('"min":0,"max":99,"integer"', '"min":-0,"max":99,"integer"');
+    expect(text).toContain('-0');
+    const result = accepted(Buffer.from(text));
+    const wear = result.definition.sheet.sections[2];
+    if (wear.type !== 'group' || wear.fields[2].type !== 'number') throw new Error('the example has no number there');
+    expect(Object.is(wear.fields[2].min, 0)).toBe(true);
+    expect(result.checksum).toBe(accepted(exampleBytes).checksum);
+  });
+
+  it('accepts whole numbers for a whole-number field, and a label on a roll', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.2.fields.2.default', 10);
+    put(pkg, 'sheet.sections.1.fields.0.roll.label', 'Grit');
+    put(pkg, 'sheet.sections.5.rowRoll.label', 'Use it');
+    expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
   it('reads dice in either letter case', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.1.fields.5.roll.dice', '4D6KH3 + {haul}');
@@ -244,7 +280,7 @@ describe('a file built to exhaust the reader', () => {
     return `{"cozyVttPackage":1,"id":"abc","name":"a","version":"1.0.0","licence":{"name":"x"},"dice":{"check":"d20-high"},"sheet":{"nameField":"a","sections":[${sections}]}}`;
   };
   const TOO_MANY_VALUES = [{ path: '', reason: 'The file holds more than 200,000 values, more than a package can use.' }];
-  const notAnObject = (path: string) => ({ path, reason: 'This must be text.' });
+  const notAnObject = (path: string) => ({ path, reason: 'This must be an object.' });
 
   const cases: [string, string, { path: string; reason: string }[]][] = [
     ['500,000 zeros where fields go', group(`${'0,'.repeat(500_000)}0`), TOO_MANY_VALUES],

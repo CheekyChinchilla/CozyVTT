@@ -63,7 +63,7 @@ describe('the package authors\' guide', () => {
       'A number the package writes': `${n(limits.PACKAGE_NUMBER_MAX)} either side of zero`,
       'A roll\'s dice text': `${n(limits.PACKAGE_DICE_MAX)} characters`,
       'Conditions': n(limits.PACKAGE_MAX_CONDITIONS),
-      'A condition\'s name': `${n(TOKEN_LIMITS.maxConditionLength)} characters`,
+      'A condition\'s name': `${n(TOKEN_LIMITS.maxConditionLength)} characters, counting a symbol outside the common ranges, such as an emoji, as two`,
       'A condition\'s abbreviation': `${n(limits.PACKAGE_CONDITION_ABBREVIATION_MAX)} characters`,
       'Lookup tables': n(limits.PACKAGE_MAX_LOOKUPS),
       'Rows of one lookup table': n(limits.PACKAGE_MAX_LOOKUP_ROWS),

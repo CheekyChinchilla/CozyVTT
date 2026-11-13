@@ -21,7 +21,16 @@
         "columns": 2,
         "fields": [
           { "id": "name", "label": "Name", "type": "text" },
-          { "id": "calling", "label": "Calling", "type": "select", "options": ["Shipwright", "Chandler", "Pilot"] },
+          {
+            "id": "calling",
+            "label": "Calling",
+            "type": "select",
+            "options": [
+              { "id": "shipwright", "label": "Shipwright" },
+              { "id": "chandler", "label": "Chandler" },
+              { "id": "pilot", "label": "Pilot" }
+            ]
+          },
           { "id": "motto", "label": "Motto", "type": "text" },
           { "id": "veteran", "label": "Sailed through a great storm", "type": "boolean" }
         ]
@@ -35,7 +44,7 @@
           { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "grit" } },
           { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "knack" } },
           { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "nerve" } },
-          { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)", "roll": { "dice": "1d100", "target": "grit_half" } },
+          { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)", "roll": { "dice": "1d100", "target": "grit_half", "label": "Hard going" } },
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
           { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } }
         ]
@@ -70,11 +79,11 @@
           { "id": "practised", "label": "Practised", "type": "boolean" }
         ],
         "fixedRows": [
-          { "id": "caulk", "labels": ["Caulk"] },
-          { "id": "rig", "labels": ["Rig"] },
-          { "id": "haggle", "labels": ["Haggle"] },
-          { "id": "forecast", "labels": ["Forecast"] },
-          { "id": "swim", "labels": ["Swim"] }
+          { "id": "caulk", "labels": { "trade": "Caulk" } },
+          { "id": "rig", "labels": { "trade": "Rig" } },
+          { "id": "haggle", "labels": { "trade": "Haggle" } },
+          { "id": "forecast", "labels": { "trade": "Forecast" } },
+          { "id": "swim", "labels": { "trade": "Swim" } }
         ],
         "rowRoll": { "dice": "1d100", "target": "value" }
       },
@@ -85,8 +94,17 @@
         "rows": "free",
         "columns": [
           { "id": "tool", "label": "Tool", "type": "text" },
-          { "id": "condition", "label": "Condition", "type": "select", "options": ["Worn", "Sound", "Fine"] },
-          { "id": "edge", "label": "Edge", "type": "number", "min": 0, "max": 20 }
+          {
+            "id": "condition",
+            "label": "Condition",
+            "type": "select",
+            "options": [
+              { "id": "worn", "label": "Worn" },
+              { "id": "sound", "label": "Sound" },
+              { "id": "fine", "label": "Fine" }
+            ]
+          },
+          { "id": "edge", "label": "Edge", "type": "number", "min": 0, "max": 20, "integer": true }
         ],
         "rowRoll": { "dice": "1d6 + {edge}" }
       },
@@ -117,7 +135,7 @@
       "name": "pilot",
       "label": "Harbour pilot",
       "description": "Quick hands and a steady eye for weather.",
-      "data": { "calling": "Pilot", "grit": 40, "knack": 65, "nerve": 55 }
+      "data": { "calling": "pilot", "grit": 40, "knack": 65, "nerve": 55 }
     }
   ]
 }

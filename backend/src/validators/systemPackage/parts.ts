@@ -97,19 +97,31 @@ export interface PackageDiceString {
   readonly placeholders: string[];
 }
 
-/**
- * Where each dice text is written, and the table whose row it rolls for when
- * it is a row roll: its placeholders may name that table's columns.
- */
-export function packageDice(definition: SystemPackage): { path: PackagePath; source: string; table: PackageTableSection | null }[] {
-  const found = packageParts(definition).flatMap(({ path, part }) => {
+/** A dice text: where it is written, and what it may read. */
+export interface PackageDice {
+  readonly path: PackagePath;
+  readonly source: string;
+  /** The table whose row it rolls for, when it is a row roll: its placeholders may name that table's columns. */
+  readonly table: PackageTableSection | null;
+  /** Whether the roll is on a part that is for the GM only, and so may read what is. */
+  readonly gmOnly: boolean;
+}
+
+/** Each dice text of a package, in the order the file writes them: the initiative roll last. */
+export function packageDice(definition: SystemPackage): PackageDice[] {
+  const found = packageParts(definition).flatMap(({ path, part }): PackageDice[] => {
     const button = rollOf(part);
     if (!button) return [];
-    return [{ path: [...path, button.key, 'dice'], source: button.roll.dice, table: part.type === 'table' ? part : null }];
+    return [{
+      path: [...path, button.key, 'dice'],
+      source: button.roll.dice,
+      table: part.type === 'table' ? part : null,
+      gmOnly: part.gmOnly === true,
+    }];
   });
   const initiative = definition.table?.initiative;
   if (initiative?.kind === 'roll') {
-    found.push({ path: ['table', 'initiative', 'expression'], source: initiative.expression, table: null });
+    found.push({ path: ['table', 'initiative', 'expression'], source: initiative.expression, table: null, gmOnly: false });
   }
   return found;
 }

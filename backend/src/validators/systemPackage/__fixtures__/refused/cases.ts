@@ -165,9 +165,8 @@ export const REFUSED: RefusedCase[] = [
   changed('unknown format number', (pkg) => put(pkg, 'cozyVttPackage', 2), [
     ['cozyVttPackage', 'This version of CozyVTT reads package format 1.'],
   ]),
-  changed('format number as text', (pkg) => put(pkg, 'cozyVttPackage', '1'), [
-    ['cozyVttPackage', 'This version of CozyVTT reads package format 1.'],
-  ]),
+  changed('format number as text', (pkg) => put(pkg, 'cozyVttPackage', '1'), [['cozyVttPackage', 'This must be the number 1.']]),
+  changed('format number as a list', (pkg) => put(pkg, 'cozyVttPackage', [1]), [['cozyVttPackage', 'This must be the number 1.']]),
   changed('no format number', (pkg) => drop(pkg, 'cozyVttPackage'), [['cozyVttPackage', 'This key is missing.']]),
   changed('unknown key at the top', (pkg) => put(pkg, 'script', 'alert(1)'), [['script', UNKNOWN_KEY]]),
   changed('unknown key in a field', (pkg) => put(pkg, `${FIELDS}.0.help`, 'Roll under it.'), [[`${FIELDS}.0.help`, UNKNOWN_KEY]]),
@@ -196,7 +195,6 @@ export const REFUSED: RefusedCase[] = [
     ['table.hitPoints', 'This names no resource of the sheet.'],
     ['table.initiative.field', 'This names no number or computed field of the sheet.'],
   ]),
-  changed('gmOnly on a computed field', (pkg) => put(pkg, `${FIELDS}.3.gmOnly`, true), [[`${FIELDS}.3.gmOnly`, UNKNOWN_KEY]]),
   changed('a missing key', (pkg) => drop(pkg, 'name'), [['name', 'This key is missing.']]),
   changed('no licence', (pkg) => drop(pkg, 'licence'), [['licence', 'This key is missing.']]),
   changed('a wrong type', (pkg) => put(pkg, 'sheet.sections.0.title', 7), [['sheet.sections.0.title', 'This must be text.']]),
@@ -241,12 +239,12 @@ export const REFUSED: RefusedCase[] = [
     ['sheet.sections', 'A package can have 1,000 fields; this one has 1,001.'],
   ]),
   changed('5,006 options over all selects', (pkg) => push(pkg, FIELDS, ...times(25, (i) => ({
-    id: `choice_${i}`, label: 'Choice', type: 'select', options: times(200, (option) => `Option ${option}`),
+    id: `choice_${i}`, label: 'Choice', type: 'select', options: times(200, (option) => ({ id: `option_${option}`, label: 'Option' })),
   }))), [['sheet', 'A package can have 5,000 select options; this one has 5,006.']]),
-  changed('201 options', (pkg) => put(pkg, 'sheet.sections.0.fields.1.options', times(201, (i) => `Calling ${i}`)), [
+  changed('201 options', (pkg) => put(pkg, 'sheet.sections.0.fields.1.options', times(201, (i) => ({ id: `calling_${i}`, label: 'Calling' }))), [
     ['sheet.sections.0.fields.1.options', 'This list can hold at most 200 entries.'],
   ]),
-  changed('501 fixed rows', (pkg) => put(pkg, `${TRADES}.fixedRows`, times(501, (i) => ({ id: `trade_${i}`, labels: ['Trade'] }))), [
+  changed('501 fixed rows', (pkg) => put(pkg, `${TRADES}.fixedRows`, times(501, (i) => ({ id: `trade_${i}`, labels: { trade: 'Trade' } }))), [
     [`${TRADES}.fixedRows`, 'This list can hold at most 500 entries.'],
   ]),
   changed('51 columns', (pkg) => put(pkg, `${TOOLS}.columns`, times(51, (i) => ({ id: `column_${i}`, label: 'Column', type: 'text' }))), [
@@ -276,7 +274,7 @@ export const REFUSED: RefusedCase[] = [
     ['table.conditions', 'This list can hold at most 100 entries.'],
   ]),
   changed('a condition name of 61 characters', (pkg) => put(pkg, 'table.conditions.0.name', 'x'.repeat(61)), [
-    ['table.conditions.0.name', 'This can be at most 60 characters long.'],
+    ['table.conditions.0.name', 'This can be at most 60 characters long, counting a symbol outside the common ranges, such as an emoji, as two.'],
   ]),
   changed('an abbreviation of 5 characters', (pkg) => put(pkg, 'table.conditions.0.abbreviation', 'SOAKD'), [
     ['table.conditions.0.abbreviation', 'This can be at most 4 characters long.'],
@@ -337,7 +335,96 @@ export const REFUSED: RefusedCase[] = [
   changed('reserved id: a row', (pkg) => put(pkg, `${TRADES}.fixedRows.0.id`, 'constructor'), [[`${TRADES}.fixedRows.0.id`, RESERVED_ID]]),
   changed('reserved id: a lookup', (pkg) => put(pkg, 'lookups.retired', [[0, 1, 1]]), [['lookups.retired', RESERVED_ID]]),
 
+  // ── Text ───────────────────────────────────────────────────────────────
+  changed('a name of spaces', (pkg) => put(pkg, 'name', '   '), [['name', 'This cannot be blank.']]),
+  changed('a title of spaces', (pkg) => put(pkg, 'sheet.sections.0.title', ' \t '), [['sheet.sections.0.title', 'This cannot be blank.']]),
+  changed('a label of spaces', (pkg) => put(pkg, `${FIELDS}.0.label`, '\u00a0\u3000'), [[`${FIELDS}.0.label`, 'This cannot be blank.']]),
+  changed('an option label of spaces', (pkg) => put(pkg, 'sheet.sections.0.fields.1.options.0.label', ' '), [
+    ['sheet.sections.0.fields.1.options.0.label', 'This cannot be blank.'],
+  ]),
+  changed('a condition name of spaces', (pkg) => put(pkg, 'table.conditions.0.name', ' '), [['table.conditions.0.name', 'This cannot be blank.']]),
+  ...[['a right-to-left override', '\u202e'], ['a left-to-right mark', '\u200e'], ['a right-to-left mark', '\u200f'], ['an embedding', '\u202a'],
+    ['an isolate', '\u2066'], ['a pop isolate', '\u2069'], ['a line separator', '\u2028'], ['a paragraph separator', '\u2029']].map(([what, mark]) =>
+    changed(`text holding ${what}`, (pkg) => put(pkg, 'name', `Brine ${mark}& Bellows`), [
+      ['name', 'Text cannot hold marks that change the direction of text, or invisible line breaks.'],
+    ])),
+  changed('a key holding a direction mark', (pkg) => put(pkg, 'presets.1.data.a\u202eb', 1), [
+    ['presets.1.data."a?b"', 'Text cannot hold marks that change the direction of text, or invisible line breaks.'],
+  ]),
+  ...[['next line', '\u0085'], ['a control sequence introducer', '\u009b'], ['the first of the second control range', '\u0080'], ['delete', '\u007f']].map(([what, mark]) =>
+    changed(`text holding ${what}`, (pkg) => put(pkg, 'description', `A small${mark} game`), [['description', CONTROL]])),
+  changed('an abbreviation of 5 symbols outside the first plane', (pkg) => put(pkg, 'table.conditions.0.abbreviation', '\u{1f525}'.repeat(5)), [
+    ['table.conditions.0.abbreviation', 'This can be at most 4 characters long.'],
+  ]),
+  changed('a label of 201 symbols outside the first plane', (pkg) => put(pkg, `${FIELDS}.0.label`, '\u{1f525}'.repeat(201)), [
+    [`${FIELDS}.0.label`, 'This can be at most 200 characters long.'],
+  ]),
+  changed('a condition name of 31 symbols outside the first plane', (pkg) => put(pkg, 'table.conditions.0.name', '\u{1f525}'.repeat(31)), [
+    ['table.conditions.0.name', 'This can be at most 60 characters long, counting a symbol outside the common ranges, such as an emoji, as two.'],
+  ]),
+  changed('a reference of 201 characters', (pkg) => put(pkg, 'sheet.nameField', 'n'.repeat(201)), [
+    ['sheet.nameField', 'This can be at most 200 characters long.'],
+  ]),
+  changed('a preset description of 1,001 characters', (pkg) => put(pkg, 'presets.1.description', 'x'.repeat(1001)), [
+    ['presets.1.description', 'This can be at most 1,000 characters long.'],
+  ]),
+  changed('a roll label of 201 characters', (pkg) => put(pkg, `${FIELDS}.3.roll.label`, 'x'.repeat(201)), [
+    [`${FIELDS}.3.roll.label`, 'This can be at most 200 characters long.'],
+  ]),
+  changed('a roll label of spaces', (pkg) => put(pkg, `${FIELDS}.3.roll.label`, '  '), [[`${FIELDS}.3.roll.label`, 'This cannot be blank.']]),
+  changed('an empty formula', (pkg) => put(pkg, `${FIELDS}.3.formula`, ''), [[`${FIELDS}.3.formula`, 'This cannot be empty.']]),
+  changed('an empty target', (pkg) => put(pkg, `${FIELDS}.0.roll.target`, ''), [[`${FIELDS}.0.roll.target`, 'This cannot be empty.']]),
+  changed('an empty dice text', (pkg) => put(pkg, `${FIELDS}.0.roll.dice`, ''), [[`${FIELDS}.0.roll.dice`, 'This cannot be empty.']]),
+  changed('a negative fixed maximum', (pkg) => put(pkg, 'sheet.sections.2.fields.0.max', -1), [
+    ['sheet.sections.2.fields.0.max', 'This can be no less than 0.'],
+  ]),
+
   // ── What one part says of another ──────────────────────────────────────
+  changed('a column with the id of a field', (pkg) => put(pkg, `${TOOLS}.columns.1.id`, 'grit'), [
+    [`${TOOLS}.columns.1.id`, 'The id "grit" is already used at sheet.sections.1.fields.0.id.'],
+  ]),
+  changed('a column with the id of its own table', (pkg) => put(pkg, `${TOOLS}.columns.1.id`, 'tools'), [
+    [`${TOOLS}.columns.1.id`, 'The id "tools" is already used at sheet.sections.5.id.'],
+  ]),
+  changed('a column with the id of a lookup', (pkg) => put(pkg, `${TRADES}.columns.2.id`, 'strain_table'), [
+    [`${TRADES}.columns.2.id`, 'The id "strain_table" is already used at lookups.strain_table.'],
+  ]),
+  changed('hit points for the GM only', (pkg) => put(pkg, 'sheet.sections.3.gmOnly', true), [
+    ['table.hitPoints', 'This names a part that is for the GM only.'],
+  ]),
+  changed('initiative from a field for the GM only', (pkg) => {
+    put(pkg, `${FIELDS}.4.gmOnly`, true);
+    put(pkg, 'table.initiative', { kind: 'field', field: 'knack_tens' });
+  }, [['table.initiative.field', 'This names a part that is for the GM only.']]),
+  changed('initiative rolled from a field for the GM only', (pkg) => put(pkg, `${FIELDS}.4.gmOnly`, true), [
+    ['table.initiative.expression', '{knack_tens} reads a part that is for the GM only, in a roll that is not.'],
+  ]),
+  changed('a roll reading a field for the GM only', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {luck}');
+  }, [[`${FIELDS}.5.roll.dice`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
+  changed('a roll reading a resource for the GM only', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.0.gmOnly', true);
+    put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {strain.current}');
+  }, [[`${FIELDS}.5.roll.dice`, '{strain.current} reads a part that is for the GM only, in a roll that is not.']]),
+  changed('a row roll reading a field for the GM only', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, `${TOOLS}.rowRoll.dice`, '1d6 + {edge} + {luck}');
+  }, [[`${TOOLS}.rowRoll.dice`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
+  changed('a placeholder for the maximum of a resource with none', (pkg) => {
+    drop(pkg, 'sheet.sections.2.fields.0.max');
+    put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {strain.maximum}');
+  }, [[`${FIELDS}.5.roll.dice`, '{strain.maximum} names no number or computed field and no part of a resource.']]),
+  ...([['min', 0.5], ['max', 98.5], ['default', 5.5]] as const).map(([key, value]) => changed(`a whole-number field with a fraction for ${key}`, (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.default', 5);
+    put(pkg, `sheet.sections.2.fields.2.${key}`, value);
+  }, [[`sheet.sections.2.fields.2.${key}`, 'This must be a whole number, since integer is true.']])),
+  changed('a whole-number column with a fraction', (pkg) => put(pkg, `${TOOLS}.columns.2.max`, 20.5), [
+    [`${TOOLS}.columns.2.max`, 'This must be a whole number, since integer is true.'],
+  ]),
+  changed('two conditions of one name', (pkg) => push(pkg, 'table.conditions', { name: 'SOAKED', abbreviation: 'S2' }), [
+    ['table.conditions.3.name', 'An earlier condition has this name.'],
+  ]),
   changed('dangling nameField', (pkg) => put(pkg, 'sheet.nameField', 'title'), [['sheet.nameField', 'This names no text field of the sheet.']]),
   changed('nameField names a number', (pkg) => put(pkg, 'sheet.nameField', 'grit'), [['sheet.nameField', 'This names no text field of the sheet.']]),
   changed('nameField for the GM only', (pkg) => put(pkg, 'sheet.sections.0.fields.0.gmOnly', true), [
@@ -414,8 +501,17 @@ export const REFUSED: RefusedCase[] = [
   changed('select column with no options', (pkg) => put(pkg, `${TOOLS}.columns.1.options`, []), [
     [`${TOOLS}.columns.1.options`, 'This list needs at least 1 entry.'],
   ]),
-  changed('select with an option twice', (pkg) => put(pkg, 'sheet.sections.0.fields.1.options', ['Pilot', 'Chandler', 'Pilot']), [
-    ['sheet.sections.0.fields.1.options.2', 'This repeats an earlier option.'],
+  changed('select with an option id twice', (pkg) => put(pkg, 'sheet.sections.0.fields.1.options.2.id', 'shipwright'), [
+    ['sheet.sections.0.fields.1.options.2.id', 'The id "shipwright" is already used at sheet.sections.0.fields.1.options.0.id.'],
+  ]),
+  changed('select column with an option id twice', (pkg) => put(pkg, `${TOOLS}.columns.1.options.1.id`, 'worn'), [
+    [`${TOOLS}.columns.1.options.1.id`, `The id "worn" is already used at ${TOOLS}.columns.1.options.0.id.`],
+  ]),
+  changed('an option that is a bare text', (pkg) => put(pkg, 'sheet.sections.0.fields.1.options.0', 'Shipwright'), [
+    ['sheet.sections.0.fields.1.options.0', 'This must be an object.'],
+  ]),
+  changed('an option with a bad id', (pkg) => put(pkg, 'sheet.sections.0.fields.1.options.0.id', 'Ship Wright'), [
+    ['sheet.sections.0.fields.1.options.0.id', BAD_ID],
   ]),
   changed('group with no fields', (pkg) => put(pkg, 'sheet.sections.0.fields', []), [
     ['sheet.sections.0.fields', 'This list needs at least 1 entry.'],
@@ -431,15 +527,24 @@ export const REFUSED: RefusedCase[] = [
   ]),
   changed('fixed table with no label column', (pkg) => {
     drop(pkg, `${TRADES}.columns.0`);
-    for (let row = 0; row < 5; row++) put(pkg, `${TRADES}.fixedRows.${row}.labels`, []);
+    for (let row = 0; row < 5; row++) put(pkg, `${TRADES}.fixedRows.${row}.labels`, {});
   }, [[`${TRADES}.columns`, 'A table with fixed rows needs a label column to name them.']]),
-  changed('fixed row with a label too many', (pkg) => put(pkg, `${TRADES}.fixedRows.2.labels`, ['Haggle', 'Barter']), [
-    [`${TRADES}.fixedRows.2.labels`, 'This row has 2 labels; the table has 1 label column.'],
+  changed('fixed row with a label for no column', (pkg) => put(pkg, `${TRADES}.fixedRows.2.labels.barter`, 'Barter'), [
+    [`${TRADES}.fixedRows.2.labels.barter`, 'This names no label column of the table.'],
   ]),
-  changed('fixed row with no label', (pkg) => put(pkg, `${TRADES}.fixedRows.2.labels`, []), [
-    [`${TRADES}.fixedRows.2.labels`, 'This row has 0 labels; the table has 1 label column.'],
+  changed('fixed row with a label for a column that is no label column', (pkg) => put(pkg, `${TRADES}.fixedRows.2.labels.value`, '50'), [
+    [`${TRADES}.fixedRows.2.labels.value`, 'This names no label column of the table.'],
   ]),
-  changed('free table with fixedRows', (pkg) => put(pkg, `${TOOLS}.fixedRows`, [{ id: 'adze', labels: [] }]), [
+  changed('fixed row with no label', (pkg) => put(pkg, `${TRADES}.fixedRows.2.labels`, {}), [
+    [`${TRADES}.fixedRows.2.labels`, 'This row has no label for the column "trade".'],
+  ]),
+  changed('fixed row with labels as a list', (pkg) => put(pkg, `${TRADES}.fixedRows.2.labels`, ['Haggle']), [
+    [`${TRADES}.fixedRows.2.labels`, 'This must be an object.'],
+  ]),
+  changed('fixed row with 51 labels', (pkg) => put(pkg, `${TRADES}.fixedRows.0.labels`, Object.fromEntries(times(51, (i) => [`column_${i}`, 'Label']))), [
+    [`${TRADES}.fixedRows.0.labels`, 'A row can have at most 50 labels.'],
+  ]),
+  changed('free table with fixedRows', (pkg) => put(pkg, `${TOOLS}.fixedRows`, [{ id: 'adze', labels: {} }]), [
     [`${TOOLS}.fixedRows`, 'A table with free rows has no fixedRows.'],
   ]),
   changed('free table with a label column', (pkg) => put(pkg, `${TOOLS}.columns.0.type`, 'label'), [

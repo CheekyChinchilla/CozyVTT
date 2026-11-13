@@ -79,6 +79,8 @@ export const SCHEMA_REASONS = {
   resourceMax: 'A maximum is a number from 0 up, or an object holding a formula.',
   lookupResult: `A lookup result is a number or a text of up to ${PACKAGE_LABEL_MAX} characters.`,
   lookupRow: 'A lookup row is a list of three: the lowest number, the highest number and the result.',
+  empty: 'This cannot be empty.',
+  blank: 'This cannot be blank.',
 } as const;
 
 /**
@@ -119,23 +121,53 @@ export function packageIdProblem(value: string): string | null {
   return null;
 }
 
-/** The id of another part, which check.ts looks up. */
-const reference = z.string().max(PACKAGE_LABEL_MAX);
+const count = (value: number): string => value.toLocaleString('en-US');
 
-const label = z.string().min(1).max(PACKAGE_LABEL_MAX);
+/**
+ * How many characters a text has, as its limits count them: a symbol
+ * outside the first plane of Unicode, such as an emoji, is one, where
+ * JavaScript's own length counts two. Counting stops once past `enough`.
+ */
+function characters(value: string, enough: number): number {
+  // A text of more than twice `enough` units has more than `enough` characters, and is not walked.
+  return value.length > enough * 2 ? value.length : [...value].length;
+}
+
+/**
+ * A text of at most `most` characters. `named` is what a person reads as a
+ * name (a title, a label, an option), which cannot be blank; `filled` is a
+ * text the file must give something for; `any` may be empty.
+ */
+const text = (most: number, kind: 'named' | 'filled' | 'any') =>
+  z.string().superRefine((value, ctx) => {
+    if (characters(value, most) > most) refuse(ctx, `This can be at most ${count(most)} characters long.`);
+    else if (kind !== 'any' && value === '') refuse(ctx, SCHEMA_REASONS.empty);
+    else if (kind === 'named' && value.trim() === '') refuse(ctx, SCHEMA_REASONS.blank);
+  });
+
+/** The id of another part, which check.ts looks up. */
+const reference = text(PACKAGE_LABEL_MAX, 'any');
+
+const label = text(PACKAGE_LABEL_MAX, 'named');
 const number = z.number().min(-PACKAGE_NUMBER_MAX).max(PACKAGE_NUMBER_MAX);
-const options = z.array(label).min(1).max(PACKAGE_MAX_OPTIONS);
+
+/** One choice of a select: the id a sheet stores, and the label a person reads. */
+const option = z.strictObject({ id, label });
+const options = z.array(option).min(1).max(PACKAGE_MAX_OPTIONS);
 
 /** A formula, as the file wrote it. */
-const formula = z.string().min(1);
+const formula = z.string().superRefine((value, ctx) => {
+  if (value === '') refuse(ctx, SCHEMA_REASONS.empty);
+});
 
 /** A roll's dice: text for the dice roller, where `{id}` stands for a number from the sheet. */
-const dice = z.string().min(1).max(PACKAGE_DICE_MAX);
+const dice = text(PACKAGE_DICE_MAX, 'filled');
 
-/** A roll button: the dice, and a formula for the number the roll is held against. */
+/** A roll button: the dice, a formula for the number the roll is held against, and what the roll is called. */
 const roll = z.strictObject({
   dice,
   target: formula.optional(),
+  label: label.optional(),
 });
 
 const resourceMax = z.union([number.min(0), z.strictObject({ formula })], unionReason(SCHEMA_REASONS.resourceMax));
@@ -143,7 +175,7 @@ const resourceMax = z.union([number.min(0), z.strictObject({ formula })], unionR
 /** What every field of a group has. */
 const fieldBase = { id, label };
 const stored = { gmOnly: z.boolean().optional() };
-const numberBounds = { min: number.optional(), max: number.optional() };
+const numberBounds = { min: number.optional(), max: number.optional(), integer: z.boolean().optional() };
 
 const textField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('text') });
 const longTextField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('longtext') });
@@ -153,12 +185,11 @@ const numberField = z.strictObject({
   type: z.literal('number'),
   ...numberBounds,
   default: number.optional(),
-  integer: z.boolean().optional(),
   roll: roll.optional(),
 });
 const booleanField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('boolean') });
 const selectField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('select'), options });
-const computedField = z.strictObject({ ...fieldBase, type: z.literal('computed'), formula, roll: roll.optional() });
+const computedField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('computed'), formula, roll: roll.optional() });
 const resourceField = z.strictObject({
   ...fieldBase,
   ...stored,
@@ -185,10 +216,12 @@ const column = z.discriminatedUnion(
   unionReason(SCHEMA_REASONS.columnType),
 );
 
-/** A row the package fixes in a table: its id, and a text for each label column. */
+/** A row the package fixes in a table: its id, and a text for each label column, keyed by the column's id. */
 const fixedRow = z.strictObject({
   id,
-  labels: z.array(label).max(PACKAGE_MAX_COLUMNS),
+  labels: z.record(z.string(), label).superRefine((labels, ctx) => {
+    if (Object.keys(labels).length > PACKAGE_MAX_COLUMNS) refuse(ctx, `A row can have at most ${count(PACKAGE_MAX_COLUMNS)} labels.`);
+  }),
 });
 
 /** What every section has. */
@@ -196,8 +229,6 @@ const sectionBase = { id, title: label };
 
 /** A list of at least `least` and at most `most` of `item`. */
 const list = <T extends z.ZodType>(item: T, least: number, most: number) => z.array(item).min(least).max(most);
-
-const count = (value: number): string => value.toLocaleString('en-US');
 
 /*
  * Each schema that holds a list of parts is written once, as a function of
@@ -253,8 +284,15 @@ const initiative = z.discriminatedUnion(
 );
 
 const condition = z.strictObject({
-  name: z.string().min(1).max(TOKEN_LIMITS.maxConditionLength),
-  abbreviation: z.string().min(1).max(PACKAGE_CONDITION_ABBREVIATION_MAX),
+  // A token's condition is held to this limit by its length as JavaScript
+  // counts it, so the name is too: it has to fit a token.
+  name: z.string().superRefine((value, ctx) => {
+    if (value.length > TOKEN_LIMITS.maxConditionLength) {
+      refuse(ctx, `This can be at most ${TOKEN_LIMITS.maxConditionLength} characters long, counting a symbol outside the common ranges, such as an emoji, as two.`);
+    } else if (value === '') refuse(ctx, SCHEMA_REASONS.empty);
+    else if (value.trim() === '') refuse(ctx, SCHEMA_REASONS.blank);
+  }),
+  abbreviation: text(PACKAGE_CONDITION_ABBREVIATION_MAX, 'named'),
 });
 
 /** A lookup row: the lowest number, the highest number, and what a number between them gives. */
@@ -268,7 +306,7 @@ const lookupOf = <R extends z.ZodType>(rowItem: R) => list(rowItem, 1, PACKAGE_M
 const preset = z.strictObject({
   name: id,
   label,
-  description: z.string().max(PACKAGE_DESCRIPTION_MAX).optional(),
+  description: text(PACKAGE_DESCRIPTION_MAX, 'any').optional(),
   /** The starting sheet. What it may hold is the built sheet schema's to say. */
   data: z.record(z.string(), z.unknown()),
 });
@@ -284,9 +322,9 @@ const packageOf = <S extends z.ZodType, C extends z.ZodType, L extends z.ZodType
     authors: list(label, 0, PACKAGE_MAX_AUTHORS).optional(),
     licence: z.strictObject({
       name: label,
-      notice: z.string().max(PACKAGE_NOTICE_MAX).optional(),
+      notice: text(PACKAGE_NOTICE_MAX, 'any').optional(),
     }),
-    description: z.string().max(PACKAGE_DESCRIPTION_MAX).optional(),
+    description: text(PACKAGE_DESCRIPTION_MAX, 'any').optional(),
     tint: z.enum(PACKAGE_TINTS).optional(),
     dice: z.strictObject({
       check: z.enum(PACKAGE_DICE_CHECKS),
@@ -344,6 +382,7 @@ export type PackageResourceSection = z.infer<typeof resourceSection>;
 export type PackageField = z.infer<typeof field>;
 export type PackageColumn = z.infer<typeof column>;
 export type PackageFixedRow = z.infer<typeof fixedRow>;
+export type PackageOption = z.infer<typeof option>;
 export type PackageRoll = z.infer<typeof roll>;
 export type PackageResourceMax = z.infer<typeof resourceMax>;
 export type PackageInitiative = z.infer<typeof initiative>;

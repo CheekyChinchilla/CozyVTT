@@ -48,8 +48,10 @@ const REASONS = {
   forbiddenKey: 'A key cannot be named __proto__, constructor or prototype.',
   controlCharacter: 'Text cannot hold control characters, apart from line breaks and tabs.',
   brokenUnicode: 'Text cannot hold half of a Unicode surrogate pair.',
+  direction: 'Text cannot hold marks that change the direction of text, or invisible line breaks.',
   notFinite: 'This number is too large to read.',
   format: `This version of CozyVTT reads package format ${PACKAGE_FORMAT}.`,
+  formatNumber: `This must be the number ${PACKAGE_FORMAT}.`,
   unknownKey: 'The format has no key of this name.',
   missing: 'This key is missing.',
   other: 'This is not what the format takes here.',
@@ -59,9 +61,16 @@ const OWN_REASONS: ReadonlySet<string> = new Set(Object.values(SCHEMA_REASONS));
 
 const refused = (issues: PackageIssue[]): PackageReadResult => ({ ok: false, issues: issues.slice(0, PACKAGE_ISSUES_LISTED) });
 
-/** Every control character but the tab, the line feed and the carriage return. */
+/** Every control character but the tab, the line feed and the carriage return: both control ranges and delete. */
 // eslint-disable-next-line no-control-regex
-const CONTROL_CHARACTER = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+const CONTROL_CHARACTER = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
+
+/**
+ * Marks that change which way text runs (the directional marks, embeddings,
+ * overrides and isolates), and the two separators that break a line without
+ * being seen. A label holding one can show as something other than it is.
+ */
+const DIRECTION_MARK = /[\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 
 /** Half of a surrogate pair on its own, which is no character. */
 const LONE_SURROGATE = /[\ud800-\udfff]/u;
@@ -69,6 +78,7 @@ const LONE_SURROGATE = /[\ud800-\udfff]/u;
 function textProblem(text: string): string | null {
   if (CONTROL_CHARACTER.test(text)) return REASONS.controlCharacter;
   if (LONE_SURROGATE.test(text)) return REASONS.brokenUnicode;
+  if (DIRECTION_MARK.test(text)) return REASONS.direction;
   return null;
 }
 
@@ -78,7 +88,9 @@ const isObject = (value: JsonValue): value is { [key: string]: JsonValue } =>
 /**
  * What no package may hold, wherever it is: a key named for an object's
  * prototype, text the database cannot store or a screen should not be sent,
- * and a number JSON.parse read as infinite (1e999). The file is nested no
+ * and a number JSON.parse read as infinite (1e999). A zero written with a
+ * minus sign is made a plain zero on the way, so the package holds the
+ * number its canonical text does. The file is nested no
  * deeper than the limit by now, so this walks it as it nests. It stops at
  * the most issues a refusal lists.
  */
@@ -92,6 +104,7 @@ function findForbidden(value: JsonValue, path: PropertyKey[], found: PackageIssu
   } else if (Array.isArray(value)) {
     // One path, lengthened and shortened as the walk goes, so a value costs nothing to pass.
     for (let index = 0; index < value.length; index++) {
+      if (Object.is(value[index], -0)) value[index] = 0;
       path.push(index);
       findForbidden(value[index], path, found);
       path.pop();
@@ -101,6 +114,7 @@ function findForbidden(value: JsonValue, path: PropertyKey[], found: PackageIssu
       path.push(key);
       const problem = FORBIDDEN_KEYS.includes(key) ? REASONS.forbiddenKey : textProblem(key);
       if (problem) found.push(issue(path, problem));
+      if (Object.is(value[key], -0)) value[key] = 0;
       findForbidden(value[key], path, found);
       path.pop();
     }
@@ -284,7 +298,7 @@ function read(bytes: Buffer): PackageReadResult {
   // Another format may share nothing with this one, so a file that names one
   // is told only that.
   if (Object.prototype.hasOwnProperty.call(root, 'cozyVttPackage') && root.cozyVttPackage !== PACKAGE_FORMAT) {
-    return refused([issue(['cozyVttPackage'], REASONS.format)]);
+    return refused([issue(['cozyVttPackage'], typeof root.cozyVttPackage === 'number' ? REASONS.format : REASONS.formatNumber)]);
   }
 
   const shape = shapeIssues(root, PACKAGE_ISSUES_LISTED);
