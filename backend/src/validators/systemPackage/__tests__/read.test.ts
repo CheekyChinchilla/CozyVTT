@@ -153,6 +153,36 @@ describe('readSystemPackage', () => {
     expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
   });
 
+  it('lets a roll read a field named adv or dis', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.1.fields.5.id', 'adv');
+    put(pkg, 'sheet.sections.1.fields.4.id', 'dis');
+    put(pkg, 'sheet.sections.1.fields.5.roll.dice', '1d6 + {adv} - {dis}');
+    put(pkg, 'table.initiative.expression', '1d10 + {dis}');
+    expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
+  it('accepts text with the two joiners that scripts and emoji need', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.1.fields.0.label', 'Grit \u{1f468}\u200d\u{1f33e} \u0646\u200c\u0647');
+    expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
+  it('reads a zero written with a minus sign as zero wherever it is', () => {
+    const text = JSON.stringify(exampleCopy())
+      .replace('"grit":40', '"grit":-0,"list":[1,-0,{"deep":-0.0}]')
+      .replace('[0,3,"Fresh"]', '[-0,3,-0e0]');
+    const result = accepted(Buffer.from(text));
+    const data = result.definition.presets?.[1].data as { grit: number; list: [number, number, { deep: number }] };
+    expect(Object.is(data.grit, 0)).toBe(true);
+    expect(Object.is(data.list[1], 0)).toBe(true);
+    expect(Object.is(data.list[2].deep, 0)).toBe(true);
+    const row = result.definition.lookups?.strain_table[0] ?? [];
+    expect(Object.is(row[0], 0)).toBe(true);
+    expect(Object.is(row[2], 0)).toBe(true);
+    expect(result.canonical).not.toContain('-0');
+  });
+
   it('reads dice in either letter case', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.1.fields.5.roll.dice', '4D6KH3 + {haul}');
@@ -306,6 +336,8 @@ describe('a file built to exhaust the reader', () => {
         ...Array.from({ length: 45 }, (_, index) => ({ path: `sheet.sections.0.fields.${index}`, reason: 'This must be an object.' })),
       ],
     ],
+    // Fewer commas than the limit, so only the count of the parsed file finds it.
+    ['100,001 lists of one value', `{"cozyVttPackage":1,"a":[${'[0],'.repeat(100_000)}[0]]}`, TOO_MANY_VALUES],
     ['a list of 1,001 where fields go', group(`${'0,'.repeat(1000)}0`), [
       { path: 'sheet.sections.0.fields', reason: 'No list in a package holds more than 1,000 entries.' },
     ]],
@@ -314,20 +346,29 @@ describe('a file built to exhaust the reader', () => {
   it.each(cases)('%s: refused for what it is, quickly and in little memory', (_name, text, issues) => {
     const bytes = Buffer.from(text);
     expect(bytes.length).toBeLessThanOrEqual(PACKAGE_MAX_BYTES);
-    // Read once first, so what the first call loads is not counted. The heap is
-    // measured three times and the least taken: what an earlier test left
-    // behind may be collected, or not, in the middle of one reading.
+    // Read once first, so what the first call loads is not counted.
     readSystemPackage(exampleBytes);
     let result = readSystemPackage(bytes);
     let took = Infinity;
-    let grew = Infinity;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    // What is measured: how much the used heap grows across one call, the
+    // parsed file and everything the reader made of it included, before
+    // anything is collected. A collection that lands inside a call makes the
+    // reading too low, below zero when it frees what earlier tests left, so
+    // a reading below zero is thrown away, and the middle one of those kept
+    // is held to the bound. With no reading kept the test fails.
+    const readings: number[] = [];
+    const collect = (globalThis as { gc?: () => void }).gc;
+    for (let attempt = 0; attempt < 9 && readings.length < 5; attempt++) {
+      collect?.();
       const heapBefore = process.memoryUsage().heapUsed;
       const started = Date.now();
       result = readSystemPackage(bytes);
       took = Math.min(took, Date.now() - started);
-      grew = Math.min(grew, process.memoryUsage().heapUsed - heapBefore);
+      const reading = process.memoryUsage().heapUsed - heapBefore;
+      if (reading >= 0) readings.push(reading);
     }
+    expect(readings.length).toBeGreaterThan(0);
+    const grew = readings.sort((a, b) => a - b)[Math.floor(readings.length / 2)];
     expect(result).toEqual({ ok: false, issues });
     expect(took).toBeLessThan(1000);
     expect(grew).toBeLessThan(28 * 1024 * 1024);

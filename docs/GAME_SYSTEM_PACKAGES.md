@@ -6,7 +6,7 @@ This guide is for someone writing such a file. It describes the file and nothing
 
 Three things to know before you start:
 
-- **A package is data.** It holds no program code, no pictures and no web addresses. Every name and label in it is shown as plain text.
+- **A package is data.** It holds no program code and no pictures, and nothing in it is fetched or run. Every name and label in it is plain text.
 - **A package is its author's content.** CozyVTT ships none: the only package in this repository is the example on this page, for a game invented to show the format.
 - **The administrator who installs a package is responsible for having the right to use it** on their CozyVTT instance.
 
@@ -43,7 +43,7 @@ A package is a single text file in **JSON**, a common way to write structured da
 | Objects and lists sit at most 32 levels inside one another | Not something a real package comes near |
 | Every key is one this guide names, spelled and capitalised the same way | `"Label"` for `"label"`, a key from another tool, a note to yourself |
 | No key anywhere is named `__proto__`, `constructor` or `prototype` | These three names are never allowed |
-| Text holds no control characters other than line breaks and tabs, and no marks that change the direction of text or break a line invisibly | Text pasted from a terminal, a broken export, or a document that mixes left-to-right and right-to-left writing |
+| Text holds no control characters other than line breaks and tabs, and no invisible format characters (marks that change the direction of text, zero width spaces, soft hyphens and the like) or invisible line breaks. The two joiners that some scripts and many emoji are written with are allowed | Text pasted from a terminal, a broken export, a web page, or a document that mixes left-to-right and right-to-left writing |
 | Numbers are ordinary numbers | `1e999`, which is too large to read |
 
 The format is strict on purpose: a file with a key CozyVTT does not know is not a valid package, so a typing mistake is found at once instead of being ignored.
@@ -132,7 +132,7 @@ A sheet is a list of sections, shown in the order the file lists them. Every sec
 
 A `table`, `list`, `longtext` or `resource` section may also have `"gmOnly": true`, which marks it as for the GM alone. See [For the GM alone](#for-the-gm-alone).
 
-A title, like every name and label in a package, cannot be blank.
+A title, like every name and label in a package, cannot be blank: it has something to show once white space, the two joiners and the letters that are drawn as a blank are taken away. A formula cannot be only white space.
 
 ## Fields
 
@@ -152,16 +152,16 @@ Every field may also have `"gmOnly": true`, which marks it as for the GM alone.
 
 ### For the GM alone
 
-Nothing that everyone at the table is shown may read a part marked `gmOnly`:
+A file is not a valid package when one of these reads a part marked `gmOnly`:
 
 | Rule |
 |---|
 | `sheet.nameField` does not name a GM-only field |
 | `table.hitPoints` does not name a GM-only resource |
-| `table.initiative` does not name a GM-only field, and its roll has no placeholder for one |
-| A roll on a field or table that is not GM-only has no placeholder for a GM-only field or resource |
+| `table.initiative` does not name a GM-only field, and the `expression` of its roll has no placeholder for one |
+| The `dice` of a roll on a field or table that is not GM-only has no placeholder for a GM-only field or resource |
 
-A roll on a field or table that is itself GM-only may read anything.
+The `dice` of a roll on a field or table that is itself GM-only may have a placeholder for anything. These four are the whole of the rule: a formula, a roll's `target` included, is not held to it.
 
 A number the package writes (`min`, `max`, `default`, a fixed `max`) can be at most 999,999,999 either side of zero.
 
@@ -212,7 +212,7 @@ A roll button is written as `roll` on a `number` or `computed` field, and as `ro
 | `target` | | A formula for the number the roll is held against. |
 | `label` | | What the roll is called. Up to 200 characters. |
 
-**`dice`** is what CozyVTT's dice roller is asked to roll, up to 200 characters: dice such as `1d20`, `2d6` or `1d100`, whole numbers, and `+`, `-`, `*` and `/` between them. `4d6kh3` keeps the highest three dice, `2d20kl1` the lowest one, and `4d6dl1` drops the lowest one. The roller takes at most 100 dice in one roll, dice of at most 1,000 sides and plain numbers of at most 9,999. Letter case does not matter: `1D20` is `1d20`. The roller's shorthand words `adv` and `dis` cannot be used in a package; the package's `dice.advantage` says whether the game rolls twice.
+**`dice`** is what CozyVTT's dice roller is asked to roll, up to 200 characters: dice such as `1d20`, `2d6` or `1d100`, whole numbers, and `+`, `-`, `*` and `/` between them. `4d6kh3` keeps the highest three dice, `2d20kl1` the lowest one, and `4d6dl1` drops the lowest one. The roller takes at most 100 dice in one roll, dice of at most 1,000 sides and plain numbers of at most 9,999. Letter case does not matter: `1D20` is `1d20`. The roller's shorthand words `adv` and `dis` cannot be written in a package's dice text, though a placeholder may name a field called `adv` or `dis`; the package's `dice.advantage` says whether the game rolls twice.
 
 A **placeholder** in the dice text stands for a number from the character's sheet. It is written in braces:
 

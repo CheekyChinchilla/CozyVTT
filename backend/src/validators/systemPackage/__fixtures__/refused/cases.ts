@@ -101,6 +101,7 @@ const BAD_ID = 'An id holds up to 40 lowercase letters, digits and underscores, 
 const BAD_PACKAGE_ID = 'A package id holds 3 to 40 lowercase letters, digits and hyphens, and starts with a letter or digit.';
 const BUILT_IN_ID = 'That id belongs to a game system CozyVTT has built in.';
 const RESERVED_ID = 'CozyVTT keeps that id for its own use.';
+const FORMAT_CHARACTER = 'Text cannot hold invisible format characters, such as marks that change the direction of text, or invisible line breaks.';
 const CONTROL = 'Text cannot hold control characters, apart from line breaks and tabs.';
 
 const FIELDS = 'sheet.sections.1.fields';
@@ -346,10 +347,21 @@ export const REFUSED: RefusedCase[] = [
   ...[['a right-to-left override', '\u202e'], ['a left-to-right mark', '\u200e'], ['a right-to-left mark', '\u200f'], ['an embedding', '\u202a'],
     ['an isolate', '\u2066'], ['a pop isolate', '\u2069'], ['a line separator', '\u2028'], ['a paragraph separator', '\u2029']].map(([what, mark]) =>
     changed(`text holding ${what}`, (pkg) => put(pkg, 'name', `Brine ${mark}& Bellows`), [
-      ['name', 'Text cannot hold marks that change the direction of text, or invisible line breaks.'],
+      ['name', FORMAT_CHARACTER],
     ])),
+  ...[['an Arabic letter mark', '\u061c'], ['a deprecated format character', '\u206a'], ['the last deprecated format character', '\u206f'],
+    ['a zero width space', '\u200b'], ['a soft hyphen', '\u00ad'], ['a word joiner', '\u2060'], ['a byte order mark inside it', '\ufeff'],
+    ['a tag character', '\u{e0041}'], ['a language tag', '\u{e0001}'], ['an interlinear annotation anchor', '\ufff9']].map(([what, mark]) =>
+    changed(`text holding ${what}`, (pkg) => put(pkg, 'description', `A small${mark} game`), [['description', FORMAT_CHARACTER]])),
+  changed('a key holding a zero width space', (pkg) => put(pkg, 'presets.1.data.a\u200bb', 1), [['presets.1.data."a?b"', FORMAT_CHARACTER]]),
+  ...[['a zero width joiner', '\u200d'], ['a zero width non-joiner', '\u200c'], ['a braille blank', '\u2800'], ['a filler letter', '\u3164'],
+    ['a leading filler', '\u115f'], ['a vowel filler', '\u1160'], ['a halfwidth filler', '\uffa0'], ['fillers, joiners and spaces', ' \u200d\u3164\u2800 ']].map(([what, blank]) =>
+    changed(`a label that is only ${what}`, (pkg) => put(pkg, `${FIELDS}.0.label`, blank), [[`${FIELDS}.0.label`, 'This cannot be blank.']])),
+  changed('a formula of spaces', (pkg) => put(pkg, `${FIELDS}.3.formula`, '  \t'), [[`${FIELDS}.3.formula`, 'This cannot be blank.']]),
+  changed('a target of spaces', (pkg) => put(pkg, `${FIELDS}.0.roll.target`, ' '), [[`${FIELDS}.0.roll.target`, 'This cannot be blank.']]),
+  changed('a formula maximum of spaces', (pkg) => put(pkg, 'sheet.sections.3.max.formula', '\n'), [['sheet.sections.3.max.formula', 'This cannot be blank.']]),
   changed('a key holding a direction mark', (pkg) => put(pkg, 'presets.1.data.a\u202eb', 1), [
-    ['presets.1.data."a?b"', 'Text cannot hold marks that change the direction of text, or invisible line breaks.'],
+    ['presets.1.data."a?b"', FORMAT_CHARACTER],
   ]),
   ...[['next line', '\u0085'], ['a control sequence introducer', '\u009b'], ['the first of the second control range', '\u0080'], ['delete', '\u007f']].map(([what, mark]) =>
     changed(`text holding ${what}`, (pkg) => put(pkg, 'description', `A small${mark} game`), [['description', CONTROL]])),

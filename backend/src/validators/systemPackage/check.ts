@@ -281,12 +281,14 @@ function checkDice(definition: SystemPackage, byId: Map<string, PackagePart['par
       issues.add(path, 'A placeholder stands for a whole number, with an operator or nothing on each side.');
       continue;
     }
-    if (ROLL_MODE.test(source)) {
+    // Looked for with the placeholders out, so a field named adv or dis can be read.
+    const written = diceWithPlaceholders(source, '0');
+    if (ROLL_MODE.test(written)) {
       issues.add(path, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.');
       continue;
     }
     try {
-      parseDiceExpression(diceWithPlaceholders(source, '0'));
+      parseDiceExpression(written);
     } catch {
       // The roller's own message quotes the text it was given, so it is not passed on.
       issues.add(path, 'The dice roller does not take this roll, with 0 in place of each placeholder.');

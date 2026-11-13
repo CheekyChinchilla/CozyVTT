@@ -134,6 +134,15 @@ function characters(value: string, enough: number): number {
 }
 
 /**
+ * What a person sees nothing of: white space, the two joiners, and the
+ * letters that are drawn as a blank (the braille blank and the four fillers).
+ */
+const UNSEEN = /\s|\u200c|\u200d|[\u2800\u3164\u115f\u1160\uffa0]/gu;
+
+/** Whether a text shows nothing. */
+const isBlank = (value: string): boolean => value.replace(UNSEEN, '') === '';
+
+/**
  * A text of at most `most` characters. `named` is what a person reads as a
  * name (a title, a label, an option), which cannot be blank; `filled` is a
  * text the file must give something for; `any` may be empty.
@@ -142,7 +151,7 @@ const text = (most: number, kind: 'named' | 'filled' | 'any') =>
   z.string().superRefine((value, ctx) => {
     if (characters(value, most) > most) refuse(ctx, `This can be at most ${count(most)} characters long.`);
     else if (kind !== 'any' && value === '') refuse(ctx, SCHEMA_REASONS.empty);
-    else if (kind === 'named' && value.trim() === '') refuse(ctx, SCHEMA_REASONS.blank);
+    else if (kind === 'named' && isBlank(value)) refuse(ctx, SCHEMA_REASONS.blank);
   });
 
 /** The id of another part, which check.ts looks up. */
@@ -158,6 +167,7 @@ const options = z.array(option).min(1).max(PACKAGE_MAX_OPTIONS);
 /** A formula, as the file wrote it. */
 const formula = z.string().superRefine((value, ctx) => {
   if (value === '') refuse(ctx, SCHEMA_REASONS.empty);
+  else if (isBlank(value)) refuse(ctx, SCHEMA_REASONS.blank);
 });
 
 /** A roll's dice: text for the dice roller, where `{id}` stands for a number from the sheet. */
@@ -290,7 +300,7 @@ const condition = z.strictObject({
     if (value.length > TOKEN_LIMITS.maxConditionLength) {
       refuse(ctx, `This can be at most ${TOKEN_LIMITS.maxConditionLength} characters long, counting a symbol outside the common ranges, such as an emoji, as two.`);
     } else if (value === '') refuse(ctx, SCHEMA_REASONS.empty);
-    else if (value.trim() === '') refuse(ctx, SCHEMA_REASONS.blank);
+    else if (isBlank(value)) refuse(ctx, SCHEMA_REASONS.blank);
   }),
   abbreviation: text(PACKAGE_CONDITION_ABBREVIATION_MAX, 'named'),
 });

@@ -3,8 +3,9 @@
  * the package or with every reason it is refused.
  *
  * The file is hostile whoever uploads it. It is held to its size, then to
- * being UTF-8, then to its nesting, before anything parses it; then to how
- * many values it holds and how long its lists are; then to the keys and
+ * being UTF-8, then to its nesting and a first count of its values, before
+ * anything parses it; then to how many values it holds exactly and how
+ * long its lists are; then to the keys and
  * text no package may hold; then to the format, a part at a time (shape.ts,
  * schema.ts); then to what one part says of another (check.ts). Each stage runs only on what
  * the stage before let through, and nothing in the file is run, fetched or
@@ -19,7 +20,7 @@ import {
   PACKAGE_MAX_AUTHORS, PACKAGE_MAX_BYTES, PACKAGE_MAX_COLUMNS, PACKAGE_MAX_CONDITIONS, PACKAGE_MAX_FIELDS, PACKAGE_MAX_FIXED_ROWS,
   PACKAGE_MAX_LOOKUP_ROWS, PACKAGE_MAX_OPTIONS, PACKAGE_MAX_PRESETS, PACKAGE_MAX_SECTIONS, PACKAGE_MAX_VALUES,
 } from '../game-systems/sheetLimits';
-import { JSON_DEPTH_MAX, jsonNestsDeeperThan } from '../../utils/jsonDepth';
+import { JSON_DEPTH_MAX, jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '../../utils/jsonDepth';
 import { canonicalJson, packageChecksum, type JsonValue } from './canonical';
 import { checkPackage } from './check';
 import { PACKAGE_ISSUES_LISTED, packageIssue as issue, type PackageIssue, type PackagePath } from './issues';
@@ -48,7 +49,7 @@ const REASONS = {
   forbiddenKey: 'A key cannot be named __proto__, constructor or prototype.',
   controlCharacter: 'Text cannot hold control characters, apart from line breaks and tabs.',
   brokenUnicode: 'Text cannot hold half of a Unicode surrogate pair.',
-  direction: 'Text cannot hold marks that change the direction of text, or invisible line breaks.',
+  formatCharacter: 'Text cannot hold invisible format characters, such as marks that change the direction of text, or invisible line breaks.',
   notFinite: 'This number is too large to read.',
   format: `This version of CozyVTT reads package format ${PACKAGE_FORMAT}.`,
   formatNumber: `This must be the number ${PACKAGE_FORMAT}.`,
@@ -66,11 +67,16 @@ const refused = (issues: PackageIssue[]): PackageReadResult => ({ ok: false, iss
 const CONTROL_CHARACTER = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
 
 /**
- * Marks that change which way text runs (the directional marks, embeddings,
- * overrides and isolates), and the two separators that break a line without
- * being seen. A label holding one can show as something other than it is.
+ * Unicode's format characters, which are not seen and change how the text
+ * around them is shown or read: the marks, embeddings, overrides and
+ * isolates that turn its direction, zero width spaces, the soft hyphen, tag
+ * characters and the rest of the category. The zero width joiner and
+ * non-joiner are left out: some scripts cannot be written without them,
+ * and many emoji are several symbols joined. With them, the two separators
+ * that break a line without being seen. A label holding any of these can
+ * show as something other than it is.
  */
-const DIRECTION_MARK = /[\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+const FORMAT_CHARACTER = /[^\P{Cf}\u200c\u200d]|[\u2028\u2029]/u;
 
 /** Half of a surrogate pair on its own, which is no character. */
 const LONE_SURROGATE = /[\ud800-\udfff]/u;
@@ -78,7 +84,7 @@ const LONE_SURROGATE = /[\ud800-\udfff]/u;
 function textProblem(text: string): string | null {
   if (CONTROL_CHARACTER.test(text)) return REASONS.controlCharacter;
   if (LONE_SURROGATE.test(text)) return REASONS.brokenUnicode;
-  if (DIRECTION_MARK.test(text)) return REASONS.direction;
+  if (FORMAT_CHARACTER.test(text)) return REASONS.formatCharacter;
   return null;
 }
 
@@ -279,6 +285,10 @@ function read(bytes: Buffer): PackageReadResult {
   // A byte order mark is not part of the JSON.
   const text = bytes.toString('utf8').replace(/^\ufeff/, '');
   if (jsonNestsDeeperThan(text, JSON_DEPTH_MAX)) return refused([issue([], REASONS.tooDeep)]);
+  // That many commas separate more values than a package may hold. Counted
+  // on the text, so a file of nothing but small values is never parsed; the
+  // exact count is made once it is (sizeIssue).
+  if (jsonHoldsMoreValuesThan(text, PACKAGE_MAX_VALUES)) return refused([issue([], REASONS.tooManyValues)]);
 
   let root: JsonValue;
   try {
