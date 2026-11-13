@@ -40,7 +40,7 @@ cozyvtt/
 ├── backend/               Express API server
 │   ├── src/
 │   │   ├── config/        Configuration loading and validation
-│   │   ├── game-systems/  The GameSystem enum, re-exported from Prisma, and the registry of what the server knows of each system
+│   │   ├── game-systems/  GameSystem, the built-in systems by their stored values, and the registry of what the server knows of each system
 │   │   ├── middleware/     Auth and role guards, the sign-in and other limiters, upload checks
 │   │   ├── routes/        Express route handlers
 │   │   ├── scripts/       Scripts run by hand: data migrations, checks, the SRD creature seed
@@ -454,6 +454,30 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > If those suites fail with `relation "session" does not exist`, the test
 > database was last pushed from an older branch: run the `db push` above
 > again.
+
+> **The game systems' rows come from the run.** A campaign or character names
+> its game system by the id of a row of `InstalledGameSystem`. The migrations
+> insert the rows of the built-in systems, and `db push` runs no migration,
+> so jest's global setup inserts them before any suite starts
+> (`ensureBuiltInSystems`, `src/services/builtInSystems.ts`), as the backend
+> does before it listens. A test that makes a schema of its own with
+> `createIsolatedSchema` and needs the rows calls it with its own client.
+
+> **A push that stops for data loss.** `db push` stops, changing nothing,
+> when the schema drops a column that holds values, as it does on a test
+> database last pushed from a branch older than 1.8.0's migration
+> (`SystemSettings.timezone`). The test database is a throwaway, so drop it
+> and push again:
+> `docker exec cozyvtt-test-pg psql -U cozyvtt -d postgres -c 'DROP DATABASE cozyvtt_test' -c 'CREATE DATABASE cozyvtt_test'`.
+> Never answer it with `--accept-data-loss` on a database you want to keep.
+
+> **Two suites make a scratch database or schema from the migrations.**
+> `migrationsMatchSchema.test.ts` has Prisma compare the migrations with
+> `schema.prisma` in a database it creates and drops beside the test one, so
+> the test database's role must be allowed to create a database (the
+> throwaway container's is). The migration tests
+> (`installedGameSystemsMigration.test.ts`, `storedNamesMigration.test.ts`)
+> run the earlier migrations into a schema of their own.
 
 ### Frontend Tests (Vitest)
 
