@@ -14,8 +14,10 @@
  * differ.
  */
 
+import type { BuiltInSystemId } from '../utils/rules/systemRules';
+
 /** A game system, as it is stored and sent. */
-export type GameSystemName = 'FIFTH_EDITION' | 'FANTASY_D20' | 'HORROR_D100';
+export type GameSystemName = BuiltInSystemId;
 
 /** Each game system's value before 1.7.0, and its value now. */
 export const LEGACY_GAME_SYSTEMS: Readonly<Record<string, GameSystemName>> = Object.freeze({
