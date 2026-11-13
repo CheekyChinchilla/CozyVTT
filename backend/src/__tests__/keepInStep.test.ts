@@ -1272,13 +1272,75 @@ describe('the formula evaluator', () => {
     expect(read('backend/src/utils/formula.ts')).not.toMatch(/^\s*import\b|\brequire\(|\bimport\(/m);
   });
 
-  // A formula is text from a stranger. Nothing in the file may run text, build
-  // a pattern from it, or read a member by a name: every index is a number.
-  it('runs no text, builds no pattern and indexes by number alone', () => {
-    const source = read('backend/src/utils/formula.ts');
-    expect(source).not.toMatch(/\beval\b|\bFunction\b|RegExp|\.(match|matchAll|replace|replaceAll|search|split|test|exec)\(/);
-    const indexes = [...source.matchAll(/\w\[([^\]]+)\]/g)].map((m) => m[1]);
-    expect([...new Set(indexes)].sort()).toEqual(['0', '1', '2', 'next', 'placed']);
+  /**
+   * The file's code alone: comments removed, and the text of every string
+   * emptied, a template's `${}` parts kept. It reads no regular expression
+   * literal, which the file must not have and the check below refuses.
+   */
+  function codeAlone(source: string): string {
+    let code = '';
+    let at = 0;
+    while (at < source.length) {
+      const char = source[at];
+      if (source.startsWith('//', at)) {
+        const end = source.indexOf('\n', at);
+        at = end === -1 ? source.length : end;
+      } else if (source.startsWith('/*', at)) {
+        const end = source.indexOf('*/', at + 2);
+        at = end === -1 ? source.length : end + 2;
+        code += ' ';
+      } else if (char === "'" || char === '"' || char === '`') {
+        code += char;
+        at += 1;
+        while (at < source.length && source[at] !== char) {
+          if (source[at] === '\\') {
+            at += 2;
+          } else if (char === '`' && source.startsWith('${', at)) {
+            const end = source.indexOf('}', at);
+            code += source.slice(at, end + 1);
+            at = end + 1;
+          } else {
+            at += 1;
+          }
+        }
+        code += char;
+        at += 1;
+      } else {
+        code += char;
+        at += 1;
+      }
+    }
+    return code;
+  }
+
+  // A formula is text from a stranger, so the file should never run text,
+  // build a pattern from it, or read a member by a name. This reads the
+  // file's code for the usual ways that slips in. It is a check of the
+  // text: it catches a slip, and proves nothing more.
+  describe('keeps clear, in its code, of the usual ways text gets run or a member read by name', () => {
+    const code = codeAlone(read('backend/src/utils/formula.ts'));
+
+    it('names nothing that runs text, reaches the global object or reads a member by name', () => {
+      const named = code.match(/\b(eval|Function|RegExp|Reflect|Proxy|constructor|prototype\.(?!forEach\.call\()|__proto__|globalThis|window|self|global|process|setTimeout|setInterval|setImmediate|queueMicrotask|import|require|in|with)\b|\bObject\.(?!freeze\()|\.(match|matchAll|replace|replaceAll|search|split|test|exec|apply|bind)\(/g);
+      expect(named ?? []).toEqual([]);
+    });
+
+    it('has no regular expression literal: every slash is a division between two values', () => {
+      const slashes = code.match(/\//g) ?? [];
+      const divisions = code.match(/[\w)\]] \/ [\w(-]/g) ?? [];
+      expect(slashes.length).toBe(divisions.length);
+      expect(divisions.length).toBeGreaterThan(0);
+    });
+
+    it('opens a square bracket only where this list says, each read and found to be no member by name', () => {
+      // Every `[...]` that follows a name, a closing bracket, `?.` or a space:
+      // the indexes, and with them the array types, lists and destructurings
+      // that look the same. An index is a number or a counter, never a name
+      // from a formula. A new line of code that opens a bracket fails here
+      // until it is read and added.
+      const brackets = [...code.matchAll(/(?:[\w)\]]|\?\.|\s)\[([^[\]]*)\]/g)].map((m) => m[1]);
+      expect([...new Set(brackets)].sort()).toEqual(['', '0', '1', '2', 'PARSED', 'next', 'placed']);
+    });
   });
 
   it('answers to the same tests in both, the frontend\'s under one line importing Vitest', () => {

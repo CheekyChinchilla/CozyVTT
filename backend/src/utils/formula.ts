@@ -76,7 +76,7 @@ type Node =
   | { readonly kind: 'logic'; readonly operator: 'and' | 'or'; readonly left: Node; readonly right: Node }
   | { readonly kind: 'if'; readonly condition: Node; readonly then: Node; readonly otherwise: Node }
   | { readonly kind: 'lookup'; readonly table: string; readonly value: Node }
-  | { readonly kind: 'call'; readonly apply: NumberFunction; readonly values: readonly Node[] };
+  | { readonly kind: 'call'; readonly compute: NumberFunction; readonly values: readonly Node[] };
 
 interface Parsed {
   readonly root: Node;
@@ -90,39 +90,37 @@ type NumberFunction = (values: readonly number[]) => number | null;
 type FormulaFunction = { readonly takes: string; readonly least: number; readonly most: number } & (
   | { readonly form: 'if' }
   | { readonly form: 'lookup' }
-  | { readonly form: 'number'; readonly apply: NumberFunction }
+  | { readonly form: 'number'; readonly compute: NumberFunction }
 );
 
-const one = (apply: (value: number) => number): NumberFunction => ([value]) => apply(value);
+const one = (compute: (value: number) => number): NumberFunction => ([value]) => compute(value);
 
 /**
  * Every function a formula can call. A name from a formula is looked up here
  * with Map.get and nowhere else, so no name reaches an object's own members.
  */
-const FUNCTIONS: ReadonlyMap<string, FormulaFunction> = new Map<string, FormulaFunction>([
-  ['if', { form: 'if', takes: 'if takes 3 values', least: 3, most: 3 }],
-  ['lookup', { form: 'lookup', takes: 'lookup takes 2 values', least: 2, most: 2 }],
-  ['min', { form: 'number', takes: 'min takes 2 or more values', least: 2, most: Infinity, apply: (values) => Math.min(...values) }],
-  ['max', { form: 'number', takes: 'max takes 2 or more values', least: 2, most: Infinity, apply: (values) => Math.max(...values) }],
-  ['floor', { form: 'number', takes: 'floor takes 1 value', least: 1, most: 1, apply: one(Math.floor) }],
-  ['ceil', { form: 'number', takes: 'ceil takes 1 value', least: 1, most: 1, apply: one(Math.ceil) }],
-  // A half rounds away from zero, so round(-2.5) is -3.
-  ['round', { form: 'number', takes: 'round takes 1 value', least: 1, most: 1, apply: one((value) => Math.sign(value) * Math.round(Math.abs(value))) }],
-  ['abs', { form: 'number', takes: 'abs takes 1 value', least: 1, most: 1, apply: one(Math.abs) }],
-  ['clamp', {
+const FUNCTIONS: ReadonlyMap<string, FormulaFunction> = new Map<string, FormulaFunction>()
+  .set('if', { form: 'if', takes: 'if takes 3 values', least: 3, most: 3 })
+  .set('lookup', { form: 'lookup', takes: 'lookup takes 2 values', least: 2, most: 2 })
+  .set('min', { form: 'number', takes: 'min takes 2 or more values', least: 2, most: Infinity, compute: (values) => Math.min(...values) })
+  .set('max', { form: 'number', takes: 'max takes 2 or more values', least: 2, most: Infinity, compute: (values) => Math.max(...values) })
+  .set('floor', { form: 'number', takes: 'floor takes 1 value', least: 1, most: 1, compute: one(Math.floor) })
+  .set('ceil', { form: 'number', takes: 'ceil takes 1 value', least: 1, most: 1, compute: one(Math.ceil) })
+  // round: a half rounds away from zero, so round(-2.5) is -3.
+  .set('round', { form: 'number', takes: 'round takes 1 value', least: 1, most: 1, compute: one((value) => Math.sign(value) * Math.round(Math.abs(value))) })
+  .set('abs', { form: 'number', takes: 'abs takes 1 value', least: 1, most: 1, compute: one(Math.abs) })
+  .set('clamp', {
     form: 'number',
     takes: 'clamp takes 3 values',
     least: 3,
     most: 3,
-    apply: ([value, low, high]) => (low > high ? null : Math.min(Math.max(value, low), high)),
-  }],
-]);
+    compute: ([value, low, high]) => (low > high ? null : Math.min(Math.max(value, low), high)),
+  });
 
-const WORD_SIGNS: ReadonlyMap<string, Sign> = new Map<string, Sign>([['and', 'and'], ['or', 'or'], ['not', 'not']]);
+const WORD_SIGNS: ReadonlyMap<string, Sign> = new Map<string, Sign>().set('and', 'and').set('or', 'or').set('not', 'not');
 
-const ONE_CHARACTER_SIGNS: ReadonlyMap<string, Sign> = new Map<string, Sign>([
-  ['+', '+'], ['-', '-'], ['*', '*'], ['/', '/'], ['%', '%'], ['(', '('], [')', ')'], [',', ','],
-]);
+const ONE_CHARACTER_SIGNS: ReadonlyMap<string, Sign> = new Map<string, Sign>()
+  .set('+', '+').set('-', '-').set('*', '*').set('/', '/').set('%', '%').set('(', '(').set(')', ')').set(',', ',');
 
 /**
  * Why a formula is refused. Each is a fixed sentence: a refusal says where,
@@ -152,11 +150,20 @@ const REASONS = {
   unreadable: 'The formula could not be read',
 } as const;
 
-/** Thrown and caught inside parseFormula; it never leaves this file. */
-class Refused extends Error {
-  constructor(readonly reason: string, readonly position: number) {
-    super(reason);
-  }
+/** Why and where a formula is refused, on its way out of the parser. */
+interface Refusal {
+  readonly reason: string;
+  readonly position: number;
+}
+
+/** The refusals `refuse` has thrown, so parseFormula knows one when it catches it. */
+const REFUSALS = new WeakSet<object>();
+
+/** Stop reading. What it throws is caught by parseFormula and never leaves this file. */
+function refuse(reason: string, position: number): never {
+  const refusal: Refusal = Object.freeze({ reason, position });
+  REFUSALS.add(refusal);
+  throw refusal;
 }
 
 const DOT = 46;
@@ -182,7 +189,7 @@ function isName(source: string, from: number, to: number): boolean {
 function readTokens(source: string): Token[] {
   const tokens: Token[] = [];
   const add = (token: Token) => {
-    if (tokens.length === FORMULA_LIMITS.tokens) throw new Refused(REASONS.tooManyTokens, token.at);
+    if (tokens.length === FORMULA_LIMITS.tokens) refuse(REASONS.tooManyTokens, token.at);
     tokens.push(token);
   };
 
@@ -201,18 +208,18 @@ function readTokens(source: string): Token[] {
         while (isDigit(source.charCodeAt(at))) at += 1;
       }
       const value = Number(source.slice(start, at));
-      if (!Number.isFinite(value)) throw new Refused(REASONS.number, start);
+      if (!Number.isFinite(value)) refuse(REASONS.number, start);
       add({ kind: 'number', at: start, value });
     } else if (isWordCharacter(code)) {
       let parts = 0;
       for (;;) {
         const partStart = at;
         while (isWordCharacter(source.charCodeAt(at))) at += 1;
-        if (!isName(source, partStart, at)) throw new Refused(REASONS.name, partStart);
+        if (!isName(source, partStart, at)) refuse(REASONS.name, partStart);
         parts += 1;
         if (source.charCodeAt(at) !== DOT) break;
-        if (!isWordCharacter(source.charCodeAt(at + 1))) throw new Refused(REASONS.dot, at);
-        if (parts === 3) throw new Refused(REASONS.parts, at);
+        if (!isWordCharacter(source.charCodeAt(at + 1))) refuse(REASONS.dot, at);
+        if (parts === 3) refuse(REASONS.parts, at);
         at += 1;
       }
       const name = source.slice(start, at);
@@ -223,19 +230,19 @@ function readTokens(source: string): Token[] {
       at += orEqual ? 2 : 1;
       add({ kind: 'sign', at: start, sign: orEqual ? (character === '<' ? '<=' : '>=') : character });
     } else if (character === '=') {
-      if (source.charAt(at + 1) !== '=') throw new Refused(REASONS.assignment, start);
+      if (source.charAt(at + 1) !== '=') refuse(REASONS.assignment, start);
       at += 2;
       add({ kind: 'sign', at: start, sign: '==' });
     } else if (character === '!' && source.charAt(at + 1) === '=') {
       at += 2;
       add({ kind: 'sign', at: start, sign: '!=' });
     } else if (character === '"' || character === "'" || character === '`') {
-      throw new Refused(REASONS.text, start);
+      refuse(REASONS.text, start);
     } else if (code === DOT) {
-      throw new Refused(REASONS.dot, start);
+      refuse(REASONS.dot, start);
     } else {
       const sign = ONE_CHARACTER_SIGNS.get(character);
-      if (sign === undefined) throw new Refused(REASONS.stray, start);
+      if (sign === undefined) refuse(REASONS.stray, start);
       at += 1;
       add({ kind: 'sign', at: start, sign });
     }
@@ -268,7 +275,7 @@ function readTree(tokens: readonly Token[], end: number): Parsed {
   };
   /** Step into a bracket, a call or a leading sign's value, work `inside` out, and step back. */
   const descend = <T>(opensAt: number, inside: () => T): T => {
-    if (depth === FORMULA_LIMITS.depth) throw new Refused(REASONS.tooDeep, opensAt);
+    if (depth === FORMULA_LIMITS.depth) refuse(REASONS.tooDeep, opensAt);
     depth += 1;
     const read = inside();
     depth -= 1;
@@ -306,7 +313,7 @@ function readTree(tokens: readonly Token[], end: number): Parsed {
     if (!isComparison(operator)) return left;
     next += 1;
     const right = sum();
-    if (isComparison(signAhead())) throw new Refused(REASONS.chained, placeAhead());
+    if (isComparison(signAhead())) refuse(REASONS.chained, placeAhead());
     return { kind: 'compare', operator, left, right };
   };
 
@@ -337,7 +344,7 @@ function readTree(tokens: readonly Token[], end: number): Parsed {
 
   const primary = (): Node => {
     const token = tokens[next];
-    if (token === undefined) throw new Refused(REASONS.value, end);
+    if (token === undefined) refuse(REASONS.value, end);
     if (token.kind === 'number') {
       next += 1;
       return { kind: 'number', value: token.value };
@@ -348,11 +355,11 @@ function readTree(tokens: readonly Token[], end: number): Parsed {
       fields.add(token.name);
       return { kind: 'reference', name: token.name };
     }
-    if (token.sign !== '(') throw new Refused(REASONS.value, token.at);
+    if (token.sign !== '(') refuse(REASONS.value, token.at);
     next += 1;
     return descend(token.at, () => {
       const inside = either();
-      if (signAhead() !== ')') throw new Refused(REASONS.close, placeAhead());
+      if (signAhead() !== ')') refuse(REASONS.close, placeAhead());
       next += 1;
       return inside;
     });
@@ -361,16 +368,16 @@ function readTree(tokens: readonly Token[], end: number): Parsed {
   /** The name of the table a lookup reads: one bare name, then a comma or the closing bracket. */
   const table = (): string => {
     const token = tokens[next];
-    if (token === undefined || token.kind !== 'name' || token.dotted) throw new Refused(REASONS.table, placeAhead());
+    if (token === undefined || token.kind !== 'name' || token.dotted) refuse(REASONS.table, placeAhead());
     next += 1;
-    if (next < tokens.length && signAhead() !== ',' && signAhead() !== ')') throw new Refused(REASONS.table, token.at);
+    if (next < tokens.length && signAhead() !== ',' && signAhead() !== ')') refuse(REASONS.table, token.at);
     return token.name;
   };
 
   /** A call, from its opening bracket. The name has been read. */
   const call = (name: string, nameAt: number): Node => {
     const called = FUNCTIONS.get(name);
-    if (called === undefined) throw new Refused(REASONS.unknownFunction, nameAt);
+    if (called === undefined) refuse(REASONS.unknownFunction, nameAt);
     const opensAt = placeAhead();
     next += 1;
 
@@ -387,14 +394,14 @@ function readTree(tokens: readonly Token[], end: number): Parsed {
         else values.push(either());
         count += 1;
         const sign = signAhead();
-        if (sign !== ',' && sign !== ')') throw new Refused(REASONS.commaOrClose, placeAhead());
+        if (sign !== ',' && sign !== ')') refuse(REASONS.commaOrClose, placeAhead());
         next += 1;
         if (sign === ')') return;
       }
     });
-    if (count < called.least || count > called.most) throw new Refused(called.takes, nameAt);
+    if (count < called.least || count > called.most) refuse(called.takes, nameAt);
 
-    if (called.form === 'number') return { kind: 'call', apply: called.apply, values };
+    if (called.form === 'number') return { kind: 'call', compute: called.compute, values };
     if (called.form === 'lookup') {
       lookups.add(tableName);
       return { kind: 'lookup', table: tableName, value: values[0] };
@@ -405,9 +412,9 @@ function readTree(tokens: readonly Token[], end: number): Parsed {
   const root = either();
   const left = tokens[next];
   if (left !== undefined) {
-    throw new Refused(left.kind === 'sign' && left.sign === ')' ? REASONS.unmatched : REASONS.end, left.at);
+    refuse(left.kind === 'sign' && left.sign === ')' ? REASONS.unmatched : REASONS.end, left.at);
   }
-  return { root, fields: Object.freeze([...fields]), lookups: Object.freeze([...lookups]) };
+  return { root, fields: Object.freeze(Array.from(fields)), lookups: Object.freeze(Array.from(lookups)) };
 }
 
 /** The tree of each formula parseFormula has made, found by the formula itself. */
@@ -434,7 +441,10 @@ export function parseFormula(source: string): FormulaParse {
     READ.set(formula, readTree(tokens, source.length));
     return { ok: true, formula };
   } catch (error) {
-    if (error instanceof Refused) return { ok: false, reason: error.reason, position: error.position };
+    if (typeof error === 'object' && error !== null && REFUSALS.has(error)) {
+      const { reason, position } = error as Refusal;
+      return { ok: false, reason, position };
+    }
     return { ok: false, reason: REASONS.unreadable, position: 0 };
   }
 }
@@ -572,7 +582,7 @@ function worth(node: Node, scope: FormulaScope): FormulaValue {
         if (typeof value !== 'number') return null;
         values.push(value);
       }
-      return numberOrNull(node.apply(values));
+      return numberOrNull(node.compute(values));
     }
   }
 }
@@ -637,22 +647,24 @@ export function orderFormulas(given: ReadonlyMap<string, Formula>): FormulaOrder
   /** For each key, how many of the formulas it reads are still to be placed. */
   const waiting = new Map<string, number>();
 
-  for (const [key, formula] of formulas) {
+  formulas.forEach((formula, key) => {
     const read = new Set<string>();
     for (const field of formulaReferences(formula).fields) {
       if (formulas.has(field)) read.add(field);
     }
-    reads.set(key, [...read]);
+    reads.set(key, Array.from(read));
     waiting.set(key, read.size);
     for (const name of read) {
-      const readers = readBy.get(name);
-      if (readers === undefined) readBy.set(name, [key]);
-      else readers.push(key);
+      const readers = readBy.get(name) ?? [];
+      readers.push(key);
+      readBy.set(name, readers);
     }
-  }
+  });
 
   const order: string[] = [];
-  for (const [key, count] of waiting) if (count === 0) order.push(key);
+  waiting.forEach((count, key) => {
+    if (count === 0) order.push(key);
+  });
   // `order` is also the queue: every key in it from `placed` on is still to be passed.
   for (let placed = 0; placed < order.length; placed += 1) {
     for (const reader of readBy.get(order[placed]) ?? []) {
@@ -669,7 +681,7 @@ export function orderFormulas(given: ReadonlyMap<string, Formula>): FormulaOrder
   const stillWaiting = (key: string) => (waiting.get(key) ?? 0) > 0;
   const walked = new Map<string, number>();
   const path: string[] = [];
-  let key = [...formulas.keys()].find(stillWaiting);
+  let key = Array.from(formulas.keys()).find(stillWaiting);
   while (key !== undefined && !walked.has(key)) {
     walked.set(key, path.length);
     path.push(key);
