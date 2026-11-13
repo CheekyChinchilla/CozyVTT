@@ -15,11 +15,8 @@ import { api } from '@/services/api';
 import type { Campaign, Character, CampaignMembership } from '@/types';
 import { gameSystemName, isSupportedOrNoSystem } from '@/constants/game-systems';
 
-// Import view components
-import { FifthEditionCharacterView } from '../character-sheets/fifth-edition/FifthEditionCharacterView';
-import FantasyD20CharacterView from '../character-sheets/fantasy-d20/FantasyD20CharacterView';
-import HorrorD100CharacterView from '../character-sheets/horror-d100/HorrorD100CharacterView';
-import { FlexibleCharacterSheetView } from '../character-sheets/flexible/FlexibleCharacterSheetView';
+// The sheet of each game system
+import { renderSheetView } from '@/game-systems/sheetWindows';
 import { UnsupportedSystemSheet } from '../character-sheets/UnsupportedSystemSheet';
 import { CharacterSheetErrorBoundary } from '../character-sheets/ErrorBoundary';
 import { RollModeControl } from '../character-sheets/RollModeControl';
@@ -206,16 +203,14 @@ export default function CharacterSheetViewerModal({
     if (!isSupportedOrNoSystem(character.gameSystem)) {
       return <UnsupportedSystemSheet character={character} />;
     }
-    switch (character.gameSystem) {
-      case 'FIFTH_EDITION':
-        return <FifthEditionCharacterView character={character} onEdit={canEdit ? handleEdit : undefined} onRoll={rollHandler} rollMode={rollMode} onSpendHitDie={spendHitDie} />;
-      case 'FANTASY_D20':
-        return <FantasyD20CharacterView character={character} onEdit={canEdit ? handleEdit : undefined} onRoll={rollHandler} rollMode={rollMode} />;
-      case 'HORROR_D100':
-        return <HorrorD100CharacterView character={character} onEdit={canEdit ? handleEdit : undefined} onRoll={rollHandler} showOriginalValues={showOriginalValues} />;
-      default:
-        return <FlexibleCharacterSheetView character={character} onEdit={canEdit ? handleEdit : undefined} />;
-    }
+    return renderSheetView(character.gameSystem, {
+      character,
+      onEdit: canEdit ? handleEdit : undefined,
+      onRoll: rollHandler,
+      rollMode,
+      onSpendHitDie: spendHitDie,
+      showOriginalValues,
+    });
   };
 
   // Portaled to the body, as Modal is: it is opened inside the roster, the
