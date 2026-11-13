@@ -1280,11 +1280,7 @@ describe('a game system is named only by its registry', () => {
    * Files that still compare identifiers, until each asks the registry.
    * Paths only leave this list.
    */
-  const NOT_YET_MOVED = [
-    'backend/src/scripts/migrate-characters.ts',
-    'backend/src/scripts/migrate-sheet-fields.ts',
-    'backend/src/scripts/validate-characters.ts',
-  ];
+  const NOT_YET_MOVED: string[] = [];
 
   const ids = SUPPORTED_GAME_SYSTEMS.join('|');
   /**
@@ -1327,10 +1323,7 @@ describe('a game system is named only by its registry', () => {
    * is the Horror d100 entry's: anything else asks the entry for it. These
    * still call it themselves, and only leave this list.
    */
-  const CONVERSION_NOT_YET_MOVED = [
-    'backend/src/scripts/migrate-characters.ts',
-    'backend/src/scripts/validate-characters.ts',
-  ];
+  const CONVERSION_NOT_YET_MOVED: string[] = [];
 
   it('and stored sheets are converted through its entry alone', () => {
     const converting = sourceFiles('backend/src')

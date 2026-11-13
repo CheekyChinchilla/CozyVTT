@@ -295,8 +295,8 @@ export const OLD_ONLY_SKILLS: readonly string[] = [
 
 /**
  * How far a sheet with no game system recorded looks like the Horror d100
- * sheet before 1.7.0, for the script that guesses a system from a sheet's
- * shape (scripts/migrate-characters.ts). `'signature'` is STR stored as a
+ * sheet before 1.7.0, for the guess of a system from a sheet's shape
+ * (game-systems/sheetShapes.ts). `'signature'` is STR stored as a
  * value with its half and fifth, which no other sheet has; `'likely'` is the
  * old sheet's profession key beside an era and characteristics; else null.
  * Unlike isOldHorrorD100Sheet it is asked of sheets of any system, so one old
