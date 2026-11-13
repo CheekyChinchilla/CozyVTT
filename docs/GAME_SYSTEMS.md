@@ -25,8 +25,9 @@ CozyVTT currently ships three systems you can choose: **5E**, **Fantasy d20** an
 12. [Documentation](#documentation)
 13. [Testing](#testing)
 14. [Full checklist](#full-checklist)
-15. [Game content sources](#game-content-sources)
-16. [Files that hold ORC material](#files-that-hold-orc-material)
+15. [Game systems from a package](#game-systems-from-a-package)
+16. [Game content sources](#game-content-sources)
+17. [Files that hold ORC material](#files-that-hold-orc-material)
 
 ---
 
@@ -469,6 +470,7 @@ Add the system to `BUILT_IN_RULES` in `utils/rules/systemRules.ts`. The file is 
 | `nameField` | The sheet field holding the character's own name, `characterName` in every system so far. Creating a character writes its name into that field, and saving the sheet copies the field back to the character's name |
 | `gmOnlyFields` | The top-level sheet fields only the campaign's GM reads and writes, usually none ([GM's Notes](#a-field-only-the-gm-sees-gms-notes)) |
 | `hitPoints` | Where the sheet keeps hit points and how they change, or `null` for a sheet that keeps none (below) |
+| `hitPointMaximum` | The most hit points a sheet says its character has, or `null` when it says none. `hitPointsIn(field, temporary, stopsAtZero)` in the same file gives this and `hitPoints` together for a sheet that writes its maximum in the block |
 | `hitDice` | Whether the sheet tracks hit dice a player spends |
 | `statBlockScale` | `'standard'`, or `'percentile'` when its creatures' scores and skills are percentages |
 | `characterInitiative`, `statBlockInitiative` | How initiative is settled from a sheet and from a stat block (below) |
@@ -481,7 +483,7 @@ A system without hit points or an initiative rule still works: its characters sh
 
 **Hit points.** If the sheet keeps hit points:
 
-- Give `hitPoints` in the system's rules: `field`, the top-level sheet key holding `{ maximum, current, temporary }`; `temporary`, whether the system has temporary hit points; and `stopsAtZero`, whether current hit points stop at 0.
+- Give `hitPoints` in the system's rules: `field`, the top-level sheet key holding `{ maximum, current, temporary }`; `temporary`, whether the system has temporary hit points; and `stopsAtZero`, whether current hit points stop at 0. Write it as `...hitPointsIn('hp', true, true)`, which also gives `hitPointMaximum` as the block's `maximum`. Nothing reads `hitPointMaximum` yet: the three readers below take the maximum from the block themselves.
 - `extractCharacterHp` in `utils/characterHp.ts` (two copies, in `backend/src/utils/` and `frontend/src/utils/`, compared by `backend/src/utils/__tests__/characterHp.test.ts`) reads the sheet's maximum, current and temporary hit points through `field` and `temporary`. It feeds the roster cards, the HP bars on tokens and the `character.hp.updated` event, and reads none for a system whose rules say `hitPoints: null`.
 - `applyHpDelta` in `backend/src/websocket/handlers/characters.ts`, which applies the roster's damage and healing, and `takeTemporaryHp` beside it read the sheet through the same rules, and refuse both for a system whose rules say `hitPoints: null`.
 - `grantTemporaryHitPoints` in `utils/rules/hitPoints.ts` (two copies) reads `temporary` too. Where it is `false`, or the rules say `hitPoints: null`, **Temporary HP...** is not offered and the server refuses it.
@@ -1068,6 +1070,54 @@ The build fails until the rules and both entries answer every member, and the te
 Nothing to do in these, which ask the registry: `validateCharacterData` and the sheet's name field in `validators/game-systems/index.ts`, `getCharacterTemplate` in `utils/character-templates/index.ts`, the hit point and hit dice handlers in `websocket/handlers/characters.ts`, `utils/sheetFieldMigrations.ts`, which moves the fields of sheets written before 1.3.0 for a system whose entry has `oldFields` and leaves any other system's sheet as it is, `utils/gmNotes.ts`, which reads the GM's field from the system's `gmOnlyFields` ([GM's Notes](#a-field-only-the-gm-sees-gms-notes)), and the three character scripts in `scripts/`: `migrate-sheet-fields.ts`, `migrate-characters.ts` and `validate-characters.ts`. The help of `validate-characters.ts` lists the systems its `--system` option takes from `SUPPORTED_GAME_SYSTEMS`.
 
 ---
+
+## Game systems from a package
+
+A game system can also be described by a file, a game system package, with no code of its own. [GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the guide for someone writing one; this section is for someone working on CozyVTT. Nothing installs a package yet: the reader, the sheet schema, the formulas and the registry entry below exist, and nothing in the app calls them. `systemEntry` answers a package's id as it answers any value it does not know, with the entry of no system.
+
+### What a package character's sheet stores
+
+A built-in system's sheet is decided by a hand-written schema. A package's is built from the package by `sheetSchemaOf` and `buildSheetSchema` in `backend/src/game-systems/packageSchema.ts`. The sheet is one flat object: a key for each part, under the part's id, which is unique in the package.
+
+| Part of the package | What the sheet stores under its id |
+|---|---|
+| `text` field | Text, within `SHEET_SHORT_TEXT_MAX` (`sheetShortTextSchema`); the name field is held by `sheetCharacterNameSchema`, as every sheet's name is: 1 to `SHEET_NAME_MAX` characters |
+| `longtext` field or section | Text, within `SHEET_LONG_TEXT_MAX` |
+| `number` field | A finite number within the field's `min` and `max` (`PACKAGE_NUMBER_MAX` either side of zero where it has none), whole when `integer` is true |
+| `boolean` field | `true` or `false` |
+| `select` field | The id of one of its options |
+| `computed` field | Nothing. It is worked out from the sheet and never stored; a value sent for it is dropped |
+| `resource` field or section | `{ current, maximum, temporary }`, each a whole number from 0 to `PACKAGE_NUMBER_MAX`, as the built-in sheets' hit points are whole; `current` is not held to the maximum, as theirs is not. `maximum` is stored only when the package gives the resource no `max`, and `temporary` only when the resource has temporary points (`packageResourceStores`) |
+| `list` section | `[{ id, text, checked }]`, within `SHEET_LIST_MAX`; `checked` only when the list is checkable |
+| `table` section, free rows | `[{ id, <column id>: value }]`, within `FLEXIBLE_MAX_ROWS` |
+| `table` section, fixed rows | `{ <row id>: { <column id>: value } }`, for the rows the package lists; a label column's cell is the package's and is not stored |
+
+Beside these are the keys every sheet carries, `themeColor` and `playerName`. Every key is optional, in the sheet and inside each part, and a key the package gives no place for is dropped on save. A group section has no key of its own: its fields sit at the top of the sheet. The reserved ids (`PACKAGE_RESERVED_IDS`) keep a part from taking a key CozyVTT uses on a sheet.
+
+A package's presets are held to the same schema when the package is read (`validators/systemPackage/presets.ts`): a preset that the schema would refuse, or would keep less of than it holds, refuses the package.
+
+### What is worked out
+
+A computed field, a resource's maximum given by a formula, a roll's target and the number a placeholder stands for are worked out from the stored sheet by `utils/rules/packageSheet.ts`, the same file in both projects. [ARCHITECTURE.md](ARCHITECTURE.md#package-sheets) describes it.
+
+### A package's registry entry
+
+`packageEntry(definition)` in `backend/src/game-systems/packageEntry.ts` builds the entry of a package the reader has accepted, and works the package's checksum out itself (`definitionChecksum`). It refuses a package whose formulas cannot be read, or whose hit points or initiative field name the wrong kind of part. It is the third kind of `SystemEntry` in `registry.ts`, beside a built-in system's and no system's, and `kind` (`'builtIn'`, `'none'`, `'package'`) tells them apart. It gives every answer the others give:
+
+| Answer | Where a package's comes from |
+|---|---|
+| `rules.nameField` | `sheet.nameField` |
+| `rules.gmOnlyFields` | The ids of the stored parts marked `gmOnly`, which are top-level keys of the sheet. A GM-only computed field is not stored and is not listed |
+| `rules.hitPoints` | The resource `table.hitPoints` names: `field` is its id, `temporary` whether it has temporary points, and `stopsAtZero` is `true`. `null` when the package names none |
+| `rules.hitPointMaximum` | That resource's maximum, however it is given: the package's number, what its formula comes to on the sheet rounded down, or the `maximum` the sheet stores when the package gives none. Always a whole number from 0 to `PACKAGE_NUMBER_MAX`, or `null` |
+| `rules.characterInitiative` | `table.initiative`. A roll is the package's dice with the number of each placeholder in its place, 0 for one with no whole number, and `null` if the dice roller refuses the result. A field is `{ kind: 'fixed' }` with the field's number, labelled with the field's label, and `null` unless that is a whole number no further from zero than the largest total the dice roller gives (`PACKAGE_INITIATIVE_MAX`); zero is given without a sign. None, or no `table`, is `null` |
+| `rules.hitDice`, `rules.statBlockScale`, `rules.statBlockInitiative` | `false`, `'standard'` and `null`: a package has no hit dice and says nothing of creatures |
+| `sheetSchema` | `buildSheetSchema(definition)` |
+| `templates` | The presets, each begun from the `default` of every number field and frozen. `get()` gives the one named `blank`, which is added, holding the defaults alone, when the package has none of that name; `get` throws for a name the package has no preset of |
+| `sheetConversion`, `oldFields` | `null`, as for a built-in system with nothing to convert |
+| `sheet` | The package's formulas read (`PackageSheet`), held in memory alone |
+
+Only `hitPointMaximum` was added to `SystemRules` for packages; every system answers it.
 
 ## Game content sources
 

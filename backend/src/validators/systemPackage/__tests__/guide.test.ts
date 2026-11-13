@@ -8,6 +8,12 @@ import { parseDiceExpression } from '../../../utils/dice-parser';
 import * as limits from '../../game-systems/sheetLimits';
 import { JSON_DEPTH_MAX } from '../../../utils/jsonDepth';
 import { TOKEN_LIMITS } from '../../tokenLimits';
+import { FORMULA_LIMITS, FORMULA_WORDS, parseFormula, type FormulaValue } from '../../../utils/formula';
+import { checkFormulas } from '../formulas';
+import { sheetSchemaOf } from '../../../game-systems/packageSchema';
+import { packageEntry } from '../../../game-systems/packageEntry';
+import { put } from '../__fixtures__/refused/cases';
+import type { JsonValue } from '../canonical';
 
 const root = path.join(__dirname, '../../../../..');
 const guide = fs.readFileSync(path.join(root, 'docs/GAME_SYSTEM_PACKAGES.md'), 'utf8');
@@ -178,6 +184,200 @@ describe('the package authors\' guide', () => {
     expect([...rowsByName('## Presets').keys()].sort()).toEqual(Object.keys(PACKAGE_PIECES.preset.shape).sort());
     expect([...rowsByName('## Rolls').keys()].filter((name) => !(PACKAGE_DICE_CHECKS as readonly string[]).includes(name)).sort())
       .toEqual(Object.keys(PACKAGE_SHAPES.roll.shape).sort());
+  });
+
+  describe('on formulas', () => {
+    const FORMULA = 'sheet.sections.1.fields.3';
+
+    /** What a formula comes to on the guide's sheet, as the computed field Grit, hard going of the example. */
+    function worked(formula: string): FormulaValue | undefined {
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, `${FORMULA}.formula`, formula);
+      put(pkg, `${FORMULA}.roll.target`, 'grit');
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
+      if (!read.ok) throw new Error(`${formula} is refused: ${JSON.stringify(read.issues)}`);
+      const formulas = checkFormulas(read.definition);
+      if (!formulas.ok) throw new Error(`${formula} is refused`);
+      return formulas.sheet.compute({ grit: 41, knack: 65, veteran: true, strain: { current: 5 } }).get('grit_half');
+    }
+
+    it('gives the limits of one formula as the formula language has them', () => {
+      const n = (value: number) => value.toLocaleString('en-US');
+      expect(section('## Formulas')).toContain(
+        `One formula is at most ${n(FORMULA_LIMITS.length)} characters long, holds at most ${n(FORMULA_LIMITS.tokens)} numbers, names and signs, `
+        + `and nests brackets, functions, \`not\` and leading minus signs at most ${n(FORMULA_LIMITS.depth)} deep.`,
+      );
+    });
+
+    it('lists the words a formula keeps, as ids nothing can have', () => {
+      const row = rows('## Ids').find((cells) => cells[0].includes('words of its own'));
+      expect(row?.[1]).toBe(FORMULA_WORDS.map((word) => `\`${word}\``).join(', '));
+    });
+
+    it('lists the functions a formula can call, each one the formula language takes', () => {
+      const named = [...new Set(rows('### What a formula can do').flatMap((cells) => [...cells[0].matchAll(/`([a-z]+)\(/g)].map((match) => match[1])))].sort();
+      expect(named).toEqual(['abs', 'ceil', 'clamp', 'floor', 'if', 'lookup', 'max', 'min', 'round']);
+      for (const name of named) expect(parseFormula(`${name}(`)).toMatchObject({ ok: false, reason: expect.not.stringContaining('not a function') });
+      // A name with a bracket after it that the table does not list is no function.
+      for (const name of ['sqrt', 'pow', 'sum', 'avg', 'mod', 'sign', 'trunc', 'random', 'not', 'and', 'or']) {
+        expect(parseFormula(`${name}(1)`).ok).toBe(name === 'not');
+      }
+    });
+
+    it('works each of its examples out to what it prints', () => {
+      const examples = rows('### What a formula can do').filter((cells) => cells.length === 2 && /^`[^`]+`$/.test(cells[0]) && /^(-?\d+|[A-Z][a-z]+)$/.test(cells[1]));
+      expect(examples.length).toBeGreaterThanOrEqual(8);
+      for (const [formula, result] of examples) expect([formula, String(worked(formula.slice(1, -1)))]).toEqual([formula, result]);
+    });
+
+    it('works the examples in its sentences out to what they say', () => {
+      expect(worked('7 % 3')).toBe(1);
+      expect(worked('-7 % 3')).toBe(-1);
+      expect(worked('round(2.5)')).toBe(3);
+      expect(worked('round(-2.5)')).toBe(-3);
+      expect(section('### What a formula can do')).toContain('`7 % 3` is 1');
+      expect(section('### What a formula can do')).toContain('`-7 % 3` is -1');
+      expect(section('### What a formula can do')).toContain('`round(2.5)` is 3 and `round(-2.5)` is -3');
+    });
+
+    it('refuses what its rules say is refused, and takes what they say to write', () => {
+      const text = section('### What a formula can do');
+      const refused = [...text.matchAll(/`([^`]+)` is refused/g)].map((match) => match[1]);
+      expect(refused).toEqual(['1 < grit < 10', 'Grit', '"high"', 'grit = 5']);
+      for (const formula of refused) expect([formula, parseFormula(formula).ok]).toEqual([formula, false]);
+      const written = [...text.matchAll(/Write `([^`]+)`/g)].map((match) => match[1]);
+      expect(written).toEqual(['1 < grit and grit < 10']);
+      for (const formula of written) expect(worked(formula)).toBe(false);
+    });
+
+    it('gives no answer for each example it says has none', () => {
+      const examples = rows('### When a formula has no answer').filter((cells) => /^`[^`]+`$/.test(cells[1] ?? ''));
+      expect(examples.map((cells) => cells[1])).toEqual(['`grit / 0`', '`clamp(grit, 10, 1)`', '`veteran + 1`']);
+      for (const cells of examples) expect([cells[1], worked(cells[1].slice(1, -1))]).toEqual([cells[1], null]);
+    });
+
+    it('says a formula is held to the GM-only rule, as the reader holds it', () => {
+      expect(guide).not.toContain('is not held to it');
+      expect(section('### For the GM alone')).toContain('A [formula](#formulas) on a part that is not GM-only names no GM-only field, resource or table');
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+      put(pkg, `${FORMULA}.formula`, 'grit + luck');
+      expect(readSystemPackage(Buffer.from(JSON.stringify(pkg)))).toMatchObject({ ok: false, issues: [{ path: `${FORMULA}.formula` }] });
+    });
+
+    it('names the parts of a resource a formula reads as a placeholder reads them', () => {
+      for (const part of PACKAGE_RESOURCE_PARTS) expect(section('### What a formula can name')).toContain(`\`${part}\``);
+    });
+  });
+
+  describe('on what a preset holds', () => {
+    const heading = '### What a preset\'s `data` holds';
+    const table = () => rows(heading).filter((cells) => cells.length >= 2);
+
+    it('has a row for each type of field, and for a list and both kinds of table', () => {
+      const typed = table().map((cells) => [...cells[0].matchAll(/`([a-z]+)`/g)].map((match) => match[1]));
+      const fieldTypes = PACKAGE_PIECES.field.options.map((option) => option.shape.type.value).sort();
+      expect([...new Set(typed.map((names) => names[0]))].sort()).toEqual([...new Set([...fieldTypes, 'list', 'table'])].sort());
+      expect(typed.filter((names) => names[0] === 'table').map((names) => names[1]).sort()).toEqual(['fixed', 'free']);
+    });
+
+    it('gives each limit as the sheet limits have it', () => {
+      const n = (value: number) => value.toLocaleString('en-US');
+      const row = (type: string, also = '') => table().find((cells) => cells[0].startsWith(`\`${type}\``) && cells[0].includes(also))?.[1] ?? '';
+      expect(row('text')).toContain(`Text of up to ${n(limits.SHEET_SHORT_TEXT_MAX)} characters; 1 to ${n(limits.SHEET_NAME_MAX)} for the field`);
+      expect(row('longtext')).toContain(`Text of up to ${n(limits.SHEET_LONG_TEXT_MAX)} characters`);
+      expect(row('list')).toContain(`A list of up to ${n(limits.SHEET_LIST_MAX)} entries`);
+      expect(row('list')).toContain(`a \`text\` of up to ${n(limits.SHEET_SHORT_TEXT_MAX)} characters`);
+      expect(row('table', 'free')).toContain(`A list of up to ${n(limits.FLEXIBLE_MAX_ROWS)} rows`);
+      expect(section(heading)).toContain(`text of up to ${n(limits.SHEET_SHORT_TEXT_MAX)} characters in a \`text\` column`);
+      expect(section(heading)).toContain(`is text of 1 to ${n(limits.SHEET_ID_MAX)} characters`);
+    });
+
+    it('gives examples that, put together, are a preset the reader accepts and a sheet stores unchanged', () => {
+      const examples = table().map((cells) => cells[2] ?? '').filter((cell) => cell !== '');
+      expect(examples).toHaveLength(table().length - 1);
+      const data = JSON.parse(`{${examples.map((cell) => cell.slice(1, -1)).join(',')}}`) as { [key: string]: JsonValue };
+      expect(Object.keys(data).sort()).toEqual(['calling', 'cargo', 'grit', 'motto', 'story', 'strain', 'tools', 'trades', 'veteran']);
+      data.themeColor = /written like `(#[0-9a-f]{6})`/.exec(section(heading))?.[1] ?? '';
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, 'presets.1.data', data);
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
+      if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+      expect(sheetSchemaOf(read.definition).schema.parse(data)).toEqual(data);
+    });
+
+    it('refuses each thing it says a preset cannot hold', () => {
+      const refusedWith = (data: JsonValue) => {
+        const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+        put(pkg, 'presets.1.data', data);
+        return readSystemPackage(Buffer.from(JSON.stringify(pkg))).ok;
+      };
+      expect(refusedWith({ grit: 40 })).toBe(true);
+      for (const data of [
+        { heft: 1 }, { grit: '40' }, { grit: 100 }, { grit_half: 20 }, { trades: { sail: {} } }, { trades: { caulk: { worth: 1 } } },
+        { trades: { caulk: { trade: 'Caulk' } } }, { strain: { maximum: 5 } }, { stamina: { temporary: 1 } },
+      ] as JsonValue[]) {
+        expect([JSON.stringify(data), refusedWith(data)]).toEqual([JSON.stringify(data), false]);
+      }
+    });
+  });
+
+  describe('on what the registry makes of a package', () => {
+    const entry = () => {
+      const read = readSystemPackage(exampleBytes);
+      if (!read.ok) throw new Error('the example is refused');
+      const made = packageEntry(read.definition);
+      if (!made.ok) throw new Error('the example has no entry');
+      return made.entry;
+    };
+
+    it('says a starting sheet begins with the defaults, as the starting sheets do', () => {
+      expect(section('## Presets')).toContain('A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset\'s `data`');
+      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50 });
+      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55 });
+    });
+
+    it('says a package with no preset named blank still has a blank starting sheet, as it does', () => {
+      expect(section('## Presets')).toContain('A package with no preset named `blank` still has a blank starting sheet');
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, 'presets', []);
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
+      if (!read.ok) throw new Error('refused');
+      const made = packageEntry(read.definition);
+      expect(made.ok && made.entry.templates.all().map((template) => [template.key, template.data])).toEqual([['blank', { grit: 50, knack: 50, nerve: 50 }]]);
+    });
+
+    it('says a resource\'s numbers are whole and a formula\'s maximum is rounded down, as they are', () => {
+      expect(section('## Fields')).toContain('what a `max` formula comes to is rounded down, and if that is less than 0 or more than 999,999,999 there is no maximum');
+      expect(limits.PACKAGE_NUMBER_MAX).toBe(999_999_999);
+      // A tenth of grit 47 and nerve 52 is 9.9.
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, 'sheet.sections.3.max.formula', '(grit + nerve) / 10');
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
+      if (!read.ok) throw new Error('refused');
+      const made = packageEntry(read.definition);
+      expect(made.ok && made.entry.rules.hitPointMaximum({ grit: 47, nerve: 52 })).toBe(9);
+      expect(made.ok && made.entry.sheetSchema.safeParse({ stamina: { current: 2.5 } }).success).toBe(false);
+    });
+
+    it('says a maximum the player types can be read, and initiative from a field is a whole number, as they are', () => {
+      expect(section('## Rolls')).toContain('`maximum`, whether the package gives it or the player types it');
+      expect(section('### What a formula can name')).toContain('`maximum`, whether the package gives it or the player types it');
+      expect(section('## What the table needs: `table`')).toContain('which settles a character\'s turn only when it is a whole number');
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, 'table.initiative', { kind: 'field', field: 'nerve' });
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
+      if (!read.ok) throw new Error('refused');
+      const made = packageEntry(read.definition);
+      expect(made.ok && made.entry.rules.characterInitiative({ nerve: 55 })).toMatchObject({ kind: 'fixed', value: 55 });
+      expect(made.ok && made.entry.rules.characterInitiative({ nerve: 55.5 })).toBeNull();
+    });
+
+    it('says a placeholder with no whole number counts as 0 in the initiative roll, as it does', () => {
+      expect(section('## What the table needs: `table`')).toContain('In the roll, a placeholder that has no whole number on a character\'s sheet counts as 0.');
+      expect(entry().rules.characterInitiative({})).toMatchObject({ kind: 'roll', expression: '1d10 + 0' });
+      expect(entry().rules.characterInitiative({ knack: 65 })).toMatchObject({ kind: 'roll', expression: '1d10 + 6' });
+    });
   });
 
   it('gives the dice roller\'s own limits', () => {

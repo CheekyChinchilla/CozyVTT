@@ -6,7 +6,7 @@
  * every player sees reading what is for the GM only.
  *
  * Formulas are not read here. What a formula names, and whether formulas
- * read each other in a circle, is for the code that reads formulas.
+ * read each other in a circle, is the next stage's to check (formulas.ts).
  */
 
 import {
@@ -16,10 +16,8 @@ import {
   PACKAGE_MAX_OPTIONS_TOTAL,
 } from '../game-systems/sheetLimits';
 import { parseDiceExpression } from '../../utils/dice-parser';
-import {
-  PACKAGE_RESOURCE_PARTS, packageIdProblem,
-  type PackageColumn, type PackageOption, type PackageTableSection, type SystemPackage,
-} from './schema';
+import { packageIdProblem, type PackageColumn, type PackageOption, type PackageTableSection, type SystemPackage } from './schema';
+import { packageResourceReads } from '../../utils/rules/packageSheet';
 import { Issues, pathText, type PackageIssue, type PackagePath } from './issues';
 import { dicePlaceholders, diceWithPlaceholders, packageDice, packageFormulas, packageParts, type PackagePart } from './parts';
 
@@ -241,21 +239,18 @@ function placeholderRead(
   }
   const resource = byId.get(id);
   if (resource?.type !== 'resource') return nothing;
-  // A part the resource has: its current value always, its maximum when
-  // the package gives one, its temporary points when it has them.
-  const has = new Map<string, boolean>([
-    ['current', true],
-    ['maximum', resource.max !== undefined],
-    ['temporary', resource.temporary === true],
-  ] satisfies [(typeof PACKAGE_RESOURCE_PARTS)[number], boolean][]);
-  return has.get(partName) === true ? { number: true, gmOnly: resource.gmOnly === true } : nothing;
+  // A part the resource has: its current value and its maximum always,
+  // its temporary points when it has them.
+  return packageResourceReads(resource).has(partName) ? { number: true, gmOnly: resource.gmOnly === true } : nothing;
 }
 
 /**
  * Each dice text: its placeholders name numbers the sheet has, none of them
  * for the GM only unless the roll is, each stands as a number of its own,
  * and the text with 0 for each is a roll the dice roller takes. Whether a
- * formula reads what is for the GM only is for the code that reads formulas.
+ * formula reads what is for the GM only, and whether a placeholder names a
+ * computed field that can come to text, is the next stage's to check
+ * (formulas.ts).
  */
 function checkDice(definition: SystemPackage, byId: Map<string, PackagePart['part']>, issues: Issues): void {
   for (const { path, source, table, gmOnly } of packageDice(definition)) {

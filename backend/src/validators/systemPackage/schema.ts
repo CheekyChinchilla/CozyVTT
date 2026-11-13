@@ -8,7 +8,8 @@
  * nothing in, so a package that passes is, value for value, the file.
  *
  * A formula (a computed field's, a resource's maximum, a roll's target) is
- * kept as the text the file gave. This schema does not read it.
+ * kept as the text the file gave. This schema does not read it; formulas.ts
+ * does, once everything else has passed.
  *
  * What one part of a package says of another (an id used twice, a name
  * field that is no text field) is checked afterwards, in check.ts.
@@ -40,6 +41,9 @@ import {
 import { TOKEN_LIMITS } from '../tokenLimits';
 import { GameSystemSchema } from '../gameSystem';
 import { RETIRED_GAME_SYSTEM } from '../../legacy/retiredGameSystem';
+import type { SystemPackage } from '../../utils/rules/packageDefinition';
+
+export { PACKAGE_RESOURCE_PARTS } from '../../utils/rules/packageSheet';
 
 /** The package format this version of CozyVTT reads. */
 export const PACKAGE_FORMAT = 1;
@@ -58,8 +62,6 @@ export const PACKAGE_DICE_CHECKS = ['d20-high', 'd100-under'] as const;
  */
 export const PACKAGE_RESERVED_IDS: readonly string[] = ['retired', 'converted', 'sections', 'id', 'constructor', 'prototype'];
 
-/** The parts of a resource a formula or a roll may read. */
-export const PACKAGE_RESOURCE_PARTS = ['current', 'maximum', 'temporary'] as const;
 
 /**
  * The reasons this schema gives in its own words. The reader passes these on
@@ -76,7 +78,7 @@ export const SCHEMA_REASONS = {
   fieldType: 'This must be one of: text, longtext, number, boolean, select, computed, resource.',
   columnType: 'This must be one of: label, text, number, boolean, select.',
   initiativeKind: 'This must be one of: roll, field, none.',
-  resourceMax: 'A maximum is a number from 0 up, or an object holding a formula.',
+  resourceMax: 'A maximum is a whole number from 0 up, or an object holding a formula.',
   lookupResult: `A lookup result is a number or a text of up to ${PACKAGE_LABEL_MAX} characters.`,
   lookupRow: 'A lookup row is a list of three: the lowest number, the highest number and the result.',
   empty: 'This cannot be empty.',
@@ -180,7 +182,8 @@ const roll = z.strictObject({
   label: label.optional(),
 });
 
-const resourceMax = z.union([number.min(0), z.strictObject({ formula })], unionReason(SCHEMA_REASONS.resourceMax));
+/** A resource's parts are whole numbers, so a maximum the package fixes is one. */
+const resourceMax = z.union([number.int().min(0), z.strictObject({ formula })], unionReason(SCHEMA_REASONS.resourceMax));
 
 /** What every field of a group has. */
 const fieldBase = { id, label };
@@ -317,7 +320,7 @@ const preset = z.strictObject({
   name: id,
   label,
   description: text(PACKAGE_DESCRIPTION_MAX, 'any').optional(),
-  /** The starting sheet. What it may hold is the built sheet schema's to say. */
+  /** The starting sheet. What it may hold is the built sheet schema's to say (presets.ts). */
   data: z.record(z.string(), z.unknown()),
 });
 
@@ -385,22 +388,29 @@ export const PACKAGE_PIECES = {
 /** The schemas of the smaller parts, by name, for what must be kept in step with them. */
 export const PACKAGE_SHAPES = { roll, option, initiative } as const;
 
-export type SystemPackage = z.infer<typeof SystemPackageSchema>;
-export type PackageSection = z.infer<typeof section>;
-export type PackageGroupSection = z.infer<typeof groupSection>;
-export type PackageTableSection = z.infer<typeof tableSection>;
-export type PackageListSection = z.infer<typeof listSection>;
-export type PackageLongTextSection = z.infer<typeof longTextSection>;
-export type PackageResourceSection = z.infer<typeof resourceSection>;
-export type PackageField = z.infer<typeof field>;
-export type PackageColumn = z.infer<typeof column>;
-export type PackageFixedRow = z.infer<typeof fixedRow>;
-export type PackageOption = z.infer<typeof option>;
-export type PackageRoll = z.infer<typeof roll>;
-export type PackageResourceMax = z.infer<typeof resourceMax>;
-export type PackageInitiative = z.infer<typeof initiative>;
-export type PackageCondition = z.infer<typeof condition>;
-export type PackageLookupRow = z.infer<typeof lookupRow>;
-export type PackagePreset = z.infer<typeof preset>;
+/*
+ * The types of a package and its parts are declared once, as plain types
+ * both projects hold (utils/rules/packageDefinition.ts), and are the names
+ * the server uses too. The build fails here when what this schema parses
+ * and that type cannot each stand for the other: a required key, a member
+ * of a union or the type of a value that differs. An optional key only one
+ * of them has still lets each stand for the other, so keepInStep.test.ts
+ * compares them key by key and catches that.
+ */
+export type {
+  PackageColumn, PackageCondition, PackageField, PackageFixedRow, PackageGroupSection, PackageInitiative, PackageListSection,
+  PackageLongTextSection, PackageLookupRow, PackageOption, PackagePreset, PackageResourceMax, PackageResourceSection, PackageRoll,
+  PackageSection, PackageTableSection, SystemPackage,
+} from '../../utils/rules/packageDefinition';
+
+/** `true` when each of two types can stand for the other. */
+type Interchangeable<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+/** Takes only `true`, so a comparison that comes to `false` does not compile. */
+type Holds<T extends true> = T;
+
+/** The package this schema parses is the package both projects describe. */
+export type PackageTypeAgrees = Holds<Interchangeable<z.infer<typeof SystemPackageSchema>, SystemPackage>>;
+
 export type PackageTint = (typeof PACKAGE_TINTS)[number];
 export type PackageDiceCheck = (typeof PACKAGE_DICE_CHECKS)[number];

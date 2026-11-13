@@ -103,6 +103,11 @@ const BUILT_IN_ID = 'That id belongs to a game system CozyVTT has built in.';
 const RESERVED_ID = 'CozyVTT keeps that id for its own use.';
 const FORMAT_CHARACTER = 'Text cannot hold invisible format characters, such as marks that change the direction of text, or invisible line breaks.';
 const CONTROL = 'Text cannot hold control characters, apart from line breaks and tabs.';
+const NO_PART = 'The sheet has no part with this id.';
+const LOST = 'A sheet does not store this, so it would be lost when the sheet is saved.';
+const PRESET = 'presets.1.data';
+const WORD_ID = 'A formula reads and, or and not as words of its own, so no section, field, column, fixed row or lookup can have one as its id.';
+const TEXT_IN_DICE = (id: string) => `{${id}} is a computed field that can come to text, and a roll needs a number.`;
 
 const FIELDS = 'sheet.sections.1.fields';
 const TRADES = 'sheet.sections.4';
@@ -220,7 +225,7 @@ export const REFUSED: RefusedCase[] = [
   changed('an empty name', (pkg) => put(pkg, 'name', ''), [['name', 'This cannot be empty.']]),
   changed('a whole number wanted', (pkg) => put(pkg, 'sheet.sections.0.columns', 1.5), [['sheet.sections.0.columns', 'This must be a whole number.']]),
   changed('a maximum that is neither kind', (pkg) => put(pkg, 'sheet.sections.3.max', 'ten'), [
-    ['sheet.sections.3.max', 'A maximum is a number from 0 up, or an object holding a formula.'],
+    ['sheet.sections.3.max', 'A maximum is a whole number from 0 up, or an object holding a formula.'],
   ]),
   changed('a lookup result that is neither kind', (pkg) => put(pkg, 'lookups.strain_table.0.2', true), [
     ['lookups.strain_table.0.2', 'A lookup result is a number or a text of up to 200 characters.'],
@@ -387,6 +392,9 @@ export const REFUSED: RefusedCase[] = [
   changed('an empty formula', (pkg) => put(pkg, `${FIELDS}.3.formula`, ''), [[`${FIELDS}.3.formula`, 'This cannot be empty.']]),
   changed('an empty target', (pkg) => put(pkg, `${FIELDS}.0.roll.target`, ''), [[`${FIELDS}.0.roll.target`, 'This cannot be empty.']]),
   changed('an empty dice text', (pkg) => put(pkg, `${FIELDS}.0.roll.dice`, ''), [[`${FIELDS}.0.roll.dice`, 'This cannot be empty.']]),
+  changed('a fixed maximum with a fraction', (pkg) => put(pkg, 'sheet.sections.2.fields.0.max', 9.5), [
+    ['sheet.sections.2.fields.0.max', 'A maximum is a whole number from 0 up, or an object holding a formula.'],
+  ]),
   changed('a negative fixed maximum', (pkg) => put(pkg, 'sheet.sections.2.fields.0.max', -1), [
     ['sheet.sections.2.fields.0.max', 'This can be no less than 0.'],
   ]),
@@ -423,10 +431,6 @@ export const REFUSED: RefusedCase[] = [
     put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
     put(pkg, `${TOOLS}.rowRoll.dice`, '1d6 + {edge} + {luck}');
   }, [[`${TOOLS}.rowRoll.dice`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
-  changed('a placeholder for the maximum of a resource with none', (pkg) => {
-    drop(pkg, 'sheet.sections.2.fields.0.max');
-    put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {strain.maximum}');
-  }, [[`${FIELDS}.5.roll.dice`, '{strain.maximum} names no number or computed field and no part of a resource.']]),
   ...([['min', 0.5], ['max', 98.5], ['default', 5.5]] as const).map(([key, value]) => changed(`a whole-number field with a fraction for ${key}`, (pkg) => {
     put(pkg, 'sheet.sections.2.fields.2.default', 5);
     put(pkg, `sheet.sections.2.fields.2.${key}`, value);
@@ -572,4 +576,318 @@ export const REFUSED: RefusedCase[] = [
     ['lookups.strain_table.1', 'This row\'s lowest number is above its highest.'],
   ]),
   changed('two presets of one name', (pkg) => put(pkg, 'presets.1.name', 'blank'), [['presets.1.name', 'An earlier preset has this name.']]),
+
+  // ── Formulas: what the formula language refuses, with the character it stopped at ──
+  changed('a formula with a bracket left open', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'floor(grit / 2'), [
+    [`${FIELDS}.3.formula`, 'A comma or a closing bracket belongs here, at character 15.'],
+  ]),
+  changed('a formula with text in it', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'if(grit > 50, "high", "low")'), [
+    [`${FIELDS}.3.formula`, 'Text cannot be written in a formula, at character 15.'],
+  ]),
+  changed('a formula calling a function there is none of', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'sqrt(grit)'), [
+    [`${FIELDS}.3.formula`, 'This is not a function a formula can call, at character 1.'],
+  ]),
+  changed('a formula with a character no formula has', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'grit ^ 2'), [
+    [`${FIELDS}.3.formula`, 'This character is not part of a formula, at character 6.'],
+  ]),
+  changed('a formula with a name in capitals', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'floor(Grit / 2)'), [
+    [`${FIELDS}.3.formula`, 'A name is lower-case letters, digits and underscores, and starts with a letter, at character 7.'],
+  ]),
+  changed('a formula with comparisons in a chain', (pkg) => put(pkg, `${FIELDS}.3.formula`, '1 < grit < 99'), [
+    [`${FIELDS}.3.formula`, 'Comparisons do not chain; join two with and, at character 10.'],
+  ]),
+  changed('a formula of 501 characters', (pkg) => put(pkg, `${FIELDS}.3.formula`, `grit${' + 1'.repeat(124)} `), [
+    [`${FIELDS}.3.formula`, 'A formula is at most 500 characters, at character 501.'],
+  ]),
+  changed('a formula of 101 numbers, names and signs', (pkg) => put(pkg, `${FIELDS}.3.formula`, `grit${'+1'.repeat(50)}`), [
+    [`${FIELDS}.3.formula`, 'A formula is at most 100 numbers, names and signs, at character 104.'],
+  ]),
+  changed('a formula nested 21 deep', (pkg) => put(pkg, `${FIELDS}.3.formula`, `${'('.repeat(21)}grit${')'.repeat(21)}`), [
+    [`${FIELDS}.3.formula`, 'Brackets, functions and leading signs nest at most 20 deep, at character 21.'],
+  ]),
+  changed('a target the formula language refuses', (pkg) => put(pkg, `${FIELDS}.0.roll.target`, 'grit *'), [
+    [`${FIELDS}.0.roll.target`, 'A number, a name, a function or an opening bracket belongs here, at character 7.'],
+  ]),
+  changed('a row target the formula language refuses', (pkg) => put(pkg, `${TRADES}.rowRoll.target`, '{value}'), [
+    [`${TRADES}.rowRoll.target`, 'This character is not part of a formula, at character 1.'],
+  ]),
+  changed('a formula maximum the formula language refuses', (pkg) => put(pkg, 'sheet.sections.3.max.formula', 'grit = 5'), [
+    ['sheet.sections.3.max.formula', 'A single = is not part of a formula; == compares, at character 6.'],
+  ]),
+  changed('a formula that would echo into the reason', (pkg) => put(pkg, `${FIELDS}.3.formula`, '<b>visit evil.example</b>'), [
+    [`${FIELDS}.3.formula`, 'A number, a name, a function or an opening bracket belongs here, at character 1.'],
+  ]),
+
+  // ── Formulas: what a formula names ─────────────────────────────────────
+  changed('a formula naming a field the sheet has none of', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'floor(heft / 2)'), [
+    [`${FIELDS}.3.formula`, '"heft" names no part of the sheet.'],
+  ]),
+  changed('a formula reading a text field, a choice, a list and a table', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'motto + calling + cargo + tools + debts'), [
+    [`${FIELDS}.3.formula`, '"motto" is no number, checkbox or computed field, so a formula cannot read it.'],
+    [`${FIELDS}.3.formula`, '"calling" is no number, checkbox or computed field, so a formula cannot read it.'],
+    [`${FIELDS}.3.formula`, '"cargo" is no number, checkbox or computed field, so a formula cannot read it.'],
+    [`${FIELDS}.3.formula`, '"tools" is no number, checkbox or computed field, so a formula cannot read it.'],
+    [`${FIELDS}.3.formula`, '"debts" is no number, checkbox or computed field, so a formula cannot read it.'],
+  ]),
+  changed('a formula reading a whole resource', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'strain + 1'), [
+    [`${FIELDS}.3.formula`, '"strain" is a resource, which a formula reads by a part, such as strain.current.'],
+  ]),
+  changed('a formula reading a group and a lookup as if they were fields', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'makings + strain_table'), [
+    [`${FIELDS}.3.formula`, '"makings" names no part of the sheet.'],
+    [`${FIELDS}.3.formula`, '"strain_table" names no part of the sheet.'],
+  ]),
+  changed('a formula reading a part no resource has', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'strain.temporary + strain.value + grit.current'), [
+    [`${FIELDS}.3.formula`, '"strain.temporary" names no part of a resource.'],
+    [`${FIELDS}.3.formula`, '"strain.value" names no part of a resource.'],
+    [`${FIELDS}.3.formula`, '"grit.current" names no part of a resource.'],
+  ]),
+  changed('a formula reading a cell no table with fixed rows has', (pkg) => put(
+    pkg, `${FIELDS}.3.formula`, 'trades.caulk.trade + trades.sail.value + trades.caulk.worth + tools.adze.edge + grit.caulk.value',
+  ), [
+    [`${FIELDS}.3.formula`, '"trades.caulk.trade" names no number or checkbox cell of a table with fixed rows.'],
+    [`${FIELDS}.3.formula`, '"trades.sail.value" names no number or checkbox cell of a table with fixed rows.'],
+    [`${FIELDS}.3.formula`, '"trades.caulk.worth" names no number or checkbox cell of a table with fixed rows.'],
+    [`${FIELDS}.3.formula`, '"tools.adze.edge" names no number or checkbox cell of a table with fixed rows.'],
+    [`${FIELDS}.3.formula`, '"grit.caulk.value" names no number or checkbox cell of a table with fixed rows.'],
+  ]),
+  changed('a row target reading a column of another table', (pkg) => put(pkg, `${TRADES}.rowRoll.target`, 'value + edge'), [
+    [`${TRADES}.rowRoll.target`, '"edge" names no part of the sheet.'],
+  ]),
+  changed('a field target reading a column', (pkg) => put(pkg, `${FIELDS}.0.roll.target`, 'value'), [
+    [`${FIELDS}.0.roll.target`, '"value" names no part of the sheet.'],
+  ]),
+  changed('a row target reading a text column of its own table', (pkg) => put(pkg, `${TOOLS}.rowRoll.target`, 'edge + tool'), [
+    [`${TOOLS}.rowRoll.target`, '"tool" names no part of the sheet.'],
+  ]),
+  changed('a formula naming what every object answers to', (pkg) => put(
+    pkg, `${FIELDS}.3.formula`, 'constructor + tostring + strain.constructor + trades.constructor.value + lookup(constructor, 1)',
+  ), [
+    [`${FIELDS}.3.formula`, '"constructor" names no part of the sheet.'],
+    [`${FIELDS}.3.formula`, '"tostring" names no part of the sheet.'],
+    [`${FIELDS}.3.formula`, '"strain.constructor" names no part of a resource.'],
+    [`${FIELDS}.3.formula`, '"trades.constructor.value" names no number or checkbox cell of a table with fixed rows.'],
+    [`${FIELDS}.3.formula`, '"constructor" names no lookup of the package.'],
+  ]),
+  changed('a formula with a name longer than an id', (pkg) => put(pkg, `${FIELDS}.3.formula`, `${'g'.repeat(41)} + 1`), [
+    [`${FIELDS}.3.formula`, 'A name in this formula is longer than an id can be, so it names nothing.'],
+  ]),
+  changed('a formula reading a lookup the package has none of', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'lookup(strain_tabel, grit)'), [
+    [`${FIELDS}.3.formula`, '"strain_tabel" names no lookup of the package.'],
+  ]),
+  changed('a formula using a field as a lookup', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'lookup(grit, 1)'), [
+    [`${FIELDS}.3.formula`, '"grit" names no lookup of the package.'],
+  ]),
+
+  // ── Formulas: circles ──────────────────────────────────────────────────
+  changed('a formula that reads its own value', (pkg) => put(pkg, `${FIELDS}.3.formula`, 'floor(grit / 2) + grit_half'), [
+    [`${FIELDS}.3.formula`, 'This formula reads its own value.'],
+  ]),
+  changed('a maximum that reads its own value', (pkg) => put(pkg, 'sheet.sections.3.max.formula', 'stamina.maximum + 1'), [
+    ['sheet.sections.3.max.formula', 'This formula reads its own value.'],
+  ]),
+  changed('three formulas that read each other in a circle', (pkg) => {
+    put(pkg, `${FIELDS}.3.formula`, 'knack_tens + 1');
+    put(pkg, `${FIELDS}.4.formula`, 'haul + 1');
+    put(pkg, `${FIELDS}.5.formula`, 'grit_half + 1');
+  }, [[`${FIELDS}.3.formula`, 'These formulas read each other in a circle: grit_half, knack_tens, haul.']]),
+  changed('a circle through a maximum', (pkg) => {
+    put(pkg, `${FIELDS}.5.formula`, 'stamina.maximum');
+    put(pkg, 'sheet.sections.3.max.formula', 'haul + 1');
+  }, [[`${FIELDS}.5.formula`, 'These formulas read each other in a circle: haul, stamina.maximum.']]),
+
+  // ── Formulas: the words a formula keeps ────────────────────────────────
+  ...['and', 'or', 'not'].map((word) => changed(`a field with the id ${word}`, (pkg) => put(pkg, 'sheet.sections.2.fields.2.id', word), [
+    ['sheet.sections.2.fields.2.id', WORD_ID],
+  ])),
+  changed('a section with the id or', (pkg) => put(pkg, 'sheet.sections.6.id', 'or'), [['sheet.sections.6.id', WORD_ID]]),
+  changed('a group with the id not', (pkg) => put(pkg, 'sheet.sections.0.id', 'not'), [['sheet.sections.0.id', WORD_ID]]),
+  changed('a column with the id and', (pkg) => {
+    put(pkg, `${TOOLS}.columns.2.id`, 'and');
+    put(pkg, `${TOOLS}.rowRoll.dice`, '1d6 + {and}');
+  }, [[`${TOOLS}.columns.2.id`, WORD_ID]]),
+  changed('a fixed row with the id not', (pkg) => put(pkg, `${TRADES}.fixedRows.4.id`, 'not'), [[`${TRADES}.fixedRows.4.id`, WORD_ID]]),
+  changed('a lookup with the id and', (pkg) => put(pkg, 'lookups.and', [[0, 1, 1]]), [['lookups.and', WORD_ID]]),
+
+  // ── Formulas: what is for the GM only ──────────────────────────────────
+  changed('a formula reading a field for the GM only', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, `${FIELDS}.3.formula`, 'floor(grit / 2) + luck');
+  }, [[`${FIELDS}.3.formula`, 'This reads "luck", which is for the GM only, from a part that is not.']]),
+  changed('a formula reading a field for the GM only through a computed field', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, `${FIELDS}.5.gmOnly`, true);
+    put(pkg, `${FIELDS}.5.formula`, 'floor(grit / 20) + luck');
+    put(pkg, `${FIELDS}.3.formula`, 'floor(grit / 2) + haul');
+  }, [[`${FIELDS}.3.formula`, 'This reads "haul", which is for the GM only, from a part that is not.']]),
+  changed('a formula reading a resource for the GM only', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.0.gmOnly', true);
+  }, [['sheet.sections.2.fields.1.formula', 'This reads "strain.current", which is for the GM only, from a part that is not.']]),
+  changed('a formula reading a cell of a table for the GM only', (pkg) => {
+    put(pkg, `${TRADES}.gmOnly`, true);
+    put(pkg, `${FIELDS}.3.formula`, 'floor(grit / 2) + trades.caulk.value');
+  }, [[`${FIELDS}.3.formula`, 'This reads "trades.caulk.value", which is for the GM only, from a part that is not.']]),
+  changed('a target reading a field for the GM only', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, `${FIELDS}.0.roll.target`, 'grit + luck');
+  }, [[`${FIELDS}.0.roll.target`, 'This reads "luck", which is for the GM only, from a part that is not.']]),
+  changed('a row target reading a field for the GM only', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, `${TRADES}.rowRoll.target`, 'value + luck');
+  }, [[`${TRADES}.rowRoll.target`, 'This reads "luck", which is for the GM only, from a part that is not.']]),
+  changed('hit points whose maximum reads a field for the GM only', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, 'sheet.sections.3.max.formula', 'floor((grit + nerve) / 10) + luck');
+  }, [['sheet.sections.3.max.formula', 'This reads "luck", which is for the GM only, from a part that is not.']]),
+
+  // ── Formulas: text where a number is needed ────────────────────────────
+  changed('a roll with a placeholder for a computed field that can be text', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {strain_level}'), [
+    [`${FIELDS}.5.roll.dice`, TEXT_IN_DICE('strain_level')],
+  ]),
+  changed('a row roll with a placeholder for a computed field that can be text', (pkg) => put(pkg, `${TOOLS}.rowRoll.dice`, '1d6 + {edge} + {strain_level}'), [
+    [`${TOOLS}.rowRoll.dice`, TEXT_IN_DICE('strain_level')],
+  ]),
+  changed('an initiative roll with a placeholder for a computed field that can be text', (pkg) => put(pkg, 'table.initiative.expression', '1d10 + {strain_level}'), [
+    ['table.initiative.expression', TEXT_IN_DICE('strain_level')],
+  ]),
+  changed('a placeholder for a computed field that reads one that can be text', (pkg) => {
+    put(pkg, `${FIELDS}.4.formula`, 'if(knack > 50, strain_level, 0)');
+  }, [['table.initiative.expression', TEXT_IN_DICE('knack_tens')]]),
+  changed('initiative from a computed field that can be text', (pkg) => put(pkg, 'table.initiative', { kind: 'field', field: 'strain_level' }), [
+    ['table.initiative.field', 'This names a computed field that can come to text, and initiative needs a number.'],
+  ]),
+  changed('a target that can be text', (pkg) => put(pkg, `${FIELDS}.0.roll.target`, 'lookup(strain_table, grit)'), [
+    [`${FIELDS}.0.roll.target`, 'This formula can come to text, and a target is a number.'],
+  ]),
+  changed('a target that reads a computed field that can be text', (pkg) => put(pkg, `${FIELDS}.0.roll.target`, 'if(grit > 50, strain_level, grit)'), [
+    [`${FIELDS}.0.roll.target`, 'This formula can come to text, and a target is a number.'],
+  ]),
+  changed('a row target that can be text', (pkg) => put(pkg, `${TRADES}.rowRoll.target`, 'if(practised, value, strain_level)'), [
+    [`${TRADES}.rowRoll.target`, 'This formula can come to text, and a target is a number.'],
+  ]),
+  changed('a maximum that can be text', (pkg) => put(pkg, 'sheet.sections.3.max.formula', 'if(grit > 50, strain_level, 5)'), [
+    ['sheet.sections.3.max.formula', 'This formula can come to text, and a maximum is a number.'],
+  ]),
+
+  // ── Presets: a starting sheet holds only what a sheet of the package stores ──
+  changed('a preset with a key that is no part of the sheet', (pkg) => put(pkg, `${PRESET}.heft`, 4), [[`${PRESET}.heft`, NO_PART]]),
+  changed('a preset with keys named like what every object answers to', (pkg) => {
+    put(pkg, `${PRESET}.toString`, 1);
+    put(pkg, `${PRESET}.hasOwnProperty`, 'x');
+    put(pkg, `${PRESET}.valueOf`, {});
+  }, [[`${PRESET}.toString`, NO_PART], [`${PRESET}.hasOwnProperty`, NO_PART], [`${PRESET}.valueOf`, NO_PART]]),
+  changed('a preset with a key CozyVTT keeps for itself', (pkg) => put(pkg, `${PRESET}.retired`, { old: 1 }), [[`${PRESET}.retired`, NO_PART]]),
+  changed('a preset with a group\'s id for a key', (pkg) => put(pkg, `${PRESET}.makings`, { grit: 40 }), [[`${PRESET}.makings`, NO_PART]]),
+  changed('a preset with a key that is no id at all', (pkg) => put(pkg, `${PRESET}.Grit Score`, 40), [[`${PRESET}."Grit Score"`, NO_PART]]),
+  changed('a preset with a value for a computed field', (pkg) => put(pkg, `${PRESET}.grit_half`, 20), [
+    [`${PRESET}.grit_half`, 'A computed field is worked out, so a starting sheet holds no value for it.'],
+  ]),
+  changed('a preset that names a player', (pkg) => put(pkg, `${PRESET}.playerName`, 'Ines'), [
+    [`${PRESET}.playerName`, 'A starting sheet names no player: the name is that of whoever makes the character.'],
+  ]),
+  changed('a preset with a wrong type', (pkg) => {
+    put(pkg, `${PRESET}.grit`, '40');
+    put(pkg, `${PRESET}.motto`, 7);
+    put(pkg, `${PRESET}.veteran`, 'yes');
+    put(pkg, `${PRESET}.story`, ['Once']);
+    put(pkg, `${PRESET}.strain`, 5);
+    put(pkg, `${PRESET}.trades`, []);
+    put(pkg, `${PRESET}.tools`, {});
+    put(pkg, `${PRESET}.cargo`, 'tar');
+  }, [
+    [`${PRESET}.grit`, 'This must be a number.'],
+    [`${PRESET}.motto`, 'This must be text.'],
+    [`${PRESET}.veteran`, 'This must be true or false.'],
+    [`${PRESET}.story`, 'This must be text.'],
+    [`${PRESET}.strain`, 'This must be an object.'],
+    [`${PRESET}.trades`, 'This must be an object.'],
+    [`${PRESET}.tools`, 'This must be a list.'],
+    [`${PRESET}.cargo`, 'This must be a list.'],
+  ]),
+  changed('a preset with a number out of its field\'s range', (pkg) => {
+    put(pkg, `${PRESET}.grit`, 0);
+    put(pkg, `${PRESET}.knack`, 100);
+  }, [[`${PRESET}.grit`, 'This can be no less than 1.'], [`${PRESET}.knack`, 'This can be at most 99.']]),
+  changed('a preset with a fraction for a whole number', (pkg) => put(pkg, `${PRESET}.luck`, 2.5), [[`${PRESET}.luck`, 'This must be a whole number.']]),
+  changed('a preset with a choice the select has none of', (pkg) => put(pkg, `${PRESET}.calling`, 'Pilot'), [
+    [`${PRESET}.calling`, 'This is not one of the choices.'],
+  ]),
+  changed('a preset with a text too long for its field', (pkg) => {
+    put(pkg, `${PRESET}.motto`, 'x'.repeat(1001));
+    put(pkg, `${PRESET}.name`, 'x'.repeat(201));
+    put(pkg, `${PRESET}.debts`, 'x'.repeat(100_001));
+  }, [
+    [`${PRESET}.motto`, 'This can be at most 1,000 characters long.'],
+    [`${PRESET}.name`, 'This can be at most 200 characters long.'],
+    [`${PRESET}.debts`, 'This can be at most 100,000 characters long.'],
+  ]),
+  changed('a preset with a header colour that is none', (pkg) => put(pkg, `${PRESET}.themeColor`, 'url(javascript:alert(1))'), [
+    [`${PRESET}.themeColor`, 'This is not what the format takes here.'],
+  ]),
+  changed('a preset with what a resource does not store', (pkg) => {
+    // The package gives Strain its maximum, and Stamina's is worked out; neither has temporary points.
+    put(pkg, `${PRESET}.strain`, { current: 2, maximum: 10 });
+    put(pkg, `${PRESET}.stamina`, { current: 3, temporary: 1, bonus: 2 });
+  }, [
+    [`${PRESET}.strain.maximum`, LOST],
+    [`${PRESET}.stamina.temporary`, LOST],
+    [`${PRESET}.stamina.bonus`, LOST],
+  ]),
+  changed('a preset with a resource part out of range', (pkg) => put(pkg, `${PRESET}.strain`, { current: -1 }), [
+    [`${PRESET}.strain.current`, 'This can be no less than 0.'],
+  ]),
+  changed('a preset with a fraction for a part of a resource', (pkg) => put(pkg, `${PRESET}.strain`, { current: 2.5 }), [
+    [`${PRESET}.strain.current`, 'This must be a whole number.'],
+  ]),
+  changed('a preset with a blank name', (pkg) => put(pkg, `${PRESET}.name`, ''), [[`${PRESET}.name`, 'This cannot be empty.']]),
+  changed('a preset with a text of 1,001 symbols outside the first plane, each of which a sheet counts as one', (pkg) => put(pkg, `${PRESET}.motto`, '\u{1f525}'.repeat(1001)), [
+    [`${PRESET}.motto`, 'This can be at most 1,000 characters long.'],
+  ]),
+  changed('a preset with a row the table does not fix', (pkg) => put(pkg, `${PRESET}.trades`, { caulk: { value: 30 }, sail: { value: 10 }, valueOf: {} }), [
+    [`${PRESET}.trades.sail`, 'The table has no row with this id.'],
+    [`${PRESET}.trades.valueOf`, 'The table has no row with this id.'],
+  ]),
+  changed('a preset with a cell the table has no column for, and one for a label column', (pkg) => put(pkg, `${PRESET}.trades`, { caulk: { value: 30, worth: 2, trade: 'Caulking' } }), [
+    [`${PRESET}.trades.caulk.worth`, LOST],
+    [`${PRESET}.trades.caulk.trade`, LOST],
+  ]),
+  changed('a preset with a wrong cell in a fixed row', (pkg) => put(pkg, `${PRESET}.trades`, { caulk: { value: 100 }, rig: { practised: 'yes' }, swim: 5 }), [
+    [`${PRESET}.trades.caulk.value`, 'This can be at most 99.'],
+    [`${PRESET}.trades.rig.practised`, 'This must be true or false.'],
+    [`${PRESET}.trades.swim`, 'This must be an object.'],
+  ]),
+  changed('a preset with rows that are wrong', (pkg) => put(pkg, `${PRESET}.tools`, [
+    { id: 'a', tool: 'Adze', condition: 'sound', edge: 3 },
+    { tool: 'Maul' },
+    { id: 'c', condition: 'broken', edge: 21, weight: 4 },
+    'awl',
+    { id: '' },
+  ]), [
+    [`${PRESET}.tools.1.id`, 'This key is missing.'],
+    [`${PRESET}.tools.2.condition`, 'This is not one of the choices.'],
+    [`${PRESET}.tools.2.edge`, 'This can be at most 20.'],
+    [`${PRESET}.tools.3`, 'This must be an object.'],
+    [`${PRESET}.tools.4.id`, 'This cannot be empty.'],
+  ]),
+  changed('a preset with a row holding a cell for no column', (pkg) => put(pkg, `${PRESET}.tools`, [{ id: 'a', weight: 4 }]), [
+    [`${PRESET}.tools.0.weight`, LOST],
+  ]),
+  changed('a preset with list entries that are wrong', (pkg) => put(pkg, `${PRESET}.cargo`, [
+    { id: 'a', text: 'Tar', checked: true },
+    { id: 'b' },
+    { id: 'c', text: 'Rope', checked: 'yes', count: 3 },
+  ]), [
+    [`${PRESET}.cargo.1.text`, 'This key is missing.'],
+    [`${PRESET}.cargo.2.checked`, 'This must be true or false.'],
+  ]),
+  changed('a preset with a tick on a list that has no checkboxes', (pkg) => {
+    put(pkg, 'sheet.sections.6.checkable', false);
+    put(pkg, `${PRESET}.cargo`, [{ id: 'a', text: 'Tar', checked: true }]);
+  }, [[`${PRESET}.cargo.0.checked`, LOST]]),
+  changed('a preset with 501 list entries', (pkg) => put(pkg, `${PRESET}.cargo`, times(501, (i) => ({ id: `item-${i}`, text: '' }))), [
+    [`${PRESET}.cargo`, 'This list can hold at most 500 entries.'],
+  ]),
+  changed('the first preset wrong as well as the second', (pkg) => {
+    put(pkg, 'presets.0.data.grit', 150);
+    put(pkg, `${PRESET}.heft`, 4);
+  }, [['presets.0.data.grit', 'This can be at most 99.'], [`${PRESET}.heft`, NO_PART]]),
 ];

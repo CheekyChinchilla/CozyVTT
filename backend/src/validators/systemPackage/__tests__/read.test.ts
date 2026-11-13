@@ -56,7 +56,7 @@ describe('readSystemPackage', () => {
     const result = accepted(exampleBytes);
     expect(result.definition).toEqual(example);
     expect(result.canonical).toBe(canonicalJson(exampleCopy()));
-    expect(result.canonical).toBe(canonicalJson(result.definition as JsonValue));
+    expect(result.canonical).toBe(canonicalJson(result.definition as unknown as JsonValue));
     expect(result.checksum).toBe(packageChecksum(result.canonical));
     expect(result.checksum).toMatch(/^[0-9a-f]{64}$/);
   });
@@ -86,17 +86,27 @@ describe('readSystemPackage', () => {
     expect(readSystemPackage(padded).ok).toBe(true);
   });
 
-  it('accepts a file nested exactly as deep as the limit', () => {
+  it('reads a file nested exactly as deep as the limit, which is deeper than the format goes', () => {
     const pkg = exampleCopy();
     let deep: JsonValue = 1;
     for (let i = 0; i < 28; i++) deep = { a: deep };
     put(pkg, 'presets.1.data.deep', deep);
-    expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
+    // Not too deep to read, so it is read, and refused for what it holds.
+    expect(readSystemPackage(bytesOf(pkg))).toEqual({
+      ok: false,
+      issues: [{ path: 'presets.1.data.deep', reason: 'The sheet has no part with this id.' }],
+    });
   });
 
   it('accepts a package with only what the format requires', () => {
     const pkg = exampleCopy();
     for (const key of ['authors', 'description', 'tint', 'table', 'lookups', 'presets']) delete pkg[key];
+    // One formula of the example reads the lookup that went.
+    expect(readSystemPackage(bytesOf(pkg))).toEqual({
+      ok: false,
+      issues: [{ path: 'sheet.sections.2.fields.1.formula', reason: '"strain_table" names no lookup of the package.' }],
+    });
+    put(pkg, 'sheet.sections.2.fields.1.formula', 'strain.current * 10');
     expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
   });
 
@@ -117,6 +127,16 @@ describe('readSystemPackage', () => {
     expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
   });
 
+  it('accepts a roll and a formula that read a maximum the player writes', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.2.fields.0', { id: 'strain', label: 'Strain', type: 'resource' });
+    put(pkg, 'sheet.sections.1.fields.5.roll.dice', '1d6 + {strain.maximum}');
+    put(pkg, 'sheet.sections.1.fields.5.formula', 'floor(strain.maximum / 2)');
+    put(pkg, 'sheet.sections.1.fields.0.roll.target', 'grit + strain.maximum');
+    put(pkg, 'presets.1.data.strain', { current: 1, maximum: 8 });
+    expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
   it('accepts a computed field for the GM only, and rolls for the GM that read what is the GM\'s', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
@@ -124,6 +144,12 @@ describe('readSystemPackage', () => {
     put(pkg, 'sheet.sections.1.fields.5.roll.dice', '1d6 + {haul} + {luck}');
     put(pkg, 'sheet.sections.5.gmOnly', true);
     put(pkg, 'sheet.sections.5.rowRoll.dice', '1d6 + {edge} + {luck}');
+    expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
+  it('counts a preset\'s text as a sheet does: a symbol outside the first plane is one', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'presets.1.data.motto', '\u{1f525}'.repeat(1000));
     expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
   });
 
@@ -170,13 +196,14 @@ describe('readSystemPackage', () => {
 
   it('reads a zero written with a minus sign as zero wherever it is', () => {
     const text = JSON.stringify(exampleCopy())
-      .replace('"grit":40', '"grit":-0,"list":[1,-0,{"deep":-0.0}]')
+      .replace('"grit":40', '"grit":40,"luck":-0,"tools":[{"id":"a","edge":-0},{"id":"b","edge":-0.0}],"trades":{"caulk":{"value":-0}}')
       .replace('[0,3,"Fresh"]', '[-0,3,-0e0]');
     const result = accepted(Buffer.from(text));
-    const data = result.definition.presets?.[1].data as { grit: number; list: [number, number, { deep: number }] };
-    expect(Object.is(data.grit, 0)).toBe(true);
-    expect(Object.is(data.list[1], 0)).toBe(true);
-    expect(Object.is(data.list[2].deep, 0)).toBe(true);
+    const data = result.definition.presets?.[1].data as { luck: number; tools: { edge: number }[]; trades: { caulk: { value: number } } };
+    expect(Object.is(data.luck, 0)).toBe(true);
+    expect(Object.is(data.tools[0].edge, 0)).toBe(true);
+    expect(Object.is(data.tools[1].edge, 0)).toBe(true);
+    expect(Object.is(data.trades.caulk.value, 0)).toBe(true);
     const row = result.definition.lookups?.strain_table[0] ?? [];
     expect(Object.is(row[0], 0)).toBe(true);
     expect(Object.is(row[2], 0)).toBe(true);

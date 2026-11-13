@@ -1,14 +1,18 @@
 /**
  * Game system packages: the file format (schema.ts), the reader that turns a
  * file's bytes into a package or the reasons it is refused (read.ts), the
- * text and checksum a package is known by (canonical.ts), and the formulas
- * and dice texts a package holds (parts.ts).
+ * text and checksum a package is known by (canonical.ts), the formulas
+ * and dice texts a package holds (parts.ts), and the stage that reads the
+ * formulas (formulas.ts) and the one that holds its starting sheets to the
+ * sheet's schema (presets.ts).
  */
 
 export { readSystemPackage, PACKAGE_ISSUES_LISTED } from './read';
 export type { PackageIssue, PackageReadResult } from './read';
-export { canonicalJson, packageChecksum } from './canonical';
+export { canonicalJson, definitionChecksum, packageChecksum } from './canonical';
 export type { JsonValue } from './canonical';
+export { checkFormulas } from './formulas';
+export type { PackageFormulasResult } from './formulas';
 export { packageDiceStrings, packageFormulas, packageParts } from './parts';
 export type { PackageDiceString, PackageFormula, PackageFormulaKind, PackagePart } from './parts';
 export {

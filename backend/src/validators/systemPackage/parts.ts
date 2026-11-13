@@ -53,7 +53,7 @@ function rollOf(part: PackagePart['part']): { key: 'roll' | 'rowRoll'; roll: Pac
 /**
  * Every formula of a package as the file wrote it, unread, in the order the
  * file writes them. A formula is a text here; its grammar, its limits and
- * what it may name are for the code that reads formulas to check.
+ * what it may name are checked where formulas are read (formulas.ts).
  */
 export function packageFormulas(definition: SystemPackage): PackageFormula[] {
   return packageParts(definition).flatMap(({ path, part }): PackageFormula[] => {
@@ -88,6 +88,11 @@ export function dicePlaceholders(source: string): string[] {
 /** A dice text with `value` in place of each placeholder. */
 export function diceWithPlaceholders(source: string, value: string): string {
   return source.replace(PLACEHOLDER, value);
+}
+
+/** A dice text with the number `valueOf` gives for each placeholder in its place. */
+export function diceWithValues(source: string, valueOf: (placeholder: string) => number): string {
+  return source.replace(PLACEHOLDER, (_whole, placeholder: string) => String(valueOf(placeholder)));
 }
 
 export interface PackageDiceString {

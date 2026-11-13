@@ -115,6 +115,7 @@ Every section, field, table column, fixed row, select option, lookup and preset 
 | The ids of a select's options are unique within that select | Two selects can each have an option `none` |
 | The names of presets are unique among presets | Two presets cannot both be `blank` |
 | CozyVTT keeps these ids for its own use, so nothing in a package can take them | `retired`, `converted`, `sections`, `id`, `constructor`, `prototype` |
+| A [formula](#formulas) reads these three as words of its own, so no section, field, column, fixed row or lookup can have one as its id | `and`, `or`, `not` |
 
 Choose ids you will not want to change: other parts of the package refer to a field by its id.
 
@@ -146,7 +147,7 @@ A field is one entry of a `group`. Every field has an `id`, a `label` (up to 200
 | `boolean` | A checkbox | |
 | `select` | A choice from a list | `options` (required): 1 to 200 choices, each written as `{ "id": "pilot", "label": "Pilot" }`. The label, up to 200 characters, is what people read; the id is what a sheet holds for the choice. |
 | `computed` | A number or text worked out from other fields, which the player cannot type into | `formula` (required): a [formula](#formulas). `roll`: a [roll button](#rolls). |
-| `resource` | A value that is spent and regained | `max`: the maximum, as a number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. `temporary`: `true` if the resource also has temporary points. |
+| `resource` | A value that is spent and regained | `max`: the maximum, as a whole number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. A resource's numbers are whole: what a `max` formula comes to is rounded down, and if that is less than 0 or more than 999,999,999 there is no maximum. `temporary`: `true` if the resource also has temporary points. |
 
 Every field may also have `"gmOnly": true`, which marks it as for the GM alone.
 
@@ -160,8 +161,9 @@ A file is not a valid package when one of these reads a part marked `gmOnly`:
 | `table.hitPoints` does not name a GM-only resource |
 | `table.initiative` does not name a GM-only field, and the `expression` of its roll has no placeholder for one |
 | The `dice` of a roll on a field or table that is not GM-only has no placeholder for a GM-only field or resource |
+| A [formula](#formulas) on a part that is not GM-only names no GM-only field, resource or table: the `formula` of a computed field, the formula of a resource's `max`, and the `target` of a roll |
 
-The `dice` of a roll on a field or table that is itself GM-only may have a placeholder for anything. These four are the whole of the rule: a formula, a roll's `target` included, is not held to it.
+On a field, resource or table that is itself GM-only, the `dice` of a roll may have a placeholder for anything and a formula may name anything. A computed field that reads a GM-only part must therefore be GM-only too.
 
 A number the package writes (`min`, `max`, `default`, a fixed `max`) can be at most 999,999,999 either side of zero.
 
@@ -219,8 +221,10 @@ A **placeholder** in the dice text stands for a number from the character's shee
 | Placeholder | Stands for |
 |---|---|
 | `{grit}` | The value of the `number` or `computed` field `grit` |
-| `{stamina.current}` | A part of the resource `stamina`: `current`; `maximum` if the resource has a `max`; `temporary` if it has `"temporary": true` |
+| `{stamina.current}` | A part of the resource `stamina`: `current`; `maximum`, whether the package gives it or the player types it; `temporary` if the resource has `"temporary": true` |
 | `{edge}` in a `rowRoll` | The value of the `number` column `edge` in the row being rolled |
+
+A placeholder cannot name a `computed` field that can come to text (see [Text from a lookup](#text-from-a-lookup)).
 
 A placeholder stands for a whole number of its own: it has an operator or nothing on each side. `1d20 + {grit}` is right; `{grit}d6` and `1d{grit}` are not. The dice text must also be one the dice roller would take if every placeholder were 0, so `1d20 / {grit}` is not allowed, because it could divide by zero.
 
@@ -245,13 +249,99 @@ A formula is a line of arithmetic over the sheet, written as text. A package hol
 | `max` on a resource, as `{ "formula": "..." }` | The resource's maximum |
 | `target` on a `roll` or `rowRoll` | The number the roll is held against |
 
-A formula names a field by its id (`grit`), a part of a resource with a dot (`strain.current`), a cell of a fixed table by the table's id, the row's id and the column's id (`trades.caulk.value`), and a lookup as `lookup(strain_table, strain.current)`. The rows a player adds to a `free` table cannot be named by a formula, except by that table's own `rowRoll`.
-
 ```json
 { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)" }
 ```
 
-A package can hold at most 2,000 formulas.
+A package can hold at most 2,000 formulas. One formula is at most 500 characters long, holds at most 100 numbers, names and signs, and nests brackets, functions, `not` and leading minus signs at most 20 deep. A file with a formula CozyVTT cannot read is not a valid package, and the refusal says which formula and at which character.
+
+### What a formula can name
+
+| Written | What it reads |
+|---|---|
+| `grit` | The `number` field `grit`. In the same way, a `boolean` field (true or false) and a `computed` field (what its own formula comes to) |
+| `strain.current` | A part of the resource `strain`: `current`; `maximum`, whether the package gives it or the player types it; `temporary` if the resource has `"temporary": true` |
+| `trades.caulk.value` | One cell of a table with `fixed` rows: the table's id, the row's id, and the id of a `number` or `boolean` column |
+| `value`, in the `target` of a `rowRoll` | The `number` or `boolean` column `value` of the row being rolled |
+| `lookup(strain_table, strain.current)` | The [lookup](#lookups) `strain_table`, asked about the number after the comma |
+
+A formula cannot name a `text`, `longtext` or `select` field, a list, a whole resource or a whole table. The rows a player adds to a `free` table can be read only by that table's own `rowRoll`. A name that is none of the above makes the file an invalid package, and so does a lookup the package does not have.
+
+Formulas may read computed fields wherever they are in the file, but not in a circle: a formula cannot read its own value, directly or by way of other formulas.
+
+### What a formula can do
+
+| Written | Meaning |
+|---|---|
+| `7`, `2.5` | A number |
+| `+`, `-`, `*`, `/` | Add, subtract, multiply, divide |
+| `%` | The remainder of a division: `7 % 3` is 1. It has the sign of the number on the left, so `-7 % 3` is -1 |
+| `(` and `)` | Brackets: what is inside is worked out first |
+| `-grit` | A minus in front of a value |
+| `<`, `<=`, `>`, `>=`, `==`, `!=` | Less than, at most, more than, at least, equal to, not equal to. Each gives true or false |
+| `and`, `or`, `not` | Both are true, either is true, the opposite |
+| `if(condition, a, b)` | `a` when the condition is true, `b` when it is false |
+| `min(a, b)`, `max(a, b)` | The smallest, or the largest, of two or more values |
+| `floor(a)`, `ceil(a)` | `a` rounded down, or up, to a whole number |
+| `round(a)` | `a` rounded to the nearest whole number. A half rounds away from zero: `round(2.5)` is 3 and `round(-2.5)` is -3 |
+| `abs(a)` | `a` without its minus sign |
+| `clamp(a, low, high)` | `a`, but no lower than `low` and no higher than `high` |
+| `lookup(table, a)` | What the [lookup](#lookups) `table` gives for `a` |
+
+Without brackets, `*`, `/` and `%` are worked out before `+` and `-`, those before a comparison, a comparison before `not`, `not` before `and`, and `and` before `or`. Signs of the same rank are worked out from left to right.
+
+| Rule | Example |
+|---|---|
+| Comparisons do not chain | `1 < grit < 10` is refused. Write `1 < grit and grit < 10` |
+| Names are written in lowercase, exactly as the ids are | `Grit` is refused |
+| A formula holds no text | `"high"` is refused. Text comes only from a lookup |
+| A single `=` is not part of a formula | `grit = 5` is refused. `==` compares |
+| A number used as a condition is true unless it is 0 | `if(luck, 1, 2)` is 2 when `luck` is 0 |
+| A function's name can also be an id | With a field `min`, `min + 1` reads the field and `min(1, 2)` calls the function |
+
+Some examples, for a sheet where `grit` is 41, `knack` is 65, the checkbox `veteran` is true and the resource `strain` has 5 as its current value:
+
+| Formula | Comes to |
+|---|---|
+| `floor(grit / 2)` | 20 |
+| `grit % 10` | 1 |
+| `round(grit / 2)` | 21 |
+| `max(grit, knack) - min(grit, knack)` | 24 |
+| `clamp(grit + knack, 0, 99)` | 99 |
+| `if(veteran, grit + 10, grit)` | 51 |
+| `if(grit >= 40 and knack >= 40, 2, 1)` | 2 |
+| `lookup(strain_table, strain.current)` | Tired |
+
+The last one uses the lookup shown under [Lookups](#lookups).
+
+### When a formula has no answer
+
+A formula never stops a sheet from working. Where it has no answer it comes to nothing, and so does every formula that reads it. These have no answer:
+
+| What | Example |
+|---|---|
+| A field that holds no value yet | Grit, on a sheet where it is still empty |
+| A stored value its field does not allow: below `min`, above `max`, or with a fraction where `integer` is true | A Grit of 150 when `max` is 99 |
+| A division or a remainder by zero | `grit / 0` |
+| `clamp` with `low` above `high` | `clamp(grit, 10, 1)` |
+| A result too large to be a number | |
+| Arithmetic on true, false or text, a function given one, and a comparison where either side is not a number. `==` and `!=` also compare two true-or-false values | `veteran + 1` |
+| A lookup with no row for the number | |
+
+Three things do not pass the lack of an answer on. `if` works out only the branch it takes. `or` is true when either side is true, and `and` is false when either side is false, whatever the other side is.
+
+### Text from a lookup
+
+A [lookup](#lookups) may give text, so a computed field may come to text, as `strain_level` does in the example. Text can be passed on by `if` and by naming the field in another formula, and nothing else: arithmetic or a comparison on it has no answer.
+
+A number is needed in four places, so a formula that can come to text is refused in each:
+
+| Place | What is refused |
+|---|---|
+| The `target` of a `roll` or `rowRoll` | A target that can come to text |
+| The `max` of a resource | A maximum that can come to text |
+| A placeholder in a roll's `dice`, the initiative roll included | A placeholder for a computed field that can come to text |
+| `table.initiative`, as `{ "kind": "field", ... }` | A computed field that can come to text |
 
 ## What the table needs: `table`
 
@@ -260,7 +350,7 @@ The optional `table` key tells CozyVTT what the game table needs to know about a
 | Key | What it holds |
 |---|---|
 | `hitPoints` | The id of the `resource` that is the character's hit points, whatever your game calls them. |
-| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field; `{ "kind": "none" }` when the package gives no initiative rule. |
+| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field, which settles a character's turn only when it is a whole number; `{ "kind": "none" }` when the package gives no initiative rule. In the roll, a placeholder that has no whole number on a character's sheet counts as 0. |
 | `conditions` | The game's conditions: a list of up to 100 objects, each with a `name` (up to 60 characters) and an `abbreviation` (up to 4 characters). No two names are the same, whatever their letter case. |
 
 ## Lookups
@@ -288,7 +378,36 @@ A preset is a starting sheet a new character can begin from. `presets` is a list
 | `name` | required | The preset's own id, written like any other [id](#ids). |
 | `label` | required | Its name as people see it. Up to 200 characters. |
 | `description` | | A line about it. Up to 1,000 characters. |
-| `data` | required | An object with the values the sheet starts with, keyed by field id. `{}` is a blank sheet. |
+| `data` | required | An object with the values the sheet starts with; see below. `{}` gives no values. |
+
+A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset's `data`, so a preset only has to hold what differs. A package with no preset named `blank` still has a blank starting sheet: one that holds the defaults and nothing else.
+
+### What a preset's `data` holds
+
+`data` has a key for each part of the sheet it gives a value to, under the part's id: the id of a field, or of a `table`, `list`, `longtext` or `resource` section. Any part may be left out, and so may any value inside one.
+
+| Part | Its value is written as | Example |
+|---|---|---|
+| `text` field | Text of up to 1,000 characters; 1 to 200 for the field `sheet.nameField` names, which cannot be empty | `"motto": "Read the water first."` |
+| `longtext` field or section | Text of up to 100,000 characters | `"story": "Came down the coast in the autumn."` |
+| `number` field | A number within the field's `min` and `max`, and whole if `integer` is `true` | `"grit": 40` |
+| `boolean` field | `true` or `false` | `"veteran": true` |
+| `select` field | The `id` of one of its options | `"calling": "pilot"` |
+| `computed` field | Nothing: it is worked out, and a preset cannot give it a value | |
+| `resource` field or section | An object with `current`; with `maximum` only if the resource has no `max`; with `temporary` only if it has `"temporary": true`. Each is a whole number from 0 up | `"strain": { "current": 2 }` |
+| `list` section | A list of up to 500 entries, each an object with an `id`, a `text` of up to 1,000 characters and, if the list is `checkable`, `checked` as `true` or `false` | `"cargo": [{ "id": "a", "text": "Tar", "checked": false }]` |
+| `table` section with `free` rows | A list of up to 1,000 rows, each an object with an `id` and a value for any of the columns, under the column's id | `"tools": [{ "id": "a", "tool": "Adze", "condition": "sound", "edge": 3 }]` |
+| `table` section with `fixed` rows | An object with a key for any of the rows, under the row's id, each an object with a value for any column that is not a `label` column | `"trades": { "caulk": { "value": 30, "practised": true } }` |
+
+A cell of a table is written as a field of the same type is: text of up to 1,000 characters in a `text` column, a number within `min` and `max` in a `number` column, `true` or `false` in a `boolean` column, an option's `id` in a `select` column.
+
+The `id` of a list entry or of a row in a `free` table is text of 1 to 100 characters that tells the entries apart, so give each its own: `"a"`, `"b"` and so on will do.
+
+Text in a preset is counted as everywhere in this guide: an emoji made of one symbol is one character.
+
+Beside the parts, `data` may hold `themeColor`, the colour of the sheet's header, as a colour written like `#336699`.
+
+A file is not a valid package when a preset holds anything else: a key that is no part of the sheet, a value of the wrong kind or outside what its part allows, a row a `fixed` table does not have, a cell for a column the table does not have or for a `label` column, or a part of a resource that the resource does not keep. A preset holds exactly what a character's sheet would keep.
 
 ## Limits
 

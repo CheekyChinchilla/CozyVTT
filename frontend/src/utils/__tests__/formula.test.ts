@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { FORMULA_LIMITS, evaluateFormula, formulaReferences, isFormula, orderFormulas, parseFormula } from '../formula';
+import {
+  FORMULA_LIMITS, FORMULA_WORDS, evaluateFormula, formulaMayBeText, formulaReferences, isFormula, orderFormulas, parseFormula,
+} from '../formula';
 import type { Formula, FormulaScope, FormulaValue } from '../formula';
 
 /**
@@ -541,6 +543,99 @@ describe('evaluateFormula', () => {
       worth('constructor + a.b.c + lookup(prototype, 2 + 3)', scope);
       expect(seen).toEqual([['constructor'], ['a.b.c'], ['prototype', 5]]);
     });
+  });
+});
+
+describe('the words a formula keeps', () => {
+  it('are and, or and not, which no reference can be', () => {
+    expect([...FORMULA_WORDS]).toEqual(['and', 'or', 'not']);
+    expect(Object.isFrozen(FORMULA_WORDS)).toBe(true);
+    for (const word of FORMULA_WORDS) {
+      expect(parseFormula(word).ok).toBe(false);
+      expect(formulaReferences(parsed(`${word}x + x${word} + a.${word}`)).fields).toEqual([`${word}x`, `x${word}`, `a.${word}`]);
+    }
+  });
+
+  it('do not include the functions, whose names are references where no bracket follows', () => {
+    for (const name of ['if', 'min', 'max', 'floor', 'ceil', 'round', 'abs', 'clamp', 'lookup']) {
+      expect(FORMULA_WORDS).not.toContain(name);
+      expect(formulaReferences(parsed(`${name} + 1`)).fields).toEqual([name]);
+    }
+  });
+});
+
+describe('formulaMayBeText', () => {
+  /** Whether a formula may come to text when the named fields and tables may. */
+  const mayBeText = (source: string, fields: string[] = [], lookups: string[] = []): boolean =>
+    formulaMayBeText(parsed(source), { field: (reference) => fields.includes(reference), lookup: (table) => lookups.includes(table) });
+
+  it.each([
+    ['7', false],
+    ['grit', false],
+    ['grit + level', false],
+    ['lookup(ranks, grit)', false],
+    ['if(grit > 3, 1, 2)', false],
+    ['min(grit, 4)', false],
+  ])('%s cannot, when nothing it reads can', (source, expected) => {
+    expect(mayBeText(source)).toBe(expected);
+  });
+
+  it.each([
+    ['level', true],
+    ['(level)', true],
+    ['lookup(names, grit)', true],
+    ['if(grit > 3, level, 2)', true],
+    ['if(grit > 3, 2, lookup(names, grit))', true],
+    ['if(a, if(b, 1, if(c, 2, level)), 3)', true],
+    // Text gives null in arithmetic, a comparison, a condition and a function, so none of these can.
+    ['level + 1', false],
+    ['-level', false],
+    ['not level', false],
+    ['level == 1', false],
+    ['level and grit', false],
+    ['floor(level)', false],
+    ['min(level, lookup(names, grit))', false],
+    ['if(level, 1, 2)', false],
+    ['if(lookup(names, grit), 1, 2)', false],
+    ['lookup(ranks, lookup(names, grit))', false],
+    ['lookup(ranks, level)', false],
+  ])('%s, when level and the table names may be text: %s', (source, expected) => {
+    expect(mayBeText(source, ['level'], ['names'])).toBe(expected);
+  });
+
+  it('asks about each reference and table as it is written', () => {
+    const asked: string[] = [];
+    formulaMayBeText(parsed('if(a, hp.current, if(b, skills.climb.value, lookup(constructor, c)))'), {
+      field: (reference) => { asked.push(`field ${reference}`); return false; },
+      lookup: (table) => { asked.push(`lookup ${table}`); return false; },
+    });
+    expect(asked).toEqual(['field hp.current', 'field skills.climb.value', 'lookup constructor']);
+  });
+
+  it('takes an answer that throws, or is no boolean, as text, and does not throw', () => {
+    const throws = () => { throw new Error('no'); };
+    expect(formulaMayBeText(parsed('level'), { field: throws, lookup: throws })).toBe(true);
+    expect(formulaMayBeText(parsed('lookup(names, 1)'), { field: throws, lookup: throws })).toBe(true);
+    expect(formulaMayBeText(parsed('level + 1'), { field: throws, lookup: throws })).toBe(false);
+    const odd = { field: () => 'yes', lookup: () => 1 } as unknown as Parameters<typeof formulaMayBeText>[1];
+    expect(formulaMayBeText(parsed('level'), odd)).toBe(true);
+    expect(formulaMayBeText(parsed('level'), null as unknown as Parameters<typeof formulaMayBeText>[1])).toBe(true);
+    expect(formulaMayBeText(parsed('1'), null as unknown as Parameters<typeof formulaMayBeText>[1])).toBe(false);
+  });
+
+  it('answers false for what is no formula', () => {
+    const always = { field: () => true, lookup: () => true };
+    for (const odd of [null, undefined, 'level', 7, {}, { source: 'level' }, { ...parsed('level') }]) {
+      expect(formulaMayBeText(odd as unknown as Formula, always)).toBe(false);
+    }
+  });
+
+  it('answers a formula of as many tokens as one may have, nested all the way', () => {
+    // Each level is seven tokens, and the name at the bottom one more.
+    const levels = Math.floor((FORMULA_LIMITS.tokens - 1) / 7);
+    const deep = `${'if(a, 1, '.repeat(levels)}level${')'.repeat(levels)}`;
+    expect(mayBeText(deep, ['level'])).toBe(true);
+    expect(mayBeText(deep)).toBe(false);
   });
 });
 
