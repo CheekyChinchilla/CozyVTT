@@ -98,7 +98,7 @@ See [ARCHITECTURE.md → Theming](ARCHITECTURE.md#theming) for the full token li
 
 ### Adding a New Game System
 
-Adding a new tabletop game system is one of the most valuable contributions. Follow the step-by-step guide in [docs/GAME_SYSTEMS.md](GAME_SYSTEMS.md) — it covers every file you need to create and how they fit together.
+Adding a new tabletop game system is one of the most valuable contributions. Follow the guide in [docs/GAME_SYSTEMS.md](GAME_SYSTEMS.md): it covers what a system is in the code, every file you need to create and how they fit together.
 
 ---
 

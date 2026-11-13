@@ -631,6 +631,13 @@ Some of those deserve a note:
   end. The file sets `DATABASE_URL` to that schema before it loads the app,
   with `require` (see TypeScript below), because the app's database client
   reads it once.
+- **A game system is named only by its registry.** `backend/src/__tests__/keepInStep.test.ts`
+  reads every source file of both projects and fails for one that writes a
+  system's identifier outside the two `game-systems/` folders,
+  `utils/rules/systemRules.ts`, the `legacy/` folders, a system's own files
+  and the few others its `ALLOWED` list gives a reason for. Code that needs
+  to know something about a system asks `systemEntry`
+  ([GAME_SYSTEMS.md](GAME_SYSTEMS.md#how-a-game-system-is-wired)).
 - **Facts written in more than one place are tested, not trusted.** `backend/src/__tests__/keepInStep.test.ts`
   fails when a file the nginx service mounts on its own (`nginx/nginx.conf`,
   `nginx/locations.conf`, `nginx/trusted-proxies.envsh`, read from the
