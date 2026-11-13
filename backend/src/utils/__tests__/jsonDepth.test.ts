@@ -1,4 +1,4 @@
-import { JSON_DEPTH_MAX, jsonNestsDeeperThan } from '../jsonDepth';
+import { JSON_DEPTH_MAX, jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '../jsonDepth';
 import { IMPORT_LIMITS } from '../../validators/campaignImport';
 
 describe('jsonNestsDeeperThan', () => {
@@ -12,5 +12,15 @@ describe('jsonNestsDeeperThan', () => {
   it('is asked with one limit by everything that reads a file from outside', () => {
     expect(JSON_DEPTH_MAX).toBe(32);
     expect(IMPORT_LIMITS.MAX_JSON_DEPTH).toBe(JSON_DEPTH_MAX);
+  });
+});
+
+describe('jsonHoldsMoreValuesThan', () => {
+  it('counts the values and members outside strings, and stops at the limit', () => {
+    expect(jsonHoldsMoreValuesThan('[1,2,3]', 3)).toBe(false);
+    expect(jsonHoldsMoreValuesThan('[1,2,3,4]', 3)).toBe(true);
+    expect(jsonHoldsMoreValuesThan('{"a":1,"b":[2,3]}', 3)).toBe(false);
+    expect(jsonHoldsMoreValuesThan(JSON.stringify({ note: 'a, b, c, d, e' }), 1)).toBe(false);
+    expect(jsonHoldsMoreValuesThan(JSON.stringify({ note: 'a \\" , , , ,' }), 1)).toBe(false);
   });
 });
