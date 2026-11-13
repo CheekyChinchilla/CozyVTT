@@ -1696,7 +1696,20 @@ Then restart the backend the way you run it.
 
 If the migration fails again, take the last lines of the log and open an issue with them. To have a working instance meanwhile, go back to the version you came from, as [Going back to the version you came from](#going-back-to-the-version-you-came-from) describes.
 
-One message means starting again will not help: `Rows name a game system CozyVTT does not know`, followed by a count for each kind of row. 1.8.0's migration looks for it before it changes anything, so your data is as it was. A campaign, character, template or creature holds a game system that is none of CozyVTT's own, which only an edit made to the database by hand can put there. Open an issue with the message, and go back to the version you came from meanwhile.
+One message means starting again will not help: `Rows name a game system CozyVTT does not know`, followed by a count for each kind of row. 1.8.0's migration looks for it before it changes anything, so your data is as it was. A campaign, character, template or creature holds a game system that is none of CozyVTT's own, which only an edit made to the database by hand can put there. Open an issue with the message.
+
+To have a working instance meanwhile, go back to 1.7.0. No backup needs restoring, because nothing was changed, but the note of the unfinished migration has to be cleared first, while the newer version's files are still in place. Checking out 1.7.0 with the note still there leaves the backend restarting as before, since 1.7.0 stops at the same note. From the CozyVTT folder:
+
+```bash
+docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate resolve --rolled-back 20261113200959_add_installed_game_systems
+git checkout v1.7.0
+docker compose up -d --build
+```
+
+1. The first line clears the note. It should say the migration is marked as rolled back.
+2. `git checkout v1.7.0` puts the older version's files in place, and the last line builds and starts it. `docker compose ps` should show the backend as `healthy` within a minute or two, and everything is as it was before the upgrade.
+
+Without Docker, run `npx prisma migrate resolve --rolled-back 20261113200959_add_installed_game_systems` from the `backend` folder, then `git checkout v1.7.0`, then the commands under [Without Docker](#without-docker) from `cd backend` on. To upgrade again later, run `git checkout main` before `git pull origin main`; the migration stops with the same message until the rows it counts are corrected.
 
 ### A container stops with "Permission denied", "Operation not permitted" or "Read-only file system"
 
@@ -1795,7 +1808,7 @@ Database migrations run automatically via `prisma migrate deploy` on every start
 
 ### Going back to the version you came from
 
-A release's **Upgrading** notes say how to go back from it. Where the release changed the database, the older version cannot read it, and going back means restoring the backup you took before the upgrade. That is so for 1.7.0: 1.6.0 and older know neither the new names of the game systems and the GM's role nor the rebuilt Horror d100 sheet. It is so for 1.8.0 too, which keeps the game systems in a table of their own that 1.7.0 does not know; 1.8.0 also has a second way back that keeps what you did since the upgrade, described [below](#going-back-from-180-without-a-restore-optional). Everything done since the upgrade goes with the restore.
+A release's **Upgrading** notes say how to go back from it. Where the release changed the database, the older version cannot read it, and going back means restoring the backup you took before the upgrade. That is so for 1.7.0: 1.6.0 and older know neither the new names of the game systems and the GM's role nor the rebuilt Horror d100 sheet. It is so for 1.8.0 too, which keeps the game systems in a table of their own that 1.7.0 does not know; For that change 1.8.0 also has a second way back, which keeps what you did since the upgrade, described [below](#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional). Everything done since the upgrade goes with the restore.
 
 From the CozyVTT folder, with your own backup's name in the second line and the version you came from in the third:
 
@@ -1825,9 +1838,9 @@ Afterwards, have everyone reload their CozyVTT tabs: a page still open from the 
 
 Campaign archives and character files go forward only, too. A file exported by an older version imports into a newer one. One exported by 1.7.0 names the game systems by their new names, so 1.6.0 and older refuse such a character file, and import such a campaign archive with no game system and without its drawings for the GM alone.
 
-#### Going back from 1.8.0 without a restore (optional)
+#### Putting the game systems back as 1.7.0 keeps them, without a restore (optional)
 
-Restoring the backup, above, always works. This way is for an instance that has been played on since the upgrade to 1.8.0 and wants to keep that play. It runs a script that puts the database back the way 1.7.0 keeps it. Every campaign, character, template and creature keeps its game system. One thing is lost: the target and the outcome noted on dice rolls made since the upgrade. The rolls and their totals stay.
+Restoring the backup, above, always works. This way is for an instance that has been played on since the upgrade to 1.8.0 and wants to keep that play. It runs a script that takes back one change to the database, the one that gave the game systems a table of their own, and covers nothing else: if 1.8.0's **Upgrading** notes name another change to the database, they say whether this way is still enough. Every campaign, character, template and creature keeps its game system. One thing is lost: the target and the outcome noted on dice rolls made since the upgrade. The rolls and their totals stay.
 
 The script needs every game system package you imported to be removed first, from the Admin Panel. If one is still installed it stops and changes nothing.
 

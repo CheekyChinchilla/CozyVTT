@@ -464,9 +464,13 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > `createIsolatedSchema` and needs the rows calls it with its own client.
 
 > **A push that stops for data loss.** `db push` stops, changing nothing,
-> when the schema drops a column that holds values, as it does on a test
-> database last pushed from a branch older than 1.8.0's migration
-> (`SystemSettings.timezone`). The test database is a throwaway, so drop it
+> when the schema drops a column that holds values. It does on a test
+> database last pushed from a branch older than 1.8.0's migration, for
+> `SystemSettings.timezone` where the settings row is there, and for the
+> `gameSystem` column of any of `Campaign`, `Character`, `CharacterTemplate`
+> and `CreatureTemplate` that holds a row with a system: a push changes a
+> column's type by dropping the column and adding it again. With those
+> tables empty it goes through. The test database is a throwaway, so drop it
 > and push again:
 > `docker exec cozyvtt-test-pg psql -U cozyvtt -d postgres -c 'DROP DATABASE cozyvtt_test' -c 'CREATE DATABASE cozyvtt_test'`.
 > Never answer it with `--accept-data-loss` on a database you want to keep.

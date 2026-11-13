@@ -53,7 +53,7 @@ CREATE INDEX "PasswordResetToken_token_idx" ON "PasswordResetToken"("token");
 
 ALTER TABLE "SystemSettings" ADD COLUMN "timezone" TEXT NOT NULL DEFAULT 'UTC';
 
--- So that 1.7.0 finds only migrations it has, and a later upgrade runs this one again.
+-- So that a later upgrade runs the migration again.
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261113200959_add_installed_game_systems';
 
 COMMIT;

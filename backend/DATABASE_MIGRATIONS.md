@@ -328,10 +328,10 @@ about; the list is not exhaustive.
      first, and stops with "A game system package is still installed." and
      nothing changed if one is there. It puts the enum and the four columns
      back as they were, every value kept, drops the table, the two `DiceRoll`
-     columns and the eleven indexes of steps 4 and 7, recreates the two
+     columns and the ten indexes of steps 4 and 7, recreates the two
      indexes of step 8, adds `SystemSettings.timezone` again as `UTC`, and
-     removes the migration from Prisma's record, so the older version finds
-     only migrations it has and a later upgrade runs this one again. What it
+     removes the migration from Prisma's record, so a later upgrade runs
+     this one again (the older version starts with or without the record). What it
      loses: the target and outcome of rolls (the rolls, their totals and
      their breakdowns stay), and a timezone other than `UTC`, whose old value
      is in the system log. It covers this migration alone. With the backend
@@ -566,6 +566,17 @@ way as the `resolve` command above, and open an issue with both. If you have to
 get back to a working instance first, go back to the version you came from with
 the backup taken before the upgrade (see
 [Going back to the version you came from](../docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from)).
+
+Where the migration failed with nothing changed, as
+`20261113200959_add_installed_game_systems` does when its first step stops it
+with `Rows name a game system CozyVTT does not know`, the older version runs
+on the database as it is and no backup needs restoring. Run the `resolve`
+command above first, with the newer version's files in place, and only then
+check out the older version: its own `migrate deploy` stops at a record of a
+failed migration (P3009) just as the newer one does, and finds nothing
+pending once the record is marked rolled back.
+[The backend keeps restarting, and its log says `Migration failed`](../docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed)
+gives the commands.
 
 ### Migration conflicts (development only)
 
