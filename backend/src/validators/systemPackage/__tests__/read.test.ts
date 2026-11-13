@@ -97,6 +97,12 @@ describe('readSystemPackage', () => {
   it('accepts a package with only what the format requires', () => {
     const pkg = exampleCopy();
     for (const key of ['authors', 'description', 'tint', 'table', 'lookups', 'presets']) delete pkg[key];
+    // One formula of the example reads the lookup that went.
+    expect(readSystemPackage(bytesOf(pkg))).toEqual({
+      ok: false,
+      issues: [{ path: 'sheet.sections.2.fields.1.formula', reason: '"strain_table" names no lookup of the package.' }],
+    });
+    put(pkg, 'sheet.sections.2.fields.1.formula', 'strain.current * 10');
     expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
   });
 

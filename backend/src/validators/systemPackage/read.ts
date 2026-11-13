@@ -7,11 +7,14 @@
  * anything parses it; then to how many values it holds exactly and how
  * long its lists are; then to the keys and
  * text no package may hold; then to the format, a part at a time (shape.ts,
- * schema.ts); then to what one part says of another (check.ts). Each stage runs only on what
+ * schema.ts); then to what one part says of another (check.ts); then to its
+ * formulas, each read by the formula language and held to what it may name
+ * (formulas.ts). Each stage runs only on what
  * the stage before let through, and nothing in the file is run, fetched or
  * put into a reason beyond an id.
  *
- * A formula is still text when this answers: nothing here reads one.
+ * A formula is still the text the file gave when this answers. Reading them
+ * proves they can be read; what was read is not kept.
  */
 
 import { isUtf8 } from 'buffer';
@@ -23,6 +26,7 @@ import {
 import { JSON_DEPTH_MAX, jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '../../utils/jsonDepth';
 import { canonicalJson, packageChecksum, type JsonValue } from './canonical';
 import { checkPackage } from './check';
+import { checkFormulas } from './formulas';
 import { PACKAGE_ISSUES_LISTED, packageIssue as issue, type PackageIssue, type PackagePath } from './issues';
 import { PACKAGE_FORMAT, SCHEMA_REASONS, SystemPackageSchema, type SystemPackage } from './schema';
 import { shapeIssues, type ShapeIssue } from './shape';
@@ -323,6 +327,9 @@ function read(bytes: Buffer): PackageReadResult {
 
   const issues = checkPackage(parsed.data);
   if (issues.length > 0) return refused(issues);
+
+  const formulas = checkFormulas(parsed.data);
+  if (!formulas.ok) return refused(formulas.issues);
 
   // The schema is strict and changes nothing, so the file's own values are
   // the definition's, and its canonical text is the package's.

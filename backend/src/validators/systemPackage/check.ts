@@ -6,7 +6,7 @@
  * every player sees reading what is for the GM only.
  *
  * Formulas are not read here. What a formula names, and whether formulas
- * read each other in a circle, is for the code that reads formulas.
+ * read each other in a circle, is the next stage's to check (formulas.ts).
  */
 
 import {
@@ -248,7 +248,9 @@ function placeholderRead(
  * Each dice text: its placeholders name numbers the sheet has, none of them
  * for the GM only unless the roll is, each stands as a number of its own,
  * and the text with 0 for each is a roll the dice roller takes. Whether a
- * formula reads what is for the GM only is for the code that reads formulas.
+ * formula reads what is for the GM only, and whether a placeholder names a
+ * computed field that can come to text, is the next stage's to check
+ * (formulas.ts).
  */
 function checkDice(definition: SystemPackage, byId: Map<string, PackagePart['part']>, issues: Issues): void {
   for (const { path, source, table, gmOnly } of packageDice(definition)) {

@@ -8,7 +8,8 @@
  * nothing in, so a package that passes is, value for value, the file.
  *
  * A formula (a computed field's, a resource's maximum, a roll's target) is
- * kept as the text the file gave. This schema does not read it.
+ * kept as the text the file gave. This schema does not read it; formulas.ts
+ * does, once everything else has passed.
  *
  * What one part of a package says of another (an id used twice, a name
  * field that is no text field) is checked afterwards, in check.ts.

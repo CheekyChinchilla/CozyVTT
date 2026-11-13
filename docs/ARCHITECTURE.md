@@ -1432,6 +1432,23 @@ User edits sheet → editor calls onSave(data, showToast?, tokenImageUrl?)
 
 ---
 
+### Game system packages
+
+A game system package is one JSON file that describes a game system as data ([GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the authors' guide). Nothing installs one yet: what exists is the reader, in `backend/src/validators/systemPackage/`, which turns a file's bytes into a package or the reasons it is refused.
+
+`readSystemPackage(bytes)` treats the file as hostile whoever uploads it and never throws. Its stages run in this order, each only on what the one before let through:
+
+| Stage | Where | What it holds the file to |
+|---|---|---|
+| Size, encoding, nesting, a first count | `read.ts`, `utils/jsonDepth.ts` | 1 MB, UTF-8, 32 levels, and no more commas than 200,000 values need, all before anything parses it |
+| Parsing and an exact count | `read.ts` | Readable JSON, one object, 200,000 values, no list or object larger than any the format has |
+| Keys and text no package may hold | `read.ts` | No key named `__proto__`, `constructor` or `prototype`; no control or invisible format characters; no number too large to read |
+| The format | `shape.ts`, `schema.ts` | The strict Zod schema, checked a part at a time so a file of many wrong values cannot make Zod build an issue for each |
+| What one part says of another | `check.ts` | Ids used once, the name field a text field, hit points a resource, every dice text one the dice roller takes with 0 for each placeholder, nothing the table reads being for the GM only |
+| Formulas | `formulas.ts`, `utils/rules/packageSheet.ts` | Every formula read by the formula language and held to what it may name (see [Package sheets](#package-sheets)), and no placeholder or initiative field naming a computed field that can come to text |
+
+A refusal lists at most 50 issues, each a path and a fixed sentence (`issues.ts`): a reason repeats nothing of the file but an id, and a key of the file's own is written into a path in quotes, in a few safe characters and cut short. An accepted file answers with the package, its canonical text (`canonical.ts`: keys sorted, no white space) and the SHA-256 of that text. The package holds each formula as the text the file gave; the formula stage reads them to prove they can be read and keeps nothing.
+
 ## Key Design Decisions
 
 ### Why express-session instead of JWT?

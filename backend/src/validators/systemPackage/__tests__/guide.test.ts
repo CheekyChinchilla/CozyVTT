@@ -8,6 +8,10 @@ import { parseDiceExpression } from '../../../utils/dice-parser';
 import * as limits from '../../game-systems/sheetLimits';
 import { JSON_DEPTH_MAX } from '../../../utils/jsonDepth';
 import { TOKEN_LIMITS } from '../../tokenLimits';
+import { FORMULA_LIMITS, FORMULA_WORDS, parseFormula, type FormulaValue } from '../../../utils/formula';
+import { checkFormulas } from '../formulas';
+import { put } from '../__fixtures__/refused/cases';
+import type { JsonValue } from '../canonical';
 
 const root = path.join(__dirname, '../../../../..');
 const guide = fs.readFileSync(path.join(root, 'docs/GAME_SYSTEM_PACKAGES.md'), 'utf8');
@@ -178,6 +182,90 @@ describe('the package authors\' guide', () => {
     expect([...rowsByName('## Presets').keys()].sort()).toEqual(Object.keys(PACKAGE_PIECES.preset.shape).sort());
     expect([...rowsByName('## Rolls').keys()].filter((name) => !(PACKAGE_DICE_CHECKS as readonly string[]).includes(name)).sort())
       .toEqual(Object.keys(PACKAGE_SHAPES.roll.shape).sort());
+  });
+
+  describe('on formulas', () => {
+    const FORMULA = 'sheet.sections.1.fields.3';
+
+    /** What a formula comes to on the guide's sheet, as the computed field Grit, hard going of the example. */
+    function worked(formula: string): FormulaValue | undefined {
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, `${FORMULA}.formula`, formula);
+      put(pkg, `${FORMULA}.roll.target`, 'grit');
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
+      if (!read.ok) throw new Error(`${formula} is refused: ${JSON.stringify(read.issues)}`);
+      const formulas = checkFormulas(read.definition);
+      if (!formulas.ok) throw new Error(`${formula} is refused`);
+      return formulas.sheet.compute({ grit: 41, knack: 65, veteran: true, strain: { current: 5 } }).get('grit_half');
+    }
+
+    it('gives the limits of one formula as the formula language has them', () => {
+      const n = (value: number) => value.toLocaleString('en-US');
+      expect(section('## Formulas')).toContain(
+        `One formula is at most ${n(FORMULA_LIMITS.length)} characters long, holds at most ${n(FORMULA_LIMITS.tokens)} numbers, names and signs, `
+        + `and nests brackets, functions, \`not\` and leading minus signs at most ${n(FORMULA_LIMITS.depth)} deep.`,
+      );
+    });
+
+    it('lists the words a formula keeps, as ids nothing can have', () => {
+      const row = rows('## Ids').find((cells) => cells[0].includes('words of its own'));
+      expect(row?.[1]).toBe(FORMULA_WORDS.map((word) => `\`${word}\``).join(', '));
+    });
+
+    it('lists the functions a formula can call, each one the formula language takes', () => {
+      const named = [...new Set(rows('### What a formula can do').flatMap((cells) => [...cells[0].matchAll(/`([a-z]+)\(/g)].map((match) => match[1])))].sort();
+      expect(named).toEqual(['abs', 'ceil', 'clamp', 'floor', 'if', 'lookup', 'max', 'min', 'round']);
+      for (const name of named) expect(parseFormula(`${name}(`)).toMatchObject({ ok: false, reason: expect.not.stringContaining('not a function') });
+      // A name with a bracket after it that the table does not list is no function.
+      for (const name of ['sqrt', 'pow', 'sum', 'avg', 'mod', 'sign', 'trunc', 'random', 'not', 'and', 'or']) {
+        expect(parseFormula(`${name}(1)`).ok).toBe(name === 'not');
+      }
+    });
+
+    it('works each of its examples out to what it prints', () => {
+      const examples = rows('### What a formula can do').filter((cells) => cells.length === 2 && /^`[^`]+`$/.test(cells[0]) && /^(-?\d+|[A-Z][a-z]+)$/.test(cells[1]));
+      expect(examples.length).toBeGreaterThanOrEqual(8);
+      for (const [formula, result] of examples) expect([formula, String(worked(formula.slice(1, -1)))]).toEqual([formula, result]);
+    });
+
+    it('works the examples in its sentences out to what they say', () => {
+      expect(worked('7 % 3')).toBe(1);
+      expect(worked('-7 % 3')).toBe(-1);
+      expect(worked('round(2.5)')).toBe(3);
+      expect(worked('round(-2.5)')).toBe(-3);
+      expect(section('### What a formula can do')).toContain('`7 % 3` is 1');
+      expect(section('### What a formula can do')).toContain('`-7 % 3` is -1');
+      expect(section('### What a formula can do')).toContain('`round(2.5)` is 3 and `round(-2.5)` is -3');
+    });
+
+    it('refuses what its rules say is refused, and takes what they say to write', () => {
+      const text = section('### What a formula can do');
+      const refused = [...text.matchAll(/`([^`]+)` is refused/g)].map((match) => match[1]);
+      expect(refused).toEqual(['1 < grit < 10', 'Grit', '"high"', 'grit = 5']);
+      for (const formula of refused) expect([formula, parseFormula(formula).ok]).toEqual([formula, false]);
+      const written = [...text.matchAll(/Write `([^`]+)`/g)].map((match) => match[1]);
+      expect(written).toEqual(['1 < grit and grit < 10']);
+      for (const formula of written) expect(worked(formula)).toBe(false);
+    });
+
+    it('gives no answer for each example it says has none', () => {
+      const examples = rows('### When a formula has no answer').filter((cells) => /^`[^`]+`$/.test(cells[1] ?? ''));
+      expect(examples.map((cells) => cells[1])).toEqual(['`grit / 0`', '`clamp(grit, 10, 1)`', '`veteran + 1`']);
+      for (const cells of examples) expect([cells[1], worked(cells[1].slice(1, -1))]).toEqual([cells[1], null]);
+    });
+
+    it('says a formula is held to the GM-only rule, as the reader holds it', () => {
+      expect(guide).not.toContain('is not held to it');
+      expect(section('### For the GM alone')).toContain('A [formula](#formulas) on a part that is not GM-only names no GM-only field, resource or table');
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+      put(pkg, `${FORMULA}.formula`, 'grit + luck');
+      expect(readSystemPackage(Buffer.from(JSON.stringify(pkg)))).toMatchObject({ ok: false, issues: [{ path: `${FORMULA}.formula` }] });
+    });
+
+    it('names the parts of a resource a formula reads as a placeholder reads them', () => {
+      for (const part of PACKAGE_RESOURCE_PARTS) expect(section('### What a formula can name')).toContain(`\`${part}\``);
+    });
   });
 
   it('gives the dice roller\'s own limits', () => {

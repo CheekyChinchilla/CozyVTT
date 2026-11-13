@@ -53,7 +53,7 @@ function rollOf(part: PackagePart['part']): { key: 'roll' | 'rowRoll'; roll: Pac
 /**
  * Every formula of a package as the file wrote it, unread, in the order the
  * file writes them. A formula is a text here; its grammar, its limits and
- * what it may name are for the code that reads formulas to check.
+ * what it may name are checked where formulas are read (formulas.ts).
  */
 export function packageFormulas(definition: SystemPackage): PackageFormula[] {
   return packageParts(definition).flatMap(({ path, part }): PackageFormula[] => {

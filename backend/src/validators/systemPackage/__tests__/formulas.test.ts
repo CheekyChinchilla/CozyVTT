@@ -1,0 +1,186 @@
+import fs from 'fs';
+import path from 'path';
+import { bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { checkFormulas } from '../formulas';
+import { PACKAGE_ISSUES_LISTED, readSystemPackage } from '../read';
+import { packageFormulas } from '../parts';
+import { PACKAGE_MAX_BYTES } from '../../game-systems/sheetLimits';
+import type { JsonValue } from '../canonical';
+
+const exampleBytes = fs.readFileSync(path.join(__dirname, '../__fixtures__/examplePackage.json'));
+
+/** A package file read, which the test expects to be accepted. */
+function accepted(bytes: Buffer) {
+  const result = readSystemPackage(bytes);
+  if (!result.ok) throw new Error(`refused: ${JSON.stringify(result.issues)}`);
+  return result;
+}
+
+function sheetOf(bytes: Buffer) {
+  const formulas = checkFormulas(accepted(bytes).definition);
+  if (!formulas.ok) throw new Error(`refused: ${JSON.stringify(formulas.issues)}`);
+  return formulas.sheet;
+}
+
+/** The example with `change` made to it, as its bytes. */
+function changed(change: (pkg: { [key: string]: JsonValue }) => void): Buffer {
+  const pkg = exampleCopy();
+  change(pkg);
+  return bytesOf(pkg);
+}
+
+// A harbour pilot some way into a voyage.
+const pilot = {
+  name: 'Maren Tolk',
+  calling: 'pilot',
+  grit: 40,
+  knack: 65,
+  nerve: 55,
+  strain: { current: 5 },
+  stamina: { current: 6 },
+  trades: { caulk: { value: 30, practised: true }, forecast: { value: 71 } },
+  tools: [{ id: 'row-a', tool: 'Sounding line', condition: 'sound', edge: 2 }],
+};
+
+describe('the formulas of the example package', () => {
+  const sheet = sheetOf(exampleBytes);
+
+  it('computes each value after what it reads', () => {
+    expect([...sheet.order].sort()).toEqual(['grit_half', 'haul', 'knack_tens', 'stamina.maximum', 'strain_level']);
+    // Half of 40; the tens of 65; 40 over 20; strain 5 is Tired; 40 and 55 make 95, a tenth of which is 9.
+    expect(Object.fromEntries(sheet.compute(pilot))).toEqual({
+      grit_half: 20,
+      knack_tens: 6,
+      haul: 2,
+      strain_level: 'Tired',
+      'stamina.maximum': 9,
+    });
+  });
+
+  it('gives each roll its target', () => {
+    expect(sheet.rollTarget('grit', pilot)).toBe(40);
+    expect(sheet.rollTarget('knack', pilot)).toBe(65);
+    expect(sheet.rollTarget('nerve', pilot)).toBe(55);
+    expect(sheet.rollTarget('grit_half', pilot)).toBe(20);
+    expect(sheet.rollTarget('haul', pilot)).toBeNull();
+    expect(sheet.rollTarget('trades', pilot, 'caulk')).toBe(30);
+    expect(sheet.rollTarget('trades', pilot, 'forecast')).toBe(71);
+    // A trade with nothing written against it has no number to roll under.
+    expect(sheet.rollTarget('trades', pilot, 'swim')).toBeNull();
+    expect(sheet.rollTarget('tools', pilot, 'row-a')).toBeNull();
+  });
+
+  it('gives each placeholder its number', () => {
+    expect(sheet.placeholder('haul', pilot)).toBe(2);
+    expect(sheet.placeholder('knack_tens', pilot)).toBe(6);
+    expect(sheet.placeholder('edge', pilot, { table: 'tools', row: 'row-a' })).toBe(2);
+    expect(sheet.placeholder('strain_level', pilot)).toBeNull();
+  });
+
+  it('says that only the level of strain can be text', () => {
+    expect(sheet.order.filter((key) => sheet.mayBeText(key))).toEqual(['strain_level']);
+  });
+
+  it('works a blank sheet out to nothing', () => {
+    expect([...sheet.compute({}).values()]).toEqual([null, null, null, null, null]);
+  });
+});
+
+describe('the formula stage of the reader', () => {
+  it('accepts a formula that reads a checkbox, a cell and a part of a resource', () => {
+    const bytes = changed((pkg) => {
+      put(pkg, 'sheet.sections.1.fields.3.formula', 'if(veteran and trades.caulk.practised, grit, floor(grit / 2)) + strain.current + strain.maximum + trades.rig.value');
+    });
+    expect(sheetOf(bytes).compute({ ...pilot, veteran: true }).get('grit_half')).toBeNull();
+    expect(sheetOf(bytes).compute({ ...pilot, veteran: true, trades: { caulk: { practised: true }, rig: { value: 4 } } }).get('grit_half')).toBe(40 + 5 + 10 + 4);
+  });
+
+  it('accepts a row target that reads a checkbox of its own row and the rest of the sheet', () => {
+    const bytes = changed((pkg) => put(pkg, 'sheet.sections.4.rowRoll.target', 'if(practised, value, floor(value / 2)) + knack_tens'));
+    const sheet = sheetOf(bytes);
+    expect(sheet.rollTarget('trades', pilot, 'caulk')).toBe(36);
+    expect(sheet.rollTarget('trades', { ...pilot, trades: { forecast: { value: 71, practised: false } } }, 'forecast')).toBe(41);
+  });
+
+  it('accepts formulas for the GM that read what is the GM\'s, and a GM\'s roll with a target that does', () => {
+    const bytes = changed((pkg) => {
+      put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+      put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
+      put(pkg, 'sheet.sections.1.fields.5.formula', 'floor(grit / 20) + luck');
+      put(pkg, 'sheet.sections.1.fields.5.roll.target', 'haul + luck');
+      put(pkg, 'sheet.sections.5.gmOnly', true);
+      put(pkg, 'sheet.sections.5.rowRoll.target', 'edge + luck + haul');
+    });
+    const sheet = sheetOf(bytes);
+    expect(sheet.rollTarget('haul', { ...pilot, luck: 3 })).toBe(8);
+    expect(sheet.rollTarget('tools', { ...pilot, luck: 3 }, 'row-a')).toBe(10);
+  });
+
+  it('accepts a computed field that comes to text where nothing needs a number of it', () => {
+    const bytes = changed((pkg) => put(pkg, 'sheet.sections.1.fields.3.formula', 'if(grit > 50, lookup(strain_table, 0), lookup(strain_table, 9))'));
+    // Its own roll has no placeholder for it, and its target was changed with it.
+    expect(readSystemPackage(bytes)).toEqual({
+      ok: false,
+      issues: [{ path: 'sheet.sections.1.fields.3.roll.target', reason: 'This formula can come to text, and a target is a number.' }],
+    });
+    const fixed = changed((pkg) => {
+      put(pkg, 'sheet.sections.1.fields.3.formula', 'if(grit > 50, lookup(strain_table, 0), lookup(strain_table, 9))');
+      put(pkg, 'sheet.sections.1.fields.3.roll.target', 'floor(grit / 2)');
+    });
+    expect(sheetOf(fixed).compute(pilot).get('grit_half')).toBe('Spent');
+  });
+
+  it('accepts fields named like the functions, which are names where no bracket follows', () => {
+    const bytes = changed((pkg) => {
+      put(pkg, 'sheet.sections.1.fields.0.id', 'min');
+      put(pkg, 'sheet.sections.1.fields.1.id', 'floor');
+      put(pkg, 'sheet.sections.1.fields.2.id', 'lookup');
+      put(pkg, 'sheet.sections.1.fields.0.roll.target', 'min');
+      put(pkg, 'sheet.sections.1.fields.1.roll.target', 'floor');
+      put(pkg, 'sheet.sections.1.fields.2.roll.target', 'lookup');
+      put(pkg, 'sheet.sections.1.fields.3.formula', 'floor(min / 2)');
+      put(pkg, 'sheet.sections.1.fields.4.formula', 'floor(floor / 10)');
+      put(pkg, 'sheet.sections.1.fields.5.formula', 'floor(min / 20)');
+      put(pkg, 'sheet.sections.3.max.formula', 'floor((min + lookup) / 10)');
+      put(pkg, 'presets.1.data', {});
+    });
+    expect(Object.fromEntries(sheetOf(bytes).compute({ min: 40, floor: 65, lookup: 55 }))).toMatchObject({ grit_half: 20, knack_tens: 6, 'stamina.maximum': 9 });
+  });
+
+  it('reads a formula again every time, and keeps nothing it read in the package', () => {
+    const { definition, canonical } = accepted(exampleBytes);
+    for (const formula of packageFormulas(definition)) expect(typeof formula.source).toBe('string');
+    expect(JSON.parse(canonical)).toEqual(exampleCopy());
+    expect(checkFormulas(definition)).not.toBe(checkFormulas(definition));
+  });
+
+  it('lists no more issues than the reader\'s limit', () => {
+    const bytes = changed((pkg) => {
+      const fields = (pkg.sheet as { sections: { fields: JsonValue[] }[] }).sections[1].fields;
+      for (let index = 0; index < 120; index++) fields.push({ id: `bad_${index}`, label: 'Bad', type: 'computed', formula: `heft_${index} + other_${index}` });
+    });
+    const result = readSystemPackage(bytes);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues).toHaveLength(PACKAGE_ISSUES_LISTED);
+      expect(result.issues[0]).toEqual({ path: 'sheet.sections.1.fields.6.formula', reason: '"heft_0" names no part of the sheet.' });
+    }
+  });
+
+  it('reads the largest package of formulas a file can hold within a second', () => {
+    // 986 computed fields in a chain, each with a target: 1,982 formulas, the computed ones of 91 tokens.
+    const long = (index: number) => Array.from({ length: 10 }, (_, at) => `lookup(strain_table, grit + ${index + at})`).join(' + ');
+    const bytes = changed((pkg) => {
+      const fields = (pkg.sheet as { sections: { fields: JsonValue[] }[] }).sections[1].fields;
+      for (let index = 0; index < 986; index++) {
+        fields.push({ id: `more_${index}`, label: 'More', type: 'computed', formula: `${long(index)} + ${index > 0 ? `more_${index - 1}` : 'grit'}`, roll: { dice: '1d6', target: 'floor(grit / 2)' } });
+      }
+    });
+    expect(bytes.length).toBeLessThanOrEqual(PACKAGE_MAX_BYTES);
+    readSystemPackage(exampleBytes);
+    const started = Date.now();
+    const result = readSystemPackage(bytes);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(result.ok ? [] : result.issues).toEqual([]);
+  });
+});
