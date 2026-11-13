@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { FORMULA_LIMITS, evaluateFormula, formulaReferences, parseFormula } from '../formula';
+import { FORMULA_LIMITS, evaluateFormula, formulaReferences, orderFormulas, parseFormula } from '../formula';
 import type { Formula, FormulaScope, FormulaValue } from '../formula';
 
 /**
@@ -455,6 +455,133 @@ describe('evaluateFormula', () => {
       };
       worth('constructor + a.b.c + lookup(prototype, 2 + 3)', scope);
       expect(seen).toEqual([['constructor'], ['a.b.c'], ['prototype', 5]]);
+    });
+  });
+});
+
+describe('orderFormulas', () => {
+  const formulas = (sources: [string, string][]): Map<string, Formula> =>
+    new Map(sources.map(([id, source]): [string, Formula] => [id, parsed(source)]));
+
+  /** Does every formula in `order` come after each formula it reads? */
+  function eachAfterWhatItReads(order: readonly string[], given: ReadonlyMap<string, Formula>): boolean {
+    const place = new Map(order.map((id, index): [string, number] => [id, index]));
+    return order.every((id) => {
+      const formula = given.get(id);
+      if (formula === undefined) return false;
+      return formulaReferences(formula).fields.every((field) => {
+        const read = place.get(field);
+        return read === undefined || read < (place.get(id) ?? -1);
+      });
+    });
+  }
+
+  it('orders formulas so each comes after what it reads', () => {
+    const given = formulas([
+      ['total', 'brawn_mod + bonus'],
+      ['brawn_mod', 'floor((brawn - 10) / 2)'],
+      ['bonus', 'if(brawn_mod > 0, 1, 0)'],
+      ['carry', 'brawn * 5 + bonus'],
+    ]);
+    expect(orderFormulas(given)).toEqual({ ok: true, order: ['brawn_mod', 'bonus', 'total', 'carry'] });
+  });
+
+  it('keeps the order given where nothing reads anything', () => {
+    const given = formulas([['c', 'x + 1'], ['a', 'y'], ['b', '7']]);
+    expect(orderFormulas(given)).toEqual({ ok: true, order: ['c', 'a', 'b'] });
+    expect(orderFormulas(new Map())).toEqual({ ok: true, order: [] });
+  });
+
+  it('puts a formula after the one a dotted reference names, by the whole reference or by what it starts with', () => {
+    expect(orderFormulas(formulas([['wounded', 'hp.max - hp.current'], ['hp.max', 'brawn + 6']])))
+      .toEqual({ ok: true, order: ['hp.max', 'wounded'] });
+    expect(orderFormulas(formulas([['wounded', 'hp.max - hp.current'], ['hp', 'brawn + 6']])))
+      .toEqual({ ok: true, order: ['hp', 'wounded'] });
+    expect(orderFormulas(formulas([['best', 'skills.climb.value + 1'], ['skills.climb', '1'], ['skills', '2'], ['skills.climb.value', '3']])))
+      .toEqual({ ok: true, order: ['skills.climb', 'skills', 'skills.climb.value', 'best'] });
+    expect(orderFormulas(formulas([['hp.max', 'hp.current + 1'], ['hpx', 'hp.max']])))
+      .toEqual({ ok: true, order: ['hp.max', 'hpx'] });
+  });
+
+  it('does not count a lookup table as something read', () => {
+    expect(orderFormulas(formulas([['a', 'lookup(b, 1)'], ['b', 'lookup(a, 1)']]))).toEqual({ ok: true, order: ['a', 'b'] });
+  });
+
+  describe('names the cycle', () => {
+    it('for a formula that reads itself', () => {
+      expect(orderFormulas(formulas([['a', 'a + 1']]))).toEqual({ ok: false, cycle: ['a'] });
+      expect(orderFormulas(formulas([['fine', '1'], ['hp.max', 'if(hp.max > 3, 1, 2)'], ['other', 'fine']])))
+        .toEqual({ ok: false, cycle: ['hp.max'] });
+    });
+
+    it('for a three-step loop, each reading the next and the last the first', () => {
+      expect(orderFormulas(formulas([['a', 'b + 1'], ['b', 'c + 1'], ['c', 'a + 1']]))).toEqual({ ok: false, cycle: ['a', 'b', 'c'] });
+    });
+
+    it('without the formulas that only lead into it', () => {
+      const given = formulas([['fine', '1'], ['reader', 'fine + first'], ['first', 'second'], ['second', 'third * fine'], ['third', 'first'], ['after', 'reader']]);
+      expect(orderFormulas(given)).toEqual({ ok: false, cycle: ['first', 'second', 'third'] });
+    });
+
+    it('for a loop through a part\'s owner', () => {
+      expect(orderFormulas(formulas([['hp', 'bonus + 1'], ['bonus', 'hp.max']]))).toEqual({ ok: false, cycle: ['hp', 'bonus'] });
+    });
+  });
+
+  it('takes ids named like an object\'s members as ids', () => {
+    const given = formulas([['constructor', 'prototype + 1'], ['prototype', 'valueof'], ['valueof', '1'], ['__proto__', 'constructor'], ['toString', 'constructor']]);
+    expect(orderFormulas(given)).toEqual({ ok: true, order: ['valueof', 'prototype', 'constructor', '__proto__', 'toString'] });
+    expect(orderFormulas(formulas([['constructor', 'prototype'], ['prototype', 'constructor']]))).toEqual({ ok: false, cycle: ['constructor', 'prototype'] });
+  });
+
+  it('counts a formula parseFormula did not make as reading nothing', () => {
+    const given = new Map<string, Formula>([['a', { source: 'b' } as Formula], ['b', parsed('a')]]);
+    expect(orderFormulas(given)).toEqual({ ok: true, order: ['a', 'b'] });
+  });
+
+  describe('at the size of the largest package and well past it', () => {
+    const within = (milliseconds: number, work: () => void) => {
+      const started = Date.now();
+      work();
+      expect(Date.now() - started).toBeLessThan(milliseconds);
+    };
+
+    it('orders 2,000 formulas that each read the 30 before', () => {
+      const sources: [string, string][] = [];
+      for (let index = 0; index < 2000; index += 1) {
+        const read = [];
+        for (let back = 1; back <= 30 && back <= index; back += 1) read.push(`f${index - back}`);
+        sources.push([`f${index}`, read.length === 0 ? '1' : read.join(' + ')]);
+      }
+      const given = formulas(sources.reverse());
+      within(2000, () => {
+        const result = orderFormulas(given);
+        expect(result.ok && result.order.length === 2000 && eachAfterWhatItReads(result.order, given)).toBe(true);
+      });
+    });
+
+    it('orders a chain of 50,000, each reading the next, without running out of stack', () => {
+      const sources: [string, string][] = [];
+      for (let index = 0; index < 50000; index += 1) sources.push([`f${index}`, index === 49999 ? '1' : `f${index + 1} + 1`]);
+      const given = formulas(sources);
+      within(5000, () => {
+        const result = orderFormulas(given);
+        expect(result.ok && result.order.length).toBe(50000);
+        expect(result.ok && result.order[0]).toBe('f49999');
+        expect(result.ok && result.order[49999]).toBe('f0');
+      });
+    });
+
+    it('names a loop of 50,000 without running out of stack', () => {
+      const sources: [string, string][] = [];
+      for (let index = 0; index < 50000; index += 1) sources.push([`f${index}`, `f${(index + 1) % 50000} + 1`]);
+      const given = formulas(sources);
+      within(5000, () => {
+        const result = orderFormulas(given);
+        expect(!result.ok && result.cycle.length).toBe(50000);
+        expect(!result.ok && result.cycle[0]).toBe('f0');
+        expect(!result.ok && result.cycle[49999]).toBe('f49999');
+      });
     });
   });
 });

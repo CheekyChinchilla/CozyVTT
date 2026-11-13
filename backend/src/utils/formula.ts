@@ -571,3 +571,86 @@ export function evaluateFormula(formula: Formula, scope: FormulaScope): FormulaV
   const read = treeOf(formula);
   return read === undefined ? null : worth(read.root, scope);
 }
+
+export type FormulaOrder =
+  | { ok: true; order: readonly string[] }
+  | { ok: false; cycle: readonly string[] };
+
+/**
+ * The order to work a set of formulas out in, so that each comes after every
+ * formula it reads, or the loop that makes that impossible.
+ *
+ * Each formula is keyed by the reference other formulas read its answer by:
+ * a computed field's id (`brawn_mod`), or the dotted reference of a computed
+ * part (`hp.max`). A formula reads another when one of its references is
+ * that key or starts with it at a dot, so `hp.max` reads the formula keyed
+ * `hp.max` and one keyed `hp`. References that name no key are stored
+ * values and put nothing in order. Formulas that could go in any order keep
+ * the order of the map.
+ *
+ * A cycle is given as keys, each reading the next and the last reading the
+ * first; a formula that reads itself is a cycle of one.
+ *
+ * The work is one pass over the formulas and their references, with a queue
+ * and no call that goes deeper for a longer chain, so its time grows with
+ * the size of what it is given and its stack does not grow at all.
+ */
+export function orderFormulas(formulas: ReadonlyMap<string, Formula>): FormulaOrder {
+  /** For each key, the keys its formula reads, in the order it reads them. */
+  const reads = new Map<string, readonly string[]>();
+  /** For each key, the keys of the formulas that read it. */
+  const readBy = new Map<string, string[]>();
+  /** For each key, how many of the formulas it reads are still to be placed. */
+  const waiting = new Map<string, number>();
+
+  for (const [key, formula] of formulas) {
+    const read = new Set<string>();
+    for (const field of formulaReferences(formula).fields) {
+      // The reference whole, and each part of it that ends at a dot: at most three.
+      for (let dot = field.indexOf('.'); ; dot = field.indexOf('.', dot + 1)) {
+        const name = dot === -1 ? field : field.slice(0, dot);
+        if (formulas.has(name)) read.add(name);
+        if (dot === -1) break;
+      }
+    }
+    reads.set(key, [...read]);
+    waiting.set(key, read.size);
+    for (const name of read) {
+      const readers = readBy.get(name);
+      if (readers === undefined) readBy.set(name, [key]);
+      else readers.push(key);
+    }
+  }
+
+  const order: string[] = [];
+  for (const [key, count] of waiting) if (count === 0) order.push(key);
+  // `order` is also the queue: every key in it from `placed` on is still to be passed.
+  for (let placed = 0; placed < order.length; placed += 1) {
+    for (const reader of readBy.get(order[placed]) ?? []) {
+      const count = (waiting.get(reader) ?? 0) - 1;
+      waiting.set(reader, count);
+      if (count === 0) order.push(reader);
+    }
+  }
+  if (order.length === formulas.size) return { ok: true, order };
+
+  // Every formula left reads at least one other that is left. Walking from
+  // one to the first it reads that is left must come back to a key already
+  // walked, and the walk from that key on is a cycle.
+  const stillWaiting = (key: string) => (waiting.get(key) ?? 0) > 0;
+  const walked = new Map<string, number>();
+  const path: string[] = [];
+  let key: string | undefined;
+  for (const [candidate] of formulas) {
+    if (stillWaiting(candidate)) {
+      key = candidate;
+      break;
+    }
+  }
+  while (key !== undefined && !walked.has(key)) {
+    walked.set(key, path.length);
+    path.push(key);
+    key = (reads.get(key) ?? []).find(stillWaiting);
+  }
+  return { ok: false, cycle: path.slice(key === undefined ? 0 : walked.get(key) ?? 0) };
+}
