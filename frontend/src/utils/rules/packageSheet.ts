@@ -312,7 +312,7 @@ function mapOf(sheet: Sheet, value: unknown): ReadonlyMap<string, unknown> | nul
   return made;
 }
 
-const numberOrNull = (value: unknown, bounds: PackageNumberBounds): number | null => (packageNumberFits(value, bounds) ? value : null);
+const numberOrNull = (value: unknown, bounds: PackageNumberBounds): number | null => (packageNumberFits(value, bounds) ? value + 0 : null);
 
 const booleanOrNull = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null);
 

@@ -239,8 +239,8 @@ function placeholderRead(
   }
   const resource = byId.get(id);
   if (resource?.type !== 'resource') return nothing;
-  // A part the resource has: its current value always, its maximum when
-  // the package gives one, its temporary points when it has them.
+  // A part the resource has: its current value and its maximum always,
+  // its temporary points when it has them.
   return packageResourceReads(resource).has(partName) ? { number: true, gmOnly: resource.gmOnly === true } : nothing;
 }
 

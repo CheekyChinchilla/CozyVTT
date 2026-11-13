@@ -348,7 +348,7 @@ describe('the package authors\' guide', () => {
     });
 
     it('says a resource\'s numbers are whole and a formula\'s maximum is rounded down, as they are', () => {
-      expect(section('## Fields')).toContain('what a `max` formula comes to is rounded down, and one that comes to less than 0 or to more than 999,999,999 gives no maximum');
+      expect(section('## Fields')).toContain('what a `max` formula comes to is rounded down, and if that is less than 0 or more than 999,999,999 there is no maximum');
       expect(limits.PACKAGE_NUMBER_MAX).toBe(999_999_999);
       // A tenth of grit 47 and nerve 52 is 9.9.
       const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;

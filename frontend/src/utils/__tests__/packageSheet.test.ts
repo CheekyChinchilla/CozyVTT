@@ -721,6 +721,18 @@ describe('buildPackageSheet', () => {
       expect(Object.is(tenth.maximum('stamina', { grit: 0 }), 0)).toBe(true);
     });
 
+    it('a stored zero written with a minus sign reads as plain zero', () => {
+      const typed = built(pkg([
+        group('stats', [number('grit'), computed('left', 'strain.current + strain.maximum')]),
+        { id: 'strain', type: 'resource', title: 'Strain' },
+      ]));
+      const sheet = { strain: { current: -0, maximum: -0 } };
+      expect(Object.is(typed.maximum('strain', sheet), 0)).toBe(true);
+      expect(Object.is(typed.value('strain.current', sheet), 0)).toBe(true);
+      expect(Object.is(typed.value('strain.maximum', sheet), 0)).toBe(true);
+      expect(Object.is(typed.compute(sheet).get('left'), 0)).toBe(true);
+    });
+
     it('a maximum a formula gives below 0, or past the largest number a sheet holds, is no maximum', () => {
       const wide = built(pkg([
         group('stats', [number('grit')]),
