@@ -1,0 +1,304 @@
+/**
+ * The shape of a game system package: one JSON file that describes a game
+ * system's character sheet, its rolls and what the table needs to know of
+ * it, as data. docs/GAME_SYSTEM_PACKAGES.md describes it for an author.
+ *
+ * The schema is strict: a key it does not name is refused, so a package
+ * holds nothing CozyVTT does not read. It changes nothing it reads and fills
+ * nothing in, so a package that passes is, value for value, the file.
+ *
+ * A formula (a computed field's, a resource's maximum, a roll's target) is
+ * kept as the text the file gave. This schema does not read it.
+ *
+ * What one part of a package says of another (an id used twice, a name
+ * field that is no text field) is checked afterwards, in check.ts.
+ */
+
+import { z } from 'zod';
+import {
+  PACKAGE_CONDITION_ABBREVIATION_MAX,
+  PACKAGE_DESCRIPTION_MAX,
+  PACKAGE_DICE_MAX,
+  PACKAGE_FIELD_ID_PATTERN,
+  PACKAGE_GROUP_COLUMNS_MAX,
+  PACKAGE_ID_PATTERN,
+  PACKAGE_LABEL_MAX,
+  PACKAGE_MAX_AUTHORS,
+  PACKAGE_MAX_COLUMNS,
+  PACKAGE_MAX_CONDITIONS,
+  PACKAGE_MAX_FIXED_ROWS,
+  PACKAGE_MAX_LOOKUP_ROWS,
+  PACKAGE_MAX_OPTIONS,
+  PACKAGE_MAX_PRESETS,
+  PACKAGE_MAX_SECTIONS,
+  PACKAGE_NOTICE_MAX,
+  PACKAGE_NUMBER_MAX,
+  PACKAGE_VERSION_PATTERN,
+} from '../game-systems/sheetLimits';
+import { TOKEN_LIMITS } from '../tokenLimits';
+import { GameSystemSchema } from '../gameSystem';
+import { RETIRED_GAME_SYSTEM } from '../../legacy/retiredGameSystem';
+
+/** The package format this version of CozyVTT reads. */
+export const PACKAGE_FORMAT = 1;
+
+/** The colours a package's badge may be drawn in, by name. */
+export const PACKAGE_TINTS = ['red', 'blue', 'green', 'amber', 'purple'] as const;
+
+/** How a roll against a target is read. */
+export const PACKAGE_DICE_CHECKS = ['d20-high', 'd100-under'] as const;
+
+/**
+ * Ids no part of a package may take. A character's sheet is one object keyed
+ * by these ids, beside keys CozyVTT keeps there itself (`retired`,
+ * `converted`, a Flexible sheet's `sections`, a row's `id`), and beside
+ * the names every object answers to.
+ */
+export const PACKAGE_RESERVED_IDS: readonly string[] = ['retired', 'converted', 'sections', 'id', 'constructor', 'prototype'];
+
+/** The parts of a resource a formula or a roll may read. */
+export const PACKAGE_RESOURCE_PARTS = ['current', 'maximum', 'temporary'] as const;
+
+/**
+ * The reasons this schema gives in its own words. The reader passes these on
+ * as they are; anything else Zod says is put into the reader's words, so no
+ * text from the file reaches a reason.
+ */
+export const SCHEMA_REASONS = {
+  packageId: 'A package id holds 3 to 40 lowercase letters, digits and hyphens, and starts with a letter or digit.',
+  builtInId: 'That id belongs to a game system CozyVTT has built in.',
+  id: 'An id holds up to 40 lowercase letters, digits and underscores, and starts with a letter.',
+  reservedId: 'CozyVTT keeps that id for its own use.',
+  version: 'A version is three numbers of up to five digits with dots between them, such as 1.0.0.',
+  sectionType: 'This must be one of: group, table, list, longtext, resource.',
+  fieldType: 'This must be one of: text, longtext, number, boolean, select, computed, resource.',
+  columnType: 'This must be one of: label, text, number, boolean, select.',
+  initiativeKind: 'This must be one of: roll, field, none.',
+  resourceMax: 'A maximum is a number from 0 up, or an object holding a formula.',
+  lookupResult: `A lookup result is a number or a text of up to ${PACKAGE_LABEL_MAX} characters.`,
+  lookupRow: 'A lookup row is a list of three: the lowest number, the highest number and the result.',
+} as const;
+
+/**
+ * Whether a package's id would be taken for a built-in system: its value or
+ * an older version's value for it, in any letter case, with hyphens for the
+ * underscores those values have.
+ */
+function namesBuiltInSystem(id: string): boolean {
+  const asStored = id.toUpperCase().replace(/-/g, '_');
+  return asStored === RETIRED_GAME_SYSTEM || GameSystemSchema.safeParse(asStored).success;
+}
+
+/** A custom issue raised by a check on a text. */
+function refuse(ctx: z.RefinementCtx, message: string): void {
+  ctx.addIssue({ code: 'custom', message });
+}
+
+/** A union that fits none of its members says so in one of this file's reasons. */
+const unionReason = (reason: string) => ({
+  error: (issue: { code?: string }) => (issue.code === 'invalid_union' ? reason : undefined),
+});
+
+const packageId = z.string().superRefine((value, ctx) => {
+  if (namesBuiltInSystem(value)) refuse(ctx, SCHEMA_REASONS.builtInId);
+  else if (!PACKAGE_ID_PATTERN.test(value)) refuse(ctx, SCHEMA_REASONS.packageId);
+});
+
+/** The id of a section, field, column, fixed row or preset. */
+const id = z.string().superRefine((value, ctx) => {
+  const reason = packageIdProblem(value);
+  if (reason) refuse(ctx, reason);
+});
+
+/** Why `value` cannot be the id of a part of a package; null when it can. */
+export function packageIdProblem(value: string): string | null {
+  if (!PACKAGE_FIELD_ID_PATTERN.test(value)) return SCHEMA_REASONS.id;
+  if (PACKAGE_RESERVED_IDS.includes(value)) return SCHEMA_REASONS.reservedId;
+  return null;
+}
+
+/** The id of another part, which check.ts looks up. */
+const reference = z.string().max(PACKAGE_LABEL_MAX);
+
+const label = z.string().min(1).max(PACKAGE_LABEL_MAX);
+const number = z.number().min(-PACKAGE_NUMBER_MAX).max(PACKAGE_NUMBER_MAX);
+const options = z.array(label).min(1).max(PACKAGE_MAX_OPTIONS);
+
+/** A formula, as the file wrote it. */
+const formula = z.string().min(1);
+
+/** A roll's dice: text for the dice roller, where `{id}` stands for a number from the sheet. */
+const dice = z.string().min(1).max(PACKAGE_DICE_MAX);
+
+/** A roll button: the dice, and a formula for the number the roll is held against. */
+const roll = z.strictObject({
+  dice,
+  target: formula.optional(),
+});
+
+const resourceMax = z.union([number.min(0), z.strictObject({ formula })], unionReason(SCHEMA_REASONS.resourceMax));
+
+/** What every field of a group has. */
+const fieldBase = { id, label };
+const stored = { gmOnly: z.boolean().optional() };
+const numberBounds = { min: number.optional(), max: number.optional() };
+
+const textField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('text') });
+const longTextField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('longtext') });
+const numberField = z.strictObject({
+  ...fieldBase,
+  ...stored,
+  type: z.literal('number'),
+  ...numberBounds,
+  default: number.optional(),
+  integer: z.boolean().optional(),
+  roll: roll.optional(),
+});
+const booleanField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('boolean') });
+const selectField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('select'), options });
+const computedField = z.strictObject({ ...fieldBase, type: z.literal('computed'), formula, roll: roll.optional() });
+const resourceField = z.strictObject({
+  ...fieldBase,
+  ...stored,
+  type: z.literal('resource'),
+  max: resourceMax.optional(),
+  temporary: z.boolean().optional(),
+});
+
+const field = z.discriminatedUnion(
+  'type',
+  [textField, longTextField, numberField, booleanField, selectField, computedField, resourceField],
+  unionReason(SCHEMA_REASONS.fieldType),
+);
+
+const column = z.discriminatedUnion(
+  'type',
+  [
+    z.strictObject({ ...fieldBase, type: z.literal('label') }),
+    z.strictObject({ ...fieldBase, type: z.literal('text') }),
+    z.strictObject({ ...fieldBase, type: z.literal('number'), ...numberBounds }),
+    z.strictObject({ ...fieldBase, type: z.literal('boolean') }),
+    z.strictObject({ ...fieldBase, type: z.literal('select'), options }),
+  ],
+  unionReason(SCHEMA_REASONS.columnType),
+);
+
+/** A row the package fixes in a table: its id, and a text for each label column. */
+const fixedRow = z.strictObject({
+  id,
+  labels: z.array(label).max(PACKAGE_MAX_COLUMNS),
+});
+
+/** What every section has. */
+const sectionBase = { id, title: label };
+
+const groupSection = z.strictObject({
+  ...sectionBase,
+  type: z.literal('group'),
+  columns: z.int().min(1).max(PACKAGE_GROUP_COLUMNS_MAX).optional(),
+  fields: z.array(field).min(1),
+});
+const tableSection = z.strictObject({
+  ...sectionBase,
+  ...stored,
+  type: z.literal('table'),
+  rows: z.enum(['fixed', 'free']),
+  columns: z.array(column).min(1).max(PACKAGE_MAX_COLUMNS),
+  fixedRows: z.array(fixedRow).max(PACKAGE_MAX_FIXED_ROWS).optional(),
+  rowRoll: roll.optional(),
+});
+const listSection = z.strictObject({ ...sectionBase, ...stored, type: z.literal('list'), checkable: z.boolean().optional() });
+const longTextSection = z.strictObject({ ...sectionBase, ...stored, type: z.literal('longtext') });
+const resourceSection = z.strictObject({
+  ...sectionBase,
+  ...stored,
+  type: z.literal('resource'),
+  max: resourceMax.optional(),
+  temporary: z.boolean().optional(),
+});
+
+const section = z.discriminatedUnion(
+  'type',
+  [groupSection, tableSection, listSection, longTextSection, resourceSection],
+  unionReason(SCHEMA_REASONS.sectionType),
+);
+
+const initiative = z.discriminatedUnion(
+  'kind',
+  [
+    z.strictObject({ kind: z.literal('roll'), expression: dice }),
+    z.strictObject({ kind: z.literal('field'), field: reference }),
+    z.strictObject({ kind: z.literal('none') }),
+  ],
+  unionReason(SCHEMA_REASONS.initiativeKind),
+);
+
+const condition = z.strictObject({
+  name: z.string().min(1).max(TOKEN_LIMITS.maxConditionLength),
+  abbreviation: z.string().min(1).max(PACKAGE_CONDITION_ABBREVIATION_MAX),
+});
+
+/** A lookup row: the lowest number, the highest number, and what a number between them gives. */
+const lookupRow = z.tuple(
+  [number, number, z.union([number, label], unionReason(SCHEMA_REASONS.lookupResult))],
+  { error: () => SCHEMA_REASONS.lookupRow },
+);
+
+const preset = z.strictObject({
+  name: id,
+  label,
+  description: z.string().max(PACKAGE_DESCRIPTION_MAX).optional(),
+  /** The starting sheet. What it may hold is the built sheet schema's to say. */
+  data: z.record(z.string(), z.unknown()),
+});
+
+export const SystemPackageSchema = z.strictObject({
+  cozyVttPackage: z.literal(PACKAGE_FORMAT),
+  id: packageId,
+  name: label,
+  version: z.string().regex(PACKAGE_VERSION_PATTERN, SCHEMA_REASONS.version),
+  authors: z.array(label).max(PACKAGE_MAX_AUTHORS).optional(),
+  licence: z.strictObject({
+    name: label,
+    notice: z.string().max(PACKAGE_NOTICE_MAX).optional(),
+  }),
+  description: z.string().max(PACKAGE_DESCRIPTION_MAX).optional(),
+  tint: z.enum(PACKAGE_TINTS).optional(),
+  dice: z.strictObject({
+    check: z.enum(PACKAGE_DICE_CHECKS),
+    advantage: z.boolean().optional(),
+  }),
+  sheet: z.strictObject({
+    nameField: reference,
+    sections: z.array(section).min(1).max(PACKAGE_MAX_SECTIONS),
+  }),
+  table: z
+    .strictObject({
+      hitPoints: reference.optional(),
+      initiative: initiative.optional(),
+      conditions: z.array(condition).max(PACKAGE_MAX_CONDITIONS).optional(),
+    })
+    .optional(),
+  /** Keyed by the lookup's id, which check.ts holds to the rules for ids. */
+  lookups: z.record(z.string(), z.array(lookupRow).min(1).max(PACKAGE_MAX_LOOKUP_ROWS)).optional(),
+  presets: z.array(preset).max(PACKAGE_MAX_PRESETS).optional(),
+});
+
+export type SystemPackage = z.infer<typeof SystemPackageSchema>;
+export type PackageSection = z.infer<typeof section>;
+export type PackageGroupSection = z.infer<typeof groupSection>;
+export type PackageTableSection = z.infer<typeof tableSection>;
+export type PackageListSection = z.infer<typeof listSection>;
+export type PackageLongTextSection = z.infer<typeof longTextSection>;
+export type PackageResourceSection = z.infer<typeof resourceSection>;
+export type PackageField = z.infer<typeof field>;
+export type PackageColumn = z.infer<typeof column>;
+export type PackageFixedRow = z.infer<typeof fixedRow>;
+export type PackageRoll = z.infer<typeof roll>;
+export type PackageResourceMax = z.infer<typeof resourceMax>;
+export type PackageInitiative = z.infer<typeof initiative>;
+export type PackageCondition = z.infer<typeof condition>;
+export type PackageLookupRow = z.infer<typeof lookupRow>;
+export type PackagePreset = z.infer<typeof preset>;
+export type PackageTint = (typeof PACKAGE_TINTS)[number];
+export type PackageDiceCheck = (typeof PACKAGE_DICE_CHECKS)[number];

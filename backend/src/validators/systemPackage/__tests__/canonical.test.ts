@@ -21,11 +21,11 @@ describe('canonicalJson', () => {
   });
 
   it('leaves text as it is: two spellings of one letter stay two texts', () => {
-    const composed = canonicalJson('é');
-    const decomposed = canonicalJson('é');
+    const composed = canonicalJson('\u00e9');
+    const decomposed = canonicalJson('e\u0301');
     expect(composed).not.toBe(decomposed);
-    expect(JSON.parse(composed)).toBe('é');
-    expect(JSON.parse(decomposed)).toBe('é');
+    expect(JSON.parse(composed)).toBe('\u00e9');
+    expect(JSON.parse(decomposed)).toBe('e\u0301');
   });
 
   it('tells apart values that only look alike', () => {
@@ -49,6 +49,6 @@ describe('canonicalJson', () => {
 describe('packageChecksum', () => {
   it('is the SHA-256 of the canonical text as UTF-8, in hex', () => {
     expect(packageChecksum('{}')).toBe('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a');
-    expect(packageChecksum('"é"')).toBe(createHash('sha256').update(Buffer.from('"é"', 'utf8')).digest('hex'));
+    expect(packageChecksum('"\u00e9"')).toBe(createHash('sha256').update(Buffer.from('"\u00e9"', 'utf8')).digest('hex'));
   });
 });

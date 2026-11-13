@@ -1,0 +1,123 @@
+{
+  "cozyVttPackage": 1,
+  "id": "brine-and-bellows",
+  "name": "Brine & Bellows",
+  "version": "1.0.0",
+  "authors": ["The CozyVTT project"],
+  "licence": {
+    "name": "AGPL-3.0",
+    "notice": "Brine & Bellows is an invented game that shows the package format. It is part of CozyVTT's documentation, under CozyVTT's own licence."
+  },
+  "description": "A small game of harbour smiths who mend ships between storms.",
+  "tint": "blue",
+  "dice": { "check": "d100-under", "advantage": false },
+  "sheet": {
+    "nameField": "name",
+    "sections": [
+      {
+        "id": "identity",
+        "type": "group",
+        "title": "Identity",
+        "columns": 2,
+        "fields": [
+          { "id": "name", "label": "Name", "type": "text" },
+          { "id": "calling", "label": "Calling", "type": "select", "options": ["Shipwright", "Chandler", "Pilot"] },
+          { "id": "motto", "label": "Motto", "type": "text" },
+          { "id": "veteran", "label": "Sailed through a great storm", "type": "boolean" }
+        ]
+      },
+      {
+        "id": "makings",
+        "type": "group",
+        "title": "Makings",
+        "columns": 3,
+        "fields": [
+          { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "grit" } },
+          { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "knack" } },
+          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "nerve" } },
+          { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)", "roll": { "dice": "1d100", "target": "grit_half" } },
+          { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
+          { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } }
+        ]
+      },
+      {
+        "id": "wear",
+        "type": "group",
+        "title": "Wear",
+        "columns": 2,
+        "fields": [
+          { "id": "strain", "label": "Strain", "type": "resource", "max": 10 },
+          { "id": "strain_level", "label": "How it shows", "type": "computed", "formula": "lookup(strain_table, strain.current)" },
+          { "id": "luck", "label": "Luck", "type": "number", "min": 0, "max": 99, "integer": true },
+          { "id": "debts", "label": "Debts", "type": "longtext" }
+        ]
+      },
+      {
+        "id": "stamina",
+        "type": "resource",
+        "title": "Stamina",
+        "max": { "formula": "floor((grit + nerve) / 10)" },
+        "temporary": false
+      },
+      {
+        "id": "trades",
+        "type": "table",
+        "title": "Trades",
+        "rows": "fixed",
+        "columns": [
+          { "id": "trade", "label": "Trade", "type": "label" },
+          { "id": "value", "label": "Value", "type": "number", "min": 0, "max": 99 },
+          { "id": "practised", "label": "Practised", "type": "boolean" }
+        ],
+        "fixedRows": [
+          { "id": "caulk", "labels": ["Caulk"] },
+          { "id": "rig", "labels": ["Rig"] },
+          { "id": "haggle", "labels": ["Haggle"] },
+          { "id": "forecast", "labels": ["Forecast"] },
+          { "id": "swim", "labels": ["Swim"] }
+        ],
+        "rowRoll": { "dice": "1d100", "target": "value" }
+      },
+      {
+        "id": "tools",
+        "type": "table",
+        "title": "Tools",
+        "rows": "free",
+        "columns": [
+          { "id": "tool", "label": "Tool", "type": "text" },
+          { "id": "condition", "label": "Condition", "type": "select", "options": ["Worn", "Sound", "Fine"] },
+          { "id": "edge", "label": "Edge", "type": "number", "min": 0, "max": 20 }
+        ],
+        "rowRoll": { "dice": "1d6 + {edge}" }
+      },
+      { "id": "cargo", "type": "list", "title": "Cargo", "checkable": true },
+      { "id": "story", "type": "longtext", "title": "Story so far" },
+      { "id": "gm_notes", "type": "longtext", "title": "GM's notes", "gmOnly": true }
+    ]
+  },
+  "table": {
+    "hitPoints": "stamina",
+    "initiative": { "kind": "roll", "expression": "1d10 + {knack_tens}" },
+    "conditions": [
+      { "name": "Soaked", "abbreviation": "SK" },
+      { "name": "Winded", "abbreviation": "WD" },
+      { "name": "Rattled", "abbreviation": "RT" }
+    ]
+  },
+  "lookups": {
+    "strain_table": [
+      [0, 3, "Fresh"],
+      [4, 7, "Tired"],
+      [8, 10, "Spent"]
+    ]
+  },
+  "presets": [
+    { "name": "blank", "label": "Blank sheet", "data": {} },
+    {
+      "name": "pilot",
+      "label": "Harbour pilot",
+      "description": "Quick hands and a steady eye for weather.",
+      "data": { "calling": "Pilot", "grit": 40, "knack": 65, "nerve": 55 }
+    }
+  ]
+}

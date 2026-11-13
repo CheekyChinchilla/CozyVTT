@@ -1,0 +1,235 @@
+/**
+ * Reads a game system package from the bytes of its file, and answers with
+ * the package or with every reason it is refused.
+ *
+ * The file is hostile whoever uploads it. It is held to its size, then to
+ * being UTF-8, then to its nesting, before anything parses it; then to the
+ * keys and text no package may hold; then to the format (schema.ts); then
+ * to what one part says of another (check.ts). Each stage runs only on what
+ * the stage before let through, and nothing in the file is run, fetched or
+ * put into a reason beyond an id.
+ *
+ * A formula is still text when this answers: nothing here reads one.
+ */
+
+import { isUtf8 } from 'buffer';
+import type { z } from 'zod';
+import { PACKAGE_MAX_BYTES } from '../game-systems/sheetLimits';
+import { JSON_DEPTH_MAX, jsonNestsDeeperThan } from '../../utils/jsonDepth';
+import { canonicalJson, packageChecksum, type JsonValue } from './canonical';
+import { checkPackage, type PackageIssue } from './check';
+import { PACKAGE_FORMAT, SCHEMA_REASONS, SystemPackageSchema, type SystemPackage } from './schema';
+
+export type { PackageIssue };
+
+export type PackageReadResult =
+  | { ok: true; definition: SystemPackage; canonical: string; checksum: string }
+  | { ok: false; issues: PackageIssue[] };
+
+/** The most issues a refusal lists. A file with more is refused with the first of them. */
+export const PACKAGE_ISSUES_LISTED = 50;
+
+const FORBIDDEN_KEYS: readonly string[] = ['__proto__', 'constructor', 'prototype'];
+
+const count = (value: number): string => value.toLocaleString('en-US');
+
+const REASONS = {
+  unreadable: 'The file could not be read.',
+  tooLarge: `The file is larger than ${PACKAGE_MAX_BYTES / (1024 * 1024)} MB, the most a package can be.`,
+  notUtf8: 'The file is not UTF-8 text.',
+  tooDeep: `The file nests more than ${JSON_DEPTH_MAX} levels deep, far deeper than a package needs.`,
+  notJson: 'The file is not readable JSON.',
+  notObject: 'A package is one JSON object.',
+  forbiddenKey: 'A key cannot be named __proto__, constructor or prototype.',
+  controlCharacter: 'Text cannot hold control characters, apart from line breaks and tabs.',
+  brokenUnicode: 'Text cannot hold half of a Unicode surrogate pair.',
+  notFinite: 'This number is too large to read.',
+  format: `This version of CozyVTT reads package format ${PACKAGE_FORMAT}.`,
+  unknownKey: 'The format has no key of this name.',
+  missing: 'This key is missing.',
+  other: 'This is not what the format takes here.',
+} as const;
+
+const OWN_REASONS: ReadonlySet<string> = new Set(Object.values(SCHEMA_REASONS));
+
+type Path = readonly PropertyKey[];
+
+/**
+ * One step of a path as an issue shows it. A key of the format is shown as
+ * it is; any other key is the file's own text, so it is shown in printable
+ * ASCII and cut short.
+ */
+function step(key: PropertyKey): string {
+  const text = String(key).replace(/[^\x20-\x7e]/g, '?');
+  return text.length > 60 ? `${text.slice(0, 60)}...` : text;
+}
+
+const issue = (path: Path, reason: string): PackageIssue => ({ path: path.map(step).join('.'), reason });
+
+const refused = (issues: PackageIssue[]): PackageReadResult => ({ ok: false, issues: issues.slice(0, PACKAGE_ISSUES_LISTED) });
+
+/** Every control character but the tab, the line feed and the carriage return. */
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARACTER = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+
+/** Half of a surrogate pair on its own, which is no character. */
+const LONE_SURROGATE = /[\ud800-\udfff]/u;
+
+function textProblem(text: string): string | null {
+  if (CONTROL_CHARACTER.test(text)) return REASONS.controlCharacter;
+  if (LONE_SURROGATE.test(text)) return REASONS.brokenUnicode;
+  return null;
+}
+
+const isObject = (value: JsonValue): value is { [key: string]: JsonValue } =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * What no package may hold, wherever it is: a key named for an object's
+ * prototype, text the database cannot store or a screen should not be sent,
+ * and a number JSON.parse read as infinite (1e999). The file is nested no
+ * deeper than the limit by now, so this walks it as it nests. It stops at
+ * the most issues a refusal lists.
+ */
+function findForbidden(value: JsonValue, path: PropertyKey[], found: PackageIssue[]): void {
+  if (found.length >= PACKAGE_ISSUES_LISTED) return;
+  if (typeof value === 'string') {
+    const problem = textProblem(value);
+    if (problem) found.push(issue(path, problem));
+  } else if (typeof value === 'number') {
+    if (!Number.isFinite(value)) found.push(issue(path, REASONS.notFinite));
+  } else if (Array.isArray(value)) {
+    value.forEach((item, index) => findForbidden(item, [...path, index], found));
+  } else if (isObject(value)) {
+    for (const key of Object.keys(value)) {
+      const at = [...path, key];
+      const problem = FORBIDDEN_KEYS.includes(key) ? REASONS.forbiddenKey : textProblem(key);
+      if (problem) found.push(issue(at, problem));
+      findForbidden(value[key], at, found);
+    }
+  }
+}
+
+/** Whether the file has anything at `path`. Own keys only. */
+function holds(root: JsonValue, path: Path): boolean {
+  let value: JsonValue = root;
+  for (const key of path) {
+    if (Array.isArray(value)) {
+      if (typeof key !== 'number' || key >= value.length) return false;
+      value = value[key];
+    } else if (isObject(value)) {
+      if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(value, key)) return false;
+      value = value[key];
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+const TYPE_NAMES: ReadonlyMap<string, string> = new Map([
+  ['string', 'text'],
+  ['number', 'a number'],
+  ['int', 'a whole number'],
+  ['boolean', 'true or false'],
+  ['array', 'a list'],
+  ['object', 'an object'],
+  ['record', 'an object'],
+  ['tuple', 'a list'],
+]);
+
+/** The reason for one of Zod's issues, in this file's words. Nothing of Zod's message, which may quote the file, is used. */
+function schemaReason(found: z.core.$ZodIssue): string {
+  if (OWN_REASONS.has(found.message)) return found.message;
+  switch (found.code) {
+    case 'invalid_type': {
+      const name = TYPE_NAMES.get(found.expected);
+      return name ? `This must be ${name}.` : REASONS.other;
+    }
+    case 'too_big': {
+      const most = count(Number(found.maximum));
+      if (found.origin === 'string') return `This can be at most ${most} characters long.`;
+      if (found.origin === 'array') return `This list can hold at most ${most} entries.`;
+      return `This can be at most ${most}.`;
+    }
+    case 'too_small': {
+      const least = Number(found.minimum);
+      if (found.origin === 'string') return least === 1 ? 'This cannot be empty.' : `This must be at least ${count(least)} characters long.`;
+      if (found.origin === 'array') return `This list needs at least ${count(least)} ${least === 1 ? 'entry' : 'entries'}.`;
+      return `This can be no less than ${count(least)}.`;
+    }
+    case 'invalid_value':
+      // The values are the schema's own.
+      return `This must be one of: ${found.values.map(String).join(', ')}.`;
+    default:
+      return REASONS.other;
+  }
+}
+
+/** Zod's issues as the reader's: an unknown key gets an issue of its own, and a key that is not there is called missing. */
+function schemaIssues(error: z.ZodError, root: JsonValue): PackageIssue[] {
+  const found: PackageIssue[] = [];
+  for (const zodIssue of error.issues) {
+    if (found.length >= PACKAGE_ISSUES_LISTED) break;
+    if (zodIssue.code === 'unrecognized_keys') {
+      for (const key of zodIssue.keys.slice(0, PACKAGE_ISSUES_LISTED)) found.push(issue([...zodIssue.path, key], REASONS.unknownKey));
+    } else if (!holds(root, zodIssue.path)) {
+      found.push(issue(zodIssue.path, REASONS.missing));
+    } else {
+      found.push(issue(zodIssue.path, schemaReason(zodIssue)));
+    }
+  }
+  return found;
+}
+
+function read(bytes: Buffer): PackageReadResult {
+  if (!Buffer.isBuffer(bytes)) return refused([issue([], REASONS.unreadable)]);
+  if (bytes.length > PACKAGE_MAX_BYTES) return refused([issue([], REASONS.tooLarge)]);
+  if (!isUtf8(bytes)) return refused([issue([], REASONS.notUtf8)]);
+
+  // A byte order mark is not part of the JSON.
+  const text = bytes.toString('utf8').replace(/^\ufeff/, '');
+  if (jsonNestsDeeperThan(text, JSON_DEPTH_MAX)) return refused([issue([], REASONS.tooDeep)]);
+
+  let root: JsonValue;
+  try {
+    root = JSON.parse(text) as JsonValue;
+  } catch {
+    return refused([issue([], REASONS.notJson)]);
+  }
+  if (!isObject(root)) return refused([issue([], REASONS.notObject)]);
+
+  const forbidden: PackageIssue[] = [];
+  findForbidden(root, [], forbidden);
+  if (forbidden.length > 0) return refused(forbidden);
+
+  // Another format may share nothing with this one, so a file that names one
+  // is told only that.
+  if (Object.prototype.hasOwnProperty.call(root, 'cozyVttPackage') && root.cozyVttPackage !== PACKAGE_FORMAT) {
+    return refused([issue(['cozyVttPackage'], REASONS.format)]);
+  }
+
+  const parsed = SystemPackageSchema.safeParse(root);
+  if (!parsed.success) return refused(schemaIssues(parsed.error, root));
+
+  const issues = checkPackage(parsed.data);
+  if (issues.length > 0) return refused(issues);
+
+  // The schema is strict and changes nothing, so the file's own values are
+  // the definition's, and its canonical text is the package's.
+  const canonical = canonicalJson(root);
+  return { ok: true, definition: parsed.data, canonical, checksum: packageChecksum(canonical) };
+}
+
+/**
+ * A package file read: the package with its canonical text and checksum, or
+ * the issues that refuse it, at most PACKAGE_ISSUES_LISTED of them. It never
+ * throws, whatever the bytes are.
+ */
+export function readSystemPackage(bytes: Buffer): PackageReadResult {
+  try {
+    return read(bytes);
+  } catch {
+    return refused([issue([], REASONS.unreadable)]);
+  }
+}
