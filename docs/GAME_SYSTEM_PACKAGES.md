@@ -1,0 +1,469 @@
+# CozyVTT — Game System Packages
+
+A game system package is one file that describes a game system to CozyVTT: what is on its character sheet, which numbers are worked out from others, what its roll buttons roll, and what the table needs to know about it (where hit points are, how initiative is settled, which conditions a token can have).
+
+This guide is for someone writing such a file. It describes the file and nothing else. You need a text editor and patience with punctuation; you do not need to be a programmer.
+
+Three things to know before you start:
+
+- **A package is data.** It holds no program code and no pictures, and nothing in it is fetched or run. Every name and label in it is plain text.
+- **A package is its author's content.** CozyVTT ships none: the only package in this repository is the example on this page, for a game invented to show the format.
+- **The administrator who installs a package is responsible for having the right to use it** on their CozyVTT instance.
+
+---
+
+## Table of Contents
+
+1. [The file](#the-file)
+2. [A first look](#a-first-look)
+3. [The keys of a package](#the-keys-of-a-package)
+4. [Ids](#ids)
+5. [Sections](#sections)
+6. [Fields](#fields)
+7. [Tables](#tables)
+8. [Rolls](#rolls)
+9. [Formulas](#formulas)
+10. [What the table needs: `table`](#what-the-table-needs-table)
+11. [Lookups](#lookups)
+12. [Presets](#presets)
+13. [Limits](#limits)
+14. [The whole example](#the-whole-example)
+
+---
+
+## The file
+
+A package is a single text file in **JSON**, a common way to write structured data: `{ }` around a set of named values (an *object*), `[ ]` around a list, `"double quotes"` around every name and every text, and commas between entries. A JSON file has no comments.
+
+| Rule | What breaks it |
+|---|---|
+| The file is JSON, saved as UTF-8 (the usual encoding; most editors use it unless told otherwise) | A missing comma or quote, a comma after the last entry of a list, text saved in another encoding |
+| The file is one object | A file that is a list, or a bare text |
+| It is no larger than 1 MB | Pasting whole rulebooks into it |
+| Objects and lists sit at most 32 levels inside one another | Not something a real package comes near |
+| Every key is one this guide names, spelled and capitalised the same way | `"Label"` for `"label"`, a key from another tool, a note to yourself |
+| No key anywhere is named `__proto__`, `constructor` or `prototype` | These three names are never allowed |
+| Text holds no control characters other than line breaks and tabs, and no invisible format characters (marks that change the direction of text, zero width spaces, soft hyphens and the like) or invisible line breaks. The two joiners that some scripts and many emoji are written with are allowed | Text pasted from a terminal, a broken export, a web page, or a document that mixes left-to-right and right-to-left writing |
+| Numbers are ordinary numbers | `1e999`, which is too large to read |
+
+The format is strict on purpose: a file with a key CozyVTT does not know is not a valid package, so a typing mistake is found at once instead of being ignored.
+
+The order of the keys does not matter, and neither do spaces or line breaks between them. Two files that differ only in those are the same package.
+
+Where this guide gives a limit in characters, a character is one Unicode symbol: an accented letter written as one symbol counts as one, and so does an emoji made of one symbol. The one exception is a condition's name, noted under [Limits](#limits).
+
+## A first look
+
+The smallest useful package: a sheet with a name and one number, and a roll button on the number.
+
+```json
+{
+  "cozyVttPackage": 1,
+  "id": "one-stat",
+  "name": "One Stat",
+  "version": "1.0.0",
+  "licence": { "name": "CC0 1.0" },
+  "dice": { "check": "d20-high" },
+  "sheet": {
+    "nameField": "name",
+    "sections": [
+      {
+        "id": "basics",
+        "type": "group",
+        "title": "Basics",
+        "fields": [
+          { "id": "name", "label": "Name", "type": "text" },
+          { "id": "pluck", "label": "Pluck", "type": "number", "min": 1, "max": 10, "roll": { "dice": "1d20 + {pluck}" } }
+        ]
+      }
+    ]
+  }
+}
+```
+
+[The whole example](#the-whole-example) at the end of this guide uses every part of the format.
+
+## The keys of a package
+
+These are the keys at the top of the file. A key marked *required* must be there; the others may be left out.
+
+| Key | | What it holds |
+|---|---|---|
+| `cozyVttPackage` | required | The number `1`: the version of this format. |
+| `id` | required | The package's own id: 3 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit, such as `brine-and-bellows`. It cannot be the name CozyVTT stores for one of its built-in game systems, nor differ from one only by letter case or by hyphens in place of underscores. |
+| `name` | required | The game system's name as people see it. Up to 200 characters, and not blank. |
+| `version` | required | The version of your package: three numbers of up to five digits each with dots between them, such as `1.0.0`. |
+| `licence` | required | An object with `name` (required, up to 200 characters), the licence your package is under, and `notice` (up to 5,000 characters), the credit or notice that licence asks to be shown. |
+| `dice` | required | An object with `check` (required), one of `d20-high` or `d100-under`, and `advantage`, `true` or `false`. See [Rolls](#rolls). |
+| `sheet` | required | An object with `nameField` (required), the id of the text field that holds the character's name, and `sections` (required), the list of the sheet's [sections](#sections), 1 to 100 of them. The name field cannot be for the GM alone. |
+| `authors` | | A list of up to 20 names, each up to 200 characters. |
+| `description` | | A line or two about the game. Up to 1,000 characters. |
+| `tint` | | The colour of the system's badge, by name: one of `red`, `blue`, `green`, `amber`, `purple`. A package names a colour and cannot define one. |
+| `table` | | See [What the table needs](#what-the-table-needs-table). |
+| `lookups` | | See [Lookups](#lookups). |
+| `presets` | | See [Presets](#presets). |
+
+## Ids
+
+Every section, field, table column, fixed row, select option, lookup and preset has an id: the name the file itself uses for it, which players never see. An id is 1 to 40 lowercase letters, digits and underscores, and starts with a letter: `grit`, `gm_notes`, `skill_2`.
+
+| Rule | Example |
+|---|---|
+| The ids of sections, fields and lookups are unique across the whole package | A field and a section cannot both be `notes` |
+| The ids of a table's columns are unique within that table, and so are the ids of its fixed rows | Two tables can each have a column `value` |
+| A column's id is not the id of any section, field or lookup | With a field `grit`, no table can have a column `grit` |
+| The ids of a select's options are unique within that select | Two selects can each have an option `none` |
+| The names of presets are unique among presets | Two presets cannot both be `blank` |
+| CozyVTT keeps these ids for its own use, so nothing in a package can take them | `retired`, `converted`, `sections`, `id`, `constructor`, `prototype` |
+
+Choose ids you will not want to change: other parts of the package refer to a field by its id.
+
+## Sections
+
+A sheet is a list of sections, shown in the order the file lists them. Every section has an `id`, a `title` (up to 200 characters) and a `type`.
+
+| `type` | What it is | Its other keys |
+|---|---|---|
+| `group` | A titled group of [fields](#fields) | `fields` (required): a list of at least one field. `columns`: how many columns the group is laid out in, a whole number from 1 to 4. |
+| `table` | A table | See [Tables](#tables). |
+| `list` | A list the player adds lines to | `checkable`: `true` for a checkbox on each line. |
+| `longtext` | A large box for text | |
+| `resource` | A value that is spent and regained, with a current value and a maximum | `max` and `temporary`, as for a [resource field](#fields). |
+
+A `table`, `list`, `longtext` or `resource` section may also have `"gmOnly": true`, which marks it as for the GM alone. See [For the GM alone](#for-the-gm-alone).
+
+A title, like every name and label in a package, cannot be blank: it has something to show once white space, the two joiners and the letters that are drawn as a blank are taken away. A formula cannot be only white space.
+
+## Fields
+
+A field is one entry of a `group`. Every field has an `id`, a `label` (up to 200 characters) and a `type`.
+
+| `type` | What it is | Its other keys |
+|---|---|---|
+| `text` | One line of text | |
+| `longtext` | A large box for text | |
+| `number` | A number | `min`, `max`: the lowest and highest value. `default`: the value a new sheet starts with, within `min` and `max`. `integer`: `true` for whole numbers only, in which case `min`, `max` and `default` are whole numbers too. `roll`: a [roll button](#rolls). |
+| `boolean` | A checkbox | |
+| `select` | A choice from a list | `options` (required): 1 to 200 choices, each written as `{ "id": "pilot", "label": "Pilot" }`. The label, up to 200 characters, is what people read; the id is what a sheet holds for the choice. |
+| `computed` | A number or text worked out from other fields, which the player cannot type into | `formula` (required): a [formula](#formulas). `roll`: a [roll button](#rolls). |
+| `resource` | A value that is spent and regained | `max`: the maximum, as a number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. `temporary`: `true` if the resource also has temporary points. |
+
+Every field may also have `"gmOnly": true`, which marks it as for the GM alone.
+
+### For the GM alone
+
+A file is not a valid package when one of these reads a part marked `gmOnly`:
+
+| Rule |
+|---|
+| `sheet.nameField` does not name a GM-only field |
+| `table.hitPoints` does not name a GM-only resource |
+| `table.initiative` does not name a GM-only field, and the `expression` of its roll has no placeholder for one |
+| The `dice` of a roll on a field or table that is not GM-only has no placeholder for a GM-only field or resource |
+
+The `dice` of a roll on a field or table that is itself GM-only may have a placeholder for anything. These four are the whole of the rule: a formula, a roll's `target` included, is not held to it.
+
+A number the package writes (`min`, `max`, `default`, a fixed `max`) can be at most 999,999,999 either side of zero.
+
+## Tables
+
+Beside its `id`, `title` and `type`, a `table` section has these keys:
+
+| Key | | What it holds |
+|---|---|---|
+| `rows` | required | Whether the package or the player decides the rows; see below. |
+| `columns` | required | The table's columns, 1 to 50 of them. |
+| `fixedRows` | | The rows, when the package decides them. |
+| `rowRoll` | | A [roll button](#rolls) for each row. |
+
+`rows` is one of:
+
+| `rows` | Meaning | What it needs |
+|---|---|---|
+| `fixed` | The package decides the rows, such as a list of skills, and the player fills in the other columns | `fixedRows` (1 to 500 rows), and at least one `label` column |
+| `free` | The player adds and removes rows, such as a list of weapons | No `fixedRows`, and no `label` column |
+
+Each column has an `id`, a `label` (its heading) and a `type`:
+
+| Column `type` | What it is | Its other keys |
+|---|---|---|
+| `label` | Text the package gives each fixed row, which the player cannot change | |
+| `text` | One line of text | |
+| `number` | A number | `min`, `max`, `integer`, as for a number field |
+| `boolean` | A checkbox | |
+| `select` | A choice from a list | `options` (required), as for a select field |
+
+Each fixed row is an object with an `id` and `labels`: an object with one text for each `label` column, under that column's id. Every label column has a text, and `labels` has no other key.
+
+```json
+"fixedRows": [
+  { "id": "caulk", "labels": { "trade": "Caulk" } },
+  { "id": "rig", "labels": { "trade": "Rig" } }
+]
+```
+
+## Rolls
+
+A roll button is written as `roll` on a `number` or `computed` field, and as `rowRoll` on a table. It is an object with these keys:
+
+| Key | | What it holds |
+|---|---|---|
+| `dice` | required | What is rolled. |
+| `target` | | A formula for the number the roll is held against. |
+| `label` | | What the roll is called. Up to 200 characters. |
+
+**`dice`** is what CozyVTT's dice roller is asked to roll, up to 200 characters: dice such as `1d20`, `2d6` or `1d100`, whole numbers, and `+`, `-`, `*` and `/` between them. `4d6kh3` keeps the highest three dice, `2d20kl1` the lowest one, and `4d6dl1` drops the lowest one. The roller takes at most 100 dice in one roll, dice of at most 1,000 sides and plain numbers of at most 9,999. Letter case does not matter: `1D20` is `1d20`. The roller's shorthand words `adv` and `dis` cannot be written in a package's dice text, though a placeholder may name a field called `adv` or `dis`; the package's `dice.advantage` says whether the game rolls twice.
+
+A **placeholder** in the dice text stands for a number from the character's sheet. It is written in braces:
+
+| Placeholder | Stands for |
+|---|---|
+| `{grit}` | The value of the `number` or `computed` field `grit` |
+| `{stamina.current}` | A part of the resource `stamina`: `current`; `maximum` if the resource has a `max`; `temporary` if it has `"temporary": true` |
+| `{edge}` in a `rowRoll` | The value of the `number` column `edge` in the row being rolled |
+
+A placeholder stands for a whole number of its own: it has an operator or nothing on each side. `1d20 + {grit}` is right; `{grit}d6` and `1d{grit}` are not. The dice text must also be one the dice roller would take if every placeholder were 0, so `1d20 / {grit}` is not allowed, because it could divide by zero.
+
+**`target`** is a [formula](#formulas) for the number the roll is held against. It is written without braces: `"target": "grit"`. In a `rowRoll`, the target names columns of the row being rolled: `"target": "value"`.
+
+The package's `dice` key says how a target is read:
+
+| `check` | Meaning |
+|---|---|
+| `d20-high` | The game reads a roll as better the higher it is. |
+| `d100-under` | The game reads a roll as a success when its total is at or below the target. |
+
+`"advantage": true` says the game has rolls that are made twice, keeping the better or the worse result.
+
+## Formulas
+
+A formula is a line of arithmetic over the sheet, written as text. A package holds formulas in three places:
+
+| Where | What it gives |
+|---|---|
+| `formula` on a `computed` field | The field's value |
+| `max` on a resource, as `{ "formula": "..." }` | The resource's maximum |
+| `target` on a `roll` or `rowRoll` | The number the roll is held against |
+
+A formula names a field by its id (`grit`), a part of a resource with a dot (`strain.current`), a cell of a fixed table by the table's id, the row's id and the column's id (`trades.caulk.value`), and a lookup as `lookup(strain_table, strain.current)`. The rows a player adds to a `free` table cannot be named by a formula, except by that table's own `rowRoll`.
+
+```json
+{ "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)" }
+```
+
+A package can hold at most 2,000 formulas.
+
+## What the table needs: `table`
+
+The optional `table` key tells CozyVTT what the game table needs to know about a character. Each of its keys is optional.
+
+| Key | What it holds |
+|---|---|
+| `hitPoints` | The id of the `resource` that is the character's hit points, whatever your game calls them. |
+| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field; `{ "kind": "none" }` when the package gives no initiative rule. |
+| `conditions` | The game's conditions: a list of up to 100 objects, each with a `name` (up to 60 characters) and an `abbreviation` (up to 4 characters). No two names are the same, whatever their letter case. |
+
+## Lookups
+
+A lookup is a small table a formula can consult: a number goes in, a result comes out. `lookups` is an object whose keys are the lookups' ids. A package can have up to 50, each with 1 to 200 rows.
+
+Each row is a list of three: the lowest number, the highest number, and the result for any number from the lowest to the highest. The lowest cannot be above the highest. The result is a number, or a text of up to 200 characters. Where rows overlap, the first row that holds the number is the one read.
+
+```json
+"lookups": {
+  "strain_table": [
+    [0, 3, "Fresh"],
+    [4, 7, "Tired"],
+    [8, 10, "Spent"]
+  ]
+}
+```
+
+## Presets
+
+A preset is a starting sheet a new character can begin from. `presets` is a list of up to 20 objects:
+
+| Key | | What it holds |
+|---|---|---|
+| `name` | required | The preset's own id, written like any other [id](#ids). |
+| `label` | required | Its name as people see it. Up to 200 characters. |
+| `description` | | A line about it. Up to 1,000 characters. |
+| `data` | required | An object with the values the sheet starts with, keyed by field id. `{}` is a blank sheet. |
+
+## Limits
+
+| What | The most |
+|---|---|
+| The file | 1 MB |
+| Objects and lists inside one another | 32 levels |
+| Values in the whole file, of every kind | 200,000 |
+| Entries of any one list | 1,000 |
+| Keys of any one object | 1,100 |
+| A name, title, label, option, author or licence name | 200 characters |
+| The description of a package or a preset | 1,000 characters |
+| A licence notice | 5,000 characters |
+| Authors | 20 |
+| Sections | 100 |
+| Fields, over all groups | 1,000 |
+| Columns a group is laid out in | 4 |
+| Options of one select | 200 |
+| Options, over all selects | 5,000 |
+| Columns of one table | 50 |
+| Fixed rows of one table | 500 |
+| Formulas | 2,000 |
+| A number the package writes | 999,999,999 either side of zero |
+| A roll's dice text | 200 characters |
+| Conditions | 100 |
+| A condition's name | 60 characters, counting a symbol outside the common ranges, such as an emoji, as two |
+| A condition's abbreviation | 4 characters |
+| Lookup tables | 50 |
+| Rows of one lookup table | 200 |
+| Presets | 20 |
+
+## The whole example
+
+Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and one with free rows, a lookup, a resource whose maximum is a formula, a section for the GM alone, both kinds of roll button, conditions and presets.
+
+```json
+{
+  "cozyVttPackage": 1,
+  "id": "brine-and-bellows",
+  "name": "Brine & Bellows",
+  "version": "1.0.0",
+  "authors": ["The CozyVTT project"],
+  "licence": {
+    "name": "AGPL-3.0",
+    "notice": "Brine & Bellows is an invented game that shows the package format. It is part of CozyVTT's documentation, under CozyVTT's own licence."
+  },
+  "description": "A small game of harbour smiths who mend ships between storms.",
+  "tint": "blue",
+  "dice": { "check": "d100-under", "advantage": false },
+  "sheet": {
+    "nameField": "name",
+    "sections": [
+      {
+        "id": "identity",
+        "type": "group",
+        "title": "Identity",
+        "columns": 2,
+        "fields": [
+          { "id": "name", "label": "Name", "type": "text" },
+          {
+            "id": "calling",
+            "label": "Calling",
+            "type": "select",
+            "options": [
+              { "id": "shipwright", "label": "Shipwright" },
+              { "id": "chandler", "label": "Chandler" },
+              { "id": "pilot", "label": "Pilot" }
+            ]
+          },
+          { "id": "motto", "label": "Motto", "type": "text" },
+          { "id": "veteran", "label": "Sailed through a great storm", "type": "boolean" }
+        ]
+      },
+      {
+        "id": "makings",
+        "type": "group",
+        "title": "Makings",
+        "columns": 3,
+        "fields": [
+          { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "grit" } },
+          { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "knack" } },
+          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "nerve" } },
+          { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)", "roll": { "dice": "1d100", "target": "grit_half", "label": "Hard going" } },
+          { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
+          { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } }
+        ]
+      },
+      {
+        "id": "wear",
+        "type": "group",
+        "title": "Wear",
+        "columns": 2,
+        "fields": [
+          { "id": "strain", "label": "Strain", "type": "resource", "max": 10 },
+          { "id": "strain_level", "label": "How it shows", "type": "computed", "formula": "lookup(strain_table, strain.current)" },
+          { "id": "luck", "label": "Luck", "type": "number", "min": 0, "max": 99, "integer": true },
+          { "id": "debts", "label": "Debts", "type": "longtext" }
+        ]
+      },
+      {
+        "id": "stamina",
+        "type": "resource",
+        "title": "Stamina",
+        "max": { "formula": "floor((grit + nerve) / 10)" },
+        "temporary": false
+      },
+      {
+        "id": "trades",
+        "type": "table",
+        "title": "Trades",
+        "rows": "fixed",
+        "columns": [
+          { "id": "trade", "label": "Trade", "type": "label" },
+          { "id": "value", "label": "Value", "type": "number", "min": 0, "max": 99 },
+          { "id": "practised", "label": "Practised", "type": "boolean" }
+        ],
+        "fixedRows": [
+          { "id": "caulk", "labels": { "trade": "Caulk" } },
+          { "id": "rig", "labels": { "trade": "Rig" } },
+          { "id": "haggle", "labels": { "trade": "Haggle" } },
+          { "id": "forecast", "labels": { "trade": "Forecast" } },
+          { "id": "swim", "labels": { "trade": "Swim" } }
+        ],
+        "rowRoll": { "dice": "1d100", "target": "value" }
+      },
+      {
+        "id": "tools",
+        "type": "table",
+        "title": "Tools",
+        "rows": "free",
+        "columns": [
+          { "id": "tool", "label": "Tool", "type": "text" },
+          {
+            "id": "condition",
+            "label": "Condition",
+            "type": "select",
+            "options": [
+              { "id": "worn", "label": "Worn" },
+              { "id": "sound", "label": "Sound" },
+              { "id": "fine", "label": "Fine" }
+            ]
+          },
+          { "id": "edge", "label": "Edge", "type": "number", "min": 0, "max": 20, "integer": true }
+        ],
+        "rowRoll": { "dice": "1d6 + {edge}" }
+      },
+      { "id": "cargo", "type": "list", "title": "Cargo", "checkable": true },
+      { "id": "story", "type": "longtext", "title": "Story so far" },
+      { "id": "gm_notes", "type": "longtext", "title": "GM's notes", "gmOnly": true }
+    ]
+  },
+  "table": {
+    "hitPoints": "stamina",
+    "initiative": { "kind": "roll", "expression": "1d10 + {knack_tens}" },
+    "conditions": [
+      { "name": "Soaked", "abbreviation": "SK" },
+      { "name": "Winded", "abbreviation": "WD" },
+      { "name": "Rattled", "abbreviation": "RT" }
+    ]
+  },
+  "lookups": {
+    "strain_table": [
+      [0, 3, "Fresh"],
+      [4, 7, "Tired"],
+      [8, 10, "Spent"]
+    ]
+  },
+  "presets": [
+    { "name": "blank", "label": "Blank sheet", "data": {} },
+    {
+      "name": "pilot",
+      "label": "Harbour pilot",
+      "description": "Quick hands and a steady eye for weather.",
+      "data": { "calling": "pilot", "grit": 40, "knack": 65, "nerve": 55 }
+    }
+  ]
+}
+```
