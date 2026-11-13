@@ -56,7 +56,7 @@ describe('readSystemPackage', () => {
     const result = accepted(exampleBytes);
     expect(result.definition).toEqual(example);
     expect(result.canonical).toBe(canonicalJson(exampleCopy()));
-    expect(result.canonical).toBe(canonicalJson(result.definition as JsonValue));
+    expect(result.canonical).toBe(canonicalJson(result.definition as unknown as JsonValue));
     expect(result.checksum).toBe(packageChecksum(result.canonical));
     expect(result.checksum).toMatch(/^[0-9a-f]{64}$/);
   });

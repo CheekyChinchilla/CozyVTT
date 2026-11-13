@@ -1365,6 +1365,27 @@ describe('the formula evaluator', () => {
   });
 });
 
+describe('a game system package, as both projects describe it', () => {
+  it('has its type in the same file in the browser and on the server', () => {
+    expect(read('frontend/src/utils/rules/packageDefinition.ts')).toBe(read('backend/src/utils/rules/packageDefinition.ts'));
+  });
+
+  it('has a type that imports nothing, so the browser holds it without the schema', () => {
+    expect(read('backend/src/utils/rules/packageDefinition.ts')).not.toMatch(/^\s*import\b|\brequire\(|\bimport\(/m);
+  });
+
+  it('has, in that type, every key the format\'s schema takes and no other', () => {
+    const mismatches = sheetTypeMismatches([{
+      label: 'package',
+      schemaModule: 'backend/src/validators/systemPackage/schema',
+      schemaExport: 'SystemPackageSchema',
+      typeModule: 'frontend/src/utils/rules/packageDefinition',
+      typeExport: 'SystemPackage',
+    }]);
+    expect(mismatches.package).toEqual([]);
+  });
+});
+
 // A game system's identifier is written where the system is described: its
 // registry entry in each project, its rules, its own files, and the code that
 // reads what older versions stored. Every other source file asks the registry,

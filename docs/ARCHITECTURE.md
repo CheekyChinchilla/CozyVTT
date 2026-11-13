@@ -1344,6 +1344,7 @@ Every question the app asks about a game system is answered by a registry: one e
 | `utils/characterHp.ts` | `backend/src/utils/__tests__/characterHp.test.ts` |
 | `legacy/gameSystemAliases.ts`, `legacy/retiredGameSystem.ts` | `backend/src/__tests__/keepInStep.test.ts` |
 | `utils/formula.ts` (see [Formulas](#formulas)) | `backend/src/__tests__/keepInStep.test.ts` |
+| `utils/rules/packageDefinition.ts`, the type of a game system package, which `keepInStep.test.ts` also holds to the schema of the package file key by key (`validators/systemPackage/schema.ts`) | `backend/src/__tests__/keepInStep.test.ts` |
 
 The list of systems is written in `BUILT_IN_SYSTEM_IDS`, which the backend's `GameSystem` is built from (`game-systems/index.ts`), and in the frontend's `GameSystem` enum; `keepInStep.test.ts` fails when the frontend's differs. In the database each system is a row of `InstalledGameSystem`, which a campaign, a character, a template and a creature name by its id in `gameSystem`, a foreign key that refuses the delete of a system in use. The rows of the built-in systems come from the migrations, held to the list by `installedGameSystemsMigration.test.ts`, and `ensureBuiltInSystems` (`services/builtInSystems.ts`) inserts any that is missing before the server listens. The table also has the columns an imported package's row will hold.
 

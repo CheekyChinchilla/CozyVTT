@@ -40,6 +40,7 @@ import {
 import { TOKEN_LIMITS } from '../tokenLimits';
 import { GameSystemSchema } from '../gameSystem';
 import { RETIRED_GAME_SYSTEM } from '../../legacy/retiredGameSystem';
+import type { SystemPackage } from '../../utils/rules/packageDefinition';
 
 /** The package format this version of CozyVTT reads. */
 export const PACKAGE_FORMAT = 1;
@@ -385,22 +386,27 @@ export const PACKAGE_PIECES = {
 /** The schemas of the smaller parts, by name, for what must be kept in step with them. */
 export const PACKAGE_SHAPES = { roll, option, initiative } as const;
 
-export type SystemPackage = z.infer<typeof SystemPackageSchema>;
-export type PackageSection = z.infer<typeof section>;
-export type PackageGroupSection = z.infer<typeof groupSection>;
-export type PackageTableSection = z.infer<typeof tableSection>;
-export type PackageListSection = z.infer<typeof listSection>;
-export type PackageLongTextSection = z.infer<typeof longTextSection>;
-export type PackageResourceSection = z.infer<typeof resourceSection>;
-export type PackageField = z.infer<typeof field>;
-export type PackageColumn = z.infer<typeof column>;
-export type PackageFixedRow = z.infer<typeof fixedRow>;
-export type PackageOption = z.infer<typeof option>;
-export type PackageRoll = z.infer<typeof roll>;
-export type PackageResourceMax = z.infer<typeof resourceMax>;
-export type PackageInitiative = z.infer<typeof initiative>;
-export type PackageCondition = z.infer<typeof condition>;
-export type PackageLookupRow = z.infer<typeof lookupRow>;
-export type PackagePreset = z.infer<typeof preset>;
+/*
+ * The types of a package and its parts are declared once, as plain types
+ * both projects hold (utils/rules/packageDefinition.ts), and are the names
+ * the server uses too. The build fails here when what this schema parses
+ * and that type cannot each stand for the other; keepInStep.test.ts
+ * compares them key by key.
+ */
+export type {
+  PackageColumn, PackageCondition, PackageField, PackageFixedRow, PackageGroupSection, PackageInitiative, PackageListSection,
+  PackageLongTextSection, PackageLookupRow, PackageOption, PackagePreset, PackageResourceMax, PackageResourceSection, PackageRoll,
+  PackageSection, PackageTableSection, SystemPackage,
+} from '../../utils/rules/packageDefinition';
+
+/** `true` when each of two types can stand for the other. */
+type Interchangeable<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+/** Takes only `true`, so a comparison that comes to `false` does not compile. */
+type Holds<T extends true> = T;
+
+/** The package this schema parses is the package both projects describe. */
+export type PackageTypeAgrees = Holds<Interchangeable<z.infer<typeof SystemPackageSchema>, SystemPackage>>;
+
 export type PackageTint = (typeof PACKAGE_TINTS)[number];
 export type PackageDiceCheck = (typeof PACKAGE_DICE_CHECKS)[number];
