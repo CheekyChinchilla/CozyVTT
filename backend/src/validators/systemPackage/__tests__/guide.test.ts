@@ -11,6 +11,7 @@ import { TOKEN_LIMITS } from '../../tokenLimits';
 import { FORMULA_LIMITS, FORMULA_WORDS, parseFormula, type FormulaValue } from '../../../utils/formula';
 import { checkFormulas } from '../formulas';
 import { sheetSchemaOf } from '../../../game-systems/packageSchema';
+import { packageEntry } from '../../../game-systems/packageEntry';
 import { put } from '../__fixtures__/refused/cases';
 import type { JsonValue } from '../canonical';
 
@@ -318,6 +319,38 @@ describe('the package authors\' guide', () => {
       ] as JsonValue[]) {
         expect([JSON.stringify(data), refusedWith(data)]).toEqual([JSON.stringify(data), false]);
       }
+    });
+  });
+
+  describe('on what the registry makes of a package', () => {
+    const entry = () => {
+      const read = readSystemPackage(exampleBytes);
+      if (!read.ok) throw new Error('the example is refused');
+      const made = packageEntry(read.definition, read.checksum);
+      if (!made.ok) throw new Error('the example has no entry');
+      return made.entry;
+    };
+
+    it('says a starting sheet begins with the defaults, as the starting sheets do', () => {
+      expect(section('## Presets')).toContain('A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset\'s `data`');
+      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50 });
+      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55 });
+    });
+
+    it('says a package with no preset named blank still has a blank starting sheet, as it does', () => {
+      expect(section('## Presets')).toContain('A package with no preset named `blank` still has a blank starting sheet');
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, 'presets', []);
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
+      if (!read.ok) throw new Error('refused');
+      const made = packageEntry(read.definition, read.checksum);
+      expect(made.ok && made.entry.templates.all().map((template) => [template.key, template.data])).toEqual([['blank', { grit: 50, knack: 50, nerve: 50 }]]);
+    });
+
+    it('says a placeholder with no whole number counts as 0 in the initiative roll, as it does', () => {
+      expect(section('## What the table needs: `table`')).toContain('In the roll, a placeholder that has no whole number on a character\'s sheet counts as 0.');
+      expect(entry().rules.characterInitiative({})).toMatchObject({ kind: 'roll', expression: '1d10 + 0' });
+      expect(entry().rules.characterInitiative({ knack: 65 })).toMatchObject({ kind: 'roll', expression: '1d10 + 6' });
     });
   });
 

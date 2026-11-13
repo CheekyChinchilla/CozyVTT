@@ -1,7 +1,9 @@
 /**
  * The game system registry: one entry for each game system, holding every
  * answer the server needs about it, and one for a character, template or
- * campaign with no system.
+ * campaign with no system. A game system described by a package has an
+ * entry of a third kind, built from the package (packageEntry.ts);
+ * `systemEntry` does not answer with one yet.
  *
  * What the page must know too (where a sheet keeps hit points, how
  * initiative is settled) is in utils/rules/systemRules.ts, the same file in
@@ -40,6 +42,8 @@ import {
 } from '../legacy/sheetConversion';
 import { convertHorrorD100Sheet } from '../legacy/horrorD100Sheet';
 import { fantasyD20Likeness, fifthEditionLikeness, horrorD100Likeness, type SheetLikeness } from './sheetShapes';
+import type { PackageSheet } from '../utils/rules/packageSheet';
+import type { SystemPackage } from '../utils/rules/packageDefinition';
 import {
   fantasyD20HasOldFields, fifthEditionHasOldFields, horrorD100HasOldFields,
   migrateFantasyD20, migrateFifthEdition, migrateHorrorD100,
@@ -93,7 +97,7 @@ export interface StarterTemplates {
 }
 
 /** What every entry answers, a system's and no system's alike. */
-interface EntryAnswers {
+export interface EntryAnswers {
   /** What the server and the page both know about the system. */
   readonly rules: SystemRules;
   /** The schema a sheet is checked by, which decides what is stored. */
@@ -104,8 +108,9 @@ interface EntryAnswers {
   readonly oldFields: OldFieldMigration | null;
 }
 
-/** The entry of a game system. */
+/** The entry of a game system CozyVTT ships. */
 export interface BuiltInSystemEntry extends EntryAnswers {
+  readonly kind: 'builtIn';
   readonly id: BuiltInSystemId;
   readonly sheetSchema: z.ZodType<SystemSheet>;
   readonly templates: StarterTemplates;
@@ -118,14 +123,55 @@ export interface BuiltInSystemEntry extends EntryAnswers {
 
 /** The entry of no game system: a Flexible sheet. Its starter sheets are utils/character-templates/flexible-templates.ts. */
 export interface NoSystemEntry extends EntryAnswers {
+  readonly kind: 'none';
   readonly id: null;
   readonly sheetSchema: z.ZodType<FlexibleCharacterData>;
   readonly templates: null;
 }
 
-export type SystemEntry = BuiltInSystemEntry | NoSystemEntry;
+/** A starting sheet of a game system package: one of its presets, begun from its fields' defaults. */
+export interface PackageStarterTemplate {
+  /** The preset's own name in the package, which `get` takes. */
+  readonly key: string;
+  /** Its name as people see it. */
+  readonly name: string;
+  readonly description: string;
+  /** The package's id. */
+  readonly gameSystem: string;
+  /** The sheet itself, which nothing may change: a character is made from a copy. */
+  readonly data: Readonly<Record<string, unknown>>;
+}
+
+/** The starting sheets of a game system package. There is always a blank one. */
+export interface PackageStarterTemplates {
+  /** The one of that name; the blank one when no name is given. Throws for a name the package has no preset of. */
+  get(name?: string): PackageStarterTemplate;
+  all(): readonly PackageStarterTemplate[];
+}
+
+/**
+ * The entry of a game system described by a package (packageEntry.ts builds
+ * one). Its rules, schema and starting sheets are read from the package.
+ */
+export interface PackageSystemEntry extends EntryAnswers {
+  readonly kind: 'package';
+  /** The package's own id. */
+  readonly id: string;
+  /** The checksum of the package's canonical text, which its schema is kept under. */
+  readonly checksum: string;
+  readonly definition: SystemPackage;
+  /** The package's formulas, read. Held in memory alone: the package keeps each as text. */
+  readonly sheet: PackageSheet;
+  readonly templates: PackageStarterTemplates;
+  readonly sheetConversion: null;
+  readonly oldFields: null;
+}
+
+/** An entry of any kind; `kind` tells them apart. */
+export type SystemEntry = BuiltInSystemEntry | NoSystemEntry | PackageSystemEntry;
 
 export const NO_SYSTEM: NoSystemEntry = {
+  kind: 'none',
   id: null,
   rules: NO_SYSTEM_RULES,
   sheetSchema: flexibleCharacterDataSchema,
@@ -136,6 +182,7 @@ export const NO_SYSTEM: NoSystemEntry = {
 
 const BUILT_IN: Readonly<Record<BuiltInSystemId, BuiltInSystemEntry>> = {
   FIFTH_EDITION: {
+    kind: 'builtIn',
     id: 'FIFTH_EDITION',
     rules: systemRules('FIFTH_EDITION'),
     sheetSchema: fifthEditionCharacterDataSchema,
@@ -151,6 +198,7 @@ const BUILT_IN: Readonly<Record<BuiltInSystemId, BuiltInSystemEntry>> = {
     looksLike: fifthEditionLikeness,
   },
   FANTASY_D20: {
+    kind: 'builtIn',
     id: 'FANTASY_D20',
     rules: systemRules('FANTASY_D20'),
     sheetSchema: fantasyD20CharacterDataSchema,
@@ -163,6 +211,7 @@ const BUILT_IN: Readonly<Record<BuiltInSystemId, BuiltInSystemEntry>> = {
     looksLike: fantasyD20Likeness,
   },
   HORROR_D100: {
+    kind: 'builtIn',
     id: 'HORROR_D100',
     rules: systemRules('HORROR_D100'),
     sheetSchema: HorrorD100SheetSchema,
@@ -189,8 +238,11 @@ const BUILT_IN: Readonly<Record<BuiltInSystemId, BuiltInSystemEntry>> = {
 
 const BUILT_IN_ENTRIES: readonly BuiltInSystemEntry[] = BUILT_IN_SYSTEM_IDS.map((id) => BUILT_IN[id]);
 
-/** The entry of a system; that of no system for null, undefined or a value CozyVTT does not know. */
-export function systemEntry(system: string | null | undefined): SystemEntry {
+/**
+ * The entry of a system CozyVTT ships; that of no system for null, undefined
+ * or any other value, the id of a game system package included.
+ */
+export function systemEntry(system: string | null | undefined): BuiltInSystemEntry | NoSystemEntry {
   return isBuiltInSystemId(system) ? BUILT_IN[system] : NO_SYSTEM;
 }
 

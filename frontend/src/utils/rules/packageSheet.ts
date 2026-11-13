@@ -143,6 +143,19 @@ export interface PackageSheet {
    * columns it may read. A whole number, or null.
    */
   placeholder(reference: string, data: PackageSheetData, row?: PackageRowRef): number | null;
+  /**
+   * What a formula that named `reference` would read from the sheet: a
+   * number, true or false, a text a computed field came to, or null. Null
+   * also for a reference no formula could name.
+   */
+  value(reference: string, data: PackageSheetData, row?: PackageRowRef): FormulaValue;
+  /**
+   * The maximum of the resource `resource`, however it is given: the
+   * package's number, what its formula comes to, or the number the sheet
+   * stores when the package gives none. Null when there is none, and for
+   * what is no resource.
+   */
+  maximum(resource: string, data: PackageSheetData): number | null;
   /** Whether the value under a key of `order` can be a text. */
   mayBeText(reference: string): boolean;
 }
@@ -514,10 +527,16 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     return evaluateFormula(each.formula, scope);
   };
 
-  /** A sheet with every computed value worked out, in order. */
-  const workedOut = (data: unknown): Sheet => {
+  /** A sheet opened: its own keys read, nothing worked out. */
+  const opened = (data: unknown): Sheet => {
     const sheet: Sheet = { top: NO_VALUES, computed: new Map(), maps: new Map(), row: null };
     sheet.top = mapOf(sheet, data) ?? NO_VALUES;
+    return sheet;
+  };
+
+  /** A sheet with every computed value worked out, in order. */
+  const workedOut = (data: unknown): Sheet => {
+    const sheet = opened(data);
     for (const each of worked) {
       if (each.key === null) continue;
       const value = valueOf(each, sheet);
@@ -527,6 +546,19 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
   };
 
   const nothing = (): ReadonlyMap<string, FormulaValue> => new Map(order.map((key) => [key, null]));
+
+  /** What `reference` reads from a sheet, for the row `row` when one is being rolled. */
+  const valueAt = (reference: unknown, data: unknown, row: PackageRowRef | undefined): FormulaValue => {
+    if (typeof reference !== 'string') return null;
+    const tableId: unknown = typeof row === 'object' && row !== null ? row.table : undefined;
+    const part = typeof tableId === 'string' ? parts.get(tableId) : undefined;
+    const table = part?.kind === 'table' ? part : null;
+    const found = resolved(reference, table);
+    if (!found.ok) return null;
+    const sheet = workedOut(data);
+    if (table !== null && typeof tableId === 'string') sheet.row = rowOf(sheet, tableId, table, row?.row);
+    return found.read(sheet);
+  };
 
   const made: PackageSheet = {
     order,
@@ -554,16 +586,31 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     },
     placeholder(reference, data, row) {
       try {
-        if (typeof reference !== 'string') return null;
-        const tableId: unknown = typeof row === 'object' && row !== null ? row.table : undefined;
-        const part = typeof tableId === 'string' ? parts.get(tableId) : undefined;
-        const table = part?.kind === 'table' ? part : null;
-        const found = resolved(reference, table);
-        if (!found.ok) return null;
-        const sheet = workedOut(data);
-        if (table !== null && typeof tableId === 'string') sheet.row = rowOf(sheet, tableId, table, row?.row);
-        const value = found.read(sheet);
+        const value = valueAt(reference, data, row);
         return typeof value === 'number' && Number.isInteger(value) ? value : null;
+      } catch {
+        return null;
+      }
+    },
+    value(reference, data, row) {
+      try {
+        return valueAt(reference, data, row);
+      } catch {
+        return null;
+      }
+    },
+    maximum(resource, data) {
+      try {
+        const part = parts.get(resource);
+        if (part?.kind !== 'resource') return null;
+        if (part.fixed !== null) return part.fixed;
+        if (part.reads.has('maximum')) {
+          // Given by a formula.
+          const value = workedOut(data).computed.get(`${resource}.maximum`);
+          return typeof value === 'number' ? value : null;
+        }
+        const sheet = opened(data);
+        return numberOrNull(mapOf(sheet, sheet.top.get(resource))?.get('maximum'), PACKAGE_RESOURCE_NUMBER);
       } catch {
         return null;
       }

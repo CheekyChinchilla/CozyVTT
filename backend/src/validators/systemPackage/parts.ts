@@ -90,6 +90,11 @@ export function diceWithPlaceholders(source: string, value: string): string {
   return source.replace(PLACEHOLDER, value);
 }
 
+/** A dice text with the number `valueOf` gives for each placeholder in its place. */
+export function diceWithValues(source: string, valueOf: (placeholder: string) => number): string {
+  return source.replace(PLACEHOLDER, (_whole, placeholder: string) => String(valueOf(placeholder)));
+}
+
 export interface PackageDiceString {
   readonly path: string;
   readonly source: string;

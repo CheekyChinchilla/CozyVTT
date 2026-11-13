@@ -1073,7 +1073,7 @@ Nothing to do in these, which ask the registry: `validateCharacterData` and the 
 
 ## Game systems from a package
 
-A game system can also be described by a file, a game system package, with no code of its own. [GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the guide for someone writing one; this section is for someone working on CozyVTT. Nothing installs a package yet: the reader, the sheet schema and the formulas below exist, and nothing in the app calls them.
+A game system can also be described by a file, a game system package, with no code of its own. [GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the guide for someone writing one; this section is for someone working on CozyVTT. Nothing installs a package yet: the reader, the sheet schema, the formulas and the registry entry below exist, and nothing in the app calls them. `systemEntry` answers a package's id as it answers any value it does not know, with the entry of no system.
 
 ### What a package character's sheet stores
 
@@ -1099,6 +1099,25 @@ A package's presets are held to the same schema when the package is read (`valid
 ### What is worked out
 
 A computed field, a resource's maximum given by a formula, a roll's target and the number a placeholder stands for are worked out from the stored sheet by `utils/rules/packageSheet.ts`, the same file in both projects. [ARCHITECTURE.md](ARCHITECTURE.md#package-sheets) describes it.
+
+### A package's registry entry
+
+`packageEntry(definition, checksum)` in `backend/src/game-systems/packageEntry.ts` builds the entry of a package the reader has accepted. It is the third kind of `SystemEntry` in `registry.ts`, beside a built-in system's and no system's, and `kind` (`'builtIn'`, `'none'`, `'package'`) tells them apart. It gives every answer the others give:
+
+| Answer | Where a package's comes from |
+|---|---|
+| `rules.nameField` | `sheet.nameField` |
+| `rules.gmOnlyFields` | The ids of the stored parts marked `gmOnly`, which are top-level keys of the sheet. A GM-only computed field is not stored and is not listed |
+| `rules.hitPoints` | The resource `table.hitPoints` names: `field` is its id, `temporary` whether it has temporary points, and `stopsAtZero` is `true`. `null` when the package names none |
+| `rules.hitPointMaximum` | That resource's maximum, however it is given: the package's number, what its formula comes to on the sheet, or the `maximum` the sheet stores when the package gives none |
+| `rules.characterInitiative` | `table.initiative`. A roll is the package's dice with the number of each placeholder in its place, 0 for one with no whole number, and `null` if the dice roller refuses the result. A field is `{ kind: 'fixed' }` with the field's number, labelled with the field's label, and `null` when it holds no number. None, or no `table`, is `null` |
+| `rules.hitDice`, `rules.statBlockScale`, `rules.statBlockInitiative` | `false`, `'standard'` and `null`: a package has no hit dice and says nothing of creatures |
+| `sheetSchema` | `buildSheetSchema(definition, checksum)` |
+| `templates` | The presets, each begun from the `default` of every number field and frozen. `get()` gives the one named `blank`, which is added, holding the defaults alone, when the package has none of that name; `get` throws for a name the package has no preset of |
+| `sheetConversion`, `oldFields` | `null`, as for a built-in system with nothing to convert |
+| `sheet` | The package's formulas read (`PackageSheet`), held in memory alone |
+
+Only `hitPointMaximum` was added to `SystemRules` for packages; every system answers it.
 
 ## Game content sources
 

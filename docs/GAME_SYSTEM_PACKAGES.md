@@ -350,7 +350,7 @@ The optional `table` key tells CozyVTT what the game table needs to know about a
 | Key | What it holds |
 |---|---|
 | `hitPoints` | The id of the `resource` that is the character's hit points, whatever your game calls them. |
-| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field; `{ "kind": "none" }` when the package gives no initiative rule. |
+| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field; `{ "kind": "none" }` when the package gives no initiative rule. In the roll, a placeholder that has no whole number on a character's sheet counts as 0. |
 | `conditions` | The game's conditions: a list of up to 100 objects, each with a `name` (up to 60 characters) and an `abbreviation` (up to 4 characters). No two names are the same, whatever their letter case. |
 
 ## Lookups
@@ -379,6 +379,8 @@ A preset is a starting sheet a new character can begin from. `presets` is a list
 | `label` | required | Its name as people see it. Up to 200 characters. |
 | `description` | | A line about it. Up to 1,000 characters. |
 | `data` | required | An object with the values the sheet starts with; see below. `{}` gives no values. |
+
+A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset's `data`, so a preset only has to hold what differs. A package with no preset named `blank` still has a blank starting sheet: one that holds the defaults and nothing else.
 
 ### What a preset's `data` holds
 

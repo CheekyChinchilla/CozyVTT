@@ -596,6 +596,75 @@ describe('buildPackageSheet', () => {
     });
   });
 
+  describe('a value read by its reference', () => {
+    const made = built(game());
+
+    it('is whatever a formula naming it would read: a number, true or false, a text, or nothing', () => {
+      expect(made.value('grit', sheet)).toBe(41);
+      expect(made.value('veteran', sheet)).toBe(false);
+      expect(made.value('rank', sheet)).toBe('Able');
+      expect(made.value('grit_half', sheet)).toBe(20);
+      expect(made.value('strain.current', sheet)).toBe(4);
+      expect(made.value('trades.rig.value', sheet)).toBe(55);
+      expect(made.value('trades.caulk.practised', sheet)).toBe(true);
+      expect(made.value('edge', sheet, { table: 'tools', row: 'row-1' })).toBe(3);
+      expect(made.value('grit', { grit: 41.5 })).toBe(41.5);
+      expect(made.value('grit', {})).toBeNull();
+    });
+
+    it('is nothing for what no formula could name', () => {
+      for (const reference of ['name', 'strain', 'tools', 'heft', 'luck.maximum', 'constructor', '__proto__', 'strain.constructor', '', 'x'.repeat(5000)]) {
+        expect([reference, made.value(reference, sheet)]).toEqual([reference, null]);
+      }
+      expect(made.value(7 as unknown as string, sheet)).toBeNull();
+    });
+
+    it('is what a placeholder stands for, where that is a whole number', () => {
+      for (const reference of ['grit', 'knack_tens', 'strain.current', 'stamina.maximum', 'rank', 'veteran', 'heft']) {
+        const value = made.value(reference, sheet);
+        expect(made.placeholder(reference, sheet)).toBe(typeof value === 'number' && Number.isInteger(value) ? value : null);
+      }
+    });
+  });
+
+  describe('a resource\'s maximum', () => {
+    const made = built(game());
+
+    it('is the package\'s number, what its formula comes to, or the one the sheet stores', () => {
+      // Strain's is 10 in the package; Stamina's is a tenth of grit and knack; Luck's is the player's to write.
+      expect(made.maximum('strain', sheet)).toBe(10);
+      expect(made.maximum('strain', {})).toBe(10);
+      expect(made.maximum('stamina', sheet)).toBe(10);
+      expect(made.maximum('stamina', { ...sheet, grit: 91 })).toBe(15);
+      expect(made.maximum('luck', sheet)).toBe(5);
+      expect(made.maximum('luck', { luck: { current: 2, maximum: 7.5 } })).toBe(7.5);
+    });
+
+    it('is null where there is none', () => {
+      expect(made.maximum('stamina', {})).toBeNull();
+      expect(made.maximum('luck', {})).toBeNull();
+      expect(made.maximum('luck', { luck: { current: 2 } })).toBeNull();
+      for (const stored of [-1, '5', null, NaN, Infinity, PACKAGE_SHEET_NUMBER_MAX + 1, [5], { maximum: 5 }]) {
+        expect([stored, made.maximum('luck', { luck: { maximum: stored } })]).toEqual([stored, null]);
+      }
+      expect(made.maximum('luck', { luck: Object.create({ maximum: 5 }) as Record<string, unknown> })).toBeNull();
+      expect(made.maximum('luck', { luck: [5] })).toBeNull();
+    });
+
+    it('is null for what is no resource', () => {
+      for (const id of ['grit', 'trades', 'name', 'heft', 'strain.maximum', 'constructor', '__proto__', 'toString', '']) {
+        expect([id, made.maximum(id, sheet)]).toEqual([id, null]);
+      }
+      expect(made.maximum(null as unknown as string, sheet)).toBeNull();
+      for (const odd of [null, undefined, 7, [], 'sheet']) expect(made.maximum('luck', odd as unknown as Record<string, unknown>)).toBeNull();
+    });
+
+    it('a stored maximum is not read where the package gives one', () => {
+      expect(made.maximum('strain', { strain: { current: 1, maximum: 99 } })).toBe(10);
+      expect(made.maximum('stamina', { ...sheet, stamina: { current: 1, maximum: 99 } })).toBe(10);
+    });
+  });
+
   describe('the scope answers nothing for constructor, __proto__ and toString paths', () => {
     it('a sheet whose keys are named for what every object has reads as it would without them', () => {
       const made = built(game());

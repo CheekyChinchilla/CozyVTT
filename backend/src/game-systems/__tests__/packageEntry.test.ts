@@ -1,0 +1,307 @@
+/**
+ * The registry entry built from a game system package: the answers every
+ * entry gives, read from the package where a built-in system's are written
+ * in code.
+ */
+
+import { bytesOf, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { readSystemPackage } from '../../validators/systemPackage';
+import type { SystemPackage } from '../../validators/systemPackage';
+import type { JsonValue } from '../../validators/systemPackage/canonical';
+import { packageEntry } from '../packageEntry';
+import { buildSheetSchema } from '../packageSchema';
+import { NO_SYSTEM, builtInEntries, systemEntry, type PackageSystemEntry, type SystemEntry } from '../registry';
+import { parseDiceExpression } from '../../utils/dice-parser';
+
+/** The example with `change` made to it, read as a package file is. */
+function packageWith(change: (pkg: { [key: string]: JsonValue }) => void = () => {}): { definition: SystemPackage; checksum: string } {
+  const pkg = exampleCopy();
+  change(pkg);
+  const result = readSystemPackage(bytesOf(pkg));
+  if (!result.ok) throw new Error(`refused: ${JSON.stringify(result.issues)}`);
+  return result;
+}
+
+function entryOf(change?: (pkg: { [key: string]: JsonValue }) => void): PackageSystemEntry {
+  const { definition, checksum } = packageWith(change);
+  const made = packageEntry(definition, checksum);
+  if (!made.ok) throw new Error(`refused: ${JSON.stringify(made.issues)}`);
+  return made.entry;
+}
+
+// A harbour pilot some way into a voyage.
+const pilot = {
+  name: 'Maren Tolk',
+  grit: 40,
+  knack: 65,
+  nerve: 55,
+  strain: { current: 5 },
+  stamina: { current: 6 },
+};
+
+describe('the registry entry of a package', () => {
+  const { definition, checksum } = packageWith();
+  const entry = entryOf();
+
+  it('is the third kind of entry, named by the package\'s id', () => {
+    expect(entry.kind).toBe('package');
+    expect(entry.id).toBe('brine-and-bellows');
+    expect(entry.checksum).toBe(checksum);
+    expect(entry.definition).toBe(packageEntry(definition, checksum).ok ? entry.definition : null);
+    expect(entry.definition).toEqual(definition);
+    expect(builtInEntries().map((builtIn) => builtIn.kind)).toEqual(['builtIn', 'builtIn', 'builtIn']);
+    expect(NO_SYSTEM.kind).toBe('none');
+    // An entry is told from the others by its kind.
+    const kinds = (entries: SystemEntry[]) => entries.map((each) => (each.kind === 'package' ? each.definition.name : each.kind === 'builtIn' ? each.id : null));
+    expect(kinds([entry, NO_SYSTEM, builtInEntries()[0]])).toEqual(['Brine & Bellows', null, 'FIFTH_EDITION']);
+  });
+
+  it('is not answered by systemEntry, which knows the built-in systems alone', () => {
+    expect(systemEntry('brine-and-bellows')).toBe(NO_SYSTEM);
+    expect(systemEntry(entry.id)).toBe(NO_SYSTEM);
+  });
+
+  it('copies the name field', () => {
+    expect(entry.rules.nameField).toBe('name');
+    expect(entryOf((pkg) => {
+      put(pkg, 'sheet.nameField', 'motto');
+    }).rules.nameField).toBe('motto');
+  });
+
+  it('lists the stored parts that are for the GM only, as keys of the sheet', () => {
+    expect(entry.rules.gmOnlyFields).toEqual(['gm_notes']);
+    const more = entryOf((pkg) => {
+      put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+      put(pkg, 'sheet.sections.2.fields.3.gmOnly', true);
+      put(pkg, 'sheet.sections.5.gmOnly', true);
+      put(pkg, 'sheet.sections.6.gmOnly', true);
+      // A computed field for the GM is no key of a stored sheet.
+      put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
+    });
+    expect(more.rules.gmOnlyFields).toEqual(['luck', 'debts', 'tools', 'cargo', 'gm_notes']);
+    expect(entryOf((pkg) => {
+      (pkg.sheet as { sections: JsonValue[] }).sections.pop();
+    }).rules.gmOnlyFields).toEqual([]);
+  });
+
+  describe('hit points', () => {
+    it('are the resource the package names, with temporary ones when it has them', () => {
+      expect(entry.rules.hitPoints).toEqual({ field: 'stamina', temporary: false, stopsAtZero: true });
+      expect(entryOf((pkg) => put(pkg, 'sheet.sections.3.temporary', true)).rules.hitPoints)
+        .toEqual({ field: 'stamina', temporary: true, stopsAtZero: true });
+      expect(entryOf((pkg) => put(pkg, 'table.hitPoints', 'strain')).rules.hitPoints).toEqual({ field: 'strain', temporary: false, stopsAtZero: true });
+    });
+
+    it('are none when the package names none', () => {
+      const none = entryOf((pkg) => {
+        delete (pkg.table as { [key: string]: JsonValue }).hitPoints;
+      });
+      expect(none.rules.hitPoints).toBeNull();
+      expect(none.rules.hitPointMaximum(pilot)).toBeNull();
+      const bare = entryOf((pkg) => {
+        delete pkg.table;
+      });
+      expect(bare.rules.hitPoints).toBeNull();
+      expect(bare.rules.hitPointMaximum(pilot)).toBeNull();
+    });
+
+    it('have the maximum the package\'s formula comes to', () => {
+      // A tenth of grit 40 and nerve 55, rounded down.
+      expect(entry.rules.hitPointMaximum(pilot)).toBe(9);
+      expect(entry.rules.hitPointMaximum({ ...pilot, nerve: 70 })).toBe(11);
+      expect(entry.rules.hitPointMaximum({})).toBeNull();
+      expect(entry.rules.hitPointMaximum(null)).toBeNull();
+      // A maximum written on the sheet is not the package's.
+      expect(entry.rules.hitPointMaximum({ ...pilot, stamina: { current: 6, maximum: 99 } })).toBe(9);
+    });
+
+    it('have the maximum the package fixes', () => {
+      const fixed = entryOf((pkg) => put(pkg, 'table.hitPoints', 'strain'));
+      expect(fixed.rules.hitPointMaximum(pilot)).toBe(10);
+      expect(fixed.rules.hitPointMaximum({})).toBe(10);
+    });
+
+    it('have the maximum the sheet stores when the package gives none', () => {
+      const typed = entryOf((pkg) => {
+        put(pkg, 'sheet.sections.3', { id: 'stamina', type: 'resource', title: 'Stamina', temporary: true });
+      });
+      expect(typed.rules.hitPoints).toEqual({ field: 'stamina', temporary: true, stopsAtZero: true });
+      expect(typed.rules.hitPointMaximum({ stamina: { current: 6, maximum: 14, temporary: 2 } })).toBe(14);
+      expect(typed.rules.hitPointMaximum({ stamina: { current: 6 } })).toBeNull();
+      expect(typed.rules.hitPointMaximum({ stamina: { maximum: '14' } })).toBeNull();
+    });
+  });
+
+  describe('initiative', () => {
+    it('by roll: the package\'s dice with each placeholder\'s number in its place', () => {
+      // The tens of knack 65.
+      expect(entry.rules.characterInitiative(pilot)).toEqual({ kind: 'roll', expression: '1d10 + 6', label: '1d10 + 6' });
+      const several = entryOf((pkg) => put(pkg, 'table.initiative.expression', '2d6kh1 + {knack_tens} - {haul} + {strain.current} + {knack_tens}'));
+      expect(several.rules.characterInitiative(pilot)).toEqual({ kind: 'roll', expression: '2d6kh1 + 6 - 2 + 5 + 6', label: '2d6kh1 + 6 - 2 + 5 + 6' });
+    });
+
+    it('by roll: a placeholder with no whole number counts as 0, which the package was checked to roll with', () => {
+      expect(entry.rules.characterInitiative({})).toEqual({ kind: 'roll', expression: '1d10 + 0', label: '1d10 + 0' });
+      expect(entry.rules.characterInitiative({ knack: 'quick' })).toEqual({ kind: 'roll', expression: '1d10 + 0', label: '1d10 + 0' });
+      const halves = entryOf((pkg) => {
+        put(pkg, 'sheet.sections.1.fields.4.formula', 'knack / 10');
+      });
+      expect(halves.rules.characterInitiative(pilot)).toEqual({ kind: 'roll', expression: '1d10 + 0', label: '1d10 + 0' });
+      expect(halves.rules.characterInitiative({ knack: 70 })).toEqual({ kind: 'roll', expression: '1d10 + 7', label: '1d10 + 7' });
+    });
+
+    it('by roll: a number below zero is written so the dice roller takes it', () => {
+      const below = entryOf((pkg) => put(pkg, 'sheet.sections.1.fields.4.formula', 'floor(knack / 10) - 9'));
+      const resolved = below.rules.characterInitiative(pilot);
+      expect(resolved).toEqual({ kind: 'roll', expression: '1d10 + -3', label: '1d10 + -3' });
+      if (resolved?.kind !== 'roll') throw new Error('no roll');
+      expect(parseDiceExpression(resolved.expression)).toBe(true);
+    });
+
+    it('by roll: nothing applies when the numbers make a roll the dice roller refuses', () => {
+      const large = entryOf((pkg) => {
+        put(pkg, 'sheet.sections.1.fields.1', { id: 'knack', label: 'Knack', type: 'number' });
+        put(pkg, 'presets.1.data', {});
+      });
+      expect(large.rules.characterInitiative({ knack: 99_990 })).toEqual({ kind: 'roll', expression: '1d10 + 9999', label: '1d10 + 9999' });
+      // The dice roller takes a plain number of at most 9,999.
+      expect(large.rules.characterInitiative({ knack: 100_000 })).toBeNull();
+    });
+
+    it('by field: the number the field holds, with nothing rolled', () => {
+      const byComputed = entryOf((pkg) => put(pkg, 'table.initiative', { kind: 'field', field: 'knack_tens' }));
+      expect(byComputed.rules.characterInitiative(pilot)).toEqual({ kind: 'fixed', value: 6, label: 'Quickness 6' });
+      const byNumber = entryOf((pkg) => put(pkg, 'table.initiative', { kind: 'field', field: 'nerve' }));
+      expect(byNumber.rules.characterInitiative(pilot)).toEqual({ kind: 'fixed', value: 55, label: 'Nerve 55' });
+      expect(byNumber.rules.characterInitiative({ nerve: 55.5 })).toEqual({ kind: 'fixed', value: 55.5, label: 'Nerve 55.5' });
+    });
+
+    it('by field: nothing applies when the field holds no number', () => {
+      const byComputed = entryOf((pkg) => put(pkg, 'table.initiative', { kind: 'field', field: 'knack_tens' }));
+      expect(byComputed.rules.characterInitiative({})).toBeNull();
+      expect(byComputed.rules.characterInitiative({ knack: '65' })).toBeNull();
+      expect(byComputed.rules.characterInitiative({ knack: 150 })).toBeNull();
+    });
+
+    it('none: nothing applies, as for a package that says nothing of initiative', () => {
+      expect(entryOf((pkg) => put(pkg, 'table.initiative', { kind: 'none' })).rules.characterInitiative(pilot)).toBeNull();
+      expect(entryOf((pkg) => {
+        delete (pkg.table as { [key: string]: JsonValue }).initiative;
+      }).rules.characterInitiative(pilot)).toBeNull();
+      expect(entryOf((pkg) => {
+        delete pkg.table;
+      }).rules.characterInitiative(pilot)).toBeNull();
+    });
+
+    it('nothing applies with no sheet, as the built-in systems answer', () => {
+      for (const odd of [null, undefined, 7, 'sheet', []]) expect(entry.rules.characterInitiative(odd)).toBeNull();
+      for (const builtIn of builtInEntries()) expect(builtIn.rules.characterInitiative(null)).toBeNull();
+    });
+
+    it('a creature\'s stat block settles nothing', () => {
+      expect(entry.rules.statBlockInitiative({ abilities: { dex: 16 } })).toBeNull();
+      expect(entry.rules.statBlockInitiative(null)).toBeNull();
+    });
+  });
+
+  it('tracks no hit dice, and bounds a stat block on the standard scale', () => {
+    expect(entry.rules.hitDice).toBe(false);
+    expect(entry.rules.statBlockScale).toBe('standard');
+  });
+
+  it('holds the schema built for the package, the one its checksum is kept under', () => {
+    expect(entry.sheetSchema).toBe(buildSheetSchema(definition, checksum));
+    expect(entry.sheetSchema.parse({ ...pilot, grit_half: 20, heft: 1 })).toEqual(pilot);
+  });
+
+  it('holds the package\'s formulas read, in memory alone', () => {
+    expect(entry.sheet.compute(pilot).get('grit_half')).toBe(20);
+    expect(JSON.parse(JSON.stringify(entry.definition))).toEqual(exampleCopy());
+  });
+
+  it('has nothing to convert and no old fields to move, as a built-in system with neither', () => {
+    expect(entry.sheetConversion).toBeNull();
+    expect(entry.oldFields).toBeNull();
+    expect(systemEntry('FIFTH_EDITION').sheetConversion).toBeNull();
+  });
+
+  describe('starting sheets', () => {
+    // The example's number fields start at 50.
+    const defaults = { grit: 50, knack: 50, nerve: 50 };
+
+    it('are the package\'s presets, each begun from the fields\' defaults', () => {
+      expect(entry.templates.all()).toEqual([
+        { key: 'blank', name: 'Blank sheet', description: '', gameSystem: 'brine-and-bellows', data: defaults },
+        {
+          key: 'pilot', name: 'Harbour pilot', description: 'Quick hands and a steady eye for weather.', gameSystem: 'brine-and-bellows',
+          data: { ...defaults, calling: 'pilot', grit: 40, knack: 65, nerve: 55 },
+        },
+      ]);
+    });
+
+    it('are found by the preset\'s name, the blank one when none is given', () => {
+      expect(entry.templates.get('pilot')).toBe(entry.templates.all()[1]);
+      expect(entry.templates.get('blank')).toBe(entry.templates.all()[0]);
+      expect(entry.templates.get()).toBe(entry.templates.all()[0]);
+    });
+
+    it('refuse a name the package has no preset of, without repeating it', () => {
+      for (const name of ['captain', 'constructor', '__proto__', 'toString', 'Pilot', '']) {
+        expect(() => entry.templates.get(name)).toThrow(new Error('This game system has no starting sheet of that name.'));
+      }
+    });
+
+    it('include a blank sheet of the defaults when the package has no preset named blank', () => {
+      const none = entryOf((pkg) => {
+        delete pkg.presets;
+      });
+      expect(none.templates.all()).toEqual([{ key: 'blank', name: 'Blank sheet', description: '', gameSystem: 'brine-and-bellows', data: defaults }]);
+      expect(none.templates.get()).toBe(none.templates.all()[0]);
+      const other = entryOf((pkg) => put(pkg, 'presets', [{ name: 'pilot', label: 'Harbour pilot', data: { grit: 40 } }]));
+      expect(other.templates.all().map((template) => [template.key, template.data])).toEqual([
+        ['blank', defaults],
+        ['pilot', { ...defaults, grit: 40 }],
+      ]);
+    });
+
+    it('each pass the package\'s schema unchanged', () => {
+      for (const template of entry.templates.all()) expect(entry.sheetSchema.parse(template.data)).toEqual(template.data);
+    });
+
+    it('cannot be changed by whoever is handed one', () => {
+      const template = entry.templates.get('pilot');
+      expect(Object.isFrozen(template)).toBe(true);
+      expect(Object.isFrozen(template.data)).toBe(true);
+      const nested = entryOf((pkg) => put(pkg, 'presets.1.data', { strain: { current: 2 }, cargo: [{ id: 'a', text: 'Tar' }] })).templates.get('pilot');
+      expect(Object.isFrozen(nested.data.strain)).toBe(true);
+      expect(Object.isFrozen((nested.data.cargo as unknown[])[0])).toBe(true);
+      // A copy is the caller's own.
+      expect(structuredClone(nested.data)).toEqual({ ...defaults, strain: { current: 2 }, cargo: [{ id: 'a', text: 'Tar' }] });
+    });
+  });
+
+  it('is refused, with the reasons, for a package whose formulas cannot be read', () => {
+    const broken = { ...definition, sheet: { ...definition.sheet, sections: [...definition.sheet.sections, { id: 'extra', type: 'resource' as const, title: 'Extra', max: { formula: 'heft +' } }] } };
+    expect(packageEntry(broken, 'x'.repeat(64))).toEqual({
+      ok: false,
+      issues: [{ path: 'sheet.sections.9.max.formula', reason: 'A number, a name, a function or an opening bracket belongs here, at character 7.' }],
+    });
+    for (const odd of [null, undefined, {}, [], 7]) {
+      expect(packageEntry(odd as unknown as SystemPackage, checksum)).toEqual({ ok: false, issues: [{ path: '', reason: 'The package could not be read.' }] });
+    }
+  });
+
+  it('builds the largest package\'s entry within half a second', () => {
+    const large = packageWith((pkg) => {
+      const fields = (pkg.sheet as { sections: { fields: JsonValue[] }[] }).sections[1].fields;
+      for (let index = 0; index < 986; index++) {
+        fields.push({ id: `more_${index}`, label: 'More', type: 'computed', formula: `floor(grit / 2) + ${index > 0 ? `more_${index - 1}` : 'grit'}`, roll: { dice: '1d6', target: 'floor(grit / 2)' } });
+      }
+    });
+    packageEntry(definition, checksum);
+    const started = Date.now();
+    const made = packageEntry(large.definition, large.checksum);
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(made.ok).toBe(true);
+  });
+});
