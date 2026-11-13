@@ -53,6 +53,27 @@ const sheet = scopeOver(
 
 const worth = (source: string, scope: FormulaScope = sheet): FormulaValue => evaluateFormula(parsed(source), scope);
 
+/** Does every formula in `order` come after each formula it reads? */
+function eachAfterWhatItReads(order: readonly string[], given: ReadonlyMap<string, Formula>): boolean {
+  const place = new Map(order.map((id, index): [string, number] => [id, index]));
+  return order.every((id) => {
+    const formula = given.get(id);
+    if (formula === undefined) return false;
+    return formulaReferences(formula).fields.every((field) => {
+      const read = place.get(field);
+      return read === undefined || read < (place.get(id) ?? -1);
+    });
+  });
+}
+
+/** Does each formula of `cycle` read the next, and the last the first? */
+function eachReadsTheNext(cycle: readonly string[], given: ReadonlyMap<string, Formula>): boolean {
+  return cycle.length > 0 && cycle.every((key, index) => {
+    const formula = given.get(key);
+    return formula !== undefined && formulaReferences(formula).fields.includes(cycle[(index + 1) % cycle.length]);
+  });
+}
+
 const EMPTY = 'The formula is empty';
 const TOO_LONG = 'A formula is at most 500 characters';
 const TOO_MANY = 'A formula is at most 100 numbers, names and signs';
@@ -143,10 +164,12 @@ describe('parseFormula', () => {
       ['a bare exclamation mark', '1 ! 2', 2, STRAY],
       ['a power sign', '2 ^ 3', 2, STRAY],
       ['a NUL', '1 + 2\u0000', 5, STRAY],
-      ['a no-break space', 'a + 1', 1, STRAY],
+      ['a no-break space', 'a\u00a0+ 1', 1, STRAY],
+      ['a form feed', '1 +\f2', 3, STRAY],
+      ['a vertical tab', '1 +\v2', 3, STRAY],
       ['a brace', '{brawn}', 0, STRAY],
       ['a square bracket', 'a[0]', 1, STRAY],
-      ['a letter outside ASCII', 'café', 3, STRAY],
+      ['a letter outside ASCII', 'caf\u00e9', 3, STRAY],
       ['an ampersand', 'a && b', 2, STRAY],
       ['a backslash', '\\u0041', 0, STRAY],
 
@@ -298,6 +321,8 @@ describe('evaluateFormula', () => {
       ['if(armoured, rank, 0)', 'Warden'], ['if(armoured, calm, 0)', false],
 
       ['min(3, 1, 2)', 1], ['max(3, 1, 2)', 3], ['min(brawn, wits)', 9], ['max(-1, -2)', -1],
+      ['min(4, 3, 2, 1)', 1], ['min(3, 4, 1, 2)', 1], ['min(1, 2, 3, 4, 0)', 0],
+      ['max(1, 2, 3, 4)', 4], ['max(1, 4, 2, 3)', 4], ['max(5, 1, 2, 3, 4)', 5],
       ['floor(2.7)', 2], ['floor(-2.5)', -3], ['ceil(2.1)', 3], ['ceil(-2.5)', -2],
       ['round(2.5)', 3], ['round(2.4)', 2], ['round(-2.5)', -3], ['round(-2.4)', -2], ['round(-0.4)', 0],
       ['abs(-4)', 4], ['abs(4)', 4],
@@ -352,6 +377,10 @@ describe('evaluateFormula', () => {
       ['two texts set equal', 'rank == rank'],
       ['two texts set unequal', 'rank != rank'],
       ['a boolean ordered', 'armoured < 1'],
+      ['two booleans ordered with <', 'calm < armoured'],
+      ['two booleans ordered with <=', 'calm <= armoured'],
+      ['two booleans ordered with >', 'armoured > calm'],
+      ['two booleans ordered with >=', 'armoured >= armoured'],
       ['a boolean set equal to a number', 'armoured == 1'],
       ['a missing value set equal', 'missing == missing'],
       ['a text as a condition', 'if(rank, 1, 2)'],
@@ -394,6 +423,18 @@ describe('evaluateFormula', () => {
       expect(worth('1 + a', scope)).toBeNull();
       expect(worth('lookup(t, 1)', scope)).toBeNull();
       expect(worth('if(1, 2, a)', scope)).toBe(2);
+    });
+
+    it('for a scope that throws what is no error', () => {
+      for (const thrown of [null, undefined, 0, '', 'text', {}]) {
+        const scope: FormulaScope = {
+          value: () => { throw thrown; },
+          lookup: () => { throw thrown; },
+        };
+        expect(worth('a', scope)).toBeNull();
+        expect(worth('a + 1', scope)).toBeNull();
+        expect(worth('lookup(t, 1)', scope)).toBeNull();
+      }
     });
 
     it('for a scope that is not one', () => {
@@ -505,19 +546,6 @@ describe('evaluateFormula', () => {
 describe('orderFormulas', () => {
   const formulas = (sources: [string, string][]): Map<string, Formula> =>
     new Map(sources.map(([id, source]): [string, Formula] => [id, parsed(source)]));
-
-  /** Does every formula in `order` come after each formula it reads? */
-  function eachAfterWhatItReads(order: readonly string[], given: ReadonlyMap<string, Formula>): boolean {
-    const place = new Map(order.map((id, index): [string, number] => [id, index]));
-    return order.every((id) => {
-      const formula = given.get(id);
-      if (formula === undefined) return false;
-      return formulaReferences(formula).fields.every((field) => {
-        const read = place.get(field);
-        return read === undefined || read < (place.get(id) ?? -1);
-      });
-    });
-  }
 
   it('orders formulas so each comes after what it reads', () => {
     const given = formulas([
@@ -674,12 +702,14 @@ describe('orderFormulas', () => {
  * Random input, from a seed so that a failure can be run again: the message
  * names the seed, the case and the text. Three kinds: random characters,
  * random tokens in any order, and expressions grown from the grammar, which
- * must be accepted unless they pass a limit.
+ * must be accepted unless they pass a limit. What is accepted is then put in
+ * order, as are formulas made to have an order and made to have a cycle.
  */
 describe('whatever it is given', () => {
   const SEED = 20261113;
   const CASES_OF_EACH_KIND = 4000;
-  const TIME_BOUND_MS = 5000;
+  // The run takes about 0.3 s. The bound is there to notice it taking ten times as long.
+  const TIME_BOUND_MS = 2000;
 
   /** A seeded generator of numbers from 0 up to 1 (mulberry32). */
   function seeded(seed: number): () => number {
@@ -693,7 +723,7 @@ describe('whatever it is given', () => {
     };
   }
 
-  const CHARACTERS = [...'abcxyz_ABZ0123456789..++--**//%%(((()))),,<<>>==!!  \t\n"\'`{}[];:$#@&|^~?\\\u0000\u001b é 🎲'];
+  const CHARACTERS = [...'abcxyz_ABZ0123456789..++--**//%%(((()))),,<<>>==!!  \t\n"\'`{}[];:$#@&|^~?\\\u0000\u001b\u00a0\u00e9\u2028\ud83c\udfb2'];
   const TOKENS = [
     '0', '1', '7', '2.5', '999999999999', '9'.repeat(310), '0.000001',
     'a', 'b', 'c', 'hp.max', 'skills.climb.value', 'flag', 'text', 'missing', 'big', 'constructor', 'prototype',
@@ -813,10 +843,51 @@ describe('whatever it is given', () => {
       }
     }
 
-    const ordered = orderFormulas(accepted);
-    const listed = ordered.ok ? ordered.order : ordered.cycle;
-    if (!listed.every((key) => accepted.has(key)) || new Set(listed).size !== listed.length) faults.push(`seed ${SEED}: the order or the cycle names a key twice or one it was not given`);
-    if (ordered.ok ? listed.length !== accepted.size : listed.length === 0) faults.push(`seed ${SEED}: the order leaves a formula out, or the cycle is empty`);
+    /** What is wrong with the order or the cycle given for `given`, or nothing. */
+    const orderFault = (given: ReadonlyMap<string, Formula>, expected?: 'an order' | 'a cycle'): string | undefined => {
+      const result = orderFormulas(given);
+      if (result.ok) {
+        if (expected === 'a cycle') return 'an order was given where there is a cycle';
+        if (result.order.length !== given.size || new Set(result.order).size !== given.size) return 'the order leaves a formula out or names one twice';
+        return eachAfterWhatItReads(result.order, given) ? undefined : 'a formula comes before one it reads';
+      }
+      if (expected === 'an order') return `a cycle was named where there is none: ${JSON.stringify(result.cycle)}`;
+      if (new Set(result.cycle).size !== result.cycle.length) return 'the cycle names a key twice';
+      return eachReadsTheNext(result.cycle, given) ? undefined : `the cycle does not read round: ${JSON.stringify(result.cycle)}`;
+    };
+    const note = (what: string, found: string | undefined) => {
+      if (found !== undefined) faults.push(`seed ${SEED}, ${what}: ${found}`);
+    };
+
+    note('ordering what was accepted', orderFault(accepted));
+
+    // Formulas that each read only keys numbered above their own have an
+    // order. Making a run of them read on to the next, and the last of the
+    // run read the first, gives them a cycle.
+    for (let round = 0; round < 20; round += 1) {
+      const count = 2 + upTo(300);
+      const sources: string[] = [];
+      for (let index = 0; index < count; index += 1) {
+        const reads: string[] = [];
+        for (let each = upTo(4); each > 0 && index + 1 < count; each -= 1) reads.push(`k${index + 1 + upTo(count - index - 2)}`);
+        sources.push(reads.length === 0 ? '1' : reads.join(' + '));
+      }
+      const shuffled = sources.map((_source, index) => index);
+      for (let index = shuffled.length - 1; index > 0; index -= 1) {
+        const other = upTo(index);
+        [shuffled[index], shuffled[other]] = [shuffled[other], shuffled[index]];
+      }
+      const keyed = (from: readonly string[]) => new Map(shuffled.map((index): [string, Formula] => [`k${index}`, parsed(from[index])]));
+      note(`an order of ${count}, round ${round}`, orderFault(keyed(sources), 'an order'));
+
+      const first = upTo(count - 2);
+      const last = first + 1 + upTo(count - first - 2);
+      const looped = sources.map((source, index) => {
+        if (index === last) return `k${first}`;
+        return index >= first && index < last ? `k${index + 1} + ${source}` : source;
+      });
+      note(`a cycle in ${count}, round ${round}`, orderFault(keyed(looped), 'a cycle'));
+    }
 
     const took = Date.now() - started;
     expect(faults).toEqual([]);
