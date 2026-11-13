@@ -13,6 +13,7 @@ import {
 import {
   validateCharacterData,
   validateFlexibleSheet,
+  validateStoredSheet,
   sheetIssues,
   applyIdentityToSheet,
   sheetNameFor,
@@ -35,7 +36,7 @@ import { holdOwnerCreates } from '../utils/ownerLimit';
 import { getCharacterTemplate } from '../utils/character-templates';
 import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templates';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
-import { isHorrorD100, sheetAsRead, sheetAsSent, sheetKeepingConversionRecord } from '../legacy/sheetConversion';
+import { systemEntry } from '../game-systems/registry';
 
 const router = Router();
 
@@ -207,7 +208,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     // older version exported among them, is converted to the rebuilt sheet.
     // A sheet in the shape of a version before 1.3.0 has its older fields
     // moved where the sheet reads them first, since validation drops them.
-    const sent = sheetAsSent(finalGameSystem, data);
+    const sent = systemEntry(finalGameSystem).sheetConversion?.asSent(data) ?? data;
     const dataWithIdentity = applyIdentityToSheet(
       finalGameSystem,
       migrateLegacySheetFields(finalGameSystem, sent) as Record<string, unknown> | undefined,
@@ -528,13 +529,11 @@ router.get('/:id/validate', authenticated, async (req: AuthenticatedRequest, res
     // Notes would tell a player something of what is written there, and a
     // Horror d100 sheet still in the shape before 1.7.0 is judged converted.
     // A Flexible character (no game system) is held to the Flexible layout.
-    const sentSheet = sheetAsRead(system, character.data);
+    const sentSheet = systemEntry(system).sheetConversion?.asRead(character.data) ?? character.data;
     const ownSheet = (await isGmOf(userId, character.campaignId))
       ? sentSheet
       : sheetWithoutGmNotes(system, sentSheet);
-    const result = system
-      ? validateCharacterData(system, ownSheet)
-      : validateFlexibleSheet(ownSheet);
+    const result = validateStoredSheet(system, ownSheet);
     if (result.success) {
       return res.status(200).json({ isValid: true });
     }
@@ -633,6 +632,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     }
 
     const sheetSystem = character.gameSystem;
+    const conversion = systemEntry(sheetSystem).sheetConversion;
 
     // Validate the sheet against its game system's schema, or the Flexible
     // layout when it has none. What gets stored is the schema's parsed output,
@@ -643,34 +643,17 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     // A Horror d100 sheet in the shape before 1.7.0, from a tab opened
     // before the upgrade or a script, is converted to the rebuilt sheet first.
     let sheetData: unknown = data;
-    const sent = sheetAsSent(sheetSystem, data);
-    if (sheetSystem && data !== undefined) {
-      const validationResult = validateCharacterData(
-        sheetSystem,
-        migrateLegacySheetFields(sheetSystem, sent)
-      );
+    const sent = conversion?.asSent(data) ?? data;
+    if (data !== undefined) {
+      const validationResult = validateStoredSheet(sheetSystem, migrateLegacySheetFields(sheetSystem, sent));
       if (!validationResult.success) {
         return res.status(400).json({
           error: 'Validation Error',
-          message: 'Character data does not match game system schema',
-          validationErrors: validationResult.errors.issues.map((issue) => ({
-            path: issue.path.join('.'),
-            message: issue.message,
-            code: issue.code,
-          })),
+          message: sheetSystem ? 'Character data does not match game system schema' : FLEXIBLE_SHEET_REFUSED,
+          validationErrors: sheetIssues(validationResult.errors),
         });
       }
       sheetData = validationResult.data;
-    } else if (data !== undefined) {
-      const flexible = validateFlexibleSheet(data);
-      if (!flexible.success) {
-        return res.status(400).json({
-          error: 'Validation Error',
-          message: FLEXIBLE_SHEET_REFUSED,
-          validationErrors: sheetIssues(flexible.errors),
-        });
-      }
-      sheetData = flexible.data;
     }
 
     // Build update data
@@ -687,7 +670,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     // whatever the request sent for it, and writes none the stored sheet
     // does not have.
     const sheetToStore = (storedData: Prisma.JsonValue) => {
-      const withRecord = sheetKeepingConversionRecord(sheetSystem, sheetData, storedData);
+      const withRecord = conversion?.keepingRecord(sheetData, storedData) ?? sheetData;
       return keepsGmNotes ? sheetKeepingGmNotes(character.gameSystem, withRecord, storedData) : withRecord;
     };
     if (data !== undefined) {
@@ -740,7 +723,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
         });
       }
       updatedCharacter = await prisma.character.findUniqueOrThrow({ where: { id }, include: withCampaign });
-    } else if (keepsGmNotes || (data !== undefined && isHorrorD100(sheetSystem))) {
+    } else if (keepsGmNotes || (data !== undefined && conversion !== null)) {
       // Saved whatever changed in between, so the GM's notes and the
       // conversion record kept are the ones stored at the moment of the
       // write, under the row's lock: a GM's edit or the conversion of the
@@ -1226,7 +1209,8 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
     // sheet too: a save takes the sheet's name for the record.
     // A Horror d100 sheet still in the shape before 1.7.0 is copied converted.
     const name = copyName(originalCharacter.name);
-    const sheet = sheetWithoutGmNotes(originalCharacter.gameSystem, sheetAsRead(originalCharacter.gameSystem, originalCharacter.data));
+    const readSheet = systemEntry(originalCharacter.gameSystem).sheetConversion?.asRead(originalCharacter.data) ?? originalCharacter.data;
+    const sheet = sheetWithoutGmNotes(originalCharacter.gameSystem, readSheet);
     const stored = readJsonObject(sheet);
     const copiedSheet = originalCharacter.gameSystem && stored
       ? applyIdentityToSheet(originalCharacter.gameSystem, stored, name, '')

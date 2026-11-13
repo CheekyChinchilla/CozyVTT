@@ -1,0 +1,172 @@
+/**
+ * The game system registry: one entry for each game system, holding every
+ * answer the server needs about it, and one for a character, template or
+ * campaign with no system.
+ *
+ * What the page must know too (where a sheet keeps hit points, how
+ * initiative is settled) is in utils/rules/systemRules.ts, the same file in
+ * both projects, and each entry carries its system's. What only the server
+ * has is here: the schema a sheet is checked by, the starter templates, the
+ * conversion of sheets an older version stored, and the move of fields older
+ * versions kept elsewhere.
+ *
+ * `systemEntry` takes whatever a stored row holds and never throws: a value
+ * that is not a system CozyVTT knows is answered as no system. A request
+ * naming a system by an older version's value is read as the new one first
+ * (legacy/gameSystemAliases.ts), by the caller.
+ *
+ * Code that needs to know something about a system asks its entry. An answer
+ * no entry gives yet is added to the entry type, so every system, and no
+ * system, has to give it.
+ */
+
+import type { Prisma } from '@prisma/client';
+import type { z } from 'zod';
+import {
+  BUILT_IN_SYSTEM_IDS, NO_SYSTEM_RULES, isBuiltInSystemId, systemRules,
+  type BuiltInSystemId, type SystemRules,
+} from '../utils/rules/systemRules';
+import { fifthEditionCharacterDataSchema, type FifthEditionCharacterData } from '../validators/game-systems/fifthEdition.schema';
+import { fantasyD20CharacterDataSchema, type FantasyD20CharacterData } from '../validators/game-systems/fantasyD20.schema';
+import { HorrorD100SheetSchema, type HorrorD100Sheet } from '../validators/game-systems/horrorD100Sheet.schema';
+import { flexibleCharacterDataSchema, type FlexibleCharacterData } from '../validators/game-systems/flexible.schema';
+import type { CharacterTemplate } from '../utils/character-templates/types';
+import { getFifthEditionTemplate, getFifthEditionTemplates } from '../utils/character-templates/fifthEdition-templates';
+import { getFantasyD20Template, getFantasyD20Templates } from '../utils/character-templates/fantasyD20-templates';
+import { getHorrorD100Template, getHorrorD100Templates } from '../utils/character-templates/horrorD100-templates';
+import {
+  sheetAsRead, sheetAsSent, sheetKeepingConversionRecord, sheetWithoutConversionRecord, sheetWithoutKeptPlayerName,
+} from '../legacy/sheetConversion';
+import {
+  fantasyD20HasOldFields, fifthEditionHasOldFields, horrorD100HasOldFields,
+  migrateFantasyD20, migrateFifthEdition, migrateHorrorD100,
+} from '../utils/sheetFieldMigrations';
+
+/** A sheet of one of the game systems, as its schema parses it. */
+export type SystemSheet = FifthEditionCharacterData | FantasyD20CharacterData | HorrorD100Sheet;
+
+/**
+ * The conversion of a system's sheets from the shape an older version stored
+ * (legacy/sheetConversion.ts, which stays the only reader of that shape).
+ */
+export interface SheetConversion {
+  /** A stored sheet as the server answers and reads it: an old one converted in memory, nothing written. */
+  asRead(data: Prisma.JsonValue, now?: Date): Prisma.JsonValue;
+  /** A sheet a request sent, as the server takes it: an old one converted. */
+  asSent(data: unknown, now?: Date): unknown;
+  /** The sheet an update stores: with the stored sheet's conversion record, or none when it has none. */
+  keepingRecord(sheet: unknown, stored: unknown, now?: Date): unknown;
+  /** The sheet without its conversion record, as a template takes one from a request. */
+  withoutRecord<T>(sheet: T): T;
+  /** The sheet as a template sends it: its record without a player's name it kept. */
+  withoutKeptPlayerName<T>(sheet: T): T;
+}
+
+/** The move of the fields a system's sheets carried before 1.3.0 (utils/sheetFieldMigrations.ts). */
+export interface OldFieldMigration {
+  /** Whether the sheet carries any of those fields. */
+  has(sheet: Record<string, unknown>): boolean;
+  /** The sheet with them moved to where it is read now. */
+  migrate(sheet: Record<string, unknown>): Record<string, unknown>;
+}
+
+/** The starter sheets a system ships. */
+export interface StarterTemplates {
+  /** The one of that name; the blank one when no name is given. Throws for a name the system has none of. */
+  get(name?: string): CharacterTemplate;
+  all(): CharacterTemplate[];
+}
+
+/** What every entry answers, a system's and no system's alike. */
+interface EntryAnswers {
+  /** What the server and the page both know about the system. */
+  readonly rules: SystemRules;
+  /** The schema a sheet is checked by, which decides what is stored. */
+  readonly sheetSchema: z.ZodType;
+  /** The conversion of sheets an older version stored; null when there is none. */
+  readonly sheetConversion: SheetConversion | null;
+  /** The move of fields from before 1.3.0; null when there are none. */
+  readonly oldFields: OldFieldMigration | null;
+}
+
+/** The entry of a game system. */
+export interface BuiltInSystemEntry extends EntryAnswers {
+  readonly id: BuiltInSystemId;
+  readonly sheetSchema: z.ZodType<SystemSheet>;
+  readonly templates: StarterTemplates;
+}
+
+/** The entry of no game system: a Flexible sheet. Its starter sheets are utils/character-templates/flexible-templates.ts. */
+export interface NoSystemEntry extends EntryAnswers {
+  readonly id: null;
+  readonly sheetSchema: z.ZodType<FlexibleCharacterData>;
+  readonly templates: null;
+}
+
+export type SystemEntry = BuiltInSystemEntry | NoSystemEntry;
+
+export const NO_SYSTEM: NoSystemEntry = {
+  id: null,
+  rules: NO_SYSTEM_RULES,
+  sheetSchema: flexibleCharacterDataSchema,
+  templates: null,
+  sheetConversion: null,
+  oldFields: null,
+};
+
+const BUILT_IN: Readonly<Record<BuiltInSystemId, BuiltInSystemEntry>> = {
+  FIFTH_EDITION: {
+    id: 'FIFTH_EDITION',
+    rules: systemRules('FIFTH_EDITION'),
+    sheetSchema: fifthEditionCharacterDataSchema,
+    templates: { get: getFifthEditionTemplate, all: getFifthEditionTemplates },
+    sheetConversion: null,
+    // Called through, here and below: utils/sheetFieldMigrations.ts asks this
+    // module for an entry, so its functions may not be there yet when this
+    // one loads.
+    oldFields: {
+      has: (sheet) => fifthEditionHasOldFields(sheet),
+      migrate: (sheet) => migrateFifthEdition(sheet, []),
+    },
+  },
+  FANTASY_D20: {
+    id: 'FANTASY_D20',
+    rules: systemRules('FANTASY_D20'),
+    sheetSchema: fantasyD20CharacterDataSchema,
+    templates: { get: getFantasyD20Template, all: getFantasyD20Templates },
+    sheetConversion: null,
+    oldFields: {
+      has: (sheet) => fantasyD20HasOldFields(sheet),
+      migrate: (sheet) => migrateFantasyD20(sheet, []),
+    },
+  },
+  HORROR_D100: {
+    id: 'HORROR_D100',
+    rules: systemRules('HORROR_D100'),
+    sheetSchema: HorrorD100SheetSchema,
+    templates: { get: getHorrorD100Template, all: getHorrorD100Templates },
+    sheetConversion: {
+      asRead: (data, now) => sheetAsRead('HORROR_D100', data, now),
+      asSent: (data, now) => sheetAsSent('HORROR_D100', data, now),
+      keepingRecord: (sheet, stored, now) => sheetKeepingConversionRecord('HORROR_D100', sheet, stored, now),
+      withoutRecord: (sheet) => sheetWithoutConversionRecord('HORROR_D100', sheet),
+      withoutKeptPlayerName: (sheet) => sheetWithoutKeptPlayerName('HORROR_D100', sheet),
+    },
+    oldFields: {
+      has: (sheet) => horrorD100HasOldFields(sheet),
+      migrate: (sheet) => migrateHorrorD100(sheet, []),
+    },
+  },
+};
+
+const BUILT_IN_ENTRIES: readonly BuiltInSystemEntry[] = BUILT_IN_SYSTEM_IDS.map((id) => BUILT_IN[id]);
+
+/** The entry of a system; that of no system for null, undefined or a value CozyVTT does not know. */
+export function systemEntry(system: string | null | undefined): SystemEntry {
+  return isBuiltInSystemId(system) ? BUILT_IN[system] : NO_SYSTEM;
+}
+
+/** The entries of the game systems, in the order they are listed. */
+export function builtInEntries(): readonly BuiltInSystemEntry[] {
+  return BUILT_IN_ENTRIES;
+}

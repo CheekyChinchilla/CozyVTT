@@ -178,6 +178,8 @@ src/
 │   ├── rules/            Game-system rules: fifthEdition, fantasyD20, horrorD100, initiative and hitPoints
 │   │                  (damage taken from temporary hit points first; grantTemporaryHitPoints, where
 │   │                  temporary hit points never add together and a sheet that keeps none gets none),
+│   │                  and systemRules (what each system answers about its sheet: the name field,
+│   │                  the GM-only fields, hit points, hit dice, initiative),
 │   │                  each byte-identical with the client's utils/rules/ (held by rules/__tests__)
 │   ├── dice-parser.ts    Dice expression parser and roller (shared, byte-identical with the client)
 │   ├── spirit-layer.ts   Spirit-layer + dynamic-lighting token filtering
@@ -215,7 +217,12 @@ src/
 │   │                     close sockets, database and session store, then exit; an error nothing caught is
 │   │                     logged before the process exits 1
 │   └── logger.ts         Winston logger configuration
-├── game-systems/      The GameSystem enum and the three supported systems
+├── game-systems/      The GameSystem enum and the three supported systems (index.ts), and
+│                      registry.ts: one entry for each system, and one for no system, holding
+│                      what the server knows of it (its rules from utils/rules/systemRules.ts,
+│                      the sheet schema, the starter templates, the conversion of sheets an
+│                      older version stored and the move of fields from before 1.3.0), which
+│                      validation, templates, GM's Notes and the table's handlers ask
 ├── legacy/            The one place the values older versions stored and sent are read:
 │                      gameSystemAliases.ts maps each old game system, and the GM's old role,
 │                      message type, drawing audience and archive share, to its value since
@@ -1283,7 +1290,7 @@ See [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the step-by-step guide.
 
 ### How It Works
 
-Each game system is a set of coordinated files that must be kept in sync, wired in through `switch`/enum registration points (see [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the exact list):
+Each game system is a set of coordinated files that must be kept in sync. The server wires them in through the system's entry in `game-systems/registry.ts` and its rules in `utils/rules/systemRules.ts`, a file both projects hold; the frontend, and the hit point and initiative files both projects hold, through `switch`/enum registration points (see [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the exact list):
 
 ```
 Backend                              Frontend
@@ -1302,7 +1309,12 @@ prisma/schema.prisma                constants/game-systems.ts
   The GameSystem enum, which          Labels + the creation-dropdown options
   game-systems/index.ts re-exports
                                     types/gameSystem.ts
-                                      The frontend's GameSystem enum
+game-systems/registry.ts              The frontend's GameSystem enum
+  The system's entry: its rules,
+  schema and templates              utils/rules/systemRules.ts
+                                      The system's rules, the same file
+utils/rules/systemRules.ts            as the backend's
+  The system's rules
 ```
 
 Character data round-trips as JSON:

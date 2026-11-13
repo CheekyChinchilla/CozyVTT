@@ -4,7 +4,8 @@
  */
 
 import { z } from 'zod';
-import { GameSystem, isSupportedGameSystem, type SupportedGameSystem } from '../../game-systems';
+import { type GameSystem, type SupportedGameSystem } from '../../game-systems';
+import { NO_SYSTEM, systemEntry, type SystemSheet } from '../../game-systems/registry';
 import { withUnionChecks } from './unionIssues';
 import { getBlankTemplate } from '../../utils/character-templates';
 import {
@@ -47,6 +48,12 @@ export type ValidationResult<T> =
   | { success: true; data: T }
   | { success: false; errors: z.ZodError };
 
+/** A sheet as `schema` parses it, or the problems it finds. */
+function parseSheet<T>(schema: z.ZodType<T>, data: unknown): ValidationResult<T> {
+  const result = schema.safeParse(data);
+  return result.success ? { success: true, data: result.data } : { success: false, errors: withUnionChecks(result.error) };
+}
+
 /**
  * Validate character data for a specific game system
  * @param gameSystem - The game system to validate against
@@ -56,44 +63,20 @@ export type ValidationResult<T> =
 export function validateCharacterData(
   gameSystem: SupportedGameSystem,
   data: unknown
-): ValidationResult<
-  | FifthEditionCharacterData
-  | FantasyD20CharacterData
-  | HorrorD100Sheet
-> {
-  try {
-    switch (gameSystem) {
-      case GameSystem.FIFTH_EDITION: {
-        const validated = fifthEditionCharacterDataSchema.parse(data);
-        return { success: true, data: validated };
-      }
-      case GameSystem.FANTASY_D20: {
-        const validated = fantasyD20CharacterDataSchema.parse(data);
-        return { success: true, data: validated };
-      }
-      case GameSystem.HORROR_D100: {
-        const validated = HorrorD100SheetSchema.parse(data);
-        return { success: true, data: validated };
-      }
-      default: {
-        // TypeScript should prevent this, but handle it anyway
-        const error = new z.ZodError([
-          {
-            code: 'custom',
-            message: `Unknown game system: ${gameSystem}`,
-            path: ['gameSystem'],
-          },
-        ]);
-        return { success: false, errors: error };
-      }
-    }
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      return { success: false, errors: withUnionChecks(error) };
-    }
-    // Re-throw unexpected errors
-    throw error;
+): ValidationResult<SystemSheet> {
+  const entry = systemEntry(gameSystem);
+  if (entry.id === null) {
+    // The type prevents this; a value read from elsewhere could still be one.
+    const error = new z.ZodError([
+      {
+        code: 'custom',
+        message: `Unknown game system: ${gameSystem}`,
+        path: ['gameSystem'],
+      },
+    ]);
+    return { success: false, errors: error };
   }
+  return parseSheet(entry.sheetSchema, data);
 }
 
 /**
@@ -101,8 +84,18 @@ export function validateCharacterData(
  * game system. Anything that is not an object, null included, is refused.
  */
 export function validateFlexibleSheet(data: unknown): ValidationResult<FlexibleCharacterData> {
-  const result = flexibleCharacterDataSchema.safeParse(data);
-  return result.success ? { success: true, data: result.data } : { success: false, errors: withUnionChecks(result.error) };
+  return parseSheet(NO_SYSTEM.sheetSchema, data);
+}
+
+/**
+ * Validate a stored character's or template's sheet against the schema of
+ * its system, the Flexible layout when it has none.
+ */
+export function validateStoredSheet(
+  gameSystem: GameSystem | null,
+  data: unknown
+): ValidationResult<SystemSheet | FlexibleCharacterData> {
+  return parseSheet<SystemSheet | FlexibleCharacterData>(systemEntry(gameSystem).sheetSchema, data);
 }
 
 /** One problem with a sheet, as a refused save lists it. */
@@ -126,12 +119,7 @@ export function sheetIssues(errors: z.ZodError): SheetIssue[] {
  * parsed as a save parses it. Tests build their sheets on it, so they test the
  * sheet players actually get.
  */
-export function getBlankCharacterTemplate(
-  gameSystem: SupportedGameSystem
-):
-  | FifthEditionCharacterData
-  | FantasyD20CharacterData
-  | HorrorD100Sheet {
+export function getBlankCharacterTemplate(gameSystem: SupportedGameSystem): SystemSheet {
   const result = validateCharacterData(gameSystem, structuredClone(getBlankTemplate(gameSystem).data));
   if (!result.success) throw new Error(`The ${gameSystem} blank template does not pass its own schema`);
   return result.data;
@@ -144,18 +132,15 @@ export function getBlankCharacterTemplate(
  * and nothing used to reconcile them: a character created as "Aldra" opened its
  * sheet showing the factory placeholder, because only the column was set.
  *
- * Every system keeps it in `characterName` today. The table stays, so a new
- * system whose sheet names the field otherwise only has to be added here.
+ * Every system keeps it in `characterName` today; each says so in its rules
+ * (utils/rules/systemRules.ts), so a system whose sheet names the field
+ * otherwise only has to say that there.
+ *
+ * The name field of a stored row's system; none for a row with no system, or
+ * with a value CozyVTT does not know.
  */
-const SHEET_NAME_FIELD: Record<SupportedGameSystem, string> = {
-  [GameSystem.FIFTH_EDITION]: 'characterName',
-  [GameSystem.FANTASY_D20]: 'characterName',
-  [GameSystem.HORROR_D100]: 'characterName',
-};
-
-/** The name field of a stored row's system; none for one CozyVTT no longer supports. */
 function sheetNameField(gameSystem: GameSystem | null | undefined): string | undefined {
-  return isSupportedGameSystem(gameSystem) ? SHEET_NAME_FIELD[gameSystem] : undefined;
+  return systemEntry(gameSystem).rules.nameField ?? undefined;
 }
 
 /** The sheet field holding the owner's display name, the same in every system. */

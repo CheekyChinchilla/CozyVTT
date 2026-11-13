@@ -202,6 +202,13 @@
  * the schemas they parse their bodies with and the fields they take from
  * req.body by name. A password field the list missed is refused, and an
  * account whose password holds the character could not use it there.
+ *
+ * Where a game system is named. What the app knows about a system is in its
+ * registry entry (game-systems/registry.ts and utils/rules/systemRules.ts),
+ * and code asks the entry in place of comparing identifiers. A source file
+ * that writes a system's identifier is therefore one of a short list with a
+ * reason each, or one of the files that still compare identifiers, listed by
+ * path; a file leaves that list when it stops, and never joins it.
  */
 
 import crypto from 'crypto';
@@ -1253,6 +1260,112 @@ describe('the game systems', () => {
 
   it('name the value of the unreleased system older files can carry in one file, the same in the browser and on the server', () => {
     expect(read('frontend/src/legacy/retiredGameSystem.ts')).toBe(read('backend/src/legacy/retiredGameSystem.ts'));
+  });
+});
+
+describe('a game system is named only by its registry', () => {
+  /** Source files that may write a system's identifier for good, and why. */
+  const ALLOWED: { pattern: RegExp; reason: string }[] = [
+    { pattern: /^(backend|frontend)\/src\/game-systems\//, reason: 'the registry and the list of systems' },
+    { pattern: /^(backend|frontend)\/src\/utils\/rules\/systemRules\.ts$/, reason: 'the rules of each system, shared by both projects' },
+    { pattern: /^(backend|frontend)\/src\/legacy\//, reason: 'reads the values and shapes older versions stored' },
+    { pattern: /(fifthEdition|fantasyD20|horrorD100)[^/]*$/i, reason: 'a file belonging to one system' },
+    { pattern: /\/(fifth-edition|fantasy-d20|horror-d100)\//, reason: 'a folder belonging to one system' },
+    { pattern: /^frontend\/src\/types\/gameSystem\.ts$/, reason: 'the frontend\'s list of systems' },
+    { pattern: /^backend\/src\/services\/creatureSeed\.ts$/, reason: 'the bundled creatures, which are 5E content' },
+  ];
+
+  /**
+   * Files that still compare identifiers, until each asks the registry.
+   * Paths only leave this list.
+   */
+  const NOT_YET_MOVED = [
+    'backend/src/scripts/migrate-characters.ts',
+    'backend/src/scripts/migrate-sheet-fields.ts',
+    'backend/src/scripts/validate-characters.ts',
+    'backend/src/utils/characterHp.ts',
+    'backend/src/utils/rules/hitPoints.ts',
+    'backend/src/utils/rules/initiative.ts',
+    'backend/src/validators/statBlockLimits.ts',
+    'frontend/src/components/campaign/CharacterRollPicker.tsx',
+    'frontend/src/components/campaign/CreateMapModal.tsx',
+    'frontend/src/components/campaign/CreatureLibrary.tsx',
+    'frontend/src/components/campaign/EditMapModal.tsx',
+    'frontend/src/components/campaign/InitiativeTracker.tsx',
+    'frontend/src/components/campaign/MapCanvas.tsx',
+    'frontend/src/components/campaign/NpcRollPicker.tsx',
+    'frontend/src/components/campaign/npc-stat-blocks/StatBlockEditor.tsx',
+    'frontend/src/components/campaign/npc-stat-blocks/StatBlockViewer.tsx',
+    'frontend/src/components/campaign/npc-stat-blocks/creatureModel.ts',
+    'frontend/src/components/character-sheets/CharacterSheetRouter.tsx',
+    'frontend/src/components/character/CharacterSheetEditorModal.tsx',
+    'frontend/src/components/character/CharacterSheetViewerModal.tsx',
+    'frontend/src/components/character/NewCharacterModal.tsx',
+    'frontend/src/constants/game-systems.ts',
+    'frontend/src/constants/gameContentNotices.ts',
+    'frontend/src/constants/statBlockLimits.ts',
+    'frontend/src/pages/CharacterTemplatesPage.tsx',
+    'frontend/src/types/game-systems/index.ts',
+    'frontend/src/utils/characterHp.ts',
+    'frontend/src/utils/characterRolls.ts',
+    'frontend/src/utils/conditions.ts',
+    'frontend/src/utils/npcRolls.ts',
+    'frontend/src/utils/rollModes.ts',
+    'frontend/src/utils/rules/hitPoints.ts',
+    'frontend/src/utils/rules/initiative.ts',
+  ];
+
+  const ids = SUPPORTED_GAME_SYSTEMS.join('|');
+  /**
+   * An identifier as a whole word, wherever it is written: in quotes, as a
+   * member of the GameSystem enum or as an object's key. A longer name that
+   * starts or ends with one (a limit named after its system) is not one.
+   */
+  const namesASystem = new RegExp(`(?<![A-Za-z0-9_])(${ids})(?![A-Za-z0-9_])`);
+
+  /** Every source file under `dir`: no tests, no fixtures, no declarations. */
+  function sourceFiles(dir: string): string[] {
+    return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((entry) => {
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        return entry.name === '__tests__' || entry.name === '__fixtures__' || rel === 'frontend/src/test' ? [] : sourceFiles(rel);
+      }
+      return /\.tsx?$/.test(entry.name) && !/\.(test|d)\.tsx?$/.test(entry.name) ? [rel] : [];
+    });
+  }
+
+  const naming = ['backend/src', 'frontend/src'].flatMap(sourceFiles).filter((rel) => namesASystem.test(read(rel))).sort();
+  const allowed = (rel: string) => ALLOWED.some(({ pattern }) => pattern.test(rel));
+
+  it('finds the files it is meant to read', () => {
+    expect(naming).toContain('backend/src/game-systems/registry.ts');
+    expect(naming).toContain('frontend/src/types/gameSystem.ts');
+  });
+
+  it('in no file but the allowed ones and those not yet moved', () => {
+    expect(naming.filter((rel) => !allowed(rel) && !NOT_YET_MOVED.includes(rel))).toEqual([]);
+  });
+
+  it('and a file not yet moved still names one, and is not an allowed one', () => {
+    expect(NOT_YET_MOVED.filter((rel) => !naming.includes(rel) || allowed(rel))).toEqual([]);
+    expect(NOT_YET_MOVED.filter((rel, i) => NOT_YET_MOVED.indexOf(rel) !== i)).toEqual([]);
+  });
+
+  /**
+   * The conversion of sheets an older version stored (legacy/sheetConversion.ts)
+   * is the Horror d100 entry's: anything else asks the entry for it. These
+   * still call it themselves, and only leave this list.
+   */
+  const CONVERSION_NOT_YET_MOVED = [
+    'backend/src/scripts/migrate-characters.ts',
+    'backend/src/scripts/validate-characters.ts',
+  ];
+
+  it('and stored sheets are converted through its entry alone', () => {
+    const converting = sourceFiles('backend/src')
+      .filter((rel) => /from '[./]+\/legacy\/sheetConversion'/.test(read(rel)))
+      .filter((rel) => rel !== 'backend/src/game-systems/registry.ts');
+    expect(converting).toEqual(CONVERSION_NOT_YET_MOVED);
   });
 });
 

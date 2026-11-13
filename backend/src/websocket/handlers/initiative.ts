@@ -12,11 +12,7 @@ import { Server } from 'socket.io';
 import { AuthenticatedSocket, type AuthenticatedFields } from '../auth';
 import { prisma } from '../../config/database';
 import { rollDice, parseDiceExpression, DiceParserError } from '../../utils/dice-parser';
-import {
-  resolveCharacterInitiative,
-  resolveStatBlockInitiative,
-  DEFAULT_INITIATIVE_EXPRESSION,
-} from '../../utils/rules/initiative';
+import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../utils/rules/initiative';
 import logger from '../../utils/logger';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
@@ -40,7 +36,7 @@ import {
 } from '../initiativeState';
 import { bestEffort, campaignSockets, getSocketInstance, stillInCampaign } from '../utils';
 import { stateRequestAllowed, withinCeiling } from '../shared';
-import { sheetAsRead } from '../../legacy/sheetConversion';
+import { systemEntry } from '../../game-systems/registry';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
 type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
@@ -453,7 +449,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       // dice expression cannot express. Deciding here also means the tracker's
       // die and the map menu produce the same number by construction rather
       // than by both remembering to compute it the same way.
-      let resolution = null as ReturnType<typeof resolveCharacterInitiative>;
+      let resolution: InitiativeResolution | null = null;
       if (token.characterId) {
         // Only a character of this campaign. Character ids are visible to
         // every member of any shared campaign, and anyone can be the GM of a
@@ -465,7 +461,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         });
         if (character) {
           // A sheet still in an older shape is read converted, nothing written.
-          resolution = resolveCharacterInitiative(character.gameSystem, sheetAsRead(character.gameSystem, character.data));
+          const { rules, sheetConversion } = systemEntry(character.gameSystem);
+          resolution = rules.characterInitiative(sheetConversion?.asRead(character.data) ?? character.data);
         }
       }
       if (!resolution && token.statBlock) {
@@ -473,7 +470,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
           where: { id: socket.campaignId },
           select: { gameSystem: true },
         });
-        resolution = resolveStatBlockInitiative(campaign?.gameSystem ?? null, token.statBlock);
+        resolution = systemEntry(campaign?.gameSystem).rules.statBlockInitiative(token.statBlock);
       }
 
       // Nothing system-specific applies (a flexible sheet, a bare NPC token).

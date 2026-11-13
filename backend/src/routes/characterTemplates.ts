@@ -21,7 +21,7 @@ import {
 } from '../game-systems';
 import { readEnumQuery } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
-import { sheetAsRead, sheetAsSent, sheetKeepingConversionRecord, sheetWithoutConversionRecord, sheetWithoutKeptPlayerName } from '../legacy/sheetConversion';
+import { systemEntry } from '../game-systems/registry';
 import {
   validateCharacterData,
   validateFlexibleSheet,
@@ -161,8 +161,10 @@ async function resolveTemplateImage(
  */
 function servedTemplate<T extends { gameSystem: GameSystem | null; data: Prisma.JsonValue }>(template: T): T {
   const { gameSystem } = template;
-  const data = sheetAsRead(gameSystem, template.data);
-  return { ...template, data: sheetWithoutKeptPlayerName(gameSystem, sheetWithoutPlayerName(gameSystem, sheetWithoutGmNotes(gameSystem, data))) };
+  const conversion = systemEntry(gameSystem).sheetConversion;
+  const data = conversion?.asRead(template.data) ?? template.data;
+  const withoutNames = sheetWithoutPlayerName(gameSystem, sheetWithoutGmNotes(gameSystem, data));
+  return { ...template, data: conversion?.withoutKeptPlayerName(withoutNames) ?? withoutNames };
 }
 
 /**
@@ -202,10 +204,11 @@ function validateSheet(
     };
   }
 
-  const sent = sheetAsSent(gameSystem, data || {});
+  const conversion = systemEntry(gameSystem).sheetConversion;
+  const sent = conversion?.asSent(data || {}) ?? (data || {});
   const result = validateCharacterData(gameSystem, migrateLegacySheetFields(gameSystem, sent));
   if (result.success) {
-    const sheet = sheetWithoutConversionRecord(gameSystem, result.data);
+    const sheet = conversion?.withoutRecord(result.data) ?? result.data;
     return { ok: true, data: sheetWithoutPlayerName(gameSystem, sheetWithoutGmNotes(gameSystem, sheet)) };
   }
 
@@ -399,7 +402,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
           validationErrors: sheet.issues,
         });
       }
-      sheetData = sheetKeepingConversionRecord(existing.gameSystem, sheet.data, existing.data);
+      sheetData = systemEntry(existing.gameSystem).sheetConversion?.keepingRecord(sheet.data, existing.data) ?? sheet.data;
     }
 
     let imageUrl: string | null | undefined;

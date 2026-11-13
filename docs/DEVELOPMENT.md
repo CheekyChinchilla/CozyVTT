@@ -40,7 +40,7 @@ cozyvtt/
 ├── backend/               Express API server
 │   ├── src/
 │   │   ├── config/        Configuration loading and validation
-│   │   ├── game-systems/  The GameSystem enum, re-exported from Prisma
+│   │   ├── game-systems/  The GameSystem enum, re-exported from Prisma, and the registry of what the server knows of each system
 │   │   ├── middleware/     Auth and role guards, the sign-in and other limiters, upload checks
 │   │   ├── routes/        Express route handlers
 │   │   ├── scripts/       Scripts run by hand: data migrations, checks, the SRD creature seed
