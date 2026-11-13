@@ -14,7 +14,8 @@
  * decides what a package holds. These are the same shapes as plain types,
  * which import nothing, so the page can hold a package without the schema.
  * keepInStep.test.ts compares the two copies, and holds this type to the
- * schema key by key.
+ * schema key by key; the server's build also fails where a required key, a
+ * union member or a value's type differs.
  *
  * A formula (a computed field's, a resource's maximum, a roll's target) is
  * the text the file gave. rules/packageSheet.ts reads them.

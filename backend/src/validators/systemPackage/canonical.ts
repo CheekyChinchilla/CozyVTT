@@ -58,3 +58,22 @@ export function canonicalJson(value: JsonValue): string {
 export function packageChecksum(canonical: string): string {
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }
+
+/** The checksum worked out for each package object, so it is worked out once. */
+const checksums = new WeakMap<object, string>();
+
+/**
+ * The checksum of a package held in memory: that of its canonical text, as
+ * the reader gives for the file it came from. It is worked out from the
+ * package itself and remembered for that object, so a caller cannot hand in
+ * a checksum that is another package's, and asking again costs nothing. A
+ * package is not changed once it is read; one that is has the checksum of
+ * what it was. Throws for a value that has no canonical text.
+ */
+export function definitionChecksum(definition: object): string {
+  const known = checksums.get(definition);
+  if (known !== undefined) return known;
+  const checksum = packageChecksum(canonicalJson(definition as JsonValue));
+  checksums.set(definition, checksum);
+  return checksum;
+}

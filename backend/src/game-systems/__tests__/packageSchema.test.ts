@@ -6,13 +6,14 @@
 
 import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
 import { bytesOf, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
-import { readSystemPackage } from '../../validators/systemPackage';
+import { definitionChecksum, readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { packageEntry } from '../packageEntry';
 import { SHEET_SCHEMA_CACHE_MAX, buildSheetSchema, sheetSchemaCacheSize, sheetSchemaOf } from '../packageSchema';
 import { builtInEntries } from '../registry';
 import { SHEET_CHROME } from '../../validators/game-systems/sheetChrome';
+import { sheetCharacterNameSchema, sheetShortTextSchema } from '../../validators/game-systems/sheetText';
 import {
   FLEXIBLE_MAX_ROWS, PACKAGE_MAX_BYTES, SHEET_ID_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX,
 } from '../../validators/game-systems/sheetLimits';
@@ -27,8 +28,8 @@ function packageWith(change: (pkg: { [key: string]: JsonValue }) => void = () =>
   return result;
 }
 
-const { definition, checksum } = packageWith();
-const schema = buildSheetSchema(definition, checksum);
+const { definition } = packageWith();
+const schema = buildSheetSchema(definition);
 
 /** A sheet as the schema stores it, which the test expects to be accepted. */
 function stored(data: unknown, by = schema): unknown {
@@ -136,8 +137,12 @@ describe('the sheet schema built from a package', () => {
     expect(stored({ strain: {} }, by)).toEqual({ strain: {} });
     expect(refusedAt({ strain: { current: -1, maximum: -1, temporary: -1 } }, by)).toEqual(['strain.current', 'strain.maximum', 'strain.temporary']);
     expect(refusedAt({ strain: { current: PACKAGE_SHEET_NUMBER_MAX + 1 } }, by)).toEqual(['strain.current']);
-    expect(stored({ strain: { current: 0, maximum: PACKAGE_SHEET_NUMBER_MAX, temporary: 0.5 } }, by))
-      .toEqual({ strain: { current: 0, maximum: PACKAGE_SHEET_NUMBER_MAX, temporary: 0.5 } });
+    expect(stored({ strain: { current: 0, maximum: PACKAGE_SHEET_NUMBER_MAX, temporary: 5 } }, by))
+      .toEqual({ strain: { current: 0, maximum: PACKAGE_SHEET_NUMBER_MAX, temporary: 5 } });
+    // Whole numbers, as the hit points of the built-in sheets are.
+    expect(refusedAt({ strain: { current: 0.5, maximum: 9.5, temporary: 0.5 } }, by)).toEqual(['strain.current', 'strain.maximum', 'strain.temporary']);
+    // The current value may pass the maximum, which those sheets do not hold it to either.
+    expect(stored({ strain: { current: 20, maximum: 12 } }, by)).toEqual({ strain: { current: 20, maximum: 12 } });
     expect(refusedAt({ strain: 5 }, by)).toEqual(['strain']);
     expect(refusedAt({ strain: [5] }, by)).toEqual(['strain']);
   });
@@ -149,11 +154,12 @@ describe('the sheet schema built from a package', () => {
 
   it('a select takes only its own option ids', () => {
     for (const id of ['shipwright', 'chandler', 'pilot']) expect(stored({ calling: id })).toEqual({ calling: id });
-    for (const other of ['Pilot', 'sound', '', 'constructor', 'toString', '__proto__', 0, null, ['pilot'], { id: 'pilot' }]) {
+    for (const other of ['Pilot', 'sound', '', ' pilot', 'pilot ', 'pilot\n', 'pilotpilot', 'pil', 'x'.repeat(5000), `pilot${'x'.repeat(100_000)}`, 'constructor', 'toString', '__proto__', 0, null, ['pilot'], { id: 'pilot' }]) {
       expect([other, refusedAt({ calling: other })]).toEqual([other, ['calling']]);
     }
     for (const id of ['worn', 'sound', 'fine']) expect(stored({ tools: [{ id: 'row-a', condition: id }] })).toEqual({ tools: [{ id: 'row-a', condition: id }] });
     expect(refusedAt({ tools: [{ id: 'row-a', condition: 'pilot' }] })).toEqual(['tools.0.condition']);
+    for (const other of ['', 'Sound', 'sound ', 'x'.repeat(5000)]) expect(refusedAt({ tools: [{ id: 'row-a', condition: other }] })).toEqual(['tools.0.condition']);
   });
 
   it('takes each kind of value and no other', () => {
@@ -182,7 +188,10 @@ describe('the sheet schema built from a package', () => {
       ['a number\'s maximum', { grit: 99 }, { grit: 99.001 }, 'grit'],
       ['a whole number', { luck: 99 }, { luck: 98.5 }, 'luck'],
       ['a whole number\'s minimum', { luck: 0 }, { luck: -1 }, 'luck'],
-      ['a resource\'s lowest value', { strain: { current: 0 } }, { strain: { current: -0.001 } }, 'strain.current'],
+      ['a resource\'s lowest value', { strain: { current: 0 } }, { strain: { current: -1 } }, 'strain.current'],
+      ['a resource\'s whole number', { strain: { current: 3 } }, { strain: { current: 3.5 } }, 'strain.current'],
+      ['the name, which cannot be empty', { name: 'M' }, { name: '' }, 'name'],
+      ['a text field, counted as the other sheets count it: a symbol outside the first plane is one', { motto: '\u{1f525}'.repeat(SHEET_SHORT_TEXT_MAX) }, { motto: '\u{1f525}'.repeat(SHEET_SHORT_TEXT_MAX + 1) }, 'motto'],
       ['a resource\'s highest value', { strain: { current: PACKAGE_SHEET_NUMBER_MAX } }, { strain: { current: PACKAGE_SHEET_NUMBER_MAX + 1 } }, 'strain.current'],
       ['a list\'s entries', { cargo: items(SHEET_LIST_MAX) }, { cargo: items(SHEET_LIST_MAX + 1) }, 'cargo'],
       ['a list entry\'s text', { cargo: [{ id: 'a', text: text(SHEET_SHORT_TEXT_MAX) }] }, { cargo: [{ id: 'a', text: text(SHEET_SHORT_TEXT_MAX + 1) }] }, 'cargo.0.text'],
@@ -250,10 +259,20 @@ describe('the sheet schema built from a package', () => {
     const sheet = Object.fromEntries(ids.map((id) => [id, 1]));
     expect(stored(sheet, by)).toEqual(sheet);
     expect(refusedAt(Object.fromEntries(ids.map((id) => [id, 10])), by)).toEqual(ids);
-    const made = packageEntry(odd.definition, odd.checksum);
+    const made = packageEntry(odd.definition);
     if (!made.ok) throw new Error('no entry');
     expect(made.entry.sheet.compute(sheet).get('sum')).toBe(ids.length);
     expect(made.entry.sheet.compute({ ...sheet, then: 10 }).get('sum')).toBeNull();
+  });
+
+  it('counts text and holds the name exactly as a built-in sheet does', () => {
+    for (const text of ['x'.repeat(1000), 'x'.repeat(1001), '\u{1f525}'.repeat(1000), '\u{1f525}'.repeat(1001), 'e\u0301'.repeat(500), 'e\u0301'.repeat(501), '']) {
+      expect([text.length, schema.safeParse({ motto: text }).success]).toEqual([text.length, sheetShortTextSchema.safeParse(text).success]);
+    }
+    for (const name of ['', ' ', 'M', 'x'.repeat(200), 'x'.repeat(201), '\u{1f525}'.repeat(200), '\u{1f525}'.repeat(201)]) {
+      expect([name.length, schema.safeParse({ name }).success]).toEqual([name.length, sheetCharacterNameSchema.safeParse(name).success]);
+    }
+    expect(schema.safeParse({ name: '' }).success).toBe(false);
   });
 
   it('carries the keys CozyVTT keeps on every sheet, as each built-in schema does', () => {
@@ -280,40 +299,70 @@ describe('the sheet schema built from a package', () => {
   });
 
   describe('the cache', () => {
+    const versioned = (version: string) => packageWith((pkg) => put(pkg, 'version', version));
+
     it('the same checksum returns the same schema object and the cache stays bounded', () => {
-      expect(buildSheetSchema(definition, checksum)).toBe(schema);
-      expect(buildSheetSchema(exampleCopy() as unknown as SystemPackage, checksum)).toBe(schema);
+      expect(buildSheetSchema(definition)).toBe(schema);
+      // Another object holding the same package has the same checksum, and so the same schema.
+      expect(buildSheetSchema(exampleCopy() as unknown as SystemPackage)).toBe(schema);
+      expect(buildSheetSchema(packageWith().definition)).toBe(schema);
       for (let index = 0; index < SHEET_SCHEMA_CACHE_MAX * 3; index++) {
-        const other = packageWith((pkg) => put(pkg, 'version', `1.0.${index}`));
-        expect(buildSheetSchema(other.definition, other.checksum)).toBe(buildSheetSchema(other.definition, other.checksum));
+        const other = versioned(`1.0.${index}`);
+        expect(buildSheetSchema(other.definition)).toBe(buildSheetSchema(other.definition));
         expect(sheetSchemaCacheSize()).toBeLessThanOrEqual(SHEET_SCHEMA_CACHE_MAX);
       }
       expect(sheetSchemaCacheSize()).toBe(SHEET_SCHEMA_CACHE_MAX);
       // The example's went out long ago, so it is built again, and stores as it did.
-      const again = buildSheetSchema(definition, checksum);
+      const again = buildSheetSchema(definition);
       expect(again).not.toBe(schema);
       expect(stored(filled, again)).toEqual(filled);
     });
 
-    it('keeps the schema asked for last when it is full', () => {
-      const made = Array.from({ length: SHEET_SCHEMA_CACHE_MAX }, (_, index) => {
-        const other = packageWith((pkg) => put(pkg, 'version', `2.0.${index}`));
-        return { ...other, schema: buildSheetSchema(other.definition, other.checksum) };
-      });
-      // The first is asked for again, so the second is now the one unused longest.
-      expect(buildSheetSchema(made[0].definition, made[0].checksum)).toBe(made[0].schema);
-      const one = packageWith((pkg) => put(pkg, 'version', '3.0.0'));
-      buildSheetSchema(one.definition, one.checksum);
-      expect(buildSheetSchema(made[0].definition, made[0].checksum)).toBe(made[0].schema);
-      expect(buildSheetSchema(made[1].definition, made[1].checksum)).not.toBe(made[1].schema);
+    it('never gives one package the schema of another: the checksum is worked out from the package, not taken on trust', () => {
+      const first = packageWith();
+      const other = packageWith((pkg) => put(pkg, 'sheet.sections.1.fields.0.max', 50));
+      const firstSchema = buildSheetSchema(first.definition);
+      const otherSchema = buildSheetSchema(other.definition);
+      expect(otherSchema).not.toBe(firstSchema);
+      expect(firstSchema.safeParse({ grit: 60 }).success).toBe(true);
+      expect(otherSchema.safeParse({ grit: 60 }).success).toBe(false);
+      // There is no checksum to hand it: a second argument is not looked at.
+      const loose = buildSheetSchema as (definition: SystemPackage, checksum?: string) => typeof schema;
+      expect(loose(other.definition, first.checksum)).toBe(otherSchema);
+      expect(definitionChecksum(first.definition)).toBe(first.checksum);
+      expect(definitionChecksum(other.definition)).toBe(other.checksum);
+      expect(definitionChecksum(exampleCopy())).toBe(first.checksum);
     });
 
-    it('builds without keeping when it is given no checksum', () => {
+    it('works a package\'s checksum out once for each object', () => {
+      const big = packageWith((pkg) => {
+        const fields = (pkg.sheet as { sections: { fields: JsonValue[] }[] }).sections[1].fields;
+        for (let index = 0; index < 900; index++) fields.push({ id: `more_${index}`, label: 'More', type: 'text' });
+      });
+      buildSheetSchema(big.definition);
+      const started = Date.now();
+      for (let index = 0; index < 20_000; index++) buildSheetSchema(big.definition);
+      // Twenty thousand canonical texts of this package would take many seconds.
+      expect(Date.now() - started).toBeLessThan(500);
+    });
+
+    it('keeps the schema asked for last when it is full', () => {
+      const made = Array.from({ length: SHEET_SCHEMA_CACHE_MAX }, (_, index) => {
+        const other = versioned(`2.0.${index}`);
+        return { ...other, schema: buildSheetSchema(other.definition) };
+      });
+      // The first is asked for again, so the second is now the one unused longest.
+      expect(buildSheetSchema(made[0].definition)).toBe(made[0].schema);
+      buildSheetSchema(versioned('3.0.0').definition);
+      expect(buildSheetSchema(made[0].definition)).toBe(made[0].schema);
+      expect(buildSheetSchema(made[1].definition)).not.toBe(made[1].schema);
+    });
+
+    it('builds without keeping for what has no canonical text', () => {
       const before = sheetSchemaCacheSize();
-      for (const odd of ['', undefined, null, 7]) {
-        const built = buildSheetSchema(definition, odd as unknown as string);
-        expect(stored(filled, built)).toEqual(filled);
-      }
+      const odd = { ...definition, description: undefined, version: Infinity as unknown as string };
+      expect(stored(filled, buildSheetSchema(odd))).toEqual(filled);
+      expect(buildSheetSchema(odd)).not.toBe(buildSheetSchema(odd));
       expect(sheetSchemaCacheSize()).toBe(before);
     });
   });

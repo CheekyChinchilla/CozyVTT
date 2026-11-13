@@ -127,6 +127,16 @@ describe('readSystemPackage', () => {
     expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
   });
 
+  it('accepts a roll and a formula that read a maximum the player writes', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.2.fields.0', { id: 'strain', label: 'Strain', type: 'resource' });
+    put(pkg, 'sheet.sections.1.fields.5.roll.dice', '1d6 + {strain.maximum}');
+    put(pkg, 'sheet.sections.1.fields.5.formula', 'floor(strain.maximum / 2)');
+    put(pkg, 'sheet.sections.1.fields.0.roll.target', 'grit + strain.maximum');
+    put(pkg, 'presets.1.data.strain', { current: 1, maximum: 8 });
+    expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
   it('accepts a computed field for the GM only, and rolls for the GM that read what is the GM\'s', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
@@ -134,6 +144,12 @@ describe('readSystemPackage', () => {
     put(pkg, 'sheet.sections.1.fields.5.roll.dice', '1d6 + {haul} + {luck}');
     put(pkg, 'sheet.sections.5.gmOnly', true);
     put(pkg, 'sheet.sections.5.rowRoll.dice', '1d6 + {edge} + {luck}');
+    expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
+  it('counts a preset\'s text as a sheet does: a symbol outside the first plane is one', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'presets.1.data.motto', '\u{1f525}'.repeat(1000));
     expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
   });
 

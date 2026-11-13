@@ -78,7 +78,7 @@ export const SCHEMA_REASONS = {
   fieldType: 'This must be one of: text, longtext, number, boolean, select, computed, resource.',
   columnType: 'This must be one of: label, text, number, boolean, select.',
   initiativeKind: 'This must be one of: roll, field, none.',
-  resourceMax: 'A maximum is a number from 0 up, or an object holding a formula.',
+  resourceMax: 'A maximum is a whole number from 0 up, or an object holding a formula.',
   lookupResult: `A lookup result is a number or a text of up to ${PACKAGE_LABEL_MAX} characters.`,
   lookupRow: 'A lookup row is a list of three: the lowest number, the highest number and the result.',
   empty: 'This cannot be empty.',
@@ -182,7 +182,8 @@ const roll = z.strictObject({
   label: label.optional(),
 });
 
-const resourceMax = z.union([number.min(0), z.strictObject({ formula })], unionReason(SCHEMA_REASONS.resourceMax));
+/** A resource's parts are whole numbers, so a maximum the package fixes is one. */
+const resourceMax = z.union([number.int().min(0), z.strictObject({ formula })], unionReason(SCHEMA_REASONS.resourceMax));
 
 /** What every field of a group has. */
 const fieldBase = { id, label };
@@ -391,8 +392,10 @@ export const PACKAGE_SHAPES = { roll, option, initiative } as const;
  * The types of a package and its parts are declared once, as plain types
  * both projects hold (utils/rules/packageDefinition.ts), and are the names
  * the server uses too. The build fails here when what this schema parses
- * and that type cannot each stand for the other; keepInStep.test.ts
- * compares them key by key.
+ * and that type cannot each stand for the other: a required key, a member
+ * of a union or the type of a value that differs. An optional key only one
+ * of them has still lets each stand for the other, so keepInStep.test.ts
+ * compares them key by key and catches that.
  */
 export type {
   PackageColumn, PackageCondition, PackageField, PackageFixedRow, PackageGroupSection, PackageInitiative, PackageListSection,

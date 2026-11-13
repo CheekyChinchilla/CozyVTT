@@ -1081,13 +1081,13 @@ A built-in system's sheet is decided by a hand-written schema. A package's is bu
 
 | Part of the package | What the sheet stores under its id |
 |---|---|
-| `text` field | Text, within `SHEET_SHORT_TEXT_MAX`; the name field within `SHEET_NAME_MAX` |
+| `text` field | Text, within `SHEET_SHORT_TEXT_MAX` (`sheetShortTextSchema`); the name field is held by `sheetCharacterNameSchema`, as every sheet's name is: 1 to `SHEET_NAME_MAX` characters |
 | `longtext` field or section | Text, within `SHEET_LONG_TEXT_MAX` |
 | `number` field | A finite number within the field's `min` and `max` (`PACKAGE_NUMBER_MAX` either side of zero where it has none), whole when `integer` is true |
 | `boolean` field | `true` or `false` |
 | `select` field | The id of one of its options |
 | `computed` field | Nothing. It is worked out from the sheet and never stored; a value sent for it is dropped |
-| `resource` field or section | `{ current, maximum, temporary }`, each a number from 0 to `PACKAGE_NUMBER_MAX`. `maximum` is stored only when the package gives the resource no `max`, and `temporary` only when the resource has temporary points (`packageResourceStores`) |
+| `resource` field or section | `{ current, maximum, temporary }`, each a whole number from 0 to `PACKAGE_NUMBER_MAX`, as the built-in sheets' hit points are whole; `current` is not held to the maximum, as theirs is not. `maximum` is stored only when the package gives the resource no `max`, and `temporary` only when the resource has temporary points (`packageResourceStores`) |
 | `list` section | `[{ id, text, checked }]`, within `SHEET_LIST_MAX`; `checked` only when the list is checkable |
 | `table` section, free rows | `[{ id, <column id>: value }]`, within `FLEXIBLE_MAX_ROWS` |
 | `table` section, fixed rows | `{ <row id>: { <column id>: value } }`, for the rows the package lists; a label column's cell is the package's and is not stored |
@@ -1102,17 +1102,17 @@ A computed field, a resource's maximum given by a formula, a roll's target and t
 
 ### A package's registry entry
 
-`packageEntry(definition, checksum)` in `backend/src/game-systems/packageEntry.ts` builds the entry of a package the reader has accepted. It is the third kind of `SystemEntry` in `registry.ts`, beside a built-in system's and no system's, and `kind` (`'builtIn'`, `'none'`, `'package'`) tells them apart. It gives every answer the others give:
+`packageEntry(definition)` in `backend/src/game-systems/packageEntry.ts` builds the entry of a package the reader has accepted, and works the package's checksum out itself (`definitionChecksum`). It refuses a package whose formulas cannot be read, or whose hit points or initiative field name the wrong kind of part. It is the third kind of `SystemEntry` in `registry.ts`, beside a built-in system's and no system's, and `kind` (`'builtIn'`, `'none'`, `'package'`) tells them apart. It gives every answer the others give:
 
 | Answer | Where a package's comes from |
 |---|---|
 | `rules.nameField` | `sheet.nameField` |
 | `rules.gmOnlyFields` | The ids of the stored parts marked `gmOnly`, which are top-level keys of the sheet. A GM-only computed field is not stored and is not listed |
 | `rules.hitPoints` | The resource `table.hitPoints` names: `field` is its id, `temporary` whether it has temporary points, and `stopsAtZero` is `true`. `null` when the package names none |
-| `rules.hitPointMaximum` | That resource's maximum, however it is given: the package's number, what its formula comes to on the sheet, or the `maximum` the sheet stores when the package gives none |
-| `rules.characterInitiative` | `table.initiative`. A roll is the package's dice with the number of each placeholder in its place, 0 for one with no whole number, and `null` if the dice roller refuses the result. A field is `{ kind: 'fixed' }` with the field's number, labelled with the field's label, and `null` when it holds no number. None, or no `table`, is `null` |
+| `rules.hitPointMaximum` | That resource's maximum, however it is given: the package's number, what its formula comes to on the sheet rounded down, or the `maximum` the sheet stores when the package gives none. Always a whole number from 0 to `PACKAGE_NUMBER_MAX`, or `null` |
+| `rules.characterInitiative` | `table.initiative`. A roll is the package's dice with the number of each placeholder in its place, 0 for one with no whole number, and `null` if the dice roller refuses the result. A field is `{ kind: 'fixed' }` with the field's number, labelled with the field's label, and `null` unless that is a whole number no further from zero than the largest total the dice roller gives (`PACKAGE_INITIATIVE_MAX`); zero is given without a sign. None, or no `table`, is `null` |
 | `rules.hitDice`, `rules.statBlockScale`, `rules.statBlockInitiative` | `false`, `'standard'` and `null`: a package has no hit dice and says nothing of creatures |
-| `sheetSchema` | `buildSheetSchema(definition, checksum)` |
+| `sheetSchema` | `buildSheetSchema(definition)` |
 | `templates` | The presets, each begun from the `default` of every number field and frozen. `get()` gives the one named `blank`, which is added, holding the defaults alone, when the package has none of that name; `get` throws for a name the package has no preset of |
 | `sheetConversion`, `oldFields` | `null`, as for a built-in system with nothing to convert |
 | `sheet` | The package's formulas read (`PackageSheet`), held in memory alone |

@@ -7,12 +7,13 @@
  * package's parts, beside the keys CozyVTT keeps on every sheet
  * (validators/game-systems/sheetChrome.ts):
  *
- *   text, longtext        text, within the sheet's text limits
+ *   text, longtext        text, within the sheet's text limits, counted as
+ *                         every sheet counts it; the name is not empty
  *   number                a number within the field's bounds
  *   boolean               true or false
  *   select                the id of one of its options
  *   computed              nothing: worked out, never stored
- *   resource              { current, maximum?, temporary? }
+ *   resource              { current, maximum?, temporary? }, whole numbers
  *   list                  [{ id, text, checked? }]
  *   table, free rows      [{ id, <column id>: value }]
  *   table, fixed rows     { <row id>: { <column id>: value } }
@@ -26,10 +27,11 @@
  */
 
 import { z } from 'zod';
-import { FLEXIBLE_MAX_ROWS, SHEET_ID_MAX, SHEET_LIST_MAX, SHEET_NAME_MAX } from '../validators/game-systems/sheetLimits';
+import { FLEXIBLE_MAX_ROWS, SHEET_ID_MAX, SHEET_LIST_MAX } from '../validators/game-systems/sheetLimits';
 import { SHEET_CHROME } from '../validators/game-systems/sheetChrome';
+import { definitionChecksum } from '../validators/systemPackage/canonical';
 import { sheetList } from '../validators/game-systems/sheetLists';
-import { sheetLongTextSchema, sheetShortTextSchema } from '../validators/game-systems/sheetText';
+import { sheetCharacterNameSchema, sheetLongTextSchema, sheetShortTextSchema } from '../validators/game-systems/sheetText';
 import {
   PACKAGE_RESOURCE_NUMBER, packageNumberBounds, packageResourceStores, type PackageNumberBounds,
 } from '../utils/rules/packageSheet';
@@ -57,13 +59,9 @@ export interface PackageSheetSchema {
   readonly pieces: ReadonlyMap<string, SheetPiece>;
 }
 
-const count = (value: number): string => value.toLocaleString('en-US');
-
 /** The id a sheet gives a row or a list entry. */
 const rowId = z.string().min(1).max(SHEET_ID_MAX);
 
-/** The character's name, which a save copies to the character's own name column. */
-const nameText = z.string().max(SHEET_NAME_MAX, `A character's name can be at most ${count(SHEET_NAME_MAX)} characters`);
 
 const boolean = z.boolean();
 
@@ -116,7 +114,8 @@ const value = (schema: z.ZodType): SheetPiece => ({ kind: 'value', schema });
 /** How a part's key is checked; null for a computed field, which is never stored. */
 function piece(part: PackageField | Exclude<PackageSection, { type: 'group' }>, isName: boolean): SheetPiece | null {
   switch (part.type) {
-    case 'text': return value(isName ? nameText : sheetShortTextSchema);
+    // The name is held as every sheet's is: it is copied to the character's own name column.
+    case 'text': return value(isName ? sheetCharacterNameSchema : sheetShortTextSchema);
     case 'longtext': return value(sheetLongTextSchema);
     case 'number': return value(numberWithin(packageNumberBounds(part)));
     case 'boolean': return value(boolean);
@@ -158,14 +157,20 @@ const cache = new Map<string, z.ZodType>();
 export const sheetSchemaCacheSize = (): number => cache.size;
 
 /**
- * The schema of a package's sheets, kept by the package's checksum: the
- * same checksum gives the same schema object until SHEET_SCHEMA_CACHE_MAX
- * others have been asked for since. The caller answers for `checksum`
- * being that of `definition`'s canonical text (the package reader gives
- * both); with none, the schema is built and not kept.
+ * The schema of a package's sheets, kept by the checksum of the package's
+ * canonical text, which is worked out here from the package (and remembered
+ * for the object): equal packages share one schema, and no caller can name
+ * a checksum that belongs to another. The same package gives the same
+ * schema object until SHEET_SCHEMA_CACHE_MAX others have been asked for
+ * since. A value with no canonical text is built for and not kept.
  */
-export function buildSheetSchema(definition: SystemPackage, checksum: string): z.ZodType {
-  if (typeof checksum !== 'string' || checksum === '') return sheetSchemaOf(definition).schema;
+export function buildSheetSchema(definition: SystemPackage): z.ZodType {
+  let checksum: string;
+  try {
+    checksum = definitionChecksum(definition);
+  } catch {
+    return sheetSchemaOf(definition).schema;
+  }
   const kept = cache.get(checksum);
   if (kept !== undefined) {
     // Asked for again, so it is the last to go.

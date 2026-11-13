@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, packageNumberBounds, packageNumberFits,
+  PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, packageNumberBounds, packageNumberFits,
   packageResourceReads, packageResourceStores,
 } from '../rules/packageSheet';
 import type { PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
@@ -280,10 +280,9 @@ describe('buildPackageSheet', () => {
       expect(refusals([
         { id: 'strain', label: 'Strain', type: 'resource' },
         { id: 'luck', label: 'Luck', type: 'resource', max: 5, temporary: false },
-        computed('bad', 'strain.maximum + strain.temporary + luck.temporary + strain.value + strain.constructor'),
-        computed('good', 'strain.current + luck.current + luck.maximum'),
+        computed('bad', 'strain.temporary + luck.temporary + strain.value + strain.constructor'),
+        computed('good', 'strain.current + strain.maximum + luck.current + luck.maximum'),
       ])).toEqual([
-        [`${FIELD}.2.formula`, '"strain.maximum" names no part of a resource.'],
         [`${FIELD}.2.formula`, '"strain.temporary" names no part of a resource.'],
         [`${FIELD}.2.formula`, '"luck.temporary" names no part of a resource.'],
         [`${FIELD}.2.formula`, '"strain.value" names no part of a resource.'],
@@ -494,6 +493,25 @@ describe('buildPackageSheet', () => {
       expect(few.ok ? [] : few.issues).toHaveLength(3);
     });
 
+    it('never accepts a package with a refused formula, whatever limit it is given', () => {
+      const bad = pkg([group('stats', [computed('a', 'heft + ('), computed('b', 'heft')])]);
+      for (const limit of [0, -1, -50, 0.5, NaN, -Infinity, '3' as unknown as number, null as unknown as number]) {
+        const result = buildPackageSheet(bad, { issues: limit });
+        expect([limit, result.ok, result.ok ? 0 : result.issues.length]).toEqual([limit, false, 1]);
+      }
+      const all = buildPackageSheet(bad, { issues: Infinity });
+      expect(all.ok ? 0 : all.issues.length).toBe(2);
+      expect(buildPackageSheet(bad, { issues: 1.9 })).toMatchObject({ ok: false, issues: [{}] });
+    });
+
+    it('never accepts a circle, a GM-only read or text for a number at a limit of one', () => {
+      const one = { issues: 0 };
+      expect(buildPackageSheet(pkg([group('stats', [computed('a', 'a')])]), one).ok).toBe(false);
+      expect(buildPackageSheet(pkg([group('stats', [number('secret', { gmOnly: true }), computed('a', 'secret')])]), one).ok).toBe(false);
+      expect(buildPackageSheet(pkg([group('stats', [number('n', { roll: { dice: '1d6', target: 'lookup(t, n)' } })])], { lookups: { t: [[0, 1, 'x']] } }), one).ok).toBe(false);
+      expect(buildPackageSheet(pkg([group('and', [number('n')])]), one).ok).toBe(false);
+    });
+
     it('with reasons that are plain, short text, whatever the formula holds', () => {
       const fields = [
         computed('a', `${'z'.repeat(450)}.b + ‮ + <script>`),
@@ -531,6 +549,34 @@ describe('buildPackageSheet', () => {
       expect(made.rollTarget('tools', sheet, 'row-3')).toBeNull();
       expect(made.rollTarget('tools', sheet, 'length')).toBeNull();
       expect(made.rollTarget('tools', { ...sheet, tools: { 'row-1': { edge: 3 } } }, 'row-1')).toBeNull();
+    });
+
+    it('is null for a row the package does not list, though the sheet holds something under its id', () => {
+      const stray = { ...sheet, trades: { ...sheet.trades, sail: { value: 44, practised: true }, tostring: { value: 12 } } };
+      expect(made.rollTarget('trades', stray, 'caulk')).toBe(30);
+      expect(made.rollTarget('trades', stray, 'sail')).toBeNull();
+      expect(made.rollTarget('trades', stray, 'tostring')).toBeNull();
+      expect(made.placeholder('value', stray, { table: 'trades', row: 'sail' })).toBeNull();
+      expect(made.value('value', stray, { table: 'trades', row: 'sail' })).toBeNull();
+      expect(made.placeholder('value', stray, { table: 'trades', row: 'caulk' })).toBe(30);
+      expect(made.value('trades.sail.value', stray)).toBeNull();
+    });
+
+    it('reads a cell outside its column\'s bounds as nothing', () => {
+      // A trade's value runs from 0 to 99, and a tool's edge from 0 to 20 in whole numbers.
+      const over = { ...sheet, trades: { caulk: { value: 100, practised: true }, rig: { value: -1 } }, tools: [{ id: 'row-1', edge: 21 }, { id: 'row-2', edge: 2.5 }, { id: 'row-3', edge: 20 }] };
+      expect(made.rollTarget('trades', over, 'caulk')).toBeNull();
+      expect(made.rollTarget('trades', over, 'rig')).toBeNull();
+      expect(made.compute(over).get('best_trade')).toBeNull();
+      expect(made.value('trades.caulk.value', over)).toBeNull();
+      expect(made.placeholder('value', over, { table: 'trades', row: 'caulk' })).toBeNull();
+      expect(made.placeholder('edge', over, { table: 'tools', row: 'row-1' })).toBeNull();
+      expect(made.placeholder('edge', over, { table: 'tools', row: 'row-2' })).toBeNull();
+      expect(made.rollTarget('tools', over, 'row-1')).toBeNull();
+      expect(made.placeholder('edge', over, { table: 'tools', row: 'row-3' })).toBe(20);
+      expect(made.rollTarget('tools', over, 'row-3')).toBe(26);
+      expect(made.value('trades.caulk.value', { trades: { caulk: { value: 99 } } })).toBe(99);
+      expect(made.value('trades.caulk.value', { trades: { caulk: { value: 0 } } })).toBe(0);
     });
 
     it('is null for a part with no target, and for a name that is no part', () => {
@@ -582,7 +628,7 @@ describe('buildPackageSheet', () => {
 
     it('is null for what the sheet has no number for', () => {
       for (const reference of [
-        'heft', 'name', 'strain', 'strain.value', 'luck.maximum', 'tools', 'trades.caulk', 'edge', 'value', 'tool', '', '.', 'a..b', 'grit.',
+        'heft', 'name', 'strain', 'strain.value', 'strain.temporary', 'tools', 'trades.caulk.value', 'trades.rig.value', 'trades.caulk', 'edge', 'value', 'tool', '', '.', 'a..b', 'grit.',
         'GRIT', 'grit + 1', 'constructor', '__proto__', 'toString', 'strain.constructor', 'strain.__proto__', 'trades.constructor.value',
         'trades.__proto__.value', 'x'.repeat(5000),
       ]) {
@@ -613,7 +659,7 @@ describe('buildPackageSheet', () => {
     });
 
     it('is nothing for what no formula could name', () => {
-      for (const reference of ['name', 'strain', 'tools', 'heft', 'luck.maximum', 'constructor', '__proto__', 'strain.constructor', '', 'x'.repeat(5000)]) {
+      for (const reference of ['name', 'strain', 'tools', 'heft', 'strain.temporary', 'constructor', '__proto__', 'strain.constructor', '', 'x'.repeat(5000)]) {
         expect([reference, made.value(reference, sheet)]).toEqual([reference, null]);
       }
       expect(made.value(7 as unknown as string, sheet)).toBeNull();
@@ -627,6 +673,67 @@ describe('buildPackageSheet', () => {
     });
   });
 
+  describe('a maximum the player writes', () => {
+    const made = built(pkg([group('stats', [
+      { id: 'luck', label: 'Luck', type: 'resource' },
+      computed('half', 'floor(luck.maximum / 2)'),
+      computed('left', 'luck.maximum - luck.current'),
+      number('n', { roll: { dice: '1d20 + {luck.maximum}', target: 'luck.maximum' } }),
+    ])]));
+
+    it('is read by a formula, a target and a placeholder as the sheet stores it', () => {
+      const data = { luck: { current: 3, maximum: 9 } };
+      expect(Object.fromEntries(made.compute(data))).toEqual({ half: 4, left: 6 });
+      expect(made.rollTarget('n', data)).toBe(9);
+      expect(made.placeholder('luck.maximum', data)).toBe(9);
+      expect(made.value('luck.maximum', data)).toBe(9);
+    });
+
+    it('reads as nothing when it is not written, or is no whole number from 0 up', () => {
+      for (const maximum of [undefined, -1, 9.5, '9', null, NaN, PACKAGE_SHEET_NUMBER_MAX + 1]) {
+        const data = { luck: { current: 3, maximum } };
+        expect([maximum, made.compute(data).get('half'), made.placeholder('luck.maximum', data)]).toEqual([maximum, null, null]);
+      }
+    });
+  });
+
+  describe('the numbers of a resource', () => {
+    const made = built(game());
+
+    it('are whole: a stored part with a fraction reads as nothing', () => {
+      expect(made.value('strain.current', { strain: { current: 4.5 } })).toBeNull();
+      expect(made.value('strain.current', { strain: { current: 4 } })).toBe(4);
+      expect(made.value('luck.temporary', { luck: { temporary: 0.5 } })).toBeNull();
+      expect(PACKAGE_RESOURCE_NUMBER).toEqual({ min: 0, max: PACKAGE_SHEET_NUMBER_MAX, integer: true });
+    });
+
+    it('a maximum a formula gives is rounded down to a whole number', () => {
+      // A tenth of grit and knack: 10.6 is 10, 9.9 is 9.
+      const tenth = built(pkg([
+        group('stats', [number('grit'), computed('spare', 'stamina.maximum + 1')]),
+        { id: 'stamina', type: 'resource', title: 'Stamina', max: { formula: 'grit / 10' } },
+      ]));
+      const maximum = (grit: number) => [tenth.compute({ grit }).get('stamina.maximum'), tenth.maximum('stamina', { grit }), tenth.compute({ grit }).get('spare')];
+      expect(maximum(106)).toEqual([10, 10, 11]);
+      expect(maximum(99)).toEqual([9, 9, 10]);
+      expect(maximum(5)).toEqual([0, 0, 1]);
+      expect(maximum(0)).toEqual([0, 0, 1]);
+      expect(Object.is(tenth.maximum('stamina', { grit: 0 }), 0)).toBe(true);
+    });
+
+    it('a maximum a formula gives below 0, or past the largest number a sheet holds, is no maximum', () => {
+      const wide = built(pkg([
+        group('stats', [number('grit')]),
+        { id: 'stamina', type: 'resource', title: 'Stamina', max: { formula: 'grit * 1000' } },
+      ]));
+      expect(wide.maximum('stamina', { grit: 999_999 })).toBe(999_999_000);
+      expect(wide.maximum('stamina', { grit: 1_000_000 })).toBeNull();
+      expect(wide.maximum('stamina', { grit: -0.0001 })).toBeNull();
+      expect(wide.maximum('stamina', { grit: -1 })).toBeNull();
+      expect(wide.compute({ grit: -1 }).get('stamina.maximum')).toBeNull();
+    });
+  });
+
   describe('a resource\'s maximum', () => {
     const made = built(game());
 
@@ -637,14 +744,14 @@ describe('buildPackageSheet', () => {
       expect(made.maximum('stamina', sheet)).toBe(10);
       expect(made.maximum('stamina', { ...sheet, grit: 91 })).toBe(15);
       expect(made.maximum('luck', sheet)).toBe(5);
-      expect(made.maximum('luck', { luck: { current: 2, maximum: 7.5 } })).toBe(7.5);
+      expect(made.maximum('luck', { luck: { current: 2, maximum: 7 } })).toBe(7);
     });
 
     it('is null where there is none', () => {
       expect(made.maximum('stamina', {})).toBeNull();
       expect(made.maximum('luck', {})).toBeNull();
       expect(made.maximum('luck', { luck: { current: 2 } })).toBeNull();
-      for (const stored of [-1, '5', null, NaN, Infinity, PACKAGE_SHEET_NUMBER_MAX + 1, [5], { maximum: 5 }]) {
+      for (const stored of [-1, 7.5, '5', null, NaN, Infinity, PACKAGE_SHEET_NUMBER_MAX + 1, [5], { maximum: 5 }]) {
         expect([stored, made.maximum('luck', { luck: { maximum: stored } })]).toEqual([stored, null]);
       }
       expect(made.maximum('luck', { luck: Object.create({ maximum: 5 }) as Record<string, unknown> })).toBeNull();
@@ -763,6 +870,23 @@ describe('buildPackageSheet', () => {
     });
   });
 
+  it('remembers nothing of the references it is asked for that the package does not name', () => {
+    const made = built(game());
+    const values = made.over(sheet);
+    // What the package names is found once; a reference it does not name is worked out each time and kept nowhere.
+    const before = made.remembered();
+    expect(before).toBeGreaterThan(0);
+    for (let index = 0; index < 20_000; index++) {
+      expect(values.placeholder(`heft_${index}`)).toBeNull();
+      expect(values.value(`strain.part_${index}`)).toBeNull();
+      expect(made.placeholder(`${'x'.repeat(50)}${index}`, sheet)).toBeNull();
+    }
+    // A reference the package could name but no formula of it does is read, and still not kept.
+    expect(values.value('trades.caulk.value')).toBe(30);
+    expect(values.value('luck.temporary')).toBe(1);
+    expect(made.remembered()).toBe(before);
+  });
+
   describe('never throws', () => {
     it('whatever the sheet is', () => {
       const made = built(game());
@@ -876,7 +1000,7 @@ describe('buildPackageSheet', () => {
       expect(placeholder).toBe(values.get(last));
     });
 
-    it(`reads a hundred placeholders and every row's target off one maximal sheet within ${COMPUTE_MS} ms`, () => {
+    it(`reads a hundred placeholders and the targets of twenty rows off one maximal sheet within ${COMPUTE_MS} ms`, () => {
       const made = built(largest());
       const data: Record<string, unknown> = Object.fromEntries(Array.from({ length: NUMBERS }, (_, index) => [`n${index}`, index]));
       data.rows0 = Array.from({ length: 1000 }, (_, index) => ({ id: `row-${index}`, col: index }));
@@ -933,12 +1057,12 @@ describe('the parts of a resource a sheet stores', () => {
 });
 
 describe('the parts of a resource a formula or a roll may read', () => {
-  it('are its current value, its maximum when the package gives one, and its temporary points when it has them', () => {
+  it('are its current value, its maximum however it is given, and its temporary points when it has them', () => {
     expect([...PACKAGE_RESOURCE_PARTS]).toEqual(['current', 'maximum', 'temporary']);
-    expect([...packageResourceReads({})]).toEqual(['current']);
+    expect([...packageResourceReads({})]).toEqual(['current', 'maximum']);
     expect([...packageResourceReads({ max: 0 })]).toEqual(['current', 'maximum']);
     expect([...packageResourceReads({ max: { formula: '1' }, temporary: false })]).toEqual(['current', 'maximum']);
-    expect([...packageResourceReads({ temporary: true })]).toEqual(['current', 'temporary']);
+    expect([...packageResourceReads({ temporary: true })]).toEqual(['current', 'maximum', 'temporary']);
     expect([...packageResourceReads({ max: 3, temporary: true })]).toEqual(['current', 'maximum', 'temporary']);
   });
 });

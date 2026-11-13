@@ -23,6 +23,7 @@ import { buildPackageSheet, type PackageSheet } from '../utils/rules/packageShee
 import type { PackageField, PackageSection, SystemPackage } from '../utils/rules/packageDefinition';
 import { parseDiceExpression } from '../utils/dice-parser';
 import { PACKAGE_ISSUES_LISTED, packageIssue, type PackageIssue } from '../validators/systemPackage/issues';
+import { definitionChecksum } from '../validators/systemPackage/canonical';
 import { diceWithValues } from '../validators/systemPackage/parts';
 import { buildSheetSchema } from './packageSchema';
 import type { PackageStarterTemplate, PackageStarterTemplates, PackageSystemEntry } from './registry';
@@ -30,6 +31,13 @@ import type { PackageStarterTemplate, PackageStarterTemplates, PackageSystemEntr
 export type PackageEntryResult =
   | { ok: true; entry: PackageSystemEntry }
   | { ok: false; issues: PackageIssue[] };
+
+/**
+ * The furthest from zero an initiative a field gives may be: the largest
+ * total the dice roller gives, which is the most a roll can put on the
+ * tracker.
+ */
+export const PACKAGE_INITIATIVE_MAX = 2_147_483_647;
 
 /** The name `get` finds the blank starting sheet by. */
 const BLANK = 'blank';
@@ -62,8 +70,11 @@ function initiativeOf(definition: SystemPackage, parts: readonly SheetPart[], sh
     const named = field !== undefined && (field.type === 'number' || field.type === 'computed') ? field.label : initiative.field;
     return (data): InitiativeResolution | null => {
       if (!isSheet(data)) return null;
-      const value = sheet.value(initiative.field, data);
-      return typeof value === 'number' ? { kind: 'fixed', value, label: `${named} ${value}` } : null;
+      const read = sheet.value(initiative.field, data);
+      // A whole number the tracker can hold, as a roll's total is; zero has no sign.
+      if (typeof read !== 'number' || !Number.isInteger(read) || Math.abs(read) > PACKAGE_INITIATIVE_MAX) return null;
+      const value = read === 0 ? 0 : read;
+      return { kind: 'fixed', value, label: `${named} ${value}` };
     };
   }
 
@@ -123,15 +134,29 @@ function templatesOf(definition: SystemPackage, parts: readonly SheetPart[]): Pa
 
 /**
  * The registry entry of a package the reader has accepted
- * (validators/systemPackage), with `checksum` the checksum of its canonical
- * text. A package whose formulas cannot be read is answered with the
- * reasons, as the reader would give them; it never throws.
+ * (validators/systemPackage). Its checksum is worked out here from the
+ * package. A package the reader would refuse for its formulas, or for hit
+ * points or an initiative field named from the wrong kind of part, is
+ * answered with the reasons, as the reader gives them; it never throws.
  */
-export function packageEntry(definition: SystemPackage, checksum: string): PackageEntryResult {
+export function packageEntry(definition: SystemPackage): PackageEntryResult {
   const built = buildPackageSheet(definition, { issues: PACKAGE_ISSUES_LISTED });
   if (!built.ok) return { ok: false, issues: built.issues.map(({ path, reason }) => packageIssue(path, reason)) };
   try {
     const parts = partsOf(definition);
+    const byId = new Map(parts.map((part) => [part.id, part]));
+    const hitPoints = definition.table?.hitPoints;
+    if (hitPoints !== undefined && byId.get(hitPoints)?.type !== 'resource') {
+      return { ok: false, issues: [packageIssue(['table', 'hitPoints'], 'This names no resource of the sheet.')] };
+    }
+    const initiative = definition.table?.initiative;
+    if (initiative?.kind === 'field') {
+      const type = byId.get(initiative.field)?.type;
+      if (type !== 'number' && type !== 'computed') {
+        return { ok: false, issues: [packageIssue(['table', 'initiative', 'field'], 'This names no number or computed field of the sheet.')] };
+      }
+    }
+    const checksum = definitionChecksum(definition);
     return {
       ok: true,
       entry: {
@@ -141,7 +166,7 @@ export function packageEntry(definition: SystemPackage, checksum: string): Packa
         definition,
         sheet: built.sheet,
         rules: rulesOf(definition, parts, built.sheet),
-        sheetSchema: buildSheetSchema(definition, checksum),
+        sheetSchema: buildSheetSchema(definition),
         templates: templatesOf(definition, parts),
         sheetConversion: null,
         oldFields: null,

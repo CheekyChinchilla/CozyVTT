@@ -8,7 +8,7 @@ import { bytesOf, exampleCopy, put } from '../../validators/systemPackage/__fixt
 import { readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
-import { packageEntry } from '../packageEntry';
+import { PACKAGE_INITIATIVE_MAX, packageEntry } from '../packageEntry';
 import { buildSheetSchema } from '../packageSchema';
 import { NO_SYSTEM, builtInEntries, systemEntry, type PackageSystemEntry, type SystemEntry } from '../registry';
 import { parseDiceExpression } from '../../utils/dice-parser';
@@ -23,8 +23,8 @@ function packageWith(change: (pkg: { [key: string]: JsonValue }) => void = () =>
 }
 
 function entryOf(change?: (pkg: { [key: string]: JsonValue }) => void): PackageSystemEntry {
-  const { definition, checksum } = packageWith(change);
-  const made = packageEntry(definition, checksum);
+  const { definition } = packageWith(change);
+  const made = packageEntry(definition);
   if (!made.ok) throw new Error(`refused: ${JSON.stringify(made.issues)}`);
   return made.entry;
 }
@@ -47,7 +47,7 @@ describe('the registry entry of a package', () => {
     expect(entry.kind).toBe('package');
     expect(entry.id).toBe('brine-and-bellows');
     expect(entry.checksum).toBe(checksum);
-    expect(entry.definition).toBe(packageEntry(definition, checksum).ok ? entry.definition : null);
+    expect(entry.definition).toBe(packageEntry(definition).ok ? entry.definition : null);
     expect(entry.definition).toEqual(definition);
     expect(builtInEntries().map((builtIn) => builtIn.kind)).toEqual(['builtIn', 'builtIn', 'builtIn']);
     expect(NO_SYSTEM.kind).toBe('none');
@@ -173,7 +173,33 @@ describe('the registry entry of a package', () => {
       expect(byComputed.rules.characterInitiative(pilot)).toEqual({ kind: 'fixed', value: 6, label: 'Quickness 6' });
       const byNumber = entryOf((pkg) => put(pkg, 'table.initiative', { kind: 'field', field: 'nerve' }));
       expect(byNumber.rules.characterInitiative(pilot)).toEqual({ kind: 'fixed', value: 55, label: 'Nerve 55' });
-      expect(byNumber.rules.characterInitiative({ nerve: 55.5 })).toEqual({ kind: 'fixed', value: 55.5, label: 'Nerve 55.5' });
+    });
+
+    it('by field: a whole number the tracker can hold, never a fraction, never minus zero', () => {
+      const byNumber = entryOf((pkg) => {
+        put(pkg, 'sheet.sections.1.fields.2', { id: 'nerve', label: 'Nerve', type: 'number' });
+        put(pkg, 'sheet.sections.3.max.formula', 'floor(grit / 10)');
+        put(pkg, 'presets.1.data', {});
+        put(pkg, 'table.initiative', { kind: 'field', field: 'nerve' });
+      });
+      expect(byNumber.rules.characterInitiative({ nerve: 55.5 })).toBeNull();
+      expect(byNumber.rules.characterInitiative({ nerve: -7 })).toEqual({ kind: 'fixed', value: -7, label: 'Nerve -7' });
+      const zero = byNumber.rules.characterInitiative(JSON.parse('{"nerve":-0}'));
+      expect(zero).toEqual({ kind: 'fixed', value: 0, label: 'Nerve 0' });
+      expect(zero?.kind === 'fixed' && Object.is(zero.value, 0)).toBe(true);
+      // The largest total the dice roller gives is the largest initiative a roll can put on the tracker.
+      const byComputed = entryOf((pkg) => {
+        put(pkg, 'sheet.sections.1.fields.1', { id: 'knack', label: 'Knack', type: 'number' });
+        put(pkg, 'sheet.sections.1.fields.4.formula', 'knack * 1000');
+        put(pkg, 'presets.1.data', {});
+        put(pkg, 'table.initiative', { kind: 'field', field: 'knack_tens' });
+      });
+      expect(byComputed.rules.characterInitiative({ knack: 2_147_483 })).toEqual({ kind: 'fixed', value: 2_147_483_000, label: 'Quickness 2147483000' });
+      expect(byComputed.rules.characterInitiative({ knack: 2_147_484 })).toBeNull();
+      expect(byComputed.rules.characterInitiative({ knack: -2_147_484 })).toBeNull();
+      expect(parseDiceExpression('1d1 * 9999 * 9999 * 21')).toBe(true);
+      expect(() => parseDiceExpression('1d1 * 9999 * 9999 * 22')).toThrow();
+      expect(PACKAGE_INITIATIVE_MAX).toBe(2_147_483_647);
     });
 
     it('by field: nothing applies when the field holds no number', () => {
@@ -209,8 +235,13 @@ describe('the registry entry of a package', () => {
     expect(entry.rules.statBlockScale).toBe('standard');
   });
 
+  it('works the checksum out from the package itself, the same as the reader gave', () => {
+    expect(entry.checksum).toBe(checksum);
+    expect(entryOf((pkg) => put(pkg, 'version', '1.0.1')).checksum).not.toBe(checksum);
+  });
+
   it('holds the schema built for the package, the one its checksum is kept under', () => {
-    expect(entry.sheetSchema).toBe(buildSheetSchema(definition, checksum));
+    expect(entry.sheetSchema).toBe(buildSheetSchema(definition));
     expect(entry.sheetSchema.parse({ ...pilot, grit_half: 20, heft: 1 })).toEqual(pilot);
   });
 
@@ -280,14 +311,27 @@ describe('the registry entry of a package', () => {
     });
   });
 
+  it('is refused for a package the reader would not have accepted: hit points or initiative named from the wrong kind of part', () => {
+    const naming = (table: SystemPackage['table']) => packageEntry({ ...definition, table });
+    for (const hitPoints of ['grit', 'trades', 'name', 'heft', 'constructor', 'gm_notes']) {
+      expect([hitPoints, naming({ hitPoints })]).toEqual([hitPoints, { ok: false, issues: [{ path: 'table.hitPoints', reason: 'This names no resource of the sheet.' }] }]);
+    }
+    for (const field of ['motto', 'strain', 'trades', 'heft', 'constructor']) {
+      expect([field, naming({ initiative: { kind: 'field', field } })]).toEqual([
+        field, { ok: false, issues: [{ path: 'table.initiative.field', reason: 'This names no number or computed field of the sheet.' }] },
+      ]);
+    }
+    expect(naming({ hitPoints: 'strain', initiative: { kind: 'field', field: 'grit' } }).ok).toBe(true);
+  });
+
   it('is refused, with the reasons, for a package whose formulas cannot be read', () => {
     const broken = { ...definition, sheet: { ...definition.sheet, sections: [...definition.sheet.sections, { id: 'extra', type: 'resource' as const, title: 'Extra', max: { formula: 'heft +' } }] } };
-    expect(packageEntry(broken, 'x'.repeat(64))).toEqual({
+    expect(packageEntry(broken)).toEqual({
       ok: false,
       issues: [{ path: 'sheet.sections.9.max.formula', reason: 'A number, a name, a function or an opening bracket belongs here, at character 7.' }],
     });
     for (const odd of [null, undefined, {}, [], 7]) {
-      expect(packageEntry(odd as unknown as SystemPackage, checksum)).toEqual({ ok: false, issues: [{ path: '', reason: 'The package could not be read.' }] });
+      expect(packageEntry(odd as unknown as SystemPackage)).toEqual({ ok: false, issues: [{ path: '', reason: 'The package could not be read.' }] });
     }
   });
 
@@ -298,9 +342,9 @@ describe('the registry entry of a package', () => {
         fields.push({ id: `more_${index}`, label: 'More', type: 'computed', formula: `floor(grit / 2) + ${index > 0 ? `more_${index - 1}` : 'grit'}`, roll: { dice: '1d6', target: 'floor(grit / 2)' } });
       }
     });
-    packageEntry(definition, checksum);
+    packageEntry(definition);
     const started = Date.now();
-    const made = packageEntry(large.definition, large.checksum);
+    const made = packageEntry(large.definition);
     expect(Date.now() - started).toBeLessThan(500);
     expect(made.ok).toBe(true);
   });

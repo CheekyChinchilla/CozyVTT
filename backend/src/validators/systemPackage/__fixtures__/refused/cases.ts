@@ -225,7 +225,7 @@ export const REFUSED: RefusedCase[] = [
   changed('an empty name', (pkg) => put(pkg, 'name', ''), [['name', 'This cannot be empty.']]),
   changed('a whole number wanted', (pkg) => put(pkg, 'sheet.sections.0.columns', 1.5), [['sheet.sections.0.columns', 'This must be a whole number.']]),
   changed('a maximum that is neither kind', (pkg) => put(pkg, 'sheet.sections.3.max', 'ten'), [
-    ['sheet.sections.3.max', 'A maximum is a number from 0 up, or an object holding a formula.'],
+    ['sheet.sections.3.max', 'A maximum is a whole number from 0 up, or an object holding a formula.'],
   ]),
   changed('a lookup result that is neither kind', (pkg) => put(pkg, 'lookups.strain_table.0.2', true), [
     ['lookups.strain_table.0.2', 'A lookup result is a number or a text of up to 200 characters.'],
@@ -392,6 +392,9 @@ export const REFUSED: RefusedCase[] = [
   changed('an empty formula', (pkg) => put(pkg, `${FIELDS}.3.formula`, ''), [[`${FIELDS}.3.formula`, 'This cannot be empty.']]),
   changed('an empty target', (pkg) => put(pkg, `${FIELDS}.0.roll.target`, ''), [[`${FIELDS}.0.roll.target`, 'This cannot be empty.']]),
   changed('an empty dice text', (pkg) => put(pkg, `${FIELDS}.0.roll.dice`, ''), [[`${FIELDS}.0.roll.dice`, 'This cannot be empty.']]),
+  changed('a fixed maximum with a fraction', (pkg) => put(pkg, 'sheet.sections.2.fields.0.max', 9.5), [
+    ['sheet.sections.2.fields.0.max', 'A maximum is a whole number from 0 up, or an object holding a formula.'],
+  ]),
   changed('a negative fixed maximum', (pkg) => put(pkg, 'sheet.sections.2.fields.0.max', -1), [
     ['sheet.sections.2.fields.0.max', 'This can be no less than 0.'],
   ]),
@@ -428,10 +431,6 @@ export const REFUSED: RefusedCase[] = [
     put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
     put(pkg, `${TOOLS}.rowRoll.dice`, '1d6 + {edge} + {luck}');
   }, [[`${TOOLS}.rowRoll.dice`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
-  changed('a placeholder for the maximum of a resource with none', (pkg) => {
-    drop(pkg, 'sheet.sections.2.fields.0.max');
-    put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {strain.maximum}');
-  }, [[`${FIELDS}.5.roll.dice`, '{strain.maximum} names no number or computed field and no part of a resource.']]),
   ...([['min', 0.5], ['max', 98.5], ['default', 5.5]] as const).map(([key, value]) => changed(`a whole-number field with a fraction for ${key}`, (pkg) => {
     put(pkg, 'sheet.sections.2.fields.2.default', 5);
     put(pkg, `sheet.sections.2.fields.2.${key}`, value);
@@ -642,10 +641,6 @@ export const REFUSED: RefusedCase[] = [
     [`${FIELDS}.3.formula`, '"strain.value" names no part of a resource.'],
     [`${FIELDS}.3.formula`, '"grit.current" names no part of a resource.'],
   ]),
-  changed('a formula reading the maximum of a resource with none', (pkg) => {
-    drop(pkg, 'sheet.sections.2.fields.0.max');
-    put(pkg, `${FIELDS}.3.formula`, 'strain.maximum');
-  }, [[`${FIELDS}.3.formula`, '"strain.maximum" names no part of a resource.']]),
   changed('a formula reading a cell no table with fixed rows has', (pkg) => put(
     pkg, `${FIELDS}.3.formula`, 'trades.caulk.trade + trades.sail.value + trades.caulk.worth + tools.adze.edge + grit.caulk.value',
   ), [
@@ -839,6 +834,13 @@ export const REFUSED: RefusedCase[] = [
   ]),
   changed('a preset with a resource part out of range', (pkg) => put(pkg, `${PRESET}.strain`, { current: -1 }), [
     [`${PRESET}.strain.current`, 'This can be no less than 0.'],
+  ]),
+  changed('a preset with a fraction for a part of a resource', (pkg) => put(pkg, `${PRESET}.strain`, { current: 2.5 }), [
+    [`${PRESET}.strain.current`, 'This must be a whole number.'],
+  ]),
+  changed('a preset with a blank name', (pkg) => put(pkg, `${PRESET}.name`, ''), [[`${PRESET}.name`, 'This cannot be empty.']]),
+  changed('a preset with a text of 1,001 symbols outside the first plane, each of which a sheet counts as one', (pkg) => put(pkg, `${PRESET}.motto`, '\u{1f525}'.repeat(1001)), [
+    [`${PRESET}.motto`, 'This can be at most 1,000 characters long.'],
   ]),
   changed('a preset with a row the table does not fix', (pkg) => put(pkg, `${PRESET}.trades`, { caulk: { value: 30 }, sail: { value: 10 }, valueOf: {} }), [
     [`${PRESET}.trades.sail`, 'The table has no row with this id.'],

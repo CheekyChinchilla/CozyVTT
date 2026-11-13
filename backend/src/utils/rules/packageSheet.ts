@@ -67,8 +67,12 @@ export function packageNumberBounds(part: { min?: number; max?: number; integer?
   };
 }
 
-/** What each part of a resource may hold: a number from 0 up. */
-export const PACKAGE_RESOURCE_NUMBER: PackageNumberBounds = Object.freeze({ min: 0, max: PACKAGE_SHEET_NUMBER_MAX, integer: false });
+/**
+ * What each part of a resource may hold: a whole number from 0 up, as the
+ * hit points of the sheets CozyVTT ships are whole. A maximum a formula
+ * gives is rounded down to one.
+ */
+export const PACKAGE_RESOURCE_NUMBER: PackageNumberBounds = Object.freeze({ min: 0, max: PACKAGE_SHEET_NUMBER_MAX, integer: true });
 
 /** Whether `value` is a number those bounds take. */
 export function packageNumberFits(value: unknown, bounds: PackageNumberBounds): value is number {
@@ -81,12 +85,12 @@ export function packageNumberFits(value: unknown, bounds: PackageNumberBounds): 
 
 /**
  * The parts of a resource a formula or a roll may read: its current value
- * always, its maximum when the package gives one, its temporary points when
- * it has them.
+ * and its maximum always, its temporary points when it has them. The
+ * maximum is the package's number, what the package's formula comes to, or,
+ * when the package gives none, the one the sheet stores.
  */
 export function packageResourceReads(resource: { max?: PackageResourceMax; temporary?: boolean }): ReadonlySet<string> {
-  const reads = new Set<string>(['current']);
-  if (resource.max !== undefined) reads.add('maximum');
+  const reads = new Set<string>(['current', 'maximum']);
   if (resource.temporary === true) reads.add('temporary');
   return reads;
 }
@@ -139,7 +143,9 @@ export interface PackageSheetValues {
   /**
    * The number a placeholder of a roll's dice stands for, by what is written
    * between its braces; `row` names the row being rolled, whose number
-   * columns it may read. A whole number, or null.
+   * columns it may read. A whole number, or null. It names what the package
+   * reader lets a placeholder name: a number or computed field, a part of
+   * a resource, or a number column of the row; never a cell of a table.
    */
   placeholder(reference: string, row?: PackageRowRef): number | null;
   /**
@@ -178,6 +184,11 @@ export interface PackageSheet {
   maximum(resource: string, data: PackageSheetData): number | null;
   /** Whether the value under a key of `order` can be a text. */
   mayBeText(reference: string): boolean;
+  /**
+   * How many references this holds the reading of: those the package's own
+   * formulas name, and no other, whatever it has been asked since.
+   */
+  remembered(): number;
 }
 
 export type PackageSheetResult =
@@ -205,7 +216,15 @@ type Part =
   | { readonly kind: 'number'; readonly gmOnly: boolean; readonly bounds: PackageNumberBounds }
   | { readonly kind: 'boolean'; readonly gmOnly: boolean }
   | { readonly kind: 'computed'; readonly gmOnly: boolean }
-  | { readonly kind: 'resource'; readonly gmOnly: boolean; readonly reads: ReadonlySet<string>; /** Its maximum when the package fixes it. */ readonly fixed: number | null }
+  | {
+    readonly kind: 'resource';
+    readonly gmOnly: boolean;
+    readonly reads: ReadonlySet<string>;
+    /** How its maximum is given: the package's number, the package's formula, or the number the sheet stores. */
+    readonly maximum: 'fixed' | 'formula' | 'stored';
+    /** The package's number, when that is how. */
+    readonly fixed: number;
+  }
   | TablePart
   /** A text, a choice or a list: nothing a formula reads. */
   | { readonly kind: 'other'; readonly gmOnly: boolean };
@@ -327,7 +346,13 @@ function partOf(part: SheetPart): Part {
     case 'computed':
       return { kind: 'computed', gmOnly };
     case 'resource':
-      return { kind: 'resource', gmOnly, reads: packageResourceReads(part), fixed: typeof part.max === 'number' ? part.max : null };
+      return {
+        kind: 'resource',
+        gmOnly,
+        reads: packageResourceReads(part),
+        maximum: typeof part.max === 'number' ? 'fixed' : part.max === undefined ? 'stored' : 'formula',
+        fixed: typeof part.max === 'number' ? part.max : 0,
+      };
     case 'table':
       return tableOf(part);
     default:
@@ -438,11 +463,12 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
 
     if (names.length === 2) {
       if (part?.kind !== 'resource' || !part.reads.has(second)) return { ok: false, reason: REASONS.part(reference) };
-      if (second !== 'maximum') {
+      // A part the sheet stores: the current value, temporary points, and a maximum the package does not give.
+      if (second !== 'maximum' || part.maximum === 'stored') {
         return { ok: true, gmOnly: part.gmOnly, read: (sheet) => numberOrNull(mapOf(sheet, sheet.top.get(first))?.get(second), PACKAGE_RESOURCE_NUMBER) };
       }
       const { fixed } = part;
-      return fixed === null
+      return part.maximum === 'formula'
         ? { ok: true, gmOnly: part.gmOnly, read: (sheet) => sheet.computed.get(reference) ?? null }
         : { ok: true, gmOnly: part.gmOnly, read: () => fixed };
     }
@@ -456,14 +482,20 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     };
   };
 
-  /** What a reference reads anywhere but a row's roll, found once. */
+  /**
+   * What each reference the package's own formulas name reads anywhere but
+   * a row's roll, found once while the package is read (`keep`). A reference
+   * asked for afterwards that is not among them is found again each time
+   * and kept nowhere, so what is held is bounded by the package and never
+   * grows with what a caller asks.
+   */
   const shared = new Map<string, Resolved>();
-  const resolved = (reference: string, own: TablePart | null): Resolved => {
+  const resolved = (reference: string, own: TablePart | null, keep = false): Resolved => {
     if (own !== null) return resolve(reference, own);
     const known = shared.get(reference);
     if (known !== undefined) return known;
     const found = resolve(reference, null);
-    shared.set(reference, found);
+    if (keep) shared.set(reference, found);
     return found;
   };
 
@@ -478,7 +510,7 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     each.formula = parse.formula;
     const references = formulaReferences(parse.formula);
     for (const reference of references.fields) {
-      const found = resolved(reference, each.table);
+      const found = resolved(reference, each.table, true);
       if (!found.ok) {
         add(each.path, found.reason);
         continue;
@@ -560,7 +592,8 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     for (const each of worked) {
       if (each.key === null) continue;
       const value = valueOf(each, sheet);
-      sheet.computed.set(each.key, each.kind === 'maximum' && typeof value !== 'number' ? null : value);
+      // A maximum is a whole number a resource may hold: what the formula gives, rounded down, or nothing.
+      sheet.computed.set(each.key, each.kind === 'maximum' ? numberOrNull(typeof value === 'number' ? Math.floor(value) : null, PACKAGE_RESOURCE_NUMBER) : value);
     }
     return sheet;
   };
@@ -603,6 +636,8 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
       },
       placeholder(reference, row) {
         try {
+          // A placeholder names a field, a part of a resource or a column of its row; a cell of a table is a formula's to read.
+          if (typeof reference !== 'string' || reference.split('.').length > 2) return null;
           const value = valueAt(reference, row);
           return typeof value === 'number' && Number.isInteger(value) ? value : null;
         } catch {
@@ -620,9 +655,8 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
         try {
           const part = parts.get(resource);
           if (part?.kind !== 'resource') return null;
-          if (part.fixed !== null) return part.fixed;
-          if (part.reads.has('maximum')) {
-            // Given by a formula.
+          if (part.maximum === 'fixed') return part.fixed;
+          if (part.maximum === 'formula') {
             const value = sheet.computed.get(`${resource}.maximum`);
             return typeof value === 'number' ? value : null;
           }
@@ -644,6 +678,7 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     value: (reference, data, row) => over(data).value(reference, row),
     maximum: (resource, data) => over(data).maximum(resource),
     mayBeText: (reference) => text.has(reference),
+    remembered: () => shared.size,
   };
   return { ok: true, sheet: Object.freeze(made) };
 }
@@ -658,14 +693,17 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
  * section, field, column, fixed row or lookup named `and`, `or` or `not`;
  * formulas that read each other in a circle; a formula that reads a part
  * for the GM only from a part that is not; and a target or a maximum that
- * can come to text. At most `issues` are listed.
+ * can come to text. At most `issues` are listed, and never fewer than one.
  *
  * It never throws: a value that is no package is answered as one that could
  * not be read.
  */
 export function buildPackageSheet(definition: SystemPackage, options: { issues?: number } = {}): PackageSheetResult {
   try {
-    return build(definition, options.issues ?? PACKAGE_SHEET_ISSUES_LISTED);
+    // A limit below one, or that is no number, is one: a refused formula is never passed for want of room to list it.
+    const { issues } = options;
+    const limit = issues === undefined ? PACKAGE_SHEET_ISSUES_LISTED : typeof issues === 'number' && issues >= 1 ? Math.floor(issues) : 1;
+    return build(definition, limit);
   } catch {
     return { ok: false, issues: [{ path: [], reason: REASONS.unreadable }] };
   }

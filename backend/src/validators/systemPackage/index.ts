@@ -9,7 +9,7 @@
 
 export { readSystemPackage, PACKAGE_ISSUES_LISTED } from './read';
 export type { PackageIssue, PackageReadResult } from './read';
-export { canonicalJson, packageChecksum } from './canonical';
+export { canonicalJson, definitionChecksum, packageChecksum } from './canonical';
 export type { JsonValue } from './canonical';
 export { checkFormulas } from './formulas';
 export type { PackageFormulasResult } from './formulas';

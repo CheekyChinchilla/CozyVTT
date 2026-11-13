@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
-import { bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { REFUSED, bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { buildPackageSheet } from '../../../utils/rules/packageSheet';
+import type { SystemPackage } from '../schema';
 import { checkFormulas } from '../formulas';
 import { PACKAGE_ISSUES_LISTED, readSystemPackage } from '../read';
 import { packageFormulas } from '../parts';
@@ -182,5 +184,94 @@ describe('the formula stage of the reader', () => {
     const result = readSystemPackage(bytes);
     expect(Date.now() - started).toBeLessThan(1000);
     expect(result.ok ? [] : result.issues).toEqual([]);
+  });
+});
+
+// What a placeholder may name is decided twice: by the reader's check of dice
+// texts (check.ts) and by the sheet that gives a placeholder its number
+// (utils/rules/packageSheet.ts). These hold the two to one answer.
+describe('a placeholder the reader accepts, and one the sheet gives a number for', () => {
+  const FIELD_ROLL = 'sheet.sections.1.fields.5.roll.dice';
+  const TRADES_ROLL = 'sheet.sections.4.rowRoll.dice';
+  const TOOLS_ROLL = 'sheet.sections.5.rowRoll.dice';
+
+  /** A sheet with a whole number in every place a placeholder could read one. */
+  const full = {
+    grit: 40, knack: 65, nerve: 55, luck: 3, veteran: true,
+    strain: { current: 5, maximum: 8, temporary: 1 },
+    stamina: { current: 6, maximum: 9, temporary: 2 },
+    trades: Object.fromEntries(['caulk', 'rig', 'haggle', 'forecast', 'swim'].map((row) => [row, { value: 10, practised: true }])),
+    tools: [{ id: 'row-a', tool: 'Adze', condition: 'sound', edge: 2 }],
+  };
+
+  const variants: [string, (pkg: { [key: string]: JsonValue }) => void][] = [
+    ['the example', () => {}],
+    ['the example with a resource whose maximum the player writes, and temporary points', (pkg) => {
+      put(pkg, 'sheet.sections.2.fields.0', { id: 'strain', label: 'Strain', type: 'resource', temporary: true });
+      put(pkg, 'sheet.sections.3.temporary', true);
+    }],
+  ];
+
+  /** Everything a placeholder might be written as: each id of the package alone, with each part, as a cell, and what is no id. */
+  function candidates(pkg: { [key: string]: JsonValue }): string[] {
+    const ids = new Set<string>();
+    const walk = (value: JsonValue): void => {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value !== null && typeof value === 'object') {
+        if (typeof value.id === 'string') ids.add(value.id);
+        Object.values(value).forEach(walk);
+      }
+    };
+    walk(pkg.sheet);
+    Object.keys(pkg.lookups as object).forEach((id) => ids.add(id));
+    const parts = ['current', 'maximum', 'temporary', 'value', 'max', 'constructor', 'caulk', 'edge'];
+    return [
+      ...ids,
+      ...[...ids].flatMap((id) => parts.map((part) => `${id}.${part}`)),
+      ...['trades.caulk.value', 'trades.caulk.practised', 'tools.row-a.edge', 'strain.current.value', 'trades.caulk'],
+      ...['', ' ', 'Grit', 'grit ', 'a b', 'heft', 'constructor', '__proto__', 'toString', 'grit.', '.grit', 'a..b', '1grit', 'g'.repeat(41), 'grit+1', 'strain.Current'],
+    ];
+  }
+
+  it.each(variants)('are the same placeholders: %s', (_name, change) => {
+    const base = exampleCopy();
+    change(base);
+    const sheet = sheetOf(bytesOf(base));
+    const disagreements: string[] = [];
+    let accepted = 0;
+    for (const placeholder of candidates(base)) {
+      for (const [where, row] of [[FIELD_ROLL, undefined], [TRADES_ROLL, { table: 'trades', row: 'caulk' }], [TOOLS_ROLL, { table: 'tools', row: 'row-a' }]] as const) {
+        const pkg = exampleCopy();
+        change(pkg);
+        put(pkg, where, `1d6 + {${placeholder}}`);
+        const read = readSystemPackage(bytesOf(pkg));
+        // A computed field that can come to text is refused by the reader for what it holds, and reads as no number.
+        const readerTakes = read.ok;
+        const sheetGives = sheet.placeholder(placeholder, full, row) !== null;
+        if (readerTakes) accepted += 1;
+        if (readerTakes !== sheetGives) disagreements.push(`${JSON.stringify(placeholder)} at ${where}: the reader ${readerTakes ? 'takes' : 'refuses'} it, the sheet ${sheetGives ? 'gives a number' : 'gives none'}`);
+      }
+    }
+    expect(disagreements).toEqual([]);
+    expect(accepted).toBeGreaterThan(20);
+  });
+
+  it('in every refused case that names a placeholder the reader does not know, the sheet gives it no number', () => {
+    let seen = 0;
+    for (const refused of REFUSED) {
+      const named = refused.issues.map((issue) => /^\{(.*)\} names no /.exec(issue.reason)?.[1]).filter((name): name is string => name !== undefined);
+      if (named.length === 0) continue;
+      const pkg = JSON.parse(refused.bytes.toString('utf8')) as SystemPackage;
+      const built = buildPackageSheet(pkg);
+      if (!built.ok) continue;
+      for (const placeholder of named) {
+        seen += 1;
+        const row = /sections\.(\d+)\.rowRoll/.exec(refused.issues[0].path);
+        const table = row ? pkg.sheet.sections[Number(row[1])].id : undefined;
+        const rowId = table === 'trades' ? 'caulk' : 'row-a';
+        expect([refused.name, placeholder, built.sheet.placeholder(placeholder, full, table ? { table, row: rowId } : undefined)]).toEqual([refused.name, placeholder, null]);
+      }
+    }
+    expect(seen).toBeGreaterThan(8);
   });
 });

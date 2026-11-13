@@ -284,7 +284,7 @@ describe('the package authors\' guide', () => {
     it('gives each limit as the sheet limits have it', () => {
       const n = (value: number) => value.toLocaleString('en-US');
       const row = (type: string, also = '') => table().find((cells) => cells[0].startsWith(`\`${type}\``) && cells[0].includes(also))?.[1] ?? '';
-      expect(row('text')).toContain(`Text of up to ${n(limits.SHEET_SHORT_TEXT_MAX)} characters; up to ${n(limits.SHEET_NAME_MAX)} for the field`);
+      expect(row('text')).toContain(`Text of up to ${n(limits.SHEET_SHORT_TEXT_MAX)} characters; 1 to ${n(limits.SHEET_NAME_MAX)} for the field`);
       expect(row('longtext')).toContain(`Text of up to ${n(limits.SHEET_LONG_TEXT_MAX)} characters`);
       expect(row('list')).toContain(`A list of up to ${n(limits.SHEET_LIST_MAX)} entries`);
       expect(row('list')).toContain(`a \`text\` of up to ${n(limits.SHEET_SHORT_TEXT_MAX)} characters`);
@@ -326,7 +326,7 @@ describe('the package authors\' guide', () => {
     const entry = () => {
       const read = readSystemPackage(exampleBytes);
       if (!read.ok) throw new Error('the example is refused');
-      const made = packageEntry(read.definition, read.checksum);
+      const made = packageEntry(read.definition);
       if (!made.ok) throw new Error('the example has no entry');
       return made.entry;
     };
@@ -343,8 +343,34 @@ describe('the package authors\' guide', () => {
       put(pkg, 'presets', []);
       const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
       if (!read.ok) throw new Error('refused');
-      const made = packageEntry(read.definition, read.checksum);
+      const made = packageEntry(read.definition);
       expect(made.ok && made.entry.templates.all().map((template) => [template.key, template.data])).toEqual([['blank', { grit: 50, knack: 50, nerve: 50 }]]);
+    });
+
+    it('says a resource\'s numbers are whole and a formula\'s maximum is rounded down, as they are', () => {
+      expect(section('## Fields')).toContain('what a `max` formula comes to is rounded down, and one that comes to less than 0 or to more than 999,999,999 gives no maximum');
+      expect(limits.PACKAGE_NUMBER_MAX).toBe(999_999_999);
+      // A tenth of grit 47 and nerve 52 is 9.9.
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, 'sheet.sections.3.max.formula', '(grit + nerve) / 10');
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
+      if (!read.ok) throw new Error('refused');
+      const made = packageEntry(read.definition);
+      expect(made.ok && made.entry.rules.hitPointMaximum({ grit: 47, nerve: 52 })).toBe(9);
+      expect(made.ok && made.entry.sheetSchema.safeParse({ stamina: { current: 2.5 } }).success).toBe(false);
+    });
+
+    it('says a maximum the player types can be read, and initiative from a field is a whole number, as they are', () => {
+      expect(section('## Rolls')).toContain('`maximum`, whether the package gives it or the player types it');
+      expect(section('### What a formula can name')).toContain('`maximum`, whether the package gives it or the player types it');
+      expect(section('## What the table needs: `table`')).toContain('which settles a character\'s turn only when it is a whole number');
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, 'table.initiative', { kind: 'field', field: 'nerve' });
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
+      if (!read.ok) throw new Error('refused');
+      const made = packageEntry(read.definition);
+      expect(made.ok && made.entry.rules.characterInitiative({ nerve: 55 })).toMatchObject({ kind: 'fixed', value: 55 });
+      expect(made.ok && made.entry.rules.characterInitiative({ nerve: 55.5 })).toBeNull();
     });
 
     it('says a placeholder with no whole number counts as 0 in the initiative roll, as it does', () => {

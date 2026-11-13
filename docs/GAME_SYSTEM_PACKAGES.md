@@ -147,7 +147,7 @@ A field is one entry of a `group`. Every field has an `id`, a `label` (up to 200
 | `boolean` | A checkbox | |
 | `select` | A choice from a list | `options` (required): 1 to 200 choices, each written as `{ "id": "pilot", "label": "Pilot" }`. The label, up to 200 characters, is what people read; the id is what a sheet holds for the choice. |
 | `computed` | A number or text worked out from other fields, which the player cannot type into | `formula` (required): a [formula](#formulas). `roll`: a [roll button](#rolls). |
-| `resource` | A value that is spent and regained | `max`: the maximum, as a number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. `temporary`: `true` if the resource also has temporary points. |
+| `resource` | A value that is spent and regained | `max`: the maximum, as a whole number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. A resource's numbers are whole: what a `max` formula comes to is rounded down, and one that comes to less than 0 or to more than 999,999,999 gives no maximum. `temporary`: `true` if the resource also has temporary points. |
 
 Every field may also have `"gmOnly": true`, which marks it as for the GM alone.
 
@@ -221,7 +221,7 @@ A **placeholder** in the dice text stands for a number from the character's shee
 | Placeholder | Stands for |
 |---|---|
 | `{grit}` | The value of the `number` or `computed` field `grit` |
-| `{stamina.current}` | A part of the resource `stamina`: `current`; `maximum` if the resource has a `max`; `temporary` if it has `"temporary": true` |
+| `{stamina.current}` | A part of the resource `stamina`: `current`; `maximum`, whether the package gives it or the player types it; `temporary` if the resource has `"temporary": true` |
 | `{edge}` in a `rowRoll` | The value of the `number` column `edge` in the row being rolled |
 
 A placeholder cannot name a `computed` field that can come to text (see [Text from a lookup](#text-from-a-lookup)).
@@ -260,7 +260,7 @@ A package can hold at most 2,000 formulas. One formula is at most 500 characters
 | Written | What it reads |
 |---|---|
 | `grit` | The `number` field `grit`. In the same way, a `boolean` field (true or false) and a `computed` field (what its own formula comes to) |
-| `strain.current` | A part of the resource `strain`: `current`; `maximum` if the resource has a `max`; `temporary` if it has `"temporary": true` |
+| `strain.current` | A part of the resource `strain`: `current`; `maximum`, whether the package gives it or the player types it; `temporary` if the resource has `"temporary": true` |
 | `trades.caulk.value` | One cell of a table with `fixed` rows: the table's id, the row's id, and the id of a `number` or `boolean` column |
 | `value`, in the `target` of a `rowRoll` | The `number` or `boolean` column `value` of the row being rolled |
 | `lookup(strain_table, strain.current)` | The [lookup](#lookups) `strain_table`, asked about the number after the comma |
@@ -350,7 +350,7 @@ The optional `table` key tells CozyVTT what the game table needs to know about a
 | Key | What it holds |
 |---|---|
 | `hitPoints` | The id of the `resource` that is the character's hit points, whatever your game calls them. |
-| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field; `{ "kind": "none" }` when the package gives no initiative rule. In the roll, a placeholder that has no whole number on a character's sheet counts as 0. |
+| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field, which settles a character's turn only when it is a whole number; `{ "kind": "none" }` when the package gives no initiative rule. In the roll, a placeholder that has no whole number on a character's sheet counts as 0. |
 | `conditions` | The game's conditions: a list of up to 100 objects, each with a `name` (up to 60 characters) and an `abbreviation` (up to 4 characters). No two names are the same, whatever their letter case. |
 
 ## Lookups
@@ -388,13 +388,13 @@ A starting sheet begins with the `default` of every `number` field that has one,
 
 | Part | Its value is written as | Example |
 |---|---|---|
-| `text` field | Text of up to 1,000 characters; up to 200 for the field `sheet.nameField` names | `"motto": "Read the water first."` |
+| `text` field | Text of up to 1,000 characters; 1 to 200 for the field `sheet.nameField` names, which cannot be empty | `"motto": "Read the water first."` |
 | `longtext` field or section | Text of up to 100,000 characters | `"story": "Came down the coast in the autumn."` |
 | `number` field | A number within the field's `min` and `max`, and whole if `integer` is `true` | `"grit": 40` |
 | `boolean` field | `true` or `false` | `"veteran": true` |
 | `select` field | The `id` of one of its options | `"calling": "pilot"` |
 | `computed` field | Nothing: it is worked out, and a preset cannot give it a value | |
-| `resource` field or section | An object with `current`; with `maximum` only if the resource has no `max`; with `temporary` only if it has `"temporary": true`. Each is a number from 0 up | `"strain": { "current": 2 }` |
+| `resource` field or section | An object with `current`; with `maximum` only if the resource has no `max`; with `temporary` only if it has `"temporary": true`. Each is a whole number from 0 up | `"strain": { "current": 2 }` |
 | `list` section | A list of up to 500 entries, each an object with an `id`, a `text` of up to 1,000 characters and, if the list is `checkable`, `checked` as `true` or `false` | `"cargo": [{ "id": "a", "text": "Tar", "checked": false }]` |
 | `table` section with `free` rows | A list of up to 1,000 rows, each an object with an `id` and a value for any of the columns, under the column's id | `"tools": [{ "id": "a", "tool": "Adze", "condition": "sound", "edge": 3 }]` |
 | `table` section with `fixed` rows | An object with a key for any of the rows, under the row's id, each an object with a value for any column that is not a `label` column | `"trades": { "caulk": { "value": 30, "practised": true } }` |
@@ -402,6 +402,8 @@ A starting sheet begins with the `default` of every `number` field that has one,
 A cell of a table is written as a field of the same type is: text of up to 1,000 characters in a `text` column, a number within `min` and `max` in a `number` column, `true` or `false` in a `boolean` column, an option's `id` in a `select` column.
 
 The `id` of a list entry or of a row in a `free` table is text of 1 to 100 characters that tells the entries apart, so give each its own: `"a"`, `"b"` and so on will do.
+
+Text in a preset is counted as everywhere in this guide: an emoji made of one symbol is one character.
 
 Beside the parts, `data` may hold `themeColor`, the colour of the sheet's header, as a colour written like `#336699`.
 
