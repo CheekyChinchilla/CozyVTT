@@ -388,6 +388,57 @@
     },
     {
       "method": "GET",
+      "path": "/api/admin/game-systems",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/game-systems/preview",
+      "handlers": [
+        "<anonymous>",
+        "takePackageUpload",
+        "refuseNulCharacters",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/game-systems",
+      "handlers": [
+        "<anonymous>",
+        "takePackageUpload",
+        "refuseNulCharacters",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/game-systems/:id",
+      "handlers": [
+        "<anonymous>",
+        "takePackageUpload",
+        "refuseNulCharacters",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/admin/game-systems/:id",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/game-systems/:id",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/campaigns/left",
       "handlers": [
         "requireAuth",
@@ -1641,6 +1692,11 @@
     {
       "name": "router",
       "path": "/api/users",
+      "route": false
+    },
+    {
+      "name": "router",
+      "path": "/api/admin",
       "route": false
     },
     {

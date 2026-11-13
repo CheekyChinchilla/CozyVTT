@@ -1073,7 +1073,7 @@ Nothing to do in these, which ask the registry: `validateCharacterData` and the 
 
 ## Game systems from a package
 
-A game system can also be described by a file, a game system package, with no code of its own. [GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the guide for someone writing one; this section is for someone working on CozyVTT. Nothing installs a package yet: the reader, the sheet schema, the formulas and the registry entry below exist, and nothing in the app calls them. `systemEntry` answers a package's id as it answers any value it does not know, with the entry of no system.
+A game system can also be described by a file, a game system package, with no code of its own. [GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the guide for someone writing one; this section is for someone working on CozyVTT. A platform administrator can import a package, which stores it as a row of `InstalledGameSystem` (the routes under `/api/admin/game-systems`; [ARCHITECTURE.md](ARCHITECTURE.md#installed-packages)), and nothing loads a stored package into the registry yet: the reader, the sheet schema, the formulas and the registry entry below are used to check a file on its way in, and no campaign or character can be on a package's system. `systemEntry` answers a package's id as it answers any value it does not know, with the entry of no system.
 
 ### What a package character's sheet stores
 

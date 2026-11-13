@@ -62,6 +62,13 @@ const REASONS = {
   ...SHAPE_REASONS,
 } as const;
 
+/**
+ * What a file over the size limit is refused with. A route that stops
+ * reading an upload at the limit answers with it, having no bytes to hand
+ * the reader.
+ */
+export const packageTooLarge = (): PackageIssue => issue([], REASONS.tooLarge);
+
 const refused = (issues: PackageIssue[]): PackageReadResult => ({ ok: false, issues: issues.slice(0, PACKAGE_ISSUES_LISTED) });
 
 /** Every control character but the tab, the line feed and the carriage return: both control ranges and delete. */

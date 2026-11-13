@@ -751,6 +751,21 @@ Two things to get right when adding a check of this kind:
   out. The delete looks each name up in a fresh scan, so a name outside the
   asset folders reaches nothing, and writes what it deleted to the activity
   log.
+- **Game system packages.** The six routes under `/api/admin/game-systems`
+  (list, `POST /preview`, import, `PUT /:id`, `PATCH /:id`, `DELETE /:id`) sit
+  in `routes/adminGameSystems.ts`, mounted under `/api/admin` and guarded by
+  `requireAuth` and `requireAdmin` ahead of everything else, the upload
+  included, as every `/api/admin` route is; the two-factor gate covers them
+  too. A GM, a player or a spectator gets `403`, someone signed out `401`,
+  and none of them has a file read. No campaign role reaches them: a GM
+  cannot install a game system. A system CozyVTT ships is never updated,
+  disabled or removed (`409`). An update is refused while a character or a
+  character template is on the system and the new file would alter what a
+  sheet stores, and a removal while anything names the system
+  (`services/installedGameSystems.ts`); both decide holding the row's lock,
+  so nothing comes to name the system in between. Each import, update,
+  enable, disable and removal is written to the activity log. No campaign or
+  character can choose an imported package yet.
 - **An account's sign-in lock.** `GET /api/users` (admins only) gives each
   user `signInLockedUntil`, when the account's lock for wrong passwords
   (`accountLoginLimiter`) or wrong sign-in codes (`mfaAccountLimiter`, both in

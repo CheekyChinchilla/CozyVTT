@@ -1747,6 +1747,55 @@ answers `503` with `Retry-After: 60` until the restore ends.
 
 ---
 
+### Game system packages *(Admin only)*
+
+A game system package is one JSON file that describes a game system ([GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md)). These routes manage the packages an instance holds. **No campaign or character can choose an imported package yet:** importing one stores it and nothing more.
+
+| Route | What it does |
+|---|---|
+| `GET /api/admin/game-systems` | Lists every game system: the three CozyVTT ships, then each imported package |
+| `POST /api/admin/game-systems/preview` | Reads a package file and stores nothing |
+| `POST /api/admin/game-systems` | Imports a package |
+| `PUT /api/admin/game-systems/:id` | Replaces an installed package with a new file of the same id |
+| `PATCH /api/admin/game-systems/:id` | Body `{ "enabled": true }` or `{ "enabled": false }` |
+| `DELETE /api/admin/game-systems/:id` | Removes a package nothing uses |
+
+**The file.** Preview, import and update take `multipart/form-data` with the package in a part named `file`, at most 1 MB. The server reads it in memory and never writes it to disk. A file it refuses is answered with up to 50 `issues`, each a `path` (where in the file) and a `reason` (a sentence): as `400` on import and update, and as `200` with `"ok": false` on preview. One file per administrator is read at a time; another sent meanwhile answers `429`.
+
+**A row.** The list, and the `system` of an import, update or `PATCH`, look like this. A package's definition is never sent.
+
+```json
+{
+  "id": "brine-and-bellows",
+  "builtIn": false,
+  "enabled": true,
+  "name": "Brine & Bellows",
+  "version": "1.0.0",
+  "authors": ["The CozyVTT project"],
+  "licenceName": "AGPL-3.0",
+  "description": "A small game of harbour smiths who mend ships between storms.",
+  "checksum": "9f2c…",
+  "importedBy": { "id": "…", "displayName": "Admin" },
+  "importedAt": "2026-11-13T10:00:00.000Z",
+  "updatedAt": "2026-11-13T10:00:00.000Z",
+  "counts": { "campaigns": 0, "characters": 0, "characterTemplates": 0, "creatures": 0 }
+}
+```
+
+A system CozyVTT ships has `builtIn: true` and no name, version or checksum. It cannot be updated, disabled or removed: each answers `409` "This game system is part of CozyVTT and cannot be changed or removed."
+
+**Import.** `201` with the row. `409` when a package of that id is installed ("A game system with this id is already installed. Update it instead.").
+
+**Update.** The file's id must be the one in the address (`400` otherwise; `404` when nothing of that id is installed). The answer carries `changes`: the parts of the sheet `added`, `removed`, and `changed` (stored differently: another type, narrower number bounds, choices, columns or fixed rows taken away, and the like), plus `characters` and `characterTemplates`, how many of each are on the system. **While any character or character template is on the system, an update that takes away a part a sheet stores, or changes what a part stores, is refused with `409` and the same report, and nothing changes.** An update that only adds, relabels, reorders, widens bounds, or changes formulas, rolls and lookups goes through. The definition an update replaces is kept. The OpenAPI document lists every kind of change.
+
+**Preview.** `200` with `"ok": true` and a `summary`: the row's descriptive fields, the package's `startingSheets`, and `installed`, which is `null` unless a package of that id is installed. Then it gives the installed `version` and `checksum`, the `changes` an update would make, and `updateRefused`.
+
+**Remove.** `204`. While any campaign, character, character template or creature names the system: `409` with `counts`, and nothing is removed.
+
+Every import, update, enable, disable and removal is written to the activity log with the administrator, the package's id, its version and its checksum.
+
+---
+
 ## Config Endpoint
 
 ### `GET /api/config`

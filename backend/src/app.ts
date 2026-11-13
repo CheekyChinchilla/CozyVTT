@@ -37,6 +37,7 @@ import creatureRoutes from './routes/creatures';
 import tokenTemplateRoutes from './routes/tokenTemplates';
 import adminRoutes from './routes/admin';
 import adminStorageRoutes from './routes/adminStorage';
+import adminGameSystemRoutes from './routes/adminGameSystems';
 import configRoutes from './routes/config';
 import { prisma } from './config/database';
 import { positiveIntegerFromEnv } from './config/env';
@@ -230,6 +231,7 @@ export function createApp(options: AppOptions): express.Express {
   // Admin panel (requires ADMIN platform role)
   app.use('/api/admin', adminRoutes);
   app.use('/api/admin', adminStorageRoutes);
+  app.use('/api/admin', adminGameSystemRoutes);
 
   // Campaigns
   app.use('/api/campaigns', campaignRoutes);

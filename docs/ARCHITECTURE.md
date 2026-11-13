@@ -149,7 +149,9 @@ src/
 │   ├── config.ts      Public client config (upload limits, whether the instance can send email)
 │   ├── admin.ts       Admin: stats, health, settings, accounts, activity log, SMTP test,
 │   │                  backups and restore
-│   └── adminStorage.ts Admin: files in the uploads folder that no asset names
+│   ├── adminStorage.ts Admin: files in the uploads folder that no asset names
+│   └── adminGameSystems.ts Admin: list, preview, import, update, enable, disable and
+│                      remove game system packages (services/installedGameSystems.ts)
 ├── services/          Business logic (called by routes and WebSocket handlers)
 │                      builtInSystems.ts inserts the row of each built-in game system that
 │                      has none, before the server listens
@@ -857,7 +859,7 @@ A session expires after an hour with no requests (`SESSION_MAX_AGE`; "Remember m
 
 Authorization is enforced at two levels, both by middleware named in the route declaration or mounted on its router:
 
-1. **Platform level** — `requireAdmin`, after `requireAuth`, which checks the role stored in the session. The admin routers mount the pair ahead of every route they hold (`router.use` in `routes/admin.ts`, and on `/orphaned-files` in `routes/adminStorage.ts`); the admin routes of `routes/users.ts` name both, and `GET /api/campaigns/admin/all` uses `adminOnly`, the same pair from `middleware/compose.ts`
+1. **Platform level** — `requireAdmin`, after `requireAuth`, which checks the role stored in the session. The admin routers mount the pair ahead of every route they hold (`router.use` in `routes/admin.ts`, on `/orphaned-files` in `routes/adminStorage.ts` and on `/game-systems` in `routes/adminGameSystems.ts`); the admin routes of `routes/users.ts` name both, and `GET /api/campaigns/admin/all` uses `adminOnly`, the same pair from `middleware/compose.ts`
 2. **Campaign level** — the guards composed in `middleware/compose.ts` (`campaignMember`, `campaignGM`). `loadCampaignMembership` reads the caller's `CampaignMembership` from the database for the `:campaignId` in the route's path, directly or through a router mounted with `mergeParams`, and never for a campaign id in the body; `requireGM` or `requireCampaignMember` then judges its role. The role comes from that row, never from the request
 
 ```typescript
@@ -1434,7 +1436,7 @@ User edits sheet → editor calls onSave(data, showToast?, tokenImageUrl?)
 
 ### Game system packages
 
-A game system package is one JSON file that describes a game system as data ([GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the authors' guide). Nothing installs one yet: what exists is the reader, in `backend/src/validators/systemPackage/`, which turns a file's bytes into a package or the reasons it is refused.
+A game system package is one JSON file that describes a game system as data ([GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the authors' guide). A platform administrator imports one through the routes under `/api/admin/game-systems` (see [Installed packages](#installed-packages) below), which store it as a row of `InstalledGameSystem`; nothing loads a stored package into the registry yet, so no campaign or character can choose one. Every file goes through the reader, in `backend/src/validators/systemPackage/`, which turns a file's bytes into a package or the reasons it is refused.
 
 `readSystemPackage(bytes)` treats the file as hostile whoever uploads it and never throws. Its stages run in this order, each only on what the one before let through:
 
@@ -1453,6 +1455,18 @@ A refusal lists at most 50 issues, each a path and a fixed sentence (`issues.ts`
 **The sheet's schema.** `game-systems/packageSchema.ts` builds the Zod schema a package character's sheet is checked by, as a built-in system has a hand-written one. A sheet is one flat object keyed by the ids of the package's parts, beside the keys every sheet carries (`SHEET_CHROME` in `validators/game-systems/sheetChrome.ts`: `themeColor` and `playerName`). Every key is optional and a key with no place is dropped, a computed field's among them. What each part stores is in [GAME_SYSTEMS.md](GAME_SYSTEMS.md#game-systems-from-a-package). Every limit is one the other sheets have (`sheetLimits.ts`), and a number is stored exactly when a formula would read it, since the schema and `packageSheet.ts` take a field's bounds from the same function. Option ids and row ids are held in `Set`s, never as the keys of an object that is indexed. `buildSheetSchema(definition)` keeps the last 32 schemas by the checksum of the package's canonical text, which it works out from the package itself and remembers for that object (`definitionChecksum` in `canonical.ts`), so no caller can name another package's checksum; `sheetSchemaOf(definition)` builds one without keeping it, and also gives the schema of each key and of one row, which is how the reader checks presets. The largest package 1 MB holds (1,000 fields, 95 tables of 50 columns) builds its schema in about 30 ms, and a full sheet of it, about 900 kB, is checked in 30 to 80 ms; the tests hold these to 500 ms and 1 s.
 
 **The entry.** `game-systems/packageEntry.ts` builds a package's registry entry, the third kind of `SystemEntry` (`kind: 'package'`) beside a built-in system's and no system's: its rules read from the package (hit points and initiative held to whole numbers, as the built-in sheets hold theirs), the schema above, its presets as starting sheets, and the package's formulas read into a `PackageSheet` that lives only in the entry. [GAME_SYSTEMS.md](GAME_SYSTEMS.md#a-packages-registry-entry) lists where each answer comes from. `systemEntry` does not answer with one: it still knows the built-in systems and no system alone.
+
+#### Installed packages
+
+`routes/adminGameSystems.ts` holds the administrator's six routes and `services/installedGameSystems.ts` what each decides. The upload is one multipart file taken by multer's memory storage with the package's 1 MB as its `fileSize`, so a larger body stops being read at the limit and nothing is written to disk; a file over the limit is answered with the reader's own size issue. `readPackageFile` runs the reader and then builds the registry entry (`packageEntry`), so whatever is stored is a package the registry can hold. One file per administrator is read at a time (`oneAtATime`).
+
+A row holds the definition the reader gave (`definition`), the checksum of its canonical text, and the name and version; an update moves the replaced definition to `previousDefinition`. The list never selects a definition: the authors, licence name and description are read from it inside the database (`definition->'authors'` and so on).
+
+**What an update changes.** `game-systems/packageChanges.ts` compares two packages part by part, by id, and reports the parts added, the parts removed and the parts whose stored shape differs, where "stored shape" is what `packageSchema.ts` makes of the part: another type, a number with narrower bounds or one that must now be whole, choices taken from a select, columns or fixed rows taken from a table, a table changing between fixed and free rows, a resource that stores its maximum or temporary points where it did not or no longer does, a list losing its ticks, a text becoming the name. A computed field stores nothing, so one taken away is listed with `stored: false`. `packageChanges.test.ts` holds each kind to the two schemas: a sheet the old package stores as it is, which the new one would drop from or refuse, must be reported. The report errs towards naming a change (a text made a long text is one). `updateGameSystem` refuses an update whose report names a stored part removed or any part changed while a character or a character template is on the system, since nothing yet keeps a value the new sheet has no place for. It reads the installed definition through the reader again; one the reader no longer accepts cannot be compared, and is replaced only while no sheet is on the system.
+
+**Locks.** An update, an enable or disable and a removal each take the row's lock (`SELECT … FOR UPDATE`) at the start of their transaction, and count and write inside it. A row that starts to name the system takes a key-share lock on the same row for its foreign key, which waits for that lock, so no character can appear between the count and the write, and two updates cannot both keep the same previous definition. Of two imports of one id, the primary key lets one through and the other answers 409. A write that names a system whose row is gone is refused by the foreign key, which each route that writes a system answers as 400 (`game-systems/unknownSystem.ts`).
+
+Each import, update, enable, disable and removal writes a `SystemLog` entry with the administrator, the package's id, version and checksum. A refused file is noted in the server log with the paths of its issues alone.
 
 ## Key Design Decisions
 
