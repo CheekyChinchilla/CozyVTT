@@ -9,7 +9,12 @@
  * broadcast, while the client renders the roster cards and the HP bars drawn on
  * map tokens. A difference between the two would show one number on the sheet
  * and a different one on the map.
+ *
+ * Where a system's sheet keeps its hit points, and whether it has temporary
+ * ones, is in that system's rules (rules/systemRules.ts).
  */
+
+import { systemRules } from './rules/systemRules';
 
 export interface CharacterHpInfo {
   current: number;
@@ -23,17 +28,9 @@ export function extractCharacterHp(
 ): CharacterHpInfo | null {
   if (!data || !gameSystem) return null;
 
-  switch (gameSystem) {
-    case 'FIFTH_EDITION':
-    case 'FANTASY_D20':
-      return readHp(record(data.hp), false);
-    case 'HORROR_D100':
-      // Horror d100 keeps hit points in a block of their own, and has no
-      // temporary hit points.
-      return readHp(record(data.hitPoints), true);
-    default:
-      return null;
-  }
+  const rule = systemRules(gameSystem).hitPoints;
+  if (!rule) return null;
+  return readHp(record(data[rule.field]), !rule.temporary);
 }
 
 /**

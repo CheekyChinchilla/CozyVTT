@@ -27,6 +27,8 @@
  * its sheet keeps no pool a grant could add to.
  */
 
+import { systemRules } from './systemRules';
+
 export interface HitPoints {
   current: number;
   max: number;
@@ -51,9 +53,6 @@ export function applyHitPointChange(hp: HitPoints, delta: number): HitPoints {
 /** The most temporary hit points a grant may give, as a token's hit points are bounded. */
 export const MAX_TEMPORARY_HIT_POINTS = 99_999;
 
-/** The game systems whose sheets keep a pool of temporary hit points a grant can add to. */
-const SYSTEMS_WITH_TEMPORARY_HIT_POINTS: readonly string[] = ['FIFTH_EDITION', 'FANTASY_D20'];
-
 /** What a creature may end with when granted temporary hit points. */
 export interface TemporaryHitPointGrant {
   /** The ones it has, when it has some and keeping them differs from taking the new ones; else null. */
@@ -66,10 +65,11 @@ export interface TemporaryHitPointGrant {
  * Temporary hit points `granted` to a creature that has `current`, by the
  * rules of `system`: never added together, so the creature ends with either
  * amount, whichever is chosen, and with the new one when it has none. Null in
- * a system whose sheet keeps no temporary hit points.
+ * a system whose sheet keeps no temporary hit points, which the system's
+ * rules say (rules/systemRules.ts).
  */
 export function grantTemporaryHitPoints(current: number, granted: number, system: string | null | undefined): TemporaryHitPointGrant | null {
-  if (!system || !SYSTEMS_WITH_TEMPORARY_HIT_POINTS.includes(system)) return null;
+  if (!systemRules(system).hitPoints?.temporary) return null;
   const held = Math.max(0, current);
   return { keep: held > 0 && held !== granted ? held : null, take: granted };
 }
