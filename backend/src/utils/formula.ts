@@ -1,0 +1,440 @@
+/**
+ * Formulas: the small language a game system package writes its computed
+ * fields in, such as `floor((brawn - 10) / 2)`.
+ *
+ * A formula is text written by whoever made the package, so this file treats
+ * it as hostile. It reads the text into a tree and works the tree out; no
+ * part of a formula is ever run as code.
+ *
+ * What a formula may hold, and nothing else:
+ * - numbers: digits, with an optional decimal part (`7`, `2.5`)
+ * - references: a name of lower-case letters, digits and underscores that
+ *   starts with a letter, with up to two dotted parts (`brawn`, `hp.current`,
+ *   `skills.climb.value`)
+ * - `+ - * / %`, brackets and a leading minus
+ * - `< <= > >= == !=`, which do not chain
+ * - `and`, `or`, `not`
+ * - `if(condition, a, b)`, `min`, `max`, `floor`, `ceil`, `round`, `abs`,
+ *   `clamp(value, low, high)` and `lookup(table, value)`, where `table` is a
+ *   bare name
+ *
+ * From loosest to tightest: `or`; `and`; `not`; a comparison; `+ -`;
+ * `* / %`; a leading minus; a number, a reference, a call or brackets.
+ * Operators of one level are worked out left to right.
+ *
+ * Limits: FORMULA_LIMITS. The text is checked against them as it is read, so
+ * neither reading nor working out can run long or deep.
+ *
+ * The same file is in backend/src/utils and frontend/src/utils, byte for byte
+ * (keepInStep.test.ts): the server works a sheet's computed fields out by it
+ * and the page shows them by it, so the two cannot read a formula
+ * differently. It imports nothing, which is what lets both use it.
+ */
+
+/** The longest formula, the most tokens in one and the deepest it may nest. */
+export const FORMULA_LIMITS: { readonly length: 500; readonly tokens: 100; readonly depth: 20 } =
+  Object.freeze({ length: 500, tokens: 100, depth: 20 });
+
+/** What a formula, a field or a lookup comes to. Text comes only from a lookup or a field. */
+export type FormulaValue = number | boolean | string | null;
+
+/**
+ * A formula that parseFormula has read. Its tree is kept in this module and
+ * found by the object itself, so a copy, or an object made anywhere else,
+ * is not a formula: it has no references and comes to null.
+ */
+export interface Formula {
+  readonly source: string;
+}
+
+export type FormulaParse =
+  | { ok: true; formula: Formula }
+  | { ok: false; reason: string; position: number };
+
+type Arithmetic = '+' | '-' | '*' | '/' | '%';
+type Comparison = '<' | '<=' | '>' | '>=' | '==' | '!=';
+type Sign = Arithmetic | Comparison | '(' | ')' | ',' | 'and' | 'or' | 'not';
+
+type Token =
+  | { readonly kind: 'number'; readonly at: number; readonly value: number }
+  | { readonly kind: 'name'; readonly at: number; readonly name: string; readonly dotted: boolean }
+  | { readonly kind: 'sign'; readonly at: number; readonly sign: Sign };
+
+type Node =
+  | { readonly kind: 'number'; readonly value: number }
+  | { readonly kind: 'reference'; readonly name: string }
+  | { readonly kind: 'negate'; readonly operand: Node }
+  | { readonly kind: 'not'; readonly operand: Node }
+  | { readonly kind: 'arithmetic'; readonly operator: Arithmetic; readonly left: Node; readonly right: Node }
+  | { readonly kind: 'compare'; readonly operator: Comparison; readonly left: Node; readonly right: Node }
+  | { readonly kind: 'logic'; readonly operator: 'and' | 'or'; readonly left: Node; readonly right: Node }
+  | { readonly kind: 'if'; readonly condition: Node; readonly then: Node; readonly otherwise: Node }
+  | { readonly kind: 'lookup'; readonly table: string; readonly value: Node }
+  | { readonly kind: 'call'; readonly apply: NumberFunction; readonly values: readonly Node[] };
+
+interface Parsed {
+  readonly root: Node;
+  readonly fields: readonly string[];
+  readonly lookups: readonly string[];
+}
+
+/** A function over numbers. Null is its answer where it has none. */
+type NumberFunction = (values: readonly number[]) => number | null;
+
+type FormulaFunction = { readonly takes: string; readonly least: number; readonly most: number } & (
+  | { readonly form: 'if' }
+  | { readonly form: 'lookup' }
+  | { readonly form: 'number'; readonly apply: NumberFunction }
+);
+
+const one = (apply: (value: number) => number): NumberFunction => ([value]) => apply(value);
+
+/**
+ * Every function a formula can call. A name from a formula is looked up here
+ * with Map.get and nowhere else, so no name reaches an object's own members.
+ */
+const FUNCTIONS: ReadonlyMap<string, FormulaFunction> = new Map<string, FormulaFunction>([
+  ['if', { form: 'if', takes: 'if takes 3 values', least: 3, most: 3 }],
+  ['lookup', { form: 'lookup', takes: 'lookup takes 2 values', least: 2, most: 2 }],
+  ['min', { form: 'number', takes: 'min takes 2 or more values', least: 2, most: Infinity, apply: (values) => Math.min(...values) }],
+  ['max', { form: 'number', takes: 'max takes 2 or more values', least: 2, most: Infinity, apply: (values) => Math.max(...values) }],
+  ['floor', { form: 'number', takes: 'floor takes 1 value', least: 1, most: 1, apply: one(Math.floor) }],
+  ['ceil', { form: 'number', takes: 'ceil takes 1 value', least: 1, most: 1, apply: one(Math.ceil) }],
+  // A half rounds away from zero, so round(-2.5) is -3.
+  ['round', { form: 'number', takes: 'round takes 1 value', least: 1, most: 1, apply: one((value) => Math.sign(value) * Math.round(Math.abs(value))) }],
+  ['abs', { form: 'number', takes: 'abs takes 1 value', least: 1, most: 1, apply: one(Math.abs) }],
+  ['clamp', {
+    form: 'number',
+    takes: 'clamp takes 3 values',
+    least: 3,
+    most: 3,
+    apply: ([value, low, high]) => (low > high ? null : Math.min(Math.max(value, low), high)),
+  }],
+]);
+
+const WORD_SIGNS: ReadonlyMap<string, Sign> = new Map<string, Sign>([['and', 'and'], ['or', 'or'], ['not', 'not']]);
+
+const ONE_CHARACTER_SIGNS: ReadonlyMap<string, Sign> = new Map<string, Sign>([
+  ['+', '+'], ['-', '-'], ['*', '*'], ['/', '/'], ['%', '%'], ['(', '('], [')', ')'], [',', ','],
+]);
+
+/**
+ * Why a formula is refused. Each is a fixed sentence: a refusal says where,
+ * and never repeats what was written there.
+ */
+const REASONS = {
+  notText: 'A formula is written as text',
+  empty: 'The formula is empty',
+  tooLong: `A formula is at most ${FORMULA_LIMITS.length} characters`,
+  tooManyTokens: `A formula is at most ${FORMULA_LIMITS.tokens} numbers, names and signs`,
+  tooDeep: `Brackets, functions and leading signs nest at most ${FORMULA_LIMITS.depth} deep`,
+  stray: 'This character is not part of a formula',
+  text: 'Text cannot be written in a formula',
+  dot: 'A dot belongs inside a number or a name; a value has no parts to read',
+  name: 'A name is lower-case letters, digits and underscores, and starts with a letter',
+  parts: 'A name has at most two dotted parts',
+  number: 'The number is too large',
+  assignment: 'A single = is not part of a formula; == compares',
+  unknownFunction: 'This is not a function a formula can call',
+  table: 'The first value of lookup is the bare name of a table',
+  value: 'A number, a name, a function or an opening bracket belongs here',
+  end: 'The formula should end here, or go on with a sign such as + or <',
+  close: 'A closing bracket belongs here',
+  commaOrClose: 'A comma or a closing bracket belongs here',
+  unmatched: 'This closing bracket has no opening one',
+  chained: 'Comparisons do not chain; join two with and',
+  unreadable: 'The formula could not be read',
+} as const;
+
+/** Thrown and caught inside parseFormula; it never leaves this file. */
+class Refused extends Error {
+  constructor(readonly reason: string, readonly position: number) {
+    super(reason);
+  }
+}
+
+const DOT = 46;
+const isDigit = (code: number) => code >= 48 && code <= 57;
+const isLowerCase = (code: number) => code >= 97 && code <= 122;
+/** A character a name or a mistaken name is made of: an ASCII letter, a digit or an underscore. */
+const isWordCharacter = (code: number) => isLowerCase(code) || isDigit(code) || code === 95 || (code >= 65 && code <= 90);
+
+/** Is `source` from `from` up to `to` a name: a lower-case letter, then lower-case letters, digits and underscores? */
+function isName(source: string, from: number, to: number): boolean {
+  if (!isLowerCase(source.charCodeAt(from))) return false;
+  for (let at = from + 1; at < to; at += 1) {
+    const code = source.charCodeAt(at);
+    if (!isLowerCase(code) && !isDigit(code) && code !== 95) return false;
+  }
+  return true;
+}
+
+/**
+ * Cut a formula into tokens, in one pass. `charCodeAt` past the end is NaN,
+ * which is no digit and no letter, so every inner loop stops at the end.
+ */
+function readTokens(source: string): Token[] {
+  const tokens: Token[] = [];
+  const add = (token: Token) => {
+    if (tokens.length === FORMULA_LIMITS.tokens) throw new Refused(REASONS.tooManyTokens, token.at);
+    tokens.push(token);
+  };
+
+  let at = 0;
+  while (at < source.length) {
+    const start = at;
+    const code = source.charCodeAt(at);
+    const character = source.charAt(at);
+
+    if (code === 32 || code === 9 || code === 10 || code === 13) {
+      at += 1;
+    } else if (isDigit(code)) {
+      while (isDigit(source.charCodeAt(at))) at += 1;
+      if (source.charCodeAt(at) === DOT && isDigit(source.charCodeAt(at + 1))) {
+        at += 1;
+        while (isDigit(source.charCodeAt(at))) at += 1;
+      }
+      const value = Number(source.slice(start, at));
+      if (!Number.isFinite(value)) throw new Refused(REASONS.number, start);
+      add({ kind: 'number', at: start, value });
+    } else if (isWordCharacter(code)) {
+      let parts = 0;
+      for (;;) {
+        const partStart = at;
+        while (isWordCharacter(source.charCodeAt(at))) at += 1;
+        if (!isName(source, partStart, at)) throw new Refused(REASONS.name, partStart);
+        parts += 1;
+        if (source.charCodeAt(at) !== DOT) break;
+        if (!isWordCharacter(source.charCodeAt(at + 1))) throw new Refused(REASONS.dot, at);
+        if (parts === 3) throw new Refused(REASONS.parts, at);
+        at += 1;
+      }
+      const name = source.slice(start, at);
+      const sign = parts === 1 ? WORD_SIGNS.get(name) : undefined;
+      add(sign === undefined ? { kind: 'name', at: start, name, dotted: parts > 1 } : { kind: 'sign', at: start, sign });
+    } else if (character === '<' || character === '>') {
+      const orEqual = source.charAt(at + 1) === '=';
+      at += orEqual ? 2 : 1;
+      add({ kind: 'sign', at: start, sign: orEqual ? (character === '<' ? '<=' : '>=') : character });
+    } else if (character === '=') {
+      if (source.charAt(at + 1) !== '=') throw new Refused(REASONS.assignment, start);
+      at += 2;
+      add({ kind: 'sign', at: start, sign: '==' });
+    } else if (character === '!' && source.charAt(at + 1) === '=') {
+      at += 2;
+      add({ kind: 'sign', at: start, sign: '!=' });
+    } else if (character === '"' || character === "'" || character === '`') {
+      throw new Refused(REASONS.text, start);
+    } else if (code === DOT) {
+      throw new Refused(REASONS.dot, start);
+    } else {
+      const sign = ONE_CHARACTER_SIGNS.get(character);
+      if (sign === undefined) throw new Refused(REASONS.stray, start);
+      at += 1;
+      add({ kind: 'sign', at: start, sign });
+    }
+  }
+  return tokens;
+}
+
+const isComparison = (sign: Sign | undefined): sign is Comparison =>
+  sign === '<' || sign === '<=' || sign === '>' || sign === '>=' || sign === '==' || sign === '!=';
+
+/**
+ * Build the tree from the tokens. A function here calls itself only through
+ * `descend`, which counts the brackets, calls and leading signs it is inside
+ * and refuses the one past FORMULA_LIMITS.depth, so the depth of these calls
+ * is bounded whatever is written.
+ */
+function readTree(tokens: readonly Token[], end: number): Parsed {
+  let next = 0;
+  let depth = 0;
+  const fields = new Set<string>();
+  const lookups = new Set<string>();
+
+  const signAhead = (): Sign | undefined => {
+    const token = tokens[next];
+    return token !== undefined && token.kind === 'sign' ? token.sign : undefined;
+  };
+  const placeAhead = (): number => {
+    const token = tokens[next];
+    return token === undefined ? end : token.at;
+  };
+  /** Step into a bracket, a call or a leading sign's value, work `inside` out, and step back. */
+  const descend = <T>(opensAt: number, inside: () => T): T => {
+    if (depth === FORMULA_LIMITS.depth) throw new Refused(REASONS.tooDeep, opensAt);
+    depth += 1;
+    const read = inside();
+    depth -= 1;
+    return read;
+  };
+
+  const either = (): Node => {
+    let left = both();
+    while (signAhead() === 'or') {
+      next += 1;
+      left = { kind: 'logic', operator: 'or', left, right: both() };
+    }
+    return left;
+  };
+
+  const both = (): Node => {
+    let left = negation();
+    while (signAhead() === 'and') {
+      next += 1;
+      left = { kind: 'logic', operator: 'and', left, right: negation() };
+    }
+    return left;
+  };
+
+  const negation = (): Node => {
+    if (signAhead() !== 'not') return comparison();
+    const opensAt = placeAhead();
+    next += 1;
+    return { kind: 'not', operand: descend(opensAt, negation) };
+  };
+
+  const comparison = (): Node => {
+    const left = sum();
+    const operator = signAhead();
+    if (!isComparison(operator)) return left;
+    next += 1;
+    const right = sum();
+    if (isComparison(signAhead())) throw new Refused(REASONS.chained, placeAhead());
+    return { kind: 'compare', operator, left, right };
+  };
+
+  const sum = (): Node => {
+    let left = product();
+    for (let operator = signAhead(); operator === '+' || operator === '-'; operator = signAhead()) {
+      next += 1;
+      left = { kind: 'arithmetic', operator, left, right: product() };
+    }
+    return left;
+  };
+
+  const product = (): Node => {
+    let left = signed();
+    for (let operator = signAhead(); operator === '*' || operator === '/' || operator === '%'; operator = signAhead()) {
+      next += 1;
+      left = { kind: 'arithmetic', operator, left, right: signed() };
+    }
+    return left;
+  };
+
+  const signed = (): Node => {
+    if (signAhead() !== '-') return primary();
+    const opensAt = placeAhead();
+    next += 1;
+    return { kind: 'negate', operand: descend(opensAt, signed) };
+  };
+
+  const primary = (): Node => {
+    const token = tokens[next];
+    if (token === undefined) throw new Refused(REASONS.value, end);
+    if (token.kind === 'number') {
+      next += 1;
+      return { kind: 'number', value: token.value };
+    }
+    if (token.kind === 'name') {
+      next += 1;
+      if (signAhead() === '(') return call(token.name, token.at);
+      fields.add(token.name);
+      return { kind: 'reference', name: token.name };
+    }
+    if (token.sign !== '(') throw new Refused(REASONS.value, token.at);
+    next += 1;
+    return descend(token.at, () => {
+      const inside = either();
+      if (signAhead() !== ')') throw new Refused(REASONS.close, placeAhead());
+      next += 1;
+      return inside;
+    });
+  };
+
+  /** The name of the table a lookup reads: one bare name, then a comma or the closing bracket. */
+  const table = (): string => {
+    const token = tokens[next];
+    if (token === undefined || token.kind !== 'name' || token.dotted) throw new Refused(REASONS.table, placeAhead());
+    next += 1;
+    if (next < tokens.length && signAhead() !== ',' && signAhead() !== ')') throw new Refused(REASONS.table, token.at);
+    return token.name;
+  };
+
+  /** A call, from its opening bracket. The name has been read. */
+  const call = (name: string, nameAt: number): Node => {
+    const called = FUNCTIONS.get(name);
+    if (called === undefined) throw new Refused(REASONS.unknownFunction, nameAt);
+    const opensAt = placeAhead();
+    next += 1;
+
+    let count = 0;
+    let tableName = '';
+    const values: Node[] = [];
+    descend(opensAt, () => {
+      if (signAhead() === ')') {
+        next += 1;
+        return;
+      }
+      for (;;) {
+        if (called.form === 'lookup' && count === 0) tableName = table();
+        else values.push(either());
+        count += 1;
+        const sign = signAhead();
+        if (sign !== ',' && sign !== ')') throw new Refused(REASONS.commaOrClose, placeAhead());
+        next += 1;
+        if (sign === ')') return;
+      }
+    });
+    if (count < called.least || count > called.most) throw new Refused(called.takes, nameAt);
+
+    if (called.form === 'number') return { kind: 'call', apply: called.apply, values };
+    if (called.form === 'lookup') {
+      lookups.add(tableName);
+      return { kind: 'lookup', table: tableName, value: values[0] };
+    }
+    return { kind: 'if', condition: values[0], then: values[1], otherwise: values[2] };
+  };
+
+  const root = either();
+  const left = tokens[next];
+  if (left !== undefined) {
+    throw new Refused(left.kind === 'sign' && left.sign === ')' ? REASONS.unmatched : REASONS.end, left.at);
+  }
+  return { root, fields: Object.freeze([...fields]), lookups: Object.freeze([...lookups]) };
+}
+
+/** The tree of each formula parseFormula has made, found by the formula itself. */
+const READ = new WeakMap<Formula, Parsed>();
+
+const NO_NAMES: readonly string[] = Object.freeze([]);
+
+function treeOf(formula: Formula): Parsed | undefined {
+  // WeakMap.get throws for nothing; a key that is no object is simply not there.
+  return READ.get(formula);
+}
+
+/**
+ * Read a formula. It answers with the formula, or with why it is refused and
+ * where (a place in `source`, counted from 0). It never throws.
+ */
+export function parseFormula(source: string): FormulaParse {
+  if (typeof source !== 'string') return { ok: false, reason: REASONS.notText, position: 0 };
+  if (source.length > FORMULA_LIMITS.length) return { ok: false, reason: REASONS.tooLong, position: FORMULA_LIMITS.length };
+  try {
+    const tokens = readTokens(source);
+    if (tokens.length === 0) return { ok: false, reason: REASONS.empty, position: 0 };
+    const formula: Formula = Object.freeze({ source });
+    READ.set(formula, readTree(tokens, source.length));
+    return { ok: true, formula };
+  } catch (error) {
+    if (error instanceof Refused) return { ok: false, reason: error.reason, position: error.position };
+    return { ok: false, reason: REASONS.unreadable, position: 0 };
+  }
+}
+
+/** The fields and the lookup tables a formula reads, each once, in the order it meets them. */
+export function formulaReferences(formula: Formula): { fields: readonly string[]; lookups: readonly string[] } {
+  const read = treeOf(formula);
+  return read === undefined ? { fields: NO_NAMES, lookups: NO_NAMES } : { fields: read.fields, lookups: read.lookups };
+}

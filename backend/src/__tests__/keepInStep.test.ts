@@ -1263,6 +1263,21 @@ describe('the game systems', () => {
   });
 });
 
+describe('the formula evaluator', () => {
+  it('is the same file in the browser and on the server', () => {
+    expect(read('frontend/src/utils/formula.ts')).toBe(read('backend/src/utils/formula.ts'));
+  });
+
+  it('imports nothing, so both projects can hold it', () => {
+    expect(read('backend/src/utils/formula.ts')).not.toMatch(/^\s*import\b|\brequire\(|\bimport\(/m);
+  });
+
+  it('answers to the same tests in both, the frontend\'s under one line importing Vitest', () => {
+    expect(read('frontend/src/utils/__tests__/formula.test.ts'))
+      .toBe(`import { describe, it, expect } from 'vitest';\n${read('backend/src/utils/__tests__/formula.test.ts')}`);
+  });
+});
+
 // A game system's identifier is written where the system is described: its
 // registry entry in each project, its rules, its own files, and the code that
 // reads what older versions stored. Every other source file asks the registry,
