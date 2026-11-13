@@ -16,10 +16,8 @@ import {
   PACKAGE_MAX_OPTIONS_TOTAL,
 } from '../game-systems/sheetLimits';
 import { parseDiceExpression } from '../../utils/dice-parser';
-import {
-  PACKAGE_RESOURCE_PARTS, packageIdProblem,
-  type PackageColumn, type PackageOption, type PackageTableSection, type SystemPackage,
-} from './schema';
+import { packageIdProblem, type PackageColumn, type PackageOption, type PackageTableSection, type SystemPackage } from './schema';
+import { packageResourceReads } from '../../utils/rules/packageSheet';
 import { Issues, pathText, type PackageIssue, type PackagePath } from './issues';
 import { dicePlaceholders, diceWithPlaceholders, packageDice, packageFormulas, packageParts, type PackagePart } from './parts';
 
@@ -243,12 +241,7 @@ function placeholderRead(
   if (resource?.type !== 'resource') return nothing;
   // A part the resource has: its current value always, its maximum when
   // the package gives one, its temporary points when it has them.
-  const has = new Map<string, boolean>([
-    ['current', true],
-    ['maximum', resource.max !== undefined],
-    ['temporary', resource.temporary === true],
-  ] satisfies [(typeof PACKAGE_RESOURCE_PARTS)[number], boolean][]);
-  return has.get(partName) === true ? { number: true, gmOnly: resource.gmOnly === true } : nothing;
+  return packageResourceReads(resource).has(partName) ? { number: true, gmOnly: resource.gmOnly === true } : nothing;
 }
 
 /**

@@ -245,6 +245,9 @@ import { PICTURE_SIZE_LIMITS } from '../validators/pictureSizeLimits';
 import { FIFTH_EDITION_CHECK_DISADVANTAGE_CONDITIONS } from '../utils/rules/initiative';
 import { HORROR_D100_FIXED_SKILLS, HORROR_D100_SPECIALISED_SKILLS } from '../utils/rules/horrorD100';
 import { HorrorD100SheetSchema } from '../validators/game-systems/horrorD100Sheet.schema';
+import { PACKAGE_FIELD_ID_PATTERN, PACKAGE_NUMBER_MAX } from '../validators/game-systems/sheetLimits';
+import { PACKAGE_ISSUES_LISTED } from '../validators/systemPackage';
+import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX } from '../utils/rules/packageSheet';
 
 const root = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -1372,6 +1375,28 @@ describe('a game system package, as both projects describe it', () => {
 
   it('has a type that imports nothing, so the browser holds it without the schema', () => {
     expect(read('backend/src/utils/rules/packageDefinition.ts')).not.toMatch(/^\s*import\b|\brequire\(|\bimport\(/m);
+  });
+
+  it('has its formulas read by the same file in the browser and on the server', () => {
+    expect(read('frontend/src/utils/rules/packageSheet.ts')).toBe(read('backend/src/utils/rules/packageSheet.ts'));
+  });
+
+  it('has that file import the formula language and the type alone, by paths both projects have', () => {
+    const imports = [...read('backend/src/utils/rules/packageSheet.ts').matchAll(/^import\b[^;]*?from '([^']+)';/gms)].map((match) => match[1]);
+    expect([...new Set(imports)].sort()).toEqual(['../formula', './packageDefinition']);
+    expect(read('backend/src/utils/rules/packageSheet.ts')).not.toMatch(/\brequire\(|\bimport\(/);
+  });
+
+  it('answers to the same tests in both, the frontend\'s under one line importing Vitest', () => {
+    expect(read('frontend/src/utils/__tests__/packageSheet.test.ts'))
+      .toBe(`import { describe, it, expect } from 'vitest';\n${read('backend/src/utils/__tests__/packageSheet.test.ts')}`);
+  });
+
+  it('holds the numbers the shared file cannot import to the ones they repeat', () => {
+    expect(PACKAGE_SHEET_NUMBER_MAX).toBe(PACKAGE_NUMBER_MAX);
+    expect(PACKAGE_SHEET_ISSUES_LISTED).toBe(PACKAGE_ISSUES_LISTED);
+    expect(PACKAGE_FIELD_ID_PATTERN.test('a'.repeat(PACKAGE_SHEET_ID_MAX))).toBe(true);
+    expect(PACKAGE_FIELD_ID_PATTERN.test('a'.repeat(PACKAGE_SHEET_ID_MAX + 1))).toBe(false);
   });
 
   it('has, in that type, every key the format\'s schema takes and no other', () => {

@@ -1,0 +1,792 @@
+import {
+  PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, packageNumberBounds, packageNumberFits,
+  packageResourceReads,
+} from '../rules/packageSheet';
+import type { PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
+import type { PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
+import { FORMULA_LIMITS } from '../formula';
+
+/**
+ * A package's formulas, read once into a sheet that works its values out.
+ * The formulas and the sheet's values are both a stranger's, so these hold
+ * what is refused and why, what each value reads as, and that nothing
+ * reaches an object's own members by a name from either.
+ *
+ * The frontend's copy of this file is the same text under one line importing
+ * Vitest (keepInStep.test.ts), so both copies of packageSheet.ts answer to
+ * the same tests.
+ */
+
+const group = (id: string, fields: PackageField[]): PackageSection => ({ id, type: 'group', title: id, fields });
+const number = (id: string, more: Partial<Extract<PackageField, { type: 'number' }>> = {}): PackageField => ({ id, label: id, type: 'number', ...more });
+const computed = (id: string, formula: string, more: Partial<Extract<PackageField, { type: 'computed' }>> = {}): PackageField =>
+  ({ id, label: id, type: 'computed', formula, ...more });
+
+function pkg(sections: PackageSection[], more: Partial<SystemPackage> = {}): SystemPackage {
+  return {
+    cozyVttPackage: 1,
+    id: 'test-game',
+    name: 'Test Game',
+    version: '1.0.0',
+    licence: { name: 'CC0 1.0' },
+    dice: { check: 'd20-high' },
+    sheet: { nameField: 'name', sections: [group('identity', [{ id: 'name', label: 'Name', type: 'text' }]), ...sections] },
+    ...more,
+  };
+}
+
+function built(definition: SystemPackage): PackageSheet {
+  const result = buildPackageSheet(definition);
+  if (!result.ok) throw new Error(`refused: ${JSON.stringify(result.issues)}`);
+  return result.sheet;
+}
+
+function issuesOf(definition: SystemPackage): PackageSheetIssue[] {
+  const result = buildPackageSheet(definition);
+  if (result.ok) throw new Error('accepted');
+  return result.issues;
+}
+
+/** The issues of a package whose one group holds `fields`, with each path as text. */
+const refusals = (fields: PackageField[], more: Partial<SystemPackage> = {}): [string, string][] =>
+  issuesOf(pkg([group('stats', fields)], more)).map((issue) => [issue.path.join('.'), issue.reason]);
+
+const FIELD = 'sheet.sections.1.fields';
+
+/** A small game: three numbers, values worked out from them, a resource, two tables and a lookup. */
+const game = (): SystemPackage => pkg([
+  group('stats', [
+    number('grit', { min: 1, max: 99, roll: { dice: '1d100', target: 'grit' } }),
+    number('knack', { min: 1, max: 99, integer: true }),
+    { id: 'veteran', label: 'Veteran', type: 'boolean' },
+    computed('grit_half', 'floor(grit / 2)', { roll: { dice: '1d100', target: 'if(veteran, grit, grit_half)' } }),
+    computed('reach', 'grit_half + knack_tens'),
+    computed('knack_tens', 'floor(knack / 10)'),
+    computed('rank', 'lookup(ranks, reach)'),
+    { id: 'strain', label: 'Strain', type: 'resource', max: 10 },
+    { id: 'luck', label: 'Luck', type: 'resource', temporary: true },
+    computed('spare', 'strain.maximum - strain.current + stamina.maximum'),
+    computed('best_trade', 'max(trades.caulk.value, trades.rig.value)'),
+    computed('practised_rig', 'if(trades.rig.practised, 1, 0)'),
+  ]),
+  { id: 'stamina', type: 'resource', title: 'Stamina', max: { formula: 'floor((grit + knack) / 10)' } },
+  {
+    id: 'trades', type: 'table', title: 'Trades', rows: 'fixed',
+    columns: [
+      { id: 'trade', label: 'Trade', type: 'label' },
+      { id: 'value', label: 'Value', type: 'number', min: 0, max: 99 },
+      { id: 'practised', label: 'Practised', type: 'boolean' },
+    ],
+    fixedRows: [{ id: 'caulk', labels: { trade: 'Caulk' } }, { id: 'rig', labels: { trade: 'Rig' } }],
+    rowRoll: { dice: '1d100', target: 'if(practised, value, floor(value / 2))' },
+  },
+  {
+    id: 'tools', type: 'table', title: 'Tools', rows: 'free',
+    columns: [{ id: 'tool', label: 'Tool', type: 'text' }, { id: 'edge', label: 'Edge', type: 'number', min: 0, max: 20, integer: true }],
+    rowRoll: { dice: '1d6 + {edge}', target: 'edge + knack_tens' },
+  },
+], { lookups: { ranks: [[0, 9, 'Green'], [10, 29, 'Able'], [25, 99, 'Old hand'], [100, 200, 3]] } });
+
+const sheet = {
+  name: 'Corin',
+  grit: 41,
+  knack: 65,
+  veteran: false,
+  strain: { current: 4 },
+  luck: { current: 2, maximum: 5, temporary: 1 },
+  stamina: { current: 7 },
+  trades: { caulk: { value: 30, practised: true }, rig: { value: 55, practised: false } },
+  tools: [{ id: 'row-1', tool: 'Adze', edge: 3 }, { id: 'row-2', tool: 'Maul', edge: 7 }],
+};
+
+describe('buildPackageSheet', () => {
+  it('computes each value after what it reads', () => {
+    const made = built(game());
+    // reach reads knack_tens, written after it; rank reads reach.
+    expect(made.order.indexOf('knack_tens')).toBeLessThan(made.order.indexOf('reach'));
+    expect(made.order.indexOf('grit_half')).toBeLessThan(made.order.indexOf('reach'));
+    expect(made.order.indexOf('reach')).toBeLessThan(made.order.indexOf('rank'));
+    expect(made.order.indexOf('stamina.maximum')).toBeLessThan(made.order.indexOf('spare'));
+    expect([...made.order].sort()).toEqual(
+      ['best_trade', 'grit_half', 'knack_tens', 'practised_rig', 'rank', 'reach', 'spare', 'stamina.maximum'],
+    );
+    expect(Object.isFrozen(made.order)).toBe(true);
+
+    // grit 41 halves to 20; knack 65 has 6 tens; 26 is in two rows of the lookup, and the first is read.
+    expect(Object.fromEntries(made.compute(sheet))).toEqual({
+      grit_half: 20,
+      knack_tens: 6,
+      reach: 26,
+      rank: 'Able',
+      'stamina.maximum': 10,
+      spare: 16,
+      best_trade: 55,
+      practised_rig: 0,
+    });
+  });
+
+  it('gives null for what has no value yet, and for what reads it', () => {
+    const made = built(game());
+    expect(Object.fromEntries(made.compute({}))).toEqual({
+      grit_half: null, knack_tens: null, reach: null, rank: null, 'stamina.maximum': null, spare: null, best_trade: null, practised_rig: null,
+    });
+    expect(Object.fromEntries(made.compute({ grit: 41 }))).toMatchObject({ grit_half: 20, reach: null, 'stamina.maximum': null });
+  });
+
+  it('a wrong-typed stored value reads as null', () => {
+    const made = built(game());
+    const values = (data: Record<string, unknown>) => Object.fromEntries(made.compute({ ...sheet, ...data }));
+    expect(values({ grit: '41' }).grit_half).toBeNull();
+    expect(values({ grit: true }).grit_half).toBeNull();
+    expect(values({ grit: null }).grit_half).toBeNull();
+    expect(values({ grit: [41] }).grit_half).toBeNull();
+    expect(values({ grit: { valueOf: () => 41 } }).grit_half).toBeNull();
+    expect(values({ grit: NaN }).grit_half).toBeNull();
+    expect(values({ grit: Infinity }).grit_half).toBeNull();
+    expect(values({ strain: 4 }).spare).toBeNull();
+    expect(values({ strain: { current: '4' } }).spare).toBeNull();
+    expect(values({ strain: [4] }).spare).toBeNull();
+    expect(values({ trades: [] }).best_trade).toBeNull();
+    expect(values({ trades: { caulk: { value: '30' }, rig: { value: 55 } } }).best_trade).toBeNull();
+    expect(values({ trades: { caulk: { value: 30 }, rig: { value: 55, practised: 1 } } }).practised_rig).toBeNull();
+    // A checkbox that holds a number is no checkbox, and a number that holds one no number.
+    expect(made.rollTarget('grit_half', { ...sheet, veteran: 1 })).toBeNull();
+  });
+
+  it('a stored number outside its field\'s bounds reads as null', () => {
+    const made = built(game());
+    const half = (grit: number) => made.compute({ ...sheet, grit }).get('grit_half');
+    expect(half(1)).toBe(0);
+    expect(half(99)).toBe(49);
+    expect(half(0)).toBeNull();
+    expect(half(100)).toBeNull();
+    // knack takes whole numbers only.
+    expect(made.compute({ ...sheet, knack: 65.5 }).get('knack_tens')).toBeNull();
+    // A resource's parts run from 0 up.
+    expect(made.compute({ ...sheet, strain: { current: -1 } }).get('spare')).toBeNull();
+    expect(made.compute({ ...sheet, strain: { current: PACKAGE_SHEET_NUMBER_MAX + 1 } }).get('spare')).toBeNull();
+    // A field with no bounds of its own takes any number the package limit allows.
+    const open = built(pkg([group('stats', [number('depth'), computed('twice', 'depth * 2')])]));
+    expect(open.compute({ depth: -PACKAGE_SHEET_NUMBER_MAX }).get('twice')).toBe(-2 * PACKAGE_SHEET_NUMBER_MAX);
+    expect(open.compute({ depth: PACKAGE_SHEET_NUMBER_MAX + 1 }).get('twice')).toBeNull();
+    expect(open.compute({ depth: 2.5 }).get('twice')).toBe(5);
+  });
+
+  it('reads the first lookup row that holds the number, and nothing where none does', () => {
+    const made = built(pkg([group('stats', [number('n'), computed('found', 'lookup(steps, n)')])], {
+      lookups: { steps: [[5, 10, 1], [0, 20, 2], [10, 10, 3], [30, 40, 'far']] },
+    }));
+    const found = (n: number) => made.compute({ n }).get('found');
+    expect(found(5)).toBe(1);
+    expect(found(10)).toBe(1);
+    expect(found(4)).toBe(2);
+    expect(found(20)).toBe(2);
+    expect(found(35)).toBe('far');
+    expect(found(25)).toBeNull();
+    expect(found(-1)).toBeNull();
+    expect(found(7.5)).toBe(1);
+  });
+
+  it('takes a formula maximum that is no number as no maximum', () => {
+    const made = built(pkg([
+      group('stats', [number('grit')]),
+      { id: 'stamina', type: 'resource', title: 'Stamina', max: { formula: 'grit > 3' } },
+    ]));
+    expect(made.compute({ grit: 5 }).get('stamina.maximum')).toBeNull();
+  });
+
+  it('accepts a package with no formula at all', () => {
+    const made = built(pkg([]));
+    expect(made.order).toEqual([]);
+    expect([...made.compute({ name: 'Corin' })]).toEqual([]);
+    expect(made.rollTarget('name', {})).toBeNull();
+    expect(made.placeholder('name', { name: 'Corin' })).toBeNull();
+  });
+
+  describe('refuses, with where and why', () => {
+    it.each([
+      ['grit +', 'A number, a name, a function or an opening bracket belongs here, at character 7.'],
+      ['grit # 2', 'This character is not part of a formula, at character 6.'],
+      ['"grit"', 'Text cannot be written in a formula, at character 1.'],
+      ['sqrt(grit)', 'This is not a function a formula can call, at character 1.'],
+      ['grit.current.value.more', 'A name has at most three parts, joined by dots, at character 19.'],
+      ['1 < grit < 3', 'Comparisons do not chain; join two with and, at character 10.'],
+      [`grit${' + 1'.repeat(125)}`, `A formula is at most ${FORMULA_LIMITS.length} characters, at character ${FORMULA_LIMITS.length + 1}.`],
+      [`grit${'+1'.repeat(50)}`, `A formula is at most ${FORMULA_LIMITS.tokens} numbers, names and signs, at character 104.`],
+      [`${'('.repeat(21)}grit${')'.repeat(21)}`, `Brackets, functions and leading signs nest at most ${FORMULA_LIMITS.depth} deep, at character 21.`],
+    ])('a formula the grammar refuses: %s', (formula, reason) => {
+      expect(refusals([number('grit'), computed('bad', formula)])).toEqual([[`${FIELD}.1.formula`, reason]]);
+    });
+
+    it('a formula in each of the places one is written', () => {
+      const reason = 'A number, a name, a function or an opening bracket belongs here, at character 2.';
+      expect(issuesOf(pkg([
+        group('stats', [
+          number('grit', { roll: { dice: '1d20', target: '(' } }),
+          computed('half', '('),
+          { id: 'strain', label: 'Strain', type: 'resource', max: { formula: '(' } },
+        ]),
+        { id: 'stamina', type: 'resource', title: 'Stamina', max: { formula: '(' } },
+        {
+          id: 'tools', type: 'table', title: 'Tools', rows: 'free',
+          columns: [{ id: 'edge', label: 'Edge', type: 'number' }], rowRoll: { dice: '1d6', target: '(' },
+        },
+      ])).map((issue) => [issue.path.join('.'), issue.reason])).toEqual([
+        [`${FIELD}.0.roll.target`, reason],
+        [`${FIELD}.1.formula`, reason],
+        [`${FIELD}.2.max.formula`, reason],
+        ['sheet.sections.2.max.formula', reason],
+        ['sheet.sections.3.rowRoll.target', reason],
+      ]);
+    });
+
+    it('a reference that names nothing', () => {
+      expect(refusals([number('grit'), computed('bad', 'grit + heft + grit.current + heft.rows.value')])).toEqual([
+        [`${FIELD}.1.formula`, '"heft" names no part of the sheet.'],
+        [`${FIELD}.1.formula`, '"grit.current" names no part of a resource.'],
+        [`${FIELD}.1.formula`, '"heft.rows.value" names no number or checkbox cell of a table with fixed rows.'],
+      ]);
+    });
+
+    it('a reference to a part a formula cannot read', () => {
+      const fields: PackageField[] = [
+        { id: 'motto', label: 'Motto', type: 'text' },
+        { id: 'debts', label: 'Debts', type: 'longtext' },
+        { id: 'calling', label: 'Calling', type: 'select', options: [{ id: 'pilot', label: 'Pilot' }] },
+        { id: 'strain', label: 'Strain', type: 'resource' },
+        computed('bad', 'motto + debts + calling + strain + cargo + stats + tools + ranks'),
+      ];
+      const issues = issuesOf(pkg([
+        group('stats', fields),
+        { id: 'cargo', type: 'list', title: 'Cargo' },
+        { id: 'tools', type: 'table', title: 'Tools', rows: 'free', columns: [{ id: 'edge', label: 'Edge', type: 'number' }] },
+      ], { lookups: { ranks: [[0, 1, 1]] } }));
+      const kind = (id: string) => `"${id}" is no number, checkbox or computed field, so a formula cannot read it.`;
+      expect(issues.map((issue) => [issue.path.join('.'), issue.reason])).toEqual([
+        [`${FIELD}.4.formula`, kind('motto')],
+        [`${FIELD}.4.formula`, kind('debts')],
+        [`${FIELD}.4.formula`, kind('calling')],
+        [`${FIELD}.4.formula`, '"strain" is a resource, which a formula reads by a part, such as strain.current.'],
+        [`${FIELD}.4.formula`, kind('cargo')],
+        // A group is no part of the sheet, and a lookup is read with lookup().
+        [`${FIELD}.4.formula`, '"stats" names no part of the sheet.'],
+        [`${FIELD}.4.formula`, kind('tools')],
+        [`${FIELD}.4.formula`, '"ranks" names no part of the sheet.'],
+      ]);
+    });
+
+    it('a part a resource does not have', () => {
+      expect(refusals([
+        { id: 'strain', label: 'Strain', type: 'resource' },
+        { id: 'luck', label: 'Luck', type: 'resource', max: 5, temporary: false },
+        computed('bad', 'strain.maximum + strain.temporary + luck.temporary + strain.value + strain.constructor'),
+        computed('good', 'strain.current + luck.current + luck.maximum'),
+      ])).toEqual([
+        [`${FIELD}.2.formula`, '"strain.maximum" names no part of a resource.'],
+        [`${FIELD}.2.formula`, '"strain.temporary" names no part of a resource.'],
+        [`${FIELD}.2.formula`, '"luck.temporary" names no part of a resource.'],
+        [`${FIELD}.2.formula`, '"strain.value" names no part of a resource.'],
+        [`${FIELD}.2.formula`, '"strain.constructor" names no part of a resource.'],
+      ]);
+    });
+
+    it('a cell that is no number or checkbox of a table with fixed rows', () => {
+      const cell = (reference: string) => `"${reference}" names no number or checkbox cell of a table with fixed rows.`;
+      const issues = issuesOf(pkg([
+        group('stats', [computed('bad', 'trades.caulk.trade + trades.caulk.note + trades.swim.value + trades.caulk.heft + tools.caulk.edge + trades.constructor.value')]),
+        {
+          id: 'trades', type: 'table', title: 'Trades', rows: 'fixed',
+          columns: [
+            { id: 'trade', label: 'Trade', type: 'label' },
+            { id: 'note', label: 'Note', type: 'text' },
+            { id: 'value', label: 'Value', type: 'number' },
+          ],
+          fixedRows: [{ id: 'caulk', labels: { trade: 'Caulk' } }],
+        },
+        { id: 'tools', type: 'table', title: 'Tools', rows: 'free', columns: [{ id: 'edge', label: 'Edge', type: 'number' }] },
+      ]));
+      expect(issues.map((issue) => [issue.path.join('.'), issue.reason])).toEqual([
+        [`${FIELD}.0.formula`, cell('trades.caulk.trade')],
+        [`${FIELD}.0.formula`, cell('trades.caulk.note')],
+        [`${FIELD}.0.formula`, cell('trades.swim.value')],
+        [`${FIELD}.0.formula`, cell('trades.caulk.heft')],
+        [`${FIELD}.0.formula`, cell('tools.caulk.edge')],
+        [`${FIELD}.0.formula`, cell('trades.constructor.value')],
+      ]);
+    });
+
+    it('a name longer than an id, without repeating it', () => {
+      const long = 'x'.repeat(41);
+      const reason = 'A name in this formula is longer than an id can be, so it names nothing.';
+      expect(refusals([computed('a', long), computed('b', `strain.${long}`), computed('c', `lookup(${long}, 1)`)])).toEqual([
+        [`${FIELD}.0.formula`, reason],
+        [`${FIELD}.1.formula`, reason],
+        [`${FIELD}.2.formula`, reason],
+      ]);
+    });
+
+    it('a lookup the package does not have', () => {
+      expect(refusals([number('grit'), computed('bad', 'lookup(ranks, grit) + lookup(grit, 1) + lookup(constructor, 1)')], { lookups: { steps: [[0, 1, 1]] } })).toEqual([
+        [`${FIELD}.1.formula`, '"ranks" names no lookup of the package.'],
+        [`${FIELD}.1.formula`, '"grit" names no lookup of the package.'],
+        [`${FIELD}.1.formula`, '"constructor" names no lookup of the package.'],
+      ]);
+    });
+
+    it('a formula that reads itself', () => {
+      expect(refusals([number('grit'), computed('loop', 'grit + loop')])).toEqual([[`${FIELD}.1.formula`, 'This formula reads its own value.']]);
+    });
+
+    it('a maximum that reads itself', () => {
+      expect(refusals([{ id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'strain.maximum + 1' } }])).toEqual([
+        [`${FIELD}.0.max.formula`, 'This formula reads its own value.'],
+      ]);
+    });
+
+    it('three formulas that read each other in a circle, a maximum among them', () => {
+      expect(refusals([
+        computed('a', 'b + 1'),
+        computed('b', 'strain.maximum'),
+        { id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'a * 2' } },
+        computed('outside', 'a'),
+      ])).toEqual([[`${FIELD}.0.formula`, 'These formulas read each other in a circle: a, b, strain.maximum.']]);
+    });
+
+    it('a circle of many, naming the first six', () => {
+      const fields = Array.from({ length: 40 }, (_, index) => computed(`f${index}`, `f${(index + 1) % 40}`));
+      expect(refusals(fields)).toEqual([[`${FIELD}.0.formula`, 'These formulas read each other in a circle: f0, f1, f2, f3, f4, f5 and 34 more.']]);
+    });
+
+    it.each(['and', 'or', 'not'])('the id %s, wherever a formula looks for a name', (word) => {
+      const reason = 'A formula reads and, or and not as words of its own, so no section, field, column, fixed row or lookup can have one as its id.';
+      expect(issuesOf(pkg([
+        group(word, [number('grit')]),
+        group('stats', [number(word)]),
+        {
+          id: 'trades', type: 'table', title: 'Trades', rows: 'fixed',
+          columns: [{ id: 'trade', label: 'Trade', type: 'label' }, { id: word, label: 'Value', type: 'number' }],
+          fixedRows: [{ id: word, labels: { trade: 'Caulk' } }],
+        },
+      ], { lookups: { [word]: [[0, 1, 1]] } })).map((issue) => [issue.path.join('.'), issue.reason])).toEqual([
+        ['sheet.sections.1.id', reason],
+        ['sheet.sections.2.fields.0.id', reason],
+        ['sheet.sections.3.columns.1.id', reason],
+        ['sheet.sections.3.fixedRows.0.id', reason],
+        [`lookups.${word}`, reason],
+      ]);
+    });
+
+    it('lets an option, a preset and the package itself be named and, or or not', () => {
+      expect(buildPackageSheet(pkg([group('stats', [
+        { id: 'calling', label: 'Calling', type: 'select', options: [{ id: 'and', label: 'And' }, { id: 'or', label: 'Or' }, { id: 'not', label: 'Not' }] },
+      ])], { id: 'and-or-not', presets: [{ name: 'not', label: 'Not', data: {} }] })).ok).toBe(true);
+    });
+
+    describe('a formula that is not for the GM alone reading what is', () => {
+      const gm = (reference: string) => `This reads "${reference}", which is for the GM only, from a part that is not.`;
+
+      it('directly: a field, a resource and a cell', () => {
+        const issues = issuesOf(pkg([
+          group('stats', [
+            number('secret', { gmOnly: true }),
+            { id: 'doom', label: 'Doom', type: 'resource', max: 10, gmOnly: true },
+            computed('a', 'secret + 1'),
+            computed('b', 'doom.current + doom.maximum'),
+            computed('c', 'ledger.debt.owed'),
+            number('grit', { roll: { dice: '1d20', target: 'grit + secret' } }),
+            { id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'secret' } },
+          ]),
+          {
+            id: 'ledger', type: 'table', title: 'Ledger', rows: 'fixed', gmOnly: true,
+            columns: [{ id: 'entry', label: 'Entry', type: 'label' }, { id: 'owed', label: 'Owed', type: 'number' }],
+            fixedRows: [{ id: 'debt', labels: { entry: 'Debt' } }],
+            rowRoll: { dice: '1d20', target: 'owed + secret' },
+          },
+          {
+            id: 'tools', type: 'table', title: 'Tools', rows: 'free',
+            columns: [{ id: 'edge', label: 'Edge', type: 'number' }],
+            rowRoll: { dice: '1d6', target: 'edge + secret' },
+          },
+        ]));
+        expect(issues.map((issue) => [issue.path.join('.'), issue.reason])).toEqual([
+          [`${FIELD}.2.formula`, gm('secret')],
+          [`${FIELD}.3.formula`, gm('doom.current')],
+          [`${FIELD}.3.formula`, gm('doom.maximum')],
+          [`${FIELD}.4.formula`, gm('ledger.debt.owed')],
+          [`${FIELD}.5.roll.target`, gm('secret')],
+          [`${FIELD}.6.max.formula`, gm('secret')],
+          ['sheet.sections.3.rowRoll.target', gm('secret')],
+        ]);
+      });
+
+      it('through a computed field that is for the GM', () => {
+        expect(refusals([
+          number('secret', { gmOnly: true }),
+          computed('hidden', 'secret * 2', { gmOnly: true }),
+          computed('shown', 'hidden + 1'),
+          computed('also_hidden', 'hidden + secret', { gmOnly: true, roll: { dice: '1d20', target: 'hidden' } }),
+        ])).toEqual([[`${FIELD}.2.formula`, gm('hidden')]]);
+      });
+
+      it('through a maximum that is for the GM', () => {
+        expect(refusals([
+          number('secret', { gmOnly: true }),
+          { id: 'doom', label: 'Doom', type: 'resource', max: { formula: 'secret' }, gmOnly: true },
+          computed('shown', 'doom.maximum'),
+        ])).toEqual([[`${FIELD}.2.formula`, gm('doom.maximum')]]);
+      });
+    });
+
+    describe('a formula that can come to text where a number is needed', () => {
+      const lookups = { names: [[0, 9, 'Low'], [10, 99, 'High']] as [number, number, string][], steps: [[0, 9, 1]] as [number, number, number][] };
+
+      it('as a roll\'s target, directly and through a computed field', () => {
+        const reason = 'This formula can come to text, and a target is a number.';
+        expect(issuesOf(pkg([
+          group('stats', [
+            number('grit', { roll: { dice: '1d20', target: 'lookup(names, grit)' } }),
+            computed('label', 'if(grit > 5, lookup(names, grit), 0)', { roll: { dice: '1d20', target: 'label' } }),
+            computed('again', 'label'),
+            number('knack', { roll: { dice: '1d20', target: 'if(knack > 1, again, 2)' } }),
+            number('nerve', { roll: { dice: '1d20', target: 'lookup(steps, nerve) + again' } }),
+          ]),
+          {
+            id: 'tools', type: 'table', title: 'Tools', rows: 'free',
+            columns: [{ id: 'edge', label: 'Edge', type: 'number' }], rowRoll: { dice: '1d6', target: 'if(edge > 1, edge, label)' },
+          },
+        ], { lookups })).map((issue) => [issue.path.join('.'), issue.reason])).toEqual([
+          [`${FIELD}.0.roll.target`, reason],
+          [`${FIELD}.1.roll.target`, reason],
+          [`${FIELD}.3.roll.target`, reason],
+          ['sheet.sections.2.rowRoll.target', reason],
+        ]);
+      });
+
+      it('as a resource\'s maximum', () => {
+        expect(refusals([
+          number('grit'),
+          computed('label', 'lookup(names, grit)'),
+          { id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'if(grit > 5, label, 3)' } },
+          { id: 'luck', label: 'Luck', type: 'resource', max: { formula: 'lookup(steps, grit)' } },
+        ], { lookups })).toEqual([[`${FIELD}.2.max.formula`, 'This formula can come to text, and a maximum is a number.']]);
+      });
+
+      it('and says of each computed field whether it can', () => {
+        const made = built(pkg([group('stats', [
+          number('grit'),
+          computed('label', 'lookup(names, grit)'),
+          computed('again', 'if(grit > 1, label, 0)'),
+          computed('step', 'lookup(steps, grit)'),
+          computed('length', 'label + 1'),
+        ])], { lookups }));
+        expect(['label', 'again', 'step', 'length', 'grit', 'nothing', 'constructor'].map((key) => made.mayBeText(key)))
+          .toEqual([true, true, false, false, false, false, false]);
+        expect(Object.fromEntries(made.compute({ grit: 12 }))).toEqual({ label: 'High', again: 'High', step: null, length: null });
+      });
+    });
+
+    it('lists no more issues than the most a refusal lists', () => {
+      const fields = Array.from({ length: 80 }, (_, index) => computed(`f${index}`, `heft_${index} + (`));
+      expect(issuesOf(pkg([group('stats', fields)]))).toHaveLength(PACKAGE_SHEET_ISSUES_LISTED);
+      expect(PACKAGE_SHEET_ISSUES_LISTED).toBe(50);
+      const few = buildPackageSheet(pkg([group('stats', fields)]), { issues: 3 });
+      expect(few.ok ? [] : few.issues).toHaveLength(3);
+    });
+
+    it('with reasons that are plain, short text, whatever the formula holds', () => {
+      const fields = [
+        computed('a', `${'z'.repeat(450)}.b + ‮ + <script>`),
+        computed('b', `lookup(${'q'.repeat(400)}, 1)`),
+        computed('c', 'café'),
+      ];
+      for (const issue of issuesOf(pkg([group('stats', fields)]))) {
+        expect(issue.reason).toMatch(/^[\x20-\x7e]{1,200}$/);
+        expect(issue.path.every((step) => typeof step === 'number' || /^[A-Za-z]+$/.test(step))).toBe(true);
+      }
+    });
+  });
+
+  describe('a roll\'s target', () => {
+    const made = built(game());
+
+    it('is worked out from the sheet', () => {
+      expect(made.rollTarget('grit', sheet)).toBe(41);
+      expect(made.rollTarget('grit_half', sheet)).toBe(20);
+      expect(made.rollTarget('grit_half', { ...sheet, veteran: true })).toBe(41);
+    });
+
+    it('reads the columns of its own row, in a table with fixed rows and in one with free rows', () => {
+      expect(made.rollTarget('trades', sheet, 'caulk')).toBe(30);
+      expect(made.rollTarget('trades', sheet, 'rig')).toBe(27);
+      expect(made.rollTarget('tools', sheet, 'row-1')).toBe(9);
+      expect(made.rollTarget('tools', sheet, 'row-2')).toBe(13);
+    });
+
+    it('is null for a row the sheet does not have, and for a roll with no row named', () => {
+      expect(made.rollTarget('trades', sheet, 'swim')).toBeNull();
+      expect(made.rollTarget('trades', sheet, 'constructor')).toBeNull();
+      expect(made.rollTarget('trades', sheet, '__proto__')).toBeNull();
+      expect(made.rollTarget('trades', sheet)).toBeNull();
+      expect(made.rollTarget('tools', sheet, 'row-3')).toBeNull();
+      expect(made.rollTarget('tools', sheet, 'length')).toBeNull();
+      expect(made.rollTarget('tools', { ...sheet, tools: { 'row-1': { edge: 3 } } }, 'row-1')).toBeNull();
+    });
+
+    it('is null for a part with no target, and for a name that is no part', () => {
+      expect(made.rollTarget('knack', sheet)).toBeNull();
+      expect(made.rollTarget('rank', sheet)).toBeNull();
+      expect(made.rollTarget('nothing', sheet)).toBeNull();
+      expect(made.rollTarget('constructor', sheet)).toBeNull();
+      expect(made.rollTarget('__proto__', sheet)).toBeNull();
+      expect(made.rollTarget('toString', sheet)).toBeNull();
+    });
+
+    it('is null where the formula comes to no number', () => {
+      expect(made.rollTarget('grit', {})).toBeNull();
+      const odd = built(pkg([group('stats', [number('grit', { roll: { dice: '1d20', target: 'grit > 3' } }), number('n', { roll: { dice: '1d20', target: '1 / n' } })])]));
+      expect(odd.rollTarget('grit', { grit: 5 })).toBeNull();
+      expect(odd.rollTarget('n', { n: 0 })).toBeNull();
+      expect(odd.rollTarget('n', { n: 4 })).toBe(0.25);
+    });
+  });
+
+  describe('a placeholder', () => {
+    const made = built(game());
+
+    it('is the whole number a field, a computed field or a part of a resource holds', () => {
+      expect(made.placeholder('grit', sheet)).toBe(41);
+      expect(made.placeholder('knack_tens', sheet)).toBe(6);
+      expect(made.placeholder('strain.current', sheet)).toBe(4);
+      expect(made.placeholder('strain.maximum', sheet)).toBe(10);
+      expect(made.placeholder('stamina.maximum', sheet)).toBe(10);
+      expect(made.placeholder('luck.temporary', sheet)).toBe(1);
+    });
+
+    it('is a number column of the row being rolled', () => {
+      expect(made.placeholder('edge', sheet, { table: 'tools', row: 'row-2' })).toBe(7);
+      expect(made.placeholder('value', sheet, { table: 'trades', row: 'rig' })).toBe(55);
+      // A row roll still reads the rest of the sheet.
+      expect(made.placeholder('knack_tens', sheet, { table: 'tools', row: 'row-2' })).toBe(6);
+    });
+
+    it('is null for a value that is no whole number', () => {
+      expect(made.placeholder('grit', { ...sheet, grit: 41.5 })).toBeNull();
+      expect(made.placeholder('rank', sheet)).toBeNull();
+      expect(made.placeholder('veteran', sheet)).toBeNull();
+      expect(made.placeholder('grit', {})).toBeNull();
+      const halves = built(pkg([group('stats', [number('grit'), computed('half', 'grit / 2')])]));
+      expect(halves.placeholder('half', { grit: 4 })).toBe(2);
+      expect(halves.placeholder('half', { grit: 5 })).toBeNull();
+    });
+
+    it('is null for what the sheet has no number for', () => {
+      for (const reference of [
+        'heft', 'name', 'strain', 'strain.value', 'luck.maximum', 'tools', 'trades.caulk', 'edge', 'value', 'tool', '', '.', 'a..b', 'grit.',
+        'GRIT', 'grit + 1', 'constructor', '__proto__', 'toString', 'strain.constructor', 'strain.__proto__', 'trades.constructor.value',
+        'trades.__proto__.value', 'x'.repeat(5000),
+      ]) {
+        expect([reference, made.placeholder(reference, sheet)]).toEqual([reference, null]);
+      }
+      expect(made.placeholder('tool', sheet, { table: 'tools', row: 'row-1' })).toBeNull();
+      expect(made.placeholder('edge', sheet, { table: 'tools', row: 'row-9' })).toBeNull();
+      expect(made.placeholder('edge', sheet, { table: 'trades', row: 'caulk' })).toBeNull();
+      expect(made.placeholder('edge', sheet, { table: 'constructor', row: 'row-1' })).toBeNull();
+      expect(made.placeholder('value', sheet, { table: 'trades', row: 'toString' })).toBeNull();
+    });
+  });
+
+  describe('the scope answers nothing for constructor, __proto__ and toString paths', () => {
+    it('a sheet whose keys are named for what every object has reads as it would without them', () => {
+      const made = built(game());
+      const hostile = JSON.parse(
+        '{"__proto__":{"grit":50,"knack":50},"constructor":{"prototype":{"grit":50}},"toString":41,"hasOwnProperty":1,'
+        + '"strain":{"__proto__":{"current":3}},"trades":{"__proto__":{"caulk":{"value":10}},"constructor":{"value":10}}}',
+      ) as Record<string, unknown>;
+      expect(Object.fromEntries(made.compute(hostile))).toEqual(Object.fromEntries(made.compute({})));
+      expect(made.placeholder('grit', hostile)).toBeNull();
+      expect(made.placeholder('strain.current', hostile)).toBeNull();
+      expect(made.rollTarget('trades', hostile, 'caulk')).toBeNull();
+      expect(made.rollTarget('trades', hostile, 'constructor')).toBeNull();
+    });
+
+    it('a value an object inherits is not a value of the sheet', () => {
+      const made = built(game());
+      const inherited = Object.create({ grit: 41, knack: 65, strain: { current: 4 } }) as Record<string, unknown>;
+      expect(made.compute(inherited).get('grit_half')).toBeNull();
+      const block = Object.create({ current: 4 }) as Record<string, unknown>;
+      expect(made.compute({ ...sheet, strain: block }).get('spare')).toBeNull();
+      const marked = Object.prototype as unknown as Record<string, unknown>;
+      marked.grit = 41;
+      marked.current = 4;
+      marked.caulk = { value: 30 };
+      try {
+        expect(made.compute({}).get('grit_half')).toBeNull();
+        expect(made.compute({ strain: {}, stamina: {} }).get('spare')).toBeNull();
+        expect(made.compute({ trades: {} }).get('best_trade')).toBeNull();
+        expect(made.placeholder('grit', {})).toBeNull();
+        expect(made.rollTarget('trades', { trades: {} }, 'caulk')).toBeNull();
+      } finally {
+        delete marked.grit;
+        delete marked.current;
+        delete marked.caulk;
+      }
+    });
+
+    it('a field named like a member of every object is read as any other', () => {
+      const made = built(pkg([group('stats', [number('tostring'), number('valueof'), number('hasownproperty'), computed('sum', 'tostring + valueof + hasownproperty')])]));
+      expect(made.compute({ tostring: 1, valueof: 2, hasownproperty: 3 }).get('sum')).toBe(6);
+      expect(made.compute({}).get('sum')).toBeNull();
+    });
+  });
+
+  describe('never throws', () => {
+    it('whatever the sheet is', () => {
+      const made = built(game());
+      const throwing = Object.defineProperty({}, 'grit', { enumerable: true, get: () => { throw new Error('no'); } }) as Record<string, unknown>;
+      const proxy = new Proxy({}, { ownKeys: () => { throw new Error('no'); } }) as Record<string, unknown>;
+      const nothing = Object.fromEntries(made.compute({}));
+      for (const odd of [null, undefined, 7, 'sheet', [], [sheet], throwing, proxy, new Map([['grit', 41]]), () => 1]) {
+        const data = odd as unknown as Record<string, unknown>;
+        expect(Object.fromEntries(made.compute(data))).toEqual(nothing);
+        expect(made.rollTarget('grit', data)).toBeNull();
+        expect(made.rollTarget('trades', data, 'caulk')).toBeNull();
+        expect(made.placeholder('grit', data)).toBeNull();
+        expect(made.placeholder('edge', data, { table: 'tools', row: 'row-1' })).toBeNull();
+      }
+      expect(made.compute({ ...sheet, strain: throwing }).get('spare')).toBeNull();
+      expect(made.rollTarget('tools', { ...sheet, tools: [throwing, proxy, null, 7] }, 'row-1')).toBeNull();
+      expect(made.placeholder(7 as unknown as string, sheet)).toBeNull();
+      expect(made.rollTarget(null as unknown as string, sheet)).toBeNull();
+      expect(made.placeholder('edge', sheet, 'tools' as unknown as { table: string; row: string })).toBeNull();
+      expect(made.mayBeText(null as unknown as string)).toBe(false);
+    });
+
+    it('whatever the package is', () => {
+      const unreadable = [{ path: [], reason: 'The package could not be read.' }];
+      for (const odd of [null, undefined, 7, 'package', [], {}, { sheet: {} }, { sheet: { sections: [null] } }, { sheet: { sections: [{ type: 'group' }] } }]) {
+        expect(buildPackageSheet(odd as unknown as SystemPackage)).toEqual({ ok: false, issues: unreadable });
+      }
+    });
+  });
+
+  describe('at the size of the largest package', () => {
+    const NUMBERS = 47;
+    const COMPUTED = 952;
+    const RESOURCES = 46;
+    const TABLES = 50;
+    const LOOKUPS = 50;
+    /** As many lookups as fit one formula's tokens: six tokens each, and a plus between them. */
+    const READS = 14;
+
+    /**
+     * The largest sheet the format allows: 1,000 fields, 100 sections bar
+     * one, 2,000 formulas of 97 tokens each, a chain of 952 computed fields
+     * that each read the one before, and 50 lookups of 200 rows where the
+     * row that holds a number is the last.
+     */
+    function largest(): SystemPackage {
+      const numbers = Array.from({ length: NUMBERS }, (_, index) => number(`n${index}`, { min: 0, max: 99 }));
+      const formula = (index: number, reads: (at: number) => string): string =>
+        Array.from({ length: READS }, (_, at) => `lookup(t${(index + at) % LOOKUPS}, ${reads(at)})`).join(' + ');
+      const fields = Array.from({ length: COMPUTED }, (_, index) => computed(
+        `c${index}`,
+        formula(index, (at) => (at === 0 && index > 0 ? `c${index - 1}` : `n${(index + at) % NUMBERS}`)),
+        { roll: { dice: '1d20', target: formula(index, (at) => (at === 0 ? `c${index}` : `n${(index * 7 + at) % NUMBERS}`)) } },
+      ));
+      const resources: PackageSection[] = Array.from({ length: RESOURCES }, (_, index) => ({
+        id: `r${index}`, type: 'resource', title: 'Resource', max: { formula: formula(index, (at) => `c${(index * 9 + at) % COMPUTED}`) },
+      }));
+      const tables: PackageSection[] = Array.from({ length: TABLES }, (_, index) => ({
+        id: `rows${index}`, type: 'table', title: 'Rows', rows: 'free', columns: [{ id: 'col', label: 'Col', type: 'number' }],
+        rowRoll: { dice: '1d20', target: formula(index, (at) => (at === 0 ? 'col' : `c${at}`)) },
+      }));
+      const lookups = Object.fromEntries(Array.from({ length: LOOKUPS }, (_, index) => [
+        `t${index}`,
+        Array.from({ length: 200 }, (_, row): [number, number, number] => (row < 199 ? [1000 + row, 1000 + row, 0] : [-1e9, 1e9, (index % 7) + 1])),
+      ]));
+      return pkg([group('numbers', numbers), group('worked', fields), ...resources, ...tables], { lookups });
+    }
+
+    // Measured at about 40 ms and 25 ms; the bounds leave room for a loaded machine.
+    const BUILD_MS = 500;
+    const COMPUTE_MS = 250;
+
+    it('is as large as the format allows', () => {
+      const definition = largest();
+      const fields = definition.sheet.sections.reduce((sum, section) => sum + (section.type === 'group' ? section.fields.length : 0), 0);
+      expect(fields).toBe(1000);
+      expect(definition.sheet.sections).toHaveLength(99);
+      expect(COMPUTED * 2 + RESOURCES + TABLES).toBe(2000);
+      expect(READS * 6 + READS - 1).toBeLessThanOrEqual(FORMULA_LIMITS.tokens);
+      expect((READS + 1) * 6 + READS).toBeGreaterThan(FORMULA_LIMITS.tokens);
+    });
+
+    it(`builds a 1,000-field, 2,000-formula package's sheet within ${BUILD_MS} ms`, () => {
+      const definition = largest();
+      built(definition);
+      const started = Date.now();
+      const made = built(definition);
+      expect(Date.now() - started).toBeLessThan(BUILD_MS);
+      expect(made.order).toHaveLength(COMPUTED + RESOURCES);
+      expect(made.order.indexOf('c0')).toBeLessThan(made.order.indexOf(`c${COMPUTED - 1}`));
+    });
+
+    it(`evaluating a maximal sheet takes less than ${COMPUTE_MS} ms: every value, a target, a row's target and a placeholder`, () => {
+      const made = built(largest());
+      const last = `c${COMPUTED - 1}`;
+      const data: Record<string, unknown> = Object.fromEntries(Array.from({ length: NUMBERS }, (_, index) => [`n${index}`, index]));
+      data.rows0 = Array.from({ length: 1000 }, (_, index) => ({ id: `row-${index}`, col: index }));
+      made.compute(data);
+      const started = Date.now();
+      const values = made.compute(data);
+      const target = made.rollTarget(last, data);
+      const rowTarget = made.rollTarget('rows0', data, 'row-999');
+      const placeholder = made.placeholder(last, data);
+      expect(Date.now() - started).toBeLessThan(COMPUTE_MS);
+      expect(values.size).toBe(COMPUTED + RESOURCES);
+      // Every lookup gives 1 to 7, and each formula adds fourteen of them.
+      for (const value of [values.get(last), values.get(`r${RESOURCES - 1}.maximum`), target, rowTarget]) {
+        expect(value).toBeGreaterThanOrEqual(READS);
+        expect(value).toBeLessThanOrEqual(READS * 7);
+      }
+      expect(placeholder).toBe(values.get(last));
+    });
+
+    it('refuses a circle through every formula quickly', () => {
+      const fields = Array.from({ length: 1000 }, (_, index) => computed(`c${index}`, `c${(index + 1) % 1000} + 1`));
+      const started = Date.now();
+      const issues = issuesOf(pkg([group('worked', fields)]));
+      expect(Date.now() - started).toBeLessThan(BUILD_MS);
+      expect(issues).toEqual([{
+        path: ['sheet', 'sections', 1, 'fields', 0, 'formula'],
+        reason: 'These formulas read each other in a circle: c0, c1, c2, c3, c4, c5 and 994 more.',
+      }]);
+    });
+  });
+});
+
+describe('what a number field takes', () => {
+  it('is its own bounds, or the package limit either side of zero', () => {
+    expect(packageNumberBounds({})).toEqual({ min: -PACKAGE_SHEET_NUMBER_MAX, max: PACKAGE_SHEET_NUMBER_MAX, integer: false });
+    expect(packageNumberBounds({ min: 1, max: 99, integer: true })).toEqual({ min: 1, max: 99, integer: true });
+    expect(packageNumberBounds({ max: 5, integer: false })).toEqual({ min: -PACKAGE_SHEET_NUMBER_MAX, max: 5, integer: false });
+  });
+
+  it('is a finite number within them, whole where they say so', () => {
+    const bounds = { min: 1, max: 9, integer: true };
+    expect([1, 5, 9].every((value) => packageNumberFits(value, bounds))).toBe(true);
+    expect([0, 10, 1.5, NaN, Infinity, -Infinity, '5', null, undefined, true, [5], {}].some((value) => packageNumberFits(value, bounds))).toBe(false);
+    expect(packageNumberFits(1.5, { ...bounds, integer: false })).toBe(true);
+  });
+});
+
+describe('the parts of a resource a formula or a roll may read', () => {
+  it('are its current value, its maximum when the package gives one, and its temporary points when it has them', () => {
+    expect([...PACKAGE_RESOURCE_PARTS]).toEqual(['current', 'maximum', 'temporary']);
+    expect([...packageResourceReads({})]).toEqual(['current']);
+    expect([...packageResourceReads({ max: 0 })]).toEqual(['current', 'maximum']);
+    expect([...packageResourceReads({ max: { formula: '1' }, temporary: false })]).toEqual(['current', 'maximum']);
+    expect([...packageResourceReads({ temporary: true })]).toEqual(['current', 'temporary']);
+    expect([...packageResourceReads({ max: 3, temporary: true })]).toEqual(['current', 'maximum', 'temporary']);
+  });
+});

@@ -42,6 +42,8 @@ import { GameSystemSchema } from '../gameSystem';
 import { RETIRED_GAME_SYSTEM } from '../../legacy/retiredGameSystem';
 import type { SystemPackage } from '../../utils/rules/packageDefinition';
 
+export { PACKAGE_RESOURCE_PARTS } from '../../utils/rules/packageSheet';
+
 /** The package format this version of CozyVTT reads. */
 export const PACKAGE_FORMAT = 1;
 
@@ -59,8 +61,6 @@ export const PACKAGE_DICE_CHECKS = ['d20-high', 'd100-under'] as const;
  */
 export const PACKAGE_RESERVED_IDS: readonly string[] = ['retired', 'converted', 'sections', 'id', 'constructor', 'prototype'];
 
-/** The parts of a resource a formula or a roll may read. */
-export const PACKAGE_RESOURCE_PARTS = ['current', 'maximum', 'temporary'] as const;
 
 /**
  * The reasons this schema gives in its own words. The reader passes these on
