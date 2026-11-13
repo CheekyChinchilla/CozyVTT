@@ -1272,6 +1272,15 @@ describe('the formula evaluator', () => {
     expect(read('backend/src/utils/formula.ts')).not.toMatch(/^\s*import\b|\brequire\(|\bimport\(/m);
   });
 
+  // A formula is text from a stranger. Nothing in the file may run text, build
+  // a pattern from it, or read a member by a name: every index is a number.
+  it('runs no text, builds no pattern and indexes by number alone', () => {
+    const source = read('backend/src/utils/formula.ts');
+    expect(source).not.toMatch(/\beval\b|\bFunction\b|RegExp|\.(match|matchAll|replace|replaceAll|search|split|test|exec)\(/);
+    const indexes = [...source.matchAll(/\w\[([^\]]+)\]/g)].map((m) => m[1]);
+    expect([...new Set(indexes)].sort()).toEqual(['0', '1', '2', 'next', 'placed']);
+  });
+
   it('answers to the same tests in both, the frontend\'s under one line importing Vitest', () => {
     expect(read('frontend/src/utils/__tests__/formula.test.ts'))
       .toBe(`import { describe, it, expect } from 'vitest';\n${read('backend/src/utils/__tests__/formula.test.ts')}`);
