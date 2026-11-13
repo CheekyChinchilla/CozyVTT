@@ -13,6 +13,7 @@ import {
 import {
   validateCharacterData,
   validateFlexibleSheet,
+  validateStoredSheet,
   sheetIssues,
   applyIdentityToSheet,
   sheetNameFor,
@@ -532,9 +533,7 @@ router.get('/:id/validate', authenticated, async (req: AuthenticatedRequest, res
     const ownSheet = (await isGmOf(userId, character.campaignId))
       ? sentSheet
       : sheetWithoutGmNotes(system, sentSheet);
-    const result = system
-      ? validateCharacterData(system, ownSheet)
-      : validateFlexibleSheet(ownSheet);
+    const result = validateStoredSheet(system, ownSheet);
     if (result.success) {
       return res.status(200).json({ isValid: true });
     }
@@ -644,33 +643,16 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     // before the upgrade or a script, is converted to the rebuilt sheet first.
     let sheetData: unknown = data;
     const sent = sheetAsSent(sheetSystem, data);
-    if (sheetSystem && data !== undefined) {
-      const validationResult = validateCharacterData(
-        sheetSystem,
-        migrateLegacySheetFields(sheetSystem, sent)
-      );
+    if (data !== undefined) {
+      const validationResult = validateStoredSheet(sheetSystem, migrateLegacySheetFields(sheetSystem, sent));
       if (!validationResult.success) {
         return res.status(400).json({
           error: 'Validation Error',
-          message: 'Character data does not match game system schema',
-          validationErrors: validationResult.errors.issues.map((issue) => ({
-            path: issue.path.join('.'),
-            message: issue.message,
-            code: issue.code,
-          })),
+          message: sheetSystem ? 'Character data does not match game system schema' : FLEXIBLE_SHEET_REFUSED,
+          validationErrors: sheetIssues(validationResult.errors),
         });
       }
       sheetData = validationResult.data;
-    } else if (data !== undefined) {
-      const flexible = validateFlexibleSheet(data);
-      if (!flexible.success) {
-        return res.status(400).json({
-          error: 'Validation Error',
-          message: FLEXIBLE_SHEET_REFUSED,
-          validationErrors: sheetIssues(flexible.errors),
-        });
-      }
-      sheetData = flexible.data;
     }
 
     // Build update data

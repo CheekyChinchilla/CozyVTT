@@ -7,7 +7,9 @@ import { SUPPORTED_GAME_SYSTEMS } from '../index';
 import { NO_SYSTEM, builtInEntries, systemEntry } from '../registry';
 import { NO_SYSTEM_RULES, systemRules } from '../../utils/rules/systemRules';
 import { resolveCharacterInitiative, resolveStatBlockInitiative } from '../../utils/rules/initiative';
-import { getBlankTemplate, getCharacterTemplate } from '../../utils/character-templates';
+import { getFifthEditionTemplate, getFifthEditionTemplates } from '../../utils/character-templates/fifthEdition-templates';
+import { getFantasyD20Template, getFantasyD20Templates } from '../../utils/character-templates/fantasyD20-templates';
+import { getHorrorD100Template, getHorrorD100Templates } from '../../utils/character-templates/horrorD100-templates';
 import { fifthEditionCharacterDataSchema } from '../../validators/game-systems/fifthEdition.schema';
 import { fantasyD20CharacterDataSchema } from '../../validators/game-systems/fantasyD20.schema';
 import { HorrorD100SheetSchema } from '../../validators/game-systems/horrorD100Sheet.schema';
@@ -82,13 +84,18 @@ describe('the game system registry', () => {
   });
 
   it('gives each system\'s starter templates, and none with no system', () => {
+    const shipped = {
+      FIFTH_EDITION: { all: getFifthEditionTemplates, get: getFifthEditionTemplate },
+      FANTASY_D20: { all: getFantasyD20Templates, get: getFantasyD20Template },
+      HORROR_D100: { all: getHorrorD100Templates, get: getHorrorD100Template },
+    };
     for (const { id, templates } of builtInEntries()) {
-      expect(templates.get('blank')).toEqual(getBlankTemplate(id));
-      expect(templates.get()).toEqual(getBlankTemplate(id));
-      expect(templates.all()).toEqual(builtInTemplates(id));
-      for (const template of builtInTemplates(id)) {
-        expect(templates.get(template.name)).toEqual(getCharacterTemplate(id, template.name));
-      }
+      expect(templates.all()).toEqual(shipped[id].all());
+      expect(templates.all().length).toBeGreaterThan(1);
+      expect(templates.all().every((template) => template.gameSystem === id)).toBe(true);
+      expect(templates.get()).toBe(shipped[id].get('blank'));
+      expect(templates.get('blank')).toBe(shipped[id].get('blank'));
+      expect(templates.get('blank')).toBe(templates.all()[0]);
     }
     expect(NO_SYSTEM.templates).toBeNull();
   });
