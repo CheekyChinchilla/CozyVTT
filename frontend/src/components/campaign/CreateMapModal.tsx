@@ -10,8 +10,8 @@ import { MapPin, Loader2, ZoomIn, ZoomOut, Sparkles } from 'lucide-react';
 import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, CreateMapRequest } from '@/types';
-import { AssetType, GameSystem } from '@/types';
-import { GAME_SYSTEM_SHORT_LABELS } from '@/constants/game-systems';
+import { AssetType } from '@/types';
+import { diagonalRuleNote } from '@/constants/game-systems';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
@@ -36,6 +36,10 @@ interface CreateMapModalProps {
 
 /** What a browser that made no PNG of the blank picture is told. */
 const NO_PICTURE_MADE = "This browser could not make the map's picture. Choose fewer squares and try again.";
+
+/** The line under each diagonal rule: the game systems whose default it is. */
+const FLAT_RULE_NOTE = diagonalRuleNote('flat');
+const ALTERNATING_RULE_NOTE = diagonalRuleNote('alternating');
 
 const count = (n: number) => n.toLocaleString('en-US');
 
@@ -498,7 +502,7 @@ export default function CreateMapModal({
                             <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
                               Flat — every square costs the same
                             </span>
-                            <p className="text-xs text-stone-gray/50">{GAME_SYSTEM_SHORT_LABELS[GameSystem.FIFTH_EDITION]} default</p>
+                            {FLAT_RULE_NOTE && <p className="text-xs text-stone-gray/50">{FLAT_RULE_NOTE}</p>}
                           </div>
                         </label>
                         <label className="flex items-start gap-3 cursor-pointer group">
@@ -515,7 +519,7 @@ export default function CreateMapModal({
                             <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
                               Alternating — {diagonalStepCosts(feetPerSquare, 'alternating').join('/')} ft diagonals
                             </span>
-                            <p className="text-xs text-stone-gray/50">{GAME_SYSTEM_SHORT_LABELS[GameSystem.FANTASY_D20]} default</p>
+                            {ALTERNATING_RULE_NOTE && <p className="text-xs text-stone-gray/50">{ALTERNATING_RULE_NOTE}</p>}
                           </div>
                         </label>
                       </div>

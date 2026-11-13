@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { CharacterData } from '@/types';
 import { GameSystem } from '@/types/gameSystem';
 import { FIFTH_EDITION_CONDITIONS, FIFTH_EDITION_EFFECTS } from '@/utils/conditions';
-import { NO_SYSTEM, GAME_CONTENT_NOTICES, builtInEntries, isKnownSystem, perSystem, systemEntry } from '../registry';
+import { NO_SYSTEM, GAME_CONTENT_NOTICES, SRD_CREATURES_SYSTEM, builtInEntries, isKnownSystem, perSystem, systemEntry } from '../registry';
 
 const IDS = ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100'];
 const NOT_SYSTEMS = [null, undefined, '', 'SOMETHING_ELSE', 'constructor', 'toString', '__proto__', 'fifth_edition'];
@@ -118,6 +118,28 @@ describe('each entry', () => {
     ]);
   });
 
+  it('names the diagonal rule a map\'s settings call its default, where they call either so', () => {
+    expect([...IDS, null, 'SOMETHING_ELSE'].map((id) => systemEntry(id).diagonalRule)).toEqual(['flat', 'alternating', null, null, null]);
+  });
+
+  it('says how a creature\'s numbers are written: no system\'s as 5E\'s', () => {
+    expect([...IDS, null, 'SOMETHING_ELSE'].map((id) => systemEntry(id).creatureModel))
+      .toEqual(['derived', 'fantasyD20', 'printed', 'derived', 'derived']);
+  });
+
+  it('names a stat block\'s score slots where they are not the slots\' own: POW for Wisdom\'s in Horror d100', () => {
+    expect([...IDS, null].map((id) => systemEntry(id).creatureScoreNames)).toEqual([{}, {}, { wis: 'POW' }, {}]);
+  });
+
+  it('says whether a stat block\'s rolls have a structure of its own', () => {
+    expect([...IDS, null, 'SOMETHING_ELSE'].map((id) => systemEntry(id).creatureRollsModelled)).toEqual([true, true, false, false, false]);
+  });
+
+  it('gives no system the creatures of 5E, which the bundled ones are written for', () => {
+    expect(NO_SYSTEM.creatureSystem).toBe('FIFTH_EDITION');
+    expect(SRD_CREATURES_SYSTEM).toBe(systemEntry('FIFTH_EDITION'));
+  });
+
   it('leaves a Horror d100 template\'s conversion record out of the sheet a new character starts from, and nothing else', () => {
     const record = { from: 1, at: '2026-11-12T08:30:00.000Z' };
     const sheet = { characterName: 'Old template', converted: record };
@@ -185,6 +207,10 @@ describe('whichever file is loaded first', () => {
     '@/game-systems/entry',
     '@/game-systems/conditionLists',
     '@/game-systems/sheetRolls',
+    '@/game-systems/creatureRolls',
+    '@/game-systems/statBlocks',
+    '@/components/campaign/npc-stat-blocks/creatureModel',
+    '@/utils/npcRolls',
     '@/constants/game-systems',
     '@/constants/gameContentNotices',
     '@/utils/characterRolls',
@@ -212,6 +238,14 @@ describe('whichever file is loaded first', () => {
       expect(sheetRolls(id, { sections: [] }).hitDice).toEqual([]);
       expect(getCharacterRolls(id, { sections: [] }).hitDice).toEqual([]);
     }
+    const { creatureRolls } = await import('../creatureRolls');
+    const { buildNpcRolls } = await import('@/utils/npcRolls');
+    const block = { ac: 10, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } };
+    for (const id of ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100', null]) {
+      expect(creatureRolls(id, block).abilities).toHaveLength(id === 'HORROR_D100' ? 0 : 6);
+      expect(buildNpcRolls(block, id)).toEqual(creatureRolls(id, block));
+    }
+    expect(constants.diagonalRuleNote('flat')).toBe('5E default');
   });
 });
 
@@ -225,5 +259,26 @@ describe('the rolls of a sheet', () => {
     expect(sheetRolls('FANTASY_D20', sheet({ attributes: { strength: { modifier: 4 } } })).abilities[0].expression).toBe('1d20+4');
     expect(sheetRolls('HORROR_D100', sheet({ characteristics: { STR: 12 } })).abilities[0].expression).toBe('1d100');
     for (const value of NOT_SYSTEMS) expect(sheetRolls(value, sheet({ stats: { strength: { modifier: 3 } } }))).toEqual(empty);
+  });
+});
+
+describe('the rolls of a creature\'s stat block', () => {
+  it('are each system\'s own, and 5E\'s for no system or a value that is no system', async () => {
+    const { creatureRolls } = await import('../creatureRolls');
+    const block = { ac: 12, speed: '30 ft.', abilities: { str: 16, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, savingThrows: { will: 4 } };
+    const saves = (system: string | null | undefined) => creatureRolls(system, block).savingThrows.map((roll) => roll.label);
+    const fifthEdition = ['Strength Save +3', 'Dexterity Save +0', 'Constitution Save +0', 'Intelligence Save +0', 'Wisdom Save +0', 'Charisma Save +0'];
+    expect(saves('FIFTH_EDITION')).toEqual(fifthEdition);
+    expect(saves('FANTASY_D20')).toEqual(['Will +4']);
+    expect(creatureRolls('HORROR_D100', block)).toEqual({ abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] });
+    for (const value of NOT_SYSTEMS) expect(saves(value)).toEqual(fifthEdition);
+  });
+});
+
+describe('the note under a diagonal rule', () => {
+  it('names the systems whose default the rule is', async () => {
+    const { diagonalRuleNote } = await import('@/constants/game-systems');
+    expect(diagonalRuleNote('flat')).toBe('5E default');
+    expect(diagonalRuleNote('alternating')).toBe('ORC d20 default');
   });
 });

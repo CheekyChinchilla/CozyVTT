@@ -163,7 +163,7 @@ import { mapImageState, pictureFor, PICTURE_DECODE_WAIT_MS, type LoadedPicture }
 import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
 import { playedGameSystem } from '@/constants/game-systems';
-import { systemEntry } from '@/game-systems/registry';
+import { NO_SYSTEM, systemEntry } from '@/game-systems/registry';
 
 /** Returns the accent color for the spirit layer style string. Used for spirit token ring. */
 function getSpiritAccentColor(style: string | null | undefined): string {
@@ -5367,7 +5367,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
         return (
           <NpcRollPicker
             token={npcToken}
-            gameSystem={playedGameSystem(campaign?.gameSystem) ?? 'FIFTH_EDITION'}
+            gameSystem={playedGameSystem(campaign?.gameSystem) ?? NO_SYSTEM.creatureSystem}
             anchorX={npcRollPicker.at.x}
             anchorY={npcRollPicker.at.y}
             onRoll={(expression, purpose, characterName) =>

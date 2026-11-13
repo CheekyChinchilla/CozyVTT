@@ -32,5 +32,9 @@ export const fantasyD20: BuiltInSystemEntry = {
   conditions: [],
   effects: [],
   coneRule: 'quarter-circle',
+  diagonalRule: 'alternating',
+  creatureModel: 'fantasyD20',
+  creatureScoreNames: {},
+  creatureRollsModelled: true,
   sheetForNewCharacter: (sheet) => sheet,
 };

@@ -32,5 +32,9 @@ export const fifthEdition: BuiltInSystemEntry = {
   conditions: FIFTH_EDITION_CONDITIONS,
   effects: FIFTH_EDITION_EFFECTS,
   coneRule: 'width-equals-distance',
+  diagonalRule: 'flat',
+  creatureModel: 'derived',
+  creatureScoreNames: {},
+  creatureRollsModelled: true,
   sheetForNewCharacter: (sheet) => sheet,
 };

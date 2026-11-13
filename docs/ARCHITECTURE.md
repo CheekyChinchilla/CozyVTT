@@ -317,12 +317,15 @@ src/
 │                      page's breakpoints (layout.ts: COMPACT_LAYOUT_QUERY, SHORT_SCREEN_QUERY, SIDEWAYS_QUERY)
 ├── game-systems/      registry.ts: one entry for each game system, and one for no system, holding
 │                      what the page knows of it (its names and badge tint, its credits, the starting
-│                      sheets it offers, its roll modes, its conditions, the shape of its cones), which
-│                      labels, badges, the roll pickers, the token editor and the map ask;
+│                      sheets it offers, its roll modes, its conditions, the shape of its cones, how
+│                      its creatures' numbers are written), which labels, badges, the roll pickers,
+│                      the token editor, the creature screens and the map ask;
 │                      conditionLists.ts holds the condition lists the entries name. Beside it,
 │                      each with one answer for every system: sheetRolls.ts (the rolls of a sheet),
-│                      sheetPages.tsx (the sheet the character page draws, loaded when first drawn)
-│                      and sheetWindows.tsx (the sheets the two windows over a character draw)
+│                      sheetPages.tsx (the sheet the character page draws, loaded when first drawn),
+│                      sheetWindows.tsx (the sheets the two windows over a character draw),
+│                      creatureRolls.ts (the rolls of a creature's stat block) and statBlocks.tsx
+│                      (the stat block a creature is shown in)
 ├── stores/
 │   ├── paintStore.ts  Mapmaker's state the rest of the page reads: the map with paint open, whether it is not saved, and the map to open with Mapmaker on
 │   └── gameStore.ts   Zustand store for live socket-fed session state (token positions, combat/initiative, hit points, who is online, the current map's drawings), plus the page's own hover cross-highlight, selected token, open session tab and the chat's unread count
@@ -1299,7 +1302,7 @@ See [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the step-by-step guide.
 
 ### How It Works
 
-Each game system is a set of coordinated files that must be kept in sync. The server wires them in through the system's entry in `game-systems/registry.ts` and its rules in `utils/rules/systemRules.ts`, a file both projects hold, which the files both projects hold for hit points, initiative and a stat block's bounds ask too; the frontend's own files, through the system's entry in its own registry, `frontend/src/game-systems/registry.ts`, and the files beside it that hold its sheets and rolls; the creature screens still name each system in a `switch` (see [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the exact list):
+Each game system is a set of coordinated files that must be kept in sync. The server wires them in through the system's entry in `game-systems/registry.ts` and its rules in `utils/rules/systemRules.ts`, a file both projects hold, which the files both projects hold for hit points, initiative and a stat block's bounds ask too; the frontend's own files, through the system's entry in its own registry, `frontend/src/game-systems/registry.ts`, and the files beside it that hold its sheets, its rolls and its creatures' stat blocks and rolls (see [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the exact list):
 
 ```
 Backend                              Frontend
@@ -1317,14 +1320,16 @@ utils/character-templates/            {System}CharacterSheet.tsx  ← the sheet
 prisma/schema.prisma                game-systems/registry.ts
   The GameSystem enum, which          The system's entry: labels, tint,
   game-systems/index.ts re-exports    credits, starting sheets, roll modes,
-                                      conditions and cone rule, which
-game-systems/registry.ts              constants/game-systems.ts builds the
-  The system's entry: its rules,      labels and the creation-dropdown
-  schema and templates                options from
+                                      conditions, cone rule and creature
+game-systems/registry.ts              model, which constants/game-systems.ts
+  The system's entry: its rules,      builds the labels and the
+  schema and templates                creation-dropdown options from
 
 utils/rules/systemRules.ts          game-systems/sheetRolls.ts,
-  The system's rules                  sheetPages.tsx, sheetWindows.tsx
-                                      The system's rolls and its sheets
+  The system's rules                  sheetPages.tsx, sheetWindows.tsx,
+                                      creatureRolls.ts, statBlocks.tsx
+                                      The system's rolls and sheets, and
+                                      its creatures' rolls and stat blocks
 
                                     types/gameSystem.ts
                                       The frontend's GameSystem enum

@@ -5,7 +5,7 @@
  * is where a label, a tint or a description is written.
  */
 
-import type { GameSystem } from '../types';
+import type { CampaignMap, GameSystem } from '../types';
 import { NO_SYSTEM, builtInEntries, isKnownSystem, perSystem, type SystemTint } from '../game-systems/registry';
 
 /**
@@ -112,4 +112,14 @@ export function gameSystemName(gameSystem: GameSystem | string | null | undefine
  */
 export function playedGameSystem(gameSystem: GameSystem | string | null | undefined): GameSystem | null {
   return isGameSystem(gameSystem) ? gameSystem : null;
+}
+
+/**
+ * The line under a diagonal rule in a map's settings: the systems whose
+ * default the rule is, by their short labels. Null for a rule that is no
+ * system's default.
+ */
+export function diagonalRuleNote(rule: CampaignMap['diagonalRule']): string | null {
+  const systems = builtInEntries().filter((entry) => entry.diagonalRule === rule).map((entry) => entry.shortLabel);
+  return systems.length > 0 ? `${systems.join(', ')} default` : null;
 }

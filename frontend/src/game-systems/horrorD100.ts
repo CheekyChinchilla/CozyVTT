@@ -1,3 +1,6 @@
+// This file holds material under the ORC License, beside CozyVTT's own code under the AGPL-3.0.
+// See GAME_CONTENT_NOTICES.md for the notice and credits.
+
 /** The registry's entry for Horror d100 (registry.ts). */
 
 import { GameSystem } from '@/types/gameSystem';
@@ -41,5 +44,12 @@ export const horrorD100: BuiltInSystemEntry = {
   conditions: HORROR_D100_CONDITION_LABELS,
   effects: [],
   coneRule: 'width-equals-distance',
+  diagonalRule: null,
+  creatureModel: 'printed',
+  // A creature keeps its characteristics in the six score slots: POW in
+  // Wisdom's, and CHA in Charisma's, which the slot's own name gives.
+  creatureScoreNames: { wis: 'POW' },
+  // A stat block holds nothing a d100 roll is made from: the picker offers a custom roll.
+  creatureRollsModelled: false,
   sheetForNewCharacter: withoutConversionRecord,
 };
