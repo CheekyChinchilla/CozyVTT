@@ -272,7 +272,7 @@ function horrorD100Dexterity(data: unknown): number {
 }
 
 // ---------------------------------------------------------------------------
-// Each system's answer, which rules/systemRules.ts gives as that system's
+// Each system's initiative rule, which its rules in rules/systemRules.ts name
 // ---------------------------------------------------------------------------
 
 /** A 5E character's initiative, from their sheet: a d20, or two keeping the higher with advantage. */
