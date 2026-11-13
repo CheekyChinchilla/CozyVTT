@@ -6,12 +6,13 @@
  * holds the three together and reads this file as text, so each line is a
  * template literal on a line of its own.
  *
+ * Each game system's lines are its entry's in the registry
+ * (game-systems/registry.ts), which lists them under the system's name as
+ * GAME_CONTENT_NOTICES. This file imports nothing, so the entries can.
+ *
  * A line that names a licensor is the credit its licence asks for, kept
  * exactly as the licensor gives it.
  */
-
-import { GameSystem } from '@/types/gameSystem';
-import { GAME_SYSTEM_LABELS } from './game-systems';
 
 /** The sentence the SRD 5.1 asks every work that uses it to carry, as the SRD writes it. */
 export const SRD_ATTRIBUTION =
@@ -29,34 +30,27 @@ export const SRD_MODIFIED =
 const BASED_ON =
   `This product is based on the following Licensed Material:`;
 
-/** Each game system's credits, in the order the systems are offered. */
-export const GAME_CONTENT_NOTICES: readonly { system: string; lines: readonly string[] }[] = [
-  {
-    system: GAME_SYSTEM_LABELS[GameSystem.FIFTH_EDITION],
-    lines: [
-      SRD_ATTRIBUTION,
-      SRD_MODIFIED,
-      `The creatures an administrator imports reach CozyVTT through Open5e (https://open5e.com), a community project that serves the SRD 5.1 in a structured form. Our thanks to the people who maintain it.`,
-    ],
-  },
-  {
-    system: GAME_SYSTEM_LABELS[GameSystem.FANTASY_D20],
-    lines: [
-      `This product is licensed under the ORC License located at the Library of Congress at TX 9-307-067 and available online at various locations including https://paizo.com/orclicense, https://azoralaw.com/orclicense and others. All warranties are disclaimed as set forth therein.`,
-      BASED_ON,
-      `Pathfinder Player Core © 2023 Paizo Inc., Designed by Logan Bonner, Jason Bulmahn, Stephen Radney-MacFarland, and Mark Seifter. Authors: Alexander Augunas, Kate Baker, Logan Bonner, Jason Bulmahn, Carlos Cabrera, Calder CaDavid, James Case, Eleanor Ferron, Steven Hammond, Joan Hong, Vanessa Hoskins, James Jacobs, Jenny Jarzabski, Erik Keith, Dustin Knight, Lyz Liddell, Luis Loza, Patchen Mortimer, Dennis Muldoon, Stephen Radney-MacFarland, Mikhail Rekun, David N. Ross, Michael Sayre, Mark Seifter, Kendra Leigh Speedling, Mark Thompson, Clark Valentine, Andrew White, Landon Winkler, and Linda Zayas-Palmer`,
-      `Pathfinder GM Core © 2023 Paizo Inc., Designed by Logan Bonner and Mark Seifter. Authors: Amirali Attar Olyaee, Logan Bonner, Creighton Broadhurst, Jason Bulmahn, James Case, Jesse Decker, Eleanor Ferron, Fabby Garza Marroquín, Jaym Gates, Matthew Goetz, James Jacobs, Brian R. James, Jenny Jarzabski, Dustin Knight, Jason LeMaitre, Lyz Liddell, Luis Loza, Ron Lundeen, Stephen Radney-MacFarland, David N. Ross, Michael Sayre, Mark Seifter, Owen K.C. Stephens, Amber Stewart, Clark Valentine, Landon Winkler, and Linda Zayas-Palmer`,
-    ],
-  },
-  {
-    system: GAME_SYSTEM_LABELS[GameSystem.HORROR_D100],
-    lines: [
-      `This product is licensed under the ORC License held in the Library of Congress at TX 9-307-067 and available online at various locations including www.chaosium.com/orclicense, www.azoralaw.com/orclicense, www.gencon.com/orclicense and others. All warranties are disclaimed as set forth therein.`,
-      BASED_ON,
-      `"Basic Roleplaying: Universal Game Engine," copyright © 2024 Chaosium Inc., by Jason Durall and Steve Perrin.`,
-      `CozyVTT's Horror d100 sheet follows this document's rules for a character, in CozyVTT's own words.`,
-    ],
-  },
+/** The credits of 5E's rules. */
+export const FIFTH_EDITION_NOTICE: readonly string[] = [
+  SRD_ATTRIBUTION,
+  SRD_MODIFIED,
+  `The creatures an administrator imports reach CozyVTT through Open5e (https://open5e.com), a community project that serves the SRD 5.1 in a structured form. Our thanks to the people who maintain it.`,
+];
+
+/** The credits of Fantasy d20's rules. */
+export const FANTASY_D20_NOTICE: readonly string[] = [
+  `This product is licensed under the ORC License located at the Library of Congress at TX 9-307-067 and available online at various locations including https://paizo.com/orclicense, https://azoralaw.com/orclicense and others. All warranties are disclaimed as set forth therein.`,
+  BASED_ON,
+  `Pathfinder Player Core © 2023 Paizo Inc., Designed by Logan Bonner, Jason Bulmahn, Stephen Radney-MacFarland, and Mark Seifter. Authors: Alexander Augunas, Kate Baker, Logan Bonner, Jason Bulmahn, Carlos Cabrera, Calder CaDavid, James Case, Eleanor Ferron, Steven Hammond, Joan Hong, Vanessa Hoskins, James Jacobs, Jenny Jarzabski, Erik Keith, Dustin Knight, Lyz Liddell, Luis Loza, Patchen Mortimer, Dennis Muldoon, Stephen Radney-MacFarland, Mikhail Rekun, David N. Ross, Michael Sayre, Mark Seifter, Kendra Leigh Speedling, Mark Thompson, Clark Valentine, Andrew White, Landon Winkler, and Linda Zayas-Palmer`,
+  `Pathfinder GM Core © 2023 Paizo Inc., Designed by Logan Bonner and Mark Seifter. Authors: Amirali Attar Olyaee, Logan Bonner, Creighton Broadhurst, Jason Bulmahn, James Case, Jesse Decker, Eleanor Ferron, Fabby Garza Marroquín, Jaym Gates, Matthew Goetz, James Jacobs, Brian R. James, Jenny Jarzabski, Dustin Knight, Jason LeMaitre, Lyz Liddell, Luis Loza, Ron Lundeen, Stephen Radney-MacFarland, David N. Ross, Michael Sayre, Mark Seifter, Owen K.C. Stephens, Amber Stewart, Clark Valentine, Landon Winkler, and Linda Zayas-Palmer`,
+];
+
+/** The credits of Horror d100's rules. */
+export const HORROR_D100_NOTICE: readonly string[] = [
+  `This product is licensed under the ORC License held in the Library of Congress at TX 9-307-067 and available online at various locations including www.chaosium.com/orclicense, www.azoralaw.com/orclicense, www.gencon.com/orclicense and others. All warranties are disclaimed as set forth therein.`,
+  BASED_ON,
+  `"Basic Roleplaying: Universal Game Engine," copyright © 2024 Chaosium Inc., by Jason Durall and Steve Perrin.`,
+  `CozyVTT's Horror d100 sheet follows this document's rules for a character, in CozyVTT's own words.`,
 ];
 
 /** What the ORC licence asks CozyVTT to say of its own material, beside the two ORC notices. */

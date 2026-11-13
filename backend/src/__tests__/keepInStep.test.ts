@@ -1272,6 +1272,7 @@ describe('a game system is named only by its registry', () => {
     { pattern: /(fifthEdition|fantasyD20|horrorD100)[^/]*$/i, reason: 'a file belonging to one system' },
     { pattern: /\/(fifth-edition|fantasy-d20|horror-d100)\//, reason: 'a folder belonging to one system' },
     { pattern: /^frontend\/src\/types\/gameSystem\.ts$/, reason: 'the frontend\'s list of systems' },
+    { pattern: /^frontend\/src\/types\/game-systems\/index\.ts$/, reason: 'the sheet type of each system, by system' },
     { pattern: /^backend\/src\/services\/creatureSeed\.ts$/, reason: 'the bundled creatures, which are 5E content' },
   ];
 
@@ -1297,14 +1298,8 @@ describe('a game system is named only by its registry', () => {
     'frontend/src/components/character/CharacterSheetEditorModal.tsx',
     'frontend/src/components/character/CharacterSheetViewerModal.tsx',
     'frontend/src/components/character/NewCharacterModal.tsx',
-    'frontend/src/constants/game-systems.ts',
-    'frontend/src/constants/gameContentNotices.ts',
     'frontend/src/pages/CharacterTemplatesPage.tsx',
-    'frontend/src/types/game-systems/index.ts',
-    'frontend/src/utils/characterRolls.ts',
-    'frontend/src/utils/conditions.ts',
     'frontend/src/utils/npcRolls.ts',
-    'frontend/src/utils/rollModes.ts',
   ];
 
   const ids = SUPPORTED_GAME_SYSTEMS.join('|');

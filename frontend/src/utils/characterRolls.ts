@@ -5,6 +5,7 @@ import type { CharacterData } from '@/types';
 import { hitDieExpression, hitDiceMaximum, spendRoll, canSpendHitDie } from './hitDice';
 import { isValidDiceExpression } from './diceExpression';
 import { attackPurpose, damagePurpose, strikePurpose } from './rollPurposes';
+import { sheetRolls } from '@/game-systems/sheetRolls';
 
 // Re-exported so the many callers that reach for it here keep working.
 export { isValidDiceExpression };
@@ -507,26 +508,38 @@ function extractHorrorD100Rolls(data: HorrorD100Sheet): CharacterRolls {
 // has no initiative roll at all. It now lives in utils/rules/initiative.ts,
 // duplicated to the backend so the server can decide what is actually rolled.
 
+/** No rolls at all: what a sheet with no game system offers. */
+export function noCharacterRolls(): CharacterRolls {
+  return { abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] };
+}
+
+// game-systems/sheetRolls.ts hands each system's sheets to one of these
+// three. The system decides which shape `data` is in, so each asserts the one
+// its system stores.
+
+/** The rolls of a 5E sheet. */
+export function fifthEditionCharacterRolls(data: CharacterData): CharacterRolls {
+  return extractFifthEditionRolls(data as FifthEditionCharacterData);
+}
+
+/** The rolls of a Fantasy d20 sheet. */
+export function fantasyD20CharacterRolls(data: CharacterData): CharacterRolls {
+  return extractFantasyD20Rolls(data as FantasyD20CharacterData);
+}
+
+/** The rolls of a Horror d100 sheet. */
+export function horrorD100CharacterRolls(data: CharacterData): CharacterRolls {
+  return extractHorrorD100Rolls(data as HorrorD100Sheet);
+}
+
 /**
  * Extract all rollable options from a character's data.
  *
- * @param gameSystem  The character's game system string (e.g. "FIFTH_EDITION")
+ * @param gameSystem  The character's game system, as stored; null for none
  * @param data        The raw `character.data` JSON object
  * @returns           Structured roll options grouped by category
  */
 export function getCharacterRolls(gameSystem: string | null, data: CharacterData | null | undefined): CharacterRolls {
-  if (!data) return { abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] };
-
-  // The system decides which shape `data` is in, which is exactly what the
-  // switch below is establishing — so each branch asserts the one it selected.
-  switch (gameSystem) {
-    case 'FIFTH_EDITION':
-      return extractFifthEditionRolls(data as FifthEditionCharacterData);
-    case 'FANTASY_D20':
-      return extractFantasyD20Rolls(data as FantasyD20CharacterData);
-    case 'HORROR_D100':
-      return extractHorrorD100Rolls(data as HorrorD100Sheet);
-    default:
-      return { abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] };
-  }
+  if (!data) return noCharacterRolls();
+  return sheetRolls(gameSystem, data);
 }

@@ -62,8 +62,11 @@ describe('5E conditions have a single source', () => {
   });
 
   it('gives the token editor the 5E list in a 5E campaign', () => {
-    const source = readFileSync(path.join(FRONTEND, 'utils/conditions.ts'), 'utf8');
-    expect(source).toMatch(/case GameSystem\.FIFTH_EDITION:\s*return FIFTH_EDITION_CONDITIONS;/);
+    // conditionsOffered answers with the conditions of the system's entry in the registry.
+    expect(readFileSync(path.join(FRONTEND, 'utils/conditions.ts'), 'utf8')).toMatch(/return systemEntry\(gameSystem\)\.conditions;/);
+    const entry = readFileSync(path.join(FRONTEND, 'game-systems/fifthEdition.ts'), 'utf8');
+    expect(entry).toMatch(/id: GameSystem\.FIFTH_EDITION,/);
+    expect(entry).toMatch(/get conditions\(\) \{\s*return FIFTH_EDITION_CONDITIONS;/);
   });
 
   it('the shared list holds all fifteen conditions', () => {

@@ -9,28 +9,24 @@
  */
 
 import { withAdvantage, withDisadvantage } from './characterRolls';
+import { systemEntry } from '@/game-systems/registry';
+import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
 
 export type RollMode = 'normal' | 'advantage' | 'disadvantage';
 
 /** The three, in the order every selector lists them. */
 export const ROLL_MODES: readonly RollMode[] = ['normal', 'advantage', 'disadvantage'];
 
-const DEFAULT_LABELS: Record<RollMode, string> = { normal: 'Normal', advantage: 'Advantage', disadvantage: 'Disadvantage' };
-
-// The selector is hidden for Horror d100 (systemSupportsAdvantage), so a
-// roll there is always Normal, and it takes the default names.
-const MODE_LABELS: Record<string, Record<RollMode, string>> = {
-  FIFTH_EDITION: DEFAULT_LABELS,
-  FANTASY_D20: { normal: 'Normal', advantage: 'Fortune', disadvantage: 'Misfortune' },
-};
-
+// No selector is shown for a system with no modes of its own
+// (systemSupportsAdvantage), so a roll there is always Normal, and it takes
+// the standard names.
 export function getModeLabels(gameSystem: string | null): Record<RollMode, string> {
-  return MODE_LABELS[gameSystem ?? ''] ?? DEFAULT_LABELS;
+  return systemEntry(gameSystem).rollModes ?? STANDARD_ROLL_MODE_LABELS;
 }
 
 /** Whether the system rolls a d20 twice for advantage or disadvantage, so the selector is shown. */
 export function systemSupportsAdvantage(gameSystem: string | null): boolean {
-  return gameSystem === 'FIFTH_EDITION' || gameSystem === 'FANTASY_D20';
+  return systemEntry(gameSystem).rollModes !== null;
 }
 
 /**

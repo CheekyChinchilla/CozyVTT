@@ -15,7 +15,8 @@ import { Info } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import NoticeText from '@/components/common/NoticeText';
-import { COZYVTT_ORC_STATEMENTS, GAME_CONTENT_NOTICES, INDEPENDENT_PRODUCT } from '@/constants/gameContentNotices';
+import { COZYVTT_ORC_STATEMENTS, INDEPENDENT_PRODUCT } from '@/constants/gameContentNotices';
+import { GAME_CONTENT_NOTICES } from '@/game-systems/registry';
 import { cn } from '@/utils/cn';
 
 /** The licence's text, which the window links. */

@@ -17,7 +17,8 @@
  * reminder: hovering a token names its conditions in full.
  */
 
-import { GameSystem } from '@/types/gameSystem';
+import type { GameSystem } from '@/types/gameSystem';
+import { systemEntry } from '@/game-systems/registry';
 import type { HorrorD100SheetConditions } from '@/types/game-systems/horrorD100Sheet';
 
 /**
@@ -102,14 +103,7 @@ export const HORROR_D100_CONDITIONS: readonly { key: keyof HorrorD100SheetCondit
  * also type a condition of their own.
  */
 export function conditionsOffered(gameSystem: GameSystem | null): readonly string[] {
-  switch (gameSystem) {
-    case GameSystem.FIFTH_EDITION:
-      return FIFTH_EDITION_CONDITIONS;
-    case GameSystem.HORROR_D100:
-      return HORROR_D100_CONDITIONS.map((condition) => condition.label);
-    default:
-      return [];
-  }
+  return systemEntry(gameSystem).conditions;
 }
 
 /**
@@ -117,7 +111,7 @@ export function conditionsOffered(gameSystem: GameSystem | null): readonly strin
  * game system: 5E's, and none in any other.
  */
 export function effectsOffered(gameSystem: GameSystem | null): readonly string[] {
-  return gameSystem === GameSystem.FIFTH_EDITION ? FIFTH_EDITION_EFFECTS : [];
+  return systemEntry(gameSystem).effects;
 }
 
 /**
