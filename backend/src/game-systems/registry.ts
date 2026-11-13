@@ -121,6 +121,9 @@ const BUILT_IN: Readonly<Record<BuiltInSystemId, BuiltInSystemEntry>> = {
     sheetSchema: fifthEditionCharacterDataSchema,
     templates: { get: getFifthEditionTemplate, all: getFifthEditionTemplates },
     sheetConversion: null,
+    // Called through, here and below: utils/sheetFieldMigrations.ts asks this
+    // module for an entry, so its functions may not be there yet when this
+    // one loads.
     oldFields: {
       has: (sheet) => fifthEditionHasOldFields(sheet),
       migrate: (sheet) => migrateFifthEdition(sheet, []),

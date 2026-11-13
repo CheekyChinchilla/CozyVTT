@@ -16,19 +16,24 @@
  */
 
 import type { Prisma } from '@prisma/client';
-import { isSupportedGameSystem, type GameSystem, type SupportedGameSystem } from '../game-systems';
+import type { GameSystem } from '../game-systems';
+import { systemEntry } from '../game-systems/registry';
 import { prisma } from '../config/database';
 import { toJson } from './prisma-json';
-import { sheetAsRead } from '../legacy/sheetConversion';
 
-/** The sheet field that is the GM's alone, by game system. */
-const GM_ONLY_FIELD: Partial<Record<SupportedGameSystem, string>> = {
-  HORROR_D100: 'notes',
-};
-
-/** The GM-only field of a stored row's system, if it has one. */
+/**
+ * The GM-only field of a stored row's system, if it has one. A system's
+ * rules list its GM-only fields as top-level keys of the sheet; none lists
+ * more than one, and the functions here handle one.
+ */
 function gmOnlyField(gameSystem: GameSystem | null): string | undefined {
-  return isSupportedGameSystem(gameSystem) ? GM_ONLY_FIELD[gameSystem] : undefined;
+  const [field] = systemEntry(gameSystem).rules.gmOnlyFields;
+  return field;
+}
+
+/** A stored sheet as it is read: one in an older shape converted in memory, nothing written. */
+function sheetAsRead(gameSystem: GameSystem | null, data: Prisma.JsonValue): Prisma.JsonValue {
+  return systemEntry(gameSystem).sheetConversion?.asRead(data) ?? data;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -64,7 +69,7 @@ export function characterForReader<C extends { gameSystem: GameSystem | null; da
   stored: C,
   isGm: boolean
 ): C {
-  // A sheet still in an older shape is sent converted (legacy/sheetConversion.ts).
+  // A sheet still in an older shape is sent converted.
   const data = sheetAsRead(stored.gameSystem, stored.data);
   const character = data === stored.data ? stored : { ...stored, data };
   const field = gmOnlyField(character.gameSystem);

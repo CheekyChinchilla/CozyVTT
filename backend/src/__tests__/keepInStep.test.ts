@@ -1286,7 +1286,6 @@ describe('a game system is named only by its registry', () => {
     'backend/src/utils/characterHp.ts',
     'backend/src/utils/rules/hitPoints.ts',
     'backend/src/utils/rules/initiative.ts',
-    'backend/src/utils/sheetFieldMigrations.ts',
     'backend/src/validators/statBlockLimits.ts',
     'backend/src/websocket/handlers/characters.ts',
     'frontend/src/components/campaign/CharacterRollPicker.tsx',
@@ -1347,6 +1346,26 @@ describe('a game system is named only by its registry', () => {
   it('and a file not yet moved still names one, and is not an allowed one', () => {
     expect(NOT_YET_MOVED.filter((rel) => !naming.includes(rel) || allowed(rel))).toEqual([]);
     expect(NOT_YET_MOVED.filter((rel, i) => NOT_YET_MOVED.indexOf(rel) !== i)).toEqual([]);
+  });
+
+  /**
+   * The conversion of sheets an older version stored (legacy/sheetConversion.ts)
+   * is the Horror d100 entry's: anything else asks the entry for it. These
+   * still call it themselves, and only leave this list.
+   */
+  const CONVERSION_NOT_YET_MOVED = [
+    'backend/src/routes/campaigns.ts',
+    'backend/src/scripts/migrate-characters.ts',
+    'backend/src/scripts/validate-characters.ts',
+    'backend/src/websocket/handlers/characters.ts',
+    'backend/src/websocket/handlers/initiative.ts',
+  ];
+
+  it('and stored sheets are converted through its entry alone', () => {
+    const converting = sourceFiles('backend/src')
+      .filter((rel) => /from '[./]+\/legacy\/sheetConversion'/.test(read(rel)))
+      .filter((rel) => rel !== 'backend/src/game-systems/registry.ts');
+    expect(converting).toEqual(CONVERSION_NOT_YET_MOVED);
   });
 });
 

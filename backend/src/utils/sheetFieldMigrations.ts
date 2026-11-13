@@ -22,6 +22,7 @@
  */
 
 import { collectSheetFeatures, mergeFeatureEntries, readFeatureEntries } from './featureEntries';
+import { systemEntry } from '../game-systems/registry';
 
 export type Sheet = Record<string, unknown>;
 
@@ -430,36 +431,16 @@ export function horrorD100HasOldFields(sheet: Sheet): boolean {
   return 'player' in sheet;
 }
 
-function hasLegacyFields(gameSystem: string, sheet: Sheet): boolean {
-  switch (gameSystem) {
-    case 'FIFTH_EDITION':
-      return fifthEditionHasOldFields(sheet);
-    case 'FANTASY_D20':
-      return fantasyD20HasOldFields(sheet);
-    case 'HORROR_D100':
-      return horrorD100HasOldFields(sheet);
-    default:
-      return false;
-  }
-}
-
 /**
  * A sheet with any pre-1.3.0 fields moved to where the sheet reads them.
  *
  * Anything that is not a sheet, a system with no older shape, and a sheet with
- * no older fields come back as they were, the same value.
+ * no older fields come back as they were, the same value. Which fields a
+ * system's older sheets carried, and how they move, its registry entry says.
  */
 export function migrateLegacySheetFields(gameSystem: string | null | undefined, data: unknown): unknown {
-  if (!gameSystem || !isSheet(data) || !hasLegacyFields(gameSystem, data)) return data;
-  const notes: string[] = [];
-  switch (gameSystem) {
-    case 'FIFTH_EDITION':
-      return migrateFifthEdition(data, notes);
-    case 'FANTASY_D20':
-      return migrateFantasyD20(data, notes);
-    case 'HORROR_D100':
-      return migrateHorrorD100(data, notes);
-    default:
-      return data;
-  }
+  if (!gameSystem || !isSheet(data)) return data;
+  const { oldFields } = systemEntry(gameSystem);
+  if (!oldFields || !oldFields.has(data)) return data;
+  return oldFields.migrate(data);
 }
