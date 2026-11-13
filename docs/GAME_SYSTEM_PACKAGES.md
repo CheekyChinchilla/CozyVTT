@@ -8,7 +8,7 @@ Three things to know before you start:
 
 - **A package is data.** It holds no program code, no pictures and no web addresses. Every name and label in it is shown as plain text.
 - **A package is its author's content.** CozyVTT ships none: the only package in this repository is the example on this page, for a game invented to show the format.
-- **Whoever installs a package is responsible for having the right to use it** on their CozyVTT instance. If your package describes a game someone else wrote, check that its licence lets you. The `licence` key is where the package says what its terms are.
+- **The administrator who installs a package is responsible for having the right to use it** on their CozyVTT instance.
 
 ---
 
@@ -90,7 +90,7 @@ These are the keys at the top of the file. A key marked *required* must be there
 | Key | | What it holds |
 |---|---|---|
 | `cozyVttPackage` | required | The number `1`: the version of this format. |
-| `id` | required | The package's own id: 3 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit, such as `brine-and-bellows`. It cannot be the name CozyVTT stores for one of its built-in game systems. |
+| `id` | required | The package's own id: 3 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit, such as `brine-and-bellows`. It cannot be the name CozyVTT stores for one of its built-in game systems, nor differ from one only by letter case or by hyphens in place of underscores. |
 | `name` | required | The game system's name as people see it. Up to 200 characters, and not blank. |
 | `version` | required | The version of your package: three numbers of up to five digits each with dots between them, such as `1.0.0`. |
 | `licence` | required | An object with `name` (required, up to 200 characters), the licence your package is under, and `notice` (up to 5,000 characters), the credit or notice that licence asks to be shown. |
@@ -195,7 +195,7 @@ Each fixed row is an object with an `id` and `labels`: an object with one text f
 ]
 ```
 
-`rowRoll` gives every row a [roll button](#rolls).
+`rowRoll` is a [roll button](#rolls) for each row.
 
 ## Rolls
 
@@ -225,10 +225,10 @@ The package's `dice` key says how a target is read:
 
 | `check` | Meaning |
 |---|---|
-| `d20-high` | Higher is better: the total is compared with the target by the people at the table. |
-| `d100-under` | Lower is better: a total at or below the target is a success. |
+| `d20-high` | The game reads a roll as better the higher it is. |
+| `d100-under` | The game reads a roll as a success when its total is at or below the target. |
 
-`"advantage": true` says the game rolls some dice twice and keeps the better or the worse result.
+`"advantage": true` says the game has rolls that are made twice, keeping the better or the worse result.
 
 ## Formulas
 
@@ -255,7 +255,7 @@ The optional `table` key tells CozyVTT what the game table needs to know about a
 | Key | What it holds |
 |---|---|
 | `hitPoints` | The id of the `resource` that is the character's hit points, whatever your game calls them. |
-| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field; `{ "kind": "none" }` for a game without initiative. |
+| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field; `{ "kind": "none" }` when the package gives no initiative rule. |
 | `conditions` | The game's conditions: a list of up to 100 objects, each with a `name` (up to 60 characters) and an `abbreviation` (up to 4 characters). No two names are the same, whatever their letter case. |
 
 ## Lookups
@@ -317,7 +317,7 @@ A preset is a starting sheet a new character can begin from. `presets` is a list
 
 ## The whole example
 
-Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and one with free rows, a lookup, a resource whose maximum is a formula, a field for the GM alone, both kinds of roll button, conditions and presets.
+Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and one with free rows, a lookup, a resource whose maximum is a formula, a section for the GM alone, both kinds of roll button, conditions and presets.
 
 ```json
 {
