@@ -530,11 +530,15 @@ function worth(node: Node, scope: FormulaScope): FormulaValue {
       return null;
     }
     case 'logic': {
-      // The right side is worked out only when the left does not settle it.
+      // A true side settles `or` and a false side settles `and`, whatever the
+      // other side is, a missing value included. The left is worked out
+      // first, and the right only when the left does not settle it.
+      const settling = node.operator === 'or';
       const left = truthOrNull(worth(node.left, scope));
-      if (left === null) return null;
-      if (left === (node.operator === 'or')) return left;
-      return truthOrNull(worth(node.right, scope));
+      if (left === settling) return settling;
+      const right = truthOrNull(worth(node.right, scope));
+      if (right === settling) return settling;
+      return left === null || right === null ? null : !settling;
     }
     case 'if': {
       const condition = truthOrNull(worth(node.condition, scope));

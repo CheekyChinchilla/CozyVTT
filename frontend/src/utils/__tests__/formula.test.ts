@@ -405,6 +405,32 @@ describe('evaluateFormula', () => {
     expect(worth('1 or 1 / 0')).toBe(true);
   });
 
+  it('and and or are settled by either side, the left worked out first', () => {
+    expect(worth('missing or 1')).toBe(true);
+    expect(worth('missing and 0')).toBe(false);
+    expect(worth('rank or armoured')).toBe(true);
+    expect(worth('rank and calm')).toBe(false);
+    expect(worth('1 / 0 or armoured')).toBe(true);
+    expect(worth('missing and armoured')).toBeNull();
+    expect(worth('missing or calm')).toBeNull();
+    expect(worth('missing or missing')).toBeNull();
+    expect(worth('rank and rank')).toBeNull();
+
+    const asked: string[] = [];
+    const scope: FormulaScope = {
+      value: (reference) => {
+        asked.push(reference);
+        return sheet.value(reference);
+      },
+      lookup: () => null,
+    };
+    expect(worth('armoured or brawn', scope)).toBe(true);
+    expect(worth('calm and brawn', scope)).toBe(false);
+    expect(worth('missing or armoured', scope)).toBe(true);
+    expect(worth('missing and calm', scope)).toBe(false);
+    expect(asked).toEqual(['armoured', 'calm', 'missing', 'armoured', 'missing', 'calm']);
+  });
+
   it('if does not evaluate the branch it skips', () => {
     const asked: string[] = [];
     const scope: FormulaScope = {
