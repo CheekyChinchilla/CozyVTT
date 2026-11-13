@@ -12,7 +12,7 @@ export type { JsonValue } from './canonical';
 export { packageDiceStrings, packageFormulas, packageParts } from './parts';
 export type { PackageDiceString, PackageFormula, PackageFormulaKind, PackagePart } from './parts';
 export {
-  PACKAGE_DICE_CHECKS, PACKAGE_FORMAT, PACKAGE_RESERVED_IDS, PACKAGE_RESOURCE_PARTS, PACKAGE_TINTS, SystemPackageSchema,
+  PACKAGE_DICE_CHECKS, PACKAGE_FORMAT, PACKAGE_RESERVED_IDS, PACKAGE_RESOURCE_PARTS, PACKAGE_TINTS,
 } from './schema';
 export type {
   PackageColumn, PackageCondition, PackageDiceCheck, PackageField, PackageFixedRow, PackageGroupSection, PackageInitiative,

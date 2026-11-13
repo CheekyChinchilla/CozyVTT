@@ -12,7 +12,7 @@ import {
   PACKAGE_FIELD_ID_PATTERN,
   PACKAGE_MAX_FIELDS,
   PACKAGE_MAX_FORMULAS,
-  PACKAGE_MAX_LOOKUPS,
+  PACKAGE_MAX_OPTIONS_TOTAL,
 } from '../game-systems/sheetLimits';
 import { DiceParserError, parseDiceExpression } from '../../utils/dice-parser';
 import {
@@ -71,9 +71,13 @@ function checkCounts(definition: SystemPackage, issues: Issues): void {
   if (formulas > PACKAGE_MAX_FORMULAS) {
     issues.add(['sheet'], `A package can have ${count(PACKAGE_MAX_FORMULAS)} formulas; this one has ${count(formulas)}.`);
   }
-  const lookups = Object.keys(definition.lookups ?? {}).length;
-  if (lookups > PACKAGE_MAX_LOOKUPS) {
-    issues.add(['lookups'], `A package can have ${count(PACKAGE_MAX_LOOKUPS)} lookups; this one has ${count(lookups)}.`);
+  const options = packageParts(definition).reduce((sum, { part }) => {
+    if (part.type === 'select') return sum + part.options.length;
+    if (part.type !== 'table') return sum;
+    return part.columns.reduce((inTable, column) => inTable + (column.type === 'select' ? column.options.length : 0), sum);
+  }, 0);
+  if (options > PACKAGE_MAX_OPTIONS_TOTAL) {
+    issues.add(['sheet'], `A package can have ${count(PACKAGE_MAX_OPTIONS_TOTAL)} select options; this one has ${count(options)}.`);
   }
 }
 

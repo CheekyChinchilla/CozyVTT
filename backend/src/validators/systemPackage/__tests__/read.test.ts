@@ -5,6 +5,8 @@ import { REFUSED, at, bytesOf, exampleCopy, put } from '../__fixtures__/refused/
 import { canonicalJson, packageChecksum, type JsonValue } from '../canonical';
 import { PACKAGE_ISSUES_LISTED, readSystemPackage, type PackageReadResult } from '../read';
 import { packageDiceStrings, packageFormulas } from '../parts';
+import { SystemPackageSchema } from '../schema';
+import { shapeIssues } from '../shape';
 import { PACKAGE_DICE_MAX, PACKAGE_MAX_BYTES } from '../../game-systems/sheetLimits';
 import { parseDiceExpression } from '../../../utils/dice-parser';
 
@@ -39,6 +41,8 @@ function seeded(seed: number): () => number {
 /** What every answer must hold to, accepted or refused. */
 function expectWellFormed(result: PackageReadResult): void {
   if (result.ok) return;
+  // The answer of last resort is for what is no file at all; no bytes should reach it.
+  expect(result.issues).not.toContainEqual({ path: '', reason: 'The file could not be read.' });
   expect(result.issues.length).toBeGreaterThan(0);
   expect(result.issues.length).toBeLessThanOrEqual(PACKAGE_ISSUES_LISTED);
   for (const issue of result.issues) {
@@ -127,6 +131,19 @@ describe('readSystemPackage', () => {
       expectWellFormed(result);
     });
 
+    it('by the format a part at a time exactly when the whole format refuses', () => {
+      for (const refused of REFUSED) {
+        let value: unknown;
+        try {
+          value = JSON.parse(refused.bytes.toString('utf8'));
+        } catch {
+          continue;
+        }
+        if (JSON.stringify(value).length > 400_000) continue;
+        expect([refused.name, shapeIssues(value as JsonValue, 1).length === 0]).toEqual([refused.name, SystemPackageSchema.safeParse(value).success]);
+      }
+    });
+
     it('names each case once', () => {
       const names = REFUSED.map((refused) => refused.name);
       expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([]);
@@ -153,8 +170,7 @@ describe('readSystemPackage', () => {
     const started = Date.now();
     const result = readSystemPackage(bytes);
     expect(Date.now() - started).toBeLessThan(1000);
-    expect(result.ok).toBe(false);
-    expectWellFormed(result);
+    expect(result).toEqual({ ok: false, issues: [{ path: 'sheet.sections.1.fields', reason: 'No list in a package holds more than 1,000 entries.' }] });
   });
 
   describe('never throws', () => {
@@ -200,6 +216,8 @@ describe('readSystemPackage', () => {
         const pkg = exampleCopy();
         put(pkg, all[Math.floor(random() * all.length)], replacements[Math.floor(random() * replacements.length)]);
         expectWellFormed(readSystemPackage(bytesOf(pkg)));
+        // The format checked a part at a time and the format checked whole say the same.
+        expect(shapeIssues(pkg, 1).length === 0).toBe(SystemPackageSchema.safeParse(pkg).success);
       }
     });
 
@@ -208,6 +226,69 @@ describe('readSystemPackage', () => {
         expect(readSystemPackage(odd as unknown as Buffer)).toEqual({ ok: false, issues: [{ path: '', reason: 'The file could not be read.' }] });
       }
     });
+  });
+});
+
+describe('a file built to exhaust the reader', () => {
+  const group = (inner: string) => `{"cozyVttPackage":1,"sheet":{"nameField":"a","sections":[{"id":"a","type":"group","title":"a","fields":[${inner}]}]}}`;
+  const selectColumn = (index: number) => `{"id":"c${index}","label":"c","type":"select","options":[${'0,'.repeat(199)}0]}`;
+  const tables = (count: number) => {
+    const columns = Array.from({ length: 50 }, (_, index) => selectColumn(index)).join(',');
+    const sections = Array.from({ length: count }, (_, index) => `{"id":"s${index}","type":"table","title":"t","rows":"free","columns":[${columns}]}`).join(',');
+    return `{"cozyVttPackage":1,"id":"abc","name":"a","version":"1.0.0","licence":{"name":"x"},"dice":{"check":"d20-high"},"sheet":{"nameField":"a","sections":[${sections}]}}`;
+  };
+  const TOO_MANY_VALUES = [{ path: '', reason: 'The file holds more than 200,000 values, more than a package can use.' }];
+  const notAnObject = (path: string) => ({ path, reason: 'This must be text.' });
+
+  const cases: [string, string, { path: string; reason: string }[]][] = [
+    ['500,000 zeros where fields go', group(`${'0,'.repeat(500_000)}0`), TOO_MANY_VALUES],
+    ['340,000 empty objects where fields go', group(`${'{},'.repeat(340_000)}{}`), TOO_MANY_VALUES],
+    ['42 tables of 50 select columns of 200 bad options, every list within its limit', tables(42), TOO_MANY_VALUES],
+    ['90,000 lookups', `{"cozyVttPackage":1,"lookups":{${Array.from({ length: 90_000 }, (_, i) => `"k${i}":0`).join(',')}}}`, [
+      { path: 'lookups', reason: 'No object in a package holds more than 1,100 keys.' },
+    ]],
+    [
+      '9 tables of bad options, under the limit on values too',
+      tables(9),
+      Array.from({ length: 50 }, (_, index) => notAnObject(`sheet.sections.0.columns.0.options.${index}`)),
+    ],
+    [
+      '100,000 zeros in lists of 1,000 where fields go',
+      `{"cozyVttPackage":1,"sheet":{"nameField":"a","sections":[${Array.from({ length: 100 }, (_, i) => `{"id":"s${i}","type":"group","title":"a","fields":[${'0,'.repeat(999)}0]}`).join(',')}]}}`,
+      [
+        { path: 'id', reason: 'This key is missing.' },
+        { path: 'name', reason: 'This key is missing.' },
+        { path: 'version', reason: 'This key is missing.' },
+        { path: 'licence', reason: 'This key is missing.' },
+        { path: 'dice', reason: 'This key is missing.' },
+        ...Array.from({ length: 45 }, (_, index) => ({ path: `sheet.sections.0.fields.${index}`, reason: 'This must be an object.' })),
+      ],
+    ],
+    ['a list of 1,001 where fields go', group(`${'0,'.repeat(1000)}0`), [
+      { path: 'sheet.sections.0.fields', reason: 'No list in a package holds more than 1,000 entries.' },
+    ]],
+  ];
+
+  it.each(cases)('%s: refused for what it is, quickly and in little memory', (_name, text, issues) => {
+    const bytes = Buffer.from(text);
+    expect(bytes.length).toBeLessThanOrEqual(PACKAGE_MAX_BYTES);
+    // Read once first, so what the first call loads is not counted. The heap is
+    // measured three times and the least taken: what an earlier test left
+    // behind may be collected, or not, in the middle of one reading.
+    readSystemPackage(exampleBytes);
+    let result = readSystemPackage(bytes);
+    let took = Infinity;
+    let grew = Infinity;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const heapBefore = process.memoryUsage().heapUsed;
+      const started = Date.now();
+      result = readSystemPackage(bytes);
+      took = Math.min(took, Date.now() - started);
+      grew = Math.min(grew, process.memoryUsage().heapUsed - heapBefore);
+    }
+    expect(result).toEqual({ ok: false, issues });
+    expect(took).toBeLessThan(1000);
+    expect(grew).toBeLessThan(28 * 1024 * 1024);
   });
 });
 

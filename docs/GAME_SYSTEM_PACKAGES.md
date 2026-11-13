@@ -266,6 +266,9 @@ A preset is a starting sheet a new character can begin from. `presets` is a list
 |---|---|
 | The file | 1 MB |
 | Objects and lists inside one another | 32 levels |
+| Values in the whole file, of every kind | 200,000 |
+| Entries of any one list | 1,000 |
+| Keys of any one object | 1,100 |
 | A name, title, label, option, author or licence name | 200 characters |
 | The description of a package or a preset | 1,000 characters |
 | A licence notice | 5,000 characters |
@@ -274,6 +277,7 @@ A preset is a starting sheet a new character can begin from. `presets` is a list
 | Fields, over all groups | 1,000 |
 | Columns a group is laid out in | 4 |
 | Options of one select | 200 |
+| Options, over all selects | 5,000 |
 | Columns of one table | 50 |
 | Fixed rows of one table | 500 |
 | Formulas | 2,000 |

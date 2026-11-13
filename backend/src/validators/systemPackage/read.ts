@@ -3,9 +3,10 @@
  * the package or with every reason it is refused.
  *
  * The file is hostile whoever uploads it. It is held to its size, then to
- * being UTF-8, then to its nesting, before anything parses it; then to the
- * keys and text no package may hold; then to the format (schema.ts); then
- * to what one part says of another (check.ts). Each stage runs only on what
+ * being UTF-8, then to its nesting, before anything parses it; then to how
+ * many values it holds and how long its lists are; then to the keys and
+ * text no package may hold; then to the format, a part at a time (shape.ts,
+ * schema.ts); then to what one part says of another (check.ts). Each stage runs only on what
  * the stage before let through, and nothing in the file is run, fetched or
  * put into a reason beyond an id.
  *
@@ -14,11 +15,15 @@
 
 import { isUtf8 } from 'buffer';
 import type { z } from 'zod';
-import { PACKAGE_MAX_BYTES } from '../game-systems/sheetLimits';
+import {
+  PACKAGE_MAX_AUTHORS, PACKAGE_MAX_BYTES, PACKAGE_MAX_COLUMNS, PACKAGE_MAX_CONDITIONS, PACKAGE_MAX_FIELDS, PACKAGE_MAX_FIXED_ROWS,
+  PACKAGE_MAX_LOOKUP_ROWS, PACKAGE_MAX_OPTIONS, PACKAGE_MAX_PRESETS, PACKAGE_MAX_SECTIONS, PACKAGE_MAX_VALUES,
+} from '../game-systems/sheetLimits';
 import { JSON_DEPTH_MAX, jsonNestsDeeperThan } from '../../utils/jsonDepth';
 import { canonicalJson, packageChecksum, type JsonValue } from './canonical';
 import { checkPackage, type PackageIssue } from './check';
 import { PACKAGE_FORMAT, SCHEMA_REASONS, SystemPackageSchema, type SystemPackage } from './schema';
+import { shapeIssues, type ShapeIssue } from './shape';
 
 export type { PackageIssue };
 
@@ -39,6 +44,7 @@ const REASONS = {
   notUtf8: 'The file is not UTF-8 text.',
   tooDeep: `The file nests more than ${JSON_DEPTH_MAX} levels deep, far deeper than a package needs.`,
   notJson: 'The file is not readable JSON.',
+  tooManyValues: `The file holds more than ${count(PACKAGE_MAX_VALUES)} values, more than a package can use.`,
   notObject: 'A package is one JSON object.',
   forbiddenKey: 'A key cannot be named __proto__, constructor or prototype.',
   controlCharacter: 'Text cannot hold control characters, apart from line breaks and tabs.',
@@ -99,13 +105,19 @@ function findForbidden(value: JsonValue, path: PropertyKey[], found: PackageIssu
   } else if (typeof value === 'number') {
     if (!Number.isFinite(value)) found.push(issue(path, REASONS.notFinite));
   } else if (Array.isArray(value)) {
-    value.forEach((item, index) => findForbidden(item, [...path, index], found));
+    // One path, lengthened and shortened as the walk goes, so a value costs nothing to pass.
+    for (let index = 0; index < value.length; index++) {
+      path.push(index);
+      findForbidden(value[index], path, found);
+      path.pop();
+    }
   } else if (isObject(value)) {
     for (const key of Object.keys(value)) {
-      const at = [...path, key];
+      path.push(key);
       const problem = FORBIDDEN_KEYS.includes(key) ? REASONS.forbiddenKey : textProblem(key);
-      if (problem) found.push(issue(at, problem));
-      findForbidden(value[key], at, found);
+      if (problem) found.push(issue(path, problem));
+      findForbidden(value[key], path, found);
+      path.pop();
     }
   }
 }
@@ -140,7 +152,8 @@ const TYPE_NAMES: ReadonlyMap<string, string> = new Map([
 
 /** The reason for one of Zod's issues, in this file's words. Nothing of Zod's message, which may quote the file, is used. */
 function schemaReason(found: z.core.$ZodIssue): string {
-  if (OWN_REASONS.has(found.message)) return found.message;
+  // A custom issue is one a check in schema.ts raised, in its own words.
+  if (found.code === 'custom' || OWN_REASONS.has(found.message)) return found.message;
   switch (found.code) {
     case 'invalid_type': {
       const name = TYPE_NAMES.get(found.expected);
@@ -166,20 +179,97 @@ function schemaReason(found: z.core.$ZodIssue): string {
   }
 }
 
-/** Zod's issues as the reader's: an unknown key gets an issue of its own, and a key that is not there is called missing. */
-function schemaIssues(error: z.ZodError, root: JsonValue): PackageIssue[] {
+/** The format's issues as the reader's: an unknown key gets an issue of its own, and a key that is not there is called missing. */
+function schemaIssues(shape: readonly ShapeIssue[], root: JsonValue): PackageIssue[] {
   const found: PackageIssue[] = [];
-  for (const zodIssue of error.issues) {
+  for (const { path, issue: zodIssue } of shape) {
     if (found.length >= PACKAGE_ISSUES_LISTED) break;
     if (zodIssue.code === 'unrecognized_keys') {
-      for (const key of zodIssue.keys.slice(0, PACKAGE_ISSUES_LISTED)) found.push(issue([...zodIssue.path, key], REASONS.unknownKey));
-    } else if (!holds(root, zodIssue.path)) {
-      found.push(issue(zodIssue.path, REASONS.missing));
+      for (const key of zodIssue.keys.slice(0, PACKAGE_ISSUES_LISTED)) found.push(issue([...path, key], REASONS.unknownKey));
+    } else if (!holds(root, path)) {
+      found.push(issue(path, REASONS.missing));
     } else {
-      found.push(issue(zodIssue.path, schemaReason(zodIssue)));
+      found.push(issue(path, schemaReason(zodIssue)));
     }
   }
   return found;
+}
+
+/**
+ * The longest list the format has. A file with a longer one anywhere is
+ * refused before the format is looked at.
+ */
+export const PACKAGE_LONGEST_LIST = Math.max(
+  PACKAGE_MAX_AUTHORS, PACKAGE_MAX_COLUMNS, PACKAGE_MAX_CONDITIONS, PACKAGE_MAX_FIELDS, PACKAGE_MAX_FIXED_ROWS,
+  PACKAGE_MAX_LOOKUP_ROWS, PACKAGE_MAX_OPTIONS, PACKAGE_MAX_PRESETS, PACKAGE_MAX_SECTIONS,
+);
+
+/**
+ * The most keys an object of the format has: a starting sheet holds a value
+ * for each field and each section at most.
+ */
+export const PACKAGE_WIDEST_OBJECT = PACKAGE_MAX_FIELDS + PACKAGE_MAX_SECTIONS;
+
+const tooLong = `No list in a package holds more than ${count(PACKAGE_LONGEST_LIST)} entries.`;
+const tooWide = `No object in a package holds more than ${count(PACKAGE_WIDEST_OBJECT)} keys.`;
+
+/**
+ * The first list longer than the format's longest, or object wider than its
+ * widest. The file nests no deeper than its limit, so this walks it as it
+ * nests, and it goes into nothing that is itself too large.
+ */
+function oversized(value: JsonValue, path: PropertyKey[]): PackageIssue | null {
+  if (Array.isArray(value)) {
+    if (value.length > PACKAGE_LONGEST_LIST) return issue(path, tooLong);
+    for (let index = 0; index < value.length; index++) {
+      const item = value[index];
+      const found = item !== null && typeof item === 'object' ? oversized(item, [...path, index]) : null;
+      if (found) return found;
+    }
+  } else if (isObject(value)) {
+    const keys = Object.keys(value);
+    if (keys.length > PACKAGE_WIDEST_OBJECT) return issue(path, tooWide);
+    for (const key of keys) {
+      const item = value[key];
+      const found = item !== null && typeof item === 'object' ? oversized(item, [...path, key]) : null;
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether the file holds more than a package can use: more values in all
+ * than the limit, a list longer than any the format has, or an object
+ * wider than any. Every later
+ * stage costs time and memory by the value, so this one counts them first,
+ * with a list of its own and nothing kept for each.
+ */
+function sizeIssue(root: JsonValue): PackageIssue | null {
+  let values = 1;
+  let large = false;
+  const pending: JsonValue[] = [root];
+  /** Counts a value, and keeps it to look inside when it holds more; false once there are too many. */
+  const take = (value: JsonValue): boolean => {
+    if (++values > PACKAGE_MAX_VALUES) return false;
+    if (value !== null && typeof value === 'object') pending.push(value);
+    return true;
+  };
+  while (pending.length > 0) {
+    const value = pending.pop() as JsonValue;
+    if (Array.isArray(value)) {
+      if (value.length > PACKAGE_LONGEST_LIST) large = true;
+      for (const item of value) if (!take(item)) return issue([], REASONS.tooManyValues);
+    } else if (isObject(value)) {
+      let keys = 0;
+      for (const key in value) {
+        keys++;
+        if (!take(value[key])) return issue([], REASONS.tooManyValues);
+      }
+      if (keys > PACKAGE_WIDEST_OBJECT) large = true;
+    }
+  }
+  return large ? oversized(root, []) : null;
 }
 
 function read(bytes: Buffer): PackageReadResult {
@@ -199,6 +289,9 @@ function read(bytes: Buffer): PackageReadResult {
   }
   if (!isObject(root)) return refused([issue([], REASONS.notObject)]);
 
+  const size = sizeIssue(root);
+  if (size) return refused([size]);
+
   const forbidden: PackageIssue[] = [];
   findForbidden(root, [], forbidden);
   if (forbidden.length > 0) return refused(forbidden);
@@ -209,8 +302,15 @@ function read(bytes: Buffer): PackageReadResult {
     return refused([issue(['cozyVttPackage'], REASONS.format)]);
   }
 
+  const shape = shapeIssues(root, PACKAGE_ISSUES_LISTED);
+  if (shape.length > 0) return refused(schemaIssues(shape, root));
+
+  // The file has the format's shape, so the whole schema passes it and
+  // makes no issue; it is asked for the package as its type.
   const parsed = SystemPackageSchema.safeParse(root);
-  if (!parsed.success) return refused(schemaIssues(parsed.error, root));
+  if (!parsed.success) {
+    return refused(schemaIssues(parsed.error.issues.slice(0, PACKAGE_ISSUES_LISTED).map((found) => ({ path: found.path, issue: found })), root));
+  }
 
   const issues = checkPackage(parsed.data);
   if (issues.length > 0) return refused(issues);

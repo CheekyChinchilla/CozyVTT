@@ -27,6 +27,8 @@ import {
   PACKAGE_MAX_COLUMNS,
   PACKAGE_MAX_CONDITIONS,
   PACKAGE_MAX_FIXED_ROWS,
+  PACKAGE_MAX_FIELDS,
+  PACKAGE_MAX_LOOKUPS,
   PACKAGE_MAX_LOOKUP_ROWS,
   PACKAGE_MAX_OPTIONS,
   PACKAGE_MAX_PRESETS,
@@ -192,21 +194,37 @@ const fixedRow = z.strictObject({
 /** What every section has. */
 const sectionBase = { id, title: label };
 
-const groupSection = z.strictObject({
-  ...sectionBase,
-  type: z.literal('group'),
-  columns: z.int().min(1).max(PACKAGE_GROUP_COLUMNS_MAX).optional(),
-  fields: z.array(field).min(1),
-});
-const tableSection = z.strictObject({
-  ...sectionBase,
-  ...stored,
-  type: z.literal('table'),
-  rows: z.enum(['fixed', 'free']),
-  columns: z.array(column).min(1).max(PACKAGE_MAX_COLUMNS),
-  fixedRows: z.array(fixedRow).max(PACKAGE_MAX_FIXED_ROWS).optional(),
-  rowRoll: roll.optional(),
-});
+/** A list of at least `least` and at most `most` of `item`. */
+const list = <T extends z.ZodType>(item: T, least: number, most: number) => z.array(item).min(least).max(most);
+
+const count = (value: number): string => value.toLocaleString('en-US');
+
+/*
+ * Each schema that holds a list of parts is written once, as a function of
+ * what the list holds. Given the part's own schema it is the format; given
+ * `z.unknown()` it is the same schema looking no further than its own keys,
+ * which is how the reader checks a file a part at a time (shape.ts).
+ */
+
+const groupOf = <F extends z.ZodType>(fieldItem: F) =>
+  z.strictObject({
+    ...sectionBase,
+    type: z.literal('group'),
+    columns: z.int().min(1).max(PACKAGE_GROUP_COLUMNS_MAX).optional(),
+    fields: list(fieldItem, 1, PACKAGE_MAX_FIELDS),
+  });
+
+const tableOf = <C extends z.ZodType, R extends z.ZodType>(columnItem: C, rowItem: R) =>
+  z.strictObject({
+    ...sectionBase,
+    ...stored,
+    type: z.literal('table'),
+    rows: z.enum(['fixed', 'free']),
+    columns: list(columnItem, 1, PACKAGE_MAX_COLUMNS),
+    fixedRows: list(rowItem, 0, PACKAGE_MAX_FIXED_ROWS).optional(),
+    rowRoll: roll.optional(),
+  });
+
 const listSection = z.strictObject({ ...sectionBase, ...stored, type: z.literal('list'), checkable: z.boolean().optional() });
 const longTextSection = z.strictObject({ ...sectionBase, ...stored, type: z.literal('longtext') });
 const resourceSection = z.strictObject({
@@ -217,11 +235,12 @@ const resourceSection = z.strictObject({
   temporary: z.boolean().optional(),
 });
 
-const section = z.discriminatedUnion(
-  'type',
-  [groupSection, tableSection, listSection, longTextSection, resourceSection],
-  unionReason(SCHEMA_REASONS.sectionType),
-);
+const sectionOf = <G extends z.core.$ZodTypeDiscriminable, T extends z.core.$ZodTypeDiscriminable>(group: G, table: T) =>
+  z.discriminatedUnion('type', [group, table, listSection, longTextSection, resourceSection], unionReason(SCHEMA_REASONS.sectionType));
+
+const groupSection = groupOf(field);
+const tableSection = tableOf(column, fixedRow);
+const section = sectionOf(groupSection, tableSection);
 
 const initiative = z.discriminatedUnion(
   'kind',
@@ -244,6 +263,8 @@ const lookupRow = z.tuple(
   { error: () => SCHEMA_REASONS.lookupRow },
 );
 
+const lookupOf = <R extends z.ZodType>(rowItem: R) => list(rowItem, 1, PACKAGE_MAX_LOOKUP_ROWS);
+
 const preset = z.strictObject({
   name: id,
   label,
@@ -252,37 +273,66 @@ const preset = z.strictObject({
   data: z.record(z.string(), z.unknown()),
 });
 
-export const SystemPackageSchema = z.strictObject({
-  cozyVttPackage: z.literal(PACKAGE_FORMAT),
-  id: packageId,
-  name: label,
-  version: z.string().regex(PACKAGE_VERSION_PATTERN, SCHEMA_REASONS.version),
-  authors: z.array(label).max(PACKAGE_MAX_AUTHORS).optional(),
-  licence: z.strictObject({
+const packageOf = <S extends z.ZodType, C extends z.ZodType, L extends z.ZodType, P extends z.ZodType>(
+  sectionItem: S, conditionItem: C, lookupItem: L, presetItem: P,
+) =>
+  z.strictObject({
+    cozyVttPackage: z.literal(PACKAGE_FORMAT),
+    id: packageId,
     name: label,
-    notice: z.string().max(PACKAGE_NOTICE_MAX).optional(),
-  }),
-  description: z.string().max(PACKAGE_DESCRIPTION_MAX).optional(),
-  tint: z.enum(PACKAGE_TINTS).optional(),
-  dice: z.strictObject({
-    check: z.enum(PACKAGE_DICE_CHECKS),
-    advantage: z.boolean().optional(),
-  }),
-  sheet: z.strictObject({
-    nameField: reference,
-    sections: z.array(section).min(1).max(PACKAGE_MAX_SECTIONS),
-  }),
-  table: z
-    .strictObject({
-      hitPoints: reference.optional(),
-      initiative: initiative.optional(),
-      conditions: z.array(condition).max(PACKAGE_MAX_CONDITIONS).optional(),
-    })
-    .optional(),
-  /** Keyed by the lookup's id, which check.ts holds to the rules for ids. */
-  lookups: z.record(z.string(), z.array(lookupRow).min(1).max(PACKAGE_MAX_LOOKUP_ROWS)).optional(),
-  presets: z.array(preset).max(PACKAGE_MAX_PRESETS).optional(),
-});
+    version: z.string().regex(PACKAGE_VERSION_PATTERN, SCHEMA_REASONS.version),
+    authors: list(label, 0, PACKAGE_MAX_AUTHORS).optional(),
+    licence: z.strictObject({
+      name: label,
+      notice: z.string().max(PACKAGE_NOTICE_MAX).optional(),
+    }),
+    description: z.string().max(PACKAGE_DESCRIPTION_MAX).optional(),
+    tint: z.enum(PACKAGE_TINTS).optional(),
+    dice: z.strictObject({
+      check: z.enum(PACKAGE_DICE_CHECKS),
+      advantage: z.boolean().optional(),
+    }),
+    sheet: z.strictObject({
+      nameField: reference,
+      sections: list(sectionItem, 1, PACKAGE_MAX_SECTIONS),
+    }),
+    table: z
+      .strictObject({
+        hitPoints: reference.optional(),
+        initiative: initiative.optional(),
+        conditions: list(conditionItem, 0, PACKAGE_MAX_CONDITIONS).optional(),
+      })
+      .optional(),
+    /** Keyed by the lookup's id, which check.ts holds to the rules for ids. */
+    lookups: z
+      .record(z.string(), lookupItem)
+      .superRefine((lookups, ctx) => {
+        const held = Object.keys(lookups).length;
+        if (held > PACKAGE_MAX_LOOKUPS) refuse(ctx, `A package can have ${count(PACKAGE_MAX_LOOKUPS)} lookups; this one has ${count(held)}.`);
+      })
+      .optional(),
+    presets: list(presetItem, 0, PACKAGE_MAX_PRESETS).optional(),
+  });
+
+export const SystemPackageSchema = packageOf(section, condition, lookupOf(lookupRow), preset);
+
+const anything = z.unknown();
+
+/**
+ * The format a part at a time: each schema checks its own keys and the
+ * length of its lists, and leaves what the lists hold to the next.
+ */
+export const PACKAGE_PIECES = {
+  package: packageOf(anything, anything, anything, anything),
+  section: sectionOf(groupOf(anything), tableOf(anything, anything)),
+  field,
+  column,
+  fixedRow,
+  condition,
+  lookup: lookupOf(anything),
+  lookupRow,
+  preset,
+} as const;
 
 export type SystemPackage = z.infer<typeof SystemPackageSchema>;
 export type PackageSection = z.infer<typeof section>;

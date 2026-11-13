@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { readSystemPackage } from '../read';
+import { PACKAGE_LONGEST_LIST, PACKAGE_WIDEST_OBJECT, readSystemPackage } from '../read';
 import { PACKAGE_DICE_CHECKS, PACKAGE_RESERVED_IDS, PACKAGE_RESOURCE_PARTS, PACKAGE_TINTS, SystemPackageSchema } from '../schema';
 import * as limits from '../../game-systems/sheetLimits';
 import { JSON_DEPTH_MAX } from '../../../utils/jsonDepth';
@@ -45,6 +45,9 @@ describe('the package authors\' guide', () => {
       'What': 'The most',
       'The file': `${limits.PACKAGE_MAX_BYTES / (1024 * 1024)} MB`,
       'Objects and lists inside one another': `${JSON_DEPTH_MAX} levels`,
+      'Values in the whole file, of every kind': n(limits.PACKAGE_MAX_VALUES),
+      'Entries of any one list': n(PACKAGE_LONGEST_LIST),
+      'Keys of any one object': n(PACKAGE_WIDEST_OBJECT),
       'A name, title, label, option, author or licence name': `${n(limits.PACKAGE_LABEL_MAX)} characters`,
       'The description of a package or a preset': `${n(limits.PACKAGE_DESCRIPTION_MAX)} characters`,
       'A licence notice': `${n(limits.PACKAGE_NOTICE_MAX)} characters`,
@@ -53,6 +56,7 @@ describe('the package authors\' guide', () => {
       'Fields, over all groups': n(limits.PACKAGE_MAX_FIELDS),
       'Columns a group is laid out in': n(limits.PACKAGE_GROUP_COLUMNS_MAX),
       'Options of one select': n(limits.PACKAGE_MAX_OPTIONS),
+      'Options, over all selects': n(limits.PACKAGE_MAX_OPTIONS_TOTAL),
       'Columns of one table': n(limits.PACKAGE_MAX_COLUMNS),
       'Fixed rows of one table': n(limits.PACKAGE_MAX_FIXED_ROWS),
       'Formulas': n(limits.PACKAGE_MAX_FORMULAS),

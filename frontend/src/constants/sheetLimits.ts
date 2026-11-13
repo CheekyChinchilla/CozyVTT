@@ -210,3 +210,13 @@ export const PACKAGE_MAX_LOOKUP_ROWS = 200;
 
 /** Starting sheets a package offers. */
 export const PACKAGE_MAX_PRESETS = 20;
+
+/**
+ * Values in a package file, counted before anything else reads them: every
+ * text, number, list and object, however deep. The fixed rows of every table
+ * a package may have, each with its id and one label, come to this many.
+ */
+export const PACKAGE_MAX_VALUES = 200_000;
+
+/** Options over all the selects of a package, fields and columns together. */
+export const PACKAGE_MAX_OPTIONS_TOTAL = 5000;

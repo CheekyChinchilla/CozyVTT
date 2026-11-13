@@ -158,10 +158,10 @@ export const REFUSED: RefusedCase[] = [
     put(pkg, 'sheet.hasOwnProperty', 'x');
     put(pkg, `${FIELDS}.0.valueOf`, {});
   }, [
-    // Inner parts first, as the schema finds them.
-    [`${FIELDS}.0.valueOf`, UNKNOWN_KEY],
+    // The outer parts first.
     ['sheet.hasOwnProperty', UNKNOWN_KEY],
     ['toString', UNKNOWN_KEY],
+    [`${FIELDS}.0.valueOf`, UNKNOWN_KEY],
   ]),
   changed('a lookup named like what every object answers to', (pkg) => put(pkg, 'lookups.toString', [[0, 1, 1]]), [['lookups.toString', BAD_ID]]),
   changed('a placeholder named like what every object answers to', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {valueof} + {constructor}'), [
@@ -215,9 +215,15 @@ export const REFUSED: RefusedCase[] = [
   changed('101 sections', (pkg) => push(pkg, 'sheet.sections', ...times(92, (i) => ({ id: `more_${i}`, type: 'list', title: 'More' }))), [
     ['sheet.sections', 'This list can hold at most 100 entries.'],
   ]),
-  changed('1,001 fields', (pkg) => push(pkg, FIELDS, ...times(987, (i) => ({ id: `more_${i}`, label: 'More', type: 'text' }))), [
+  changed('1,001 fields', (pkg) => {
+    push(pkg, FIELDS, ...times(500, (i) => ({ id: `more_${i}`, label: 'More', type: 'text' })));
+    push(pkg, 'sheet.sections.2.fields', ...times(487, (i) => ({ id: `yet_more_${i}`, label: 'More', type: 'text' })));
+  }, [
     ['sheet.sections', 'A package can have 1,000 fields; this one has 1,001.'],
   ]),
+  changed('5,006 options over all selects', (pkg) => push(pkg, FIELDS, ...times(25, (i) => ({
+    id: `choice_${i}`, label: 'Choice', type: 'select', options: times(200, (option) => `Option ${option}`),
+  }))), [['sheet', 'A package can have 5,000 select options; this one has 5,006.']]),
   changed('201 options', (pkg) => put(pkg, 'sheet.sections.0.fields.1.options', times(201, (i) => `Calling ${i}`)), [
     ['sheet.sections.0.fields.1.options', 'This list can hold at most 200 entries.'],
   ]),
