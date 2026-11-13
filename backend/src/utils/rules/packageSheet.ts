@@ -91,6 +91,19 @@ export function packageResourceReads(resource: { max?: PackageResourceMax; tempo
   return reads;
 }
 
+/**
+ * The parts of a resource a sheet stores: its current value always, its
+ * maximum when the package gives none and the player writes it, its
+ * temporary points when it has them. A maximum the package gives is the
+ * package's, or worked out, and is never stored.
+ */
+export function packageResourceStores(resource: { max?: PackageResourceMax; temporary?: boolean }): ReadonlySet<string> {
+  const stores = new Set<string>(['current']);
+  if (resource.max === undefined) stores.add('maximum');
+  if (resource.temporary === true) stores.add('temporary');
+  return stores;
+}
+
 /** A character's sheet as stored: one object keyed by the ids of the package's parts. */
 export type PackageSheetData = Readonly<Record<string, unknown>>;
 

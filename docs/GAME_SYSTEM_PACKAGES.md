@@ -378,7 +378,32 @@ A preset is a starting sheet a new character can begin from. `presets` is a list
 | `name` | required | The preset's own id, written like any other [id](#ids). |
 | `label` | required | Its name as people see it. Up to 200 characters. |
 | `description` | | A line about it. Up to 1,000 characters. |
-| `data` | required | An object with the values the sheet starts with, keyed by field id. `{}` is a blank sheet. |
+| `data` | required | An object with the values the sheet starts with; see below. `{}` gives no values. |
+
+### What a preset's `data` holds
+
+`data` has a key for each part of the sheet it gives a value to, under the part's id: the id of a field, or of a `table`, `list`, `longtext` or `resource` section. Any part may be left out, and so may any value inside one.
+
+| Part | Its value is written as | Example |
+|---|---|---|
+| `text` field | Text of up to 1,000 characters; up to 200 for the field `sheet.nameField` names | `"motto": "Read the water first."` |
+| `longtext` field or section | Text of up to 100,000 characters | `"story": "Came down the coast in the autumn."` |
+| `number` field | A number within the field's `min` and `max`, and whole if `integer` is `true` | `"grit": 40` |
+| `boolean` field | `true` or `false` | `"veteran": true` |
+| `select` field | The `id` of one of its options | `"calling": "pilot"` |
+| `computed` field | Nothing: it is worked out, and a preset cannot give it a value | |
+| `resource` field or section | An object with `current`; with `maximum` only if the resource has no `max`; with `temporary` only if it has `"temporary": true`. Each is a number from 0 up | `"strain": { "current": 2 }` |
+| `list` section | A list of up to 500 entries, each an object with an `id`, a `text` of up to 1,000 characters and, if the list is `checkable`, `checked` as `true` or `false` | `"cargo": [{ "id": "a", "text": "Tar", "checked": false }]` |
+| `table` section with `free` rows | A list of up to 1,000 rows, each an object with an `id` and a value for any of the columns, under the column's id | `"tools": [{ "id": "a", "tool": "Adze", "condition": "sound", "edge": 3 }]` |
+| `table` section with `fixed` rows | An object with a key for any of the rows, under the row's id, each an object with a value for any column that is not a `label` column | `"trades": { "caulk": { "value": 30, "practised": true } }` |
+
+A cell of a table is written as a field of the same type is: text of up to 1,000 characters in a `text` column, a number within `min` and `max` in a `number` column, `true` or `false` in a `boolean` column, an option's `id` in a `select` column.
+
+The `id` of a list entry or of a row in a `free` table is text of 1 to 100 characters that tells the entries apart, so give each its own: `"a"`, `"b"` and so on will do.
+
+Beside the parts, `data` may hold `themeColor`, the colour of the sheet's header, as a colour written like `#336699`.
+
+A file is not a valid package when a preset holds anything else: a key that is no part of the sheet, a value of the wrong kind or outside what its part allows, a row a `fixed` table does not have, a cell for a column the table does not have or for a `label` column, or a part of a resource that the resource does not keep. A preset holds exactly what a character's sheet would keep.
 
 ## Limits
 

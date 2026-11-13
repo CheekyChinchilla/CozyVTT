@@ -10,6 +10,7 @@ import { JSON_DEPTH_MAX } from '../../../utils/jsonDepth';
 import { TOKEN_LIMITS } from '../../tokenLimits';
 import { FORMULA_LIMITS, FORMULA_WORDS, parseFormula, type FormulaValue } from '../../../utils/formula';
 import { checkFormulas } from '../formulas';
+import { sheetSchemaOf } from '../../../game-systems/packageSchema';
 import { put } from '../__fixtures__/refused/cases';
 import type { JsonValue } from '../canonical';
 
@@ -265,6 +266,58 @@ describe('the package authors\' guide', () => {
 
     it('names the parts of a resource a formula reads as a placeholder reads them', () => {
       for (const part of PACKAGE_RESOURCE_PARTS) expect(section('### What a formula can name')).toContain(`\`${part}\``);
+    });
+  });
+
+  describe('on what a preset holds', () => {
+    const heading = '### What a preset\'s `data` holds';
+    const table = () => rows(heading).filter((cells) => cells.length >= 2);
+
+    it('has a row for each type of field, and for a list and both kinds of table', () => {
+      const typed = table().map((cells) => [...cells[0].matchAll(/`([a-z]+)`/g)].map((match) => match[1]));
+      const fieldTypes = PACKAGE_PIECES.field.options.map((option) => option.shape.type.value).sort();
+      expect([...new Set(typed.map((names) => names[0]))].sort()).toEqual([...new Set([...fieldTypes, 'list', 'table'])].sort());
+      expect(typed.filter((names) => names[0] === 'table').map((names) => names[1]).sort()).toEqual(['fixed', 'free']);
+    });
+
+    it('gives each limit as the sheet limits have it', () => {
+      const n = (value: number) => value.toLocaleString('en-US');
+      const row = (type: string, also = '') => table().find((cells) => cells[0].startsWith(`\`${type}\``) && cells[0].includes(also))?.[1] ?? '';
+      expect(row('text')).toContain(`Text of up to ${n(limits.SHEET_SHORT_TEXT_MAX)} characters; up to ${n(limits.SHEET_NAME_MAX)} for the field`);
+      expect(row('longtext')).toContain(`Text of up to ${n(limits.SHEET_LONG_TEXT_MAX)} characters`);
+      expect(row('list')).toContain(`A list of up to ${n(limits.SHEET_LIST_MAX)} entries`);
+      expect(row('list')).toContain(`a \`text\` of up to ${n(limits.SHEET_SHORT_TEXT_MAX)} characters`);
+      expect(row('table', 'free')).toContain(`A list of up to ${n(limits.FLEXIBLE_MAX_ROWS)} rows`);
+      expect(section(heading)).toContain(`text of up to ${n(limits.SHEET_SHORT_TEXT_MAX)} characters in a \`text\` column`);
+      expect(section(heading)).toContain(`is text of 1 to ${n(limits.SHEET_ID_MAX)} characters`);
+    });
+
+    it('gives examples that, put together, are a preset the reader accepts and a sheet stores unchanged', () => {
+      const examples = table().map((cells) => cells[2] ?? '').filter((cell) => cell !== '');
+      expect(examples).toHaveLength(table().length - 1);
+      const data = JSON.parse(`{${examples.map((cell) => cell.slice(1, -1)).join(',')}}`) as { [key: string]: JsonValue };
+      expect(Object.keys(data).sort()).toEqual(['calling', 'cargo', 'grit', 'motto', 'story', 'strain', 'tools', 'trades', 'veteran']);
+      data.themeColor = /written like `(#[0-9a-f]{6})`/.exec(section(heading))?.[1] ?? '';
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, 'presets.1.data', data);
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
+      if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+      expect(sheetSchemaOf(read.definition).schema.parse(data)).toEqual(data);
+    });
+
+    it('refuses each thing it says a preset cannot hold', () => {
+      const refusedWith = (data: JsonValue) => {
+        const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+        put(pkg, 'presets.1.data', data);
+        return readSystemPackage(Buffer.from(JSON.stringify(pkg))).ok;
+      };
+      expect(refusedWith({ grit: 40 })).toBe(true);
+      for (const data of [
+        { heft: 1 }, { grit: '40' }, { grit: 100 }, { grit_half: 20 }, { trades: { sail: {} } }, { trades: { caulk: { worth: 1 } } },
+        { trades: { caulk: { trade: 'Caulk' } } }, { strain: { maximum: 5 } }, { stamina: { temporary: 1 } },
+      ] as JsonValue[]) {
+        expect([JSON.stringify(data), refusedWith(data)]).toEqual([JSON.stringify(data), false]);
+      }
     });
   });
 

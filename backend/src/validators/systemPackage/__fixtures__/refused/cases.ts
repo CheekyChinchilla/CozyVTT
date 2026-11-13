@@ -103,6 +103,9 @@ const BUILT_IN_ID = 'That id belongs to a game system CozyVTT has built in.';
 const RESERVED_ID = 'CozyVTT keeps that id for its own use.';
 const FORMAT_CHARACTER = 'Text cannot hold invisible format characters, such as marks that change the direction of text, or invisible line breaks.';
 const CONTROL = 'Text cannot hold control characters, apart from line breaks and tabs.';
+const NO_PART = 'The sheet has no part with this id.';
+const LOST = 'A sheet does not store this, so it would be lost when the sheet is saved.';
+const PRESET = 'presets.1.data';
 const WORD_ID = 'A formula reads and, or and not as words of its own, so no section, field, column, fixed row or lookup can have one as its id.';
 const TEXT_IN_DICE = (id: string) => `{${id}} is a computed field that can come to text, and a roll needs a number.`;
 
@@ -769,4 +772,120 @@ export const REFUSED: RefusedCase[] = [
   changed('a maximum that can be text', (pkg) => put(pkg, 'sheet.sections.3.max.formula', 'if(grit > 50, strain_level, 5)'), [
     ['sheet.sections.3.max.formula', 'This formula can come to text, and a maximum is a number.'],
   ]),
+
+  // ── Presets: a starting sheet holds only what a sheet of the package stores ──
+  changed('a preset with a key that is no part of the sheet', (pkg) => put(pkg, `${PRESET}.heft`, 4), [[`${PRESET}.heft`, NO_PART]]),
+  changed('a preset with keys named like what every object answers to', (pkg) => {
+    put(pkg, `${PRESET}.toString`, 1);
+    put(pkg, `${PRESET}.hasOwnProperty`, 'x');
+    put(pkg, `${PRESET}.valueOf`, {});
+  }, [[`${PRESET}.toString`, NO_PART], [`${PRESET}.hasOwnProperty`, NO_PART], [`${PRESET}.valueOf`, NO_PART]]),
+  changed('a preset with a key CozyVTT keeps for itself', (pkg) => put(pkg, `${PRESET}.retired`, { old: 1 }), [[`${PRESET}.retired`, NO_PART]]),
+  changed('a preset with a group\'s id for a key', (pkg) => put(pkg, `${PRESET}.makings`, { grit: 40 }), [[`${PRESET}.makings`, NO_PART]]),
+  changed('a preset with a key that is no id at all', (pkg) => put(pkg, `${PRESET}.Grit Score`, 40), [[`${PRESET}."Grit Score"`, NO_PART]]),
+  changed('a preset with a value for a computed field', (pkg) => put(pkg, `${PRESET}.grit_half`, 20), [
+    [`${PRESET}.grit_half`, 'A computed field is worked out, so a starting sheet holds no value for it.'],
+  ]),
+  changed('a preset that names a player', (pkg) => put(pkg, `${PRESET}.playerName`, 'Ines'), [
+    [`${PRESET}.playerName`, 'A starting sheet names no player: the name is that of whoever makes the character.'],
+  ]),
+  changed('a preset with a wrong type', (pkg) => {
+    put(pkg, `${PRESET}.grit`, '40');
+    put(pkg, `${PRESET}.motto`, 7);
+    put(pkg, `${PRESET}.veteran`, 'yes');
+    put(pkg, `${PRESET}.story`, ['Once']);
+    put(pkg, `${PRESET}.strain`, 5);
+    put(pkg, `${PRESET}.trades`, []);
+    put(pkg, `${PRESET}.tools`, {});
+    put(pkg, `${PRESET}.cargo`, 'tar');
+  }, [
+    [`${PRESET}.grit`, 'This must be a number.'],
+    [`${PRESET}.motto`, 'This must be text.'],
+    [`${PRESET}.veteran`, 'This must be true or false.'],
+    [`${PRESET}.story`, 'This must be text.'],
+    [`${PRESET}.strain`, 'This must be an object.'],
+    [`${PRESET}.trades`, 'This must be an object.'],
+    [`${PRESET}.tools`, 'This must be a list.'],
+    [`${PRESET}.cargo`, 'This must be a list.'],
+  ]),
+  changed('a preset with a number out of its field\'s range', (pkg) => {
+    put(pkg, `${PRESET}.grit`, 0);
+    put(pkg, `${PRESET}.knack`, 100);
+  }, [[`${PRESET}.grit`, 'This can be no less than 1.'], [`${PRESET}.knack`, 'This can be at most 99.']]),
+  changed('a preset with a fraction for a whole number', (pkg) => put(pkg, `${PRESET}.luck`, 2.5), [[`${PRESET}.luck`, 'This must be a whole number.']]),
+  changed('a preset with a choice the select has none of', (pkg) => put(pkg, `${PRESET}.calling`, 'Pilot'), [
+    [`${PRESET}.calling`, 'This is not one of the choices.'],
+  ]),
+  changed('a preset with a text too long for its field', (pkg) => {
+    put(pkg, `${PRESET}.motto`, 'x'.repeat(1001));
+    put(pkg, `${PRESET}.name`, 'x'.repeat(201));
+    put(pkg, `${PRESET}.debts`, 'x'.repeat(100_001));
+  }, [
+    [`${PRESET}.motto`, 'This can be at most 1,000 characters long.'],
+    [`${PRESET}.name`, 'This can be at most 200 characters long.'],
+    [`${PRESET}.debts`, 'This can be at most 100,000 characters long.'],
+  ]),
+  changed('a preset with a header colour that is none', (pkg) => put(pkg, `${PRESET}.themeColor`, 'url(javascript:alert(1))'), [
+    [`${PRESET}.themeColor`, 'This is not what the format takes here.'],
+  ]),
+  changed('a preset with what a resource does not store', (pkg) => {
+    // The package gives Strain its maximum, and Stamina's is worked out; neither has temporary points.
+    put(pkg, `${PRESET}.strain`, { current: 2, maximum: 10 });
+    put(pkg, `${PRESET}.stamina`, { current: 3, temporary: 1, bonus: 2 });
+  }, [
+    [`${PRESET}.strain.maximum`, LOST],
+    [`${PRESET}.stamina.temporary`, LOST],
+    [`${PRESET}.stamina.bonus`, LOST],
+  ]),
+  changed('a preset with a resource part out of range', (pkg) => put(pkg, `${PRESET}.strain`, { current: -1 }), [
+    [`${PRESET}.strain.current`, 'This can be no less than 0.'],
+  ]),
+  changed('a preset with a row the table does not fix', (pkg) => put(pkg, `${PRESET}.trades`, { caulk: { value: 30 }, sail: { value: 10 }, valueOf: {} }), [
+    [`${PRESET}.trades.sail`, 'The table has no row with this id.'],
+    [`${PRESET}.trades.valueOf`, 'The table has no row with this id.'],
+  ]),
+  changed('a preset with a cell the table has no column for, and one for a label column', (pkg) => put(pkg, `${PRESET}.trades`, { caulk: { value: 30, worth: 2, trade: 'Caulking' } }), [
+    [`${PRESET}.trades.caulk.worth`, LOST],
+    [`${PRESET}.trades.caulk.trade`, LOST],
+  ]),
+  changed('a preset with a wrong cell in a fixed row', (pkg) => put(pkg, `${PRESET}.trades`, { caulk: { value: 100 }, rig: { practised: 'yes' }, swim: 5 }), [
+    [`${PRESET}.trades.caulk.value`, 'This can be at most 99.'],
+    [`${PRESET}.trades.rig.practised`, 'This must be true or false.'],
+    [`${PRESET}.trades.swim`, 'This must be an object.'],
+  ]),
+  changed('a preset with rows that are wrong', (pkg) => put(pkg, `${PRESET}.tools`, [
+    { id: 'a', tool: 'Adze', condition: 'sound', edge: 3 },
+    { tool: 'Maul' },
+    { id: 'c', condition: 'broken', edge: 21, weight: 4 },
+    'awl',
+    { id: '' },
+  ]), [
+    [`${PRESET}.tools.1.id`, 'This key is missing.'],
+    [`${PRESET}.tools.2.condition`, 'This is not one of the choices.'],
+    [`${PRESET}.tools.2.edge`, 'This can be at most 20.'],
+    [`${PRESET}.tools.3`, 'This must be an object.'],
+    [`${PRESET}.tools.4.id`, 'This cannot be empty.'],
+  ]),
+  changed('a preset with a row holding a cell for no column', (pkg) => put(pkg, `${PRESET}.tools`, [{ id: 'a', weight: 4 }]), [
+    [`${PRESET}.tools.0.weight`, LOST],
+  ]),
+  changed('a preset with list entries that are wrong', (pkg) => put(pkg, `${PRESET}.cargo`, [
+    { id: 'a', text: 'Tar', checked: true },
+    { id: 'b' },
+    { id: 'c', text: 'Rope', checked: 'yes', count: 3 },
+  ]), [
+    [`${PRESET}.cargo.1.text`, 'This key is missing.'],
+    [`${PRESET}.cargo.2.checked`, 'This must be true or false.'],
+  ]),
+  changed('a preset with a tick on a list that has no checkboxes', (pkg) => {
+    put(pkg, 'sheet.sections.6.checkable', false);
+    put(pkg, `${PRESET}.cargo`, [{ id: 'a', text: 'Tar', checked: true }]);
+  }, [[`${PRESET}.cargo.0.checked`, LOST]]),
+  changed('a preset with 501 list entries', (pkg) => put(pkg, `${PRESET}.cargo`, times(501, (i) => ({ id: `item-${i}`, text: '' }))), [
+    [`${PRESET}.cargo`, 'This list can hold at most 500 entries.'],
+  ]),
+  changed('the first preset wrong as well as the second', (pkg) => {
+    put(pkg, 'presets.0.data.grit', 150);
+    put(pkg, `${PRESET}.heft`, 4);
+  }, [['presets.0.data.grit', 'This can be at most 99.'], [`${PRESET}.heft`, NO_PART]]),
 ];

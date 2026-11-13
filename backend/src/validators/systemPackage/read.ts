@@ -9,7 +9,8 @@
  * text no package may hold; then to the format, a part at a time (shape.ts,
  * schema.ts); then to what one part says of another (check.ts); then to its
  * formulas, each read by the formula language and held to what it may name
- * (formulas.ts). Each stage runs only on what
+ * (formulas.ts); then to its starting sheets holding only what a sheet of
+ * the package stores (presets.ts). Each stage runs only on what
  * the stage before let through, and nothing in the file is run, fetched or
  * put into a reason beyond an id.
  *
@@ -18,7 +19,6 @@
  */
 
 import { isUtf8 } from 'buffer';
-import type { z } from 'zod';
 import {
   PACKAGE_MAX_AUTHORS, PACKAGE_MAX_BYTES, PACKAGE_MAX_COLUMNS, PACKAGE_MAX_CONDITIONS, PACKAGE_MAX_FIELDS, PACKAGE_MAX_FIXED_ROWS,
   PACKAGE_MAX_LOOKUP_ROWS, PACKAGE_MAX_OPTIONS, PACKAGE_MAX_PRESETS, PACKAGE_MAX_SECTIONS, PACKAGE_MAX_VALUES,
@@ -27,8 +27,10 @@ import { JSON_DEPTH_MAX, jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '..
 import { canonicalJson, packageChecksum, type JsonValue } from './canonical';
 import { checkPackage } from './check';
 import { checkFormulas } from './formulas';
-import { PACKAGE_ISSUES_LISTED, packageIssue as issue, type PackageIssue, type PackagePath } from './issues';
-import { PACKAGE_FORMAT, SCHEMA_REASONS, SystemPackageSchema, type SystemPackage } from './schema';
+import { PACKAGE_ISSUES_LISTED, packageIssue as issue, type PackageIssue } from './issues';
+import { checkPresets } from './presets';
+import { SHAPE_REASONS, holds, zodReason } from './reasons';
+import { PACKAGE_FORMAT, SystemPackageSchema, type SystemPackage } from './schema';
 import { shapeIssues, type ShapeIssue } from './shape';
 
 export type { PackageIssue };
@@ -57,12 +59,8 @@ const REASONS = {
   notFinite: 'This number is too large to read.',
   format: `This version of CozyVTT reads package format ${PACKAGE_FORMAT}.`,
   formatNumber: `This must be the number ${PACKAGE_FORMAT}.`,
-  unknownKey: 'The format has no key of this name.',
-  missing: 'This key is missing.',
-  other: 'This is not what the format takes here.',
+  ...SHAPE_REASONS,
 } as const;
-
-const OWN_REASONS: ReadonlySet<string> = new Set(Object.values(SCHEMA_REASONS));
 
 const refused = (issues: PackageIssue[]): PackageReadResult => ({ ok: false, issues: issues.slice(0, PACKAGE_ISSUES_LISTED) });
 
@@ -131,63 +129,6 @@ function findForbidden(value: JsonValue, path: PropertyKey[], found: PackageIssu
   }
 }
 
-/** Whether the file has anything at `path`. Own keys only. */
-function holds(root: JsonValue, path: PackagePath): boolean {
-  let value: JsonValue = root;
-  for (const key of path) {
-    if (Array.isArray(value)) {
-      if (typeof key !== 'number' || key >= value.length) return false;
-      value = value[key];
-    } else if (isObject(value)) {
-      if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(value, key)) return false;
-      value = value[key];
-    } else {
-      return false;
-    }
-  }
-  return true;
-}
-
-const TYPE_NAMES: ReadonlyMap<string, string> = new Map([
-  ['string', 'text'],
-  ['number', 'a number'],
-  ['int', 'a whole number'],
-  ['boolean', 'true or false'],
-  ['array', 'a list'],
-  ['object', 'an object'],
-  ['record', 'an object'],
-  ['tuple', 'a list'],
-]);
-
-/** The reason for one of Zod's issues, in this file's words. Nothing of Zod's message, which may quote the file, is used. */
-function schemaReason(found: z.core.$ZodIssue): string {
-  // A custom issue is one a check in schema.ts raised, in its own words.
-  if (found.code === 'custom' || OWN_REASONS.has(found.message)) return found.message;
-  switch (found.code) {
-    case 'invalid_type': {
-      const name = TYPE_NAMES.get(found.expected);
-      return name ? `This must be ${name}.` : REASONS.other;
-    }
-    case 'too_big': {
-      const most = count(Number(found.maximum));
-      if (found.origin === 'string') return `This can be at most ${most} characters long.`;
-      if (found.origin === 'array') return `This list can hold at most ${most} entries.`;
-      return `This can be at most ${most}.`;
-    }
-    case 'too_small': {
-      const least = Number(found.minimum);
-      if (found.origin === 'string') return least === 1 ? 'This cannot be empty.' : `This must be at least ${count(least)} characters long.`;
-      if (found.origin === 'array') return `This list needs at least ${count(least)} ${least === 1 ? 'entry' : 'entries'}.`;
-      return `This can be no less than ${count(least)}.`;
-    }
-    case 'invalid_value':
-      // The values are the schema's own.
-      return `This must be one of: ${found.values.map(String).join(', ')}.`;
-    default:
-      return REASONS.other;
-  }
-}
-
 /** The format's issues as the reader's: an unknown key gets an issue of its own, and a key that is not there is called missing. */
 function schemaIssues(shape: readonly ShapeIssue[], root: JsonValue): PackageIssue[] {
   const found: PackageIssue[] = [];
@@ -198,7 +139,7 @@ function schemaIssues(shape: readonly ShapeIssue[], root: JsonValue): PackageIss
     } else if (!holds(root, path)) {
       found.push(issue(path, REASONS.missing));
     } else {
-      found.push(issue(path, schemaReason(zodIssue)));
+      found.push(issue(path, zodReason(zodIssue)));
     }
   }
   return found;
@@ -330,6 +271,9 @@ function read(bytes: Buffer): PackageReadResult {
 
   const formulas = checkFormulas(parsed.data);
   if (!formulas.ok) return refused(formulas.issues);
+
+  const presets = checkPresets(parsed.data);
+  if (presets.length > 0) return refused(presets);
 
   // The schema is strict and changes nothing, so the file's own values are
   // the definition's, and its canonical text is the package's.

@@ -25,8 +25,9 @@ CozyVTT currently ships three systems you can choose: **5E**, **Fantasy d20** an
 12. [Documentation](#documentation)
 13. [Testing](#testing)
 14. [Full checklist](#full-checklist)
-15. [Game content sources](#game-content-sources)
-16. [Files that hold ORC material](#files-that-hold-orc-material)
+15. [Game systems from a package](#game-systems-from-a-package)
+16. [Game content sources](#game-content-sources)
+17. [Files that hold ORC material](#files-that-hold-orc-material)
 
 ---
 
@@ -1068,6 +1069,35 @@ The build fails until the rules and both entries answer every member, and the te
 Nothing to do in these, which ask the registry: `validateCharacterData` and the sheet's name field in `validators/game-systems/index.ts`, `getCharacterTemplate` in `utils/character-templates/index.ts`, the hit point and hit dice handlers in `websocket/handlers/characters.ts`, `utils/sheetFieldMigrations.ts`, which moves the fields of sheets written before 1.3.0 for a system whose entry has `oldFields` and leaves any other system's sheet as it is, `utils/gmNotes.ts`, which reads the GM's field from the system's `gmOnlyFields` ([GM's Notes](#a-field-only-the-gm-sees-gms-notes)), and the three character scripts in `scripts/`: `migrate-sheet-fields.ts`, `migrate-characters.ts` and `validate-characters.ts`. The help of `validate-characters.ts` lists the systems its `--system` option takes from `SUPPORTED_GAME_SYSTEMS`.
 
 ---
+
+## Game systems from a package
+
+A game system can also be described by a file, a game system package, with no code of its own. [GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the guide for someone writing one; this section is for someone working on CozyVTT. Nothing installs a package yet: the reader, the sheet schema and the formulas below exist, and nothing in the app calls them.
+
+### What a package character's sheet stores
+
+A built-in system's sheet is decided by a hand-written schema. A package's is built from the package by `sheetSchemaOf` and `buildSheetSchema` in `backend/src/game-systems/packageSchema.ts`. The sheet is one flat object: a key for each part, under the part's id, which is unique in the package.
+
+| Part of the package | What the sheet stores under its id |
+|---|---|
+| `text` field | Text, within `SHEET_SHORT_TEXT_MAX`; the name field within `SHEET_NAME_MAX` |
+| `longtext` field or section | Text, within `SHEET_LONG_TEXT_MAX` |
+| `number` field | A finite number within the field's `min` and `max` (`PACKAGE_NUMBER_MAX` either side of zero where it has none), whole when `integer` is true |
+| `boolean` field | `true` or `false` |
+| `select` field | The id of one of its options |
+| `computed` field | Nothing. It is worked out from the sheet and never stored; a value sent for it is dropped |
+| `resource` field or section | `{ current, maximum, temporary }`, each a number from 0 to `PACKAGE_NUMBER_MAX`. `maximum` is stored only when the package gives the resource no `max`, and `temporary` only when the resource has temporary points (`packageResourceStores`) |
+| `list` section | `[{ id, text, checked }]`, within `SHEET_LIST_MAX`; `checked` only when the list is checkable |
+| `table` section, free rows | `[{ id, <column id>: value }]`, within `FLEXIBLE_MAX_ROWS` |
+| `table` section, fixed rows | `{ <row id>: { <column id>: value } }`, for the rows the package lists; a label column's cell is the package's and is not stored |
+
+Beside these are the keys every sheet carries, `themeColor` and `playerName`. Every key is optional, in the sheet and inside each part, and a key the package gives no place for is dropped on save. A group section has no key of its own: its fields sit at the top of the sheet. The reserved ids (`PACKAGE_RESERVED_IDS`) keep a part from taking a key CozyVTT uses on a sheet.
+
+A package's presets are held to the same schema when the package is read (`validators/systemPackage/presets.ts`): a preset that the schema would refuse, or would keep less of than it holds, refuses the package.
+
+### What is worked out
+
+A computed field, a resource's maximum given by a formula, a roll's target and the number a placeholder stands for are worked out from the stored sheet by `utils/rules/packageSheet.ts`, the same file in both projects. [ARCHITECTURE.md](ARCHITECTURE.md#package-sheets) describes it.
 
 ## Game content sources
 

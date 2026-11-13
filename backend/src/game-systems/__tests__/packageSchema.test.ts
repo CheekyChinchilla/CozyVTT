@@ -1,0 +1,375 @@
+/**
+ * The schema a package character's sheet is checked by, built from the
+ * package: what each part stores, every limit the other sheets have, and
+ * nothing kept that the package gives no place for.
+ */
+
+import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
+import { bytesOf, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { readSystemPackage } from '../../validators/systemPackage';
+import type { SystemPackage } from '../../validators/systemPackage';
+import type { JsonValue } from '../../validators/systemPackage/canonical';
+import { SHEET_SCHEMA_CACHE_MAX, buildSheetSchema, sheetSchemaCacheSize, sheetSchemaOf } from '../packageSchema';
+import { builtInEntries } from '../registry';
+import { SHEET_CHROME } from '../../validators/game-systems/sheetChrome';
+import {
+  FLEXIBLE_MAX_ROWS, PACKAGE_MAX_BYTES, SHEET_ID_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX,
+} from '../../validators/game-systems/sheetLimits';
+import { PACKAGE_SHEET_NUMBER_MAX, packageNumberBounds, packageNumberFits } from '../../utils/rules/packageSheet';
+
+/** The example with `change` made to it, read as a package file is. */
+function packageWith(change: (pkg: { [key: string]: JsonValue }) => void = () => {}): { definition: SystemPackage; checksum: string } {
+  const pkg = exampleCopy();
+  change(pkg);
+  const result = readSystemPackage(bytesOf(pkg));
+  if (!result.ok) throw new Error(`refused: ${JSON.stringify(result.issues)}`);
+  return result;
+}
+
+const { definition, checksum } = packageWith();
+const schema = buildSheetSchema(definition, checksum);
+
+/** A sheet as the schema stores it, which the test expects to be accepted. */
+function stored(data: unknown, by = schema): unknown {
+  const result = by.safeParse(data);
+  if (!result.success) throw new Error(`refused: ${JSON.stringify(result.error.issues)}`);
+  return result.data;
+}
+
+/** Where a sheet is refused: the path of each issue, with dots. */
+const refusedAt = (data: unknown, by = schema): string[] => {
+  const result = by.safeParse(data);
+  return result.success ? [] : result.error.issues.map((issue) => issue.path.join('.'));
+};
+
+/** A sheet with every part of the example filled in. */
+const filled = {
+  themeColor: '#336699',
+  playerName: 'Ines',
+  name: 'Maren Tolk',
+  calling: 'pilot',
+  motto: 'Read the water first.',
+  veteran: true,
+  grit: 40,
+  knack: 65,
+  nerve: 55.5,
+  strain: { current: 5 },
+  luck: 12,
+  debts: 'Owes the chandler for a coil of rope.',
+  stamina: { current: 6 },
+  trades: {
+    caulk: { value: 30, practised: true },
+    rig: { value: 55 },
+    haggle: {},
+    forecast: { value: 71, practised: false },
+  },
+  tools: [
+    { id: 'row-a', tool: 'Sounding line', condition: 'sound', edge: 2 },
+    { id: 'row-b' },
+  ],
+  cargo: [{ id: 'item-a', text: 'Tar', checked: true }, { id: 'item-b', text: 'Oakum' }],
+  story: 'Came down the coast in the autumn.',
+  gm_notes: 'Does not know the harbour master is her uncle.',
+};
+
+describe('the sheet schema built from a package', () => {
+  it('the example\'s presets and a filled example sheet round-trip unchanged', () => {
+    for (const preset of example.presets) expect(stored(preset.data)).toEqual(preset.data);
+    expect(stored(filled)).toEqual(filled);
+    expect(stored({})).toEqual({});
+  });
+
+  it('takes every key as optional, and only an object as a sheet', () => {
+    for (const key of Object.keys(filled)) {
+      const { [key]: _left, ...rest } = filled as Record<string, unknown>;
+      expect(stored(rest)).toEqual(rest);
+    }
+    for (const odd of [null, undefined, 7, 'sheet', [], [filled], true]) expect(schema.safeParse(odd).success).toBe(false);
+  });
+
+  it('strips computed values and unknown keys', () => {
+    expect(stored({
+      ...filled,
+      grit_half: 20,
+      knack_tens: 6,
+      haul: 2,
+      strain_level: 'Tired',
+      retired: { old: 1 },
+      converted: {},
+      sections: [],
+      identity: {},
+      makings: 4,
+      anything: 'else',
+      'stamina.maximum': 9,
+    })).toEqual(filled);
+  });
+
+  it('strips what a part has no place for', () => {
+    expect(stored({
+      // The package gives both resources their maximum, and neither has temporary points.
+      strain: { current: 5, maximum: 99, temporary: 3, bonus: 1 },
+      stamina: { current: 6, maximum: 9, temporary: 1 },
+      trades: {
+        // A label is the package's, a row it does not list is none of its rows, and a column it does not list is no column.
+        caulk: { trade: 'Caulking', value: 30, worth: 2 },
+        sail: { value: 10 },
+      },
+      tools: [{ id: 'row-a', edge: 2, weight: 4, cells: {} }],
+      cargo: [{ id: 'item-a', text: 'Tar', checked: true, count: 3 }],
+    })).toEqual({
+      strain: { current: 5 },
+      stamina: { current: 6 },
+      trades: { caulk: { value: 30 } },
+      tools: [{ id: 'row-a', edge: 2 }],
+      cargo: [{ id: 'item-a', text: 'Tar', checked: true }],
+    });
+  });
+
+  it('stores a resource\'s maximum only when the package gives none, and its temporary points only when it has them', () => {
+    const open = packageWith((pkg) => {
+      // Stamina is the hit points; Strain is free to change.
+      put(pkg, 'sheet.sections.2.fields.0', { id: 'strain', label: 'Strain', type: 'resource', temporary: true });
+    });
+    const by = sheetSchemaOf(open.definition).schema;
+    expect(stored({ strain: { current: 5, maximum: 12, temporary: 2 } }, by)).toEqual({ strain: { current: 5, maximum: 12, temporary: 2 } });
+    expect(stored({ strain: {} }, by)).toEqual({ strain: {} });
+    expect(refusedAt({ strain: { current: -1, maximum: -1, temporary: -1 } }, by)).toEqual(['strain.current', 'strain.maximum', 'strain.temporary']);
+    expect(refusedAt({ strain: { current: PACKAGE_SHEET_NUMBER_MAX + 1 } }, by)).toEqual(['strain.current']);
+    expect(stored({ strain: { current: 0, maximum: PACKAGE_SHEET_NUMBER_MAX, temporary: 0.5 } }, by))
+      .toEqual({ strain: { current: 0, maximum: PACKAGE_SHEET_NUMBER_MAX, temporary: 0.5 } });
+    expect(refusedAt({ strain: 5 }, by)).toEqual(['strain']);
+    expect(refusedAt({ strain: [5] }, by)).toEqual(['strain']);
+  });
+
+  it('does not store a checkbox on a list that has none', () => {
+    const plain = packageWith((pkg) => put(pkg, 'sheet.sections.6.checkable', false));
+    expect(stored({ cargo: [{ id: 'item-a', text: 'Tar', checked: true }] }, sheetSchemaOf(plain.definition).schema)).toEqual({ cargo: [{ id: 'item-a', text: 'Tar' }] });
+  });
+
+  it('a select takes only its own option ids', () => {
+    for (const id of ['shipwright', 'chandler', 'pilot']) expect(stored({ calling: id })).toEqual({ calling: id });
+    for (const other of ['Pilot', 'sound', '', 'constructor', 'toString', '__proto__', 0, null, ['pilot'], { id: 'pilot' }]) {
+      expect([other, refusedAt({ calling: other })]).toEqual([other, ['calling']]);
+    }
+    for (const id of ['worn', 'sound', 'fine']) expect(stored({ tools: [{ id: 'row-a', condition: id }] })).toEqual({ tools: [{ id: 'row-a', condition: id }] });
+    expect(refusedAt({ tools: [{ id: 'row-a', condition: 'pilot' }] })).toEqual(['tools.0.condition']);
+  });
+
+  it('takes each kind of value and no other', () => {
+    expect(refusedAt({ name: 7, motto: null, veteran: 'yes', grit: '40', debts: [], story: {}, gm_notes: 1 }))
+      .toEqual(['name', 'motto', 'veteran', 'grit', 'debts', 'story', 'gm_notes']);
+    expect(refusedAt({ trades: [], tools: {}, cargo: 'tar' })).toEqual(['trades', 'tools', 'cargo']);
+    expect(refusedAt({ trades: { caulk: 30, rig: { value: '55', practised: 1 } } })).toEqual(['trades.caulk', 'trades.rig.value', 'trades.rig.practised']);
+    expect(refusedAt({ tools: [{ id: 'row-a', tool: 7, edge: 'sharp' }, 'adze', { tool: 'Maul' }] })).toEqual(['tools.0.tool', 'tools.0.edge', 'tools.1', 'tools.2.id']);
+    expect(refusedAt({ cargo: [{ id: 'item-a' }, { text: 'Tar' }, { id: 'item-c', text: 'Rope', checked: 'yes' }] }))
+      .toEqual(['cargo.0.text', 'cargo.1.id', 'cargo.2.checked']);
+    expect(refusedAt({ grit: NaN })).toEqual(['grit']);
+    expect(refusedAt({ grit: Infinity })).toEqual(['grit']);
+  });
+
+  describe('holds each part to its limit: at the limit it is stored, one past it is refused', () => {
+    const text = (length: number) => 'x'.repeat(length);
+    const rows = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `row-${index}` }));
+    const items = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `item-${index}`, text: '' }));
+
+    it.each<[string, unknown, unknown, string]>([
+      ['the name', { name: text(SHEET_NAME_MAX) }, { name: text(SHEET_NAME_MAX + 1) }, 'name'],
+      ['a text field', { motto: text(SHEET_SHORT_TEXT_MAX) }, { motto: text(SHEET_SHORT_TEXT_MAX + 1) }, 'motto'],
+      ['a long text field', { debts: text(SHEET_LONG_TEXT_MAX) }, { debts: text(SHEET_LONG_TEXT_MAX + 1) }, 'debts'],
+      ['a long text section', { story: text(SHEET_LONG_TEXT_MAX) }, { story: text(SHEET_LONG_TEXT_MAX + 1) }, 'story'],
+      ['a number\'s minimum', { grit: 1 }, { grit: 0.999 }, 'grit'],
+      ['a number\'s maximum', { grit: 99 }, { grit: 99.001 }, 'grit'],
+      ['a whole number', { luck: 99 }, { luck: 98.5 }, 'luck'],
+      ['a whole number\'s minimum', { luck: 0 }, { luck: -1 }, 'luck'],
+      ['a resource\'s lowest value', { strain: { current: 0 } }, { strain: { current: -0.001 } }, 'strain.current'],
+      ['a resource\'s highest value', { strain: { current: PACKAGE_SHEET_NUMBER_MAX } }, { strain: { current: PACKAGE_SHEET_NUMBER_MAX + 1 } }, 'strain.current'],
+      ['a list\'s entries', { cargo: items(SHEET_LIST_MAX) }, { cargo: items(SHEET_LIST_MAX + 1) }, 'cargo'],
+      ['a list entry\'s text', { cargo: [{ id: 'a', text: text(SHEET_SHORT_TEXT_MAX) }] }, { cargo: [{ id: 'a', text: text(SHEET_SHORT_TEXT_MAX + 1) }] }, 'cargo.0.text'],
+      ['a list entry\'s id', { cargo: [{ id: text(SHEET_ID_MAX), text: '' }] }, { cargo: [{ id: text(SHEET_ID_MAX + 1), text: '' }] }, 'cargo.0.id'],
+      ['a list entry\'s id, which cannot be empty', { cargo: [{ id: 'a', text: '' }] }, { cargo: [{ id: '', text: '' }] }, 'cargo.0.id'],
+      ['a table\'s rows', { tools: rows(FLEXIBLE_MAX_ROWS) }, { tools: rows(FLEXIBLE_MAX_ROWS + 1) }, 'tools'],
+      ['a row\'s id', { tools: [{ id: text(SHEET_ID_MAX) }] }, { tools: [{ id: text(SHEET_ID_MAX + 1) }] }, 'tools.0.id'],
+      ['a text cell', { tools: [{ id: 'a', tool: text(SHEET_SHORT_TEXT_MAX) }] }, { tools: [{ id: 'a', tool: text(SHEET_SHORT_TEXT_MAX + 1) }] }, 'tools.0.tool'],
+      ['a number cell\'s maximum', { tools: [{ id: 'a', edge: 20 }] }, { tools: [{ id: 'a', edge: 21 }] }, 'tools.0.edge'],
+      ['a whole-number cell', { tools: [{ id: 'a', edge: 3 }] }, { tools: [{ id: 'a', edge: 3.5 }] }, 'tools.0.edge'],
+      ['a fixed row\'s number cell', { trades: { swim: { value: 99 } } }, { trades: { swim: { value: 100 } } }, 'trades.swim.value'],
+      ['the header colour', { themeColor: '#b91c1c' }, { themeColor: 'url(x)' }, 'themeColor'],
+      ['the player\'s name', { playerName: text(SHEET_SHORT_TEXT_MAX) }, { playerName: text(SHEET_SHORT_TEXT_MAX + 1) }, 'playerName'],
+    ])('%s', (_what, within, past, at) => {
+      expect(stored(within)).toEqual(within);
+      expect(refusedAt(past)).toEqual([at]);
+    });
+
+    it('a number field with no bounds of its own, to the package limit either side of zero', () => {
+      const open = packageWith((pkg) => put(pkg, 'sheet.sections.2.fields.2', { id: 'luck', label: 'Luck', type: 'number' }));
+      const by = sheetSchemaOf(open.definition).schema;
+      for (const luck of [PACKAGE_SHEET_NUMBER_MAX, -PACKAGE_SHEET_NUMBER_MAX, 0.25]) expect(stored({ luck }, by)).toEqual({ luck });
+      for (const luck of [PACKAGE_SHEET_NUMBER_MAX + 1, -PACKAGE_SHEET_NUMBER_MAX - 1]) expect(refusedAt({ luck }, by)).toEqual(['luck']);
+    });
+  });
+
+  it('stores a number exactly when a formula would read it', () => {
+    const fields = definition.sheet.sections.flatMap((section) => (section.type === 'group' ? section.fields : []));
+    const samples = [-1, 0, 0.5, 1, 1.5, 50, 98.5, 99, 99.5, 100, 1e9, -1e9, NaN, Infinity, '5', null, true];
+    let numbers = 0;
+    for (const field of fields) {
+      if (field.type !== 'number') continue;
+      numbers += 1;
+      for (const sample of samples) {
+        expect([field.id, sample, schema.safeParse({ [field.id]: sample }).success]).toEqual([field.id, sample, packageNumberFits(sample, packageNumberBounds(field))]);
+      }
+    }
+    expect(numbers).toBe(4);
+  });
+
+  it('keeps nothing under a key named for what every object has, and leaves the sheet\'s own prototype alone', () => {
+    const hostile = JSON.parse('{"__proto__":{"grit":50,"polluted":true},"constructor":{"prototype":{"polluted":true}},"toString":1,"grit":40,"trades":{"__proto__":{"value":1},"constructor":{"value":1},"caulk":{"__proto__":{"value":5}}},"strain":{"__proto__":{"current":3}}}') as unknown;
+    const kept = stored(hostile) as Record<string, unknown>;
+    expect(kept).toEqual({ grit: 40, trades: { caulk: {} }, strain: {} });
+    expect(Object.keys(kept)).toEqual(['grit', 'strain', 'trades']);
+    expect(Object.getPrototypeOf(kept)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('carries the keys CozyVTT keeps on every sheet, as each built-in schema does', () => {
+    expect(Object.keys(SHEET_CHROME).sort()).toEqual(['playerName', 'themeColor']);
+    for (const entry of builtInEntries()) {
+      const shape = (entry.sheetSchema as unknown as { shape: Record<string, unknown> }).shape;
+      for (const key of Object.keys(SHEET_CHROME)) expect([entry.id, key, key in shape]).toEqual([entry.id, key, true]);
+    }
+    expect(stored({ themeColor: 'Classic Red', playerName: 'Ines' })).toEqual({ themeColor: 'Classic Red', playerName: 'Ines' });
+    expect(refusedAt({ playerName: '' })).toEqual(['playerName']);
+  });
+
+  it('gives each part its own piece, by id', () => {
+    const { pieces } = sheetSchemaOf(definition);
+    expect([...pieces.keys()].sort()).toEqual([
+      'calling', 'cargo', 'debts', 'gm_notes', 'grit', 'knack', 'luck', 'motto', 'name', 'nerve', 'playerName', 'stamina', 'story', 'strain',
+      'themeColor', 'tools', 'trades', 'veteran',
+    ]);
+    expect(pieces.get('trades')?.kind).toBe('fixed');
+    expect(pieces.get('tools')?.kind).toBe('rows');
+    expect(pieces.get('cargo')?.kind).toBe('rows');
+    expect(pieces.get('grit')?.kind).toBe('value');
+    for (const computed of ['grit_half', 'knack_tens', 'haul', 'strain_level', 'constructor', '__proto__', 'toString']) expect(pieces.has(computed)).toBe(false);
+  });
+
+  describe('the cache', () => {
+    it('the same checksum returns the same schema object and the cache stays bounded', () => {
+      expect(buildSheetSchema(definition, checksum)).toBe(schema);
+      expect(buildSheetSchema(exampleCopy() as unknown as SystemPackage, checksum)).toBe(schema);
+      for (let index = 0; index < SHEET_SCHEMA_CACHE_MAX * 3; index++) {
+        const other = packageWith((pkg) => put(pkg, 'version', `1.0.${index}`));
+        expect(buildSheetSchema(other.definition, other.checksum)).toBe(buildSheetSchema(other.definition, other.checksum));
+        expect(sheetSchemaCacheSize()).toBeLessThanOrEqual(SHEET_SCHEMA_CACHE_MAX);
+      }
+      expect(sheetSchemaCacheSize()).toBe(SHEET_SCHEMA_CACHE_MAX);
+      // The example's went out long ago, so it is built again, and stores as it did.
+      const again = buildSheetSchema(definition, checksum);
+      expect(again).not.toBe(schema);
+      expect(stored(filled, again)).toEqual(filled);
+    });
+
+    it('keeps the schema asked for last when it is full', () => {
+      const made = Array.from({ length: SHEET_SCHEMA_CACHE_MAX }, (_, index) => {
+        const other = packageWith((pkg) => put(pkg, 'version', `2.0.${index}`));
+        return { ...other, schema: buildSheetSchema(other.definition, other.checksum) };
+      });
+      // The first is asked for again, so the second is now the one unused longest.
+      expect(buildSheetSchema(made[0].definition, made[0].checksum)).toBe(made[0].schema);
+      const one = packageWith((pkg) => put(pkg, 'version', '3.0.0'));
+      buildSheetSchema(one.definition, one.checksum);
+      expect(buildSheetSchema(made[0].definition, made[0].checksum)).toBe(made[0].schema);
+      expect(buildSheetSchema(made[1].definition, made[1].checksum)).not.toBe(made[1].schema);
+    });
+
+    it('builds without keeping when it is given no checksum', () => {
+      const before = sheetSchemaCacheSize();
+      for (const odd of ['', undefined, null, 7]) {
+        const built = buildSheetSchema(definition, odd as unknown as string);
+        expect(stored(filled, built)).toEqual(filled);
+      }
+      expect(sheetSchemaCacheSize()).toBe(before);
+    });
+  });
+
+  describe('at the size of the largest package', () => {
+    // Measured at about 30 ms to build and 30 to 80 ms to check; the bounds leave room for a loaded machine.
+    const BUILD_MS = 500;
+    const CHECK_MS = 1000;
+
+    /** 1,000 fields of every kind, and 95 tables of 50 columns: 30 of 500 fixed rows and 65 of free rows. About as much as 1 MB holds. */
+    function largest(): SystemPackage {
+      const options = Array.from({ length: 5 }, (_, index) => ({ id: `o${index}`, label: 'O' }));
+      const kinds = [
+        (id: string) => ({ id, label: 'F', type: 'text' }),
+        (id: string) => ({ id, label: 'F', type: 'number', min: 0, max: 99 }),
+        (id: string) => ({ id, label: 'F', type: 'boolean' }),
+        (id: string) => ({ id, label: 'F', type: 'select', options }),
+        (id: string) => ({ id, label: 'F', type: 'resource', temporary: true }),
+        (id: string) => ({ id, label: 'F', type: 'computed', formula: 'f1 + 1' }),
+      ];
+      const fields = Array.from({ length: 999 }, (_, index) => kinds[index % kinds.length](`f${index}`));
+      const columns = [
+        { id: 'label', label: 'L', type: 'label' },
+        ...Array.from({ length: 49 }, (_, index) => (index % 2 === 0
+          ? { id: `c${index}`, label: 'C', type: 'number', min: 0, max: 99 }
+          : { id: `c${index}`, label: 'C', type: 'text' })),
+      ];
+      const fixed = Array.from({ length: 30 }, (_, index) => ({
+        id: `fixed${index}`, type: 'table', title: 'T', rows: 'fixed', columns,
+        fixedRows: Array.from({ length: 500 }, (_, row) => ({ id: `r${row}`, labels: { label: 'R' } })),
+      }));
+      const free = Array.from({ length: 65 }, (_, index) => ({ id: `free${index}`, type: 'table', title: 'T', rows: 'free', columns: columns.slice(1) }));
+      const pkg = exampleCopy();
+      put(pkg, 'sheet.sections', [
+        { id: 'identity', type: 'group', title: 'Identity', fields: [{ id: 'name', label: 'Name', type: 'text' }] },
+        { id: 'fields', type: 'group', title: 'Fields', fields: fields as JsonValue },
+        ...(fixed as JsonValue[]),
+        ...(free as JsonValue[]),
+        { id: 'list', type: 'list', title: 'List', checkable: true },
+        { id: 'text', type: 'longtext', title: 'Text' },
+      ]);
+      for (const key of ['table', 'lookups', 'presets']) delete pkg[key];
+      const bytes = bytesOf(pkg);
+      expect(bytes.length).toBeLessThanOrEqual(PACKAGE_MAX_BYTES);
+      const result = readSystemPackage(bytes);
+      if (!result.ok) throw new Error(`refused: ${JSON.stringify(result.issues)}`);
+      return result.definition;
+    }
+
+    /** A sheet for it with every field filled, a fixed table full, and a free table and the list as long as they may be. */
+    function fullSheet(): Record<string, unknown> {
+      const values = ['text', 50, true, 'o1', { current: 1, maximum: 2, temporary: 3 }];
+      const sheet: Record<string, unknown> = { name: 'Maren Tolk' };
+      for (let index = 0; index < 999; index++) if (index % 6 !== 5) sheet[`f${index}`] = values[index % 6];
+      const row = Object.fromEntries(Array.from({ length: 49 }, (_, index) => [`c${index}`, index % 2 === 0 ? 5 : 'cell']));
+      sheet.fixed0 = Object.fromEntries(Array.from({ length: 500 }, (_, index) => [`r${index}`, row]));
+      sheet.free0 = Array.from({ length: FLEXIBLE_MAX_ROWS }, (_, index) => ({ id: `row-${index}`, ...row }));
+      sheet.list = Array.from({ length: SHEET_LIST_MAX }, (_, index) => ({ id: `item-${index}`, text: 'entry', checked: false }));
+      sheet.text = 'x'.repeat(SHEET_LONG_TEXT_MAX);
+      return sheet;
+    }
+
+    it(`builds a 1,000-field package's schema, with 95 tables of 50 columns, within ${BUILD_MS} ms`, () => {
+      const large = largest();
+      sheetSchemaOf(large);
+      const started = Date.now();
+      const built = sheetSchemaOf(large);
+      expect(Date.now() - started).toBeLessThan(BUILD_MS);
+      // 999 fields less the 166 computed ones, the name, 95 tables, a list, a text and the two keys every sheet has.
+      expect(built.pieces.size).toBe(999 - 166 + 1 + 95 + 2 + 2);
+    });
+
+    it(`checks a full sheet of it within ${CHECK_MS} ms, and stores it unchanged`, () => {
+      const by = sheetSchemaOf(largest()).schema;
+      const sheet = fullSheet();
+      by.safeParse(sheet);
+      const started = Date.now();
+      const result = by.safeParse(sheet);
+      expect(Date.now() - started).toBeLessThan(CHECK_MS);
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual(sheet);
+    });
+  });
+});

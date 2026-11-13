@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { THEME_COLOR_PATTERN } from '../../utils/styleAllowlists';
+import { sheetShortTextSchema } from './sheetText';
 
 /**
  * Fields the app stores on every character sheet, whatever the game system.
@@ -15,3 +16,15 @@ export const themeColorSchema = z
   .max(40)
   .regex(THEME_COLOR_PATTERN, 'themeColor must be a preset name or a #RRGGBB colour')
   .optional();
+
+/**
+ * The keys CozyVTT keeps on every game system's sheet, beside what the
+ * system's own sheet holds: the header colour, and the display name of the
+ * character's owner, which the server writes when the character is made.
+ * Each built-in schema declares them among its own fields; a schema built
+ * from a game system package starts from these.
+ */
+export const SHEET_CHROME = {
+  themeColor: themeColorSchema,
+  playerName: sheetShortTextSchema.min(1).optional(),
+} as const;

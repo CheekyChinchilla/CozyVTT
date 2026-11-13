@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, packageNumberBounds, packageNumberFits,
-  packageResourceReads,
+  packageResourceReads, packageResourceStores,
 } from '../rules/packageSheet';
 import type { PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
 import type { PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
@@ -778,6 +778,20 @@ describe('what a number field takes', () => {
     expect([1, 5, 9].every((value) => packageNumberFits(value, bounds))).toBe(true);
     expect([0, 10, 1.5, NaN, Infinity, -Infinity, '5', null, undefined, true, [5], {}].some((value) => packageNumberFits(value, bounds))).toBe(false);
     expect(packageNumberFits(1.5, { ...bounds, integer: false })).toBe(true);
+  });
+});
+
+describe('the parts of a resource a sheet stores', () => {
+  it('are its current value, its maximum when the package gives none, and its temporary points when it has them', () => {
+    expect([...packageResourceStores({})]).toEqual(['current', 'maximum']);
+    expect([...packageResourceStores({ max: 0 })]).toEqual(['current']);
+    expect([...packageResourceStores({ max: { formula: '1' }, temporary: false })]).toEqual(['current']);
+    expect([...packageResourceStores({ temporary: true })]).toEqual(['current', 'maximum', 'temporary']);
+    expect([...packageResourceStores({ max: 3, temporary: true })]).toEqual(['current', 'temporary']);
+  });
+
+  it('are parts of a resource, every one', () => {
+    for (const part of packageResourceStores({ temporary: true })) expect(PACKAGE_RESOURCE_PARTS).toContain(part);
   });
 });
 

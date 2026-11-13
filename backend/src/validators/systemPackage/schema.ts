@@ -319,7 +319,7 @@ const preset = z.strictObject({
   name: id,
   label,
   description: text(PACKAGE_DESCRIPTION_MAX, 'any').optional(),
-  /** The starting sheet. What it may hold is the built sheet schema's to say. */
+  /** The starting sheet. What it may hold is the built sheet schema's to say (presets.ts). */
   data: z.record(z.string(), z.unknown()),
 });
 

@@ -86,12 +86,16 @@ describe('readSystemPackage', () => {
     expect(readSystemPackage(padded).ok).toBe(true);
   });
 
-  it('accepts a file nested exactly as deep as the limit', () => {
+  it('reads a file nested exactly as deep as the limit, which is deeper than the format goes', () => {
     const pkg = exampleCopy();
     let deep: JsonValue = 1;
     for (let i = 0; i < 28; i++) deep = { a: deep };
     put(pkg, 'presets.1.data.deep', deep);
-    expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
+    // Not too deep to read, so it is read, and refused for what it holds.
+    expect(readSystemPackage(bytesOf(pkg))).toEqual({
+      ok: false,
+      issues: [{ path: 'presets.1.data.deep', reason: 'The sheet has no part with this id.' }],
+    });
   });
 
   it('accepts a package with only what the format requires', () => {
@@ -176,13 +180,14 @@ describe('readSystemPackage', () => {
 
   it('reads a zero written with a minus sign as zero wherever it is', () => {
     const text = JSON.stringify(exampleCopy())
-      .replace('"grit":40', '"grit":-0,"list":[1,-0,{"deep":-0.0}]')
+      .replace('"grit":40', '"grit":40,"luck":-0,"tools":[{"id":"a","edge":-0},{"id":"b","edge":-0.0}],"trades":{"caulk":{"value":-0}}')
       .replace('[0,3,"Fresh"]', '[-0,3,-0e0]');
     const result = accepted(Buffer.from(text));
-    const data = result.definition.presets?.[1].data as { grit: number; list: [number, number, { deep: number }] };
-    expect(Object.is(data.grit, 0)).toBe(true);
-    expect(Object.is(data.list[1], 0)).toBe(true);
-    expect(Object.is(data.list[2].deep, 0)).toBe(true);
+    const data = result.definition.presets?.[1].data as { luck: number; tools: { edge: number }[]; trades: { caulk: { value: number } } };
+    expect(Object.is(data.luck, 0)).toBe(true);
+    expect(Object.is(data.tools[0].edge, 0)).toBe(true);
+    expect(Object.is(data.tools[1].edge, 0)).toBe(true);
+    expect(Object.is(data.trades.caulk.value, 0)).toBe(true);
     const row = result.definition.lookups?.strain_table[0] ?? [];
     expect(Object.is(row[0], 0)).toBe(true);
     expect(Object.is(row[2], 0)).toBe(true);
