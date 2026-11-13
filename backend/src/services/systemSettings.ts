@@ -13,7 +13,6 @@ import logger from '../utils/logger';
 const DEFAULT_SETTINGS = {
   setupCompleted: false,
   instanceName: 'CozyVTT',
-  timezone: 'UTC',
   allowRegistration: false,
   requireAdminApproval: true,
 } as const;

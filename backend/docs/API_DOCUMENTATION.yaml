@@ -10641,12 +10641,6 @@ paths:
                         type: boolean
                       instanceName:
                         type: string
-                      timezone:
-                        type: string
-                        deprecated: true
-                        description: >-
-                          `UTC`, or what an earlier version stored. Nothing uses
-                          it, and nothing changes it any more.
                       allowRegistration:
                         type: boolean
                       requireAdminApproval:
