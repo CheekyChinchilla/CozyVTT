@@ -1,5 +1,5 @@
-import { FORMULA_LIMITS, formulaReferences, parseFormula } from '../formula';
-import type { Formula } from '../formula';
+import { FORMULA_LIMITS, evaluateFormula, formulaReferences, parseFormula } from '../formula';
+import type { Formula, FormulaScope, FormulaValue } from '../formula';
 
 /**
  * The formula evaluator reads text a stranger wrote: a game system package's
@@ -23,6 +23,35 @@ function refusal(source: string): { reason: string; position: number } {
   if (result.ok) throw new Error(`${JSON.stringify(source)} was accepted`);
   return { reason: result.reason, position: result.position };
 }
+
+type LookupRow = [number, number, FormulaValue];
+
+/** A scope over a sheet's values and a package's lookup tables, both held in Maps. */
+function scopeOver(values: [string, FormulaValue][], tables: [string, LookupRow[]][] = []): FormulaScope {
+  const fields = new Map(values);
+  const lookups = new Map(tables);
+  return {
+    value: (reference) => fields.get(reference) ?? null,
+    lookup: (table, value) => {
+      const row = (lookups.get(table) ?? []).find(([low, high]) => value >= low && value <= high);
+      return row === undefined ? null : row[2];
+    },
+  };
+}
+
+/** An invented character: the sheet the examples below are worked out over. */
+const sheet = scopeOver(
+  [
+    ['brawn', 14], ['wits', 9], ['level', 3], ['hp.current', 7], ['hp.max', 20], ['skills.climb.value', 45],
+    ['armoured', true], ['calm', false], ['rank', 'Warden'], ['min', 1], ['max', 2],
+  ],
+  [
+    ['wound_table', [[0, 4, 'Scratch'], [5, 9, 'Wound'], [10, 99, 'Grievous']]],
+    ['bonus_by_level', [[1, 4, 2], [5, 8, 3]]],
+  ],
+);
+
+const worth = (source: string, scope: FormulaScope = sheet): FormulaValue => evaluateFormula(parsed(source), scope);
 
 const EMPTY = 'The formula is empty';
 const TOO_LONG = 'A formula is at most 500 characters';
@@ -225,5 +254,206 @@ describe('formulaReferences', () => {
     expect(formulaReferences({ source: 'a + b' } as Formula)).toEqual({ fields: [], lookups: [] });
     expect(formulaReferences(JSON.parse(JSON.stringify(parsed('a + b'))) as Formula)).toEqual({ fields: [], lookups: [] });
     expect(formulaReferences(undefined as unknown as Formula)).toEqual({ fields: [], lookups: [] });
+  });
+});
+
+describe('evaluateFormula', () => {
+  describe('works out each operator and function', () => {
+    it.each<[string, FormulaValue]>([
+      ['7', 7], ['2.5', 2.5], ['007', 7], ['0', 0],
+      ['brawn', 14], ['hp.current', 7], ['skills.climb.value', 45], ['armoured', true], ['rank', 'Warden'],
+
+      ['1 + 2', 3], ['7 - 10', -3], ['6 * 7', 42], ['7 / 2', 3.5], ['7 % 3', 1], ['-7 % 3', -1], ['7 % -3', 1], ['7.5 % 2', 1.5],
+      ['-brawn', -14], ['- -3', 3], ['--3', 3], ['2 * -3', -6], ['2 - -3', 5], ['-0', 0], ['0 * -1', 0], ['-(0)', 0],
+      ['(1 + 2) * 3', 9], ['((7))', 7],
+
+      ['1 < 2', true], ['2 < 2', false], ['2 <= 2', true], ['3 <= 2', false],
+      ['3 > 2', true], ['2 > 2', false], ['2 >= 2', true], ['2 >= 3', false],
+      ['2 == 2', true], ['2 == 3', false], ['2 != 3', true], ['2 != 2', false],
+      ['armoured == calm', false], ['armoured != calm', true], ['calm == calm', true],
+
+      ['armoured and calm', false], ['armoured and armoured', true], ['armoured or calm', true], ['calm or calm', false],
+      ['not calm', true], ['not armoured', false], ['not 0', true], ['not 5', false],
+      ['1 and 2', true], ['1 and 0', false], ['0 or 0', false], ['0 or -1', true],
+
+      ['if(brawn > 10, 1, 2)', 1], ['if(calm, 1, 2)', 2], ['if(0, 1, 2)', 2], ['if(-1, 1, 2)', 1],
+      ['if(armoured, rank, 0)', 'Warden'], ['if(armoured, calm, 0)', false],
+
+      ['min(3, 1, 2)', 1], ['max(3, 1, 2)', 3], ['min(brawn, wits)', 9], ['max(-1, -2)', -1],
+      ['floor(2.7)', 2], ['floor(-2.5)', -3], ['ceil(2.1)', 3], ['ceil(-2.5)', -2],
+      ['round(2.5)', 3], ['round(2.4)', 2], ['round(-2.5)', -3], ['round(-2.4)', -2], ['round(-0.4)', 0],
+      ['abs(-4)', 4], ['abs(4)', 4],
+      ['clamp(15, 1, 10)', 10], ['clamp(-5, 1, 10)', 1], ['clamp(5, 1, 10)', 5], ['clamp(5, 5, 5)', 5],
+      ['floor((brawn - 10) / 2)', 2], ['floor((wits - 10) / 2)', -1],
+
+      ['lookup(wound_table, 7)', 'Wound'], ['lookup(wound_table, hp.current + 3)', 'Grievous'],
+      ['lookup(bonus_by_level, level)', 2], ['lookup(bonus_by_level, level) + 1', 3],
+      ['min(min, max)', 1],
+    ])('%s is %j', (source, expected) => {
+      expect(worth(source)).toBe(expected);
+    });
+  });
+
+  describe('keeps precedence and associativity', () => {
+    it.each<[string, FormulaValue]>([
+      ['1 + 2 * 3', 7], ['2 * 3 + 1', 7], ['2 + 10 % 4', 4], ['1 - 6 / 3', -1],
+      ['10 - 4 - 3', 3], ['100 / 10 / 5', 2], ['20 % 7 % 4', 2], ['2 * 6 / 4', 3], ['8 / 4 * 2', 4],
+      ['-2 * 3', -6], ['-(2 + 3)', -5], ['-2 - -2', 0], ['2 * (3 + 4)', 14],
+      ['1 + 2 < 4', true], ['4 < 1 + 2', false], ['2 * 2 == 4', true],
+      ['not 1 < 2', false], ['not 2 < 1', true],
+      ['1 < 2 and 3 < 4', true], ['1 < 2 and 4 < 3', false],
+      ['not armoured or armoured', true], ['not (armoured or armoured)', false],
+      ['not calm and calm', false], ['not (calm and calm)', true],
+      ['calm and calm or armoured', true], ['calm and (calm or armoured)', false],
+      ['armoured or calm and calm', true], ['(armoured or calm) and calm', false],
+      ['not not armoured', true],
+    ])('%s is %j', (source, expected) => {
+      expect(worth(source)).toBe(expected);
+    });
+  });
+
+  describe('gives null and does not throw', () => {
+    it.each([
+      ['division by zero', '1 / 0'],
+      ['division by a zero worked out', 'brawn / (wits - 9)'],
+      ['a remainder by zero', '1 % 0'],
+      ['zero by zero', '0 / 0'],
+      ['overflow', `${'9'.repeat(200)} * ${'9'.repeat(200)}`],
+      ['overflow by a doubling', `${'9'.repeat(308)} * 2`],
+      ['overflow below zero', `-${'9'.repeat(308)} * 2`],
+      ['a missing value', 'missing'],
+      ['a missing value in a sum', 'missing + 1'],
+      ['a missing part', 'hp.missing'],
+      ['a null carried through', 'floor(1 / 0) + 1'],
+      ['arithmetic on a boolean', 'armoured + 1'],
+      ['arithmetic on a text', 'rank + 1'],
+      ['a text multiplied', '2 * rank'],
+      ['a boolean negated', '-armoured'],
+      ['a text negated', '-rank'],
+      ['a text compared', 'rank < 1'],
+      ['two texts set equal', 'rank == rank'],
+      ['two texts set unequal', 'rank != rank'],
+      ['a boolean ordered', 'armoured < 1'],
+      ['a boolean set equal to a number', 'armoured == 1'],
+      ['a missing value set equal', 'missing == missing'],
+      ['a text as a condition', 'if(rank, 1, 2)'],
+      ['a missing condition', 'if(missing, 1, 2)'],
+      ['not of a text', 'not rank'],
+      ['and of a text', 'armoured and rank'],
+      ['a missing value before and', 'missing and armoured'],
+      ['a missing value after or', 'calm or missing'],
+      ['a boolean in min', 'min(1, armoured)'],
+      ['a text in floor', 'floor(rank)'],
+      ['a missing value in max', 'max(1, missing)'],
+      ['clamp with its bounds crossed', 'clamp(5, 10, 1)'],
+      ['a lookup outside every row', 'lookup(wound_table, 100)'],
+      ['a lookup in a table that is not there', 'lookup(nowhere, 1)'],
+      ['a lookup of a boolean', 'lookup(wound_table, armoured)'],
+      ['a lookup of a text', 'lookup(wound_table, rank)'],
+      ['a lookup of a missing value', 'lookup(wound_table, missing)'],
+      ['arithmetic on a lookup\'s text', 'lookup(wound_table, 7) + 1'],
+    ])('for %s', (_name, source) => {
+      expect(worth(source)).toBeNull();
+    });
+
+    it('for whatever a scope answers that is no value', () => {
+      const answers: unknown[] = [undefined, NaN, Infinity, -Infinity, {}, [], () => 1, Symbol('s'), 10n, new Date(0)];
+      for (const answer of answers) {
+        const scope = { value: () => answer, lookup: () => answer } as unknown as FormulaScope;
+        expect(worth('a', scope)).toBeNull();
+        expect(worth('a + 1', scope)).toBeNull();
+        expect(worth('lookup(t, 1)', scope)).toBeNull();
+        expect(worth('if(a, 1, 2)', scope)).toBeNull();
+      }
+    });
+
+    it('for a scope that throws', () => {
+      const scope: FormulaScope = {
+        value: () => { throw new Error('no such field'); },
+        lookup: () => { throw new RangeError('no such table'); },
+      };
+      expect(worth('a', scope)).toBeNull();
+      expect(worth('1 + a', scope)).toBeNull();
+      expect(worth('lookup(t, 1)', scope)).toBeNull();
+      expect(worth('if(1, 2, a)', scope)).toBe(2);
+    });
+
+    it('for a scope that is not one', () => {
+      for (const scope of [undefined, null, {}, { value: 7, lookup: 'x' }]) {
+        expect(evaluateFormula(parsed('a + lookup(t, 1)'), scope as unknown as FormulaScope)).toBeNull();
+        expect(evaluateFormula(parsed('1 + 1'), scope as unknown as FormulaScope)).toBe(2);
+      }
+    });
+
+    it('for a formula parseFormula did not make', () => {
+      const forged = [{ source: '1 + 1' }, JSON.parse(JSON.stringify(parsed('1 + 1'))), undefined, null, 'brawn', 7];
+      for (const formula of forged) {
+        expect(evaluateFormula(formula as unknown as Formula, sheet)).toBeNull();
+      }
+    });
+
+    it('and turns a negative zero from a scope into zero', () => {
+      expect(worth('a', scopeOver([['a', -0]]))).toBe(0);
+    });
+  });
+
+  it('and and or stop at the side that settles them', () => {
+    expect(worth('calm and missing')).toBe(false);
+    expect(worth('armoured or missing')).toBe(true);
+    expect(worth('0 and 1 / 0')).toBe(false);
+    expect(worth('1 or 1 / 0')).toBe(true);
+  });
+
+  it('if does not evaluate the branch it skips', () => {
+    const asked: string[] = [];
+    const scope: FormulaScope = {
+      value: (reference) => {
+        asked.push(reference);
+        return sheet.value(reference);
+      },
+      lookup: (table, value) => {
+        asked.push(`lookup ${table}`);
+        return sheet.lookup(table, value);
+      },
+    };
+    expect(worth('if(armoured, brawn, wits)', scope)).toBe(14);
+    expect(worth('if(calm, lookup(wound_table, 1), level)', scope)).toBe(3);
+    expect(asked).toEqual(['armoured', 'brawn', 'calm', 'level']);
+    expect(worth('if(brawn > 10, 1, 1 / 0)')).toBe(1);
+    expect(worth('if(brawn > 10, 1 / 0, 1)')).toBeNull();
+  });
+
+  describe('treats a name that an object also has as a plain reference', () => {
+    const names = ['constructor', 'prototype', 'valueof', 'tostring', 'hasownproperty', 'length', 'name', 'apply', 'call', 'bind', 'then'];
+
+    it.each(names)('%s is what the scope says it is', (name) => {
+      expect(worth(name, scopeOver([[name, 3]]))).toBe(3);
+      expect(worth(`${name} + 1`, scopeOver([]))).toBeNull();
+      expect(worth(`a.${name}.${name}`, scopeOver([[`a.${name}.${name}`, 4]]))).toBe(4);
+      expect(worth(`lookup(${name}, 1)`, scopeOver([], [[name, [[1, 1, 5]]]]))).toBe(5);
+      expect(worth(`lookup(${name}, 1)`, scopeOver([]))).toBeNull();
+      expect(formulaReferences(parsed(`${name} + lookup(${name}, 1)`))).toEqual({ fields: [name], lookups: [name] });
+    });
+
+    it.each(['__proto__', 'toString', 'hasOwnProperty', 'valueOf', '__defineGetter__', 'a.__proto__', 'a.b.toString'])('%s is refused as a name', (name) => {
+      expect(refusal(name).reason).toBe(NAME);
+      expect(refusal(`${name}(1)`).reason).toBe(NAME);
+    });
+
+    it('and the scope is asked with the reference as text, nothing else', () => {
+      const seen: unknown[][] = [];
+      const scope: FormulaScope = {
+        value: (...given: unknown[]) => {
+          seen.push(given);
+          return 1;
+        },
+        lookup: (...given: unknown[]) => {
+          seen.push(given);
+          return 1;
+        },
+      };
+      worth('constructor + a.b.c + lookup(prototype, 2 + 3)', scope);
+      expect(seen).toEqual([['constructor'], ['a.b.c'], ['prototype', 5]]);
+    });
   });
 });

@@ -438,3 +438,136 @@ export function formulaReferences(formula: Formula): { fields: readonly string[]
   const read = treeOf(formula);
   return read === undefined ? { fields: NO_NAMES, lookups: NO_NAMES } : { fields: read.fields, lookups: read.lookups };
 }
+
+/**
+ * Where a formula's values come from. `value` is asked for a reference as it
+ * is written (`brawn`, `hp.current`, `skills.climb.value`) and `lookup` for
+ * a table's name and a number. Either may answer null for what it does not
+ * have. Both are asked with text and numbers alone, and what they answer or
+ * throw cannot make evaluateFormula throw.
+ */
+export interface FormulaScope {
+  value(reference: string): FormulaValue;
+  lookup(table: string, value: number): FormulaValue;
+}
+
+/** A number a formula can hold: finite, and zero without a sign. Anything else is null. */
+const numberOrNull = (value: number | null): number | null =>
+  value === null || !Number.isFinite(value) ? null : value === 0 ? 0 : value;
+
+/** What a scope answered, as a value: a finite number, a boolean or a text, and null for anything else. */
+function valueOrNull(answer: unknown): FormulaValue {
+  if (typeof answer === 'number') return numberOrNull(answer);
+  return typeof answer === 'boolean' || typeof answer === 'string' ? answer : null;
+}
+
+/** A value as a condition: a boolean, or a number, where any but zero is true. A text is no condition. */
+function truthOrNull(value: FormulaValue): boolean | null {
+  if (typeof value === 'boolean') return value;
+  return typeof value === 'number' ? value !== 0 : null;
+}
+
+function arithmetic(operator: Arithmetic, left: number, right: number): number | null {
+  switch (operator) {
+    case '+': return left + right;
+    case '-': return left - right;
+    case '*': return left * right;
+    case '/': return right === 0 ? null : left / right;
+    // The remainder has the sign of its left side, so -7 % 3 is -1.
+    case '%': return right === 0 ? null : left % right;
+  }
+}
+
+function compare(operator: Comparison, left: number, right: number): boolean {
+  switch (operator) {
+    case '<': return left < right;
+    case '<=': return left <= right;
+    case '>': return left > right;
+    case '>=': return left >= right;
+    case '==': return left === right;
+    case '!=': return left !== right;
+  }
+}
+
+/**
+ * Work a tree out. It calls itself once for each node it visits, and a tree
+ * has at most FORMULA_LIMITS.tokens nodes, so it ends and its depth is
+ * bounded. Null is the answer wherever there is none: a value that is
+ * missing or of the wrong kind, a division by zero, a number too large.
+ */
+function worth(node: Node, scope: FormulaScope): FormulaValue {
+  switch (node.kind) {
+    case 'number':
+      return node.value;
+    case 'reference':
+      try {
+        return valueOrNull(scope.value(node.name));
+      } catch {
+        return null;
+      }
+    case 'negate': {
+      const operand = worth(node.operand, scope);
+      return typeof operand === 'number' ? numberOrNull(-operand) : null;
+    }
+    case 'not': {
+      const operand = truthOrNull(worth(node.operand, scope));
+      return operand === null ? null : !operand;
+    }
+    case 'arithmetic': {
+      const left = worth(node.left, scope);
+      const right = worth(node.right, scope);
+      return typeof left === 'number' && typeof right === 'number' ? numberOrNull(arithmetic(node.operator, left, right)) : null;
+    }
+    case 'compare': {
+      const left = worth(node.left, scope);
+      const right = worth(node.right, scope);
+      if (typeof left === 'number' && typeof right === 'number') return compare(node.operator, left, right);
+      // Two booleans can be set equal or unequal, and nothing more.
+      if (typeof left === 'boolean' && typeof right === 'boolean') {
+        if (node.operator === '==') return left === right;
+        if (node.operator === '!=') return left !== right;
+      }
+      return null;
+    }
+    case 'logic': {
+      // The right side is worked out only when the left does not settle it.
+      const left = truthOrNull(worth(node.left, scope));
+      if (left === null) return null;
+      if (left === (node.operator === 'or')) return left;
+      return truthOrNull(worth(node.right, scope));
+    }
+    case 'if': {
+      const condition = truthOrNull(worth(node.condition, scope));
+      if (condition === null) return null;
+      return worth(condition ? node.then : node.otherwise, scope);
+    }
+    case 'lookup': {
+      const value = worth(node.value, scope);
+      if (typeof value !== 'number') return null;
+      try {
+        return valueOrNull(scope.lookup(node.table, value));
+      } catch {
+        return null;
+      }
+    }
+    case 'call': {
+      const values: number[] = [];
+      for (const each of node.values) {
+        const value = worth(each, scope);
+        if (typeof value !== 'number') return null;
+        values.push(value);
+      }
+      return numberOrNull(node.apply(values));
+    }
+  }
+}
+
+/**
+ * What a formula comes to over a scope: a number, a boolean, a text that a
+ * lookup or a field gave, or null where it has no answer. It never throws
+ * and always ends.
+ */
+export function evaluateFormula(formula: Formula, scope: FormulaScope): FormulaValue {
+  const read = treeOf(formula);
+  return read === undefined ? null : worth(read.root, scope);
+}
