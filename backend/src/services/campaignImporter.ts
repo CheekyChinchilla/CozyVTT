@@ -72,6 +72,7 @@ import {
 } from '../utils/archive';
 import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtension, storedFileType, ALLOWED_EXTENSIONS, uploadsDirectorySetting } from '../utils/fileUtils';
 import { errorMessage } from '../utils/errors';
+import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
 import { startsWithMp3Header } from '../middleware/fileValidation';
 import { isPictureAssetType, pictureLimitProblem } from '../utils/pictureLimits';
 import { getCampaignArchiveSizeLimit, megabytes } from '../utils/campaignArchiveSize';
@@ -921,6 +922,10 @@ export async function importCampaign(
       // Nothing was written. A problem with the archive is said in words;
       // anything else is the server's, and its detail is for the log.
       if (error instanceof ArchiveRefusedError) throw error;
+      // A system of the archive's whose row went between the check and the write.
+      if (namesUnknownGameSystem(error)) {
+        throw new ArchiveRefusedError('The archive names a game system that is not installed on this server, so nothing was imported.');
+      }
       logger.error('Campaign import could not be saved', { error: errorMessage(error), importingUserId });
       throw new CampaignImportFailedError();
     }

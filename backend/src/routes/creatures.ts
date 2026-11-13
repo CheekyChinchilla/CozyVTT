@@ -22,6 +22,7 @@ import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS } from '../game-systems';
 import logger from '../utils/logger';
+import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { escapeLikePattern } from '../utils/likePattern';
 
 const router = Router({ mergeParams: true });
@@ -276,6 +277,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
 
     return res.status(201).json(template);
   } catch (error) {
+    const unknownSystem = unknownGameSystemRefusal(error);
+    if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error creating creature template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create creature template' });
   }
@@ -350,6 +353,8 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     return res.json(updated);
   } catch (error) {
+    const unknownSystem = unknownGameSystemRefusal(error);
+    if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error updating creature template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update creature template' });
   }
@@ -437,6 +442,8 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
 
     return res.status(201).json(duplicate);
   } catch (error) {
+    const unknownSystem = unknownGameSystemRefusal(error);
+    if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error duplicating creature template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to duplicate creature template' });
   }
