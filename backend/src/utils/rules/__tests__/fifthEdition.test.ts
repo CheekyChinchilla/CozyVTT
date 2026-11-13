@@ -316,6 +316,18 @@ describe('parity with the frontend copy', () => {
 
     expect(backendCopy).toBe(frontendCopy);
   });
+
+  // And for what each game system answers about its sheet and its rules,
+  // which the server acts on and the page shows.
+  it('rules/systemRules.ts is byte-for-byte identical to the frontend copy', () => {
+    const backendCopy = readFileSync(path.resolve(__dirname, '../systemRules.ts'), 'utf8');
+    const frontendCopy = readFileSync(
+      path.resolve(__dirname, '../../../../../frontend/src/utils/rules/systemRules.ts'),
+      'utf8'
+    );
+
+    expect(backendCopy).toBe(frontendCopy);
+  });
 });
 
 describe('skill and saving throw totals on a character sheet', () => {

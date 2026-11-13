@@ -412,20 +412,32 @@ export function migrateHorrorD100(sheet: Sheet, notes: string[]): Sheet {
 }
 
 /**
- * Keys that only a sheet written before 1.3.0 carries, for each system. A sheet
- * holding none of them is left exactly as it was sent.
+ * Whether a sheet carries keys that only one written before 1.3.0 does, for
+ * each system. A sheet holding none of them is left exactly as it was sent.
  */
+export function fifthEditionHasOldFields(sheet: Sheet): boolean {
+  return (
+    ['features', 'languages', 'personalityTraits', 'ideals', 'bonds', 'flaws', 'allies'].some((key) => key in sheet) ||
+    Array.isArray(sheet.proficiencies)
+  );
+}
+
+export function fantasyD20HasOldFields(sheet: Sheet): boolean {
+  return ['attacks', 'specialAbilities', 'senses', 'resistances', 'immunities'].some((key) => key in sheet);
+}
+
+export function horrorD100HasOldFields(sheet: Sheet): boolean {
+  return 'player' in sheet;
+}
+
 function hasLegacyFields(gameSystem: string, sheet: Sheet): boolean {
   switch (gameSystem) {
     case 'FIFTH_EDITION':
-      return (
-        ['features', 'languages', 'personalityTraits', 'ideals', 'bonds', 'flaws', 'allies'].some((key) => key in sheet) ||
-        Array.isArray(sheet.proficiencies)
-      );
+      return fifthEditionHasOldFields(sheet);
     case 'FANTASY_D20':
-      return ['attacks', 'specialAbilities', 'senses', 'resistances', 'immunities'].some((key) => key in sheet);
+      return fantasyD20HasOldFields(sheet);
     case 'HORROR_D100':
-      return 'player' in sheet;
+      return horrorD100HasOldFields(sheet);
     default:
       return false;
   }
