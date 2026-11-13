@@ -21,6 +21,7 @@ import type { PrismaClient } from '@prisma/client';
 import { prisma as shared } from '../../config/database';
 import { createPrismaClient } from '../../config/prismaClient';
 import { createIsolatedSchema, type IsolatedSchema } from '../../__tests__/helpers/isolatedSchema';
+import logger from '../../utils/logger';
 import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
 import { ensureBuiltInSystems, ensureBuiltInSystemsAtStart } from '../builtInSystems';
 
@@ -92,8 +93,15 @@ describe('ensureBuiltInSystems, on a database with the table and no row', () => 
   });
 
   it('lets the server start when the rows cannot be written, and says so in the log', async () => {
-    const failing = { installedGameSystem: { createMany: () => Promise.reject(new Error('the database is away')) } };
-    await expect(ensureBuiltInSystemsAtStart(failing as unknown as PrismaClient)).resolves.toBeUndefined();
+    const away = new Error('the database is away');
+    const failing = { installedGameSystem: { createMany: () => Promise.reject(away) } };
+    const logged = jest.spyOn(logger, 'error').mockImplementation(() => logger);
+    try {
+      await expect(ensureBuiltInSystemsAtStart(failing as unknown as PrismaClient)).resolves.toBeUndefined();
+      expect(logged.mock.calls).toEqual([['Could not check the rows of the built-in game systems at start', { err: away }]]);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   describe('and the keys of the table', () => {

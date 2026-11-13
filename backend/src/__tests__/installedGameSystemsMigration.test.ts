@@ -303,6 +303,22 @@ describe('the migration', () => {
     expect({ rows: await everything(), layout: await layout(), systems: await rows(`SELECT * FROM "InstalledGameSystem" ORDER BY id`), log: await rows(`SELECT * FROM "SystemLog" ORDER BY id`) }).toEqual(after);
   });
 
+  // The first step knows the rows of the table as well as the three, so a
+  // package installed since and what names it do not stop a second run.
+  it('runs again, changing nothing, on a database that holds a package and a character of it', async () => {
+    await inSchema(`INSERT INTO "InstalledGameSystem" (id, name, version, definition, "updatedAt") VALUES ('river-tales', 'River Tales', '1.0.0', '{}', NOW())`);
+    await inSchema(`INSERT INTO "Character" (id, "userId", name, data, "gameSystem", "updatedAt") VALUES ('character-package', 'u1', 'Ferry hand', '{"oars": 2}', 'river-tales', NOW())`);
+    const held = async () => ({ rows: await everything(), layout: await layout(), systems: await rows(`SELECT * FROM "InstalledGameSystem" ORDER BY id`) });
+    const before = await held();
+
+    await inSchema(sqlOf(MIGRATION));
+
+    expect(await held()).toEqual(before);
+    expect(await rows(`SELECT "gameSystem" FROM "Character" WHERE id = 'character-package'`)).toEqual([{ gameSystem: 'river-tales' }]);
+    await inSchema(`DELETE FROM "Character" WHERE id = 'character-package'`);
+    await inSchema(`DELETE FROM "InstalledGameSystem" WHERE id = 'river-tales'`);
+  });
+
   describe('and the script that takes it back', () => {
     it('refuses while a package is installed, and changes nothing', async () => {
       await inSchema(`INSERT INTO "InstalledGameSystem" (id, name, version, definition, "updatedAt") VALUES ('river-tales', 'River Tales', '1.0.0', '{}', NOW())`);
@@ -327,8 +343,16 @@ describe('the migration', () => {
       expect(await rows(`SELECT timezone FROM "SystemSettings"`)).toEqual([{ timezone: 'UTC' }]);
     });
 
-    it('and the migration runs on the result as it did the first time', async () => {
+    // The settings now hold the default timezone, which is not worth a line.
+    it('and the migration writes no line to the system log for a timezone of UTC', async () => {
+      const removed = `SELECT count(*)::int AS n FROM "SystemLog" WHERE message LIKE 'The instance timezone setting was removed%'`;
+      expect(await rows(removed)).toEqual([{ n: 1 }]);
       await inSchema(sqlOf(MIGRATION));
+      expect(await rows(removed)).toEqual([{ n: 1 }]);
+      expect((await rows<{ row: Record<string, unknown> }>(`SELECT to_jsonb(s) AS row FROM "SystemSettings" s`))[0].row).not.toHaveProperty('timezone');
+    });
+
+    it('and leaves the database as its first run did', async () => {
       expect(await everything()).toEqual({ ...before, DiceRoll: before.DiceRoll.map(withCheck) });
       expect(await typeExists()).toBe(false);
       expect((await rows(`SELECT id FROM "InstalledGameSystem"`)).map((row) => row.id).sort()).toEqual([...BUILT_IN_SYSTEM_IDS].sort());
