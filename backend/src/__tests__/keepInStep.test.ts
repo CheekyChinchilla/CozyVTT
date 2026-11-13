@@ -1287,7 +1287,6 @@ describe('a game system is named only by its registry', () => {
     'backend/src/utils/rules/hitPoints.ts',
     'backend/src/utils/rules/initiative.ts',
     'backend/src/validators/statBlockLimits.ts',
-    'backend/src/websocket/handlers/characters.ts',
     'frontend/src/components/campaign/CharacterRollPicker.tsx',
     'frontend/src/components/campaign/CreateMapModal.tsx',
     'frontend/src/components/campaign/CreatureLibrary.tsx',
@@ -1354,11 +1353,8 @@ describe('a game system is named only by its registry', () => {
    * still call it themselves, and only leave this list.
    */
   const CONVERSION_NOT_YET_MOVED = [
-    'backend/src/routes/campaigns.ts',
     'backend/src/scripts/migrate-characters.ts',
     'backend/src/scripts/validate-characters.ts',
-    'backend/src/websocket/handlers/characters.ts',
-    'backend/src/websocket/handlers/initiative.ts',
   ];
 
   it('and stored sheets are converted through its entry alone', () => {

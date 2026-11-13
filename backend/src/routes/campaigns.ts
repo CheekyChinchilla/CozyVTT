@@ -26,7 +26,7 @@ import { listLeftCampaigns, getLeftCampaign, getLeftCampaignNote, getLeftCampaig
 import { leftNotesDownloadLimiter } from '../middleware/leftNotesDownloadLimiter';
 import { CampaignRole, type GameSystem, type Prisma } from '@prisma/client';
 import { normaliseRole } from '../legacy/gameSystemAliases';
-import { sheetAsRead } from '../legacy/sheetConversion';
+import { systemEntry } from '../game-systems/registry';
 import { errorMessage } from '../utils/errors';
 import { inSerializableTransaction } from '../utils/serializable';
 import { toJson, readJsonObject } from '../utils/prisma-json';
@@ -426,7 +426,7 @@ router.get('/:campaignId/characters', campaignMember, async (req: AuthenticatedR
         .filter((c) => membership.characterIds.includes(c.id))
         .map(({ data, ...char }) => ({
           ...char,
-          hp: extractCharacterHp(char.gameSystem, readJsonObject(sheetAsRead(char.gameSystem, data))),
+          hp: extractCharacterHp(char.gameSystem, readJsonObject(systemEntry(char.gameSystem).sheetConversion?.asRead(data) ?? data)),
         }));
 
       return {

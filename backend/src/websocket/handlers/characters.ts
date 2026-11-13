@@ -13,7 +13,7 @@ import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import logger from '../../utils/logger';
 import { toJson } from '../../utils/prisma-json';
-import { sheetAsRead } from '../../legacy/sheetConversion';
+import { systemEntry } from '../../game-systems/registry';
 import type { FifthEditionCharacterData } from '../../validators/game-systems/fifthEdition.schema';
 import { withinCeiling } from '../shared';
 import { emitCharacterUpdated } from '../utils';
@@ -24,7 +24,7 @@ import { CharacterTemporaryHpSchema, TEMPORARY_HP_PAYLOAD_REFUSAL } from '../../
 /** The largest change of hit points one event may make, either way. */
 const MAX_HP_DELTA = 100_000;
 
-/** The parts of a character blob this handler touches — see `charData` below. */
+/** The hit point block of a character blob, the part these handlers touch. See `charData` below. */
 interface HpBlock {
   current?: unknown;
   maximum?: unknown;
@@ -36,24 +36,27 @@ interface CharacterHitDiceData {
   hitDice?: unknown;
   [key: string]: unknown;
 }
-interface CharacterHpData {
-  /** 5E and Fantasy d20 keep HP here. */
-  hp?: HpBlock;
-  /** Horror d100 keeps it here. */
-  hitPoints?: HpBlock;
-  [key: string]: unknown;
-}
+/** A sheet, of which only the block its system keeps hit points in is read. */
+type CharacterHpData = Record<string, unknown>;
 
 type Refusal = { error: string };
 
+/** The hit point block a sheet keeps under `field`, read loosely; null when it keeps none there. */
+function hpBlockOf(sheet: CharacterHpData | null | undefined, field: string): HpBlock | null {
+  const block = sheet?.[field];
+  return typeof block === 'object' && block !== null ? block : null;
+}
+
 /**
- * The sheet with `delta` applied to its current hit points, clamped to 0 and
- * the maximum, or why it cannot be. In 5E and Fantasy d20 damage takes
- * temporary hit points first and only the rest comes off current hit points;
- * healing does not restore them (both rulebooks say so). A Horror d100
- * character's hit points stop at the maximum alone: damage takes them below 0.
+ * The sheet with `delta` applied to its current hit points, or why it cannot
+ * be. Where the sheet keeps hit points, and how they change, its system's
+ * rules say (utils/rules/systemRules.ts). In 5E and Fantasy d20 damage takes
+ * temporary hit points first and only the rest comes off current hit points,
+ * which stay between 0 and the maximum; healing does not restore temporary
+ * ones (both rulebooks say so). A Horror d100 character's hit points stop at
+ * the maximum alone: damage takes them below 0.
  *
- * Only the HP-bearing corners of the sheet are described: the blob is a full
+ * Only the HP-bearing corner of the sheet is described: the blob is a full
  * character in one of several systems, and nothing else is read or written.
  * The values stay `unknown` until the checks below establish they are numbers.
  */
@@ -62,39 +65,26 @@ function applyHpDelta(
   stored: unknown,
   delta: number
 ): { data: CharacterHpData; hp: { current: number; max: number; temp: number } } | Refusal {
+  const rule = systemEntry(gameSystem).rules.hitPoints;
+  if (!rule) return { error: 'HP tracking not supported for this game system' };
   const charData = stored as CharacterHpData;
-  switch (gameSystem) {
-    case 'FIFTH_EDITION':
-    case 'FANTASY_D20': {
-      if (!charData?.hp || typeof charData.hp.maximum !== 'number') {
-        return { error: 'Character does not have HP tracking' };
-      }
-      const max = charData.hp.maximum;
-      const heldTemp = typeof charData.hp.temporary === 'number' ? Math.max(0, charData.hp.temporary) : 0;
-      const { current, temp } = applyHitPointChange(
-        { current: typeof charData.hp.current === 'number' ? charData.hp.current : max, max, temp: heldTemp },
-        delta,
-      );
-      const hp = temp !== heldTemp ? { ...charData.hp, current, temporary: temp } : { ...charData.hp, current };
-      return { data: { ...charData, hp }, hp: { current, max, temp } };
-    }
-    case 'HORROR_D100': {
-      if (!charData?.hitPoints || typeof charData.hitPoints.maximum !== 'number') {
-        return { error: 'Character does not have HP tracking' };
-      }
-      const max = charData.hitPoints.maximum;
-      // No lowest: a character can lose more hit points than they have, and
-      // the number below 0 is kept track of (open d100 rules, p. 14, Hit
-      // Points). Healing stops at the maximum.
-      const current = Math.min(max, (typeof charData.hitPoints.current === 'number' ? charData.hitPoints.current : max) + delta);
-      return {
-        data: { ...charData, hitPoints: { ...charData.hitPoints, current } },
-        hp: { current, max, temp: 0 },
-      };
-    }
-    default:
-      return { error: 'HP tracking not supported for this game system' };
+  const block = hpBlockOf(charData, rule.field);
+  if (!block || typeof block.maximum !== 'number') {
+    return { error: 'Character does not have HP tracking' };
   }
+  const max = block.maximum;
+  const held = typeof block.current === 'number' ? block.current : max;
+  // A sheet with no temporary hit points has none to take damage first,
+  // whatever its block holds under that name.
+  const heldTemp = rule.temporary && typeof block.temporary === 'number' ? Math.max(0, block.temporary) : 0;
+  const changed = applyHitPointChange({ current: held, max, temp: heldTemp }, delta);
+  const temp = changed.temp;
+  // Where hit points do not stop at 0, a character can lose more than they
+  // have and the number below 0 is kept track of (open d100 rules, p. 14,
+  // Hit Points). Healing stops at the maximum everywhere.
+  const current = rule.stopsAtZero ? changed.current : Math.min(max, held + delta + (heldTemp - temp));
+  const hp = temp !== heldTemp ? { ...block, current, temporary: temp } : { ...block, current };
+  return { data: { ...charData, [rule.field]: hp }, hp: { current, max, temp } };
 }
 
 /** The sheet with one die spent from the pool at `index`, or why it cannot be. */
@@ -118,17 +108,21 @@ function takeTemporaryHp(
   stored: unknown,
   temporary: number
 ): { data: CharacterHpData; hp: { current: number; max: number; temp: number } } | Refusal {
-  if (gameSystem === 'HORROR_D100') return { error: 'Horror d100 sheets keep no temporary hit points' };
+  const rule = systemEntry(gameSystem).rules.hitPoints;
+  // A sheet with hit points and no temporary ones: the Horror d100 sheet
+  // alone today, and the refusal says so.
+  if (rule && !rule.temporary) return { error: 'Horror d100 sheets keep no temporary hit points' };
   const charData = stored as CharacterHpData;
-  const heldTemp = typeof charData?.hp?.temporary === 'number' ? charData.hp.temporary : 0;
+  const block = rule ? hpBlockOf(charData, rule.field) : null;
+  const heldTemp = typeof block?.temporary === 'number' ? block.temporary : 0;
   const grant = grantTemporaryHitPoints(heldTemp, temporary, gameSystem);
-  if (!grant) return { error: 'Temporary hit points are not tracked for this game system' };
-  if (!charData?.hp || typeof charData.hp.maximum !== 'number') {
+  if (!rule || !grant) return { error: 'Temporary hit points are not tracked for this game system' };
+  if (!block || typeof block.maximum !== 'number') {
     return { error: 'Character does not have HP tracking' };
   }
-  const max = charData.hp.maximum;
-  const current = typeof charData.hp.current === 'number' ? charData.hp.current : max;
-  return { data: { ...charData, hp: { ...charData.hp, temporary: grant.take } }, hp: { current, max, temp: grant.take } };
+  const max = block.maximum;
+  const current = typeof block.current === 'number' ? block.current : max;
+  return { data: { ...charData, [rule.field]: { ...block, temporary: grant.take } }, hp: { current, max, temp: grant.take } };
 }
 
 /**
@@ -199,7 +193,8 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
         if (!fresh) return { error: 'Character not found' } as const;
         // A Horror d100 sheet still in the shape before 1.7.0 is converted,
         // and stored converted with its hit points changed.
-        const applied = applyHpDelta(character.gameSystem, sheetAsRead(character.gameSystem, fresh.data), delta);
+        const read = systemEntry(character.gameSystem).sheetConversion?.asRead(fresh.data) ?? fresh.data;
+        const applied = applyHpDelta(character.gameSystem, read, delta);
         if ('error' in applied) return applied;
         await tx.character.update({ where: { id: characterId }, data: { data: toJson(applied.data) } });
         return applied;
@@ -299,7 +294,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       const character = await characterToChange(socket, socket.campaignId, characterId, 'You do not have permission to spend this character\'s hit dice');
       if (!character) return;
 
-      if (character.gameSystem !== 'FIFTH_EDITION') {
+      if (!systemEntry(character.gameSystem).rules.hitDice) {
         socket.emit('error', { message: 'Hit dice are not tracked for this game system' });
         return;
       }
