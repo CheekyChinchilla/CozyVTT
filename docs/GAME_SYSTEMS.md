@@ -5,7 +5,7 @@
 
 This guide explains how to add a new tabletop game system to CozyVTT end to end. It names the files, the functions you extend and the reference systems to copy from, as the code ships them.
 
-CozyVTT currently ships three systems you can choose: **5E**, **Fantasy d20** and **Horror d100**. Adding another system means touching a fixed set of registration points, all listed in the [Full checklist](#full-checklist). There is no plugin loader and no config file. Most of those points are `switch` statements with a `default` branch, so neither the compiler nor the tests point you at them: work through the checklist.
+CozyVTT currently ships three systems you can choose: **5E**, **Fantasy d20** and **Horror d100**. Adding another system means touching a fixed set of registration points, all listed in the [Full checklist](#full-checklist). There is no plugin loader and no config file. On the server most of them are the system's rules in `utils/rules/systemRules.ts` and its entry in the registry, `backend/src/game-systems/registry.ts`, and the build fails until both are there. The rest, and nearly all of the frontend's, are `switch` statements with a `default` branch, so neither the compiler nor the tests point you at them: work through the checklist.
 
 ---
 
@@ -51,7 +51,9 @@ So a "game system" in CozyVTT is really seven coordinated pieces:
 | 6 | **Display metadata + registration** (labels, the creation dropdown, the places a sheet opens) | `frontend/src/constants/game-systems.ts`, `CharacterSheetRouter.tsx` and the two sheet windows in `frontend/src/components/character/` |
 | 7 | **Table rules** (rolls, initiative, hit points) | `frontend/src/utils/characterRolls.ts`, and `utils/characterHp.ts` and `utils/rules/` in both projects |
 
-Pieces 3 and 4 each have a per-system file **and** an `index.ts` with a `switch` you extend. Those switches, like most of the places a system is named, have a `default` branch, so the compiler does not notice a missing case. Adding the enum value breaks the build only where a map is typed `Record<GameSystem, …>`: `SHEET_NAME_FIELD` in `validators/game-systems/index.ts`, the test helpers `__tests__/helpers/builtInTemplates.ts` and `__tests__/helpers/openContentNames.ts`, and `RULES_ELEMENTS` in `exampleContent.test.ts` in the backend, and the four maps in `constants/game-systems.ts` (three labels and the badge tints) in the frontend. Every other place falls back without an error; the [Full checklist](#full-checklist) lists them all.
+Pieces 3 and 4 each have a per-system file, and the system's entry in `backend/src/game-systems/registry.ts` names both: the schema its sheets are checked by and its starter templates. The entry also carries the system's rules from `utils/rules/systemRules.ts`, a file kept identical in both projects: the sheet field that holds the character's name, the fields only the GM reads, where the sheet keeps hit points and how they change, whether it tracks hit dice, the scale of its stat blocks, and how it settles initiative. Server code that needs one of these asks `systemEntry(gameSystem)`, which answers a missing value, or one it does not know, as it answers a character with no system.
+
+Adding the enum value breaks the backend build in `game-systems/index.ts` until `BUILT_IN_SYSTEM_IDS` in `systemRules.ts` lists it, and listing it there breaks the build until the system has its rules in that file and its entry in the registry. The build also fails where a map is typed by game system: the test helper `__tests__/helpers/openContentNames.ts` and `RULES_ELEMENTS` in `exampleContent.test.ts` in the backend, and the four maps in `constants/game-systems.ts` (three labels and the badge tints) in the frontend. The places that name a system in a `switch` (`utils/characterHp.ts`, `utils/rules/initiative.ts` and `utils/rules/hitPoints.ts`, each in both projects, and most of the frontend's) have a `default` branch and fall back without an error; the [Full checklist](#full-checklist) lists them all.
 
 ### Design principle: almost everything is optional
 
@@ -82,14 +84,14 @@ A sheet stored before a limit existed still loads, with every entry; its next sa
 
 ### A field only the GM sees: GM's Notes
 
-A sheet is read by the whole table, its player included, so a field meant for the GM alone has to be withheld by the server, never just hidden on the page. Horror d100 has one: the top-level `notes`, shown as **GM's Notes**. `backend/src/utils/gmNotes.ts` lists it in `GM_ONLY_FIELD` and applies these rules:
+A sheet is read by the whole table, its player included, so a field meant for the GM alone has to be withheld by the server, never just hidden on the page. Horror d100 has one: the top-level `notes`, shown as **GM's Notes**. The system's rules name it in `gmOnlyFields` (`utils/rules/systemRules.ts`), and `backend/src/utils/gmNotes.ts` applies these rules to it:
 
 - **Reading.** Only the GM of the character's campaign is sent it, on `GET /api/characters/:id`, every save's reply and every `character.updated` event (the character list, `GET /api/characters`, carries no sheets). The GM is always sent it, as an empty string when nothing is written, and the editor offers the box exactly when the field arrives; anyone else, the character's owner included, never gets the key.
 - **Writing.** Only the GM can change it. A save by anyone else (the owner, a script) keeps the stored value, whatever it sent for the field. A character created by anyone but the GM of the campaign it is created in is stored without it.
 - **Moving.** A character entering a campaign it was not in (assigned to another campaign, or brought in when its owner accepts an invitation) loses it, and so does a copy. The notes were the last campaign's GM's, and a player who moved their character into a campaign they run would otherwise be its GM and read them.
 - **Templates.** A template is read by every user, so publishing or saving one stores it without the field, whoever saves it, the GM and a template editor included. A template also never keeps the sheet's `playerName`: a character made from it is given its own owner's.
 
-The notes stay inside the stored sheet, so an instance backup keeps them. A campaign export carries no character sheets at all, and a character's JSON export, made from `GET /api/characters/:id`, holds the notes only when the person exporting is the character's GM. To give another system such a field, add it to `GM_ONLY_FIELD`; every route already goes through the helpers.
+The notes stay inside the stored sheet, so an instance backup keeps them. A campaign export carries no character sheets at all, and a character's JSON export, made from `GET /api/characters/:id`, holds the notes only when the person exporting is the character's GM. To give another system such a field, name it in that system's `gmOnlyFields`; every route already goes through the helpers, which handle one such field for a system.
 
 ### Flexible sheets
 
@@ -266,7 +268,10 @@ The same per-system care applies to initiative, and it is the clearest example o
 why forcing one shape onto every system produces wrong numbers. The maths lives
 in `frontend/src/utils/rules/initiative.ts` (duplicated at
 `backend/src/utils/rules/initiative.ts`; the parity test in
-`backend/src/utils/rules/__tests__/fifthEdition.test.ts` fails on drift).
+`backend/src/utils/rules/__tests__/fifthEdition.test.ts` fails on drift). Each
+system's rules in `utils/rules/systemRules.ts`, duplicated the same way and held
+by the same test, reach it as `characterInitiative` and `statBlockInitiative`,
+which is how the server asks.
 
 | System | Rule | Shape |
 |---|---|---|
@@ -310,7 +315,12 @@ names are in the shared 5E condition list (`FIFTH_EDITION_CONDITIONS`).
 
 The rules live in `frontend/src/utils/rules/hitPoints.ts` (duplicated at
 `backend/src/utils/rules/hitPoints.ts`; the parity test in
-`backend/src/utils/rules/__tests__/hitPoints.test.ts` fails on drift). The
+`backend/src/utils/rules/__tests__/hitPoints.test.ts` fails on drift). Which
+sheet field holds a system's hit points, whether it has temporary ones and
+whether current hit points stop at 0 is in its rules in
+`utils/rules/systemRules.ts`, duplicated the same way and compared in
+`fifthEdition.test.ts`; the server's damage, healing and temporary hit point
+handlers read them there. The
 server applies them to a character's sheet (the roster's damage buttons,
 `character.hp.temporary`) and the token editor and the token menu to a
 creature's token. Checked against the SRD 5.1 and the Fantasy d20 rules.
@@ -437,7 +447,7 @@ There is no separate backend type to write. The Zod schema you write in Step 4 d
 
 ## Step 3: Backend list of supported systems
 
-`backend/src/game-systems/index.ts` re-exports Prisma's `GameSystem`, so the value you added in Step 1 reaches every backend file through `prisma generate`. Add it to `SUPPORTED_GAME_SYSTEMS` in the same file: the request schemas take only those values, and code that reads a stored row asks `isSupportedGameSystem` before using its system. `backend/src/__tests__/keepInStep.test.ts` checks that the frontend enum (Step 7) names the values of `SUPPORTED_GAME_SYSTEMS`, in the same order, and that the database enum holds exactly one value more.
+`backend/src/game-systems/index.ts` re-exports Prisma's `GameSystem`, so the value you added in Step 1 reaches every backend file through `prisma generate`. `SUPPORTED_GAME_SYSTEMS` in the same file is `BUILT_IN_SYSTEM_IDS` from `utils/rules/systemRules.ts`, so add the value there, in both copies of that file: the build fails while that list and the database enum differ, and then until the system has its rules in that file (Step 11) and its entry in the registry (Steps 5 and 6). The request schemas take only those values, and code that reads a stored row asks `isSupportedGameSystem` before using its system, or asks `systemEntry` in `game-systems/registry.ts`, which answers a value it does not know as it answers no system. `backend/src/__tests__/keepInStep.test.ts` checks that the frontend enum (Step 7) names the values of `SUPPORTED_GAME_SYSTEMS`, in the same order, and that the database enum holds exactly those values.
 
 ---
 
@@ -497,28 +507,31 @@ export type MySystemCharacterData = z.infer<typeof mySystemCharacterDataSchema>;
 
 ## Step 5: Validator index
 
-Four edits in `backend/src/validators/game-systems/index.ts`:
+Two edits, in two files:
 
-1. Import the schema and its type, and re-export both alongside the others.
-2. Add a case to `validateCharacterData()`. It has a `default` branch, so the compiler does not notice a missing case: every save of the system is then refused as `Unknown game system`.
-3. Add `MySystemCharacterData` to the union in the return type of `validateCharacterData`, and to the one `getBlankCharacterTemplate` returns. The case does not compile until the first is there.
-4. Add your system to `SHEET_NAME_FIELD`, naming the sheet field that holds the character's name (`characterName` in every system so far). Creating a character writes its name into that field, and saving the sheet copies the field back to the character's name. The build fails until it is there.
+1. In `backend/src/validators/game-systems/index.ts`, import the schema and its type, and re-export both alongside the others.
+2. In `backend/src/game-systems/registry.ts`, add `MySystemCharacterData` to the `SystemSheet` union and give the system its entry in `BUILT_IN`, with the schema as its `sheetSchema`. `validateCharacterData()` parses a sheet with the schema of its system's entry and returns that union, as `getBlankCharacterTemplate` does. The build fails until the entry is there, and the entry does not compile until the union has the type.
+
+The sheet field that holds the character's name is `nameField` in the system's rules in `utils/rules/systemRules.ts` (Step 11), `characterName` in every system so far. Creating a character writes its name into that field, and saving the sheet copies the field back to the character's name.
 
 ```typescript
 import { mySystemCharacterDataSchema, type MySystemCharacterData } from './mySystem.schema';
 
-// 1. re-export it alongside the others
+// 1. validators/game-systems/index.ts: re-export it alongside the others
 export { /* …, */ mySystemCharacterDataSchema };
 export type { /* …, */ MySystemCharacterData };
 
-// 2. a case in validateCharacterData()
-case GameSystem.MY_SYSTEM: {
-  const validated = mySystemCharacterDataSchema.parse(data);
-  return { success: true, data: validated };
-}
+// 2. game-systems/registry.ts: the sheet type in the union, and the entry in BUILT_IN
+export type SystemSheet = /* … | */ MySystemCharacterData;
 
-// 4. an entry in SHEET_NAME_FIELD
-[GameSystem.MY_SYSTEM]: 'characterName',
+MY_SYSTEM: {
+  id: 'MY_SYSTEM',
+  rules: systemRules('MY_SYSTEM'),      // Step 11
+  sheetSchema: mySystemCharacterDataSchema,
+  templates: { get: getMySystemTemplate, all: getMySystemTemplates },   // Step 6
+  sheetConversion: null,                // no sheets stored in an older shape
+  oldFields: null,                      // no fields from before 1.3.0 to move
+},
 ```
 
 `getBlankCharacterTemplate`, which the tests build their sheets on, then returns your system's `blank` starter sheet (Step 6) parsed by the schema, and throws if that sheet does not pass it. So the tests use the sheet players actually start from.
@@ -601,8 +614,8 @@ export function getMySystemTemplate(templateName?: string): CharacterTemplate {
 
 `CharacterTemplate`, in `types.ts` beside the template files, is `{ name, description, gameSystem, data }`. Then wire the templates in:
 
-1. Import `getMySystemTemplate` into `backend/src/utils/character-templates/index.ts` and add a `case GameSystem.MY_SYSTEM:` to **`getCharacterTemplate`**. Its `default` throws, so the compiler does not remind you: without the case `GET /api/characters/templates/MY_SYSTEM/blank` answers 500, and neither a character nor a template of the system can be created.
-2. Add `getMySystemTemplates` to the map in `backend/src/__tests__/helpers/builtInTemplates.ts`, which the template tests check every template from. The type check fails until it is there.
+1. Import `getMySystemTemplate` and `getMySystemTemplates` into `backend/src/game-systems/registry.ts` and name them as `templates` in the system's entry (Step 5). **`getCharacterTemplate`** asks the entry, which is how `GET /api/characters/templates/MY_SYSTEM/blank` finds your blank sheet. The entry does not compile without them.
+2. The template tests check every template the registry's entries give, through `backend/src/__tests__/helpers/builtInTemplates.ts`, so yours are checked once the entry names them.
 3. Write the example in your own words. Name only rules elements (classes, ancestries, backgrounds, feats, features, spells, items, skills and their specialisations, professions, proficiencies, languages, conditions, and weapon properties or traits) that the system's open rules have, and invent every deity, place and person. Record each name in `backend/src/__tests__/helpers/openContentNames.ts` with where the open rules have it, and add your system to `RULES_ELEMENTS` in `utils/character-templates/__tests__/exampleContent.test.ts`, which says where your sheet stores those names. That test fails for a name not recorded, and holds the files in `Examples/` to the same list; the type check fails until both maps have your system.
 4. List the presets in New Character: add an entry to `TEMPLATE_OPTIONS_BY_SYSTEM` in `frontend/src/components/character/NewCharacterModal.tsx`, one `{ value, label, description }` per template, each `value` a name `getMySystemTemplate` matches (`blank`, `example`). Without it the dialog offers no presets and always starts from the blank sheet.
 
@@ -863,19 +876,20 @@ A character with no game system opens the Flexible sheet, the section-based one.
 
 ## Step 11: Rolls, initiative and hit points
 
-A system without these still works: the character roll picker lists nothing for its characters, they roll a flat `1d20` for initiative, and they show no hit points. Each is one more `case`, in a file that falls back without an error.
+A system without these still works: the character roll picker lists nothing for its characters, they roll a flat `1d20` for initiative, and they show no hit points. The system's rules have to be given, and say so with `null` or `false`; each of the others is one more `case`, in a file that falls back without an error.
 
 **Rules both projects need go in a module of their own.** A derived total or an initiative bonus that the server and the page both work out goes in `utils/rules/mySystem.ts`, written once and copied byte for byte to both `backend/src/utils/rules/` and `frontend/src/utils/rules/`: the two projects share no package. Add a parity test for it beside the others in `backend/src/utils/rules/__tests__/fifthEdition.test.ts`, which reads both files and fails on any difference. The files below marked "two copies" follow the same rule: edit both the same way.
 
+- **The system's rules.** Add the system to `BUILT_IN_RULES` in `utils/rules/systemRules.ts` (two copies): `nameField`, the sheet field holding the character's name; `gmOnlyFields`, the top-level fields only the GM reads, usually none; `hitPoints`, described under Hit points below, or `null`; `hitDice`, whether the sheet tracks hit dice a player spends; `statBlockScale`; and `...initiativeOf('MY_SYSTEM')`, which takes initiative from `utils/rules/initiative.ts`. The build fails until they are there, and the server reads them through the system's registry entry.
 - **Rolls from the character.** Add a case to `getCharacterRolls` in `frontend/src/utils/characterRolls.ts`, returning what the character can roll. It fills the character roll picker, opened from the character's token, roster entry or initiative entry; without a case the picker lists nothing.
 - **Roll mode.** If the system rolls a d20 twice for advantage, add it to `systemSupportsAdvantage` in `frontend/src/utils/rollModes.ts`, and to `MODE_LABELS` if it names the modes differently (Fantasy d20's **Fortune** and **Misfortune**). These decide whether a sheet shows **Roll mode** and a roll menu, and what the roll pickers offer, for characters and creatures alike.
 - **Initiative.** Add a case to `resolveCharacterInitiative` in `utils/rules/initiative.ts` (two copies), returning `{ kind: 'roll', expression, label }` or `{ kind: 'fixed', value, label }` worked out from the sheet ([Initiative](#initiative--not-every-system-rolls) explains when a system does not roll). The server rolls what it returns; without a case the system's characters roll `1d20`.
 - **Hit points.** If the sheet keeps hit points:
   - Add a case to `extractCharacterHp` in `utils/characterHp.ts` (two copies, in `backend/src/utils/` and `frontend/src/utils/`, compared by `backend/src/utils/__tests__/characterHp.test.ts`), naming where the sheet keeps its maximum, current and temporary hit points. It feeds the roster cards, the HP bars on tokens and the `character.hp.updated` event.
-  - Add a case to `applyHpDelta` in `backend/src/websocket/handlers/characters.ts`, which applies the roster's damage and healing. Its `default` refuses them.
-  - If the rules give temporary hit points, add the system to `SYSTEMS_WITH_TEMPORARY_HIT_POINTS` in `utils/rules/hitPoints.ts` (two copies), and check that `takeTemporaryHp`, beside `applyHpDelta`, reads them where your sheet keeps them: it reads `hp.temporary`, 5E's place. Without the entry **Temporary HP...** is not offered and the server refuses it.
+  - Give `hitPoints` in the system's rules in `utils/rules/systemRules.ts`: `field`, the top-level sheet key holding `{ maximum, current, temporary }`; `temporary`, whether the system has temporary hit points; and `stopsAtZero`, whether current hit points stop at 0. `applyHpDelta` in `backend/src/websocket/handlers/characters.ts`, which applies the roster's damage and healing, and `takeTemporaryHp` beside it read the sheet through them, and refuse both for a system whose rules say `hitPoints: null`.
+  - If the rules give temporary hit points, also add the system to `SYSTEMS_WITH_TEMPORARY_HIT_POINTS` in `utils/rules/hitPoints.ts` (two copies). Without the entry **Temporary HP...** is not offered and the server refuses it.
 
-  A sheet that keeps `hp` as 5E does (`{ current, maximum, temporary }`, as in the Step 4 example) can share 5E's case in each of these.
+  A sheet that keeps `hp` as 5E does (`{ current, maximum, temporary }`, as in the Step 4 example) can share 5E's case in `extractCharacterHp` and give the `hitPoints` 5E gives.
 
 ---
 
@@ -933,10 +947,10 @@ Most backend checks hold a list of the systems they cover, and a system missing 
 - `utils/character-templates/__tests__/templates.test.ts`: a `describe` for your templates, like each system's there, and your templates in the list under `All Templates Cross-Check`.
 - `utils/character-templates/__tests__/exampleContent.test.ts`: your system in `RULES_ELEMENTS`, and the names your templates use in `__tests__/helpers/openContentNames.ts` (Step 6).
 - `validators/game-systems/__tests__/editorShapes.test.ts`: a `describe` for your editor, holding everything it writes (Step 9).
-- `__tests__/keepInStep.test.ts`: your schema and type in the sheet check (Step 7).
+- `__tests__/keepInStep.test.ts`: your schema and type in the sheet check (Step 7), and your system's files in `ALLOWED`, the list of files that may write a system's identifier, in the check of where a system is named.
 - A parity test for each rules module of your own (Step 11).
 
-`__tests__/helpers/builtInTemplates.ts` is the one list the compiler holds you to (Step 6). Put tests of your own schema beside the others in `validators/game-systems/__tests__/`. There is no per-system schema test to copy; `validation.test.ts` shows the pattern:
+The template tests read your templates from the registry entry (Step 6), which the compiler holds you to. Put tests of your own schema beside the others in `validators/game-systems/__tests__/`. There is no per-system schema test to copy; `validation.test.ts` shows the pattern:
 
 ```typescript
 import { mySystemCharacterDataSchema } from '../mySystem.schema';
@@ -996,14 +1010,13 @@ Only the maps typed `Record<GameSystem, …>` fail to compile when a system is m
 
 **Backend**
 - [ ] `prisma/schema.prisma`: the `GameSystem` value; a migration of one `ALTER TYPE … ADD VALUE`; `prisma generate`; `migrate diff --exit-code` clean
-- [ ] `game-systems/index.ts`: the value in `SUPPORTED_GAME_SYSTEMS`
+- [ ] `utils/rules/systemRules.ts` (two copies, kept identical): the value in `BUILT_IN_SYSTEM_IDS`, which `SUPPORTED_GAME_SYSTEMS` in `game-systems/index.ts` is, and the system's rules in `BUILT_IN_RULES`: `nameField`, `gmOnlyFields`, `hitPoints`, `hitDice`, `statBlockScale`, initiative
 - [ ] `validators/game-systems/mySystem.schema.ts`: the Zod schema, every text field limited and every list a `sheetList`, and the inferred type
-- [ ] `validators/game-systems/index.ts`: import and re-export, a case in `validateCharacterData`, the two return-type unions, `SHEET_NAME_FIELD`
+- [ ] `validators/game-systems/index.ts`: import and re-export
+- [ ] `game-systems/registry.ts`: the sheet type in `SystemSheet`, and the system's entry in `BUILT_IN`: its schema, its templates, and `null` for the sheet conversion and the old fields
 - [ ] `utils/character-templates/mySystem-templates.ts`: the templates, `getMySystemTemplates` and `getMySystemTemplate`
-- [ ] `utils/character-templates/index.ts`: a case in `getCharacterTemplate`
-- [ ] `websocket/handlers/characters.ts`: a case in `applyHpDelta`, and `takeTemporaryHp` reading your sheet's temporary hit points, if it keeps hit points
 - [ ] Two copies each, kept identical: `utils/characterHp.ts` (`extractCharacterHp`), `utils/rules/initiative.ts` (`resolveCharacterInitiative`), `utils/rules/hitPoints.ts` (`SYSTEMS_WITH_TEMPORARY_HIT_POINTS`), and any rules module of your own with its parity test
-- [ ] Tests: the lists in `sheetTextLimits.test.ts` and `listLimits.test.ts`, `SYSTEMS` in `templateSchemaParity.test.ts`, `templates.test.ts`, `editorShapes.test.ts`, the sheet check in `keepInStep.test.ts`, `__tests__/helpers/builtInTemplates.ts`, `RULES_ELEMENTS` in `exampleContent.test.ts` and `__tests__/helpers/openContentNames.ts`
+- [ ] Tests: the lists in `sheetTextLimits.test.ts` and `listLimits.test.ts`, `SYSTEMS` in `templateSchemaParity.test.ts`, `templates.test.ts`, `editorShapes.test.ts`, the sheet check and `ALLOWED` in `keepInStep.test.ts`, `RULES_ELEMENTS` in `exampleContent.test.ts` and `__tests__/helpers/openContentNames.ts`
 
 **Frontend**
 - [ ] `types/gameSystem.ts`: the `GameSystem` value, in the order of `SUPPORTED_GAME_SYSTEMS`
@@ -1039,7 +1052,7 @@ Only the maps typed `Record<GameSystem, …>` fail to compile when a system is m
 **Gates**
 - [ ] Every gate in DEVELOPMENT.md passes, and the manual pass is done
 
-Nothing to do in these: `utils/sheetFieldMigrations.ts` moves the fields of sheets written before 1.3.0 and leaves any other system's sheet as it is, and `GM_ONLY_FIELD` in `utils/gmNotes.ts` needs your system only if it has a field for the GM alone ([GM's Notes](#a-field-only-the-gm-sees-gms-notes)).
+Nothing to do in these, which ask the registry: `validateCharacterData` and the sheet's name field in `validators/game-systems/index.ts`, `getCharacterTemplate` in `utils/character-templates/index.ts`, the hit point and hit dice handlers in `websocket/handlers/characters.ts`, `utils/sheetFieldMigrations.ts`, which moves the fields of sheets written before 1.3.0 for a system whose entry has `oldFields` and leaves any other system's sheet as it is, and `utils/gmNotes.ts`, which reads the GM's field from the system's `gmOnlyFields` ([GM's Notes](#a-field-only-the-gm-sees-gms-notes)).
 
 ---
 
