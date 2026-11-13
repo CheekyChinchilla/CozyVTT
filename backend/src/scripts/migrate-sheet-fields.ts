@@ -26,14 +26,8 @@
 import 'dotenv/config';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { createPrismaClient } from '../config/prismaClient';
-import {
-  isSheet,
-  migrateFifthEdition,
-  migrateFantasyD20,
-  migrateHorrorD100,
-  type Sheet,
-} from '../utils/sheetFieldMigrations';
-import { convertHorrorD100Sheet } from '../legacy/horrorD100Sheet';
+import { isSheet, type Sheet } from '../utils/sheetFieldMigrations';
+import { systemEntry } from '../game-systems/registry';
 
 interface Change {
   id: string;
@@ -54,31 +48,28 @@ export interface SheetFieldReport {
   busy: Change[];
 }
 
-/** The transform for a sheet's system, or null for one with no older shape. */
+/**
+ * The transform for a sheet's system, or null for one with no older shape.
+ * Which older shapes a system's sheets had, its registry entry says.
+ */
 function migrateSheet(gameSystem: string | null, data: unknown): { next: Sheet; notes: string[] } | null {
   if (!isSheet(data)) return null;
+  const { sheetConversion, oldFields } = systemEntry(gameSystem);
   const notes: string[] = [];
-  switch (gameSystem) {
-    case 'FIFTH_EDITION':
-      return { next: migrateFifthEdition(data, notes), notes };
-    case 'FANTASY_D20':
-      return { next: migrateFantasyD20(data, notes), notes };
-    case 'HORROR_D100': {
-      // A sheet in the shape before 1.7.0 is converted to the rebuilt one, as
-      // the server converts it when it starts; what it could not place is
-      // listed, and kept in the sheet's conversion record.
-      const { sheet, kept } = convertHorrorD100Sheet(data, new Date());
-      if (sheet !== data && isSheet(sheet)) {
-        notes.push('converted to the rebuilt Horror d100 sheet', ...kept.map((item) => `kept ${item}`));
-        return { next: sheet, notes };
-      }
-      return { next: migrateHorrorD100(data, notes), notes };
+  if (sheetConversion) {
+    // A sheet in the shape an older version stored is converted to the one
+    // read now, as the server converts it when it starts; what it could not
+    // place is listed, and kept in the sheet's conversion record.
+    const { sheet, kept } = sheetConversion.converting(data, new Date());
+    if (sheet !== data && isSheet(sheet)) {
+      notes.push(sheetConversion.note, ...kept.map((item) => `kept ${item}`));
+      return { next: sheet, notes };
     }
-    default:
-      // Flexible sheets have no fixed shape, and a system CozyVTT no longer
-      // supports has no older shape to move from.
-      return null;
   }
+  // Flexible sheets have no fixed shape, and a system CozyVTT no longer
+  // supports has no older shape to move from.
+  if (!oldFields) return null;
+  return { next: oldFields.migrate(data, notes), notes };
 }
 
 /**

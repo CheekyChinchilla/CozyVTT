@@ -7,8 +7,9 @@
  * initiative is settled) is in utils/rules/systemRules.ts, the same file in
  * both projects, and each entry carries its system's. What only the server
  * has is here: the schema a sheet is checked by, the starter templates, the
- * conversion of sheets an older version stored, and the move of fields older
- * versions kept elsewhere.
+ * conversion of sheets an older version stored, the move of fields older
+ * versions kept elsewhere, and what a sheet of the system looks like when no
+ * system is recorded with it.
  *
  * `systemEntry` takes whatever a stored row holds and never throws: a value
  * that is not a system CozyVTT knows is answered as no system. A request
@@ -37,6 +38,8 @@ import { getHorrorD100Template, getHorrorD100Templates } from '../utils/characte
 import {
   sheetAsRead, sheetAsSent, sheetKeepingConversionRecord, sheetWithoutConversionRecord, sheetWithoutKeptPlayerName,
 } from '../legacy/sheetConversion';
+import { convertHorrorD100Sheet } from '../legacy/horrorD100Sheet';
+import { fantasyD20Likeness, fifthEditionLikeness, horrorD100Likeness, type SheetLikeness } from './sheetShapes';
 import {
   fantasyD20HasOldFields, fifthEditionHasOldFields, horrorD100HasOldFields,
   migrateFantasyD20, migrateFifthEdition, migrateHorrorD100,
@@ -60,14 +63,26 @@ export interface SheetConversion {
   withoutRecord<T>(sheet: T): T;
   /** The sheet as a template sends it: its record without a player's name it kept. */
   withoutKeptPlayerName<T>(sheet: T): T;
+  /**
+   * A sheet converted for a tool that lists what it changes: the sheet, and
+   * each thing the conversion found no place for. Any sheet that is not in
+   * the older shape comes back as it is, the same value, with nothing listed.
+   */
+  converting(data: unknown, now: Date): { sheet: unknown; kept: string[] };
+  /** What such a tool says of a sheet it converted. */
+  readonly note: string;
 }
 
 /** The move of the fields a system's sheets carried before 1.3.0 (utils/sheetFieldMigrations.ts). */
 export interface OldFieldMigration {
   /** Whether the sheet carries any of those fields. */
   has(sheet: Record<string, unknown>): boolean;
-  /** The sheet with them moved to where it is read now. */
-  migrate(sheet: Record<string, unknown>): Record<string, unknown>;
+  /**
+   * The sheet with them moved to where it is read now. A line for each thing
+   * moved, and for each kept where it was with nowhere to go, is added to
+   * `notes` when it is given.
+   */
+  migrate(sheet: Record<string, unknown>, notes?: string[]): Record<string, unknown>;
 }
 
 /** The starter sheets a system ships. */
@@ -94,6 +109,11 @@ export interface BuiltInSystemEntry extends EntryAnswers {
   readonly id: BuiltInSystemId;
   readonly sheetSchema: z.ZodType<SystemSheet>;
   readonly templates: StarterTemplates;
+  /**
+   * How far a sheet with no system recorded looks like one of this system,
+   * from its shape alone; null when it does not (sheetShapes.ts).
+   */
+  looksLike(sheet: object): SheetLikeness | null;
 }
 
 /** The entry of no game system: a Flexible sheet. Its starter sheets are utils/character-templates/flexible-templates.ts. */
@@ -126,8 +146,9 @@ const BUILT_IN: Readonly<Record<BuiltInSystemId, BuiltInSystemEntry>> = {
     // one loads.
     oldFields: {
       has: (sheet) => fifthEditionHasOldFields(sheet),
-      migrate: (sheet) => migrateFifthEdition(sheet, []),
+      migrate: (sheet, notes = []) => migrateFifthEdition(sheet, notes),
     },
+    looksLike: fifthEditionLikeness,
   },
   FANTASY_D20: {
     id: 'FANTASY_D20',
@@ -137,8 +158,9 @@ const BUILT_IN: Readonly<Record<BuiltInSystemId, BuiltInSystemEntry>> = {
     sheetConversion: null,
     oldFields: {
       has: (sheet) => fantasyD20HasOldFields(sheet),
-      migrate: (sheet) => migrateFantasyD20(sheet, []),
+      migrate: (sheet, notes = []) => migrateFantasyD20(sheet, notes),
     },
+    looksLike: fantasyD20Likeness,
   },
   HORROR_D100: {
     id: 'HORROR_D100',
@@ -151,11 +173,17 @@ const BUILT_IN: Readonly<Record<BuiltInSystemId, BuiltInSystemEntry>> = {
       keepingRecord: (sheet, stored, now) => sheetKeepingConversionRecord('HORROR_D100', sheet, stored, now),
       withoutRecord: (sheet) => sheetWithoutConversionRecord('HORROR_D100', sheet),
       withoutKeptPlayerName: (sheet) => sheetWithoutKeptPlayerName('HORROR_D100', sheet),
+      converting: (data, now) => {
+        const { sheet, kept } = convertHorrorD100Sheet(data, now);
+        return { sheet, kept };
+      },
+      note: 'converted to the rebuilt Horror d100 sheet',
     },
     oldFields: {
       has: (sheet) => horrorD100HasOldFields(sheet),
-      migrate: (sheet) => migrateHorrorD100(sheet, []),
+      migrate: (sheet, notes = []) => migrateHorrorD100(sheet, notes),
     },
+    looksLike: horrorD100Likeness,
   },
 };
 

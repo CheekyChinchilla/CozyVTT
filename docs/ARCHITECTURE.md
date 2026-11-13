@@ -221,8 +221,10 @@ src/
 │                      registry.ts: one entry for each system, and one for no system, holding
 │                      what the server knows of it (its rules from utils/rules/systemRules.ts,
 │                      the sheet schema, the starter templates, the conversion of sheets an
-│                      older version stored and the move of fields from before 1.3.0), which
-│                      validation, templates, GM's Notes and the table's handlers ask
+│                      older version stored, the move of fields from before 1.3.0, and what a
+│                      sheet of the system looks like with no system recorded, in
+│                      sheetShapes.ts), which validation, templates, GM's Notes, the table's
+│                      handlers and the character scripts ask
 ├── legacy/            The one place the values older versions stored and sent are read:
 │                      gameSystemAliases.ts maps each old game system, and the GM's old role,
 │                      message type, drawing audience and archive share, to its value since
@@ -1298,11 +1300,34 @@ delete the pictures the new GM's maps use.
 
 ### Adding a Game System
 
-See [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the step-by-step guide.
+See [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the guide.
 
 ### How It Works
 
-Each game system is a set of coordinated files that must be kept in sync. The server wires them in through the system's entry in `game-systems/registry.ts` and its rules in `utils/rules/systemRules.ts`, a file both projects hold, which the files both projects hold for hit points, initiative and a stat block's bounds ask too; the frontend's own files, through the system's entry in its own registry, `frontend/src/game-systems/registry.ts`, and the files beside it that hold its sheets, its rolls and its creatures' stat blocks and rolls (see [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the exact list):
+Every question the app asks about a game system is answered by a registry: one entry for each system, and one for a character, template or campaign with no system. Code that needs to know something about a system asks its entry and compares no identifier itself. The registry has three layers:
+
+| Layer | Where | What it answers |
+|---|---|---|
+| The rules | `utils/rules/systemRules.ts`, the same file in both projects | What the server and the page must agree on: the sheet field that holds the character's name, the fields only the GM reads, where the sheet keeps hit points and how they change, whether it tracks hit dice, the scale of its stat blocks, and how initiative is settled for a character and for a creature. It also lists the systems (`BUILT_IN_SYSTEM_IDS`) |
+| The server's entries | `backend/src/game-systems/registry.ts` | What only the server has: the Zod schema a sheet is checked by, the starter templates, the conversion of sheets an older version stored, the move of fields from before 1.3.0, and what a sheet of the system looks like with no system recorded. Each entry carries its system's rules |
+| The browser's entries | `frontend/src/game-systems/`: `registry.ts`, one file for each system, and five files that each hold one answer for every system (`sheetRolls.ts`, `sheetPages.tsx`, `sheetWindows.tsx`, `creatureRolls.ts`, `statBlocks.tsx`) | What only the page has: labels, badge tint, credits, starting sheets, roll modes, conditions, the cone and diagonal rules, the creature model, and which sheet, rolls and stat block to draw. The page asks `systemRules` for the rules |
+
+**Asking.** `systemEntry(gameSystem)` in each registry and `systemRules(gameSystem)` take whatever a stored row or a payload holds and never throw. For `null`, `undefined` or a value CozyVTT does not know they answer as no system: a Flexible sheet's schema, no templates, no hit point rule and no initiative rule (the caller then rolls a flat d20), and on the page the creature editor and rolls of the system the entry names as `creatureSystem`, which is 5E. The entry of no system is written out like any other, so what the app does without a system is in one place. A value from before 1.7.0 is read as its new one first, by `legacy/gameSystemAliases.ts`, wherever a request, an archive or a file can still carry one; the registries are asked with a stored value or one already read this way. The frontend's `isKnownSystem` tells a system from a value it does not know where the page shows the latter as **Unsupported system**.
+
+**Files both projects hold.** The two projects share no package, so what both need is the same file in each, and a test in the backend suite compares the copies byte for byte:
+
+| File, in `backend/src/` and `frontend/src/` | Compared in |
+|---|---|
+| `utils/rules/systemRules.ts`, `fifthEdition.ts`, `fantasyD20.ts`, `horrorD100.ts`, `initiative.ts` | `backend/src/utils/rules/__tests__/fifthEdition.test.ts` |
+| `utils/rules/hitPoints.ts` | `backend/src/utils/rules/__tests__/hitPoints.test.ts` |
+| `utils/characterHp.ts` | `backend/src/utils/__tests__/characterHp.test.ts` |
+| `legacy/gameSystemAliases.ts`, `legacy/retiredGameSystem.ts` | `backend/src/__tests__/keepInStep.test.ts` |
+
+The list of systems is written three times, in the database enum, in `BUILT_IN_SYSTEM_IDS` and in the frontend's `GameSystem` enum: the backend build fails when the first two differ (`game-systems/index.ts`), and `keepInStep.test.ts` when the frontend's differs.
+
+**What keeps it so.** The entry types have no optional member, so a new answer added to one fails the build until every system and the entry of no system give it. `describe('a game system is named only by its registry')` in `backend/src/__tests__/keepInStep.test.ts` reads every source file of both projects and fails for one that writes a system's identifier outside its list of allowed files, each with its reason: the two `game-systems/` folders, `systemRules.ts`, the `legacy/` folders, a file named for the one system it belongs to, a system's sheet folder, the frontend's enum and its map of sheet types, and the bundled creatures. It also fails when anything on the server but the registry imports the conversion of older sheets (`legacy/sheetConversion.ts`).
+
+The files of one system, in each project (see [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for what goes in each):
 
 ```
 Backend                              Frontend

@@ -1263,27 +1263,23 @@ describe('the game systems', () => {
   });
 });
 
+// A game system's identifier is written where the system is described: its
+// registry entry in each project, its rules, its own files, and the code that
+// reads what older versions stored. Every other source file asks the registry,
+// so a system is added or changed in those places alone. The same holds for
+// the conversion of sheets an older version stored: the system's entry carries
+// it, and nothing else on the server imports it.
 describe('a game system is named only by its registry', () => {
-  /** Source files that may write a system's identifier for good, and why. */
+  /** The source files that may write a system's identifier, and why. */
   const ALLOWED: { pattern: RegExp; reason: string }[] = [
-    { pattern: /^(backend|frontend)\/src\/game-systems\//, reason: 'the registry and the list of systems' },
+    { pattern: /^(backend|frontend)\/src\/game-systems\//, reason: 'the registry: the entry of each system, and the list of systems' },
     { pattern: /^(backend|frontend)\/src\/utils\/rules\/systemRules\.ts$/, reason: 'the rules of each system, shared by both projects' },
     { pattern: /^(backend|frontend)\/src\/legacy\//, reason: 'reads the values and shapes older versions stored' },
-    { pattern: /(fifthEdition|fantasyD20|horrorD100)[^/]*$/i, reason: 'a file belonging to one system' },
-    { pattern: /\/(fifth-edition|fantasy-d20|horror-d100)\//, reason: 'a folder belonging to one system' },
+    { pattern: /\/([fF]ifthEdition|[fF]antasyD20|[hH]orrorD100)[^/]*$/, reason: 'a file named for the one system it belongs to' },
+    { pattern: /^frontend\/src\/components\/character-sheets\/(fifth-edition|fantasy-d20|horror-d100)\//, reason: 'the sheet of one system' },
     { pattern: /^frontend\/src\/types\/gameSystem\.ts$/, reason: 'the frontend\'s list of systems' },
     { pattern: /^frontend\/src\/types\/game-systems\/index\.ts$/, reason: 'the sheet type of each system, by system' },
     { pattern: /^backend\/src\/services\/creatureSeed\.ts$/, reason: 'the bundled creatures, which are 5E content' },
-  ];
-
-  /**
-   * Files that still compare identifiers, until each asks the registry.
-   * Paths only leave this list.
-   */
-  const NOT_YET_MOVED = [
-    'backend/src/scripts/migrate-characters.ts',
-    'backend/src/scripts/migrate-sheet-fields.ts',
-    'backend/src/scripts/validate-characters.ts',
   ];
 
   const ids = SUPPORTED_GAME_SYSTEMS.join('|');
@@ -1313,30 +1309,18 @@ describe('a game system is named only by its registry', () => {
     expect(naming).toContain('frontend/src/types/gameSystem.ts');
   });
 
-  it('in no file but the allowed ones and those not yet moved', () => {
-    expect(naming.filter((rel) => !allowed(rel) && !NOT_YET_MOVED.includes(rel))).toEqual([]);
+  it('in no file but the allowed ones', () => {
+    expect(naming.filter((rel) => !allowed(rel))).toEqual([]);
   });
 
-  it('and a file not yet moved still names one, and is not an allowed one', () => {
-    expect(NOT_YET_MOVED.filter((rel) => !naming.includes(rel) || allowed(rel))).toEqual([]);
-    expect(NOT_YET_MOVED.filter((rel, i) => NOT_YET_MOVED.indexOf(rel) !== i)).toEqual([]);
+  it('and each allowance is used by a file that names one', () => {
+    expect(ALLOWED.filter(({ pattern }) => !naming.some((rel) => pattern.test(rel))).map(({ reason }) => reason)).toEqual([]);
   });
-
-  /**
-   * The conversion of sheets an older version stored (legacy/sheetConversion.ts)
-   * is the Horror d100 entry's: anything else asks the entry for it. These
-   * still call it themselves, and only leave this list.
-   */
-  const CONVERSION_NOT_YET_MOVED = [
-    'backend/src/scripts/migrate-characters.ts',
-    'backend/src/scripts/validate-characters.ts',
-  ];
 
   it('and stored sheets are converted through its entry alone', () => {
     const converting = sourceFiles('backend/src')
-      .filter((rel) => /from '[./]+\/legacy\/sheetConversion'/.test(read(rel)))
-      .filter((rel) => rel !== 'backend/src/game-systems/registry.ts');
-    expect(converting).toEqual(CONVERSION_NOT_YET_MOVED);
+      .filter((rel) => /from '[./]+\/legacy\/sheetConversion'/.test(read(rel)));
+    expect(converting).toEqual(['backend/src/game-systems/registry.ts']);
   });
 });
 

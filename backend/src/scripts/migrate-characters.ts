@@ -18,10 +18,9 @@
 
 // Loads backend/.env, which the database client does not read itself.
 import 'dotenv/config';
-import { PrismaClient, GameSystem, type Prisma } from '@prisma/client';
+import { PrismaClient, type GameSystem, type Prisma } from '@prisma/client';
 import { createPrismaClient } from '../config/prismaClient';
-import { sheetAsSent } from '../legacy/sheetConversion';
-import { oldHorrorD100Likeness } from '../legacy/horrorD100Sheet';
+import { builtInEntries, systemEntry } from '../game-systems/registry';
 import { toJson } from '../utils/prisma-json';
 
 interface MigrationReport {
@@ -46,19 +45,11 @@ interface MigrationReport {
 }
 
 /**
- * Infer game system from character data structure
+ * Guess a game system from the shape of a sheet stored with none. Each
+ * system's registry entry says how far the sheet looks like one of its own.
+ * A signature comes before a looser likeness, whichever system has it; of
+ * two systems as sure as each other, the one listed first is the guess.
  */
-/**
- * A JSON object probed only for the *presence* of nested keys.
- *
- * `inferGameSystem` sniffs the shape of a sheet written before game systems
- * were recorded, and never reads a leaf's value -- so it is the nesting that
- * needs describing, not the leaf types.
- */
-interface ShapeProbe {
-  [key: string]: ShapeProbe | undefined;
-}
-
 function inferGameSystem(rawData: unknown): {
   system: GameSystem | null;
   confidence: 'high' | 'medium' | 'low';
@@ -67,83 +58,14 @@ function inferGameSystem(rawData: unknown): {
   if (!rawData || typeof rawData !== 'object') {
     return { system: null, confidence: 'low', reason: 'Invalid or empty data' };
   }
-  const data = rawData as ShapeProbe;
 
-  // 5E Detection
-  // Look for: stats.strength.score, stats.dexterity, proficiencyBonus
-  if (data.stats?.strength?.score !== undefined &&
-      data.stats?.dexterity?.score !== undefined &&
-      data.proficiencyBonus !== undefined) {
-    return {
-      system: GameSystem.FIFTH_EDITION,
-      confidence: 'high',
-      reason: 'Has stats.strength.score, stats.dexterity, and proficiencyBonus (5E signature)'
-    };
-  }
+  const likenesses = builtInEntries().flatMap((entry) => {
+    const likeness = entry.looksLike(rawData);
+    return likeness ? [{ system: entry.id, ...likeness }] : [];
+  });
+  const guess = likenesses.find((likeness) => likeness.confidence === 'high') ?? likenesses[0];
+  if (guess) return guess;
 
-  // Fantasy d20 Detection
-  // Look for: attributes.strength.score + skills with proficiencyRank
-  if (data.attributes?.strength?.score !== undefined &&
-      data.attributes?.dexterity?.score !== undefined &&
-      (data.skills?.acrobatics?.proficiencyRank !== undefined ||
-       data.perception?.proficiencyRank !== undefined)) {
-    return {
-      system: GameSystem.FANTASY_D20,
-      confidence: 'high',
-      reason: 'Has attributes.strength.score and proficiencyRank fields (Fantasy d20 signature)'
-    };
-  }
-
-  // Horror d100 Detection: the sheet before 1.7.0 kept each characteristic
-  // as a value with its half and fifth, which no other sheet does. The old
-  // sheet's keys are read by the legacy folder alone.
-  const oldHorrorD100 = oldHorrorD100Likeness(rawData);
-  if (oldHorrorD100 === 'signature') {
-    return {
-      system: GameSystem.HORROR_D100,
-      confidence: 'high',
-      reason: 'Has STR stored as a value with its half and fifth (the Horror d100 sheet before 1.7.0)'
-    };
-  }
-
-  // Additional heuristics for lower confidence detection
-
-  // Check for 5E class-specific fields
-  if (data.class && data.level && data.race && data.stats) {
-    return {
-      system: GameSystem.FIFTH_EDITION,
-      confidence: 'medium',
-      reason: 'Has class, level, race, and stats (likely 5E)'
-    };
-  }
-
-  // Check for Fantasy d20-specific fields
-  if (data.ancestry && data.heritage && data.attributes) {
-    return {
-      system: GameSystem.FANTASY_D20,
-      confidence: 'medium',
-      reason: 'Has ancestry, heritage, and attributes (likely Fantasy d20)'
-    };
-  }
-
-  // Check for Horror d100-specific fields: the rebuilt sheet's, then those of
-  // the sheet before 1.7.0
-  if (data.profession && data.era && data.characteristics) {
-    return {
-      system: GameSystem.HORROR_D100,
-      confidence: 'medium',
-      reason: 'Has profession, era, and characteristics (likely Horror d100)'
-    };
-  }
-  if (oldHorrorD100 === 'likely') {
-    return {
-      system: GameSystem.HORROR_D100,
-      confidence: 'medium',
-      reason: 'Has a profession, an era and characteristics as the sheet before 1.7.0 named them (likely Horror d100)'
-    };
-  }
-
-  // Unable to infer game system
   return {
     system: null,
     confidence: 'low',
@@ -231,9 +153,10 @@ async function migrateCharacters(
 
     if (!dryRun && heldBack === null) {
       // Only while it still has no game system, in case it was given one since.
-      // A Horror d100 sheet, always in the shape before 1.7.0 here, is given
-      // the rebuilt sheet in the same write, as every stored one has.
-      const converted = sheetAsSent(inference.system, character.data);
+      // A sheet in a shape an older version stored, as a Horror d100 sheet
+      // always is here, is given the sheet read now in the same write, as
+      // every stored one has.
+      const converted = systemEntry(inference.system).sheetConversion?.asSent(character.data) ?? character.data;
       await prisma.character.updateMany({
         where: { id: character.id, gameSystem: null },
         data: converted !== character.data ? { gameSystem: inference.system, data: toJson(converted) } : { gameSystem: inference.system },

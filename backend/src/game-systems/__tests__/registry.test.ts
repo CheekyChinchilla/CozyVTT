@@ -3,6 +3,8 @@
  * character or campaign with no system or with a value CozyVTT does not know.
  */
 
+import fs from 'fs';
+import path from 'path';
 import { SUPPORTED_GAME_SYSTEMS } from '../index';
 import { NO_SYSTEM, builtInEntries, systemEntry } from '../registry';
 import { NO_SYSTEM_RULES, systemRules } from '../../utils/rules/systemRules';
@@ -139,5 +141,47 @@ describe('the game system registry', () => {
     }
     expect(systemEntry('FIFTH_EDITION').rules.statBlockInitiative(blocks[0])).toEqual({ kind: 'roll', expression: '1d20+3', label: '1d20+3' });
     for (const block of blocks) expect(NO_SYSTEM.rules.statBlockInitiative(block)).toBeNull();
+  });
+
+  it('says how far a sheet looks like one of each system, a signature before a looser likeness', () => {
+    const [fifthEdition, fantasyD20, horrorD100] = builtInEntries();
+    expect(fifthEdition.looksLike({ stats: { strength: { score: 10 }, dexterity: { score: 12 } }, proficiencyBonus: 2, class: 'Wizard', level: 3, race: 'Elf' }))
+      .toEqual({ confidence: 'high', reason: 'Has stats.strength.score, stats.dexterity, and proficiencyBonus (5E signature)' });
+    expect(fifthEdition.looksLike({ class: 'Wizard', level: 3, race: 'Elf', stats: {} }))
+      .toEqual({ confidence: 'medium', reason: 'Has class, level, race, and stats (likely 5E)' });
+    expect(fantasyD20.looksLike({ ancestry: 'Elf', heritage: 'Woodland', attributes: {} }))
+      .toEqual({ confidence: 'medium', reason: 'Has ancestry, heritage, and attributes (likely Fantasy d20)' });
+    expect(horrorD100.looksLike({ characteristics: { STR: { regular: 50, half: 25, fifth: 10 } } })?.confidence).toBe('high');
+    expect(horrorD100.looksLike({ profession: 'Sailor', era: '1920s', characteristics: {} })?.confidence).toBe('medium');
+    for (const entry of builtInEntries()) {
+      expect(entry.looksLike({})).toBeNull();
+      expect(entry.looksLike([])).toBeNull();
+    }
+  });
+
+  it('lists what moving old fields did when it is handed a list, and moves them the same without one', () => {
+    const sheet = { personalityTraits: 'Brave.' };
+    const notes: string[] = [];
+    const moved = systemEntry('FIFTH_EDITION').oldFields?.migrate(sheet, notes);
+    expect(moved).toEqual({ personality: { traits: 'Brave.' } });
+    expect(notes).toEqual(['moved 1 personality field(s)']);
+    expect(systemEntry('FIFTH_EDITION').oldFields?.migrate(sheet)).toEqual(moved);
+  });
+
+  it('converts a Horror d100 sheet in the older shape with what it kept listed, and hands any other back as it is', () => {
+    const conversion = systemEntry('HORROR_D100').sheetConversion;
+    // A sheet in the older shape, from the server's fixtures of it, given a second player name to keep.
+    const parsed: unknown = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../legacy/__fixtures__/horror-d100-sheets/pre-1.3.0-player.json'), 'utf8'));
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('pre-1.3.0-player.json holds no sheet');
+    const old = { ...parsed, playerName: 'First' };
+    const now = new Date('2026-01-02T03:04:05.000Z');
+    expect(conversion?.converting(old, now)).toEqual({
+      sheet: expect.objectContaining({ characterName: 'Nell Ashby', playerName: 'First', converted: expect.objectContaining({ from: 1, at: '2026-01-02T03:04:05.000Z' }) }),
+      kept: ['player: "  Sam Okafor "'],
+    });
+    const rebuilt = { characterName: 'Ilse' };
+    expect(conversion?.converting(rebuilt, now).sheet).toBe(rebuilt);
+    expect(conversion?.converting(rebuilt, now).kept).toEqual([]);
+    expect(conversion?.note).toBe('converted to the rebuilt Horror d100 sheet');
   });
 });
