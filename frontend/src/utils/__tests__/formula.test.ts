@@ -568,6 +568,44 @@ describe('orderFormulas', () => {
     expect(orderFormulas(given)).toEqual({ ok: true, order: ['a', 'b'] });
   });
 
+  describe('never throws', () => {
+    type Formulas = ReadonlyMap<string, Formula>;
+
+    it('and takes what is not a Map as an empty one', () => {
+      const notMaps: unknown[] = [
+        undefined, null, 7, 'a', {}, [], [['a', parsed('1')]], new Set(['a']), new WeakMap(), Object.create(Map.prototype),
+        { size: 1, has: () => false, get: () => undefined, [Symbol.iterator]: () => [][Symbol.iterator]() },
+        { size: 1, has: () => { throw new Error('no'); }, [Symbol.iterator]: () => { throw new Error('no'); } },
+      ];
+      for (const given of notMaps) {
+        expect(orderFormulas(given as Formulas)).toEqual({ ok: true, order: [] });
+      }
+    });
+
+    it('and reads a Map by what it holds, whatever its own members say', () => {
+      class Lying extends Map<string, Formula> {
+        override get size(): number { return 99; }
+        override has(): boolean { throw new Error('no'); }
+        override get(): Formula | undefined { throw new Error('no'); }
+        override forEach(): void { throw new Error('no'); }
+        override keys(): ReturnType<Map<string, Formula>['keys']> { throw new Error('no'); }
+        override entries(): ReturnType<Map<string, Formula>['entries']> { throw new Error('no'); }
+        override [Symbol.iterator](): ReturnType<Map<string, Formula>['entries']> { throw new Error('no'); }
+      }
+      const given = new Lying();
+      Map.prototype.set.call(given, 'b', parsed('a + 1'));
+      Map.prototype.set.call(given, 'a', parsed('1'));
+      expect(orderFormulas(given)).toEqual({ ok: true, order: ['a', 'b'] });
+      Map.prototype.set.call(given, 'a', parsed('b'));
+      expect(orderFormulas(given)).toEqual({ ok: false, cycle: ['b', 'a'] });
+    });
+
+    it('and leaves out a key that is not text', () => {
+      const given = new Map<unknown, Formula>([[7, parsed('a')], ['a', parsed('1')], [null, parsed('a')], [Symbol('s'), parsed('a')]]);
+      expect(orderFormulas(given as Formulas)).toEqual({ ok: true, order: ['a'] });
+    });
+  });
+
   describe('at the size of the largest package and well past it', () => {
     const within = (milliseconds: number, work: () => void) => {
       const started = Date.now();

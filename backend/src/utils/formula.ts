@@ -598,8 +598,24 @@ export type FormulaOrder =
  * The work is one pass over the formulas and their references, with a queue
  * and no call that goes deeper for a longer chain, so its time grows with
  * the size of what it is given and its stack does not grow at all.
+ *
+ * It never throws. What it is given is read with Map's own forEach into a
+ * map of its own, so anything that is not a Map counts as an empty one, a
+ * Map's own members are never called, and a key that is not text is left
+ * out. A cycle it names is never empty.
  */
-export function orderFormulas(formulas: ReadonlyMap<string, Formula>): FormulaOrder {
+export function orderFormulas(given: ReadonlyMap<string, Formula>): FormulaOrder {
+  const formulas = new Map<string, Formula>();
+  if (given instanceof Map) {
+    try {
+      Map.prototype.forEach.call(given, (formula: Formula, key: unknown) => {
+        if (typeof key === 'string') formulas.set(key, formula);
+      });
+    } catch {
+      formulas.clear();
+    }
+  }
+
   /** For each key, the keys its formula reads, in the order it reads them. */
   const reads = new Map<string, readonly string[]>();
   /** For each key, the keys of the formulas that read it. */
@@ -639,13 +655,7 @@ export function orderFormulas(formulas: ReadonlyMap<string, Formula>): FormulaOr
   const stillWaiting = (key: string) => (waiting.get(key) ?? 0) > 0;
   const walked = new Map<string, number>();
   const path: string[] = [];
-  let key: string | undefined;
-  for (const [candidate] of formulas) {
-    if (stillWaiting(candidate)) {
-      key = candidate;
-      break;
-    }
-  }
+  let key = [...formulas.keys()].find(stillWaiting);
   while (key !== undefined && !walked.has(key)) {
     walked.set(key, path.length);
     path.push(key);
