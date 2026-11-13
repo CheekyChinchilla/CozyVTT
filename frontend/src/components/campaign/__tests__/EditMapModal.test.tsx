@@ -212,4 +212,13 @@ describe('Edit Map and the diagonal rules', () => {
     open();
     expect(await screen.findByText('ORC d20 default')).toBeInTheDocument();
   });
+
+  it('names each rule as the default of that one system and of no other', async () => {
+    open();
+    await screen.findByText('5E default');
+    const under = (value: string) => screen.getByDisplayValue(value).closest('label')?.querySelector('p')?.textContent;
+    expect(under('flat')).toBe('5E default');
+    expect(under('alternating')).toBe('ORC d20 default');
+    expect(screen.getAllByText(/ default$/).map((line) => line.textContent)).toEqual(['5E default', 'ORC d20 default']);
+  });
 });
