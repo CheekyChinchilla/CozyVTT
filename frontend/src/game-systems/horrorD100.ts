@@ -2,7 +2,7 @@
 
 import { GameSystem } from '@/types/gameSystem';
 import { HORROR_D100_NOTICE } from '@/constants/gameContentNotices';
-import { HORROR_D100_CONDITIONS } from '@/utils/conditions';
+import { HORROR_D100_CONDITION_LABELS } from './conditionLists';
 import type { BuiltInSystemEntry } from './entry';
 
 /**
@@ -38,9 +38,7 @@ export const horrorD100: BuiltInSystemEntry = {
   // A roll is always one d100, so no roll mode is offered.
   rollModes: null,
   abilitiesTitle: 'Characteristics',
-  get conditions() {
-    return HORROR_D100_CONDITIONS.map((condition) => condition.label);
-  },
+  conditions: HORROR_D100_CONDITION_LABELS,
   effects: [],
   coneRule: 'width-equals-distance',
   sheetForNewCharacter: withoutConversionRecord,

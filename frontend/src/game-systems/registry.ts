@@ -25,9 +25,11 @@
  * system should load. What takes more code is beside it, each file with one
  * answer for every system or the build fails: the rolls of a sheet in
  * sheetRolls.ts, and the sheets a system is read and edited on in
- * sheetPages.tsx and sheetWindows.tsx. Nothing this file imports may import
- * a component or constants/game-systems.ts, which is built from the entries
- * as it loads.
+ * sheetPages.tsx and sheetWindows.tsx. Nothing this file or an entry
+ * imports may import the registry back, a component, or anything built from
+ * the entries as it loads (constants/game-systems.ts): what an entry needs
+ * from elsewhere is in a file that imports nothing that runs, as
+ * conditionLists.ts and constants/gameContentNotices.ts are.
  */
 
 import { GameSystem } from '@/types/gameSystem';

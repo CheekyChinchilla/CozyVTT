@@ -318,7 +318,8 @@ src/
 ├── game-systems/      registry.ts: one entry for each game system, and one for no system, holding
 │                      what the page knows of it (its names and badge tint, its credits, the starting
 │                      sheets it offers, its roll modes, its conditions, the shape of its cones), which
-│                      labels, badges, the roll pickers, the token editor and the map ask. Beside it,
+│                      labels, badges, the roll pickers, the token editor and the map ask;
+│                      conditionLists.ts holds the condition lists the entries name. Beside it,
 │                      each with one answer for every system: sheetRolls.ts (the rolls of a sheet),
 │                      sheetPages.tsx (the sheet the character page draws, loaded when first drawn)
 │                      and sheetWindows.tsx (the sheets the two windows over a character draw)

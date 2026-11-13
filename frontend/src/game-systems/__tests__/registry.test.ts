@@ -130,11 +130,60 @@ describe('each entry', () => {
   });
 });
 
+// A built page throws where an entry is read before its file has run, which
+// happens when a file an entry imports asks the registry back and is the
+// first to load. So an entry imports only files that import nothing that
+// runs, the list of systems, and the entry type's file.
+describe('what the entries import', () => {
+  /** The registry's files and the two outside its folder the entries import, as text, by path. */
+  const SOURCES = import.meta.glob<string>(
+    ['/src/game-systems/*.{ts,tsx}', '/src/constants/gameContentNotices.ts', '/src/types/gameSystem.ts'],
+    { query: '?raw', import: 'default', eager: true },
+  );
+  const text = (file: string): string => {
+    const source = SOURCES[`/src/${file}`];
+    if (source === undefined) throw new Error(`${file} is not where this test reads it`);
+    return source;
+  };
+  /** The modules a file imports for more than their types. */
+  const runtimeImports = (file: string): string[] =>
+    [...text(file).matchAll(/^(?:import|export)\s+(type\s+)?(?:[^;]*?\sfrom\s+)?'([^']+)';/gm)]
+      .filter((match) => !match[1])
+      .map((match) => match[2]);
+
+  it.each(['fifthEdition.ts', 'fantasyD20.ts', 'horrorD100.ts', 'noSystem.ts'])('%s imports nothing that could ask the registry back', (entry) => {
+    const allowed = ['@/types/gameSystem', '@/constants/gameContentNotices', './conditionLists', './entry'];
+    expect(runtimeImports(`game-systems/${entry}`).filter((module) => !allowed.includes(module))).toEqual([]);
+  });
+
+  it.each([
+    ['game-systems/entry.ts'],
+    ['game-systems/conditionLists.ts'],
+    ['constants/gameContentNotices.ts'],
+    ['types/gameSystem.ts'],
+  ])('%s imports nothing that runs', (file) => {
+    expect(runtimeImports(file)).toEqual([]);
+  });
+
+  it('the registry imports the entries and the list of systems alone', () => {
+    expect(runtimeImports('game-systems/registry.ts').sort())
+      .toEqual(['./fantasyD20', './fifthEdition', './horrorD100', './noSystem', '@/types/gameSystem']);
+  });
+});
+
 // The registry's files and the helpers that ask it import one another, so
-// each has to load whichever of them a page happens to import first.
+// each has to load whichever of them a page happens to import first. This
+// runner gives undefined where a built page throws, so the check above is
+// the stricter one for the entries.
 describe('whichever file is loaded first', () => {
   it.each([
     '@/game-systems/registry',
+    '@/game-systems/fifthEdition',
+    '@/game-systems/fantasyD20',
+    '@/game-systems/horrorD100',
+    '@/game-systems/noSystem',
+    '@/game-systems/entry',
+    '@/game-systems/conditionLists',
     '@/game-systems/sheetRolls',
     '@/constants/game-systems',
     '@/constants/gameContentNotices',

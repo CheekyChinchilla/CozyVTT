@@ -759,8 +759,8 @@ describe('the limits on a token\'s conditions', () => {
 // offers.
 describe('the conditions that cancel advantage on initiative', () => {
   it('are names in the shared 5E condition list', () => {
-    const list = /export const FIFTH_EDITION_CONDITIONS[^=]*=\s*\[([^\]]*)\]/.exec(read('frontend/src/utils/conditions.ts'));
-    if (!list) throw new Error('frontend/src/utils/conditions.ts no longer declares FIFTH_EDITION_CONDITIONS as a list');
+    const list = /export const FIFTH_EDITION_CONDITIONS[^=]*=\s*\[([^\]]*)\]/.exec(read('frontend/src/game-systems/conditionLists.ts'));
+    if (!list) throw new Error('frontend/src/game-systems/conditionLists.ts no longer declares FIFTH_EDITION_CONDITIONS as a list');
     const written = [...list[1].matchAll(/'([^']+)'/g)].map((m) => m[1].toLowerCase());
     expect(FIFTH_EDITION_CHECK_DISADVANTAGE_CONDITIONS.length).toBeGreaterThan(0);
     expect(FIFTH_EDITION_CHECK_DISADVANTAGE_CONDITIONS.filter((name) => !written.includes(name))).toEqual([]);

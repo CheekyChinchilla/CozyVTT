@@ -2,12 +2,9 @@
 
 import { GameSystem } from '@/types/gameSystem';
 import { FIFTH_EDITION_NOTICE } from '@/constants/gameContentNotices';
-import { FIFTH_EDITION_CONDITIONS, FIFTH_EDITION_EFFECTS } from '@/utils/conditions';
+import { FIFTH_EDITION_CONDITIONS, FIFTH_EDITION_EFFECTS } from './conditionLists';
 import { STANDARD_ROLL_MODE_LABELS, type BuiltInSystemEntry } from './entry';
 
-// utils/conditions.ts asks the registry, so what this entry takes from it is
-// read when it is asked for, here and in the Horror d100 entry: that file may
-// not have loaded yet when this one does.
 export const fifthEdition: BuiltInSystemEntry = {
   id: GameSystem.FIFTH_EDITION,
   label: '5E (SRD 5.1)',
@@ -32,12 +29,8 @@ export const fifthEdition: BuiltInSystemEntry = {
   ],
   rollModes: STANDARD_ROLL_MODE_LABELS,
   abilitiesTitle: 'Abilities',
-  get conditions() {
-    return FIFTH_EDITION_CONDITIONS;
-  },
-  get effects() {
-    return FIFTH_EDITION_EFFECTS;
-  },
+  conditions: FIFTH_EDITION_CONDITIONS,
+  effects: FIFTH_EDITION_EFFECTS,
   coneRule: 'width-equals-distance',
   sheetForNewCharacter: (sheet) => sheet,
 };
