@@ -5,7 +5,7 @@
 
 This guide explains how to add a new tabletop game system to CozyVTT end to end. It names the files, the functions you extend and the reference systems to copy from, as the code ships them.
 
-CozyVTT currently ships three systems you can choose: **5E**, **Fantasy d20** and **Horror d100**. Adding another system means touching a fixed set of registration points, all listed in the [Full checklist](#full-checklist). There is no plugin loader and no config file. On the server most of them are the system's rules in `utils/rules/systemRules.ts` and its entry in the registry, `backend/src/game-systems/registry.ts`, and the build fails until both are there. The files both projects hold for hit points, initiative and a stat block's bounds ask those rules too. The rest, nearly all of it in the frontend, are `switch` statements with a `default` branch, so neither the compiler nor the tests point you at them: work through the checklist.
+CozyVTT currently ships three systems you can choose: **5E**, **Fantasy d20** and **Horror d100**. Adding another system means touching a fixed set of registration points, all listed in the [Full checklist](#full-checklist). There is no plugin loader and no config file. On the server most of them are the system's rules in `utils/rules/systemRules.ts` and its entry in the registry, `backend/src/game-systems/registry.ts`, and the build fails until both are there. The files both projects hold for hit points, initiative and a stat block's bounds ask those rules too. In the frontend most of them are the system's entry in its own registry, `frontend/src/game-systems/registry.ts`, and one answer in each file beside it (the sheets and the rolls), and that build fails until they are there too. The rest, the creature screens among them, are `switch` statements with a `default` branch, so neither the compiler nor the tests point you at them: work through the checklist.
 
 ---
 
@@ -48,12 +48,14 @@ So a "game system" in CozyVTT is really seven coordinated pieces:
 | 3 | **Zod schema** (validation on save) | `backend/src/validators/game-systems/` |
 | 4 | **Templates** (blank + example starting data) | `backend/src/utils/character-templates/` |
 | 5 | **Sheet component** (the UI) | `frontend/src/components/character-sheets/{system}/` |
-| 6 | **Display metadata + registration** (labels, the creation dropdown, the places a sheet opens) | `frontend/src/constants/game-systems.ts`, `CharacterSheetRouter.tsx` and the two sheet windows in `frontend/src/components/character/` |
-| 7 | **Table rules** (rolls, initiative, hit points) | `frontend/src/utils/characterRolls.ts`, and `utils/characterHp.ts` and `utils/rules/` in both projects |
+| 6 | **Display metadata + registration** (labels, the creation dropdown, the places a sheet opens) | `frontend/src/game-systems/`: the system's entry in `registry.ts`, and its sheets in `sheetPages.tsx` and `sheetWindows.tsx` |
+| 7 | **Table rules** (rolls, initiative, hit points) | `frontend/src/utils/characterRolls.ts` with `frontend/src/game-systems/sheetRolls.ts`, and `utils/characterHp.ts` and `utils/rules/` in both projects |
 
 Pieces 3 and 4 each have a per-system file, and the system's entry in `backend/src/game-systems/registry.ts` names both: the schema its sheets are checked by and its starter templates. The entry also carries the system's rules from `utils/rules/systemRules.ts`, a file kept identical in both projects: the sheet field that holds the character's name, the fields only the GM reads, where the sheet keeps hit points and how they change, whether it tracks hit dice, the scale of its stat blocks, and how it settles initiative. Server code that needs one of these asks `systemEntry(gameSystem)`, which answers a missing value, or one it does not know, as it answers a character with no system.
 
-Adding the enum value breaks the backend build in `game-systems/index.ts` until `BUILT_IN_SYSTEM_IDS` in `systemRules.ts` lists it, and listing it there breaks the build until the system has its rules in that file and its entry in the registry. The build also fails where a map is typed by game system: the test helper `__tests__/helpers/openContentNames.ts` and `RULES_ELEMENTS` in `exampleContent.test.ts` in the backend, and the four maps in `constants/game-systems.ts` (three labels and the badge tints) in the frontend. The places that name a system in a `switch` (most of the frontend's) have a `default` branch and fall back without an error; the [Full checklist](#full-checklist) lists them all.
+The frontend has a registry of its own, `frontend/src/game-systems/registry.ts`, with the same `systemEntry(gameSystem)` and the same answer for no system. Its entries hold what only the page has: the system's label, short label, description and badge tint, its credits, the starting sheets New Character lists, its roll modes, the heading over a character's rolls, the conditions and effects the token editor lists, the shape of its cones, and how a template's sheet becomes a new character's. `constants/game-systems.ts` builds its labels, tints and options from the entries. The registry is loaded with the sign-in page, so what takes more code sits in files beside it, each holding one answer for every system: the rolls of a sheet in `sheetRolls.ts`, the sheet the character page draws in `sheetPages.tsx`, and the sheets the two windows draw in `sheetWindows.tsx`. A value the page does not know is answered as no system; the places that show it as **Unsupported system** ask `isKnownSystem` first.
+
+Adding the enum value breaks the backend build in `game-systems/index.ts` until `BUILT_IN_SYSTEM_IDS` in `systemRules.ts` lists it, and listing it there breaks the build until the system has its rules in that file and its entry in the registry. The build also fails where a map is typed by game system: the test helper `__tests__/helpers/openContentNames.ts` and `RULES_ELEMENTS` in `exampleContent.test.ts` in the backend, and in the frontend the registry and the files beside it in `frontend/src/game-systems/`, each typed by game system: `BUILT_IN` and `perSystem` in `registry.ts`, and the one answer for every system in `sheetRolls.ts`, `sheetPages.tsx` and `sheetWindows.tsx`. The places that still name a system in a `switch` (the creature screens) have a `default` branch and fall back without an error; the [Full checklist](#full-checklist) lists them all.
 
 ### Design principle: almost everything is optional
 
@@ -338,7 +340,7 @@ so only taking the new ones is sent.
 
 ### Where creature code branches on system
 
-Eight places, all plain conditionals with a fallback:
+Eight places. Five are plain conditionals with a fallback; the roll modes, the conditions and the cone are answers of the system's entry in `frontend/src/game-systems/registry.ts`, which every system gives:
 
 | Location | What it decides |
 |---|---|
@@ -346,10 +348,10 @@ Eight places, all plain conditionals with a fallback:
 | `CreatureLibrary.tsx` (`CreatureForm`) | The Creature Library's own creature form: the same choices as `StatBlockEditor` |
 | `npc-stat-blocks/StatBlockViewer.tsx` | Which read-only stat block renderer |
 | `utils/npcRolls.ts` (`buildNpcRolls`) | What can be rolled. A system with no case is treated as 5E and offered d20 rolls; `HORROR_D100` returns nothing |
-| `utils/rollModes.ts` | Advantage-equivalent labels, and whether the system has one (the roll pickers and a character sheet's **Roll mode** and roll menu) |
+| The entry's `rollModes`, read by `utils/rollModes.ts` | Advantage-equivalent labels, and `null` where the system has none (the roll pickers and a character sheet's **Roll mode** and roll menu) |
 | `utils/rules/initiative.ts` (`resolveStatBlockInitiative`) | A creature's initiative: 5E's from its Dexterity, a flat d20 in any other system or for a stat block labelled with a system other than the campaign's |
-| `utils/conditions.ts` (`conditionsOffered`, `effectsOffered`) | The conditions the token editor lists; none for a system with no case, where the GM types their own |
-| `MapCanvas.tsx` (`coneRule`) | A cone template's shape: Fantasy d20's quarter circle, 5E's in every other system |
+| The entry's `conditions` and `effects`, read by `utils/conditions.ts` (`conditionsOffered`, `effectsOffered`) | The conditions the token editor lists; an empty list where the GM types their own |
+| The entry's `coneRule`, read by `MapCanvas.tsx` | A cone template's shape: Fantasy d20's quarter circle, 5E's in every other system |
 
 ### Adding creature support for a new system
 
@@ -617,7 +619,7 @@ export function getMySystemTemplate(templateName?: string): CharacterTemplate {
 1. Import `getMySystemTemplate` and `getMySystemTemplates` into `backend/src/game-systems/registry.ts` and name them as `templates` in the system's entry (Step 5). **`getCharacterTemplate`** asks the entry, which is how `GET /api/characters/templates/MY_SYSTEM/blank` finds your blank sheet. The entry does not compile without them.
 2. The template tests check every template the registry's entries give, through `backend/src/__tests__/helpers/builtInTemplates.ts`, so yours are checked once the entry names them.
 3. Write the example in your own words. Name only rules elements (classes, ancestries, backgrounds, feats, features, spells, items, skills and their specialisations, professions, proficiencies, languages, conditions, and weapon properties or traits) that the system's open rules have, and invent every deity, place and person. Record each name in `backend/src/__tests__/helpers/openContentNames.ts` with where the open rules have it, and add your system to `RULES_ELEMENTS` in `utils/character-templates/__tests__/exampleContent.test.ts`, which says where your sheet stores those names. That test fails for a name not recorded, and holds the files in `Examples/` to the same list; the type check fails until both maps have your system.
-4. List the presets in New Character: add an entry to `TEMPLATE_OPTIONS_BY_SYSTEM` in `frontend/src/components/character/NewCharacterModal.tsx`, one `{ value, label, description }` per template, each `value` a name `getMySystemTemplate` matches (`blank`, `example`). Without it the dialog offers no presets and always starts from the blank sheet.
+4. List the presets in New Character: they are `starterPresets` in the system's entry in the frontend's registry ([Step 8](#step-8-frontend-labels-and-colours)), one `{ value, label, description }` per template, the blank one first, each `value` a name `getMySystemTemplate` matches (`blank`, `example`). `backend/src/__tests__/storedNames.test.ts` reads them there and fails for a name the server has no template of.
 
 ---
 
@@ -646,43 +648,33 @@ The frontend keeps its own copy of the types: its image is built from `frontend/
 
 ## Step 8: Frontend labels and colours
 
-Edit `frontend/src/constants/game-systems.ts` and add your system to **five** places: three labels, the tint its badge is drawn in, and `GAME_SYSTEM_OPTIONS`, which is what makes the system **selectable**: in New Campaign, New Character and New Template, and in the Character Templates page's filter.
+Give the system its entry in the frontend's registry. Create `frontend/src/game-systems/mySystem.ts`, exporting a `BuiltInSystemEntry` (`entry.ts` beside it declares the type), and name it in `BUILT_IN` and in `perSystem` in `frontend/src/game-systems/registry.ts`:
 
 ```typescript
-export const GAME_SYSTEM_LABELS: Record<GameSystem, string> = {
-  // …
-  [GameSystem.MY_SYSTEM]: 'My System (Full Name)',
+export const mySystem: BuiltInSystemEntry = {
+  id: GameSystem.MY_SYSTEM,
+  label: 'My System (Full Name)',
+  shortLabel: 'MySys',
+  description: 'One-sentence pitch shown in the creation dialog.',
+  tint: { bg: 'bg-warning/10', text: 'text-warning-ink', border: 'border-warning/30' },
+  notice: MY_SYSTEM_NOTICE,            // its credits, from constants/gameContentNotices.ts
+  starterPresets: [
+    { value: 'blank', label: 'Blank Character Sheet', description: 'Start with an empty character' },
+  ],
+  rollModes: null,                     // or the names of Normal, Advantage and Disadvantage (Step 11)
+  abilitiesTitle: 'Abilities',         // the heading over the first group of a character's rolls
+  conditions: [],                      // what the token editor lists (Step 12)
+  effects: [],
+  coneRule: 'width-equals-distance',   // or 'quarter-circle' (Step 12)
+  sheetForNewCharacter: (sheet) => sheet,
 };
-
-export const GAME_SYSTEM_SHORT_LABELS: Record<GameSystem, string> = {
-  // …
-  [GameSystem.MY_SYSTEM]: 'MySys',
-};
-
-export const GAME_SYSTEM_TINTS: Record<GameSystem, { bg: string; text: string; border: string }> = {
-  // …
-  [GameSystem.MY_SYSTEM]: { bg: 'bg-warning/10', text: 'text-warning-ink', border: 'border-warning/30' },
-};
-
-export const GAME_SYSTEM_DESCRIPTIONS: Record<GameSystem, string> = {
-  // …
-  [GameSystem.MY_SYSTEM]: 'One-sentence pitch shown in the creation dialog.',
-};
-
-export const GAME_SYSTEM_OPTIONS: GameSystemOption[] = [
-  // …existing entries…
-  {
-    value: GameSystem.MY_SYSTEM,
-    label: GAME_SYSTEM_LABELS[GameSystem.MY_SYSTEM],
-    shortLabel: GAME_SYSTEM_SHORT_LABELS[GameSystem.MY_SYSTEM],
-    description: GAME_SYSTEM_DESCRIPTIONS[GameSystem.MY_SYSTEM],
-  },
-];
 ```
 
-> The four `Record<GameSystem, …>` maps are exhaustive, so TypeScript forces you to add them. `GAME_SYSTEM_OPTIONS` is a plain array: nothing forces you to add it, so **this is the step that's easy to forget.** If your system doesn't appear in the dropdown, this is why.
+> The entry type is exhaustive, and so are `BUILT_IN` and `perSystem`, so TypeScript forces every line of this. The entry is all it takes to make the system **selectable**: `constants/game-systems.ts` builds `GAME_SYSTEM_LABELS`, `GAME_SYSTEM_SHORT_LABELS`, `GAME_SYSTEM_TINTS`, `GAME_SYSTEM_DESCRIPTIONS` and `GAME_SYSTEM_OPTIONS` from the entries, and `GAME_SYSTEM_OPTIONS` is what New Campaign, New Character, New Template and the Character Templates page's filter list.
 
-The game system badge (`components/common/GameSystemBadge.tsx`) and the roster read the short label and the tint from here. Give the system a tint no other system uses: the three so far use `danger`, `info` and `success`.
+The registry is loaded with the sign-in page, which names the systems in **About CozyVTT**. Keep an entry to plain values: nothing it imports may import a component or `constants/game-systems.ts`. A list the entry takes from a file that asks the registry back, as `utils/conditions.ts` does, is read through a getter, as the 5E entry reads its conditions.
+
+The game system badge (`components/common/GameSystemBadge.tsx`) and the roster read the short label and the tint from the entry. Give the system a tint no other system uses: the three so far use `danger`, `info` and `success`.
 
 ---
 
@@ -855,34 +847,32 @@ The editor calls `onSave(data, showToast?, tokenImageUrl?)`, and the host saves:
 
 ## Step 10: Register the sheet
 
-A sheet is opened in three places, and each names every system. None fails to compile without yours: the two windows fall back to the Flexible sheet, and the router to the read-only sheet described below.
+A sheet is opened in three places, which take it from two files in `frontend/src/game-systems/`. Each holds one answer for every system and does not compile without yours.
 
-1. **The router**, `frontend/src/components/character-sheets/CharacterSheetRouter.tsx`, used by the Character Editor page and the template editor. Add a lazy import and a `case`:
+1. **The router**, `frontend/src/components/character-sheets/CharacterSheetRouter.tsx`, used by the Character Editor page and the template editor, draws `sheetPage(system)`. Add a lazy import to `SHEET_PAGES` in `sheetPages.tsx`:
 
    ```tsx
-   const MySystemSheet = lazy(() => import('./my-system/MySystemCharacterSheet'));
-
-   // inside the switch on character.gameSystem:
-   case GameSystem.MY_SYSTEM:
-     return <MySystemSheet {...props} />;
+   [GameSystem.MY_SYSTEM]: lazy(() => import('@/components/character-sheets/my-system/MySystemCharacterSheet')),
    ```
 
-2. **The sheet window**, `frontend/src/components/character/CharacterSheetViewerModal.tsx`, which opens a sheet from the roster, the initiative tracker, the map and the Characters page. Import `MySystemCharacterView` and add a case to `renderCharacterSheet`, passing `character`, `onEdit={canEdit ? handleEdit : undefined}` and `onRoll={rollHandler}`, and `rollMode={rollMode}` if your system has a roll mode (Step 11).
-3. **The editor window**, `frontend/src/components/character/CharacterSheetEditorModal.tsx`, which **Edit** in the sheet window opens. Import `MySystemCharacterEditor` and add a case to `renderCharacterEditor`, passing `character`, `onSave={handleSave}`, `onCancel={handleCancel}`, `onDirtyChange={setHasUnsavedChanges}` and `onDone={onClose}`.
+2. **The sheet window**, `frontend/src/components/character/CharacterSheetViewerModal.tsx`, which opens a sheet from the roster, the initiative tracker, the map and the Characters page, draws `renderSheetView(system, …)`. Import `MySystemCharacterView` into `sheetWindows.tsx` and add it to `VIEWS`, passing `character`, `onEdit` and `onRoll` from what the window hands over, and `rollMode` if your system has a roll mode (Step 11). Pass only what your view takes: `SheetViewProps` also carries `onSpendHitDie`, which the 5E view takes, and `showOriginalValues`, which the Horror d100 one does.
+3. **The editor window**, `frontend/src/components/character/CharacterSheetEditorModal.tsx`, which **Edit** in the sheet window opens, draws `renderSheetEditor(system, …)`. Import `MySystemCharacterEditor` into `sheetWindows.tsx` and add it to `EDITORS`, passing `character`, `onSave`, `onCancel`, `onDirtyChange` and `onDone`.
 
-A character with no game system opens the Flexible sheet, the section-based one. A code this build does not know opens its data in that sheet read-only, under a line saying the system is no longer supported (`UnsupportedSystemSheet`); so does a system with no case in the router. Add all three cases so yours renders.
+The sheets are apart from the registry, and the router's from the windows', so that a page naming a system loads no sheet and the Character Editor page loads one system's.
+
+A character with no game system opens the Flexible sheet, the section-based one. A code this build does not know opens its data in that sheet read-only, under a line saying the system is no longer supported (`UnsupportedSystemSheet`): the router and the two windows ask `isKnownSystem` before they ask for a sheet.
 
 ---
 
 ## Step 11: Rolls, initiative and hit points
 
-A system without these still works: the character roll picker lists nothing for its characters, they roll a flat `1d20` for initiative, and they show no hit points. The system's rules have to be given, and say so with `null` or `false`; each of the others is one more `case`, in a file that falls back without an error.
+A system without these still works: the character roll picker lists nothing for its characters, they roll a flat `1d20` for initiative, and they show no hit points. The system's rules, its rolls and its roll modes have to be given, and say so with `null`, `false` or an empty set; hit points are read through the rules.
 
 **Rules both projects need go in a module of their own.** A derived total or an initiative bonus that the server and the page both work out goes in `utils/rules/mySystem.ts`, written once and copied byte for byte to both `backend/src/utils/rules/` and `frontend/src/utils/rules/`: the two projects share no package. Add a parity test for it beside the others in `backend/src/utils/rules/__tests__/fifthEdition.test.ts`, which reads both files and fails on any difference. The files below marked "two copies" follow the same rule: edit both the same way.
 
-- **The system's rules.** Add the system to `BUILT_IN_RULES` in `utils/rules/systemRules.ts` (two copies): `nameField`, the sheet field holding the character's name; `gmOnlyFields`, the top-level fields only the GM reads, usually none; `hitPoints`, described under Hit points below, or `null`; `hitDice`, whether the sheet tracks hit dice a player spends; `statBlockScale`, `'standard'` unless its creatures' scores and skills are percentages; and `characterInitiative` and `statBlockInitiative`, described under Initiative below. The build fails until they are there, and the server reads them through the system's registry entry.
-- **Rolls from the character.** Add a case to `getCharacterRolls` in `frontend/src/utils/characterRolls.ts`, returning what the character can roll. It fills the character roll picker, opened from the character's token, roster entry or initiative entry; without a case the picker lists nothing.
-- **Roll mode.** If the system rolls a d20 twice for advantage, add it to `systemSupportsAdvantage` in `frontend/src/utils/rollModes.ts`, and to `MODE_LABELS` if it names the modes differently (Fantasy d20's **Fortune** and **Misfortune**). These decide whether a sheet shows **Roll mode** and a roll menu, and what the roll pickers offer, for characters and creatures alike.
+- **The system's rules.** Add the system to `BUILT_IN_RULES` in `utils/rules/systemRules.ts` (two copies): `nameField`, the sheet field holding the character's name; `gmOnlyFields`, the top-level fields only the GM reads, usually none; `hitPoints`, described under Hit points below, or `null`; `hitDice`, whether the sheet tracks hit dice a player spends; `statBlockScale`, `'standard'` unless its creatures' scores and skills are percentages; and `characterInitiative` and `statBlockInitiative`, described under Initiative below. The build fails until they are there, and the server reads them through the system's registry entry; the page asks `systemRules(gameSystem)`.
+- **Rolls from the character.** Write a function beside `fifthEditionCharacterRolls` in `frontend/src/utils/characterRolls.ts`, returning what the character can roll, and name it for your system in `SHEET_ROLLS` in `frontend/src/game-systems/sheetRolls.ts`, which does not compile without one. `getCharacterRolls` asks that file. It fills the character roll picker, opened from the character's token, roster entry or initiative entry; a system with nothing to roll answers `noCharacterRolls()`, and the picker lists nothing.
+- **Roll mode.** If the system rolls a d20 twice for advantage, give `rollModes` in its entry in the frontend's registry (Step 8) the three names: `STANDARD_ROLL_MODE_LABELS` from `entry.ts`, or the system's own if it names the modes differently (Fantasy d20's **Fortune** and **Misfortune**). Give `null` if it does not. `systemSupportsAdvantage` and `getModeLabels` in `frontend/src/utils/rollModes.ts` read it, and decide whether a sheet shows **Roll mode** and a roll menu, and what the roll pickers offer, for characters and creatures alike.
 - **Initiative.** Write the system's rule as a function in `utils/rules/initiative.ts` (two copies) beside `fifthEditionCharacterInitiative`, returning `{ kind: 'roll', expression, label }` or `{ kind: 'fixed', value, label }` worked out from the sheet, and `null` when it is given no sheet ([Initiative](#initiative--not-every-system-rolls) explains when a system does not roll). Give it as `characterInitiative` in the system's rules; `resolveCharacterInitiative` asks them, and the server rolls what it returns. A system whose rule answers `null` has its characters roll `1d20`. `statBlockInitiative` is the same for a creature ([Step 12](#step-12-creature-support-optional)), and `() => null` until then.
 - **Hit points.** If the sheet keeps hit points:
   - Give `hitPoints` in the system's rules in `utils/rules/systemRules.ts`: `field`, the top-level sheet key holding `{ maximum, current, temporary }`; `temporary`, whether the system has temporary hit points; and `stopsAtZero`, whether current hit points stop at 0.
@@ -908,10 +898,10 @@ does not derive fabricates numbers that look authoritative.
 2. **Stat block renderer.** Add a `case` to `StatBlockViewer.tsx` pointing at a component beside `FifthEditionStatBlock.tsx`. `GenericStatBlock.tsx` is the fallback and is often good enough.
 3. **Editor branches.** The token editor's form (`StatBlockEditor.tsx`) and the Creature Library's (`CreatureForm` in `CreatureLibrary.tsx`) both branch on `creatureModel` in `npc-stat-blocks/creatureModel.ts`, whose default is 5E's. A system that prints its numbers and has no rating can join `printed`: no rating, the scores stored as typed under the names `scoreLabel` gives them, and skills typed in `PrintedSkillsEditor.tsx`. A system that needs other fields (a Level in place of a Challenge Rating, modifiers in place of scores) needs a model of its own and a branch in both forms. Add new fields to `NpcStatBlock` as **optional**, and to `backend/src/validators/statBlock.ts`; never repurpose an existing field, since a campaign can switch systems and the data has to survive.
 4. **Proficiency editor.** If saves and skills are derived, model it on `ProficiencyEditor.tsx`. If they are printed, model it on `FantasyD20ProficiencyEditor.tsx`, which computes nothing on purpose.
-5. **Roll mode labels.** The entries in `utils/rollModes.ts` from [Step 11](#step-11-rolls-initiative-and-hit-points) serve the creature pickers too.
+5. **Roll mode labels.** The entry's `rollModes` from [Step 11](#step-11-rolls-initiative-and-hit-points) serve the creature pickers too.
 6. **Initiative.** `statBlockInitiative` in the system's rules (`utils/rules/systemRules.ts`, two copies) is what `resolveStatBlockInitiative` asks. 5E's alone derives a creature's initiative, with `scoredStatBlockInitiative` in `utils/rules/initiative.ts` (two copies); any other creature rolls a flat d20, as does a stat block whose own `gameSystem` names a system other than the campaign's. Give your system's rules a function of their own if your stat blocks hold what initiative is worked out from.
-7. **Conditions.** To list the system's conditions in the token editor, add a case to `conditionsOffered` (and to `effectsOffered`, if the system has effects) in `frontend/src/utils/conditions.ts`, with a two-letter code for each in `CONDITION_ABBREVIATIONS`, and add the list to the names `utils/__tests__/conditions.test.ts` checks the codes against. Without it the GM types each condition by hand.
-8. **Area templates.** A cone is drawn Fantasy d20's way in a Fantasy d20 campaign and 5E's in every other (`coneRule` in `MapCanvas.tsx`). Add your system there if its cones differ.
+7. **Conditions.** To list the system's conditions in the token editor, write the list in `frontend/src/utils/conditions.ts` and give it as `conditions` in the system's entry in the frontend's registry (and its effects, if it has any, as `effects`), which `conditionsOffered` and `effectsOffered` read. Give each a two-letter code in `CONDITION_ABBREVIATIONS`, and add the list to the names `utils/__tests__/conditions.test.ts` checks the codes against. With an empty list the GM types each condition by hand.
+8. **Area templates.** A cone is drawn Fantasy d20's way in a Fantasy d20 campaign and 5E's in every other: `coneRule` in the system's entry in the frontend's registry, which `MapCanvas.tsx` reads. Give `'quarter-circle'` there if your system's cones are Fantasy d20's.
 
 Bounds live in `backend/src/validators/statBlock.ts`, the save and skill ones in
 `STAT_BLOCK_LIMITS` (`statBlockLimits.ts`, with a frontend copy kept identical).
@@ -926,7 +916,7 @@ rules check; per-system sanity belongs in the editor.
 
 A system is a feature self-hosters choose by name, so these change with it, in the same pull request:
 
-- **This guide:** the count of systems in the first paragraph, and the system in the per-system tables (initiative, hit points). `backend/src/__tests__/documentedFacts.test.ts` fails until the count matches `GAME_SYSTEM_OPTIONS`.
+- **This guide:** the count of systems in the first paragraph, and the system in the per-system tables (initiative, hit points). `backend/src/__tests__/documentedFacts.test.ts` fails until the count matches the entries of the frontend's registry, which `GAME_SYSTEM_OPTIONS` lists.
 - **`README.md`:** the **Character Sheets** list and the **Game Systems** table.
 - **`docs/USER_GUIDE.md`:** a section under **Character Sheets by Game System**. **`docs/PLAYER_GUIDE.md`:** the systems table under **Step 1: Start a New Character**, and the table under **Rolling Your Own Initiative**.
 - **`CHANGELOG.md`:** an **Added** entry, and the database change under **Upgrading** (Step 1). **`docs/api-changes/unreleased.md`** (in this cycle `docs/api-changes/1.7.0.md`, named for the release ahead of it): the new value, which a script can now send and receive as a `gameSystem`.
@@ -1023,11 +1013,10 @@ Only the maps typed `Record<GameSystem, …>` fail to compile when a system is m
 - [ ] `types/gameSystem.ts`: the `GameSystem` value, in the order of `SUPPORTED_GAME_SYSTEMS`
 - [ ] `types/game-systems/mySystem.ts`: the sheet type, extending `SheetChrome`
 - [ ] `types/game-systems/index.ts`: `export *`, `CharacterDataBySystem`, `GameSystemCharacterData`; `types/index.ts`: the `CharacterData` union
-- [ ] `constants/game-systems.ts`: `GAME_SYSTEM_LABELS`, `GAME_SYSTEM_SHORT_LABELS`, `GAME_SYSTEM_TINTS`, `GAME_SYSTEM_DESCRIPTIONS`, **and `GAME_SYSTEM_OPTIONS`**
-- [ ] `components/character/NewCharacterModal.tsx`: `TEMPLATE_OPTIONS_BY_SYSTEM`
+- [ ] `game-systems/mySystem.ts`: the system's entry, with its labels, description, tint, credits, starting sheets, roll modes, conditions and cone rule; `game-systems/registry.ts`: the entry in `BUILT_IN` and in `perSystem`
 - [ ] `components/character-sheets/my-system/`: the sheet, view, editor and components; the editor takes `allowTokenPicture`; the view takes `onRoll` and marks what rolls
-- [ ] `CharacterSheetRouter.tsx`, `CharacterSheetViewerModal.tsx` and `CharacterSheetEditorModal.tsx`: a case each
-- [ ] `utils/characterRolls.ts`: a case in `getCharacterRolls`; `utils/rollModes.ts`: `systemSupportsAdvantage` and `MODE_LABELS`, if the system has advantage
+- [ ] `game-systems/sheetPages.tsx`: the lazy sheet in `SHEET_PAGES`; `game-systems/sheetWindows.tsx`: the view in `VIEWS` and the editor in `EDITORS`
+- [ ] `utils/characterRolls.ts`: the function giving a sheet's rolls; `game-systems/sheetRolls.ts`: that function in `SHEET_ROLLS`
 - [ ] Tests: your sheet in the sheet tests that list theirs (see Testing)
 
 **Creatures (optional, see [Step 12](#step-12-creature-support-optional))**
@@ -1037,8 +1026,8 @@ Only the maps typed `Record<GameSystem, …>` fail to compile when a system is m
 - [ ] `npc-stat-blocks/creatureModel.ts`: your system's model, and branches in `StatBlockEditor.tsx` and `CreatureLibrary.tsx` for a model of its own
 - [ ] New `NpcStatBlock` fields added as **optional**, mirrored in `validators/statBlock.ts`
 - [ ] `utils/rules/systemRules.ts` (two copies): `statBlockInitiative`, with its function in `utils/rules/initiative.ts`, if creature initiative can be worked out
-- [ ] `utils/conditions.ts`: `conditionsOffered`, `CONDITION_ABBREVIATIONS` and the lists in its test
-- [ ] `MapCanvas.tsx`: `coneRule`, if the system's cones differ
+- [ ] `utils/conditions.ts`: the system's list, named as `conditions` in its entry; `CONDITION_ABBREVIATIONS` and the lists in its test
+- [ ] The entry's `coneRule`, if the system's cones differ
 
 **Docs (see [Step 13](#step-13-documentation))**
 - [ ] The count in this guide's first paragraph, and its per-system tables
@@ -1064,9 +1053,9 @@ CozyVTT's sheets hold the structure of a game's rules (attribute names, skill li
 **Settle these nine things before you write any code for a new system.** If one cannot be met, open an issue and stop.
 
 1. **An open licence.** The system's rules are published under an open licence: one whose own text lets anyone use the rules in any software, with nothing further to ask for. Name the licence and link it in the issue and in the pull request.
-2. **A CozyVTT name.** The system gets a label of CozyVTT's own, made of the rules' licence and the kind of game. Its enum value and stored keys use that name too. Add it to `frontend/src/constants/game-systems.ts`.
+2. **A CozyVTT name.** The system gets a label of CozyVTT's own, made of the rules' licence and the kind of game. Its enum value and stored keys use that name too. Add it as the `label` of the system's entry in `frontend/src/game-systems/registry.ts`.
 3. **Our own sentences.** Content comes only from the open document, and every sentence is written in CozyVTT's own words. Take the mechanics (numbers, lists of skills, formulas) and write the prose yourself. Anything the licence marks as closed or reserved stays out.
-4. **Its notice is shown.** Add the licence's required notice to [`GAME_CONTENT_NOTICES.md`](../GAME_CONTENT_NOTICES.md), which links every licence in use, and to `frontend/src/constants/gameContentNotices.ts`, which the **About CozyVTT** window shows. A test checks the two against each other. For rules under the ORC License, list each file that holds them in [Files that hold ORC material](#files-that-hold-orc-material) and give it the header shown there.
+4. **Its notice is shown.** Add the licence's required notice to [`GAME_CONTENT_NOTICES.md`](../GAME_CONTENT_NOTICES.md), which links every licence in use, and to `frontend/src/constants/gameContentNotices.ts`, as a list of its own that the system's entry in the frontend's registry names as `notice`, which the **About CozyVTT** window shows. A test checks the two against each other. For rules under the ORC License, list each file that holds them in [Files that hold ORC material](#files-that-hold-orc-material) and give it the header shown there.
 5. **The names check knows it.** Tracked files call a system by its CozyVTT name, and `scripts/tests/test_system_names.py` fails on a line or a path that names a game, its publisher or its setting, outside the licence attribution lines. Add the new system's names of that kind to it as a new encoded group in `GROUPS`, with samples of each name form in the test (the file stores them hex-encoded, so the list itself does not name them). Join the words of a name with `[\s_-]+`, so a file name's hyphens and underscores count, and match a name no ordinary word shares in any letter case, outside identifiers, paths and web addresses, as the existing groups do.
 6. **Say what you changed.** CC BY 4.0 asks a work to say whether it changed the material. Beside the credit, on a line of its own and apart from any sentence the licensor asks for word for word, say that CozyVTT changed it, as the 5E notice's "reformatted and, in places, reworded" line does.
 7. **Rules features stay open.** A feature that expresses rules under the ORC License offers those rules under the ORC License as well, as its share-alike terms ask, so it goes in the file table below like any other.
@@ -1098,7 +1087,7 @@ The Horror d100 sheet follows the open d100 rules: its characteristics and their
 | Fantasy d20 | `frontend/src/types/game-systems/fantasyD20.ts`, `backend/src/validators/game-systems/fantasyD20.schema.ts` | What the sheet records |
 | Fantasy d20 | `frontend/src/utils/rules/fantasyD20.ts`, `backend/src/utils/rules/fantasyD20.ts` | The sheet's arithmetic |
 | Fantasy d20 | `frontend/src/components/campaign/npc-stat-blocks/fantasyD20StatBlock.ts`, `frontend/src/components/campaign/npc-stat-blocks/FantasyD20ProficiencyEditor.tsx` | Creature stat blocks: level, printed modifiers, the three saves |
-| Fantasy d20 | `frontend/src/utils/rollModes.ts` | Fortune and Misfortune on a d20 roll |
+| Fantasy d20 | `frontend/src/utils/rollModes.ts`, `frontend/src/game-systems/fantasyD20.ts` | Fortune and Misfortune on a d20 roll |
 | Fantasy d20 | `frontend/src/components/campaign/map/aoeGeometry.ts` | A cone as a quarter circle |
 | Fantasy d20 | `frontend/src/utils/geometry.ts` | Diagonal movement where every second diagonal costs double |
 | Both | `frontend/src/utils/rules/hitPoints.ts`, `backend/src/utils/rules/hitPoints.ts`, `backend/src/websocket/handlers/characters.ts` | Fantasy d20: temporary hit points and damage. Horror d100: hit points that go below 0, and no temporary ones |

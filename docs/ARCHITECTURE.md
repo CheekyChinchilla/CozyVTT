@@ -312,8 +312,16 @@ src/
 │   ├── ThemeSyncBridge.tsx   Applies the signed-in user's saved theme over the default, and clears it at sign-out
 │   └── ToastContext.tsx      The small notices the app shows
 ├── constants/         The limits and upload types the server holds too, each file identical to its backend
-│                      copy (keepInStep.test.ts compares them), game system labels, and the campaign
+│                      copy (keepInStep.test.ts compares them), game system labels (read from the
+│                      registry's entries), and the campaign
 │                      page's breakpoints (layout.ts: COMPACT_LAYOUT_QUERY, SHORT_SCREEN_QUERY, SIDEWAYS_QUERY)
+├── game-systems/      registry.ts: one entry for each game system, and one for no system, holding
+│                      what the page knows of it (its names and badge tint, its credits, the starting
+│                      sheets it offers, its roll modes, its conditions, the shape of its cones), which
+│                      labels, badges, the roll pickers, the token editor and the map ask. Beside it,
+│                      each with one answer for every system: sheetRolls.ts (the rolls of a sheet),
+│                      sheetPages.tsx (the sheet the character page draws, loaded when first drawn)
+│                      and sheetWindows.tsx (the sheets the two windows over a character draw)
 ├── stores/
 │   ├── paintStore.ts  Mapmaker's state the rest of the page reads: the map with paint open, whether it is not saved, and the map to open with Mapmaker on
 │   └── gameStore.ts   Zustand store for live socket-fed session state (token positions, combat/initiative, hit points, who is online, the current map's drawings), plus the page's own hover cross-highlight, selected token, open session tab and the chat's unread count
@@ -1290,7 +1298,7 @@ See [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the step-by-step guide.
 
 ### How It Works
 
-Each game system is a set of coordinated files that must be kept in sync. The server wires them in through the system's entry in `game-systems/registry.ts` and its rules in `utils/rules/systemRules.ts`, a file both projects hold, which the files both projects hold for hit points, initiative and a stat block's bounds ask too; the frontend's own files, through `switch`/enum registration points (see [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the exact list):
+Each game system is a set of coordinated files that must be kept in sync. The server wires them in through the system's entry in `game-systems/registry.ts` and its rules in `utils/rules/systemRules.ts`, a file both projects hold, which the files both projects hold for hit points, initiative and a stat block's bounds ask too; the frontend's own files, through the system's entry in its own registry, `frontend/src/game-systems/registry.ts`, and the files beside it that hold its sheets and rolls; the creature screens still name each system in a `switch` (see [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the exact list):
 
 ```
 Backend                              Frontend
@@ -1305,16 +1313,24 @@ utils/character-templates/            {System}CharacterSheet.tsx  ← the sheet
   {system}-templates.ts               (optionally split into a
   Named starting templates             …View / …Editor / components/ set)
 
-prisma/schema.prisma                constants/game-systems.ts
-  The GameSystem enum, which          Labels + the creation-dropdown options
-  game-systems/index.ts re-exports
+prisma/schema.prisma                game-systems/registry.ts
+  The GameSystem enum, which          The system's entry: labels, tint,
+  game-systems/index.ts re-exports    credits, starting sheets, roll modes,
+                                      conditions and cone rule, which
+game-systems/registry.ts              constants/game-systems.ts builds the
+  The system's entry: its rules,      labels and the creation-dropdown
+  schema and templates                options from
+
+utils/rules/systemRules.ts          game-systems/sheetRolls.ts,
+  The system's rules                  sheetPages.tsx, sheetWindows.tsx
+                                      The system's rolls and its sheets
+
                                     types/gameSystem.ts
-game-systems/registry.ts              The frontend's GameSystem enum
-  The system's entry: its rules,
-  schema and templates              utils/rules/systemRules.ts
+                                      The frontend's GameSystem enum
+
+                                    utils/rules/systemRules.ts
                                       The system's rules, the same file
-utils/rules/systemRules.ts            as the backend's
-  The system's rules
+                                      as the backend's
 ```
 
 Character data round-trips as JSON:
@@ -1333,7 +1349,7 @@ User edits sheet → editor calls onSave(data, showToast?, tokenImageUrl?)
   the editor opened and what it sent), shows them, and saves only on confirmation
   (components/character/StaleSaveDialog)
 → On load: GET /api/characters/:id returns character.data
-→ CharacterSheetRouter picks the sheet by character.gameSystem and hydrates it
+→ CharacterSheetRouter asks game-systems/sheetPages.tsx for the sheet of character.gameSystem and hydrates it
 ```
 
 ---

@@ -63,6 +63,7 @@ cozyvtt/
 │   │   ├── components/    Reusable UI components (incl. ui/ primitives)
 │   │   │   └── character-sheets/  Game system sheet components
 │   │   ├── constants/     Game system labels, and limits copied from the backend (keepInStep.test.ts compares them)
+│   │   ├── game-systems/  The registry of what the page knows of each game system, and each system's sheets and rolls
 │   │   ├── contexts/      React context providers (Auth, WebSocket, Campaign, Layout, Theme, Toast)
 │   │   ├── stores/        Zustand stores: live session state, and the Mapmaker's
 │   │   ├── hooks/         Custom React hooks (incl. queries/ for React Query)
