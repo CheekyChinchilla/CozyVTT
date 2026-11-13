@@ -517,15 +517,22 @@ describe('orderFormulas', () => {
     expect(orderFormulas(new Map())).toEqual({ ok: true, order: [] });
   });
 
-  it('puts a formula after the one a dotted reference names, by the whole reference or by what it starts with', () => {
+  it('puts a formula after another only where a reference is that formula\'s key, whole', () => {
     expect(orderFormulas(formulas([['wounded', 'hp.max - hp.current'], ['hp.max', 'brawn + 6']])))
       .toEqual({ ok: true, order: ['hp.max', 'wounded'] });
+    expect(orderFormulas(formulas([['hp', 'hp.max'], ['hp.max', '1']])))
+      .toEqual({ ok: true, order: ['hp.max', 'hp'] });
     expect(orderFormulas(formulas([['wounded', 'hp.max - hp.current'], ['hp', 'brawn + 6']])))
-      .toEqual({ ok: true, order: ['hp', 'wounded'] });
+      .toEqual({ ok: true, order: ['wounded', 'hp'] });
+    expect(orderFormulas(formulas([['hp', 'bonus + 1'], ['bonus', 'hp.max']])))
+      .toEqual({ ok: true, order: ['bonus', 'hp'] });
     expect(orderFormulas(formulas([['best', 'skills.climb.value + 1'], ['skills.climb', '1'], ['skills', '2'], ['skills.climb.value', '3']])))
       .toEqual({ ok: true, order: ['skills.climb', 'skills', 'skills.climb.value', 'best'] });
-    expect(orderFormulas(formulas([['hp.max', 'hp.current + 1'], ['hpx', 'hp.max']])))
-      .toEqual({ ok: true, order: ['hp.max', 'hpx'] });
+  });
+
+  it('puts first, in the order given, the formulas that read no other, then each as what it reads is placed', () => {
+    const given = formulas([['z', 'y + 1'], ['m', '1'], ['y', 'x'], ['a', '2'], ['x', 'm + a'], ['b', 'm']]);
+    expect(orderFormulas(given)).toEqual({ ok: true, order: ['m', 'a', 'b', 'x', 'y', 'z'] });
   });
 
   it('does not count a lookup table as something read', () => {
@@ -546,10 +553,6 @@ describe('orderFormulas', () => {
     it('without the formulas that only lead into it', () => {
       const given = formulas([['fine', '1'], ['reader', 'fine + first'], ['first', 'second'], ['second', 'third * fine'], ['third', 'first'], ['after', 'reader']]);
       expect(orderFormulas(given)).toEqual({ ok: false, cycle: ['first', 'second', 'third'] });
-    });
-
-    it('for a loop through a part\'s owner', () => {
-      expect(orderFormulas(formulas([['hp', 'bonus + 1'], ['bonus', 'hp.max']]))).toEqual({ ok: false, cycle: ['hp', 'bonus'] });
     });
   });
 

@@ -587,10 +587,10 @@ export type FormulaOrder =
  * Each formula is keyed by the reference other formulas read its answer by:
  * a computed field's id (`brawn_mod`), or the dotted reference of a computed
  * part (`hp.max`). A formula reads another when one of its references is
- * that key or starts with it at a dot, so `hp.max` reads the formula keyed
- * `hp.max` and one keyed `hp`. References that name no key are stored
- * values and put nothing in order. Formulas that could go in any order keep
- * the order of the map.
+ * that key, whole: `hp.max` reads the formula keyed `hp.max` and not one
+ * keyed `hp`. References that name no key are stored values and put nothing
+ * in order. The formulas that read no other come first, in the order of the
+ * map; each of the rest follows once everything it reads is placed.
  *
  * A cycle is given as keys, each reading the next and the last reading the
  * first; a formula that reads itself is a cycle of one.
@@ -610,12 +610,7 @@ export function orderFormulas(formulas: ReadonlyMap<string, Formula>): FormulaOr
   for (const [key, formula] of formulas) {
     const read = new Set<string>();
     for (const field of formulaReferences(formula).fields) {
-      // The reference whole, and each part of it that ends at a dot: at most three.
-      for (let dot = field.indexOf('.'); ; dot = field.indexOf('.', dot + 1)) {
-        const name = dot === -1 ? field : field.slice(0, dot);
-        if (formulas.has(name)) read.add(name);
-        if (dot === -1) break;
-      }
+      if (formulas.has(field)) read.add(field);
     }
     reads.set(key, [...read]);
     waiting.set(key, read.size);
