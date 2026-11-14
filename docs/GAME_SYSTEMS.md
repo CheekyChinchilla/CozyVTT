@@ -96,6 +96,18 @@ The notes stay inside the stored sheet, so an instance backup keeps them. A camp
 
 A [package's entry](#a-packages-registry-entry) lists every stored part marked `gmOnly`, of any kind (a text, a resource, a table), and the same rules apply to each. Its GM is sent the sheet as stored, with nothing written in for a part not yet filled in: the package describes what an empty part is.
 
+**A system the registry does not hold.** A row names an installed system, and the registry answers only for no system and the systems CozyVTT ships (`systemIsHeld` in `registry.ts`). For any other, nothing says which keys are the GM's and no schema checks a sheet, so the row is closed (`sheetUnavailable` in `gmNotes.ts`):
+
+| What | Answer |
+|---|---|
+| Reading a character (`GET /api/characters/:id`, a save's reply, `character.updated`) | The GM of its campaign is sent the sheet as stored; anyone else, the owner included, an empty sheet |
+| Reading a template | An empty sheet, for everyone |
+| Saving a sheet, by anyone, the GM included; creating a character into a campaign of that system; `GET /api/characters/:id/validate`; copying | Refused with `503` and `GAME_SYSTEM_NOT_AVAILABLE`; nothing is written |
+| Assigning to a campaign, or accepting an invitation with the character | Refused the same way: entering a campaign clears the last GM's keys, which cannot be told |
+| Taking it out of its campaign; a save of the name or picture alone | Works; the sheet is left as it is |
+| `character.hp.update`, `character.hp.temporary`, `character.hitdice.spend` | An `error` event with the same message; nothing is written |
+| The roster's hit points and initiative | None: the registry gives no hit point or initiative rule for it |
+
 ### Flexible sheets
 
 A character or template with no game system has a **Flexible** sheet: a list of sections the player lays out. It has no enum value and no per-system files, but it is checked like the others, by `backend/src/validators/game-systems/flexible.schema.ts`, on create, update, template publish and template update (character import goes through create). The sheet must be an object, and each section's `type` decides the list its page reads:

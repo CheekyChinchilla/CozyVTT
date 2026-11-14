@@ -3730,6 +3730,8 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 message: Failed to accept invitation
+        '503':
+          $ref: '#/components/responses/GameSystemNotAvailable'
 
   /api/invitations/{id}/decline:
     post:
@@ -5245,6 +5247,8 @@ paths:
             No campaign the caller is a member of has the id given in
             `campaignId` (`Campaign not found`): one that exists and one that
             does not are answered alike. Nothing is created.
+        '503':
+          $ref: '#/components/responses/GameSystemNotAvailable'
 
   /api/characters/{id}:
     get:
@@ -5468,6 +5472,8 @@ paths:
                     example: CHARACTER_CHANGED
                   message:
                     type: string
+        '503':
+          $ref: '#/components/responses/GameSystemNotAvailable'
 
     delete:
       tags:
@@ -5618,6 +5624,8 @@ paths:
             of with the given `campaignId` (`Campaign not found`). A record the
             caller may not read is answered the same way as an id that names
             nothing.
+        '503':
+          $ref: '#/components/responses/GameSystemNotAvailable'
 
   /api/characters/{id}/validate:
     get:
@@ -5693,6 +5701,8 @@ paths:
                 message: Character not found
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/GameSystemNotAvailable'
 
   /api/characters/{id}/copy:
     post:
@@ -5756,6 +5766,8 @@ paths:
                 message: Character not found
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/GameSystemNotAvailable'
 
   # ============================================
   # ASSETS
@@ -12463,6 +12475,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/GameSystemNotAvailable'
 
   /api/character-templates/{id}:
     get:
@@ -12473,6 +12487,8 @@ paths:
         Any signed-in user may read a template. Its `data` is sent without
         `playerName` and a `HORROR_D100` sheet's top-level `notes`
         (GM's Notes), even when a template stored before 1.5.4 holds them.
+        A template of an installed game system the server cannot read at
+        the moment is sent with an empty object as its `data`, to everyone.
       security:
         - cookieAuth: []
       parameters:
@@ -12630,6 +12646,8 @@ paths:
                   message:
                     type: string
                     example: This template was changed after you loaded it. Load it again and make your change on the new version.
+        '503':
+          $ref: '#/components/responses/GameSystemNotAvailable'
     delete:
       tags: [Character Templates]
       summary: Delete a shared character sheet
@@ -13943,7 +13961,11 @@ components:
             sent; a character created by anyone but the GM of the campaign it
             is created in is stored without them; and a character assigned to
             a campaign it was not in, brought in by accepting an invitation,
-            or copied loses them.
+            or copied loses them. A character of an installed game system the
+            server cannot read at the moment is sent with its sheet to the GM
+            of its campaign alone and with an empty object to anyone else,
+            the owner included, and no request changes its sheet
+            (503, GameSystemNotAvailable).
         tokenImageUrl:
           type: string
           nullable: true
@@ -15517,6 +15539,22 @@ components:
           example:
             error: Service Unavailable
             message: The server is busy, try again in a moment.
+
+    GameSystemNotAvailable:
+      description: >-
+        Service Unavailable - The character or template is of an installed
+        game system the server cannot read at the moment, so it can neither
+        check a sheet for it nor tell which of its fields are the GM's alone.
+        Nothing replaces, copies or judges such a sheet, and the character
+        does not enter a campaign, whoever asks, the GM included. Its name and
+        picture can still be changed, and it can be taken out of its campaign.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Service Unavailable
+            message: This game system is not available on this server right now.
 
     ServerError:
       description: Internal Server Error - Something went wrong on the server.

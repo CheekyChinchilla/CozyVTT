@@ -246,6 +246,18 @@ export function systemEntry(system: string | null | undefined): BuiltInSystemEnt
   return isBuiltInSystemId(system) ? BUILT_IN[system] : NO_SYSTEM;
 }
 
+/**
+ * Whether the registry can answer for the system a stored row names: no
+ * system, or one CozyVTT ships. A row names an installed system, so any
+ * other value is a game system package, which the registry does not hold:
+ * `systemEntry` answers for it as for no system, and that answer says
+ * nothing true of its sheet. Code that sends or changes a sheet asks this
+ * first (utils/gmNotes.ts).
+ */
+export function systemIsHeld(system: string | null | undefined): boolean {
+  return system === null || system === undefined || isBuiltInSystemId(system);
+}
+
 /** The entries of the game systems, in the order they are listed. */
 export function builtInEntries(): readonly BuiltInSystemEntry[] {
   return BUILT_IN_ENTRIES;

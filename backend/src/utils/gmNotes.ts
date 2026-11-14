@@ -13,13 +13,21 @@
  * moved their character into a campaign they run would otherwise be its GM
  * and read them.
  *
+ * A row may name an installed system the registry does not hold
+ * (`systemIsHeld`): a package that is not loaded. Which of its keys are the
+ * GM's nothing here can know, so `characterForReader` sends its sheet to the
+ * GM alone and an empty one to everyone else, and `clearGmNotes` refuses.
+ * The other functions take a system the registry holds, or an entry: every
+ * route and handler that would change, copy or move such a sheet refuses
+ * first (`sheetUnavailable`).
+ *
  * They stay inside the stored sheet, so the schema, exports and imports
  * are unchanged. A database backup keeps them; a campaign export carries no
  * character sheets.
  */
 
 import type { Prisma } from '@prisma/client';
-import { systemEntry, type SystemEntry } from '../game-systems/registry';
+import { systemEntry, systemIsHeld, type SystemEntry } from '../game-systems/registry';
 import { prisma } from '../config/database';
 import { toJson } from './prisma-json';
 
@@ -89,13 +97,18 @@ export function sheetKeepingGmNotes(system: SheetSystem, incoming: unknown, stor
  * sheet still in the shape before 1.7.0 is sent converted, and nothing is
  * written.
  *
+ * A sheet of a system the registry does not hold is sent to the GM as
+ * stored and to anyone else empty: nothing says which keys are the GM's.
+ *
  * `entry` is the registry's answer for the row's system unless one is given.
  */
 export function characterForReader<C extends { gameSystem: string | null; data: Prisma.JsonValue }>(
   stored: C,
   isGm: boolean,
-  entry: SystemEntry = systemEntry(stored.gameSystem)
+  given?: SystemEntry
 ): C {
+  if (given === undefined && sheetUnavailable(stored.gameSystem)) return isGm ? stored : { ...stored, data: {} };
+  const entry = given ?? systemEntry(stored.gameSystem);
   // A sheet still in an older shape is sent converted.
   const data = entry.sheetConversion?.asRead(stored.data) ?? stored.data;
   const character = data === stored.data ? stored : { ...stored, data };
@@ -120,18 +133,31 @@ export function characterForReader<C extends { gameSystem: string | null; data: 
  * character entering a campaign it was not in: they belong to the GM of the
  * campaign it came from, or of one it left earlier. Read and written under
  * the row's lock, so a save landing meanwhile is neither lost nor brings
- * them back. Call it inside the transaction that changes the campaign.
+ * them back. Call it inside the transaction that changes the campaign. It
+ * throws for a sheet of a system the registry does not hold, which undoes
+ * the transaction: the caller refuses such a character before.
  */
 export async function clearGmNotes(tx: Prisma.TransactionClient, characterId: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
   const character = await tx.character.findUnique({ where: { id: characterId }, select: { gameSystem: true, data: true } });
   if (!character) return;
+  // Its GM-only keys cannot be told, so it does not enter the campaign.
+  if (sheetUnavailable(character.gameSystem)) throw new Error('The game system of this character is not held by the registry');
   const entry = systemEntry(character.gameSystem);
   // A Horror d100 sheet still in the shape before 1.7.0 is written converted,
   // as every write of a sheet stores it.
   const without = sheetWithoutGmNotes(entry, entry.sheetConversion?.asRead(character.data) ?? character.data);
   if (without === character.data) return;
   await tx.character.update({ where: { id: characterId }, data: { data: toJson(without) } });
+}
+
+/**
+ * Whether a stored row's sheet can be neither read nor checked: its system
+ * is an installed one the registry does not hold. Such a sheet is not
+ * changed, copied or moved into a campaign, by anyone.
+ */
+export function sheetUnavailable(gameSystem: string | null | undefined): boolean {
+  return !systemIsHeld(gameSystem);
 }
 
 /** Whether a user is the GM of a character: of the campaign it is in. */

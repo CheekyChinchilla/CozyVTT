@@ -103,6 +103,14 @@ them. They are cleared when the character enters another campaign, by
 `POST /api/characters/:id/assign` or by accepting an invitation with it, and
 a copy has none. A template is stored and sent without them, whoever saves it.
 
+A character of an installed game system the registry does not hold
+(`systemIsHeld`) has no list of such keys, so its sheet is sent to the GM of
+its campaign alone and empty to anyone else, the owner included, and a
+template of one is sent empty to everyone. Nobody, the GM included, saves,
+copies or validates such a sheet, creates a character of that system, or
+brings one into a campaign: each is answered `503`. Taking it out of its
+campaign and changing its name or picture work as for any character.
+
 #### 5. Campaign GM or Player (Excludes Spectators)
 No route guard refuses spectators alone. Where spectators are refused, the
 handler does it: `dice.roll` (socket) through `canRollDice`, token control

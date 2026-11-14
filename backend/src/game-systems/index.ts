@@ -49,3 +49,10 @@ export function isSupportedGameSystem(value: unknown): value is SupportedGameSys
  * screen from a refusal.
  */
 export const GAME_SYSTEM_NOT_SUPPORTED = 'CozyVTT does not support that game system.';
+
+/**
+ * What a request answers, with 503, for a character or template of an
+ * installed game system the server cannot read at the moment
+ * (`systemIsHeld` in registry.ts): its sheet is neither sent nor changed.
+ */
+export const GAME_SYSTEM_NOT_AVAILABLE = 'This game system is not available on this server right now.';

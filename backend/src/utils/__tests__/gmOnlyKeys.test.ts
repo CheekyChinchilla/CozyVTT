@@ -9,7 +9,7 @@ import {
   GM_ONLY_KEYS, GM_ONLY_VALUES, OPEN_VALUES, gmOnlyPackageEntry, gmOnlySheet,
 } from '../../__tests__/helpers/gmOnlyPackage';
 import type { PackageSystemEntry, SystemEntry } from '../../game-systems/registry';
-import { NO_SYSTEM, systemEntry } from '../../game-systems/registry';
+import { NO_SYSTEM, systemEntry, systemIsHeld } from '../../game-systems/registry';
 import { characterForReader, hasGmNotes, sheetKeepingGmNotes, sheetWithoutGmNotes } from '../gmNotes';
 
 const entry = gmOnlyPackageEntry();
@@ -172,5 +172,32 @@ describe('the systems CozyVTT ships, given as an entry or by name', () => {
     expect(Object.entries(sent.data as Record<string, unknown>)).toEqual([['characterName', 'Imra Vale'], ['notes', ''], ['backstory', 'hers']]);
     const added = characterForReader({ gameSystem: 'HORROR_D100', data: { characterName: 'Imra Vale' } }, true);
     expect(Object.entries(added.data as Record<string, unknown>)).toEqual([['characterName', 'Imra Vale'], ['notes', '']]);
+  });
+});
+
+describe('a system the registry does not hold', () => {
+  // A row names an installed system: one that is no built-in is a package the
+  // registry has not loaded, whose GM-only keys nothing here can know.
+  const notHeld = 'tide-and-tallow';
+  const stored = { id: 'c1', gameSystem: notHeld, data: gmOnlySheet() };
+
+  it('is any value but no system and the ones CozyVTT ships', () => {
+    for (const held of [null, undefined, 'FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100']) expect(systemIsHeld(held)).toBe(true);
+    for (const not of [notHeld, entry.id, '', 'horror_d100', 'constructor', '__proto__']) expect(systemIsHeld(not)).toBe(false);
+  });
+
+  it('has its sheet sent empty to anyone but the GM', () => {
+    const sent = characterForReader(stored, false);
+    expect(sent).toEqual({ id: 'c1', gameSystem: notHeld, data: {} });
+    expect(stored.data).toEqual(gmOnlySheet());
+    for (const data of [null, 'text', 7, ['tools'], {}]) expect(characterForReader({ gameSystem: notHeld, data }, false).data).toEqual({});
+  });
+
+  it('has its sheet sent as stored to the GM', () => {
+    expect(characterForReader(stored, true)).toBe(stored);
+  });
+
+  it('is read by the entry given, when one is', () => {
+    expect(characterForReader(stored, false, entry).data).toEqual(OPEN_VALUES);
   });
 });

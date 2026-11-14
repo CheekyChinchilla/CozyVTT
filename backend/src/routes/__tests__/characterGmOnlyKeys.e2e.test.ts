@@ -86,6 +86,8 @@ beforeAll(async () => {
   jest.spyOn(registry, 'systemEntry').mockImplementation(
     (system) => (system === SYSTEM ? (entry as unknown as ReturnType<typeof answer>) : answer(system))
   );
+  const held = registry.systemIsHeld;
+  jest.spyOn(registry, 'systemIsHeld').mockImplementation((system) => system === SYSTEM || held(system));
   await prisma.installedGameSystem.create({
     data: {
       id: SYSTEM, builtIn: false, name: entry.definition.name, version: entry.definition.version,
