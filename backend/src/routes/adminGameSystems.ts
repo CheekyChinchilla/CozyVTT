@@ -39,6 +39,7 @@ router.use('/game-systems', requireAuth, requireAdmin);
 const NOT_FOUND = { error: 'Not Found', message: 'Game system not found' } as const;
 const BUILT_IN = { error: 'Conflict', message: 'This game system is part of CozyVTT and cannot be changed or removed.' } as const;
 const ALREADY_INSTALLED = { error: 'Conflict', message: 'A game system with this id is already installed. Update it instead.' } as const;
+const BUSY = { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' } as const;
 const NO_FILE = { error: 'Validation Error', message: 'Send the package as one file, in a form field called "file".' } as const;
 const NOT_A_PACKAGE = 'This file is not a game system package CozyVTT can read.';
 
@@ -111,6 +112,24 @@ function systemIdOf(req: Request): string | null {
   const { id } = req.params;
   return typeof id === 'string' && (isBuiltInSystemId(id) || PACKAGE_ID_PATTERN.test(id)) ? id : null;
 }
+
+/**
+ * Answers an id that is not installed (404) and a system CozyVTT ships
+ * (409) before anything else of the request is looked at: an upload is not
+ * read for either, and no lock is waited for.
+ */
+const installedPackage: RequestHandler = (req, res, next) => {
+  const id = systemIdOf(req);
+  if (id === null) {
+    res.status(404).json(NOT_FOUND);
+    return;
+  }
+  findGameSystem(id).then((row) => {
+    if (row === null) res.status(404).json(NOT_FOUND);
+    else if (row.builtIn) res.status(409).json(BUILT_IN);
+    else next();
+  }, next);
+};
 
 /** Notes a refused file in the server log: where it was refused, and nothing of what it holds. */
 function logRefusal(req: Request, action: 'preview' | 'import' | 'update', issues: readonly PackageIssue[]): void {
@@ -212,12 +231,10 @@ router.post('/game-systems', ...takesPackage, async (req, res) => {
  * the definition it replaces. Refused while a character or a character
  * template is on the system and the file would alter what a sheet stores.
  */
-router.put('/game-systems/:id', ...takesPackage, async (req, res) => {
+router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, res) => {
   try {
     const id = systemIdOf(req);
-    const existing = id === null ? null : await findGameSystem(id);
-    if (id === null || existing === null) return res.status(404).json(NOT_FOUND);
-    if (existing.builtIn) return res.status(409).json(BUILT_IN);
+    if (id === null) return res.status(404).json(NOT_FOUND);
 
     const file = readUpload(req);
     if (!file.ok) {
@@ -237,6 +254,8 @@ router.put('/game-systems/:id', ...takesPackage, async (req, res) => {
         return res.status(404).json(NOT_FOUND);
       case 'builtIn':
         return res.status(409).json(BUILT_IN);
+      case 'busy':
+        return res.status(409).json(BUSY);
       case 'refused': {
         const { changes, characters, characterTemplates } = outcome;
         return res.status(409).json({
@@ -279,7 +298,7 @@ router.put('/game-systems/:id', ...takesPackage, async (req, res) => {
  * Body: { enabled }. A disabled package is left out of the pickers;
  * campaigns and characters already on it are untouched.
  */
-router.patch('/game-systems/:id', async (req, res) => {
+router.patch('/game-systems/:id', installedPackage, async (req, res) => {
   try {
     const id = systemIdOf(req);
     if (id === null) return res.status(404).json(NOT_FOUND);
@@ -289,6 +308,7 @@ router.patch('/game-systems/:id', async (req, res) => {
     const outcome = await setGameSystemEnabled(id, parsed.data.enabled);
     if (outcome.kind === 'notFound') return res.status(404).json(NOT_FOUND);
     if (outcome.kind === 'builtIn') return res.status(409).json(BUILT_IN);
+    if (outcome.kind === 'busy') return res.status(409).json(BUSY);
 
     const done = parsed.data.enabled ? 'enabled' : 'disabled';
     if (outcome.changed) {
@@ -310,7 +330,7 @@ router.patch('/game-systems/:id', async (req, res) => {
  * Removes a package that no campaign, character, character template or
  * creature names.
  */
-router.delete('/game-systems/:id', async (req, res) => {
+router.delete('/game-systems/:id', installedPackage, async (req, res) => {
   try {
     const id = systemIdOf(req);
     if (id === null) return res.status(404).json(NOT_FOUND);
@@ -321,6 +341,8 @@ router.delete('/game-systems/:id', async (req, res) => {
         return res.status(404).json(NOT_FOUND);
       case 'builtIn':
         return res.status(409).json(BUILT_IN);
+      case 'busy':
+        return res.status(409).json(BUSY);
       case 'inUse':
         return res.status(409).json({ error: 'Conflict', message: 'This game system is still in use. Nothing was removed.', counts: outcome.counts });
       case 'removed':

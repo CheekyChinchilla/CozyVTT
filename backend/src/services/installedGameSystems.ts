@@ -13,7 +13,9 @@
  * refused while a character or a character template is on the system, and
  * a system is removed only when nothing names it. Each decision is made
  * holding the row's lock, which a row that starts to name the system waits
- * for, so nothing comes to name it between the count and the write.
+ * for, so nothing comes to name it between the count and the write. The
+ * lock is waited for a few seconds at most (lockSystem), and never taken on
+ * a system CozyVTT ships.
  *
  * Nothing here adds a system to the registry: a campaign or a character
  * cannot choose an imported package yet.
@@ -188,15 +190,56 @@ function storedPackage(definition: Prisma.JsonValue | null): SystemPackage | nul
   return read.ok ? read.definition : null;
 }
 
+/** How long an update, an enable or disable, or a removal waits for a system's row before it gives up. */
+export const SYSTEM_LOCK_WAIT_MS = 3000;
+
+const LOCK_RETRY_MS = 100;
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
+
 /**
- * Takes the row's lock for the rest of the transaction; false when there is
- * no such row. A campaign, character, template or creature that starts to
- * name the system waits for it, as does another update or removal.
+ * Takes the row's lock for the rest of the transaction. A campaign,
+ * character, template or creature that starts to name the system waits for
+ * it, as does another update or removal.
+ *
+ * The other way about, a transaction still open that has made such a row
+ * holds the lock off, and may for minutes (a campaign's import). The lock is
+ * asked for without waiting, again and again for SYSTEM_LOCK_WAIT_MS, and
+ * then given up as `busy`, so a route answers in a few seconds whatever
+ * else is open. `gone` when there is no such row.
  */
-async function lockSystem(tx: Db, id: string): Promise<boolean> {
-  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${id} FOR UPDATE`;
-  return rows.length > 0;
+async function lockSystem(tx: Db, id: string): Promise<'held' | 'gone' | 'busy'> {
+  const until = Date.now() + SYSTEM_LOCK_WAIT_MS;
+  for (;;) {
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${id} FOR UPDATE SKIP LOCKED`;
+    if (locked.length > 0) return 'held';
+    // No row, or one something else holds: a plain read tells which.
+    if ((await tx.installedGameSystem.count({ where: { id } })) === 0) return 'gone';
+    if (Date.now() + LOCK_RETRY_MS > until) return 'busy';
+    await pause(LOCK_RETRY_MS);
+  }
 }
+
+/**
+ * Whether a system of that id is installed, and whether CozyVTT ships it;
+ * null when there is none. Read without a lock: a route answers an id that
+ * is not installed, and a system CozyVTT ships, before it reads an upload
+ * or waits for anything, and the row of a system CozyVTT ships is never
+ * locked, so nothing made on one waits for these routes.
+ */
+export async function findGameSystem(id: string): Promise<{ builtIn: boolean } | null> {
+  return prisma.installedGameSystem.findUnique({ where: { id }, select: { builtIn: true } });
+}
+
+/** What a route answers before it takes a lock: nothing to say (null), no such system, or one CozyVTT ships. */
+async function unlockable(id: string): Promise<{ kind: 'notFound' } | { kind: 'builtIn' } | null> {
+  const row = await findGameSystem(id);
+  if (row === null) return { kind: 'notFound' };
+  return row.builtIn ? { kind: 'builtIn' } : null;
+}
+
+/** The transaction of a route that waits for a system's lock: room for the wait, and for an update's reading of the installed package. */
+const LOCKING_TRANSACTION = { maxWait: 10_000, timeout: SYSTEM_LOCK_WAIT_MS + 30_000 } as const;
 
 /** How many characters and character templates are on a system: the rows that hold a sheet of it. */
 async function sheetCounts(db: Db, id: string): Promise<{ characters: number; characterTemplates: number }> {
@@ -287,16 +330,10 @@ export interface PackageVersion {
   checksum: string | null;
 }
 
-/**
- * The installed package is read again and compared inside the transaction,
- * under the row's lock; for the largest package that is more work than a
- * transaction is given by default.
- */
-const UPDATE_TRANSACTION = { maxWait: 10_000, timeout: 30_000 } as const;
-
 export type UpdateOutcome =
   | { kind: 'notFound' }
   | { kind: 'builtIn' }
+  | { kind: 'busy' }
   /** The file is the package already installed; nothing was written. */
   | { kind: 'unchanged'; row: GameSystemRow; changes: PackageChangeReport; characters: number; characterTemplates: number }
   /** Sheets are on the system and the update would alter what they hold, or the installed package cannot be compared. */
@@ -310,8 +347,11 @@ export type UpdateOutcome =
  */
 export async function updateGameSystem(id: string, accepted: AcceptedPackage): Promise<UpdateOutcome> {
   const { definition, checksum } = accepted;
+  const refused = await unlockable(id);
+  if (refused !== null) return refused;
   return prisma.$transaction(async (tx): Promise<UpdateOutcome> => {
-    if (!(await lockSystem(tx, id))) return { kind: 'notFound' };
+    const lock = await lockSystem(tx, id);
+    if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
     const row = await tx.installedGameSystem.findUniqueOrThrow({
       where: { id },
       select: { builtIn: true, version: true, checksum: true, definition: true },
@@ -341,24 +381,23 @@ export async function updateGameSystem(id: string, accepted: AcceptedPackage): P
     const updated = await rowOf(tx, id, describedBy(definition));
     if (updated === null) throw new Error('The updated game system has no row');
     return { kind: 'updated', row: updated, previous: { version: row.version, checksum: row.checksum }, changes, ...sheets };
-  }, UPDATE_TRANSACTION);
-}
-
-/** Whether a system of that id is installed, and whether CozyVTT ships it. Null when there is none. */
-export async function findGameSystem(id: string): Promise<{ builtIn: boolean } | null> {
-  return prisma.installedGameSystem.findUnique({ where: { id }, select: { builtIn: true } });
+  }, LOCKING_TRANSACTION);
 }
 
 export type EnableOutcome =
   | { kind: 'notFound' }
   | { kind: 'builtIn' }
+  | { kind: 'busy' }
   /** `changed` is false when the package was already as asked. */
   | { kind: 'set'; row: GameSystemRow; changed: boolean };
 
 /** Turns a package on or off for the pickers. Campaigns and characters already on it are untouched. */
 export async function setGameSystemEnabled(id: string, enabled: boolean): Promise<EnableOutcome> {
+  const refused = await unlockable(id);
+  if (refused !== null) return refused;
   return prisma.$transaction(async (tx): Promise<EnableOutcome> => {
-    if (!(await lockSystem(tx, id))) return { kind: 'notFound' };
+    const lock = await lockSystem(tx, id);
+    if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
     const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, enabled: true } });
     if (row.builtIn) return { kind: 'builtIn' };
     const changed = row.enabled !== enabled;
@@ -366,27 +405,31 @@ export async function setGameSystemEnabled(id: string, enabled: boolean): Promis
     const answer = await rowOf(tx, id);
     if (answer === null) throw new Error('The game system has no row');
     return { kind: 'set', row: answer, changed };
-  });
+  }, LOCKING_TRANSACTION);
 }
 
 export type RemoveOutcome =
   | { kind: 'notFound' }
   | { kind: 'builtIn' }
+  | { kind: 'busy' }
   | { kind: 'inUse'; counts: GameSystemCounts }
   | { kind: 'removed'; removed: PackageVersion };
 
 /** Removes a package nothing names. */
 export async function removeGameSystem(id: string): Promise<RemoveOutcome> {
+  const refused = await unlockable(id);
+  if (refused !== null) return refused;
   try {
     return await prisma.$transaction(async (tx): Promise<RemoveOutcome> => {
-      if (!(await lockSystem(tx, id))) return { kind: 'notFound' };
+      const lock = await lockSystem(tx, id);
+      if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
       const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, version: true, checksum: true } });
       if (row.builtIn) return { kind: 'builtIn' };
       const counts = await referenceCounts(tx, id);
       if (Object.values(counts).some((count) => count > 0)) return { kind: 'inUse', counts };
       await tx.installedGameSystem.delete({ where: { id } });
       return { kind: 'removed', removed: { version: row.version, checksum: row.checksum } };
-    });
+    }, LOCKING_TRANSACTION);
   } catch (error) {
     // The database's own refusal, should a row have come to name the system all the same.
     if (errorCode(error) === 'P2003') return { kind: 'inUse', counts: await referenceCounts(prisma, id) };

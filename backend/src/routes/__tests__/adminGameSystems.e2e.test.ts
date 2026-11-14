@@ -13,6 +13,7 @@
  */
 
 import { randomBytes } from 'crypto';
+import net, { type AddressInfo } from 'net';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
@@ -27,6 +28,8 @@ import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { MFA_ENROLMENT_REQUIRED } from '../../middleware/adminMfa';
 import logger from '../../utils/logger';
+import { prisma as appPrisma } from '../../config/database';
+import { RESTORING_MESSAGE, endRestore, startReplacingDatabase, startRestore } from '../../services/restoreState';
 
 jest.setTimeout(120_000);
 
@@ -456,14 +459,6 @@ describe('POST /api/admin/game-systems', () => {
     expect((await logged(id)).length).toBe(1);
   });
 
-  it('reads one file of an administrator\'s at a time', async () => {
-    const [first, second] = [newId(), newId()];
-    const results = await Promise.all([send(admin, 'post', ROOT, fileOf(first)), send(admin, 'post', ROOT, fileOf(second))]);
-    const statuses = results.map((res) => res.status).sort();
-    // Sent together, the second may arrive while the first is still being read.
-    expect([[201, 201], [201, 429]]).toContainEqual(statuses);
-  });
-
   it('refuses a file that names a system CozyVTT ships', async () => {
     for (const id of [builtIn, builtIn.toLowerCase()]) {
       const res = await send(admin, 'post', ROOT, fileOf(id));
@@ -775,28 +770,247 @@ describe('DELETE /api/admin/game-systems/:id', () => {
   });
 });
 
+/**
+ * A transaction left open with a character it has made on the system and
+ * not yet saved, as a slow import or a save in flight holds one. Answers
+ * with the way to end it, which takes the character back.
+ */
+async function openWriteOn(system: string): Promise<() => Promise<void>> {
+  let end: () => void = () => {};
+  const ended = new Promise<void>((resolve) => { end = resolve; });
+  let made: () => void = () => {};
+  const inserted = new Promise<void>((resolve) => { made = resolve; });
+  const UNDO = new Error('taken back');
+  const running = prisma.$transaction(async (tx) => {
+    await tx.character.create({ data: { userId: playerId, name: 'Not saved yet', gameSystem: system, data: {} } });
+    made();
+    await ended;
+    throw UNDO;
+  }, { timeout: 60_000 }).catch((error: unknown) => {
+    if (error !== UNDO) throw error;
+  });
+  await inserted;
+  return async () => {
+    end();
+    await running;
+  };
+}
+
+describe('while something on the system is being saved', () => {
+  const busy = { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' };
+
+  it('an update, a disable and a removal wait a moment, then say to try again, and change nothing', async () => {
+    const id = await imported();
+    const before = await stored(id);
+    const close = await openWriteOn(id);
+    try {
+      const updated = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; }));
+      expect({ status: updated.status, body: updated.body }).toEqual({ status: 409, body: busy });
+
+      const patched = await admin.patch(`${ROOT}/${id}`).send({ enabled: false });
+      expect({ status: patched.status, body: patched.body }).toEqual({ status: 409, body: busy });
+
+      const removed = await admin.delete(`${ROOT}/${id}`);
+      expect({ status: removed.status, body: removed.body }).toEqual({ status: 409, body: busy });
+
+      expect(await stored(id)).toEqual(before);
+      expect((await logged(id)).length).toBe(1);
+    } finally {
+      await close();
+    }
+
+    // Once it has ended, each goes through.
+    expect((await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; }))).status).toBe(200);
+    expect((await admin.patch(`${ROOT}/${id}`).send({ enabled: false })).status).toBe(200);
+    expect((await admin.delete(`${ROOT}/${id}`)).status).toBe(204);
+  });
+
+  it('a system CozyVTT ships is refused at once, and its row is never locked', async () => {
+    const close = await openWriteOn(builtIn);
+    try {
+      const started = Date.now();
+      const answers = await Promise.all([
+        send(admin, 'put', `${ROOT}/${builtIn}`, fileOf(newId())),
+        admin.patch(`${ROOT}/${builtIn}`).send({ enabled: false }),
+        admin.delete(`${ROOT}/${builtIn}`),
+      ]);
+      for (const res of answers) {
+        expect(res.status).toBe(409);
+        expect(res.body.message).toBe('This game system is part of CozyVTT and cannot be changed or removed.');
+      }
+      expect(Date.now() - started).toBeLessThan(2000);
+    } finally {
+      await close();
+    }
+  });
+
+  it('a list, a preview and an import of another id do not wait', async () => {
+    const id = await imported();
+    const close = await openWriteOn(id);
+    try {
+      expect((await admin.get(ROOT)).status).toBe(200);
+      expect((await send(admin, 'post', `${ROOT}/preview`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; }))).status).toBe(200);
+      expect((await send(admin, 'post', ROOT, fileOf(newId()))).status).toBe(201);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe('the id is answered before any file is read', () => {
+  it('an update of an id that is not installed is 404 with no file, a file over the limit, or a refused one', async () => {
+    const read = jest.spyOn(reader, 'readSystemPackage');
+    try {
+      const url = `${ROOT}/${newId()}`;
+      const answers = [
+        await admin.put(url),
+        await admin.put(url).send({ file: 'not a file' }),
+        await send(admin, 'put', url, Buffer.alloc(2 * PACKAGE_MAX_BYTES, 0x20)),
+        await send(admin, 'put', url, Buffer.from('not json')),
+        await admin.put(`${ROOT}/Not%20An%20Id`),
+      ];
+      for (const res of answers) expect({ status: res.status, body: res.body }).toEqual({ status: 404, body: { error: 'Not Found', message: 'Game system not found' } });
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('a disable of an id that is not installed is 404 whatever its body', async () => {
+    const res = await admin.patch(`${ROOT}/${newId()}`).send({ nothing: 'right' });
+    expect(res.status).toBe(404);
+  });
+});
+
 describe('a system CozyVTT ships', () => {
   const fixed = { error: 'Conflict', message: 'This game system is part of CozyVTT and cannot be changed or removed.' };
 
-  it('is never updated, disabled, enabled or removed', async () => {
-    const before = await stored(builtIn);
+  it.each([...BUILT_IN_SYSTEM_IDS])('%s is never updated, disabled, enabled or removed', async (system) => {
+    const before = await stored(system);
+    expect(before).toMatchObject({ builtIn: true });
 
-    const updated = await send(admin, 'put', `${ROOT}/${builtIn}`, fileOf(newId()));
-    expect(updated.status).toBe(409);
-    expect(updated.body).toEqual(fixed);
+    for (const update of [send(admin, 'put', `${ROOT}/${system}`, fileOf(newId())), admin.put(`${ROOT}/${system}`)]) {
+      const updated = await update;
+      expect(updated.status).toBe(409);
+      expect(updated.body).toEqual(fixed);
+    }
 
-    for (const enabled of [false, true]) {
-      const patched = await admin.patch(`${ROOT}/${builtIn}`).send({ enabled });
+    for (const body of [{ enabled: false }, { enabled: true }, {}]) {
+      const patched = await admin.patch(`${ROOT}/${system}`).send(body);
       expect(patched.status).toBe(409);
       expect(patched.body).toEqual(fixed);
     }
 
-    const removed = await admin.delete(`${ROOT}/${builtIn}`);
+    const removed = await admin.delete(`${ROOT}/${system}`);
     expect(removed.status).toBe(409);
     expect(removed.body).toEqual(fixed);
 
-    expect(await stored(builtIn)).toEqual(before);
-    expect(await logged(builtIn)).toEqual([]);
+    expect(await stored(system)).toEqual(before);
+    expect(await logged(system)).toEqual([]);
+  });
+
+  it.each([...BUILT_IN_SYSTEM_IDS])('a file that names %s is refused on import and on preview', async (system) => {
+    const imported = await send(admin, 'post', ROOT, fileOf(system));
+    expect(imported.status).toBe(400);
+    expect(imported.body.issues).toEqual([{ path: 'id', reason: expect.any(String) }]);
+    const preview = await send(admin, 'post', `${ROOT}/preview`, fileOf(system.toLowerCase()));
+    expect(preview.body).toEqual({ ok: false, issues: [{ path: 'id', reason: expect.any(String) }] });
+    expect(await stored(system)).toMatchObject({ builtIn: true, definition: null, name: null });
+  });
+});
+
+describe('what stands in front of the routes', () => {
+  it('one file of an administrator\'s is read at a time: a second sent while the first is still arriving is answered 429', async () => {
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise<void>((resolve) => { server.once('listening', resolve); });
+    const { port } = server.address() as AddressInfo;
+    const user = await createTestUser({ role: 'ADMIN', displayName: 'Slow package admin' });
+    users.push(user.id);
+    const login = await request(server).post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD });
+    const cookie = String((login.headers['set-cookie'] as unknown as string[])[0]).split(';')[0];
+    const preview = () => request(server).post(`${ROOT}/preview`).set('Cookie', cookie).attach('file', fileOf(newId()), 'package.json');
+    /** Asks until the answer is `status`, for two seconds at most. */
+    const until = async (status: number): Promise<request.Response> => {
+      for (let tries = 0; ; tries++) {
+        const res = await preview();
+        if (res.status === status || tries >= 40) return res;
+        await new Promise((resolve) => { setTimeout(resolve, 50); });
+      }
+    };
+
+    // A first upload that says it is long and sends only its beginning.
+    const socket = net.connect(port, '127.0.0.1');
+    try {
+      await new Promise<void>((resolve) => { socket.once('connect', resolve); });
+      socket.write([
+        `POST ${ROOT}/preview HTTP/1.1`, 'Host: 127.0.0.1', `Cookie: ${cookie}`, 'Content-Type: multipart/form-data; boundary=cut', 'Content-Length: 100000', '',
+        '--cut', 'Content-Disposition: form-data; name="file"; filename="package.json"', 'Content-Type: application/json', '', '{',
+      ].join('\r\n'));
+
+      const second = await until(429);
+      expect(second.status).toBe(429);
+      expect(second.body).toEqual({ error: 'Too Many Requests', message: 'Another game system package of yours is still being read. Try again when it has finished.' });
+      // Another administrator is not held back by it.
+      expect((await send(admin, 'post', `${ROOT}/preview`, fileOf(newId()))).status).toBe(200);
+    } finally {
+      socket.destroy();
+    }
+    // The first has ended, so the next is read.
+    expect((await until(200)).status).toBe(200);
+    await new Promise((resolve) => { server.close(resolve); });
+  });
+
+  it('a form that holds the null character is refused once it is read', async () => {
+    const id = newId();
+    const res = await admin.post(ROOT).field('note', 'a\u0000b').attach('file', fileOf(id), 'package.json');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Validation Error', message: 'Text cannot contain the null character (U+0000).' });
+    expect(await stored(id)).toBeNull();
+  });
+
+  it('a request a browser sent from another site is refused, as on every route', async () => {
+    const id = newId();
+    const fromElsewhere = { 'Sec-Fetch-Site': 'same-site', Origin: 'http://localhost:8666' };
+    const res = await admin.post(ROOT).set(fromElsewhere).attach('file', fileOf(id), 'package.json');
+    expect(res.status).toBe(403);
+    expect(await stored(id)).toBeNull();
+    const installed = await imported();
+    expect((await admin.delete(`${ROOT}/${installed}`).set(fromElsewhere)).status).toBe(403);
+    expect(await stored(installed)).not.toBeNull();
+  });
+
+  it('nothing is imported while a restore replaces the database', async () => {
+    const id = newId();
+    expect(startRestore()).toBe(true);
+    startReplacingDatabase();
+    try {
+      const res = await send(admin, 'post', ROOT, fileOf(id));
+      expect(res.status).toBe(503);
+      expect(res.body).toEqual({ error: 'Service Unavailable', message: RESTORING_MESSAGE });
+      expect((await admin.get(ROOT)).status).toBe(503);
+    } finally {
+      endRestore();
+    }
+    expect(await stored(id)).toBeNull();
+  });
+
+  it('a removal the database refuses for a row that names the system is answered 409 with the counts, never 500', async () => {
+    const id = await imported();
+    const refusal = Object.assign(new Error('Foreign key constraint violated'), { code: 'P2003', meta: { field_name: 'Character_gameSystem_fkey (index)' } });
+    const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(refusal);
+    try {
+      const res = await admin.delete(`${ROOT}/${id}`);
+      expect(transaction).toHaveBeenCalledTimes(1);
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({
+        error: 'Conflict',
+        message: 'This game system is still in use. Nothing was removed.',
+        counts: { campaigns: 0, characters: 0, characterTemplates: 0, creatures: 0 },
+      });
+      expect(await stored(id)).not.toBeNull();
+    } finally {
+      transaction.mockRestore();
+    }
   });
 });
 

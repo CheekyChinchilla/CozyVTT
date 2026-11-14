@@ -11954,7 +11954,15 @@ paths:
       - name: id
         in: path
         required: true
-        description: The system's id. Anything that could not be one is answered 404.
+        description: >-
+          The system's id. An id that is not installed (404) and a system
+          CozyVTT ships (409) are answered before anything else of the
+          request is read, an upload included. An update, an enable or
+          disable and a removal each wait up to 3 seconds for anything
+          still being saved that names the system; if it has not finished
+          they answer 409 "Something on this game system is being saved
+          right now. Nothing was changed. Try again in a moment." and
+          change nothing.
         schema:
           type: string
           example: brine-and-bellows
@@ -12054,7 +12062,8 @@ paths:
             game system cannot be worked out. Nothing was changed."); or the
             system is one CozyVTT ships ("This game system is part of
             CozyVTT and cannot be changed or removed.", with no other
-            field).
+            field); or something that names the system is still being saved
+            (see the `id` parameter, with no other field).
           content:
             application/json:
               schema:
@@ -12158,7 +12167,9 @@ paths:
                 error: Not Found
                 message: Game system not found
         '409':
-          description: The system is one CozyVTT ships.
+          description: >-
+            The system is one CozyVTT ships, or something that names the
+            system is still being saved (see the `id` parameter).
           content:
             application/json:
               schema:
@@ -12204,9 +12215,11 @@ paths:
                 message: Game system not found
         '409':
           description: >-
-            Something still names the system (with `counts`), or it is one
+            Something still names the system (with `counts`); or it is one
             CozyVTT ships ("This game system is part of CozyVTT and cannot
-            be changed or removed.", with no `counts`).
+            be changed or removed.", with no `counts`); or something that
+            names the system is still being saved (see the `id` parameter,
+            with no `counts`).
           content:
             application/json:
               schema:
