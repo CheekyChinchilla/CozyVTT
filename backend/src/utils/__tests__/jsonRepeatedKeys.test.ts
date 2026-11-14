@@ -1,4 +1,4 @@
-import { jsonRepeatedKeys } from '../jsonRepeatedKeys';
+import { jsonRepeatedKeys, walkForRepeatedKeys } from '../jsonRepeatedKeys';
 
 const WIDE = { maxDepth: 32, maxKeys: 10_000, listed: 1000 };
 const repeats = (text: string, limits = WIDE): PropertyKey[][] => jsonRepeatedKeys(text, limits);
@@ -113,6 +113,66 @@ describe('jsonRepeatedKeys', () => {
     expect(repeats(`{${keys(6)},"k0":1}`, limits)).toEqual([['k0']]);
     // The next object starts again.
     expect(repeats(`[{${keys(9)}},{"a":1,"a":2}]`, limits)).toEqual([[1, 'a']]);
+  });
+
+  it('keeps the keys of one level from one object to the next, and finds a repeat in each all the same', () => {
+    const limits = { ...WIDE, maxKeys: 3 };
+    expect(repeats('[{"a":1,"b":2,"c":3},{"a":1,"b":2,"c":3},{"a":1,"b":2,"a":3}]', limits)).toEqual([[2, 'a']]);
+    // The second object leaves the level holding six keys, so the third starts from none.
+    expect(repeats('[{"a":1,"b":2,"c":3},{"d":1,"e":2,"f":3},{"a":1,"a":2},{"d":1,"d":2}]', limits)).toEqual([[2, 'a'], [3, 'd']]);
+    // An object inside does not disturb the one around it.
+    expect(repeats('{"a":{"a":1,"b":{"a":2}},"b":[{"a":3}],"a":4}', limits)).toEqual([['a']]);
+    expect(repeats('{"a":1,"b":{"a":1,"b":2,"c":3},"c":{"d":1,"e":2,"f":3},"x":{"g":1},"a":2}', limits)).toEqual([['a']]);
+  });
+
+  describe('holds', () => {
+    const held = (text: string, limits: typeof WIDE): number => walkForRepeatedKeys(text, limits).mostKeysHeld;
+    const object = (count: number, name: (index: number) => string, value = '0') =>
+      `{${Array.from({ length: count }, (_, index) => `"${name(index)}":${value}`).join(',')}}`;
+
+    it('one entry a key for rows that all write the same keys', () => {
+      const rows = `[${Array.from({ length: 5000 }, () => object(40, (index) => `c${index}`)).join(',')}]`;
+      expect(held(rows, { ...WIDE, maxKeys: 1100 })).toBe(40);
+    });
+
+    it('no more than the most keys of an object for one wider than that', () => {
+      expect(held(object(50_000, (index) => `k${index}`), { ...WIDE, maxKeys: 1100 })).toBe(1100);
+    });
+
+    it('no more than twice the most keys of an object at one level, however many objects with keys of their own follow one another', () => {
+      let next = 0;
+      const rows = `[${Array.from({ length: 200 }, () => object(700, () => `k${next++}`)).join(',')}]`;
+      const limits = { ...WIDE, maxKeys: 1100 };
+      // 700, then 1,400, which is over the most, so the third object starts from none.
+      expect(held(rows, limits)).toBe(1400);
+      expect(held(rows, limits)).toBeLessThanOrEqual(2 * limits.maxKeys);
+    });
+
+    it('no more than twice the most keys of an object for each level, with every level full', () => {
+      const limits = { maxDepth: 6, maxKeys: 50, listed: 10 };
+      let next = 0;
+      // A list of two objects of 50 keys of their own, the second holding the next such list, three deep: six levels.
+      const level = (depth: number): string => {
+        const first = object(50, () => `k${next++}`);
+        const inner = depth < 2 ? `,"n":${level(depth + 1)}` : '';
+        return `[${first},${object(49, () => `k${next++}`).slice(0, -1)}${inner}}]`;
+      };
+      const text = level(0);
+      const most = held(text, limits);
+      // Lists take every other level, so three levels hold objects.
+      expect(most).toBe(3 * 100 - 1);
+      expect(most).toBeLessThanOrEqual(limits.maxDepth * 2 * limits.maxKeys);
+    });
+
+    it('within its bound over text written at random', () => {
+      const random = seeded(21);
+      const pieces = ['{', '}', '[', ']', ',', ':', '"a"', '"b":', '"c":1', '"d"', '{"e":1', '"\\u0066":2', '1'];
+      const limits = { maxDepth: 5, maxKeys: 3, listed: 1000 };
+      for (let i = 0; i < 3000; i++) {
+        const text = Array.from({ length: Math.floor(random() * 200) }, () => pieces[Math.floor(random() * pieces.length)]).join('');
+        expect(held(text, limits)).toBeLessThanOrEqual(limits.maxDepth * 2 * limits.maxKeys);
+      }
+    });
   });
 
   it('goes no deeper than it is told, and gives up there', () => {

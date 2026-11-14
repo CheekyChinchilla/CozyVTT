@@ -11,14 +11,19 @@
  *
  * - one entry for each object or list still open, `maxDepth` at most, and
  *   the walk gives up at an object or list beyond that;
- * - for each object still open, the different keys it has shown, `maxKeys`
- *   at most. A key past those is not kept or compared, which is right only
- *   because an object with more than `maxKeys` different keys is the
- *   caller's to refuse. An object's keys are let go when it closes;
+ * - for each level of nesting, one map of the keys objects at that level
+ *   have shown, each with the object that showed it last. Objects at one
+ *   level follow one another, so the map is kept from one to the next, and
+ *   rows that all write the same keys cost one entry a key. An object adds
+ *   `maxKeys` keys at most: a key past those is not kept or compared, which
+ *   is right only because an object with more than `maxKeys` different
+ *   keys is the caller's to refuse. A map that has come to hold more than
+ *   `maxKeys` keys is emptied when the next object at its level opens;
  * - the paths it answers with, `listed` at most, where it stops.
  *
- * So it never holds more than `maxDepth` times `maxKeys` keys, and every key
- * is a piece of the text or no longer than the piece it was read from.
+ * So a level's map never holds more than twice `maxKeys` keys, the walk
+ * never more than `maxDepth` times that, and every key is a piece of the
+ * text or no longer than the piece it was read from.
  *
  * A key is compared as JSON.parse reads it: `"a"` and `"a"` are one
  * key, and a symbol written as two `\u` escapes is the symbol. Nothing else
@@ -94,26 +99,48 @@ function unescaped(text: string, start: number, end: number): string {
   return from < end ? out + text.slice(from, end) : out;
 }
 
+export interface RepeatedKeyWalk {
+  /** Where each repeated key is, as jsonRepeatedKeys answers. */
+  paths: PropertyKey[][];
+  /** The most keys the walk held at once, over all its levels: what its limits bound. */
+  mostKeysHeld: number;
+}
+
 /**
  * Where each key that one object writes more than once is: the keys and
  * list positions that lead to it, the key itself last. A key is named once
  * however often it is written, and the paths are in the order the text
  * meets each second writing.
  */
-export function jsonRepeatedKeys(text: string, { maxDepth, maxKeys, listed }: RepeatedKeyLimits): PropertyKey[][] {
+export function jsonRepeatedKeys(text: string, limits: RepeatedKeyLimits): PropertyKey[][] {
+  return walkForRepeatedKeys(text, limits).paths;
+}
+
+/** The walk behind jsonRepeatedKeys, with how many keys it came to hold. */
+export function walkForRepeatedKeys(text: string, { maxDepth, maxKeys, listed }: RepeatedKeyLimits): RepeatedKeyWalk {
   const found: PropertyKey[][] = [];
-  if (listed <= 0) return found;
+  let held = 0;
+  let mostKeysHeld = 0;
+  const done = (): RepeatedKeyWalk => ({ paths: found, mostKeysHeld });
+  if (listed <= 0) return done();
 
   // One entry for each object or list that is open, the outermost first.
   /** The key of the member being read, or the position in a list. */
   const at: PropertyKey[] = [];
-  /** An object's keys so far, each with whether it has been named as repeated; null for a list. */
-  const keys: (Map<string, boolean> | null)[] = [];
+  /** The number of the object open at a level, counted from 1 as the text opens them; 0 for a list. */
+  const object: number[] = [];
+  /** How many different keys the object open at a level has had kept. */
+  const kept: number[] = [];
   /** Whether the next text of an object is a key: at its start, and after each comma. */
   const awaitsKey: boolean[] = [];
-  /** A map for each level, made once and emptied for each object that opens there. */
-  const maps: Map<string, boolean>[] = [];
+  /**
+   * For each level, each key with the object that showed it last and
+   * whether it has been named as repeated there: twice the object's number,
+   * and one more once named.
+   */
+  const keys: Map<string, number>[] = [];
   let depth = 0;
+  let objects = 0;
 
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
@@ -130,7 +157,7 @@ export function jsonRepeatedKeys(text: string, { maxDepth, maxKeys, listed }: Re
           end++;
         }
       }
-      if (end >= text.length) return found; // a text that never closes
+      if (end >= text.length) return done(); // a text that never closes
       i = end;
       const top = depth - 1;
       if (top < 0 || !awaitsKey[top]) continue;
@@ -138,38 +165,44 @@ export function jsonRepeatedKeys(text: string, { maxDepth, maxKeys, listed }: Re
       awaitsKey[top] = false;
       const key = escaped ? unescaped(text, start, end) : text.slice(start, end);
       at[top] = key;
-      const seen = keys[top] as Map<string, boolean>;
-      const named = seen.get(key);
-      if (named === undefined) {
-        if (seen.size < maxKeys) seen.set(key, false);
-      } else if (!named) {
-        seen.set(key, true);
+      const seen = keys[top];
+      const here = object[top] * 2;
+      const last = seen.get(key);
+      if (last === here) {
+        seen.set(key, here + 1);
         found.push(at.slice(0, depth));
-        if (found.length >= listed) return found;
+        if (found.length >= listed) return done();
+      } else if (last !== here + 1 && kept[top] < maxKeys) {
+        // New to this object, whatever object before it had the key.
+        if (last === undefined && ++held > mostKeysHeld) mostKeysHeld = held;
+        seen.set(key, here);
+        kept[top]++;
       }
     } else if (c === 0x7b || c === 0x5b) {
-      if (depth >= maxDepth) return found;
+      if (depth >= maxDepth) return done();
       if (c === 0x7b) {
-        const map = maps[depth] ?? (maps[depth] = new Map<string, boolean>());
-        keys[depth] = map;
+        const seen = keys[depth] ?? (keys[depth] = new Map<string, number>());
+        if (seen.size > maxKeys) {
+          held -= seen.size;
+          seen.clear();
+        }
+        object[depth] = ++objects;
+        kept[depth] = 0;
         awaitsKey[depth] = true;
         at[depth] = '';
       } else {
-        keys[depth] = null;
+        object[depth] = 0;
         awaitsKey[depth] = false;
         at[depth] = 0;
       }
       depth++;
     } else if (c === 0x7d || c === 0x5d) {
-      if (depth > 0) {
-        depth--;
-        keys[depth]?.clear();
-      }
+      if (depth > 0) depth--;
     } else if (c === 0x2c && depth > 0) {
       const top = depth - 1;
-      if (keys[top] !== null) awaitsKey[top] = true;
+      if (object[top] !== 0) awaitsKey[top] = true;
       else at[top] = (at[top] as number) + 1;
     }
   }
-  return found;
+  return done();
 }
