@@ -112,6 +112,14 @@ const isObject = (value: JsonValue): value is { [key: string]: JsonValue } =>
  * (seen in Node 24 and 26). The key it gives then always holds a backslash,
  * and no key of the format and no id does, so a file read with none was
  * read as it is written.
+ *
+ * TODO(security): every other JSON text from outside is read by the same
+ * JSON.parse: request bodies and a campaign archive's data files. A key a
+ * sender wrote with an escape can come out as a key an earlier body held,
+ * if that key holds a backslash. Each is held to its schema afterwards, so
+ * a wrong key is refused or dropped where the schema is strict; what a
+ * free-form object (a sheet's custom keys) can be made to hold this way
+ * should be worked out, and such keys refused there too if it matters.
  */
 function keyProblem(key: string): string | null {
   if (FORBIDDEN_KEYS.includes(key)) return REASONS.forbiddenKey;
