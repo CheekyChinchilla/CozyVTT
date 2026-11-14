@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { canonicalJson, packageChecksum, type JsonValue } from '../canonical';
+import { canonicalJson, canonicalWithChecksum, definitionChecksum, packageChecksum, type JsonValue } from '../canonical';
 
 describe('canonicalJson', () => {
   it('sorts the keys of every object and writes no whitespace', () => {
@@ -43,6 +43,79 @@ describe('canonicalJson', () => {
     const value: JsonValue = { z: ['a "quoted" \\ line\nbreak', 1.5e-7, -3], a: { y: false, x: null } };
     const text = canonicalJson(value);
     expect(canonicalJson(JSON.parse(text) as JsonValue)).toBe(text);
+  });
+
+  it('writes what a writer that sorts and joins the pieces writes, over values made at random', () => {
+    /** The text worked out the slow way: every piece kept in a list, joined at the end. */
+    const pieces = (value: JsonValue, parts: string[]): void => {
+      if (value === null || typeof value !== 'object') {
+        parts.push(JSON.stringify(value));
+      } else if (Array.isArray(value)) {
+        parts.push('[');
+        value.forEach((item, index) => {
+          if (index > 0) parts.push(',');
+          pieces(item, parts);
+        });
+        parts.push(']');
+      } else {
+        parts.push('{');
+        Object.keys(value).sort().forEach((key, index) => {
+          if (index > 0) parts.push(',');
+          parts.push(JSON.stringify(key), ':');
+          pieces(value[key], parts);
+        });
+        parts.push('}');
+      }
+    };
+    let state = 5;
+    const random = (): number => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)];
+    // Keys that are whole numbers come first in an object whatever order they were put in, and sort as text.
+    const keys = ['a', 'b', 'B', '10', '9', '2', '01', '', 'toString', '__proto__', '\u00e9', 'e\u0301', '\u{1f525}', 'a"b', 'a\\b', '\n', 'zz', 'z'];
+    const leaves: JsonValue[] = [null, true, false, 0, -0, 1, -1, 1.5, 1e21, 1e-7, 123456789012345680000, '', 'a', '"', '\\', '\n\t', '\u2028', '\u{1f525}', '\ud83d'];
+    const value = (depth: number): JsonValue => {
+      const roll = random();
+      if (depth > 5 || roll < 0.35) return pick(leaves);
+      if (roll < 0.6) return Array.from({ length: Math.floor(random() * 5) }, () => value(depth + 1));
+      // Parsed from text, as a file's object is, so a key named __proto__ is a key of its own.
+      const members = Array.from({ length: Math.floor(random() * 6) }, () => `${JSON.stringify(pick(keys))}:${JSON.stringify(value(depth + 1))}`);
+      return JSON.parse(`{${members.join(',')}}`) as JsonValue;
+    };
+    for (let i = 0; i < 3000; i++) {
+      const made = value(0);
+      const parts: string[] = [];
+      pieces(made, parts);
+      expect(canonicalJson(made)).toBe(parts.join(''));
+    }
+  });
+
+  it('refuses a number that is not finite, wherever it is', () => {
+    for (const bad of [Infinity, -Infinity, NaN]) {
+      expect(() => canonicalJson(bad)).toThrow(TypeError);
+      expect(() => canonicalJson({ a: [1, { b: bad }] })).toThrow(TypeError);
+    }
+  });
+});
+
+describe('canonicalWithChecksum', () => {
+  it('gives the canonical text and its checksum', () => {
+    const value = { b: 1, a: [true] };
+    expect(canonicalWithChecksum(value)).toEqual({ canonical: '{"a":[true],"b":1}', checksum: packageChecksum('{"a":[true],"b":1}') });
+  });
+
+  it('remembers the checksum for the object, as definitionChecksum does', () => {
+    const value: { a: number } = { a: 1 };
+    const { checksum } = canonicalWithChecksum(value);
+    // Remembered: asked again once the object has changed, it is the checksum of what it was.
+    value.a = 2;
+    expect(definitionChecksum(value)).toBe(checksum);
+    expect(definitionChecksum({ a: 2 })).not.toBe(checksum);
   });
 });
 

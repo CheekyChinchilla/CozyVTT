@@ -2,9 +2,12 @@ import fs from 'fs';
 import path from 'path';
 import example from '../__fixtures__/examplePackage.json';
 import { REFUSED, at, bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
-import { canonicalJson, packageChecksum, type JsonValue } from '../canonical';
+import { largePackageFile } from '../__fixtures__/largePackage';
+import { fixedTablesPackage, fullPresetsPackage } from '../__fixtures__/maximalPackages';
+import { canonicalJson, definitionChecksum, packageChecksum, type JsonValue } from '../canonical';
 import { PACKAGE_ISSUES_LISTED, readSystemPackage, type PackageReadResult } from '../read';
 import { packageDiceStrings, packageFormulas } from '../parts';
+import { packageEntry } from '../../../game-systems/packageEntry';
 import { SystemPackageSchema } from '../schema';
 import { shapeIssues } from '../shape';
 import { PACKAGE_DICE_MAX, PACKAGE_MAX_BYTES } from '../../game-systems/sheetLimits';
@@ -59,6 +62,24 @@ describe('readSystemPackage', () => {
     expect(result.canonical).toBe(canonicalJson(result.definition as unknown as JsonValue));
     expect(result.checksum).toBe(packageChecksum(result.canonical));
     expect(result.checksum).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('gives the canonical text of what the file holds, for the largest files too', () => {
+    for (const bytes of [exampleBytes, largePackageFile('large-package'), fixedTablesPackage('fixed-tables'), fullPresetsPackage('full-presets')]) {
+      const result = accepted(bytes);
+      const canonical = canonicalJson(JSON.parse(bytes.toString('utf8')) as JsonValue);
+      expect(result.canonical === canonical).toBe(true);
+      expect(result.checksum).toBe(packageChecksum(canonical));
+    }
+  });
+
+  it('remembers the checksum for the package it gives, so nothing after it works the text out again', () => {
+    const result = accepted(exampleBytes);
+    const name = result.definition.name;
+    // Asked for a package that has changed since, the remembered checksum is that of what was read.
+    result.definition.name = 'Changed';
+    expect(definitionChecksum(result.definition)).toBe(result.checksum);
+    result.definition.name = name;
   });
 
   it('gives the same canonical text and checksum whatever the key order', () => {
@@ -455,6 +476,57 @@ describe('a file built to exhaust the reader', () => {
     expect(result).toEqual({ ok: false, issues });
     expect(took).toBeLessThan(1000);
     expect(grew).toBeLessThan(28 * 1024 * 1024);
+  });
+});
+
+describe('a file as large as a package can be', () => {
+  /** The most one reading of the largest legal file may take, and the most the heap may grow across it. */
+  const TIME_MS = 2000;
+  const HEAP_BYTES = 128 * 1024 * 1024;
+
+  const files: [string, Buffer][] = [
+    ['four tables of 500 fixed rows with 50 labels each', fixedTablesPackage('fixed-tables')],
+    ['starting sheets that fill a table of 49 columns', fullPresetsPackage('full-presets')],
+    ['24 selects of 200 long choices', largePackageFile('large-package')],
+  ];
+
+  it('is as full as the limits let it be', () => {
+    const [[, tables], [, presets], [, selects]] = files;
+    const labels = JSON.parse(tables.toString('utf8')) as { sheet: { sections: { fixedRows?: { labels: object }[] }[] } };
+    expect(labels.sheet.sections.flatMap((section) => section.fixedRows ?? []).reduce((sum, row) => sum + Object.keys(row.labels).length, 0)).toBe(100_000);
+    // Within a row of the limit, and the next row would pass it.
+    expect(presets.length).toBeGreaterThan(PACKAGE_MAX_BYTES - 5000);
+    expect(selects.length).toBe(PACKAGE_MAX_BYTES);
+  });
+
+  it.each(files)('%s: read, and its registry entry built, in bounded time and memory', (_name, bytes) => {
+    expect(bytes.length).toBeLessThanOrEqual(PACKAGE_MAX_BYTES);
+    const read = () => {
+      const result = accepted(bytes);
+      const built = packageEntry(result.definition);
+      if (!built.ok) throw new Error(`no entry: ${JSON.stringify(built.issues)}`);
+      return result;
+    };
+    // Once first, so what the first call loads is not counted.
+    read();
+    // Measured as the file built to exhaust the reader is, above: the heap's
+    // growth across one call, readings a collection made negative left out,
+    // the middle one held to the bound; the quickest call held to the time.
+    let took = Infinity;
+    const readings: number[] = [];
+    const collect = (globalThis as { gc?: () => void }).gc;
+    for (let attempt = 0; attempt < 9 && readings.length < 5; attempt++) {
+      collect?.();
+      const heapBefore = process.memoryUsage().heapUsed;
+      const started = Date.now();
+      read();
+      took = Math.min(took, Date.now() - started);
+      const reading = process.memoryUsage().heapUsed - heapBefore;
+      if (reading >= 0) readings.push(reading);
+    }
+    expect(readings.length).toBeGreaterThan(0);
+    expect(took).toBeLessThan(TIME_MS);
+    expect(readings.sort((a, b) => a - b)[Math.floor(readings.length / 2)]).toBeLessThan(HEAP_BYTES);
   });
 });
 

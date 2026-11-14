@@ -20,6 +20,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD
 import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
 import { REFUSED, bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { largePackageFile } from '../../validators/systemPackage/__fixtures__/largePackage';
+import { fixedTablesPackage, fullPresetsPackage } from '../../validators/systemPackage/__fixtures__/maximalPackages';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { canonicalJson, definitionChecksum, packageChecksum } from '../../validators/systemPackage/canonical';
 import * as reader from '../../validators/systemPackage/read';
@@ -773,6 +774,47 @@ describe('PUT /api/admin/game-systems/:id', () => {
     expect(allowed.status).toBe(200);
     expect(allowed.body.changes).toBeNull();
     expect((await stored(id))?.previousDefinition).toEqual({ id, broken: true });
+  });
+});
+
+describe('a file as large as a package can be', () => {
+  /** The most a request that carries the largest legal file may take, and the most the heap may grow across it. */
+  const TIME_MS = 5000;
+  const HEAP_BYTES = 200 * 1024 * 1024;
+
+  const files: [string, (id: string, version?: string) => Buffer][] = [
+    ['four tables of 500 fixed rows with 50 labels each', fixedTablesPackage],
+    ['starting sheets that fill a table of 49 columns', fullPresetsPackage],
+  ];
+
+  it.each(files)('%s: previewed, imported, previewed as an update and updated, each in bounded time and memory', async (_name, make) => {
+    const id = newId();
+    const steps: [string, () => request.Test, number][] = [
+      ['preview', () => send(admin, 'post', `${ROOT}/preview`, make(id)), 200],
+      ['import', () => send(admin, 'post', ROOT, make(id)), 201],
+      // The installed package is read from its row, and compared.
+      ['preview of an update', () => send(admin, 'post', `${ROOT}/preview`, make(id, '1.0.1')), 200],
+      ['update', () => send(admin, 'put', `${ROOT}/${id}`, make(id, '1.0.1')), 200],
+    ];
+    const bodies: Record<string, Json> = {};
+    for (const [step, call, status] of steps) {
+      // The heap's growth across the request, whatever a collection inside it
+      // freed: a reading can be too low, and never too high.
+      const heapBefore = process.memoryUsage().heapUsed;
+      const started = Date.now();
+      const res = await call();
+      const took = Date.now() - started;
+      const grew = process.memoryUsage().heapUsed - heapBefore;
+      expect({ step, status: res.status }).toEqual({ step, status });
+      expect({ step, inTime: took < TIME_MS, took }).toEqual({ step, inTime: true, took });
+      expect({ step, inMemory: grew < HEAP_BYTES, grew }).toEqual({ step, inMemory: true, grew });
+      bodies[step] = res.body as Json;
+    }
+    expect(bodies.preview).toMatchObject({ ok: true, summary: { id, version: '1.0.0', installed: null } });
+    const none = { added: [], removed: [], changed: [], gmOnlyChanged: [] };
+    expect(bodies['preview of an update']).toMatchObject({ ok: true, summary: { version: '1.0.1', installed: { version: '1.0.0', changes: none, updateRefused: false } } });
+    expect(bodies.update).toMatchObject({ message: 'Game system updated', changes: none, system: { id, version: '1.0.1' } });
+    expect((await stored(id))?.version).toBe('1.0.1');
   });
 });
 

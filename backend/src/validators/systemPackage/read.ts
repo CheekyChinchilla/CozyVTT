@@ -26,7 +26,7 @@ import {
 } from '../game-systems/sheetLimits';
 import { JSON_DEPTH_MAX, jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '../../utils/jsonDepth';
 import { jsonRepeatedKeys } from '../../utils/jsonRepeatedKeys';
-import { canonicalJson, packageChecksum, type JsonValue } from './canonical';
+import { canonicalWithChecksum, type JsonValue } from './canonical';
 import { checkPackage } from './check';
 import { checkFormulas } from './formulas';
 import { PACKAGE_ISSUES_LISTED, packageIssue as issue, type PackageIssue } from './issues';
@@ -341,10 +341,10 @@ function readParsed(root: JsonValue): PackageReadResult {
   const presets = checkPresets(parsed.data);
   if (presets.length > 0) return refused(presets);
 
-  // The schema is strict and changes nothing, so the file's own values are
-  // the definition's, and its canonical text is the package's.
-  const canonical = canonicalJson(root);
-  return { ok: true, definition: parsed.data, canonical, checksum: packageChecksum(canonical) };
+  // The schema is strict and changes nothing, so the definition's values
+  // are the file's own, and its canonical text is the file's. The checksum
+  // is remembered for the definition: its registry entry asks for it next.
+  return { ok: true, definition: parsed.data, ...canonicalWithChecksum(parsed.data) };
 }
 
 function readStored(definition: unknown): PackageReadResult {
