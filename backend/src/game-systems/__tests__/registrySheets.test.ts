@@ -147,7 +147,14 @@ describe('the fields that are the GM\'s alone', () => {
       expect(sheetWithoutGmNotes(system, sheet)).toBe(sheet);
       expect(sheetKeepingGmNotes(system, sheet, { notes: 'stored' })).toBe(sheet);
       const stored = { gameSystem: system, data: sheet };
-      expect(characterForReader(stored, false)).toBe(stored);
+      if (system === null) {
+        expect(characterForReader(stored, false)).toBe(stored);
+      } else {
+        // A row with such a value names an installed system the registry
+        // does not hold: its sheet is sent to the GM alone.
+        expect(characterForReader(stored, false)).toEqual({ gameSystem: system, data: {} });
+        expect(characterForReader(stored, true)).toBe(stored);
+      }
     }
   });
 

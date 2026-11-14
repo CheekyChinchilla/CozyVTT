@@ -14,6 +14,8 @@ import { prisma } from '../../config/database';
 import logger from '../../utils/logger';
 import { toJson } from '../../utils/prisma-json';
 import { systemEntry } from '../../game-systems/registry';
+import { GAME_SYSTEM_NOT_AVAILABLE } from '../../game-systems';
+import { sheetUnavailable } from '../../utils/gmNotes';
 import type { FifthEditionCharacterData } from '../../validators/game-systems/fifthEdition.schema';
 import { withinCeiling } from '../shared';
 import { emitCharacterUpdated } from '../utils';
@@ -153,6 +155,11 @@ async function characterToChange(socket: AuthenticatedSocket, campaignId: string
   }
   if (character.userId !== socket.userId && socket.role !== 'GM') {
     socket.emit('error', { message: notYours });
+    return null;
+  }
+  // A sheet of an installed game system the server cannot read is not changed.
+  if (sheetUnavailable(character.gameSystem)) {
+    socket.emit('error', { message: GAME_SYSTEM_NOT_AVAILABLE });
     return null;
   }
   return character;

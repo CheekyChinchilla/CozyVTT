@@ -8,7 +8,7 @@ import type { Prisma } from '@prisma/client';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
 import {
-  GAME_SYSTEM_NOT_SUPPORTED, isSupportedGameSystem,
+  GAME_SYSTEM_NOT_AVAILABLE, GAME_SYSTEM_NOT_SUPPORTED, isSupportedGameSystem,
 } from '../game-systems';
 import {
   validateCharacterData,
@@ -22,7 +22,7 @@ import { CreateCharacterSchema, UpdateCharacterSchema } from '../validators/char
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { broadcastToCampaign, emitCharacterUpdated } from '../websocket/utils';
 import {
-  characterForReader, clearGmNotes, hasGmNotes, isGmOf, sheetKeepingGmNotes, sheetWithoutGmNotes,
+  characterForReader, clearGmNotes, hasGmNotes, isGmOf, sheetKeepingGmNotes, sheetUnavailable, sheetWithoutGmNotes,
 } from '../utils/gmNotes';
 import { resendInitiative } from '../websocket/handlers/initiative';
 import logger from '../utils/logger';
@@ -58,6 +58,15 @@ function announceCharacter(
   } catch (error) {
     logger.error('Failed to broadcast roster update', { err: error });
   }
+}
+
+/**
+ * The answer for a sheet of an installed game system the server cannot read
+ * at the moment: it can neither check the sheet nor tell which of its keys
+ * are the GM's alone, so nothing changes, copies or moves it into a campaign.
+ */
+function systemNotAvailable(res: Response): Response {
+  return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
 }
 
 /** What a refused Flexible sheet answers, beside the list of its problems. */
@@ -194,6 +203,8 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
         return res.status(400).json(gameSystemMismatch(finalGameSystem, campaignSystem));
       }
     }
+
+    if (sheetUnavailable(finalGameSystem)) return systemNotAvailable(res);
 
     // Put the name the user typed, and their display name, into the sheet
     // itself. The sheet blob carries its own name field separate from the
@@ -525,6 +536,8 @@ router.get('/:id/validate', authenticated, async (req: AuthenticatedRequest, res
       });
     }
 
+    if (sheetUnavailable(character.gameSystem)) return systemNotAvailable(res);
+
     // The validator reports rather than throws; a bad sheet is a 200 with
     // the reasons, as documented, since asking is not an error.
     const system = character.gameSystem;
@@ -633,6 +646,10 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
         message: 'Cannot change game system after character creation. Create a new character instead.',
       });
     }
+
+    // A sheet the server cannot read is not replaced, by the GM either. The
+    // name and the picture are the row's own and may still change.
+    if (data !== undefined && sheetUnavailable(character.gameSystem)) return systemNotAvailable(res);
 
     const sheetSystem = character.gameSystem;
     const conversion = systemEntry(sheetSystem).sheetConversion;
@@ -1124,6 +1141,10 @@ router.post('/:id/assign', authenticated, async (req: AuthenticatedRequest, res:
       return res.status(400).json(gameSystemMismatch(charSystem, campSystem));
     }
 
+    // Entering a campaign clears what was the last GM's, which cannot be
+    // told from the rest of a sheet the server cannot read.
+    if (sheetUnavailable(charSystem)) return systemNotAvailable(res);
+
     // Moved under the character's lock, from the campaign it is in as it
     // stands then: off the owner's list there, onto the new one's. Read
     // before the lock, a move made meanwhile left it listed in both. Coming
@@ -1206,6 +1227,10 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
         message: 'You do not have permission to copy this character',
       });
     }
+
+    // A copy leaves out what is the GM's, which cannot be told from the rest
+    // of a sheet the server cannot read.
+    if (sheetUnavailable(originalCharacter.gameSystem)) return systemNotAvailable(res);
 
     // Create a copy with modified name. Not the GM's Notes: they are the
     // GM's, and the copy is in no campaign. The copy's name goes into the

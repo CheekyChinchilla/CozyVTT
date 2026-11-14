@@ -17,7 +17,7 @@ import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
 import { prisma } from '../config/database';
 import {
-  GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS,
+  GAME_SYSTEM_NOT_AVAILABLE, GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS,
 } from '../game-systems';
 import { readEnumQuery } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
@@ -28,7 +28,7 @@ import {
   sheetIssues,
   sheetWithoutPlayerName,
 } from '../validators/game-systems';
-import { sheetWithoutGmNotes } from '../utils/gmNotes';
+import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import {
   CreateCharacterTemplateSchema,
@@ -158,10 +158,13 @@ async function resolveTemplateImage(
  * which one published before they were left out may still hold (the name
  * also among what its conversion record kept), and a
  * Horror d100 sheet still in the shape before 1.7.0 converted, nothing
- * written, with the record that conversion gives.
+ * written, with the record that conversion gives. One of an installed game
+ * system the server cannot read at the moment is sent with an empty sheet,
+ * to everyone: nothing says which of its keys are a GM's or a player's name.
  */
 function servedTemplate<T extends { gameSystem: string | null; data: Prisma.JsonValue }>(template: T): T {
   const { gameSystem } = template;
+  if (sheetUnavailable(gameSystem)) return { ...template, data: {} };
   const conversion = systemEntry(gameSystem).sheetConversion;
   const data = conversion?.asRead(template.data) ?? template.data;
   const withoutNames = sheetWithoutPlayerName(gameSystem, sheetWithoutGmNotes(gameSystem, data));
@@ -320,6 +323,10 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     }
     const { name, description, data, tokenImageUrl, gameSystem } = parsed.data;
 
+    if (sheetUnavailable(gameSystem)) {
+      return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
+    }
+
     const sheet = validateSheet(gameSystem, data);
     if (!sheet.ok) {
       return res
@@ -397,6 +404,10 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     // the sheet data is only meaningful against the system it was built for.
     let sheetData: unknown;
     if (data.data !== undefined) {
+      // A sheet the server cannot read is not replaced.
+      if (sheetUnavailable(existing.gameSystem)) {
+        return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
+      }
       const sheet = validateSheet(existing.gameSystem, data.data);
       if (!sheet.ok) {
         return res.status(400).json({
