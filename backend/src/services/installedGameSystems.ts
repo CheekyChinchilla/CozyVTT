@@ -30,6 +30,7 @@ import { packageChanges, changesStoredSheets, showsGmOnlyValues, type PackageCha
 import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
+import { PACKAGE_DESCRIPTION_MAX, PACKAGE_LABEL_MAX, PACKAGE_MAX_AUTHORS } from '../validators/game-systems/sheetLimits';
 
 /** How many rows of each kind name a system. */
 export interface GameSystemCounts {
@@ -121,24 +122,50 @@ const describedBy = (definition: SystemPackage): Described => ({
 
 type Db = Prisma.TransactionClient;
 
+/** The longest a row's version and checksum are answered: three numbers of five digits with dots, and a SHA-256 in hex. */
+const VERSION_SHOWN_MAX = 20;
+const CHECKSUM_SHOWN_MAX = 64;
+
+const cut = (text: string | null, max: number): string | null => (text === null ? null : text.slice(0, max));
+
 /**
  * The authors, licence name and description of each package, read from the
  * definition inside the database: a definition can be 1 MB, and a list
  * never loads one.
+ *
+ * A row may have been written by hand, so each value is held to its type
+ * and to the format's limits where it is read, and nothing larger leaves
+ * the database: authors are the first PACKAGE_MAX_AUTHORS texts of a list,
+ * each cut to a label's length; the licence name and the description are
+ * texts, cut to theirs. Anything of another type is answered as none.
  */
 async function describedRows(db: Db, id?: string): Promise<Map<string, Described>> {
   const only = id === undefined ? Prisma.empty : Prisma.sql`AND "id" = ${id}`;
   const rows = await db.$queryRaw<{ id: string; authors: unknown; licenceName: unknown; description: unknown }[]>`
     SELECT "id",
-           "definition"->'authors' AS "authors",
-           "definition"->'licence'->>'name' AS "licenceName",
-           "definition"->>'description' AS "description"
+           CASE WHEN jsonb_typeof("definition"->'authors') = 'array' THEN (
+             SELECT jsonb_agg(left(author.value #>> '{}', ${PACKAGE_LABEL_MAX}) ORDER BY author.at)
+             FROM (
+               SELECT entry.value, entry.at
+               FROM jsonb_array_elements("definition"->'authors') WITH ORDINALITY AS entry(value, at)
+               WHERE jsonb_typeof(entry.value) = 'string'
+               ORDER BY entry.at
+               LIMIT ${PACKAGE_MAX_AUTHORS}
+             ) AS author
+           ) END AS "authors",
+           CASE WHEN jsonb_typeof("definition"->'licence'->'name') = 'string'
+             THEN left("definition"->'licence'->>'name', ${PACKAGE_LABEL_MAX}) END AS "licenceName",
+           CASE WHEN jsonb_typeof("definition"->'description') = 'string'
+             THEN left("definition"->>'description', ${PACKAGE_DESCRIPTION_MAX}) END AS "description"
     FROM "InstalledGameSystem"
     WHERE "definition" IS NOT NULL ${only}`;
+  const text = (value: unknown, max: number): string | null => (typeof value === 'string' ? value.slice(0, max) : null);
   return new Map(rows.map((row) => [row.id, {
-    authors: Array.isArray(row.authors) ? row.authors.filter((author): author is string => typeof author === 'string') : [],
-    licenceName: typeof row.licenceName === 'string' ? row.licenceName : null,
-    description: typeof row.description === 'string' ? row.description : null,
+    authors: Array.isArray(row.authors)
+      ? row.authors.filter((author): author is string => typeof author === 'string').slice(0, PACKAGE_MAX_AUTHORS).map((author) => author.slice(0, PACKAGE_LABEL_MAX))
+      : [],
+    licenceName: text(row.licenceName, PACKAGE_LABEL_MAX),
+    description: text(row.description, PACKAGE_DESCRIPTION_MAX),
   }]));
 }
 
@@ -147,10 +174,10 @@ function answerRow(row: SelectedRow, described: Described): GameSystemRow {
     id: row.id,
     builtIn: row.builtIn,
     enabled: row.enabled,
-    name: row.name,
-    version: row.version,
+    name: cut(row.name, PACKAGE_LABEL_MAX),
+    version: cut(row.version, VERSION_SHOWN_MAX),
     ...described,
-    checksum: row.checksum,
+    checksum: cut(row.checksum, CHECKSUM_SHOWN_MAX),
     importedBy: row.importedBy,
     importedAt: row.createdAt,
     updatedAt: row.updatedAt,

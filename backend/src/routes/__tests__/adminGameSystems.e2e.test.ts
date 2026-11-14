@@ -282,6 +282,61 @@ describe('GET /api/admin/game-systems', () => {
   });
 });
 
+describe('a row written by hand', () => {
+  const rowOf = async (id: string) => {
+    const res = await admin.get(ROOT);
+    expect(res.status).toBe(200);
+    return { row: res.body.systems.find((system: { id: string }) => system.id === id), bytes: Buffer.byteLength(res.text) };
+  };
+
+  it('answers values of the wrong type as none, and never sends what they hold', async () => {
+    const id = await imported();
+    const large = Object.fromEntries(Array.from({ length: 6000 }, (_, n) => [`key${n}`, 'x'.repeat(100)]));
+    await prisma.installedGameSystem.update({
+      where: { id },
+      data: { definition: { id, authors: 'one text', licence: { name: 7 }, description: large } },
+    });
+    const { row, bytes } = await rowOf(id);
+    expect(row).toMatchObject({ id, authors: [], licenceName: null, description: null });
+    expect(bytes).toBeLessThan(100_000);
+
+    for (const definition of [[1, 2, 3], 'text', 7, { licence: 'text', authors: { 0: 'a' } }, { licence: [large] }]) {
+      await prisma.installedGameSystem.update({ where: { id }, data: { definition } });
+      expect((await rowOf(id)).row).toMatchObject({ authors: [], licenceName: null, description: null });
+    }
+  });
+
+  it('cuts values longer than the format allows, and lists no more authors than it does', async () => {
+    const id = await imported();
+    await prisma.installedGameSystem.update({
+      where: { id },
+      data: {
+        name: 'n'.repeat(50_000),
+        version: 'v'.repeat(50_000),
+        checksum: 'c'.repeat(50_000),
+        definition: {
+          id,
+          authors: [{ not: 'text' }, 'a'.repeat(50_000), 7, null, ...Array.from({ length: 40 }, (_, n) => `Author ${n}`)],
+          licence: { name: 'l'.repeat(50_000) },
+          description: 'd'.repeat(50_000),
+        },
+      },
+    });
+    const { row, bytes } = await rowOf(id);
+    expect(row.name).toBe('n'.repeat(200));
+    expect(row.version).toBe('v'.repeat(20));
+    expect(row.checksum).toBe('c'.repeat(64));
+    expect(row.licenceName).toBe('l'.repeat(200));
+    expect(row.description).toBe('d'.repeat(1000));
+    expect(row.authors).toEqual(['a'.repeat(200), ...Array.from({ length: 19 }, (_, n) => `Author ${n}`)]);
+    expect(bytes).toBeLessThan(100_000);
+
+    const patched = await admin.patch(`${ROOT}/${id}`).send({ enabled: false });
+    expect(patched.body.system).toMatchObject({ name: 'n'.repeat(200), description: 'd'.repeat(1000), licenceName: 'l'.repeat(200) });
+    expect(patched.body.system.authors).toHaveLength(20);
+  });
+});
+
 describe('POST /api/admin/game-systems/preview', () => {
   it('answers with what the file holds, and installs nothing', async () => {
     const id = newId();
