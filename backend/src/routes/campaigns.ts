@@ -27,7 +27,6 @@ import { listLeftCampaigns, getLeftCampaign, getLeftCampaignNote, getLeftCampaig
 import { leftNotesDownloadLimiter } from '../middleware/leftNotesDownloadLimiter';
 import { CampaignRole, type Prisma } from '@prisma/client';
 import { normaliseRole } from '../legacy/gameSystemAliases';
-import type { GameSystem } from '../game-systems';
 import { systemEntry } from '../game-systems/registry';
 import { errorMessage } from '../utils/errors';
 import { inSerializableTransaction } from '../utils/serializable';
@@ -462,7 +461,8 @@ export interface CampaignSettingsUpdatedBroadcast {
   campaignId: string;
   name: string;
   description: string | null;
-  gameSystem: GameSystem | null;
+  /** The id of the campaign's game system: one CozyVTT ships or an installed package. Null for none. */
+  gameSystem: string | null;
   chatCooldownEnabled: boolean;
   chatCooldownSeconds: number;
   playersMayDraw: boolean;
@@ -538,8 +538,9 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
           campaignId,
           name: campaign.name,
           description: campaign.description,
-          // The row holds text; the page is sent a system it knows, or none.
-          gameSystem: systemEntry(campaign.gameSystem).id,
+          // As stored, which is how the campaign's own routes answer it: the
+          // id of an installed system, a package's included, or none.
+          gameSystem: campaign.gameSystem,
           chatCooldownEnabled: campaign.chatCooldownEnabled,
           chatCooldownSeconds: campaign.chatCooldownSeconds,
           playersMayDraw: campaign.playersMayDraw,
