@@ -27,7 +27,8 @@ import { listLeftCampaigns, getLeftCampaign, getLeftCampaignNote, getLeftCampaig
 import { leftNotesDownloadLimiter } from '../middleware/leftNotesDownloadLimiter';
 import { CampaignRole, type Prisma } from '@prisma/client';
 import { normaliseRole } from '../legacy/gameSystemAliases';
-import { systemEntry } from '../game-systems/registry';
+import { systemEntry, systemIsOffered } from '../game-systems/registry';
+import { GAME_SYSTEM_NOT_SUPPORTED, isSupportedGameSystem } from '../game-systems';
 import { errorMessage } from '../utils/errors';
 import { inSerializableTransaction } from '../utils/serializable';
 import { toJson, readJsonObject } from '../utils/prisma-json';
@@ -228,6 +229,13 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       });
     }
     const { name, description, gameSystem } = parsed.data;
+
+    // A new campaign takes only a system that is offered: one CozyVTT ships,
+    // or an enabled package. A disabled package is answered as one that is
+    // not installed.
+    if (gameSystem && !systemIsOffered(gameSystem)) {
+      return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
+    }
 
     // Create campaign with default vibe settings and optional gameSystem
     const campaign = await prisma.campaign.create({
@@ -468,6 +476,10 @@ export interface CampaignSettingsUpdatedBroadcast {
   playersMayDraw: boolean;
 }
 
+/** What a campaign answers a change of its game system to or from an installed package. */
+const CAMPAIGN_SYSTEM_FIXED =
+  'A campaign cannot be changed to or from a game system an administrator installed. Make a new campaign instead.';
+
 /**
  * PUT /api/campaigns/:campaignId
  * Update campaign settings
@@ -504,6 +516,22 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     // Handle gameSystem update
     if (gameSystem !== undefined) {
+      const stored = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { gameSystem: true } });
+      const from = stored?.gameSystem ?? null;
+      if (gameSystem !== from) {
+        // A package that is not offered is answered as one that is not installed.
+        if (gameSystem !== null && !systemIsOffered(gameSystem)) {
+          return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
+        }
+        // A campaign takes a package when it is made, and keeps the system it
+        // was made with: whatever names an installed package on either side,
+        // one the registry does not hold included, is refused.
+        const isPackage = (system: string | null): boolean => system !== null && !isSupportedGameSystem(system);
+        if (isPackage(from) || isPackage(gameSystem)) {
+          return res.status(400).json({ error: 'Validation Error', message: CAMPAIGN_SYSTEM_FIXED });
+        }
+      }
+
       // Changing the system under existing characters is allowed, but logged.
       const characterCount = await prisma.character.count({
         where: { campaignId },

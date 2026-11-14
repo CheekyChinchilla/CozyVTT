@@ -5,7 +5,7 @@
  */
 
 import { z } from 'zod';
-import { GameSystemSchema } from './gameSystem';
+import { BuiltInGameSystemSchema } from './gameSystem';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { ImportVibeSettingsSchema } from './campaigns';
 import { SPIRIT_STYLE_PATTERN } from '../utils/styleAllowlists';
@@ -88,11 +88,13 @@ const ImportConditionsSchema = z
 const StatBlockSchema = NpcStatBlockSchema;
 
 /**
- * A game system CozyVTT supports. The importer checks it on its own and
+ * A game system CozyVTT ships. The importer checks it on its own and
  * imports the campaign or creature with none when it is not one, so an
- * unknown name costs nothing else.
+ * unknown name costs nothing else. The id of an installed package is not
+ * one: an archive carries no package, so a campaign that names one is
+ * imported with no system and a line in the report.
  */
-export const ImportGameSystemSchema = GameSystemSchema.nullable().optional();
+export const ImportGameSystemSchema = BuiltInGameSystemSchema.nullable().optional();
 
 // ── Manifest ────────────────────────────────────────────────────────────────
 
