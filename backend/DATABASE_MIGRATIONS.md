@@ -488,7 +488,9 @@ Checks every character against its game system's rules the way a save does,
 after moving older fields as a save does, and lists each one the server would
 refuse, with its id and the fields at fault. A Horror d100 sheet still in the
 shape before 1.7.0 is judged converted, as the server answers and saves it.
-Nothing is written.
+A character of an installed game system package is judged by the package,
+which the script loads as the server does; one whose package cannot be read
+is listed with "Unknown game system". Nothing is written.
 
 ```bash
 npm run validate:characters                          # every character

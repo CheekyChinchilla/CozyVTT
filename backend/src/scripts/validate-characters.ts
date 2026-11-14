@@ -32,6 +32,7 @@ import {
   SUPPORTED_GAME_SYSTEMS, type GameSystem, type SupportedGameSystem,
 } from '../game-systems';
 import { validateCharacterData } from '../validators/game-systems';
+import { loadInstalledSystems } from '../services/loadedGameSystems';
 import { LEGACY_GAME_SYSTEMS } from '../legacy/gameSystemAliases';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import { systemEntry } from '../game-systems/registry';
@@ -140,7 +141,8 @@ export async function validateCharacters(
     validCharacters: 0,
     invalidCharacters: 0,
     noGameSystem: 0,
-    systemBreakdown: {},
+    // With nothing every object has: a package's id may be the name of such a member.
+    systemBreakdown: Object.create(null) as ValidationReport['systemBreakdown'],
     issues: [],
   };
 
@@ -355,6 +357,9 @@ async function main(prisma: PrismaClient): Promise<number> {
     return 0;
   }
 
+  // A character of an installed game system package is judged by the
+  // package, which the registry holds only once it is loaded.
+  await loadInstalledSystems(prisma);
   const report = await validateCharacters(prisma, { gameSystem: parsed.gameSystem, verbose: parsed.verbose });
   printReport(report, parsed);
   if (parsed.export) exportValidationIssues(report, 'validation-report.json');
