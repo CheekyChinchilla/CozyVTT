@@ -41,6 +41,8 @@ import {
 import { TOKEN_LIMITS } from '../tokenLimits';
 import { GameSystemSchema } from '../gameSystem';
 import { RETIRED_GAME_SYSTEM } from '../../legacy/retiredGameSystem';
+import { LEGACY_GAME_SYSTEMS } from '../../legacy/gameSystemAliases';
+import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
 import type { SystemPackage } from '../../utils/rules/packageDefinition';
 
 export { PACKAGE_RESOURCE_PARTS } from '../../utils/rules/packageSheet';
@@ -85,15 +87,30 @@ export const SCHEMA_REASONS = {
   blank: 'This cannot be blank.',
 } as const;
 
+/** An id with its letter case, hyphens and underscores taken away: what two ids share when a person would read them as one. */
+const squashed = (id: string): string => id.toLowerCase().replace(/[-_]/g, '');
+
+/** Each built-in system's value, and each value an older version gave one, squashed. */
+const BUILT_IN_NAMES: ReadonlySet<string> = new Set(
+  [...BUILT_IN_SYSTEM_IDS, ...Object.keys(LEGACY_GAME_SYSTEMS), RETIRED_GAME_SYSTEM].map(squashed),
+);
+
 /**
  * Whether a package's id would be taken for a built-in system: its value or
- * an older version's value for it, in any letter case, with hyphens for the
- * underscores those values have.
+ * an older version's value for it, once letter case, hyphens and
+ * underscores are all set aside.
  */
 function namesBuiltInSystem(id: string): boolean {
-  const asStored = id.toUpperCase().replace(/-/g, '_');
-  return asStored === RETIRED_GAME_SYSTEM || GameSystemSchema.safeParse(asStored).success;
+  return BUILT_IN_NAMES.has(squashed(id)) || GameSystemSchema.safeParse(id.toUpperCase().replace(/-/g, '_')).success;
 }
+
+/**
+ * Package ids the app would take for something else: the ways no system is
+ * written (`null`, `undefined`, `none`), the sheet a character with no
+ * system has (`flexible`), the administrator's own route beside the ids
+ * (`preview`), and what a form writes for yes and no.
+ */
+export const PACKAGE_RESERVED_PACKAGE_IDS: readonly string[] = ['null', 'undefined', 'none', 'flexible', 'preview', 'true', 'false'];
 
 /** A custom issue raised by a check on a text. */
 function refuse(ctx: z.RefinementCtx, message: string): void {
@@ -108,6 +125,7 @@ const unionReason = (reason: string) => ({
 const packageId = z.string().superRefine((value, ctx) => {
   if (namesBuiltInSystem(value)) refuse(ctx, SCHEMA_REASONS.builtInId);
   else if (!PACKAGE_ID_PATTERN.test(value)) refuse(ctx, SCHEMA_REASONS.packageId);
+  else if (PACKAGE_RESERVED_PACKAGE_IDS.includes(value)) refuse(ctx, SCHEMA_REASONS.reservedId);
 });
 
 /** The id of a section, field, column, fixed row or preset. */
