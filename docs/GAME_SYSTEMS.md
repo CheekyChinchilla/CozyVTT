@@ -92,7 +92,7 @@ A sheet is read by the whole table, its player included, so a field meant for th
 - **Moving.** A character entering a campaign it was not in (assigned to another campaign, or brought in when its owner accepts an invitation) loses it, and so does a copy. The notes were the last campaign's GM's, and a player who moved their character into a campaign they run would otherwise be its GM and read them.
 - **Templates.** A template is read by every user, so publishing or saving one stores it without the field, whoever saves it, the GM and a template editor included. A template also never keeps the sheet's `playerName`: a character made from it is given its own owner's.
 
-The notes stay inside the stored sheet, so an instance backup keeps them. A campaign export carries no character sheets at all, and a character's JSON export, made from `GET /api/characters/:id`, holds the notes only when the person exporting is the character's GM. To give another system such a field, name it in that system's `gmOnlyFields`; every route already goes through the helpers, which handle every key a system lists. A key is one the sheet holds itself: a name every object answers to, such as `constructor`, is a key only where the sheet has it.
+The notes stay inside the stored sheet, so an instance backup keeps them. A campaign export carries no character sheets at all, and a character's JSON export, made from `GET /api/characters/:id`, holds the notes only when the person exporting is the character's GM. To give another system such a field, name it in that system's `gmOnlyFields`; every route already goes through the helpers, which handle every key a system lists. In a system CozyVTT ships, such a field is text: its GM is sent an empty string for one not yet written. A key is one the sheet holds itself: a name every object answers to, such as `constructor`, is a key only where the sheet has it.
 
 A [package's entry](#a-packages-registry-entry) lists every stored part marked `gmOnly`, of any kind (a text, a resource, a table), and the same rules apply to each. Its GM is sent the sheet as stored, with nothing written in for a part not yet filled in: the package describes what an empty part is.
 
@@ -482,7 +482,7 @@ Add the system to `BUILT_IN_RULES` in `utils/rules/systemRules.ts`. The file is 
 | Member | What to give |
 |---|---|
 | `nameField` | The sheet field holding the character's own name, `characterName` in every system so far. Creating a character writes its name into that field, and saving the sheet copies the field back to the character's name |
-| `gmOnlyFields` | The top-level sheet fields only the campaign's GM reads and writes, usually none; each one listed is kept to the GM ([GM's Notes](#a-field-only-the-gm-sees-gms-notes)) |
+| `gmOnlyFields` | The top-level sheet fields only the campaign's GM reads and writes, usually none; each one listed is kept to the GM, and in a system CozyVTT ships each is text ([GM's Notes](#a-field-only-the-gm-sees-gms-notes)) |
 | `hitPoints` | Where the sheet keeps hit points and how they change, or `null` for a sheet that keeps none (below) |
 | `hitPointMaximum` | The most hit points a sheet says its character has, or `null` when it says none. `hitPointsIn(field, temporary, stopsAtZero)` in the same file gives this and `hitPoints` together for a sheet that writes its maximum in the block |
 | `hitDice` | Whether the sheet tracks hit dice a player spends |

@@ -184,6 +184,25 @@ describe('reading a sheet', () => {
     expect(report.status).toBe(200);
     expect(report.body).toEqual({ isValid: true });
   });
+
+  it('judges the whole sheet for an owner who is its GM', async () => {
+    const character = await prisma.character.create({
+      data: { userId: gm.id, campaignId, name: 'Maren Tolk', gameSystem: SYSTEM, data: toJson({ ...OPEN_VALUES, favour: 'not a resource', gm_notes: 7 }) },
+    });
+    const report = await gm.agent.get(`/api/characters/${character.id}/validate`);
+    expect(report.status).toBe(200);
+    expect(report.body.isValid).toBe(false);
+    expect((report.body.errors as Array<{ path: string }>).map((issue) => issue.path.split('.')[0]).sort()).toEqual(['favour', 'gm_notes']);
+  });
+
+  it('answers the GM who takes it out of the campaign with none of them: it has no GM then', async () => {
+    const id = await packageCharacter();
+    const taken = await gm.agent.post(`/api/characters/${id}/assign`).send({ campaignId: null });
+    expect(taken.status).toBe(200);
+    expect(taken.body.character.data).toEqual(OPEN_VALUES);
+    expectNothingOfTheGms(taken.body);
+    expect(await storedSheet(id)).toEqual(gmOnlySheet());
+  });
 });
 
 describe('saving a sheet', () => {
@@ -330,6 +349,16 @@ describe('a template', () => {
       expectNothingOfTheGms(read.body);
       expect(read.body.data).toMatchObject({ grit: 40, story: 'Born on the tide flats' });
     }
+  });
+
+  it('is listed without its sheet', async () => {
+    const id = await storedTemplate();
+    const template = await prisma.characterTemplate.findUniqueOrThrow({ where: { id } });
+    const list = await other.agent.get('/api/character-templates').query({ search: template.name });
+    expect(list.status).toBe(200);
+    expect((list.body.templates as Array<{ id: string }>).map((each) => each.id)).toContain(id);
+    expectNothingOfTheGms(list.body);
+    for (const listed of list.body.templates) expect(listed).not.toHaveProperty('data');
   });
 
   it('stores none of them when it is saved', async () => {

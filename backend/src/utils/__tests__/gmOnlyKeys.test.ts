@@ -86,6 +86,12 @@ describe('a package with three parts for the GM only', () => {
       expect(sheetKeepingGmNotes(entry, sent, ['tools'])).toEqual(OPEN_VALUES);
     });
 
+    it('writes the kept ones last, in the order the system lists them, wherever the stored sheet has them', () => {
+      const stored = { favour: { current: 2 }, name: 'Maren Tolk', gm_notes: 'kept', tools: [] };
+      const kept = sheetKeepingGmNotes(entry, { grit: 45, name: 'Maren Tolk' }, stored) as Record<string, unknown>;
+      expect(Object.keys(kept)).toEqual(['grit', 'name', 'tools', 'gm_notes', 'favour']);
+    });
+
     it('keeps a stored value of any kind, an empty or a null one too', () => {
       const stored = { tools: [], gm_notes: '', favour: null };
       expect(sheetKeepingGmNotes(entry, { name: 'Maren Tolk', gm_notes: 'x' }, stored)).toEqual({ name: 'Maren Tolk', ...stored });
