@@ -442,6 +442,22 @@
     },
     {
       "method": "GET",
+      "path": "/api/game-systems",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/game-systems/:id/definition",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/campaigns/left",
       "handlers": [
         "requireAuth",
@@ -1710,6 +1726,11 @@
     {
       "name": "router",
       "path": "/api/admin",
+      "route": false
+    },
+    {
+      "name": "router",
+      "path": "/api/game-systems",
       "route": false
     },
     {

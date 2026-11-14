@@ -38,6 +38,7 @@ import tokenTemplateRoutes from './routes/tokenTemplates';
 import adminRoutes from './routes/admin';
 import adminStorageRoutes from './routes/adminStorage';
 import adminGameSystemRoutes from './routes/adminGameSystems';
+import gameSystemRoutes from './routes/gameSystems';
 import configRoutes from './routes/config';
 import { prisma } from './config/database';
 import { positiveIntegerFromEnv } from './config/env';
@@ -232,6 +233,9 @@ export function createApp(options: AppOptions): express.Express {
   app.use('/api/admin', adminRoutes);
   app.use('/api/admin', adminStorageRoutes);
   app.use('/api/admin', adminGameSystemRoutes);
+
+  // Game systems for the page: the list to choose from, and a package's definition
+  app.use('/api/game-systems', gameSystemRoutes);
 
   // Campaigns
   app.use('/api/campaigns', campaignRoutes);

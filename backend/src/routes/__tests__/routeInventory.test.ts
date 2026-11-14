@@ -191,6 +191,8 @@ const TESTED: Record<string, string> = {
   'PUT /api/admin/game-systems/:id': 'routes/__tests__/adminGameSystems.e2e.test.ts',
   'PATCH /api/admin/game-systems/:id': 'routes/__tests__/adminGameSystems.e2e.test.ts',
   'DELETE /api/admin/game-systems/:id': 'routes/__tests__/adminGameSystems.e2e.test.ts',
+  'GET /api/game-systems': 'routes/__tests__/gameSystems.e2e.test.ts',
+  'GET /api/game-systems/:id/definition': 'routes/__tests__/gameSystems.e2e.test.ts',
   'GET /api/campaigns/admin/all': 'routes/__tests__/adminRoutes.e2e.test.ts',
   'GET /api/campaigns': 'routes/__tests__/characterAndCampaignCreate.e2e.test.ts',
   'POST /api/campaigns': 'routes/__tests__/characterAndCampaignCreate.e2e.test.ts',
