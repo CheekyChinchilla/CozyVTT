@@ -14,7 +14,7 @@
 
 import request from 'supertest';
 import type express from 'express';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { createPrismaClient } from '../../config/prismaClient';
 import { createIsolatedSchema, type IsolatedSchema } from '../../__tests__/helpers/isolatedSchema';
 import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
@@ -108,6 +108,56 @@ it('a creature made on it, and one changed to it', async () => {
   const changed = await gm.put(`/api/campaigns/${campaignId}/creatures/${plain.body.id}`).send({ gameSystem: system });
   expect(changed.status).toBe(400);
   expect(changed.body).toEqual(refusal);
+});
+
+describe('a row that already names a system whose row is gone', () => {
+  // The second system: the last test gives the first its row.
+  const [, gone] = BUILT_IN_SYSTEM_IDS;
+
+  /** Runs `write` with the database's foreign keys set aside, as nothing in the app can. */
+  const unchecked = async <T>(write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+    db.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+      return write(tx);
+    });
+
+  it('a character copied', async () => {
+    const user = await db.user.findFirstOrThrow();
+    const original = await unchecked((tx) => tx.character.create({ data: { userId: user.id, name: 'Left behind', gameSystem: gone, data: {} } }));
+    const res = await gm.post(`/api/characters/${original.id}/copy`).send({});
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual(refusal);
+    expect(await db.character.count({ where: { gameSystem: gone } })).toBe(1);
+  });
+
+  it('a creature duplicated', async () => {
+    const original = await unchecked((tx) => tx.creatureTemplate.create({ data: { name: 'Left behind', gameSystem: gone, statBlock, source: 'srd' } }));
+    const res = await gm.post(`/api/campaigns/${campaignId}/creatures/${original.id}/duplicate`).send({});
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual(refusal);
+    expect(await db.creatureTemplate.count({ where: { gameSystem: gone } })).toBe(1);
+  });
+
+  it('a campaign imported from an archive that names it', async () => {
+    const user = await db.user.findFirstOrThrow();
+    const named = await unchecked(async (tx) => {
+      const campaign = await tx.campaign.create({ data: { name: 'Archived', ownerId: user.id, vibeSettings: {}, gameSystem: gone } });
+      await tx.campaignMembership.create({ data: { userId: user.id, campaignId: campaign.id, role: 'GM', characterIds: [] } });
+      return campaign;
+    });
+    const exported = await gm.get(`/api/campaigns/${named.id}/export`).buffer(true).parse((res, done) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => done(null, Buffer.concat(chunks)));
+    });
+    expect(exported.status).toBe(200);
+    const before = await db.campaign.count();
+
+    const res = await gm.post('/api/campaigns/import').attach('file', exported.body as Buffer, 'archived.cozyvtt');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Import Failed', message: 'The archive names a game system that is not installed on this server, so nothing was imported.' });
+    expect(await db.campaign.count()).toBe(before);
+  });
 });
 
 it('and each goes through once the row is there', async () => {
