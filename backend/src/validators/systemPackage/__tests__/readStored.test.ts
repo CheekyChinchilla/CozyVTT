@@ -1,0 +1,68 @@
+/**
+ * A package already parsed, as a stored row holds one, is read by every
+ * stage but the ones about a file's bytes and text: a package the reader
+ * accepted from a file is accepted again from its row, whatever length its
+ * text has when written out again.
+ */
+
+import { bytesOf, exampleCopy, REFUSED } from '../__fixtures__/refused/cases';
+import { largePackageFile } from '../__fixtures__/largePackage';
+import type { JsonValue } from '../canonical';
+import { PACKAGE_MAX_BYTES } from '../../game-systems/sheetLimits';
+import { readStoredPackage, readSystemPackage } from '../read';
+
+const accepted = (bytes: Buffer) => {
+  const read = readSystemPackage(bytes);
+  if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+  return read;
+};
+
+/** A value as the database gives a stored definition back. */
+const asStored = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+
+it('reads the example as its file is read', () => {
+  const fromFile = accepted(bytesOf(exampleCopy()));
+  const fromRow = readStoredPackage(asStored(fromFile.definition));
+  expect(fromRow).toEqual(fromFile);
+});
+
+it('reads a package whose file was at the limit and whose text is longer written out again', () => {
+  const bytes = largePackageFile('large-package');
+  expect(bytes.length).toBe(PACKAGE_MAX_BYTES);
+  const fromFile = accepted(bytes);
+  expect(Buffer.byteLength(JSON.stringify(fromFile.definition))).toBeGreaterThan(PACKAGE_MAX_BYTES);
+
+  const fromRow = readStoredPackage(asStored(fromFile.definition));
+  expect(fromRow.ok).toBe(true);
+  if (fromRow.ok) expect(fromRow.checksum).toBe(fromFile.checksum);
+});
+
+it('refuses whatever the reader refuses in a file once it is parsed', () => {
+  let tried = 0;
+  for (const refused of REFUSED) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(refused.bytes.toString('utf8'));
+    } catch {
+      continue;
+    }
+    // What is refused for the file's size alone is not a fault of the package.
+    if (refused.bytes.length > PACKAGE_MAX_BYTES) continue;
+    tried++;
+    const read = readStoredPackage(parsed);
+    expect({ name: refused.name, ok: read.ok }).toEqual({ name: refused.name, ok: false });
+  }
+  expect(tried).toBeGreaterThan(50);
+});
+
+it('never throws, and refuses what is no package', () => {
+  let deep: JsonValue = 1;
+  for (let i = 0; i < 100_000; i++) deep = [deep];
+  const cyclic: Record<string, unknown> = {};
+  cyclic.self = cyclic;
+  for (const odd of [null, undefined, 7, 'text', [], {}, deep, { ...exampleCopy(), sheet: deep }, cyclic, new Date(), () => 1]) {
+    const read = readStoredPackage(odd);
+    expect(read.ok).toBe(false);
+    if (!read.ok) expect(read.issues.length).toBeGreaterThan(0);
+  }
+});

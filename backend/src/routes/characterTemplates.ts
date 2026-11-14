@@ -39,6 +39,7 @@ import { toJson } from '../utils/prisma-json';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { holdOwnerCreates } from '../utils/ownerLimit';
 import logger from '../utils/logger';
+import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { escapeLikePattern } from '../utils/likePattern';
 
 const router = Router();
@@ -355,6 +356,8 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     if (error instanceof TemplateLimitReached) {
       return res.status(400).json({ error: 'Validation Error', message: TEMPLATE_LIMIT_REACHED });
     }
+    const unknownSystem = unknownGameSystemRefusal(error);
+    if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error creating character template', { err: error });
     return res
       .status(500)

@@ -113,6 +113,8 @@ describe('every admin route', () => {
         return agent.post(concrete).send({});
       case 'PUT':
         return agent.put(concrete).send({});
+      case 'PATCH':
+        return agent.patch(concrete).send({});
       case 'DELETE':
         return agent.delete(concrete);
       default:

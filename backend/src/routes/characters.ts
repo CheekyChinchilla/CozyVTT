@@ -26,6 +26,7 @@ import {
 } from '../utils/gmNotes';
 import { resendInitiative } from '../websocket/handlers/initiative';
 import logger from '../utils/logger';
+import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { cutText } from '../utils/cutText';
 import { readTokens, toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
@@ -303,6 +304,8 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     if (error instanceof CharacterLimitReached) {
       return res.status(400).json({ error: 'Validation Error', message: CHARACTER_LIMIT_REACHED });
     }
+    const unknownSystem = unknownGameSystemRefusal(error);
+    if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error creating character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1237,6 +1240,8 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
     if (error instanceof CharacterLimitReached) {
       return res.status(400).json({ error: 'Validation Error', message: CHARACTER_LIMIT_REACHED });
     }
+    const unknownSystem = unknownGameSystemRefusal(error);
+    if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error copying character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

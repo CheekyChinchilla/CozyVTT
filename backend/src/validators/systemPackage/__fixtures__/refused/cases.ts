@@ -118,7 +118,13 @@ const builtInIds: RefusedCase[] = [...SUPPORTED_GAME_SYSTEMS, ...Object.keys(LEG
   changed(`id equal to built-in value ${index}, as stored`, (pkg) => put(pkg, 'id', value), [['id', BUILT_IN_ID]]),
   changed(`id equal to built-in value ${index}, in lower case`, (pkg) => put(pkg, 'id', value.toLowerCase()), [['id', BUILT_IN_ID]]),
   changed(`id equal to built-in value ${index}, in lower case with hyphens`, (pkg) => put(pkg, 'id', value.toLowerCase().replace(/_/g, '-')), [['id', BUILT_IN_ID]]),
+  changed(`id equal to built-in value ${index}, in lower case with nothing between its words`, (pkg) => put(pkg, 'id', value.toLowerCase().replace(/_/g, '')), [['id', BUILT_IN_ID]]),
+  changed(`id equal to built-in value ${index}, with its words run together and a hyphen and an underscore elsewhere`, (pkg) => put(pkg, 'id', value.toLowerCase().replace(/_/g, '').replace(/^(.)(.)/, '$1-$2_')), [['id', BUILT_IN_ID]]),
 ]);
+
+/** Ids the app would take for something else: no system, a Flexible sheet, a route of its own, a value JSON or a form writes. */
+const misreadIds: RefusedCase[] = ['null', 'undefined', 'none', 'flexible', 'preview', 'true', 'false'].map((value) =>
+  changed(`id the app would misread: ${value}`, (pkg) => put(pkg, 'id', value), [['id', RESERVED_ID]]));
 
 export const REFUSED: RefusedCase[] = [
   // ── The file itself ────────────────────────────────────────────────────
@@ -335,6 +341,7 @@ export const REFUSED: RefusedCase[] = [
   changed('bad package id: capitals', (pkg) => put(pkg, 'id', 'Brine-And-Bellows'), [['id', BAD_PACKAGE_ID]]),
   changed('bad package id: 41 characters', (pkg) => put(pkg, 'id', 'b'.repeat(41)), [['id', BAD_PACKAGE_ID]]),
   ...builtInIds,
+  ...misreadIds,
   ...['retired', 'converted', 'sections', 'constructor', 'prototype', 'id'].map((id) =>
     changed(`reserved id: ${id}`, (pkg) => put(pkg, 'sheet.sections.6.id', id), [['sheet.sections.6.id', RESERVED_ID]])),
   changed('reserved id: a column', (pkg) => put(pkg, `${TOOLS}.columns.0.id`, 'id'), [[`${TOOLS}.columns.0.id`, RESERVED_ID]]),
