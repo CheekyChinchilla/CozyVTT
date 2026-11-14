@@ -249,6 +249,24 @@ describe('readSystemPackage', () => {
     });
   });
 
+  it('refuses both of two files that differ only in the first value of a key written twice', () => {
+    const text = JSON.stringify(exampleCopy());
+    const repeated = [{ path: 'presets.1.data.grit', reason: 'This key is written more than once in its object.' }];
+    expect(readSystemPackage(Buffer.from(text.replace('"grit":40', '"grit":1,"grit":40')))).toEqual({ ok: false, issues: repeated });
+    expect(readSystemPackage(Buffer.from(text.replace('"grit":40', '"grit":99,"grit":40')))).toEqual({ ok: false, issues: repeated });
+  });
+
+  it('lists no more keys written twice than its limit', () => {
+    const fields = Array.from({ length: 80 }, (_, index) => `{"id":"f${index}","label":"a","label":"b","type":"text"}`).join(',');
+    const text = JSON.stringify(exampleCopy()).replace('{"id":"name","label":"Name","type":"text"}', `{"id":"name","label":"Name","type":"text"},${fields}`);
+    const result = readSystemPackage(Buffer.from(text));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues).toHaveLength(PACKAGE_ISSUES_LISTED);
+    expect(result.issues[0]).toEqual({ path: 'sheet.sections.0.fields.1.label', reason: 'This key is written more than once in its object.' });
+    expect(result.issues[49].path).toBe('sheet.sections.0.fields.50.label');
+  });
+
   it('lists no more issues than its limit', () => {
     const pkg = exampleCopy();
     const fields = at(pkg, 'sheet.sections.1.fields');
@@ -338,6 +356,7 @@ describe('a file built to exhaust the reader', () => {
   };
   const TOO_MANY_VALUES = [{ path: '', reason: 'The file holds more than 200,000 values, more than a package can use.' }];
   const notAnObject = (path: string) => ({ path, reason: 'This must be an object.' });
+  const REPEATED = (path: string) => ({ path, reason: 'This key is written more than once in its object.' });
 
   const cases: [string, string, { path: string; reason: string }[]][] = [
     ['500,000 zeros where fields go', group(`${'0,'.repeat(500_000)}0`), TOO_MANY_VALUES],
@@ -362,6 +381,27 @@ describe('a file built to exhaust the reader', () => {
         { path: 'dice', reason: 'This key is missing.' },
         ...Array.from({ length: 45 }, (_, index) => ({ path: `sheet.sections.0.fields.${index}`, reason: 'This must be an object.' })),
       ],
+    ],
+    ['150,000 writings of one key', `{"cozyVttPackage":1,${'"a":0,'.repeat(149_999)}"a":0}`, [REPEATED('a')]],
+    [
+      '40,000 objects that each write a key twice',
+      `{"cozyVttPackage":1,"a":[${'{"b":0,"b":0},'.repeat(39_999)}{"b":0,"b":0}]}`,
+      Array.from({ length: 50 }, (_, index) => REPEATED(`a.${index}.b`)),
+    ],
+    [
+      'objects of 1,100 keys one inside the other as deep as the limit, the innermost writing a key twice',
+      `${`{${Array.from({ length: 1099 }, (_, index) => `"k${index}":0`).join(',')},"n":`.repeat(31)}{"a":0,"a":0}${'}'.repeat(31)}`,
+      [REPEATED(`${'n.'.repeat(31)}a`)],
+    ],
+    [
+      '30 keys of 5,000 characters each written as an escape, the last of them twice',
+      `{"cozyVttPackage":2,${Array.from({ length: 30 }, (_, index) => `"${'\\u0061'.repeat(4999)}${String.fromCharCode(0x62 + (index % 20))}${index}":0`).join(',')},"${'a'.repeat(4999)}${String.fromCharCode(0x62 + 9)}29":0}`,
+      [REPEATED(`"${'a'.repeat(60)}..."`)],
+    ],
+    [
+      '90,000 keys with nothing written twice, in objects as wide as the format has',
+      `{"cozyVttPackage":2,"a":[${Array.from({ length: 82 }, () => `{${Array.from({ length: 1100 }, (_, index) => `"k${index}":0`).join(',')}}`).join(',')}]}`,
+      [{ path: 'cozyVttPackage', reason: 'This version of CozyVTT reads package format 1.' }],
     ],
     // Fewer commas than the limit, so only the count of the parsed file finds it.
     ['100,001 lists of one value', `{"cozyVttPackage":1,"a":[${'[0],'.repeat(100_000)}[0]]}`, TOO_MANY_VALUES],

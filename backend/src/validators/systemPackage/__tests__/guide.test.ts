@@ -45,6 +45,20 @@ describe('the package authors\' guide', () => {
     expect(readSystemPackage(Buffer.from(printed[1], 'utf8'))).toMatchObject({ ok: true });
   });
 
+  it('says a key written twice in one object is refused, an escape read as the key it spells, as they are', () => {
+    const row = /^\| No object writes the same key twice \| `(.+?)` in one object\. .+ `"(.+?)"` beside `"label"` is the same key twice \|$/m.exec(section('## The file'));
+    if (!row) throw new Error('the guide has no rule for a key written twice');
+    const [, twice, escaped] = row;
+    expect(escaped).toBe('\\u006cabel');
+    const example = exampleBytes.toString('utf8');
+    const repeated = { ok: false, issues: [{ path: 'sheet.sections.0.fields.0.label', reason: 'This key is written more than once in its object.' }] };
+    for (const written of [twice, `"label": "Name", "${escaped}": "Might"`]) {
+      const text = example.replace('"label": "Name"', written);
+      expect(text).not.toBe(example);
+      expect(readSystemPackage(Buffer.from(text, 'utf8'))).toEqual(repeated);
+    }
+  });
+
   it('gives every limit as the code has it', () => {
     const rows = new Map(
       [...section('## Limits').matchAll(/^\| (.+?) \| (.+?) \|$/gm)].map((row) => [row[1], row[2]] as const),

@@ -4,7 +4,8 @@
  *
  * The file is hostile whoever uploads it. It is held to its size, then to
  * being UTF-8, then to its nesting and a first count of its values, before
- * anything parses it; then to how many values it holds exactly and how
+ * anything parses it, and its text is looked through for a key one object
+ * writes twice; then to how many values it holds exactly and how
  * long its lists are; then to the keys and
  * text no package may hold; then to the format, a part at a time (shape.ts,
  * schema.ts); then to what one part says of another (check.ts); then to its
@@ -24,6 +25,7 @@ import {
   PACKAGE_MAX_LOOKUP_ROWS, PACKAGE_MAX_OPTIONS, PACKAGE_MAX_PRESETS, PACKAGE_MAX_SECTIONS, PACKAGE_MAX_VALUES,
 } from '../game-systems/sheetLimits';
 import { JSON_DEPTH_MAX, jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '../../utils/jsonDepth';
+import { jsonRepeatedKeys } from '../../utils/jsonRepeatedKeys';
 import { canonicalJson, packageChecksum, type JsonValue } from './canonical';
 import { checkPackage } from './check';
 import { checkFormulas } from './formulas';
@@ -51,6 +53,7 @@ const REASONS = {
   tooDeep: `The file nests more than ${JSON_DEPTH_MAX} levels deep, far deeper than a package needs.`,
   notJson: 'The file is not readable JSON.',
   tooManyValues: `The file holds more than ${count(PACKAGE_MAX_VALUES)} values, more than a package can use.`,
+  repeatedKey: 'This key is written more than once in its object.',
   notObject: 'A package is one JSON object.',
   forbiddenKey: 'A key cannot be named __proto__, constructor or prototype.',
   controlCharacter: 'Text cannot hold control characters, apart from line breaks and tabs.',
@@ -242,12 +245,21 @@ function read(bytes: Buffer): PackageReadResult {
   // exact count is made once it is (sizeIssue).
   if (jsonHoldsMoreValuesThan(text, PACKAGE_MAX_VALUES)) return refused([issue([], REASONS.tooManyValues)]);
 
+  // Looked for in the text, which is all that shows them: JSON.parse keeps
+  // the last of a key's values and drops the rest, so two files that differ
+  // in a dropped one would be one package with one checksum. The text is no
+  // deeper than the limit by now. An object wider than the format's widest
+  // is not looked at past that many keys; its width refuses it below
+  // (sizeIssue). What is found is believed once the text is known to be JSON.
+  const repeated = jsonRepeatedKeys(text, { maxDepth: JSON_DEPTH_MAX, maxKeys: PACKAGE_WIDEST_OBJECT, listed: PACKAGE_ISSUES_LISTED });
+
   let root: JsonValue;
   try {
     root = JSON.parse(text) as JsonValue;
   } catch {
     return refused([issue([], REASONS.notJson)]);
   }
+  if (repeated.length > 0) return refused(repeated.map((path) => issue(path, REASONS.repeatedKey)));
   return readParsed(root);
 }
 
@@ -328,8 +340,9 @@ function readStored(definition: unknown): PackageReadResult {
 
 /**
  * A package already parsed, as a stored row holds one, read by every stage
- * but those about a file's bytes and text: its size, its encoding, and the
- * nesting and first count made on the text. The value is held to the same
+ * but those about a file's bytes and text: its size, its encoding, the
+ * nesting and first count made on the text, and the look for a key written
+ * twice, which no parsed value holds. The value is held to the same
  * nesting and the same count of values instead, so what a file's package
  * passes, its stored copy passes, however long its text is written out
  * again (`1e8` in a file is `100000000` in the copy). Answers as

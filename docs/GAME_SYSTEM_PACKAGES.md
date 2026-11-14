@@ -39,6 +39,7 @@ A package is a single text file in **JSON**, a common way to write structured da
 |---|---|
 | The file is JSON, saved as UTF-8 (the usual encoding; most editors use it unless told otherwise) | A missing comma or quote, a comma after the last entry of a list, text saved in another encoding |
 | The file is one object | A file that is a list, or a bare text |
+| No object writes the same key twice | `"label": "Grit", "label": "Might"` in one object. A key written with an escape is the key it spells, so `"\u006cabel"` beside `"label"` is the same key twice |
 | It is no larger than 1 MB | Pasting whole rulebooks into it |
 | Objects and lists sit at most 32 levels inside one another | Not something a real package comes near |
 | Every key is one this guide names, spelled and capitalised the same way | `"Label"` for `"label"`, a key from another tool, a note to yourself |

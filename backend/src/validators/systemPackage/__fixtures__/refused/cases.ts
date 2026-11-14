@@ -19,6 +19,8 @@ export interface RefusedCase {
   name: string;
   bytes: Buffer;
   issues: PackageIssue[];
+  /** Refused only for how its text is written: a key written twice, which the file once parsed no longer shows. */
+  textOnly?: true;
 }
 
 type JsonObject = { [key: string]: JsonValue };
@@ -86,6 +88,17 @@ function raw(name: string, bytes: Buffer, issues: [string, string][]): RefusedCa
   return { name, bytes, issues: issues.map(([at_, reason]) => ({ path: at_, reason })) };
 }
 
+const REPEATED_KEY = 'This key is written more than once in its object.';
+
+/** The example as its text, with `change` made to the text: for what no parsed value can hold, such as a key written twice. */
+function written(name: string, change: (text: string) => string, issues: [string, string][]): RefusedCase {
+  const before = JSON.stringify(exampleCopy());
+  const after = change(before);
+  if (after === before) throw new Error(`"${name}" changes nothing of the example`);
+  const refused = raw(name, Buffer.from(after, 'utf8'), issues);
+  return issues.every(([, reason]) => reason === REPEATED_KEY) ? { ...refused, textOnly: true } : refused;
+}
+
 const times = <T>(count: number, make: (index: number) => T): T[] => Array.from({ length: count }, (_, index) => make(index));
 
 /** `depth` objects, one inside the other. */
@@ -139,6 +152,50 @@ export const REFUSED: RefusedCase[] = [
   raw('empty', Buffer.alloc(0), [['', 'The file is not readable JSON.']]),
   raw('a list', Buffer.from('[1, 2]'), [['', 'A package is one JSON object.']]),
   raw('a text', Buffer.from('"package"'), [['', 'A package is one JSON object.']]),
+  // ── A key written twice in one object ──────────────────────────────────
+  written('a key written twice at the top', (text) => text.replace('"version":"1.0.0"', '"version":"1.0.0","version":"2.0.0"'), [
+    ['version', REPEATED_KEY],
+  ]),
+  written('a key written twice with one value', (text) => text.replace('"tint":"blue"', '"tint":"blue","tint":"blue"'), [['tint', REPEATED_KEY]]),
+  written('a key written twice with other keys between, and spaces', (text) => text.replace(/\}$/, ' ,\n\t"id" : "another-id" }'), [
+    ['id', REPEATED_KEY],
+  ]),
+  written('a key written twice in an object inside a list', (text) => text.replace(
+    '{"id":"name","label":"Name","type":"text"}', '{"id":"name","label":"Name","label":"Other","type":"text"}',
+  ), [['sheet.sections.0.fields.0.label', REPEATED_KEY]]),
+  written('a key written the second time with an escape', (text) => text.replace('"version":"1.0.0"', '"version":"1.0.0","\\u0076ersi\\u006Fn":"2.0.0"'), [
+    ['version', REPEATED_KEY],
+  ]),
+  written('a key of the file\'s own written twice', (text) => text.replace('"grit":40', '"grit":40,"grit":41'), [['presets.1.data.grit', REPEATED_KEY]]),
+  written('a key that is no name written twice', (text) => text.replace('"grit":40', '"grit":40,"Bad key!":1,"Bad key!":2'), [
+    ['presets.1.data."Bad key?"', REPEATED_KEY],
+  ]),
+  written('a symbol as a key, written plainly and as its two escapes', (text) => text.replace('"grit":40', '"grit":40,"\\ud83d\\udd25":1,"\u{1f525}":2'), [
+    ['presets.1.data."??"', REPEATED_KEY],
+  ]),
+  written('a key written twice that no file may have at all', (text) => text.replace('"grit":40', '"grit":40,"__proto__":1,"__proto__":2'), [
+    ['presets.1.data.__proto__', REPEATED_KEY],
+  ]),
+  written('three keys written more than once, one of them three times', (text) => text
+    .replace('"grit":40', '"grit":40,"grit":41,"grit":42')
+    .replace('"tint":"blue"', '"tint":"blue","tint":"red"')
+    .replace('"version":"1.0.0"', '"version":"1.0.0","version":"1.0.0"'), [
+    ['version', REPEATED_KEY],
+    ['tint', REPEATED_KEY],
+    ['presets.1.data.grit', REPEATED_KEY],
+  ]),
+  written('a key written twice in a file with more wrong', (text) => text.replace('"tint":"blue"', '"tint":"mauve","tint":"blue","colour":1'), [
+    ['tint', REPEATED_KEY],
+  ]),
+  written('a key written twice in text that is not JSON', (text) => text.replace('"tint":"blue"', '"tint":"blue","tint":"blue",'), [
+    ['', 'The file is not readable JSON.'],
+  ]),
+  written('a key written twice in an object with too many keys', (text) => text.replace(
+    '"lookups":{', `"lookups":{${times(1101, (i) => `"k${i}":[]`).join(',')},"k0":[],`,
+  ), [['lookups.k0', REPEATED_KEY]]),
+  written('a key written twice past the most keys an object may have, which is refused for its keys', (text) => text.replace(
+    '"lookups":{', `"lookups":{${times(1101, (i) => `"k${i}":[]`).join(',')},"k1100":[],`,
+  ), [['lookups', 'No object in a package holds more than 1,100 keys.']]),
   raw('forbidden key at the top', file('forbidden-key-top.json'), [['__proto__', FORBIDDEN_KEY]]),
   raw('forbidden key nested', file('forbidden-key-nested.json'), [
     ['presets.0.data.a.constructor', FORBIDDEN_KEY],
