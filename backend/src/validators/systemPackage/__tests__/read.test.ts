@@ -256,6 +256,22 @@ describe('readSystemPackage', () => {
     expect(readSystemPackage(Buffer.from(text.replace('"grit":40', '"grit":99,"grit":40')))).toEqual({ ok: false, issues: repeated });
   });
 
+  it('refuses a file whose keys JSON.parse may take for one another', () => {
+    // After an object with a backslash for its second key, JSON.parse can
+    // read a key written as one escape in that place as the backslash. Read
+    // rightly or not, the file holds a backslash for a key and is refused.
+    const text = JSON.stringify(exampleCopy()).replace(
+      '"grit":40', '"grit":40,"tools":[{"id":"a","\\\\":1},{"id":"b","\\u0041":2},{"id":"c","\\n":3},{"id":"d","\\\\":4}]',
+    );
+    const result = readSystemPackage(Buffer.from(text));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues.map((issue) => issue.reason)).toEqual(result.issues.map(() => 'A key cannot hold a backslash.'));
+    const paths = result.issues.map((issue) => issue.path);
+    expect(paths).toContain('presets.1.data.tools.0."?"');
+    expect(paths).toContain('presets.1.data.tools.3."?"');
+  });
+
   it('lists no more keys written twice than its limit', () => {
     const fields = Array.from({ length: 80 }, (_, index) => `{"id":"f${index}","label":"a","label":"b","type":"text"}`).join(',');
     const text = JSON.stringify(exampleCopy()).replace('{"id":"name","label":"Name","type":"text"}', `{"id":"name","label":"Name","type":"text"},${fields}`);

@@ -108,6 +108,7 @@ function nested(depth: number): JsonValue {
   return value;
 }
 
+const BACKSLASH_KEY = 'A key cannot hold a backslash.';
 const FORBIDDEN_KEY = 'A key cannot be named __proto__, constructor or prototype.';
 const UNKNOWN_KEY = 'The format has no key of this name.';
 const BAD_ID = 'An id holds up to 40 lowercase letters, digits and underscores, and starts with a letter.';
@@ -201,6 +202,8 @@ export const REFUSED: RefusedCase[] = [
     ['presets.0.data.a.constructor', FORBIDDEN_KEY],
     ['presets.0.data.a.constructor.prototype', FORBIDDEN_KEY],
   ]),
+  changed('a backslash in a key', (pkg) => put(pkg, 'presets.1.data.a\\b', 1), [['presets.1.data."a?b"', BACKSLASH_KEY]]),
+  changed('a key that is one backslash, beside keys the format has', (pkg) => put(pkg, 'licence.\\', 1), [['licence."?"', BACKSLASH_KEY]]),
   changed('control character in a label', (pkg) => put(pkg, `${FIELDS}.0.label`, 'Grit\u001b[31m'), [[`${FIELDS}.0.label`, CONTROL]]),
   changed('null character in a preset', (pkg) => put(pkg, 'presets.1.data.motto', 'a\u0000b'), [['presets.1.data.motto', CONTROL]]),
   changed('control character in a key', (pkg) => put(pkg, 'presets.1.data.a\u0007b', 1), [['presets.1.data."a?b"', CONTROL]]),
@@ -217,7 +220,7 @@ export const REFUSED: RefusedCase[] = [
     ['lookups."?script?alert?1???script?"', BAD_ID],
   ]),
   changed('a key of digits', (pkg) => { (pkg.lookups as JsonObject)['12'] = [[0, 1, 1]]; }, [['lookups."12"', BAD_ID]]),
-  changed('a key with a quote and a backslash', (pkg) => { (pkg.lookups as JsonObject)['a"b\\c'] = [[0, 1, 1]]; }, [['lookups."a?b?c"', BAD_ID]]),
+  changed('a key with a quote and a backslash', (pkg) => { (pkg.lookups as JsonObject)['a"b\\c'] = [[0, 1, 1]]; }, [['lookups."a?b?c"', BACKSLASH_KEY]]),
   changed('a key of 5,000 characters that are not ASCII', (pkg) => { (pkg.lookups as JsonObject)[`\u00e9\u00e8${'x'.repeat(5000)}`] = [[0, 1, 1]]; }, [
     [`lookups."??${'x'.repeat(58)}..."`, BAD_ID],
   ]),

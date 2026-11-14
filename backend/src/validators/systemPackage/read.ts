@@ -56,6 +56,7 @@ const REASONS = {
   repeatedKey: 'This key is written more than once in its object.',
   notObject: 'A package is one JSON object.',
   forbiddenKey: 'A key cannot be named __proto__, constructor or prototype.',
+  backslashKey: 'A key cannot hold a backslash.',
   controlCharacter: 'Text cannot hold control characters, apart from line breaks and tabs.',
   brokenUnicode: 'Text cannot hold half of a Unicode surrogate pair.',
   formatCharacter: 'Text cannot hold invisible format characters, such as marks that change the direction of text, or invisible line breaks.',
@@ -104,9 +105,24 @@ const isObject = (value: JsonValue): value is { [key: string]: JsonValue } =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
+ * Why a key cannot be one of a package; null when it can. A key that holds
+ * a backslash is refused because it may not be the key the file wrote:
+ * once Node's JSON.parse has read an object with such a key, it can take a
+ * key written with an escape in the same place of a later object for it
+ * (seen in Node 24 and 26). The key it gives then always holds a backslash,
+ * and no key of the format and no id does, so a file read with none was
+ * read as it is written.
+ */
+function keyProblem(key: string): string | null {
+  if (FORBIDDEN_KEYS.includes(key)) return REASONS.forbiddenKey;
+  if (key.includes('\\')) return REASONS.backslashKey;
+  return textProblem(key);
+}
+
+/**
  * What no package may hold, wherever it is: a key named for an object's
- * prototype, text the database cannot store or a screen should not be sent,
- * and a number JSON.parse read as infinite (1e999). A zero written with a
+ * prototype or holding a backslash, text the database cannot store or a
+ * screen should not be sent, and a number JSON.parse read as infinite (1e999). A zero written with a
  * minus sign is made a plain zero on the way, so the package holds the
  * number its canonical text does. The file is nested no
  * deeper than the limit by now, so this walks it as it nests. It stops at
@@ -130,7 +146,7 @@ function findForbidden(value: JsonValue, path: PropertyKey[], found: PackageIssu
   } else if (isObject(value)) {
     for (const key of Object.keys(value)) {
       path.push(key);
-      const problem = FORBIDDEN_KEYS.includes(key) ? REASONS.forbiddenKey : textProblem(key);
+      const problem = keyProblem(key);
       if (problem) found.push(issue(path, problem));
       if (Object.is(value[key], -0)) value[key] = 0;
       findForbidden(value[key], path, found);

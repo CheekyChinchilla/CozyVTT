@@ -44,6 +44,7 @@ A package is a single text file in **JSON**, a common way to write structured da
 | Objects and lists sit at most 32 levels inside one another | Not something a real package comes near |
 | Every key is one this guide names, spelled and capitalised the same way | `"Label"` for `"label"`, a key from another tool, a note to yourself |
 | No key anywhere is named `__proto__`, `constructor` or `prototype` | These three names are never allowed |
+| No key anywhere holds a backslash (`\`) | Not something a real package has: every key is one this guide names, or an id |
 | Text holds no control characters other than line breaks and tabs, and no invisible format characters (marks that change the direction of text, zero width spaces, soft hyphens and the like) or invisible line breaks. The two joiners that some scripts and many emoji are written with are allowed | Text pasted from a terminal, a broken export, a web page, or a document that mixes left-to-right and right-to-left writing |
 | Numbers are ordinary numbers | `1e999`, which is too large to read |
 
