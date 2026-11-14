@@ -96,7 +96,7 @@ The notes stay inside the stored sheet, so an instance backup keeps them. A camp
 
 A [package's entry](#a-packages-registry-entry) lists every stored part marked `gmOnly`, of any kind (a text, a resource, a table), and the same rules apply to each. Its GM is sent the sheet as stored, with nothing written in for a part not yet filled in: the package describes what an empty part is.
 
-**A system the registry does not hold.** A row names an installed system, and the registry answers only for no system and the systems CozyVTT ships (`systemIsHeld` in `registry.ts`). For any other, nothing says which keys are the GM's and no schema checks a sheet, so the row is closed (`sheetUnavailable` in `gmNotes.ts`):
+**A system the registry does not hold.** A row names an installed system, and the registry answers for no system, the systems CozyVTT ships and each installed package it could load (`systemIsHeld` in `registry.ts`; [how packages are loaded](#how-installed-packages-are-loaded)). For any other, a package whose stored definition could not be read, nothing says which keys are the GM's and no schema checks a sheet, so the row is closed (`sheetUnavailable` in `gmNotes.ts`):
 
 | What | Answer |
 |---|---|
@@ -1087,7 +1087,7 @@ Nothing to do in these, which ask the registry: `validateCharacterData` and the 
 
 ## Game systems from a package
 
-A game system can also be described by a file, a game system package, with no code of its own. [GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the guide for someone writing one; this section is for someone working on CozyVTT. A platform administrator can import a package, which stores it as a row of `InstalledGameSystem` (the routes under `/api/admin/game-systems`; [ARCHITECTURE.md](ARCHITECTURE.md#installed-packages)), and nothing loads a stored package into the registry yet: the reader, the sheet schema, the formulas and the registry entry below are used to check a file on its way in, and no campaign or character can be on a package's system. `systemEntry` answers a package's id as it answers any value it does not know, with the entry of no system.
+A game system can also be described by a file, a game system package, with no code of its own. [GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the guide for someone writing one; this section is for someone working on CozyVTT. A platform administrator can import a package, which stores it as a row of `InstalledGameSystem` (the routes under `/api/admin/game-systems`; [ARCHITECTURE.md](ARCHITECTURE.md#installed-packages)) and loads it into the server's registry, where `systemEntry` answers its id with the entry below. A campaign, a character and a character template can then be on the package's system: the server checks and stores their sheets, keeps the GM-only parts to the GM and serves the package's starting sheets. The page does not draw a package's sheet yet: it shows a package character as an unsupported system, read-only, and offers no package in its pickers. Hit points and initiative at the table are not read from a package's sheet yet either ([below](#what-the-server-does-for-a-package-character)).
 
 ### What a package character's sheet stores
 
@@ -1132,6 +1132,43 @@ A computed field, a resource's maximum given by a formula, a roll's target and t
 | `sheet` | The package's formulas read (`PackageSheet`), held in memory alone |
 
 Only `hitPointMaximum` was added to `SystemRules` for packages; every system answers it.
+
+### How installed packages are loaded
+
+The registry answers for a package only while it holds its entry, and `backend/src/services/loadedGameSystems.ts` is what puts entries there.
+
+| When | What runs |
+|---|---|
+| Before the server listens, after the built-in rows are ensured (`start()` in `server.ts`) | `loadInstalledSystemsAtStart`: every package row, enabled or not |
+| After an import, update, enable, disable or removal has committed, before the route answers (`services/installedGameSystems.ts`) | `reloadAfterChange(id)`: that one row |
+| After a restore has replaced the database (`routes/admin.ts`) | `forgetInstalledSystems` as soon as the load commits, then `loadInstalledSystems` once the migrations and the sheet conversion have run |
+
+Each row is read through `readStoredPackage` (`validators/systemPackage/read.ts`), every check an import makes but those on a file's bytes, and only what the reader accepts is handed to `packageEntry`. `packageEntry` alone would take a package the reader refuses (hit points, initiative or the name on a part only the GM reads), so nothing calls it on a stored definition directly. The registry keeps the entries in a `Map`, since a package's id may be the name of a member every object has, and freezes each definition. A change puts a new `Map` in the old one's place in one step, so a request reads a package as it was or as it is; loads run one after another, each reading the database when its turn comes.
+
+**A row that cannot be read is left out and logged**, with up to five reasons, each a place in the definition and a fixed sentence. The registry then holds nothing for it, so every character and template on it is closed as described under [A field only the GM sees](#a-field-only-the-gm-sees-gms-notes): sent empty to everyone but the GM, changed by nobody, and nothing is written to them. If the database cannot be read at start, no package is held and the server starts all the same.
+
+**A check on stored packages that gets stricter needs a path for rows already stored.** Every installed package is read again by the current reader at each start. A release that makes the reader refuse something an earlier release accepted would close every character of each package that has it, on upgrade, and the administrator could not update the package either while sheets are on it and the installed definition cannot be compared. So a stricter check comes with one of these, in the same release: the reader keeps accepting the old form in a stored row (`readStoredPackage`) while refusing it in a new file (`readSystemPackage`); or a migration rewrites the stored definitions; or the check is applied on import and update alone. A test that loads a row written by the previous release's rules belongs with it.
+
+One process holds the registry. A script run beside the server holds its own: `validate:characters` loads the packages itself before it judges a sheet.
+
+### What the server does for a package character
+
+Every caller that asks the registry for an entry handles a package's by its `kind`.
+
+| Where | For a package |
+|---|---|
+| A sheet on create and save (`validateCharacterData`, `validateStoredSheet` in `validators/game-systems/index.ts`) | Parsed by the entry's schema; a key that is no stored part is dropped. `data` that is no object is refused |
+| The character's name (`applyIdentityToSheet`, `sheetNameFor`) | Written to, and read from, the package's name field |
+| GM-only parts (`utils/gmNotes.ts`) | Every key in `rules.gmOnlyFields` is filtered, kept, cleared and left out as a built-in system's is. The GM is sent them as stored |
+| Starting sheets (`GET /api/characters/templates/:gameSystem/:templateName`) | `blank` and each preset by name, from the entry's `templates` |
+| Joining a campaign (`systemsCompatible`) | The same id, as for every system |
+| Hit points, temporary hit points and hit dice at the table (`websocket/handlers/characters.ts`), the roster's hit points (`extractCharacterHp`) | Not read yet: each answers as for a character with no game system and writes nothing |
+| Initiative (`websocket/handlers/initiative.ts`) | Not read yet: the token rolls the default, as one of a character with no game system does |
+| A creature, and a campaign archive | Take no package: a creature's system is one CozyVTT ships or none, and an archive naming a package imports with none |
+
+**What a request may name** is decided in two steps. `GameSystemSchema` (`validators/gameSystem.ts`) lets through a system CozyVTT ships, the value an older version gave one, and the id of a package the registry holds; anything else, of any type, is refused with the one sentence that names no id. The route then asks `systemIsOffered`: a new campaign and a new template take only an enabled package, and a new character takes a disabled one only in a campaign already on it. A campaign's system is never changed to or from a package.
+
+**A sheet saved beside an update.** An update is held back while sheets are on a package wherever it would change what they store or open a GM-only part to everyone, so a save checked by the definition an update has just replaced still holds under the new one. A first sheet arriving beside such an update is the exception, so a create and a copy read the row's checksum inside their transaction and are undone with `409` `GAME_SYSTEM_CHANGED` when it is not the one the sheet was checked by (`holdToLoadedPackage` in `services/gameSystemAccess.ts`).
 
 ## Game content sources
 
