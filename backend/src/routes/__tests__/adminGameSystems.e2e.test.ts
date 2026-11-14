@@ -1058,27 +1058,29 @@ describe('a system CozyVTT ships', () => {
 describe('what stands in front of the routes', () => {
   it('one file of an administrator\'s is read at a time: a second sent while the first is still arriving is answered 429', async () => {
     const server = app.listen(0, '127.0.0.1');
-    await new Promise<void>((resolve) => { server.once('listening', resolve); });
-    const { port } = server.address() as AddressInfo;
-    const user = await createTestUser({ role: 'ADMIN', displayName: 'Slow package admin' });
-    users.push(user.id);
-    const login = await request(server).post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD });
-    const cookie = String((login.headers['set-cookie'] as unknown as string[])[0]).split(';')[0];
-    const preview = () => request(server).post(`${ROOT}/preview`).set('Cookie', cookie).attach('file', fileOf(newId()), 'package.json');
-    /** Asks until the answer is `status`, for two seconds at most. */
-    const until = async (status: number): Promise<request.Response> => {
-      for (let tries = 0; ; tries++) {
-        const res = await preview();
-        if (res.status === status || tries >= 40) return res;
-        await new Promise((resolve) => { setTimeout(resolve, 50); });
-      }
-    };
-
     // A first upload that says it is long and sends only its beginning.
-    const socket = net.connect(port, '127.0.0.1');
+    let socket: net.Socket | undefined;
     try {
-      await new Promise<void>((resolve) => { socket.once('connect', resolve); });
-      socket.write([
+      await new Promise<void>((resolve) => { server.once('listening', resolve); });
+      const { port } = server.address() as AddressInfo;
+      const user = await createTestUser({ role: 'ADMIN', displayName: 'Slow package admin' });
+      users.push(user.id);
+      const login = await request(server).post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD });
+      const cookie = String((login.headers['set-cookie'] as unknown as string[])[0]).split(';')[0];
+      const preview = () => request(server).post(`${ROOT}/preview`).set('Cookie', cookie).attach('file', fileOf(newId()), 'package.json');
+      /** Asks until the answer is `status`, for two seconds at most. */
+      const until = async (status: number): Promise<request.Response> => {
+        for (let tries = 0; ; tries++) {
+          const res = await preview();
+          if (res.status === status || tries >= 40) return res;
+          await new Promise((resolve) => { setTimeout(resolve, 50); });
+        }
+      };
+
+      const stalled = net.connect(port, '127.0.0.1');
+      socket = stalled;
+      await new Promise<void>((resolve) => { stalled.once('connect', resolve); });
+      stalled.write([
         `POST ${ROOT}/preview HTTP/1.1`, 'Host: 127.0.0.1', `Cookie: ${cookie}`, 'Content-Type: multipart/form-data; boundary=cut', 'Content-Length: 100000', '',
         '--cut', 'Content-Disposition: form-data; name="file"; filename="package.json"', 'Content-Type: application/json', '', '{',
       ].join('\r\n'));
@@ -1088,12 +1090,16 @@ describe('what stands in front of the routes', () => {
       expect(second.body).toEqual({ error: 'Too Many Requests', message: 'Another game system package of yours is still being read. Try again when it has finished.' });
       // Another administrator is not held back by it.
       expect((await send(admin, 'post', `${ROOT}/preview`, fileOf(newId()))).status).toBe(200);
+
+      stalled.destroy();
+      // The first has ended, so the next is read.
+      expect((await until(200)).status).toBe(200);
     } finally {
-      socket.destroy();
+      // Whatever failed above, the upload that never ends and the server go, or the file's run would wait on them.
+      socket?.destroy();
+      server.closeAllConnections();
+      await new Promise((resolve) => { server.close(resolve); });
     }
-    // The first has ended, so the next is read.
-    expect((await until(200)).status).toBe(200);
-    await new Promise((resolve) => { server.close(resolve); });
   });
 
   it('a form that holds the null character is refused once it is read', async () => {
