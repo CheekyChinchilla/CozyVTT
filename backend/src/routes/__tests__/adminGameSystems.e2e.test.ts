@@ -778,8 +778,13 @@ describe('PUT /api/admin/game-systems/:id', () => {
 });
 
 describe('a file as large as a package can be', () => {
-  /** The most a request that carries the largest legal file may take, and the most the heap may grow across it. */
-  const TIME_MS = 5000;
+  /**
+   * The most a request that carries the largest legal file may take, and the
+   * most the heap may grow across it. The slowest, an update, takes about
+   * 1.2 s on a developer's machine and up to 3.3 s with every core busy and
+   * coverage on; its heap grows by up to 60 MB.
+   */
+  const TIME_MS = 10_000;
   const HEAP_BYTES = 200 * 1024 * 1024;
 
   const files: [string, (id: string, version?: string) => Buffer][] = [

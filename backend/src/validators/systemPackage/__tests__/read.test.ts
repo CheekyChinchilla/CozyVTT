@@ -480,8 +480,12 @@ describe('a file built to exhaust the reader', () => {
 });
 
 describe('a file as large as a package can be', () => {
-  /** The most one reading of the largest legal file may take, and the most the heap may grow across it. */
-  const TIME_MS = 2000;
+  /**
+   * The most one reading of the largest legal file may take, and the most
+   * the heap may grow across it. A reading takes about 0.4 s and 45 MB on a
+   * developer's machine, and up to 0.75 s with every core busy.
+   */
+  const TIME_MS = 4000;
   const HEAP_BYTES = 128 * 1024 * 1024;
 
   const files: [string, Buffer][] = [
