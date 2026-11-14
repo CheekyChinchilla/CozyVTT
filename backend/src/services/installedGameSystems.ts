@@ -16,7 +16,8 @@
  * holding the row's lock, which a row that starts to name the system waits
  * for, so nothing comes to name it between the count and the write. The
  * lock is waited for a few seconds at most (lockSystem), and never taken on
- * a system CozyVTT ships.
+ * a system CozyVTT ships. A change the database gives no more time is
+ * answered as one whose lock could not be taken (changeHoldingLock).
  *
  * Nothing here adds a system to the registry: a campaign or a character
  * cannot choose an imported package yet.
@@ -269,6 +270,22 @@ async function unlockable(id: string): Promise<{ kind: 'notFound' } | { kind: 'b
 /** The transaction of a route that waits for a system's lock: room for the wait, and for an update's reading of the installed package. */
 const LOCKING_TRANSACTION = { maxWait: 10_000, timeout: SYSTEM_LOCK_WAIT_MS + 30_000 } as const;
 
+/**
+ * A change made holding a system's lock, in a transaction with room for the
+ * wait and the work. One the database client ends for running past that
+ * time (P2028, at its next query or when it would be kept) has written
+ * nothing that stays, and is answered as `busy`, as a lock that could not
+ * be taken is: the server had no time for it, and it can be asked again.
+ */
+async function changeHoldingLock<T>(change: (tx: Db) => Promise<T>): Promise<T | { kind: 'busy' }> {
+  try {
+    return await prisma.$transaction(change, LOCKING_TRANSACTION);
+  } catch (error) {
+    if (errorCode(error) === 'P2028') return { kind: 'busy' };
+    throw error;
+  }
+}
+
 /** How many characters and character templates are on a system: the rows that hold a sheet of it. */
 async function sheetCounts(db: Db, id: string): Promise<{ characters: number; characterTemplates: number }> {
   const [characters, characterTemplates] = [
@@ -374,7 +391,7 @@ export async function updateGameSystem(id: string, accepted: AcceptedPackage): P
   const { definition, checksum } = accepted;
   const refused = await unlockable(id);
   if (refused !== null) return refused;
-  return prisma.$transaction(async (tx): Promise<UpdateOutcome> => {
+  return changeHoldingLock(async (tx): Promise<UpdateOutcome> => {
     const lock = await lockSystem(tx, id);
     if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
     const row = await tx.installedGameSystem.findUniqueOrThrow({
@@ -406,7 +423,7 @@ export async function updateGameSystem(id: string, accepted: AcceptedPackage): P
     const updated = await rowOf(tx, id, describedBy(definition));
     if (updated === null) throw new Error('The updated game system has no row');
     return { kind: 'updated', row: updated, previous: { version: row.version, checksum: row.checksum }, changes, ...sheets };
-  }, LOCKING_TRANSACTION);
+  });
 }
 
 export type EnableOutcome =
@@ -425,7 +442,7 @@ export type EnableOutcome =
 export async function setGameSystemEnabled(id: string, enabled: boolean): Promise<EnableOutcome> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
-  return prisma.$transaction(async (tx): Promise<EnableOutcome> => {
+  return changeHoldingLock(async (tx): Promise<EnableOutcome> => {
     const lock = await lockSystem(tx, id);
     if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
     const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, enabled: true } });
@@ -435,7 +452,7 @@ export async function setGameSystemEnabled(id: string, enabled: boolean): Promis
     const answer = await rowOf(tx, id);
     if (answer === null) throw new Error('The game system has no row');
     return { kind: 'set', row: answer, changed };
-  }, LOCKING_TRANSACTION);
+  });
 }
 
 export type RemoveOutcome =
@@ -450,7 +467,7 @@ export async function removeGameSystem(id: string): Promise<RemoveOutcome> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
   try {
-    return await prisma.$transaction(async (tx): Promise<RemoveOutcome> => {
+    return await changeHoldingLock(async (tx): Promise<RemoveOutcome> => {
       const lock = await lockSystem(tx, id);
       if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
       const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, version: true, checksum: true } });
@@ -459,7 +476,7 @@ export async function removeGameSystem(id: string): Promise<RemoveOutcome> {
       if (Object.values(counts).some((count) => count > 0)) return { kind: 'inUse', counts };
       await tx.installedGameSystem.delete({ where: { id } });
       return { kind: 'removed', removed: { version: row.version, checksum: row.checksum } };
-    }, LOCKING_TRANSACTION);
+    });
   } catch (error) {
     // The database's own refusal, should a row have come to name the system all the same.
     if (errorCode(error) === 'P2003') return { kind: 'inUse', counts: await referenceCounts(prisma, id) };

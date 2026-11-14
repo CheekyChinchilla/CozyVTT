@@ -1150,6 +1150,58 @@ describe('what stands in front of the routes', () => {
   });
 });
 
+describe('a change the database gives no more time', () => {
+  const busy = { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' };
+
+  it.each([['at its next query', false], ['when it would be kept', true]])('a transaction that runs past its time is ended %s with the code P2028, and nothing it wrote is kept', async (_when, atCommit) => {
+    const id = await imported();
+    const failure: unknown = await appPrisma.$transaction(async (tx) => {
+      await tx.installedGameSystem.update({ where: { id }, data: { enabled: false } });
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
+      if (atCommit) return;
+      await tx.installedGameSystem.count();
+    }, { timeout: 100 }).then(() => null, (error: unknown) => error);
+    expect((failure as { code?: unknown } | null)?.code).toBe('P2028');
+    expect((await stored(id))?.enabled).toBe(true);
+  });
+
+  // The real one needs a database slower than the 33 seconds a change is given, so the client's error is stood in for.
+  it('an update, a disable and a removal are answered as busy, never 500, and change nothing', async () => {
+    const id = await imported();
+    const before = await stored(id);
+    const timedOut = () => Object.assign(new Error('Transaction API error: Transaction already closed'), { code: 'P2028', meta: {} });
+    const calls: [string, () => request.Test][] = [
+      ['update', () => send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; }))],
+      ['disable', () => admin.patch(`${ROOT}/${id}`).send({ enabled: false })],
+      ['removal', () => admin.delete(`${ROOT}/${id}`)],
+    ];
+    for (const [name, call] of calls) {
+      const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(timedOut());
+      try {
+        const res = await call();
+        expect(transaction).toHaveBeenCalledTimes(1);
+        expect({ name, status: res.status, body: res.body }).toEqual({ name, status: 409, body: busy });
+      } finally {
+        transaction.mockRestore();
+      }
+    }
+    expect(await stored(id)).toEqual(before);
+    expect((await logged(id)).length).toBe(1);
+  });
+
+  it('any other failure of the database is still an error', async () => {
+    const id = await imported();
+    const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(Object.assign(new Error('Server has closed the connection'), { code: 'P1017' }));
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger);
+    try {
+      expect((await admin.patch(`${ROOT}/${id}`).send({ enabled: false })).status).toBe(500);
+    } finally {
+      transaction.mockRestore();
+      error.mockRestore();
+    }
+  });
+});
+
 describe('the activity log', () => {
   it('holds each import, update, disable, enable and removal, with the administrator, the id, the version and the checksum', async () => {
     const id = await imported();

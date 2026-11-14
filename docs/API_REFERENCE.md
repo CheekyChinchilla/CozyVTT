@@ -1792,7 +1792,7 @@ A system CozyVTT ships has `builtIn: true` and no name, version or checksum. It 
 
 **Remove.** `204`. While any campaign, character, character template or creature names the system: `409` with `counts`, and nothing is removed.
 
-An update, an enable or disable and a removal wait up to 3 seconds for anything still being saved that names the system, such as a campaign import in progress. If it has not finished they answer `409` "Something on this game system is being saved right now. Nothing was changed. Try again in a moment."
+An update, an enable or disable and a removal wait up to 3 seconds for anything still being saved that names the system, such as a campaign import in progress. If it has not finished they answer `409` "Something on this game system is being saved right now. Nothing was changed. Try again in a moment." A change the database does not finish in 33 seconds is answered the same way, with nothing changed.
 
 Every import, update, enable, disable and removal is written to the activity log with the administrator, the package's id, its version and its checksum.
 
