@@ -91,7 +91,7 @@ These are the keys at the top of the file. A key marked *required* must be there
 | Key | | What it holds |
 |---|---|---|
 | `cozyVttPackage` | required | The number `1`: the version of this format. |
-| `id` | required | The package's own id: 3 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit, such as `brine-and-bellows`. It cannot be the name CozyVTT stores for one of its built-in game systems, nor differ from one only by letter case, hyphens and underscores (the id of a built-in system written as one word is refused too). Seven words CozyVTT uses for other things are also refused: `null`, `undefined`, `none`, `flexible`, `preview`, `true` and `false`. |
+| `id` | required | The package's own id: 3 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit, such as `brine-and-bellows`. It cannot be the name CozyVTT stores for one of its built-in game systems, nor differ from one only by letter case, hyphens and underscores (the id of a built-in system written as one word is refused too). Nine words CozyVTT uses for other things are also refused: `null`, `undefined`, `none`, `flexible`, `preview`, `true`, `false`, `constructor` and `prototype`. |
 | `name` | required | The game system's name as people see it. Up to 200 characters, and not blank. |
 | `version` | required | The version of your package: three numbers of up to five digits each with dots between them, such as `1.0.0`. |
 | `licence` | required | An object with `name` (required, up to 200 characters), the licence your package is under, and `notice` (up to 5,000 characters), the credit or notice that licence asks to be shown. |

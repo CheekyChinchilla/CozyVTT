@@ -135,8 +135,8 @@ const builtInIds: RefusedCase[] = [...SUPPORTED_GAME_SYSTEMS, ...Object.keys(LEG
   changed(`id equal to built-in value ${index}, with its words run together and a hyphen and an underscore elsewhere`, (pkg) => put(pkg, 'id', value.toLowerCase().replace(/_/g, '').replace(/^(.)(.)/, '$1-$2_')), [['id', BUILT_IN_ID]]),
 ]);
 
-/** Ids the app would take for something else: no system, a Flexible sheet, a route of its own, a value JSON or a form writes. */
-const misreadIds: RefusedCase[] = ['null', 'undefined', 'none', 'flexible', 'preview', 'true', 'false'].map((value) =>
+/** Ids the app would take for something else: no system, a Flexible sheet, a route of its own, a value JSON or a form writes, a name every object answers to. */
+const misreadIds: RefusedCase[] = ['null', 'undefined', 'none', 'flexible', 'preview', 'true', 'false', 'constructor', 'prototype'].map((value) =>
   changed(`id the app would misread: ${value}`, (pkg) => put(pkg, 'id', value), [['id', RESERVED_ID]]));
 
 export const REFUSED: RefusedCase[] = [
