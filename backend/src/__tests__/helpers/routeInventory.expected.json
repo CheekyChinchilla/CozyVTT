@@ -417,6 +417,7 @@
       "method": "PUT",
       "path": "/api/admin/game-systems/:id",
       "handlers": [
+        "installedPackage",
         "<anonymous>",
         "takePackageUpload",
         "refuseNulCharacters",
@@ -427,6 +428,7 @@
       "method": "PATCH",
       "path": "/api/admin/game-systems/:id",
       "handlers": [
+        "installedPackage",
         "<anonymous>"
       ]
     },
@@ -434,6 +436,7 @@
       "method": "DELETE",
       "path": "/api/admin/game-systems/:id",
       "handlers": [
+        "installedPackage",
         "<anonymous>"
       ]
     },
