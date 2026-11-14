@@ -298,8 +298,9 @@ router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, r
 
 /**
  * PATCH /api/admin/game-systems/:id
- * Body: { enabled }. A disabled package is left out of the pickers;
- * campaigns and characters already on it are untouched.
+ * Body: { enabled }. The value is stored and listed. Nothing reads it yet:
+ * no package can be chosen, enabled or not, until installed systems are
+ * loaded into the registry.
  */
 router.patch('/game-systems/:id', installedPackage, async (req, res) => {
   try {

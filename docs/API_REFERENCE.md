@@ -1757,7 +1757,7 @@ A game system package is one JSON file that describes a game system ([GAME_SYSTE
 | `POST /api/admin/game-systems/preview` | Reads a package file and stores nothing |
 | `POST /api/admin/game-systems` | Imports a package |
 | `PUT /api/admin/game-systems/:id` | Replaces an installed package with a new file of the same id |
-| `PATCH /api/admin/game-systems/:id` | Body `{ "enabled": true }` or `{ "enabled": false }` |
+| `PATCH /api/admin/game-systems/:id` | Body `{ "enabled": true }` or `{ "enabled": false }`. The value is stored and listed; nothing reads it yet |
 | `DELETE /api/admin/game-systems/:id` | Removes a package nothing uses |
 
 **The file.** Preview, import and update take `multipart/form-data` with the package in a part named `file`, at most 1 MB. The server reads it in memory and never writes it to disk. A file it refuses is answered with up to 50 `issues`, each a `path` (where in the file) and a `reason` (a sentence): as `400` on import and update, and as `200` with `"ok": false` on preview. One file per administrator is read at a time; another sent meanwhile answers `429`.

@@ -336,20 +336,17 @@ export async function importGameSystem(accepted: AcceptedPackage, adminId: strin
   const { definition, checksum } = accepted;
   const existing = await prisma.installedGameSystem.findUnique({ where: { id: definition.id }, select: { builtIn: true } });
   if (existing !== null) return { kind: existing.builtIn ? 'builtIn' : 'installed' };
-  try {
-    const row = await prisma.$transaction(async (tx) => {
-      await tx.installedGameSystem.create({
-        data: { id: definition.id, name: definition.name, version: definition.version, definition: toJson(definition), checksum, importedById: adminId },
-      });
-      return rowOf(tx, definition.id, describedBy(definition));
+  const row = await prisma.$transaction(async (tx) => {
+    // Written so that an id already there is passed over and counted, with no
+    // error raised: another import of the id that came first is an ordinary
+    // refusal, and the primary key still lets one of the two through.
+    const written = await tx.installedGameSystem.createMany({
+      data: [{ id: definition.id, name: definition.name, version: definition.version, definition: toJson(definition), checksum, importedById: adminId }],
+      skipDuplicates: true,
     });
-    if (row === null) throw new Error('The imported game system has no row');
-    return { kind: 'imported', row };
-  } catch (error) {
-    // Another import of the id came first.
-    if (errorCode(error) === 'P2002') return { kind: 'installed' };
-    throw error;
-  }
+    return written.count === 0 ? null : rowOf(tx, definition.id, describedBy(definition));
+  });
+  return row === null ? { kind: 'installed' } : { kind: 'imported', row };
 }
 
 /** The version and checksum a log entry names a package by. */
@@ -419,7 +416,12 @@ export type EnableOutcome =
   /** `changed` is false when the package was already as asked. */
   | { kind: 'set'; row: GameSystemRow; changed: boolean };
 
-/** Turns a package on or off for the pickers. Campaigns and characters already on it are untouched. */
+/**
+ * Sets a package's `enabled`. The value is stored and listed and nothing reads
+ * it yet: it is for the pickers to leave a disabled package out, once
+ * installed systems are loaded. Nothing else of the row, and nothing on the
+ * system, is touched.
+ */
 export async function setGameSystemEnabled(id: string, enabled: boolean): Promise<EnableOutcome> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;

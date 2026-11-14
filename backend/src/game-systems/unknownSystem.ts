@@ -7,7 +7,9 @@
  * key. The request checks let through only a system this instance knows,
  * and the row may still be gone by the time of the write: removed in
  * between, or never laid down. That is the caller's to put right by naming
- * another system, so every route that writes a system answers it with 400.
+ * another system, so every route that writes a system a request names
+ * answers it with 400. The SRD creature import writes a built-in system the
+ * caller did not choose, and is left to answer 500.
  */
 
 import { foreignKeyConstraint } from '../utils/errors';

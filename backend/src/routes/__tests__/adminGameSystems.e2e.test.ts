@@ -507,11 +507,22 @@ describe('POST /api/admin/game-systems', () => {
   });
 
   it('two imports of one id at once: one is imported, one is refused', async () => {
-    const id = newId();
-    const results = await Promise.all([send(admin, 'post', ROOT, fileOf(id)), send(secondAdmin, 'post', ROOT, fileOf(id))]);
-    expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
-    expect(await prisma.installedGameSystem.count({ where: { id } })).toBe(1);
-    expect((await logged(id)).length).toBe(1);
+    const said = jest.spyOn(logger, 'log');
+    try {
+      // Several pairs, so that some meet in the database and not at the first look for the id.
+      for (let round = 0; round < 6; round++) {
+        const id = newId();
+        const results = await Promise.all([send(admin, 'post', ROOT, fileOf(id)), send(secondAdmin, 'post', ROOT, fileOf(id))]);
+        expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
+        expect(results.find((res) => res.status === 409)?.body).toEqual({ error: 'Conflict', message: 'A game system with this id is already installed. Update it instead.' });
+        expect(await prisma.installedGameSystem.count({ where: { id } })).toBe(1);
+        expect((await logged(id)).length).toBe(1);
+      }
+      // The one refused is an ordinary refusal: the server log holds no error for it.
+      expect(said.mock.calls.filter(([level]) => String(level) === 'error')).toEqual([]);
+    } finally {
+      said.mockRestore();
+    }
   });
 
   it('refuses a file that names a system CozyVTT ships', async () => {
