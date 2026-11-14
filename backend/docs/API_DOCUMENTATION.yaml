@@ -11983,7 +11983,14 @@ paths:
         select, columns or fixed rows taken from a table, a table whose rows
         change between fixed and free, a resource that stores its maximum or
         temporary points where it did not or no longer does, a list that
-        loses its ticks, and a text that becomes the character's name. An
+        loses its ticks, and a text that becomes the character's name. So is
+        an update that lets everyone read a part only the GM reads now
+        (`gmOnlyChanged` with `gmOnly: false`), which would show players
+        what a GM wrote there: 409 "This update lets everyone read parts of
+        the sheet that only the GM reads now, and characters or character
+        templates on this game system may hold text there. Nothing was
+        changed." A part that becomes the GM's alone is reported and goes
+        through. An
         update that only adds parts, choices, columns or rows, widens
         bounds, or changes labels, order, formulas, rolls, lookups,
         conditions or starting sheets goes through. Campaigns and creatures
@@ -12055,7 +12062,8 @@ paths:
         '409':
           description: >-
             Sheets are on the system and the update would alter what they
-            hold (with `changes`, `characters` and `characterTemplates`); or
+            hold, or let everyone read a part only the GM reads now (with
+            `changes`, `characters` and `characterTemplates`); or
             the installed package cannot be read, so the two cannot be
             compared (`changes: null`, "The installed package cannot be
             read, so what this update would change for the sheets on this
@@ -15333,8 +15341,9 @@ components:
           type: array
           description: >-
             Parts of both that only the GM reads under the file (`gmOnly:
-            true`), or that everyone now reads (`false`). Nothing stored
-            changes, and it holds no update back.
+            true`), or that everyone would read (`false`). Nothing stored
+            changes. The second holds an update back while a character or a
+            character template is on the system; the first never does.
           items:
             type: object
             required: [id, gmOnly]

@@ -575,6 +575,34 @@ describe('PUT /api/admin/game-systems/:id', () => {
       expect(await stored(id)).toMatchObject({ version: '1.0.0', previousDefinition: null });
     });
 
+    it('a part of the GM\'s that everyone would read; a part made the GM\'s goes through', async () => {
+      const id = await imported();
+      const character = await prisma.character.create({ data: { userId: playerId, name: 'On it', gameSystem: id, data: { gm_notes: 'For the GM alone.' } } });
+      const opened = fileOf(id, (pkg) => { NEXT(pkg); delete part(pkg, 'gm_notes').gmOnly; });
+
+      const preview = await send(admin, 'post', `${ROOT}/preview`, opened);
+      expect(preview.body.summary.installed).toMatchObject({ updateRefused: true, changes: { gmOnlyChanged: [{ id: 'gm_notes', gmOnly: false }] } });
+
+      const res = await send(admin, 'put', `${ROOT}/${id}`, opened);
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({
+        error: 'Conflict',
+        message: 'This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.',
+        changes: { added: [], removed: [], changed: [], gmOnlyChanged: [{ id: 'gm_notes', gmOnly: false }] },
+        characters: 1,
+        characterTemplates: 0,
+      });
+      expect(await stored(id)).toMatchObject({ version: '1.0.0', previousDefinition: null });
+
+      const closed = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { NEXT(pkg); part(pkg, 'debts').gmOnly = true; }));
+      expect(closed.status).toBe(200);
+      expect(closed.body.changes.gmOnlyChanged).toEqual([{ id: 'debts', gmOnly: true }]);
+
+      await prisma.character.delete({ where: { id: character.id } });
+      const allowed = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.2.0'; part(pkg, 'debts').gmOnly = true; delete part(pkg, 'gm_notes').gmOnly; }));
+      expect(allowed.status).toBe(200);
+    });
+
     it('but not for a campaign or a creature, which hold no sheet', async () => {
       const id = await imported();
       await prisma.campaign.create({ data: { name: 'On the package', ownerId: adminId, vibeSettings: {}, gameSystem: id } });

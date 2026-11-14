@@ -10,7 +10,8 @@
  *
  * Sheets are never rewritten here. An update that would drop or refuse a
  * value some stored sheet may hold (game-systems/packageChanges.ts) is
- * refused while a character or a character template is on the system, and
+ * refused while a character or a character template is on the system, as
+ * is one that would let everyone read a part only the GM reads now, and
  * a system is removed only when nothing names it. Each decision is made
  * holding the row's lock, which a row that starts to name the system waits
  * for, so nothing comes to name it between the count and the write. The
@@ -25,7 +26,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { errorCode } from '../utils/errors';
 import { toJson } from '../utils/prisma-json';
-import { packageChanges, changesStoredSheets, type PackageChangeReport } from '../game-systems/packageChanges';
+import { packageChanges, changesStoredSheets, showsGmOnlyValues, type PackageChangeReport } from '../game-systems/packageChanges';
 import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
@@ -275,7 +276,7 @@ const NO_CHANGES = (): PackageChangeReport => ({ added: [], removed: [], changed
 
 /** Whether an update with that report is held back while that many sheets are on the system. */
 function heldBack(changes: PackageChangeReport | null, sheets: { characters: number; characterTemplates: number }): boolean {
-  return sheets.characters + sheets.characterTemplates > 0 && (changes === null || changesStoredSheets(changes));
+  return sheets.characters + sheets.characterTemplates > 0 && (changes === null || changesStoredSheets(changes) || showsGmOnlyValues(changes));
 }
 
 /**

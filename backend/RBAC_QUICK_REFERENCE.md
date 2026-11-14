@@ -761,7 +761,8 @@ Two things to get right when adding a check of this kind:
   cannot install a game system. A system CozyVTT ships is never updated,
   disabled or removed (`409`). An update is refused while a character or a
   character template is on the system and the new file would alter what a
-  sheet stores, and a removal while anything names the system
+  sheet stores or let everyone read a part only the GM reads now, and a
+  removal while anything names the system
   (`services/installedGameSystems.ts`); both decide holding the row's lock,
   so nothing comes to name the system in between. Each import, update,
   enable, disable and removal is written to the activity log. No campaign or

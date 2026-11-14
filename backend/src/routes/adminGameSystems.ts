@@ -29,6 +29,7 @@ import {
   compareWithInstalled, findGameSystem, importGameSystem, listGameSystems, readPackageFile, removeGameSystem, setGameSystemEnabled,
   updateGameSystem, type AcceptedPackage, type PackageFileResult, type PackageVersion,
 } from '../services/installedGameSystems';
+import { changesStoredSheets } from '../game-systems/packageChanges';
 import { writeAdminLog } from '../services/systemLog';
 import logger from '../utils/logger';
 
@@ -262,7 +263,9 @@ router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, r
           error: 'Conflict',
           message: changes === null
             ? 'The installed package cannot be read, so what this update would change for the sheets on this game system cannot be worked out. Nothing was changed.'
-            : 'This update takes away or changes parts of the sheet that characters or character templates on this game system may hold values for. Nothing was changed.',
+            : changesStoredSheets(changes)
+              ? 'This update takes away or changes parts of the sheet that characters or character templates on this game system may hold values for. Nothing was changed.'
+              : 'This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.',
           changes,
           characters,
           characterTemplates,

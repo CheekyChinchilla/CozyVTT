@@ -72,7 +72,7 @@ export interface PackageChangeReport {
   removed: PackagePartRemoved[];
   /** Parts of both whose stored shape differs, in the old package's order, with the old type. */
   changed: PackagePartChanged[];
-  /** Parts of both that only the GM reads now (`true`), or that everyone now reads (`false`). Nothing stored changes. */
+  /** Parts of both that only the GM reads now (`true`), or that everyone now reads (`false`). Nothing stored changes; the second shows players what a GM wrote. */
   gmOnlyChanged: { id: string; gmOnly: boolean }[];
 }
 
@@ -199,4 +199,14 @@ export function packageChanges(before: SystemPackage, after: SystemPackage): Pac
  */
 export function changesStoredSheets(report: PackageChangeReport): boolean {
   return report.changed.length > 0 || report.removed.some((part) => part.stored);
+}
+
+/**
+ * Whether the update would let everyone read what only the GM reads now: a
+ * part of both packages stops being the GM's. A sheet may hold text the GM
+ * wrote there for themselves, which its owner would then be sent. A part
+ * that becomes the GM's shows nobody anything new.
+ */
+export function showsGmOnlyValues(report: PackageChangeReport): boolean {
+  return report.gmOnlyChanged.some((part) => !part.gmOnly);
 }
