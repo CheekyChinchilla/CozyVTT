@@ -54,8 +54,23 @@ function parseSheet<T>(schema: z.ZodType<T>, data: unknown): ValidationResult<T>
   return result.success ? { success: true, data: result.data } : { success: false, errors: withUnionChecks(result.error) };
 }
 
+/** A sheet of a game system package, as its schema parses it: one object keyed by the ids of the package's parts. */
+export type PackageSheetData = Record<string, unknown>;
+
+/** A sheet of a package as its schema parses it, which is built from the package (game-systems/packageSchema.ts). */
+function parsePackageSheet(schema: z.ZodType, data: unknown): ValidationResult<PackageSheetData> {
+  const result = schema.safeParse(data);
+  if (!result.success) return { success: false, errors: withUnionChecks(result.error) };
+  const sheet: unknown = result.data;
+  if (typeof sheet !== 'object' || sheet === null || Array.isArray(sheet)) {
+    return { success: false, errors: new z.ZodError([{ code: 'custom', message: 'A sheet is an object', path: [] }]) };
+  }
+  return { success: true, data: { ...sheet } };
+}
+
 /**
- * Validate character data for a specific game system
+ * Validate character data for a specific game system: one CozyVTT ships, or
+ * a package the registry holds, whose schema is built from the package.
  * @param gameSystem - The game system to validate against
  * @param data - The character data to validate
  * @returns Validation result with typed data or errors
@@ -63,20 +78,25 @@ function parseSheet<T>(schema: z.ZodType<T>, data: unknown): ValidationResult<T>
 export function validateCharacterData(
   gameSystem: string,
   data: unknown
-): ValidationResult<SystemSheet> {
+): ValidationResult<SystemSheet | PackageSheetData> {
   const entry = systemEntry(gameSystem);
-  if (entry.id === null) {
-    // A request's system is checked before it gets here; a stored row's is text.
-    const error = new z.ZodError([
-      {
-        code: 'custom',
-        message: `Unknown game system: ${gameSystem}`,
-        path: ['gameSystem'],
-      },
-    ]);
-    return { success: false, errors: error };
+  switch (entry.kind) {
+    case 'builtIn':
+      return parseSheet(entry.sheetSchema, data);
+    case 'package':
+      return parsePackageSheet(entry.sheetSchema, data);
+    case 'none': {
+      // A request's system is checked before it gets here; a stored row's is text.
+      const error = new z.ZodError([
+        {
+          code: 'custom',
+          message: `Unknown game system: ${gameSystem}`,
+          path: ['gameSystem'],
+        },
+      ]);
+      return { success: false, errors: error };
+    }
   }
-  return parseSheet(entry.sheetSchema, data);
 }
 
 /**
@@ -89,13 +109,22 @@ export function validateFlexibleSheet(data: unknown): ValidationResult<FlexibleC
 
 /**
  * Validate a stored character's or template's sheet against the schema of
- * its system, the Flexible layout when it has none.
+ * its system, the Flexible layout when it has none. The caller has asked
+ * that the registry holds the system (`sheetUnavailable`).
  */
 export function validateStoredSheet(
   gameSystem: string | null,
   data: unknown
-): ValidationResult<SystemSheet | FlexibleCharacterData> {
-  return parseSheet<SystemSheet | FlexibleCharacterData>(systemEntry(gameSystem).sheetSchema, data);
+): ValidationResult<SystemSheet | FlexibleCharacterData | PackageSheetData> {
+  const entry = systemEntry(gameSystem);
+  switch (entry.kind) {
+    case 'builtIn':
+      return parseSheet<SystemSheet | FlexibleCharacterData>(entry.sheetSchema, data);
+    case 'none':
+      return parseSheet<SystemSheet | FlexibleCharacterData>(entry.sheetSchema, data);
+    case 'package':
+      return parsePackageSheet(entry.sheetSchema, data);
+  }
 }
 
 /** One problem with a sheet, as a refused save lists it. */
@@ -120,7 +149,10 @@ export function sheetIssues(errors: z.ZodError): SheetIssue[] {
  * sheet players actually get.
  */
 export function getBlankCharacterTemplate(gameSystem: SupportedGameSystem): SystemSheet {
-  const result = validateCharacterData(gameSystem, structuredClone(getBlankTemplate(gameSystem).data));
+  const blank = getBlankTemplate(gameSystem);
+  const entry = systemEntry(gameSystem);
+  if (entry.kind !== 'builtIn') throw new Error(`Unsupported game system: ${gameSystem}`);
+  const result = parseSheet(entry.sheetSchema, structuredClone(blank.data));
   if (!result.success) throw new Error(`The ${gameSystem} blank template does not pass its own schema`);
   return result.data;
 }
@@ -159,7 +191,8 @@ export function sheetNameFor(
   if (!data) return undefined;
   const field = sheetNameField(gameSystem);
   if (!field) return undefined;
-  const value = data[field];
+  // The sheet's own key: a field may be named as a member every object has.
+  const value = Object.hasOwn(data, field) ? data[field] : undefined;
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 

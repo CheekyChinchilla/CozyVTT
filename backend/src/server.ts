@@ -22,6 +22,7 @@ import { makeDummyPasswordHash } from './services/auth';
 import { backgroundWork } from './utils/backgroundWork';
 import { convertStoredHorrorD100SheetsAtStart } from './legacy/storedHorrorD100Sheets';
 import { ensureBuiltInSystemsAtStart } from './services/builtInSystems';
+import { loadInstalledSystemsAtStart } from './services/loadedGameSystems';
 
 // An error nothing caught is written to the log before the process ends.
 onProcessFailure();
@@ -60,15 +61,19 @@ applyRequestTimeouts(httpServer);
 void makeDummyPasswordHash();
 
 /**
- * Makes sure each built-in game system has its row, and converts every
- * stored Horror d100 sheet still in the shape before 1.7.0, whatever version
- * the instance upgraded from, then listens. A failure of either is logged
- * and the server starts all the same: the migrations insert the rows
- * (services/builtInSystems.ts), and an unconverted sheet is answered
- * converted and converted when saved (legacy/sheetConversion.ts).
+ * Makes sure each built-in game system has its row, loads the installed
+ * game system packages into the registry, and converts every stored Horror
+ * d100 sheet still in the shape before 1.7.0, whatever version the instance
+ * upgraded from, then listens. A failure of any is logged and the server
+ * starts all the same: the migrations insert the rows
+ * (services/builtInSystems.ts), a package that is not loaded has its
+ * characters closed (services/loadedGameSystems.ts), and an unconverted
+ * sheet is answered converted and converted when saved
+ * (legacy/sheetConversion.ts).
  */
 async function start(): Promise<void> {
   await ensureBuiltInSystemsAtStart(prisma);
+  await loadInstalledSystemsAtStart(prisma);
   await convertStoredHorrorD100SheetsAtStart(prisma);
   httpServer.listen(PORT, () => {
     logger.info(`CozyVTT Backend running on port ${PORT}`);

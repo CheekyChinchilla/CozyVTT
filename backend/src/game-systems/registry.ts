@@ -2,8 +2,11 @@
  * The game system registry: one entry for each game system, holding every
  * answer the server needs about it, and one for a character, template or
  * campaign with no system. A game system described by a package has an
- * entry of a third kind, built from the package (packageEntry.ts);
- * `systemEntry` does not answer with one yet.
+ * entry of a third kind, built from the package (packageEntry.ts). The
+ * registry holds the entry of each package the instance has installed and
+ * could read (services/loadedGameSystems.ts puts them here, before the
+ * server listens and after each change an administrator makes), and
+ * `systemEntry` answers with it.
  *
  * What the page must know too (where a sheet keeps hit points, how
  * initiative is settled) is in utils/rules/systemRules.ts, the same file in
@@ -14,9 +17,16 @@
  * system is recorded with it.
  *
  * `systemEntry` takes whatever a stored row holds and never throws: a value
- * that is not a system CozyVTT knows is answered as no system. A request
- * naming a system by an older version's value is read as the new one first
+ * that is neither a system CozyVTT ships nor a package the registry holds
+ * is answered as no system. A row may name an installed package the
+ * registry does not hold; `systemIsHeld` tells, and code that sends or
+ * changes a sheet asks it first. A request naming a system by an older
+ * version's value is read as the new one first
  * (legacy/gameSystemAliases.ts), by the caller.
+ *
+ * An entry has a `kind`, and code that does something for one kind alone
+ * names the kind: a package's starting sheets and a built-in system's are
+ * of different types, and a package has no shape to be told by.
  *
  * Code that needs to know something about a system asks its entry. An answer
  * no entry gives yet is added to the entry type, so every system, and no
@@ -238,27 +248,99 @@ const BUILT_IN: Readonly<Record<BuiltInSystemId, BuiltInSystemEntry>> = {
 
 const BUILT_IN_ENTRIES: readonly BuiltInSystemEntry[] = BUILT_IN_SYSTEM_IDS.map((id) => BUILT_IN[id]);
 
+/** A package the registry holds. */
+export interface HeldPackage {
+  readonly entry: PackageSystemEntry;
+  /** Whether a new campaign, character or template may choose it. Everything already on it works either way. */
+  readonly enabled: boolean;
+  /**
+   * The checksum its row held when it was loaded; null for a row that held
+   * none. A write that puts a first sheet on the package compares it with
+   * the row's, to tell a package replaced since (services/gameSystemAccess.ts).
+   */
+  readonly rowChecksum: string | null;
+}
+
 /**
- * The entry of a system CozyVTT ships; that of no system for null, undefined
- * or any other value, the id of a game system package included.
+ * The packages held, by id. A Map, since a package's id may be the name of
+ * a member every object has. It is never changed once it is here: a change
+ * puts a new Map in its place, so a request reads the packages as they were
+ * or as they are, and nothing in between.
  */
-export function systemEntry(system: string | null | undefined): BuiltInSystemEntry | NoSystemEntry {
-  return isBuiltInSystemId(system) ? BUILT_IN[system] : NO_SYSTEM;
+let packages: ReadonlyMap<string, HeldPackage> = new Map();
+
+/** `value` and everything inside it, frozen. A package nests no deeper than its reader's limit. */
+function frozen<T>(value: T): T {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+    for (const inner of Object.values(value)) frozen(inner);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/** What the registry keeps of a package: the entry and its definition, which nothing may change after. */
+function kept(id: string, held: HeldPackage): HeldPackage {
+  if (held.entry.id !== id) throw new Error('A package is held under its own id');
+  if (isBuiltInSystemId(id)) throw new Error('A package cannot take the id of a game system CozyVTT ships');
+  frozen(held.entry.definition);
+  return Object.freeze({ entry: Object.freeze(held.entry), enabled: held.enabled, rowChecksum: held.rowChecksum });
+}
+
+/** Puts these packages in the place of every one held. */
+export function holdPackages(held: Iterable<HeldPackage>): void {
+  const next = new Map<string, HeldPackage>();
+  for (const one of held) next.set(one.entry.id, kept(one.entry.id, one));
+  packages = next;
+}
+
+/** Puts this package in the place of the one held under `id`, or holds none under it for null. The others stay. */
+export function holdPackage(id: string, held: HeldPackage | null): void {
+  const next = new Map(packages);
+  if (held === null) next.delete(id);
+  else next.set(id, kept(id, held));
+  packages = next;
+}
+
+/** The packages held, by id. */
+export function heldPackages(): readonly HeldPackage[] {
+  return [...packages.values()].sort((a, b) => (a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0));
+}
+
+/** The package held under `id`; undefined for any other value. */
+export function heldPackage(id: unknown): HeldPackage | undefined {
+  return typeof id === 'string' ? packages.get(id) : undefined;
+}
+
+/**
+ * The entry of a system CozyVTT ships or of a package the registry holds;
+ * that of no system for null, undefined or any other value.
+ */
+export function systemEntry(system: string | null | undefined): SystemEntry {
+  if (isBuiltInSystemId(system)) return BUILT_IN[system];
+  return heldPackage(system)?.entry ?? NO_SYSTEM;
 }
 
 /**
  * Whether the registry can answer for the system a stored row names: no
- * system, or one CozyVTT ships. A row names an installed system, so any
- * other value is a game system package, which the registry does not hold:
- * `systemEntry` answers for it as for no system, and that answer says
- * nothing true of its sheet. Code that sends or changes a sheet asks this
- * first (utils/gmNotes.ts).
+ * system, one CozyVTT ships, or a package it holds. A row names an
+ * installed system, so any other value is a package that could not be
+ * read, or one not loaded yet: `systemEntry` answers for it as for no
+ * system, and that answer says nothing true of its sheet. Code that sends
+ * or changes a sheet asks this first (utils/gmNotes.ts).
  */
 export function systemIsHeld(system: string | null | undefined): boolean {
-  return system === null || system === undefined || isBuiltInSystemId(system);
+  return system === null || system === undefined || isBuiltInSystemId(system) || heldPackage(system) !== undefined;
 }
 
-/** The entries of the game systems, in the order they are listed. */
+/**
+ * Whether a new campaign, character or template may choose the system: one
+ * CozyVTT ships, or a package held and enabled.
+ */
+export function systemIsOffered(system: string): boolean {
+  return isBuiltInSystemId(system) || heldPackage(system)?.enabled === true;
+}
+
+/** The entries of the game systems CozyVTT ships, in the order they are listed. */
 export function builtInEntries(): readonly BuiltInSystemEntry[] {
   return BUILT_IN_ENTRIES;
 }

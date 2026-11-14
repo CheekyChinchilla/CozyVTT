@@ -11,7 +11,8 @@ import type { CharacterTemplate } from './types';
 export type { CharacterTemplate };
 
 /**
- * Get a specific template for a game system
+ * Get a specific template for a game system CozyVTT ships. A package's
+ * starting sheets are its entry's (game-systems/registry.ts).
  * @param gameSystem - The game system
  * @param templateName - Optional template name (defaults to 'blank')
  * @returns The character template
@@ -20,9 +21,9 @@ export function getCharacterTemplate(
   gameSystem: SupportedGameSystem,
   templateName?: string
 ): CharacterTemplate {
-  const { templates } = systemEntry(gameSystem);
-  if (!templates) throw new Error(`Unsupported game system: ${gameSystem}`);
-  return templates.get(templateName);
+  const entry = systemEntry(gameSystem);
+  if (entry.kind !== 'builtIn') throw new Error(`Unsupported game system: ${gameSystem}`);
+  return entry.templates.get(templateName);
 }
 
 /**
