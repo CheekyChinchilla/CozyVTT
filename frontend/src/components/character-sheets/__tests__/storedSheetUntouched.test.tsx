@@ -19,6 +19,9 @@
  * The Horror d100 editor works nothing out again as it opens, so it saves a
  * stored sheet exactly as it was stored, the record of its conversion from
  * the sheet before 1.7.0 (`converted`) included, whatever else is edited.
+ *
+ * The sheet of the example game system package, opened by the GM of its
+ * campaign so that its part for the GM alone is in it, is held the same way.
  */
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
@@ -26,10 +29,14 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { FifthEditionCharacterEditor } from '../fifth-edition/FifthEditionCharacterEditor';
 import { FantasyD20CharacterEditor } from '../fantasy-d20/FantasyD20CharacterEditor';
 import { HorrorD100CharacterEditor } from '../horror-d100/HorrorD100CharacterEditor';
+import { PackageSheetEditor } from '../package/PackageSheetEditor';
 import type { Character, CharacterData, GameSystem } from '../../../types';
+import { clearInstalledSystems, holdDefinition, holdListedSystems, installedEntry } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import fifthSheet from './storedSheets/5e.json';
 import fantasySheet from './storedSheets/fantasy-d20.json';
 import horrorSheet from './storedSheets/horror-d100.json';
+import packageSheet from './storedSheets/brine-and-bellows.json';
 import fifthMinimal from './storedSheets/minimal/5e.json';
 import fantasyMinimal from './storedSheets/minimal/fantasy-d20.json';
 import horrorMinimal from './storedSheets/minimal/horror-d100.json';
@@ -83,6 +90,37 @@ describe.each(EDITORS)('the $file editor', (entry) => {
     const onSave = open(entry);
     fireEvent.change(screen.getByDisplayValue(entry.name), { target: { value: 'Renamed in the editor' } });
     await expect(await saved(onSave)).toMatchFileSnapshot(`./storedSheets/saved/${entry.file}-renamed.json`);
+  });
+});
+
+describe('the editor of an installed game system\'s sheet', () => {
+  function openPackage() {
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
+    const entry = installedEntry(EXAMPLE_ID);
+    if (entry === undefined) throw new Error('The example package is not held');
+    const onSave = vi.fn<EditorProps['onSave']>().mockResolvedValue(undefined);
+    const character = {
+      id: 'char-1', userId: 'user-1', name: packageSheet.name, gameSystem: EXAMPLE_ID, campaignId: 'camp-1', tokenImageUrl: null,
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      data: JSON.parse(JSON.stringify(packageSheet)),
+    } as unknown as Character;
+    render(<PackageSheetEditor character={character} entry={entry} onSave={onSave} onCancel={vi.fn()} readerIsGm />);
+    return onSave;
+  }
+
+  it('saves a stored sheet opened and saved with nothing changed as it always has', async () => {
+    const onSave = openPackage();
+    const text = await saved(onSave);
+    expect(JSON.parse(text)).toEqual(packageSheet);
+    await expect(text).toMatchFileSnapshot('./storedSheets/saved/brine-and-bellows-unchanged.json');
+  });
+
+  it('saves a stored sheet whose name alone was changed as it always has', async () => {
+    const onSave = openPackage();
+    fireEvent.change(screen.getByDisplayValue(packageSheet.name), { target: { value: 'Renamed in the editor' } });
+    await expect(await saved(onSave)).toMatchFileSnapshot('./storedSheets/saved/brine-and-bellows-renamed.json');
   });
 });
 

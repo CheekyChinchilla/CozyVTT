@@ -10,11 +10,23 @@
  * Each sheet below holds every field its editor lets a player fill in, each
  * kind of entry the editor adds, in the shape the editor builds it, and the
  * empty values a cleared box writes. When an editor gains a field, add it here.
+ *
+ * The editor of an installed game system's sheet is held to what it saved
+ * itself: its test fills in every kind of field of the example package,
+ * adds rows and entries, clears boxes, and commits what it saved
+ * (storedSheets/saved/ in frontend/src/components/character-sheets/__tests__);
+ * the sheets it saved for a stored sheet are there too.
  */
 
+import fs from 'fs';
+import path from 'path';
 import { validateCharacterData } from '../index';
 import { GameSystem, type SupportedGameSystem } from '../../../game-systems';
 import { getBlankTemplate } from '../../../utils/character-templates';
+import { holdPackages } from '../../../game-systems/registry';
+import { packageEntry } from '../../../game-systems/packageEntry';
+import { readSystemPackage } from '../../systemPackage';
+import { bytesOf, exampleCopy } from '../../systemPackage/__fixtures__/refused/cases';
 
 type Sheet = Record<string, unknown>;
 
@@ -32,7 +44,7 @@ function droppedKeys(input: unknown, output: unknown, path = ''): string[] {
   return [];
 }
 
-function expectKeptWhole(system: SupportedGameSystem, sheet: Sheet): void {
+function expectKeptWhole(system: string, sheet: Sheet): void {
   const result = validateCharacterData(system, sheet);
   if (!result.success) {
     throw new Error(`refused: ${JSON.stringify(result.errors.issues.map((i) => [i.path.join('.'), i.message]))}`);
@@ -228,5 +240,37 @@ describe('a Horror d100 name box left empty', () => {
       // A contact as the editor adds one, and one whose name was cleared.
       contacts: [{ name: 'New contact', role: '', notes: '' }, { name: '', role: '', notes: '' }],
     });
+  });
+});
+
+// The example package held as an installed one, so the save is checked as
+// the route checks it: by the schema the registry built from the package.
+describe('what the editor of an installed game system\'s sheet writes', () => {
+  const saved = path.resolve(__dirname, '../../../../../frontend/src/components/character-sheets/__tests__/storedSheets/saved');
+  const sheetIn = (file: string): Sheet => JSON.parse(fs.readFileSync(path.join(saved, file), 'utf8')) as Sheet;
+
+  beforeAll(() => {
+    const read = readSystemPackage(bytesOf(exampleCopy()));
+    if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+    const made = packageEntry(read.definition);
+    if (!made.ok) throw new Error(`refused: ${JSON.stringify(made.issues)}`);
+    holdPackages([{ entry: made.entry, enabled: true, rowChecksum: null }]);
+  });
+  afterAll(() => holdPackages([]));
+
+  it.each([
+    'brine-and-bellows-edited.json',
+    'brine-and-bellows-unchanged.json',
+    'brine-and-bellows-renamed.json',
+  ])('is kept whole: %s', (file) => {
+    expectKeptWhole('brine-and-bellows', sheetIn(file));
+  });
+
+  it('fills in every part of the package that a sheet stores', () => {
+    const sheet = sheetIn('brine-and-bellows-edited.json');
+    expect(Object.keys(sheet).sort()).toEqual([
+      'calling', 'cargo', 'debts', 'gm_notes', 'grit', 'knack', 'luck', 'motto', 'name', 'nerve', 'playerName',
+      'stamina', 'story', 'strain', 'tools', 'trades', 'veteran',
+    ]);
   });
 });
