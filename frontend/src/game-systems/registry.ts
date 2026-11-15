@@ -72,7 +72,7 @@ export function isBuiltInSystem(value: unknown): value is GameSystem {
  * can a file made on another instance, or a package not listed and whose
  * definition is not held (yet, or ever).
  */
-export function isKnownSystem(value: unknown): value is string {
+export function isKnownSystem(value: unknown): boolean {
   return isBuiltInSystem(value) || installedEntry(value) !== undefined;
 }
 

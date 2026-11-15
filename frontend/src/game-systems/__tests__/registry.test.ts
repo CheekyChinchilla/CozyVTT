@@ -3,7 +3,7 @@
  * system, with the answers the page shows and plays by, and the rolls of
  * each system's sheet beside it.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, expectTypeOf, vi } from 'vitest';
 import type { CharacterData } from '@/types';
 import { GameSystem } from '@/types/gameSystem';
 import { FIFTH_EDITION_CONDITIONS, FIFTH_EDITION_EFFECTS } from '@/utils/conditions';
@@ -27,6 +27,16 @@ describe('the registry', () => {
   it('knows the three systems and nothing else', () => {
     expect(IDS.map(isKnownSystem)).toEqual([true, true, true]);
     expect([...NOT_SYSTEMS, 3, {}, ['FIFTH_EDITION']].map(isKnownSystem)).toEqual([...NOT_SYSTEMS, 3, {}, []].map(() => false));
+  });
+
+  // A package id the page does not hold yet is a string all the same, so the
+  // answer says nothing of a value's type when it is no.
+  it('leaves a value it does not know as the type it was', () => {
+    const ids: (string | null)[] = ['not-installed', null];
+    for (const id of ids) {
+      if (!isKnownSystem(id)) expectTypeOf(id).toEqualTypeOf<string | null>();
+      expect(isKnownSystem(id)).toBe(false);
+    }
   });
 
   it('gives one answer for each system, keyed by the system in order', () => {
