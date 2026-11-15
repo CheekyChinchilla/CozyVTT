@@ -512,6 +512,42 @@ describe('the editor\'s own parts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
+
+  // The list is fetched again when the window gains focus, and a package
+  // updated meanwhile drops the definition the page held. The editor goes on
+  // with the one it opened with; the new one reaches the player through the
+  // server's answer to the save, or the next time the sheet opens.
+  it('keeps what was typed, and the sheet it opened with, while the package is updated under it', async () => {
+    const onSave = vi.fn<OnSave>().mockResolvedValue(undefined);
+    const onDirtyChange = vi.fn();
+    const character = characterWith(FILLED);
+    const editor = (entry: PackageSystemEntry) => (
+      <PackageSheetEditor character={character} entry={entry} onSave={onSave} onCancel={vi.fn()} onDirtyChange={onDirtyChange} />
+    );
+    const { rerender } = render(editor(entryOf()));
+    type(textbox('Motto'), 'Typed before the update');
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+
+    const updatedChecksum = 'b'.repeat(64);
+    holdListedSystems([exampleRow({ checksum: updatedChecksum })]);
+    const dropped = installedEntry(EXAMPLE_ID);
+    if (dropped === undefined) throw new Error('The package is not listed');
+    expect(dropped.definition).toBeNull();
+    rerender(editor(dropped));
+    expect(screen.queryByText("This game system's sheet has not loaded yet.")).toBeNull();
+    expect(textbox('Motto')).toHaveValue('Typed before the update');
+
+    expect(holdDefinition(EXAMPLE_ID, updatedChecksum, changed((pkg) => { field(pkg, 'motto').label = 'Saying'; }))).toBe(true);
+    const updated = installedEntry(EXAMPLE_ID);
+    if (updated?.definition === null || updated === undefined) throw new Error('The new definition is not held');
+    rerender(editor(updated));
+    expect(textbox('Motto')).toHaveValue('Typed before the update');
+    expect(screen.queryByRole('textbox', { name: 'Saying' })).toBeNull();
+
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    expect(onDirtyChange).not.toHaveBeenCalledWith(false);
+    expect((await saved(onSave)).motto).toBe('Typed before the update');
+  });
 });
 
 // The render is held to the bound the view's test holds 1,000 fields to, and

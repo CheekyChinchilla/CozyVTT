@@ -250,10 +250,27 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
   );
 };
 
+/** The definition an edit works to, and its formulas read. */
+interface EditedDefinition {
+  readonly definition: SystemPackage;
+  readonly formulas: PackageSheet;
+}
+
 export const PackageSheetEditor: React.FC<PackageSheetEditorProps> = (props) => {
   const { entry, character, onCancel } = props;
-  if (entry.definition !== null && entry.sheet !== null) {
-    return <LoadedEditor {...props} definition={entry.definition} formulas={entry.sheet} />;
+  // The definition the editor opened with, kept for the whole edit. The page
+  // drops a package's definition when the list names it under a new
+  // checksum, and holds the new one once it is fetched; the editor goes on
+  // with the one it opened with, so nothing typed is lost and the host's
+  // guard still sees it unsaved. The new one reaches the player through the
+  // server's answer to the save, or the next time the sheet opens.
+  const openedWith = useRef<EditedDefinition | null>(null);
+  if (openedWith.current === null && entry.definition !== null && entry.sheet !== null) {
+    openedWith.current = { definition: entry.definition, formulas: entry.sheet };
+  }
+  const held = openedWith.current;
+  if (held !== null) {
+    return <LoadedEditor {...props} definition={held.definition} formulas={held.formulas} />;
   }
   return (
     <div className="bg-paper border border-ink/10 rounded-cozy shadow-lg p-3 sm:p-6 wrap-anywhere">
