@@ -15,6 +15,7 @@ import { sheetSchemaOf, type SheetPiece } from '../../game-systems/packageSchema
 import type { JsonValue } from './canonical';
 import { Issues, type PackageIssue } from './issues';
 import { holds, zodReason, SHAPE_REASONS } from './reasons';
+import { packageParts } from './parts';
 import type { SystemPackage } from './schema';
 
 const count = (value: number): string => value.toLocaleString('en-US');
@@ -23,6 +24,7 @@ const REASONS = {
   noPart: 'The sheet has no part with this id.',
   computed: 'A computed field is worked out, so a starting sheet holds no value for it.',
   player: 'A starting sheet names no player: the name is that of whoever makes the character.',
+  gmOnly: 'A starting sheet cannot set a part that is for the GM only.',
   lost: 'A sheet does not store this, so it would be lost when the sheet is saved.',
   noRow: 'The table has no row with this id.',
   list: 'This must be a list.',
@@ -96,12 +98,17 @@ export function checkPresets(definition: SystemPackage): PackageIssue[] {
     for (const field of section.fields) if (field.type === 'computed') computed.add(field.id);
   }
 
+  // A starting sheet is served to everyone who may read the package, so it cannot hold what is kept from all but the GM.
+  const gmOnly = new Set<string>();
+  for (const { part } of packageParts(definition)) if (part.gmOnly === true && part.type !== 'computed') gmOnly.add(part.id);
+
   const issues = new Issues();
   presets.some((preset, index) => {
     Object.entries(preset.data).some(([key, value]) => {
       const path = ['presets', index, 'data', key];
       const piece = pieces.get(key);
       if (key === PLAYER_NAME) issues.add(path, REASONS.player);
+      else if (gmOnly.has(key)) issues.add(path, REASONS.gmOnly);
       else if (piece !== undefined) checkPiece(piece, value, path, issues);
       else issues.add(path, computed.has(key) ? REASONS.computed : REASONS.noPart);
       return issues.full;

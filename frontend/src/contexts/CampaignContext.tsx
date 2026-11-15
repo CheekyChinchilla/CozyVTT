@@ -687,7 +687,11 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
   useEffect(() => {
     const handleSettings = (data: CampaignSettingsUpdatedBroadcast) => {
       if (shownCampaignId.current !== data?.campaignId) return;
-      const { name, description, gameSystem, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } = data;
+      const { name, description, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } = data;
+      // Kept as sent, as the campaign's own answer is: an id this build does
+      // not know, an installed package's among them, is shown as an
+      // unsupported system wherever the campaign's system is read.
+      const gameSystem = data.gameSystem as Campaign['gameSystem'];
       setCampaign((prev) => (prev ? { ...prev, name, description, gameSystem, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } : null));
     };
     socketClient.on('campaign.settings.updated', handleSettings);

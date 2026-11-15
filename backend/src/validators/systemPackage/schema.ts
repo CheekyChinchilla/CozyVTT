@@ -39,7 +39,7 @@ import {
   PACKAGE_VERSION_PATTERN,
 } from '../game-systems/sheetLimits';
 import { TOKEN_LIMITS } from '../tokenLimits';
-import { GameSystemSchema } from '../gameSystem';
+import { BuiltInGameSystemSchema } from '../gameSystem';
 import { RETIRED_GAME_SYSTEM } from '../../legacy/retiredGameSystem';
 import { LEGACY_GAME_SYSTEMS } from '../../legacy/gameSystemAliases';
 import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
@@ -101,7 +101,7 @@ const BUILT_IN_NAMES: ReadonlySet<string> = new Set(
  * underscores are all set aside.
  */
 function namesBuiltInSystem(id: string): boolean {
-  return BUILT_IN_NAMES.has(squashed(id)) || GameSystemSchema.safeParse(id.toUpperCase().replace(/-/g, '_')).success;
+  return BUILT_IN_NAMES.has(squashed(id)) || BuiltInGameSystemSchema.safeParse(id.toUpperCase().replace(/-/g, '_')).success;
 }
 
 /**

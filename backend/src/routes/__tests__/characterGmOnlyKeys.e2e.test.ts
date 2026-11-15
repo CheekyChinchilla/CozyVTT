@@ -4,10 +4,9 @@
  * or stores a sheet.
  *
  * The systems CozyVTT ships list one key at most. A game system package may
- * list several, so these run against a package with three (a text, a
- * resource and a table). The registry does not answer for a package, so its
- * answer is put in for this one system: every route and handler asks the
- * registry as it always does.
+ * list several, so these run against an installed package with three (a
+ * text, a resource and a table), loaded into the registry as the server
+ * loads it.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -22,7 +21,8 @@ import {
 import {
   GM_ONLY_KEYS, GM_ONLY_VALUES, OPEN_VALUES, gmOnlyPackageEntry, gmOnlySheet,
 } from '../../__tests__/helpers/gmOnlyPackage';
-import * as registry from '../../game-systems/registry';
+import { systemEntry } from '../../game-systems/registry';
+import { reloadInstalledSystem } from '../../services/loadedGameSystems';
 import { toJson } from '../../utils/prisma-json';
 
 const entry = gmOnlyPackageEntry('gm-only-keys-e2e');
@@ -80,20 +80,14 @@ function expectNoGmOnlyKey(sheet: unknown): void {
 }
 
 beforeAll(async () => {
-  // The registry answers for the package as it will once it holds installed
-  // systems; for every other value it answers as it does.
-  const answer = registry.systemEntry;
-  jest.spyOn(registry, 'systemEntry').mockImplementation(
-    (system) => (system === SYSTEM ? (entry as unknown as ReturnType<typeof answer>) : answer(system))
-  );
-  const held = registry.systemIsHeld;
-  jest.spyOn(registry, 'systemIsHeld').mockImplementation((system) => system === SYSTEM || held(system));
   await prisma.installedGameSystem.create({
     data: {
       id: SYSTEM, builtIn: false, name: entry.definition.name, version: entry.definition.version,
       definition: toJson(entry.definition), checksum: entry.checksum,
     },
   });
+  await reloadInstalledSystem(SYSTEM);
+  expect(systemEntry(SYSTEM).rules.gmOnlyFields).toEqual([...GM_ONLY_KEYS]);
   gm = await signedIn('GM');
   player = await signedIn('Character Player');
   other = await signedIn('Other Player');
@@ -120,7 +114,6 @@ afterAll(async () => {
   await prisma.installedGameSystem.deleteMany({ where: { id: SYSTEM } });
   await cleanupUsers(userIds);
   await prisma.$disconnect();
-  jest.restoreAllMocks();
 });
 
 describe('reading a sheet', () => {
@@ -330,6 +323,27 @@ describe('creating a sheet in the campaign', () => {
     expect(res.body.character.data).toMatchObject(GM_ONLY_VALUES);
     expect(await storedSheet(res.body.character.id)).toMatchObject(GM_ONLY_VALUES);
   });
+
+  it('does the same when the request names the package itself', async () => {
+    const asPlayer = await player.agent.post('/api/characters').send({ ...sent, campaignId, gameSystem: SYSTEM });
+    expect(asPlayer.status).toBe(201);
+    expect(asPlayer.body.character.gameSystem).toBe(SYSTEM);
+    expectNothingOfTheGms(asPlayer.body);
+    expectNoGmOnlyKey(await storedSheet(asPlayer.body.character.id));
+
+    const asGm = await gm.agent.post('/api/characters').send({ ...sent, campaignId, gameSystem: SYSTEM });
+    expect(asGm.status).toBe(201);
+    expect(await storedSheet(asGm.body.character.id)).toMatchObject(GM_ONLY_VALUES);
+  });
+
+  it('stores none of them in no campaign, where nobody is the GM, whoever makes it', async () => {
+    for (const maker of [player, gm]) {
+      const res = await maker.agent.post('/api/characters').send({ ...sent, gameSystem: SYSTEM });
+      expect(res.status).toBe(201);
+      expectNothingOfTheGms(res.body);
+      expectNoGmOnlyKey(await storedSheet(res.body.character.id));
+    }
+  });
 });
 
 describe('a template', () => {
@@ -359,6 +373,19 @@ describe('a template', () => {
     expect((list.body.templates as Array<{ id: string }>).map((each) => each.id)).toContain(id);
     expectNothingOfTheGms(list.body);
     for (const listed of list.body.templates) expect(listed).not.toHaveProperty('data');
+  });
+
+  it('stores none of them when it is made, by a player or by a GM', async () => {
+    for (const maker of [player, gm]) {
+      const made = await maker.agent.post('/api/character-templates').send({
+        name: `Pilot ${Date.now()}`, gameSystem: SYSTEM, data: { ...OPEN_VALUES, ...GM_ONLY_VALUES },
+      });
+      expect(made.status).toBe(201);
+      expectNothingOfTheGms(made.body);
+      const stored = (await prisma.characterTemplate.findUniqueOrThrow({ where: { id: made.body.id as string } })).data;
+      expectNoGmOnlyKey(stored);
+      expect(stored).toMatchObject({ grit: 40, story: 'Born on the tide flats' });
+    }
   });
 
   it('stores none of them when it is saved', async () => {

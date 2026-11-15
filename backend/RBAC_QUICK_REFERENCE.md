@@ -775,8 +775,9 @@ Two things to get right when adding a check of this kind:
   removal while anything names the system
   (`services/installedGameSystems.ts`); both decide holding the row's lock,
   so nothing comes to name the system in between. Each import, update,
-  enable, disable and removal is written to the activity log. No campaign or
-  character can choose an imported package yet.
+  enable, disable and removal is written to the activity log, and is loaded
+  into the registry before the route answers
+  (`services/loadedGameSystems.ts`).
 - **An account's sign-in lock.** `GET /api/users` (admins only) gives each
   user `signInLockedUntil`, when the account's lock for wrong passwords
   (`accountLoginLimiter`) or wrong sign-in codes (`mfaAccountLimiter`, both in
@@ -795,6 +796,36 @@ Two things to get right when adding a check of this kind:
   administrator can import the SRD creatures…"). `GET …/creatures/seed/status`
   stays open to campaign members and says in `canSeed` whether the caller may
   run it. The command-line seed script needs shell access to the server.
+
+### Game systems: who may read one and who may choose one
+
+**Reading game systems.** `GET /api/game-systems` and
+`GET /api/game-systems/:id/definition` (`routes/gameSystems.ts`) take
+`requireAuth` alone: any signed-in user, whatever their platform or
+campaign role, and nobody signed out (`401`). The list holds the systems
+CozyVTT ships and the enabled packages. A disabled package is in nobody's
+list, and its definition is sent only to those whose sheets are drawn from
+it (`mayReadPackage` in `services/gameSystemAccess.ts`): the owner of a
+character on it, a member (a spectator included) or the owner of a
+campaign on it, and a platform administrator, by the session's
+`platformRole`. Anyone else is answered `404`, the same answer as for an
+id that is not installed, so a disabled package's id tells nothing. The
+starting sheets of a package (`GET
+/api/characters/templates/:gameSystem/:templateName`) and the template
+list's `?gameSystem=` filter (`GET /api/character-templates`) follow the
+same rule, answering `400` as for an unknown system.
+
+**Choosing a game system.** Who may put a campaign, a character or a
+template on an installed package is decided by the package's `enabled`,
+never by a role: a new campaign (`POST /api/campaigns`) and a new
+character template take only an enabled package; a new character takes an
+enabled package anywhere, and a disabled one only when it is created in a
+campaign already on that package, which the caller must be a member of. A
+campaign's GM cannot change it to or from a package (`PUT
+/api/campaigns/:campaignId` answers `400`). A disabled or uninstalled
+package is answered `400` "CozyVTT does not support that game system."
+alike. Everything already on a disabled package keeps the permissions it
+had: its characters are read, saved, copied and moved by the same people.
 
 ### Platform role: the session's copy, re-read only for admins
 

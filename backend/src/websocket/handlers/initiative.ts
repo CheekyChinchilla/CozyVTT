@@ -9,6 +9,7 @@
 // ============================================
 
 import { Server } from 'socket.io';
+import type { Prisma } from '@prisma/client';
 import { AuthenticatedSocket, type AuthenticatedFields } from '../auth';
 import { prisma } from '../../config/database';
 import { rollDice, parseDiceExpression, DiceParserError } from '../../utils/dice-parser';
@@ -214,6 +215,27 @@ async function sentToEveryPlayer(campaignId: string, token: ReturnType<typeof re
   if (campaign?.currentMapId !== mapId) return false;
   const spiritVisibility = await getSpiritVisibilityBatch(campaignId, members.map((m) => m.userId));
   return members.every((m) => filterTokensByRole([token], m.role, spiritVisibility.get(m.userId) ?? false, m.userId).length > 0);
+}
+
+/**
+ * How initiative is settled for a character, from its sheet; null where
+ * nothing of its system applies and its token rolls the default. A sheet
+ * still in an older shape is read converted, nothing written. A game system
+ * package says how its characters' initiative is settled, and that is not
+ * read from a sheet yet: its token rolls as one of a character with no
+ * game system does. So does one whose system the registry does not hold,
+ * which is answered as no system.
+ */
+function characterInitiative(gameSystem: string | null, data: Prisma.JsonValue): InitiativeResolution | null {
+  const entry = systemEntry(gameSystem);
+  switch (entry.kind) {
+    case 'builtIn':
+      return entry.rules.characterInitiative(entry.sheetConversion?.asRead(data) ?? data);
+    case 'none':
+      return null;
+    case 'package':
+      return null;
+  }
 }
 
 export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSocket): void {
@@ -459,11 +481,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
           where: { id: token.characterId, campaignId: socket.campaignId },
           select: { gameSystem: true, data: true },
         });
-        if (character) {
-          // A sheet still in an older shape is read converted, nothing written.
-          const { rules, sheetConversion } = systemEntry(character.gameSystem);
-          resolution = rules.characterInitiative(sheetConversion?.asRead(character.data) ?? character.data);
-        }
+        if (character) resolution = characterInitiative(character.gameSystem, character.data);
       }
       if (!resolution && token.statBlock) {
         const campaign = await prisma.campaign.findUnique({

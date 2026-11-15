@@ -19,8 +19,12 @@
  * a system CozyVTT ships. A change the database gives no more time is
  * answered as one whose lock could not be taken (changeHoldingLock).
  *
- * Nothing here adds a system to the registry: a campaign or a character
- * cannot choose an imported package yet.
+ * The registry answers for a package from the entry it holds
+ * (game-systems/registry.ts), so each change here is loaded into it once
+ * its transaction has committed, before the route answers
+ * (services/loadedGameSystems.ts): an imported package can be chosen at
+ * once, a disabled one is no longer offered, an updated one checks sheets
+ * by its new definition, and a removed one is held no more.
  */
 
 import { Prisma } from '@prisma/client';
@@ -32,6 +36,7 @@ import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
 import { PACKAGE_DESCRIPTION_MAX, PACKAGE_LABEL_MAX, PACKAGE_MAX_AUTHORS } from '../validators/game-systems/sheetLimits';
+import { reloadAfterChange } from './loadedGameSystems';
 
 /** How many rows of each kind name a system. */
 export interface GameSystemCounts {
@@ -363,7 +368,9 @@ export async function importGameSystem(accepted: AcceptedPackage, adminId: strin
     });
     return written.count === 0 ? null : rowOf(tx, definition.id, describedBy(definition));
   });
-  return row === null ? { kind: 'installed' } : { kind: 'imported', row };
+  if (row === null) return { kind: 'installed' };
+  await reloadAfterChange(definition.id);
+  return { kind: 'imported', row };
 }
 
 /** The version and checksum a log entry names a package by. */
@@ -391,7 +398,7 @@ export async function updateGameSystem(id: string, accepted: AcceptedPackage): P
   const { definition, checksum } = accepted;
   const refused = await unlockable(id);
   if (refused !== null) return refused;
-  return changeHoldingLock(async (tx): Promise<UpdateOutcome> => {
+  const outcome = await changeHoldingLock(async (tx): Promise<UpdateOutcome> => {
     const lock = await lockSystem(tx, id);
     if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
     const row = await tx.installedGameSystem.findUniqueOrThrow({
@@ -424,6 +431,8 @@ export async function updateGameSystem(id: string, accepted: AcceptedPackage): P
     if (updated === null) throw new Error('The updated game system has no row');
     return { kind: 'updated', row: updated, previous: { version: row.version, checksum: row.checksum }, changes, ...sheets };
   });
+  if (outcome.kind === 'updated') await reloadAfterChange(id);
+  return outcome;
 }
 
 export type EnableOutcome =
@@ -434,15 +443,15 @@ export type EnableOutcome =
   | { kind: 'set'; row: GameSystemRow; changed: boolean };
 
 /**
- * Sets a package's `enabled`. The value is stored and listed and nothing reads
- * it yet: it is for the pickers to leave a disabled package out, once
- * installed systems are loaded. Nothing else of the row, and nothing on the
- * system, is touched.
+ * Sets a package's `enabled`. A disabled package is left out of what a new
+ * campaign, character or template may choose and of the list people are
+ * offered; everything already on it works as before. Nothing else of the
+ * row, and nothing on the system, is touched.
  */
 export async function setGameSystemEnabled(id: string, enabled: boolean): Promise<EnableOutcome> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
-  return changeHoldingLock(async (tx): Promise<EnableOutcome> => {
+  const outcome = await changeHoldingLock(async (tx): Promise<EnableOutcome> => {
     const lock = await lockSystem(tx, id);
     if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
     const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, enabled: true } });
@@ -453,6 +462,8 @@ export async function setGameSystemEnabled(id: string, enabled: boolean): Promis
     if (answer === null) throw new Error('The game system has no row');
     return { kind: 'set', row: answer, changed };
   });
+  if (outcome.kind === 'set' && outcome.changed) await reloadAfterChange(id);
+  return outcome;
 }
 
 export type RemoveOutcome =
@@ -467,7 +478,7 @@ export async function removeGameSystem(id: string): Promise<RemoveOutcome> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
   try {
-    return await changeHoldingLock(async (tx): Promise<RemoveOutcome> => {
+    const outcome = await changeHoldingLock(async (tx): Promise<RemoveOutcome> => {
       const lock = await lockSystem(tx, id);
       if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
       const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, version: true, checksum: true } });
@@ -477,6 +488,8 @@ export async function removeGameSystem(id: string): Promise<RemoveOutcome> {
       await tx.installedGameSystem.delete({ where: { id } });
       return { kind: 'removed', removed: { version: row.version, checksum: row.checksum } };
     });
+    if (outcome.kind === 'removed') await reloadAfterChange(id);
+    return outcome;
   } catch (error) {
     // The database's own refusal, should a row have come to name the system all the same.
     if (errorCode(error) === 'P2003') return { kind: 'inUse', counts: await referenceCounts(prisma, id) };

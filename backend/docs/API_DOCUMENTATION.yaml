@@ -2390,7 +2390,12 @@ paths:
       description: |
         Create a new campaign. The caller becomes its owner and its GM, and it
         starts with the default atmosphere periods (dawn, day, dusk, night).
-        The optional `gameSystem` field can also be set later. A validation
+        The optional `gameSystem` is one of the systems CozyVTT ships or an
+        enabled installed package (`GET /api/game-systems` lists them); any
+        other value, a disabled package's id included, answers 400 `CozyVTT
+        does not support that game system.` A campaign's system can be
+        changed later only between the systems CozyVTT ships and none: a
+        campaign takes a package when it is made and keeps it. A validation
         failure is a 400 whose `message` names the first problem found.
       operationId: createCampaign
       security:
@@ -2415,9 +2420,8 @@ paths:
                   description: Optional, stored as an empty string when omitted. Null is refused here, although the update route accepts it.
                 gameSystem:
                   type: string
-                  enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                   nullable: true
-                  description: Optional game system for the campaign
+                  description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. Optional game system for the campaign
       responses:
         '201':
           description: Campaign created
@@ -2552,12 +2556,19 @@ paths:
         characters and most `vibeSettings` problems get a generic message
         such as `Invalid input: expected string, received number`.
         Unknown fields are ignored. Changing `gameSystem` after characters
-        have been created logs a warning, but the change is still allowed.
+        have been created logs a warning, but the change is still allowed,
+        between the systems CozyVTT ships and none. A change to or from an
+        installed game system package answers 400 `A campaign cannot be
+        changed to or from a game system an administrator installed. Make a
+        new campaign instead.` and stores nothing; a package that is disabled
+        or not installed answers 400 `CozyVTT does not support that game
+        system.`; the campaign's own value sent back is accepted.
         A request that carries `name`, `description`, `gameSystem`,
         `chatCooldownEnabled`, `chatCooldownSeconds` or `playersMayDraw`,
         changed or not, sends every connected member
         `campaign.settings.updated` with `campaignId`, `name`,
-        `description`, `gameSystem`, `chatCooldownEnabled`,
+        `description`, `gameSystem` (the id as stored, an installed package's
+        included), `chatCooldownEnabled`,
         `chatCooldownSeconds` and `playersMayDraw` as stored, so open pages
         follow them without a reload. A refused request sends nothing, and a
         send that fails is logged and the change stays saved. `vibeSettings`
@@ -2598,9 +2609,8 @@ paths:
                     in the request is stored.
                 gameSystem:
                   type: string
-                  enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                   nullable: true
-                  description: Game system for the campaign (warning logged if characters exist)
+                  description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. Game system for the campaign (warning logged if characters exist)
                 vibeSettings:
                   type: object
                   description: >-
@@ -5087,9 +5097,8 @@ paths:
                         campaignId: { type: string, format: uuid, nullable: true }
                         gameSystem:
                           type: string
-                          enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                           nullable: true
-                          description: A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
+                          description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
                         name: { type: string }
                         tokenImageUrl: { type: string, nullable: true }
                         createdAt: { type: string, format: date-time }
@@ -5115,6 +5124,21 @@ paths:
           in a campaign of the same system, none in a Flexible campaign.
           Otherwise the answer is 400 `Game System Mismatch` with the assign
           route's message, and nothing is created.
+        - `gameSystem` may be the id of an installed game system package.
+          In no campaign the package must be enabled. A disabled package may
+          be named, or inherited, only by a character created in a campaign
+          already on it. Anywhere else a disabled package, like one that is
+          not installed, answers 400 `CozyVTT does not support that game
+          system.`, before the two systems are compared.
+        - A package character's `data` must be an object. It is validated
+          against the schema built from the package and stored as parsed: a
+          key that is no part of the package's sheet, a computed field's
+          value and a resource's worked-out maximum are dropped, and every
+          text, number, list and table is held to the limits every sheet has.
+          `name` is written into the field the package names as its name
+          field, and the caller's display name into `playerName`. Parts the
+          package marks for the GM only are stored only when the caller is
+          the GM of the campaign the character is created in.
         - For a typed game system, `name` is written into the sheet's own name
           field (`characterName`) and the caller's display name into
           `playerName`, overwriting whatever `data` held there, before the
@@ -5174,9 +5198,8 @@ paths:
                   maxLength: 200
                 gameSystem:
                   type: string
-                  enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                   nullable: true
-                  description: Optional game system (auto-inherited from campaign if campaignId provided)
+                  description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. Optional game system (auto-inherited from campaign if campaignId provided)
                 campaignId:
                   type: string
                   format: uuid
@@ -5247,6 +5270,8 @@ paths:
             No campaign the caller is a member of has the id given in
             `campaignId` (`Campaign not found`): one that exists and one that
             does not are answered alike. Nothing is created.
+        '409':
+          $ref: '#/components/responses/GameSystemChanged'
         '503':
           $ref: '#/components/responses/GameSystemNotAvailable'
 
@@ -5315,7 +5340,8 @@ paths:
           answer (404 for one they may not read, 403 for one they may) for
           any of the three values or null. The body's shape is checked before the
           character is looked up: a `name` that is empty or over 200
-          characters, a `gameSystem` that is not one of the three values or
+          characters, a `gameSystem` that is not one of the three values, the
+          id of an installed package the server has loaded, or
           null (`CozyVTT does not support that game system.`), a `tokenImageUrl` that is not text, or a malformed `updatedAt`
           answers 400 to anyone, even for an id that does not exist.
         - If the character has a `gameSystem`, `data` is validated against
@@ -5385,10 +5411,9 @@ paths:
                   description: A bare asset id, or a full `/api/assets/<kind>/<id>` address; the address already stored may be sent back unchanged.
                 gameSystem:
                   type: string
-                  enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                   nullable: true
                   deprecated: true
-                  description: Optional. If sent it must equal the character's current gameSystem (null for a flexible character), or the request answers 400. It is never written.
+                  description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. Optional. If sent it must equal the character's current gameSystem (null for a flexible character), or the request answers 400. It is never written.
                 updatedAt:
                   type: string
                   format: date-time
@@ -5711,7 +5736,8 @@ paths:
       summary: Duplicate a character
       description: |
         Creates a copy of the character for the same owner, with the same
-        `gameSystem`, sheet (less a Horror d100 sheet's GM's Notes)
+        `gameSystem`, a disabled package's included, sheet (less a Horror
+        d100 sheet's GM's Notes and every part a package marks for the GM only)
         and `tokenImageUrl`. The copy is unassigned
         (`campaignId: null`), its name is the original's followed by a space
         and `(Copy)`, the original cut short first so the whole is at most 200
@@ -11672,13 +11698,143 @@ paths:
 # the handlers by scripts/websocket-events.py.
 
   # ---------------------------------------------------------------------------
+  # Game systems, for the page
+  #
+  # The systems a new campaign or character may choose, and an installed
+  # package's definition. Any signed-in user; nobody signed out.
+  # ---------------------------------------------------------------------------
+  /api/game-systems:
+    get:
+      tags: [Characters]
+      summary: List the game systems to choose from
+      operationId: listGameSystems
+      description: >-
+        The game systems a new campaign, character or character template may
+        choose: the ones CozyVTT ships (`builtIn`), in their own order, then
+        each enabled installed package by id. A disabled package, and one
+        the server could not load, is not listed, for anyone. A package's
+        row carries what a picker shows and its `checksum`, by which its
+        definition is cached; a definition is never in this answer. Every
+        field but `id` and `builtIn` is null for a system CozyVTT ships.
+        Answered from memory. The answer carries `Cache-Control: private,
+        no-cache`.
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: The game systems
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [systems]
+                properties:
+                  systems:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ListedGameSystem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/game-systems/{id}/definition:
+    get:
+      tags: [Characters]
+      summary: Get an installed game system package's definition
+      operationId: getGameSystemDefinition
+      description: >-
+        The definition of an installed package, as its administrator imported
+        it: what a sheet of the system is drawn and worked out from
+        (docs/GAME_SYSTEM_PACKAGES.md describes the format). It can be up to
+        about 1 MB. The `ETag` is the package's checksum in double quotes,
+        and the answer carries `Cache-Control: private, no-cache`: a reader
+        that sends the checksum it holds in `If-None-Match` is answered 304
+        with no body while the package is the same one, and 200 with the new
+        definition once an administrator has updated it.
+
+
+        An enabled package's definition is sent to any signed-in user. A
+        disabled package's is sent only to the owner of a character on it,
+        a member or the owner of a campaign on it, and a platform
+        administrator; to anyone else it answers 404, as an id that is not
+        installed does. So does a system CozyVTT ships, which has no
+        definition, and a package the server could not load, whose
+        characters are closed.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The package's id.
+        - name: If-None-Match
+          in: header
+          required: false
+          schema:
+            type: string
+          description: The checksum the reader holds, as the `ETag` gave it. `*` and a weak tag (`W/"..."`) match too.
+      responses:
+        '200':
+          description: The definition
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: The package's checksum, in double quotes.
+            Cache-Control:
+              schema:
+                type: string
+              description: '`private, no-cache`'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, checksum, definition]
+                properties:
+                  id:
+                    type: string
+                  checksum:
+                    type: string
+                    description: The SHA-256 of the package's canonical text, in hex.
+                  definition:
+                    type: object
+                    description: The package, in the format docs/GAME_SYSTEM_PACKAGES.md describes.
+        '304':
+          description: The reader holds this definition. No body.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: >-
+            No package of that id that the caller may read: not installed, a
+            system CozyVTT ships, one the server could not load, or a
+            disabled one the caller has no character or campaign on. The
+            answer is the same for each.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Not Found
+                message: Game system not found
+        '500':
+          description: Unexpected server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Internal Server Error
+                message: Failed to load the game system
+
+  # ---------------------------------------------------------------------------
   # Game systems and game system packages
   #
   # A game system package is one JSON file that describes a game system
   # (docs/GAME_SYSTEM_PACKAGES.md). A platform administrator imports, updates,
   # enables, disables and removes one here. The file is read in memory and
-  # never written to disk. No campaign or character can choose an imported
-  # package yet: these routes manage the rows alone.
+  # never written to disk. Each change is loaded into the running server
+  # before its route answers: an imported package can be chosen at once.
   # ---------------------------------------------------------------------------
   /api/admin/game-systems:
     get:
@@ -11724,7 +11880,8 @@ paths:
       operationId: adminImportGameSystem
       description: >-
         Reads the file and stores the package under the id it gives itself,
-        enabled. The file is at most 1 MB (1,048,576 bytes); the upload stops
+        enabled, and loads it: once the route has answered, a campaign or a
+        character can be made on it. The file is at most 1 MB (1,048,576 bytes); the upload stops
         at that size, and a larger one is answered 400 with the issue "The
         file is larger than 1 MB, the most a package can be." A file the
         reader refuses is answered 400 with up to 50 issues, each a place in
@@ -11985,7 +12142,9 @@ paths:
       operationId: adminUpdateGameSystem
       description: >-
         Replaces an installed package with a new file of the same id, and
-        keeps the definition it replaces as the previous one. The file is
+        keeps the definition it replaces as the previous one. Once the route
+        has answered, sheets are checked by the new definition and
+        `GET /api/game-systems/{id}/definition` sends it. The file is
         held to the same 1 MB and the same reader as an import. `changes`
         lists the parts of the sheet added, taken away and stored
         differently. While any character or character template is on the
@@ -12134,9 +12293,13 @@ paths:
       summary: Enable or disable a game system package
       operationId: adminSetGameSystemEnabled
       description: >-
-        Sets the package's `enabled`, which the list shows. Nothing reads
-        the value yet: no imported package can be chosen for a campaign or a
-        character, enabled or not. The body holds
+        Sets the package's `enabled`, which the list shows. A disabled
+        package is left out of `GET /api/game-systems`, and no new campaign,
+        character template or character outside a campaign already on it can
+        be made on it; every campaign, character and template already on it
+        works as before, and a character can still be created in or moved
+        into a campaign that is on it. The change holds from the moment the
+        route answers. The body holds
         `enabled` and nothing else. A system CozyVTT ships is answered 409.
         Logged to SystemLog when the value changes.
       security:
@@ -12287,8 +12450,11 @@ paths:
       description: >-
         Every template is visible to every signed-in user. Sorted by name,
         A to Z, and paged with `limit` and `offset`; `total` counts every
-        match. A `gameSystem` value that is neither `flexible` nor a known
-        game system answers 400. Each template is listed without its sheet
+        match. A `gameSystem` value that is neither `flexible`, a system
+        CozyVTT ships nor the id of an installed package the server has
+        loaded answers 400, and so does the id of a disabled package to
+        anyone with no character or campaign on it and who is not an
+        administrator. Each template is listed without its sheet
         (`data`); `GET /api/character-templates/{id}` returns one with it.
       operationId: listCharacterTemplates
       security:
@@ -12301,7 +12467,7 @@ paths:
             type: string
         - name: gameSystem
           in: query
-          description: '`flexible` selects the system-agnostic templates (stored with a null gameSystem); otherwise a GameSystem value.'
+          description: '`flexible` selects the system-agnostic templates (stored with a null gameSystem); otherwise a system CozyVTT ships or the id of an installed package (a disabled one only for those who may read it).'
           schema:
             type: string
             enum: [flexible, FIFTH_EDITION, FANTASY_D20, HORROR_D100]
@@ -12344,9 +12510,8 @@ paths:
                         description: { type: string, nullable: true }
                         gameSystem:
                           type: string
-                          enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                           nullable: true
-                          description: A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
+                          description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
                         tokenImageUrl: { type: string, nullable: true }
                         createdById: { type: string, format: uuid, nullable: true }
                         createdBy:
@@ -12364,7 +12529,7 @@ paths:
                   offset:
                     type: integer
         '400':
-          description: A `gameSystem` that is neither `flexible` nor a known game system.
+          description: A `gameSystem` that is neither `flexible`, a system CozyVTT ships nor the id of an installed package the server has loaded.
           content:
             application/json:
               schema:
@@ -12380,7 +12545,12 @@ paths:
       description: >-
         Any signed-in user may publish a template, and becomes its author.
         `name` is trimmed, 1 to 200 characters. `description` is trimmed, up
-        to 2000 characters. When `gameSystem` is given, `data` must pass that
+        to 2000 characters. `gameSystem` is a system CozyVTT ships or an
+        enabled installed package; a disabled package, like one that is not
+        installed, answers 400 `CozyVTT does not support that game system.`
+        A package's template is checked by the schema built from the package
+        and stored without `playerName` and without every part the package
+        marks for the GM only. When `gameSystem` is given, `data` must pass that
         system's sheet schema (message `Template data does not match game
         system schema`, with `validationErrors`, otherwise; an omitted `data`
         is checked as `{}` and so fails), and is stored as the schema's parsed
@@ -12434,7 +12604,7 @@ paths:
                   maxLength: 2000
                 gameSystem:
                   type: string
-                  enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
+                  description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package.
                   nullable: true
                 data:
                   type: object
@@ -12456,9 +12626,8 @@ paths:
                   description: { type: string, nullable: true }
                   gameSystem:
                     type: string
-                    enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                     nullable: true
-                    description: A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
+                    description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
                   tokenImageUrl: { type: string, nullable: true }
                   data:
                     type: object
@@ -12512,9 +12681,8 @@ paths:
                   description: { type: string, nullable: true }
                   gameSystem:
                     type: string
-                    enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                     nullable: true
-                    description: A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
+                    description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
                   tokenImageUrl: { type: string, nullable: true }
                   data:
                     type: object
@@ -12607,9 +12775,8 @@ paths:
                   description: { type: string, nullable: true }
                   gameSystem:
                     type: string
-                    enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                     nullable: true
-                    description: A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
+                    description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
                   tokenImageUrl: { type: string, nullable: true }
                   data:
                     type: object
@@ -12690,9 +12857,14 @@ paths:
         user-published sheets under /api/character-templates.
 
         `gameSystem` is the literal text `null` or `undefined` for a flexible
-        character's templates, or one of `FIFTH_EDITION`, `FANTASY_D20`,
-        `HORROR_D100`, each also by the value versions before 1.7.0 gave it;
-        anything else answers 400.
+        character's templates, one of `FIFTH_EDITION`, `FANTASY_D20`,
+        `HORROR_D100`, each also by the value versions before 1.7.0 gave it,
+        or the id of an installed game system package; anything else answers
+        400. A package's starting sheets are `blank` and each of its presets
+        by the preset's `name`, each begun from the defaults its number
+        fields give; any other name answers 404. A disabled package answers
+        400 as one that is not installed does, except to those who may read
+        its definition (`GET /api/game-systems/{id}/definition`).
         Template names are matched exactly. The flexible templates are
         `blank` and `basic`, and any other name answers 404. Every typed
         system has `blank`, plus `fighter` for `FIFTH_EDITION` and `FANTASY_D20`,
@@ -12709,7 +12881,7 @@ paths:
           required: true
           schema:
             type: string
-          description: '`null`, `undefined`, or a GameSystem value.'
+          description: '`null`, `undefined`, a system CozyVTT ships, or the id of an installed package.'
         - name: templateName
           in: path
           required: true
@@ -12731,17 +12903,17 @@ paths:
                     type: string
                   gameSystem:
                     type: string
-                    enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
+                    description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package.
                     nullable: true
                   data:
                     type: object
                     description: The sheet, in the shape that game system's data takes; for a flexible template (null gameSystem), the `FlexibleCharacterData` layout.
         '400':
-          description: '`gameSystem` is neither `null`/`undefined` nor a recognised game system: `CozyVTT does not support that game system.`, which does not repeat the value sent.'
+          description: '`gameSystem` is neither `null`/`undefined`, a system CozyVTT ships nor an installed package the caller may read: `CozyVTT does not support that game system.`, which does not repeat the value sent.'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
-          description: 'Flexible (`null`/`undefined`) `gameSystem` only: `templateName` is not `blank` or `basic`. The body''s `error` is `Template Not Found`.'
+          description: 'A flexible (`null`/`undefined`) `gameSystem` whose `templateName` is not `blank` or `basic`, or a package that has no starting sheet of that name. The body''s `error` is `Template Not Found`.'
 
   /api/campaigns/{campaignId}/dice-rolls:
     get:
@@ -13294,7 +13466,10 @@ paths:
         successful load the migrations run, so an archive from an older release
         comes up to date, and then the restored `HORROR_D100` characters and
         character templates still in the shape before 1.7.0 are converted to
-        the rebuilt sheet, before the restore answers. If either step fails,
+        the rebuilt sheet, and the restored database's game system packages
+        are loaded, before the restore answers. From the moment the load
+        commits until then the server holds no package, so a character of
+        one is closed (503, GameSystemNotAvailable). If any step fails,
         a sheet cannot be converted (the message gives the count), or copying
         the uploaded files fails, the response is 500 Restore Incomplete and
         says what to do.
@@ -13381,8 +13556,9 @@ paths:
         '500':
           description: >
             Restore Failed (nothing changed), Restore Incomplete (the database was
-            restored but migrating it, converting its Horror d100 sheets or
-            copying its files failed), a tool is not
+            restored but migrating it, converting its Horror d100 sheets,
+            loading its game system packages or copying its files failed), a
+            tool is not
             available in the image, or Internal Server Error for a body that is cut
             off or malformed (nothing changed)
         '503':
@@ -13653,9 +13829,8 @@ components:
           nullable: true
         gameSystem:
           type: string
-          enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
           nullable: true
-          description: Primary game system for this campaign (optional). A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
+          description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. Primary game system for this campaign (optional). A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
         ownerId:
           type: string
           format: uuid
@@ -13946,9 +14121,8 @@ components:
           type: string
         gameSystem:
           type: string
-          enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
           nullable: true
-          description: Game system for this character (determines data structure). A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
+          description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. Game system for this character (determines data structure). A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
         data:
           type: object
           description: >-
@@ -13962,7 +14136,11 @@ components:
             sent; a character created by anyone but the GM of the campaign it
             is created in is stored without them; and a character assigned to
             a campaign it was not in, brought in by accepting an invitation,
-            or copied loses them. A character of an installed game system the
+            or copied loses them. A character of an installed game system
+            package holds one key for each stored part of the package's
+            sheet, and every part the package marks for the GM only is kept
+            from everyone else in the same ways; the GM is sent those parts
+            as stored. A character of an installed game system the
             server cannot read at the moment is sent with its sheet to the GM
             of its campaign alone and with an empty object to anyone else,
             the owner included, and no request changes its sheet
@@ -13993,9 +14171,8 @@ components:
               type: string
             gameSystem:
               type: string
-              enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
               nullable: true
-              description: A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
+              description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration.
         user:
           type: object
           description: >-
@@ -15170,6 +15347,48 @@ components:
         creatures:
           type: integer
 
+    ListedGameSystem:
+      type: object
+      description: >-
+        A game system a new campaign or character may choose, as
+        `GET /api/game-systems` lists it. Every field but `id` and `builtIn`
+        is null for a system CozyVTT ships, which the page describes itself.
+      required: [id, builtIn, name, version, checksum, licence, description, tint]
+      properties:
+        id:
+          type: string
+          description: '`FIFTH_EDITION`, `FANTASY_D20` or `HORROR_D100`, or a package''s id.'
+        builtIn:
+          type: boolean
+        name:
+          type: string
+          nullable: true
+        version:
+          type: string
+          nullable: true
+        checksum:
+          type: string
+          nullable: true
+          description: The SHA-256 of the package's canonical text, in hex; the `ETag` of its definition.
+        licence:
+          type: object
+          nullable: true
+          required: [name, notice]
+          properties:
+            name:
+              type: string
+            notice:
+              type: string
+              nullable: true
+              description: The notice the package's licence asks to be shown; null when it gives none.
+        description:
+          type: string
+          nullable: true
+        tint:
+          type: string
+          nullable: true
+          description: The name of one of the tints a package may choose; never a colour value.
+
     InstalledGameSystem:
       type: object
       description: >-
@@ -15544,7 +15763,9 @@ components:
     GameSystemNotAvailable:
       description: >-
         Service Unavailable - The character or template is of an installed
-        game system the server cannot read at the moment, so it can neither
+        game system the server cannot read at the moment (a package whose
+        stored definition it could not load, or one not loaded again yet
+        after a restore), so it can neither
         check a sheet for it nor tell which of its fields are the GM's alone.
         Nothing replaces, copies or judges such a sheet, and the character
         does not enter a campaign, whoever asks, the GM included. Its name and
@@ -15556,6 +15777,28 @@ components:
           example:
             error: Service Unavailable
             message: This game system is not available on this server right now.
+
+    GameSystemChanged:
+      description: >-
+        Conflict - The character or template is of an installed game system
+        package that an administrator updated while the request was being
+        saved, so the sheet was checked against a definition the package no
+        longer has. Nothing was saved; the same request sent again is checked
+        against the package as it is now.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [GAME_SYSTEM_CHANGED]
+          example:
+            error: Conflict
+            code: GAME_SYSTEM_CHANGED
+            message: This game system was updated while your change was being saved. Nothing was saved. Try again.
 
     ServerError:
       description: Internal Server Error - Something went wrong on the server.

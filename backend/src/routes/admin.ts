@@ -33,6 +33,7 @@ import { clearSignInLock } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
 import { toJson } from '../utils/prisma-json';
 import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets';
+import * as loadedGameSystems from '../services/loadedGameSystems';
 import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
 import { buildDumpArgs, buildRestoreArgs, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
 import { SERVER_BUILT_PATH, UPLOAD_LIMITS, getUploadsDirectory } from '../utils/fileUtils';
@@ -1434,6 +1435,11 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     clearAllCombatState();
     // The restored database may be one that was never set up.
     forgetSetupComplete();
+    // The registry holds the replaced database's game system packages. None
+    // of them answers for a row of the restored one: every package is
+    // forgotten here, which closes its sheets, and step 8c loads the
+    // restored ones.
+    await loadedGameSystems.forgetInstalledSystems();
 
     // 7. Copy the archive's uploaded files over the existing ones. A backup
     // without any is fine; a copy that fails is not, and is reported after the
@@ -1500,6 +1506,34 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
         message:
           'The backup was restored and brought up to this version, but converting its Horror d100 character sheets to the rebuilt sheet failed. ' +
           'Restart the backend (docker compose restart backend), which converts them on start, then check the server logs. ' +
+          (filesError
+            ? `Copying the uploaded files failed too (${filesError}); once the backend is up, restore again or copy the archive's uploads folder in by hand. `
+            : '') +
+          undo,
+      });
+    }
+
+    // 8c. Load the restored database's game system packages into the
+    // registry, as the server does before it listens, so their characters
+    // open without a restart. A load that fails is answered as a failed
+    // migration run is: a restart loads them, and until then every sheet of
+    // a package is closed (services/loadedGameSystems.ts).
+    try {
+      await loadedGameSystems.loadInstalledSystems();
+    } catch (loadError: unknown) {
+      logger.error('Loading the installed game systems after restore failed', {
+        code: errorCode(loadError),
+        detail: loadError instanceof Error ? loadError.message : String(loadError),
+      });
+      await writeAdminLog(req.session.userId!, 'Restored instance from backup', 'WARNING', {
+        safetyBackup,
+        gameSystemsNotLoaded: true,
+      }).catch(() => {});
+      return res.status(500).json({
+        error: 'Restore Incomplete',
+        message:
+          'The backup was restored and brought up to this version, but its installed game systems could not be loaded, so characters that use one cannot be opened yet. ' +
+          'Restart the backend (docker compose restart backend), which loads them on start, then check the server logs. ' +
           (filesError
             ? `Copying the uploaded files failed too (${filesError}); once the backend is up, restore again or copy the archive's uploads folder in by hand. `
             : '') +

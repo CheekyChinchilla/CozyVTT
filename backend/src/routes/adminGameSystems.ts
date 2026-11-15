@@ -11,8 +11,8 @@
 // log but what the reader's issues carry: a place in the file and a fixed
 // sentence.
 //
-// Nothing here adds a system to the registry: a campaign or a character
-// cannot choose an imported package yet.
+// Each change is the registry's when its route answers: an imported package
+// can be chosen at once (services/loadedGameSystems.ts).
 // ============================================
 
 import multer from 'multer';

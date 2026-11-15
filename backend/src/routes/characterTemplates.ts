@@ -29,6 +29,8 @@ import {
   sheetWithoutPlayerName,
 } from '../validators/game-systems';
 import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
+import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
+import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import {
   CreateCharacterTemplateSchema,
@@ -239,11 +241,16 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
     // 'flexible' selects the system-agnostic templates, which store null. A
     // system's value from an older version is read as its new one.
     const asked = normaliseGameSystem(req.query.gameSystem) ?? req.query.gameSystem;
-    const system = readEnumQuery(asked, 'gameSystem', [...SUPPORTED_GAME_SYSTEMS, 'flexible']);
+    // Any system the registry holds. A disabled package is asked after below, as an id that is not installed.
+    const system = readEnumQuery(asked, 'gameSystem', [...SUPPORTED_GAME_SYSTEMS, 'flexible', ...heldPackages().map(({ entry }) => entry.id)]);
     if (!system.ok) {
       return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
     }
     const gameSystem = system.value;
+    const held = gameSystem === undefined ? undefined : heldPackage(gameSystem);
+    if (held !== undefined && !(await mayReadPackage({ userId, platformRole: req.session.platformRole }, held))) {
+      return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
+    }
 
     const take = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 50));
     const skip = Math.max(0, parseInt(offset as string, 10) || 0);
@@ -323,10 +330,17 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     }
     const { name, description, data, tokenImageUrl, gameSystem } = parsed.data;
 
+    // A template is everyone's starting point, so it takes only a system
+    // that is offered: one CozyVTT ships, or an enabled package.
+    if (gameSystem && !systemIsOffered(gameSystem)) {
+      return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
+    }
+
     if (sheetUnavailable(gameSystem)) {
       return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
     }
 
+    const entry = systemEntry(gameSystem);
     const sheet = validateSheet(gameSystem, data);
     if (!sheet.ok) {
       return res
@@ -344,7 +358,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       if ((await tx.characterTemplate.count({ where: { createdById: userId } })) >= MAX_TEMPLATES_PER_USER) {
         throw new TemplateLimitReached();
       }
-      return tx.characterTemplate.create({
+      const created = await tx.characterTemplate.create({
         data: {
           id: randomUUID(),
           name,
@@ -356,6 +370,9 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
         },
         include: { createdBy: { select: AUTHOR_SELECT } },
       });
+      // A package replaced while this was checked against it: nothing is created.
+      await holdToLoadedPackage(tx, entry);
+      return created;
     });
 
     return res.status(201).json(template);
@@ -363,6 +380,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     if (error instanceof TemplateLimitReached) {
       return res.status(400).json({ error: 'Validation Error', message: TEMPLATE_LIMIT_REACHED });
     }
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error creating character template', { err: error });

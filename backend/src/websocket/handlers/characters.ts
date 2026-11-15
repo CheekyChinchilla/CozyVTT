@@ -21,6 +21,7 @@ import { withinCeiling } from '../shared';
 import { emitCharacterUpdated } from '../utils';
 import { characterInCampaign } from '../../utils/characterCampaign';
 import { applyHitPointChange, grantTemporaryHitPoints } from '../../utils/rules/hitPoints';
+import type { HitPointRule } from '../../utils/rules/systemRules';
 import { CharacterTemporaryHpSchema, TEMPORARY_HP_PAYLOAD_REFUSAL } from '../../validators/characters';
 
 /** The largest change of hit points one event may make, either way. */
@@ -55,6 +56,26 @@ function hpBlockOf(sheet: CharacterHpData, field: string): HpBlock | null {
 }
 
 /**
+ * Where a sheet of the system keeps the hit points the live table changes;
+ * null where it changes none. A system CozyVTT ships says in its rules. A
+ * game system package keeps hit points in a resource whose maximum may be
+ * worked out by a formula, which nothing here reads yet: its characters
+ * are answered as those with no game system are, and their sheets are not
+ * written.
+ */
+function tableHitPoints(gameSystem: string | null): HitPointRule | null {
+  const entry = systemEntry(gameSystem);
+  switch (entry.kind) {
+    case 'builtIn':
+      return entry.rules.hitPoints;
+    case 'none':
+      return null;
+    case 'package':
+      return null;
+  }
+}
+
+/**
  * The sheet with `delta` applied to its current hit points, or why it cannot
  * be. Where the sheet keeps hit points, and how they change, its system's
  * rules say (utils/rules/systemRules.ts). In 5E and Fantasy d20 damage takes
@@ -72,7 +93,7 @@ function applyHpDelta(
   stored: unknown,
   delta: number
 ): { data: CharacterHpData; hp: { current: number; max: number; temp: number } } | Refusal {
-  const rule = systemEntry(gameSystem).rules.hitPoints;
+  const rule = tableHitPoints(gameSystem);
   if (!rule) return { error: 'HP tracking not supported for this game system' };
   const block = isSheet(stored) ? hpBlockOf(stored, rule.field) : null;
   if (!isSheet(stored) || !block || typeof block.maximum !== 'number') {
@@ -114,7 +135,7 @@ function takeTemporaryHp(
   stored: unknown,
   temporary: number
 ): { data: CharacterHpData; hp: { current: number; max: number; temp: number } } | Refusal {
-  const rule = systemEntry(gameSystem).rules.hitPoints;
+  const rule = tableHitPoints(gameSystem);
   // A sheet with hit points and no temporary ones: the Horror d100 sheet
   // alone today, and the refusal says so.
   if (rule && !rule.temporary) return { error: 'Horror d100 sheets keep no temporary hit points' };

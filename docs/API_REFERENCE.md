@@ -361,6 +361,8 @@ Create a new campaign. The authenticated user becomes the GM.
 }
 ```
 
+`gameSystem` is optional: `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, the id of an enabled game system package an administrator installed ([`GET /api/game-systems`](#get-apigame-systems) lists them), or `null` for none. Anything else, a disabled package included, answers `400` with "CozyVTT does not support that game system." A campaign takes a package only here: `PUT` cannot change a campaign to or from one.
+
 ---
 
 ### `GET /api/campaigns/:id`
@@ -372,6 +374,8 @@ Get a single campaign's details. The embedded `maps` and `characters` arrays con
 ### `PUT /api/campaigns/:id`
 
 Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found. Most name the field; a value of the wrong type for `name` or `description`, a `spiritLayerStyle` over 100 characters and most `vibeSettings` problems get a generic message such as "Invalid input: expected string, received number".
+
+A `gameSystem` that would change the campaign to or from an installed game system package answers `400` with "A campaign cannot be changed to or from a game system an administrator installed. Make a new campaign instead."; changes between the three systems CozyVTT ships and none work.
 
 **Request:** Partial campaign fields.
 
@@ -807,6 +811,8 @@ the most one account can. Delete one you no longer need to make room."
 
 For a character with a game system, `name` is written into the sheet's `characterName`, and your display name into `playerName`, before the sheet is checked; a Flexible sheet (no game system) gets neither. A 5E sheet needs at least the fields above; a sheet that does not pass answers `400` with `validationErrors`, as on `PUT`.
 
+`gameSystem` may also be the id of an installed game system package. The sheet is then one object keyed by the ids of the package's fields and sections, checked against the package: a key the package's sheet does not store is dropped, and `name` is written into the field the package names as its name field. An enabled package can be named anywhere. A disabled one only by a character created in a campaign already on it (give `campaignId`); otherwise the answer is `400` with "CozyVTT does not support that game system." If an administrator replaces the package while the character is being saved, the answer is `409` with `code: "GAME_SYSTEM_CHANGED"` and nothing is saved; send the request again.
+
 A `tokenImageUrl` naming an existing asset must name one uploaded as a token picture (type `TOKEN`), whatever folder the address gives, or the request answers `400` with `The token image must be a token picture from the asset library.` `PUT` checks a new one the same way, and accepts the address already stored, sent back unchanged.
 
 ---
@@ -854,6 +860,54 @@ Assign a character to a campaign.
 ```json
 { "campaignId": "8d3f6b2a-1c4e-4f7a-b9d2-3e5a7c9f1b04" }
 ```
+
+---
+
+## Game System Endpoints
+
+Any signed-in user may call these two; signed out, they answer `401`.
+
+### `GET /api/game-systems`
+
+The game systems a new campaign or character may choose: the three CozyVTT ships, then each enabled package an administrator installed, by id.
+
+**Response:**
+```json
+{
+  "systems": [
+    { "id": "FIFTH_EDITION", "builtIn": true, "name": null, "version": null, "checksum": null, "licence": null, "description": null, "tint": null },
+    { "id": "FANTASY_D20", "builtIn": true, "name": null, "version": null, "checksum": null, "licence": null, "description": null, "tint": null },
+    { "id": "HORROR_D100", "builtIn": true, "name": null, "version": null, "checksum": null, "licence": null, "description": null, "tint": null },
+    {
+      "id": "brine-and-bellows",
+      "builtIn": false,
+      "name": "Brine & Bellows",
+      "version": "1.0.0",
+      "checksum": "<64 hex characters>",
+      "licence": { "name": "AGPL-3.0", "notice": "..." },
+      "description": "...",
+      "tint": "blue"
+    }
+  ]
+}
+```
+
+A disabled package is not listed, for anyone. The list never carries a definition.
+
+### `GET /api/game-systems/:id/definition`
+
+An installed package's definition, the file its administrator imported ([GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) describes it). It can be about 1 MB.
+
+**Response:** `{ "id", "checksum", "definition" }`, with the header `ETag: "<checksum>"`. Send the checksum you hold as `If-None-Match: "<checksum>"` and the answer is `304` with no body until an administrator updates the package.
+
+| Who asks | Enabled package | Disabled package |
+|---|---|---|
+| Someone signed out | `401` | `401` |
+| A platform administrator | `200` | `200` |
+| The owner of a character on it, or a member or the owner of a campaign on it | `200` | `200` |
+| Any other signed-in user | `200` | `404` |
+
+An id that is not installed, a system CozyVTT ships (it has no definition) and a package the server could not load all answer `404` with "Game system not found", the same answer a disabled package gives someone with nothing on it.
 
 ---
 
@@ -1749,7 +1803,7 @@ answers `503` with `Retry-After: 60` until the restore ends.
 
 ### Game system packages *(Admin only)*
 
-A game system package is one JSON file that describes a game system ([GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md)). These routes manage the packages an instance holds. **No campaign or character can choose an imported package yet:** importing one stores it and nothing more.
+A game system package is one JSON file that describes a game system ([GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md)). These routes manage the packages an instance holds. Each change holds as soon as its route answers, with no restart: an imported package can be chosen for a new campaign or character at once, and [the two game system routes](#game-system-endpoints) list it and send its definition.
 
 | Route | What it does |
 |---|---|
@@ -1757,7 +1811,7 @@ A game system package is one JSON file that describes a game system ([GAME_SYSTE
 | `POST /api/admin/game-systems/preview` | Reads a package file and stores nothing |
 | `POST /api/admin/game-systems` | Imports a package |
 | `PUT /api/admin/game-systems/:id` | Replaces an installed package with a new file of the same id |
-| `PATCH /api/admin/game-systems/:id` | Body `{ "enabled": true }` or `{ "enabled": false }`. The value is stored and listed; nothing reads it yet |
+| `PATCH /api/admin/game-systems/:id` | Body `{ "enabled": true }` or `{ "enabled": false }`. A disabled package is no longer offered for new campaigns and characters; everything already on it keeps working |
 | `DELETE /api/admin/game-systems/:id` | Removes a package nothing uses |
 
 **The file.** Preview, import and update take `multipart/form-data` with the package in a part named `file`, at most 1 MB. The server reads it in memory and never writes it to disk. A file it refuses is answered with up to 50 `issues`, each a `path` (where in the file) and a `reason` (a sentence): as `400` on import and update, and as `200` with `"ok": false` on preview. One file per administrator is read at a time; another sent meanwhile answers `429`.

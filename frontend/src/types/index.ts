@@ -1509,7 +1509,8 @@ export interface CampaignSettingsUpdatedBroadcast {
   campaignId: string;
   name: string;
   description: string | null;
-  gameSystem: GameSystem | null;
+  /** The id of the campaign's game system: one CozyVTT ships or an installed package. Null for none. */
+  gameSystem: string | null;
   chatCooldownEnabled: boolean;
   chatCooldownSeconds: number;
   playersMayDraw: boolean;

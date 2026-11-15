@@ -118,6 +118,7 @@ const RESERVED_ID = 'CozyVTT keeps that id for its own use.';
 const FORMAT_CHARACTER = 'Text cannot hold invisible format characters, such as marks that change the direction of text, or invisible line breaks.';
 const CONTROL = 'Text cannot hold control characters, apart from line breaks and tabs.';
 const NO_PART = 'The sheet has no part with this id.';
+const GM_ONLY_PART = 'A starting sheet cannot set a part that is for the GM only.';
 const LOST = 'A sheet does not store this, so it would be lost when the sheet is saved.';
 const PRESET = 'presets.1.data';
 const WORD_ID = 'A formula reads and, or and not as words of its own, so no section, field, column, fixed row or lookup can have one as its id.';
@@ -850,6 +851,29 @@ export const REFUSED: RefusedCase[] = [
   ]),
   changed('a preset that names a player', (pkg) => put(pkg, `${PRESET}.playerName`, 'Ines'), [
     [`${PRESET}.playerName`, 'A starting sheet names no player: the name is that of whoever makes the character.'],
+  ]),
+  changed('a preset setting a field for the GM only', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, `${PRESET}.luck`, 3);
+  }, [[`${PRESET}.luck`, GM_ONLY_PART]]),
+  changed('a preset setting a long text field for the GM only', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.3.gmOnly', true);
+    put(pkg, `${PRESET}.debts`, 'Owes the harbour master');
+  }, [[`${PRESET}.debts`, GM_ONLY_PART]]),
+  changed('a preset setting a resource for the GM only', (pkg) => {
+    push(pkg, 'sheet.sections', { id: 'favour', type: 'resource', title: 'Favour owed', max: 5, gmOnly: true });
+    put(pkg, `${PRESET}.favour`, { current: 1 });
+  }, [[`${PRESET}.favour`, GM_ONLY_PART]]),
+  changed('a preset setting a list for the GM only', (pkg) => {
+    put(pkg, 'sheet.sections.6.gmOnly', true);
+    put(pkg, `${PRESET}.cargo`, [{ id: 'a', text: 'Tar', checked: false }]);
+  }, [[`${PRESET}.cargo`, GM_ONLY_PART]]),
+  changed('a preset setting a table for the GM only', (pkg) => {
+    put(pkg, 'sheet.sections.5.gmOnly', true);
+    put(pkg, `${PRESET}.tools`, [{ id: 'a', tool: 'Adze', condition: 'sound', edge: 3 }]);
+  }, [[`${PRESET}.tools`, GM_ONLY_PART]]),
+  changed('a preset setting a long text section for the GM only', (pkg) => put(pkg, `${PRESET}.gm_notes`, 'Knows the smugglers'), [
+    [`${PRESET}.gm_notes`, GM_ONLY_PART],
   ]),
   changed('a preset with a wrong type', (pkg) => {
     put(pkg, `${PRESET}.grit`, '40');

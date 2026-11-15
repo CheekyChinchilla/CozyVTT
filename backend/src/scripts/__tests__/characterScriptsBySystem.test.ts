@@ -14,11 +14,11 @@ import path from 'path';
 import type { Prisma } from '@prisma/client';
 import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
 import { getBlankTemplate } from '../../utils/character-templates';
-import { GameSystem } from '../../game-systems';
 import { LEGACY_GAME_SYSTEMS } from '../../legacy/gameSystemAliases';
 import { validateCharacters, parseValidateArgs } from '../validate-characters';
 import { inferGameSystem, migrateCharacters } from '../migrate-characters';
 import { migrateSheetFields } from '../migrate-sheet-fields';
+import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 
 type Sheet = Record<string, unknown>;
 
@@ -42,7 +42,7 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-async function character(name: string, gameSystem: GameSystem | null, data: Sheet) {
+async function character(name: string, gameSystem: string | null, data: Sheet) {
   return prisma.character.create({ data: { userId, name, gameSystem, data: data as Prisma.InputJsonValue } });
 }
 
@@ -335,6 +335,38 @@ describe('validate:characters names the game systems', () => {
     const one = await validateCharacters(prisma, { gameSystem: 'FANTASY_D20', where: mine() });
     expect(one.totalCharacters).toBe(1);
     expect(one.systemBreakdown).toEqual({ FANTASY_D20: { total: 1, valid: 1, invalid: 0 } });
+  });
+
+  it('judges a character of an installed package by the package', async () => {
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const PACKAGE = 'tide-flats';
+    await uninstallPackage(PACKAGE);
+    await installPackage(PACKAGE);
+    try {
+      await character('F', PACKAGE, { name: 'Maren Tolk', grit: 40 });
+      const refused = await character('G', PACKAGE, { name: 'Bram Oake', grit: 'forty' });
+
+      const report = await validateCharacters(prisma, { where: mine() });
+
+      expect(report.totalCharacters).toBe(2);
+      expect(report.validCharacters).toBe(1);
+      expect(report.invalidCharacters).toBe(1);
+      expect(Object.keys(report.systemBreakdown)).toEqual([PACKAGE]);
+      expect(report.systemBreakdown[PACKAGE]).toEqual({ total: 2, valid: 1, invalid: 1 });
+      expect(report.issues.map((issue) => [issue.characterId, issue.errors.map((error) => error.path)])).toEqual([[refused.id, ['grit']]]);
+      expect(JSON.parse(JSON.stringify(report)).systemBreakdown).toEqual({ [PACKAGE]: { total: 2, valid: 1, invalid: 1 } });
+    } finally {
+      await prisma.character.deleteMany({ where: { userId } });
+      await uninstallPackage(PACKAGE);
+    }
+  });
+
+  it('loads the installed packages before it judges, when it is run as a command', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../validate-characters.ts'), 'utf8');
+    const main = source.slice(source.indexOf('async function main('));
+    const loaded = main.indexOf('await loadInstalledSystems(prisma)');
+    expect(loaded).toBeGreaterThan(-1);
+    expect(main.indexOf('await validateCharacters(prisma')).toBeGreaterThan(loaded);
   });
 });
 

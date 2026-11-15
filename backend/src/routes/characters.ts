@@ -37,7 +37,8 @@ import { holdOwnerCreates } from '../utils/ownerLimit';
 import { getCharacterTemplate } from '../utils/character-templates';
 import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templates';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
-import { systemEntry } from '../game-systems/registry';
+import { heldPackage, systemEntry, systemIsOffered } from '../game-systems/registry';
+import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 
 const router = Router();
 
@@ -197,6 +198,13 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
         finalGameSystem = campaignSystem;
       }
 
+      // A package that is not offered may be named only for the campaign
+      // that is on it already; anywhere else it is answered as a package
+      // that is not installed, before the two systems are compared.
+      if (gameSystem && gameSystem !== campaignSystem && !systemIsOffered(gameSystem)) {
+        return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
+      }
+
       // Created into a campaign, it joins it, so it is held to the rule that
       // assigning and accepting an invitation apply.
       if (!systemsCompatible(finalGameSystem, campaignSystem)) {
@@ -204,7 +212,24 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       }
     }
 
+    // In no campaign, a character takes only a system that is offered: one
+    // CozyVTT ships, or an enabled package.
+    if (!campaignId && gameSystem && !systemIsOffered(gameSystem)) {
+      return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
+    }
+
     if (sheetUnavailable(finalGameSystem)) return systemNotAvailable(res);
+
+    const entry = systemEntry(finalGameSystem);
+    // A package's sheet is an object keyed by the ids of its parts. Anything
+    // else is refused here: the identity step below would make an object of it.
+    if (entry.kind === 'package' && data !== undefined && (typeof data !== 'object' || data === null || Array.isArray(data))) {
+      return res.status(400).json({
+        error: 'Validation Error',
+        message: 'Character data does not match game system schema',
+        validationErrors: [{ path: '', message: 'A sheet is an object', code: 'custom' }],
+      });
+    }
 
     // Put the name the user typed, and their display name, into the sheet
     // itself. The sheet blob carries its own name field separate from the
@@ -220,7 +245,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     // older version exported among them, is converted to the rebuilt sheet.
     // A sheet in the shape of a version before 1.3.0 has its older fields
     // moved where the sheet reads them first, since validation drops them.
-    const sent = systemEntry(finalGameSystem).sheetConversion?.asSent(data) ?? data;
+    const sent = entry.sheetConversion?.asSent(data) ?? data;
     const dataWithIdentity = applyIdentityToSheet(
       finalGameSystem,
       migrateLegacySheetFields(finalGameSystem, sent) as Record<string, unknown> | undefined,
@@ -300,6 +325,8 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       });
 
       if (campaignId && membershipToJoin) await addToMemberCharacters(tx, userId, campaignId, created.id);
+      // A package replaced while this was checked against it: nothing is created.
+      await holdToLoadedPackage(tx, entry);
 
       return created;
     });
@@ -315,6 +342,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     if (error instanceof CharacterLimitReached) {
       return res.status(400).json({ error: 'Validation Error', message: CHARACTER_LIMIT_REACHED });
     }
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error creating character', { err: error });
@@ -386,6 +414,30 @@ router.get(
         return res.status(200).json({
           message: 'Template retrieved successfully',
           ...template,
+        });
+      }
+
+      // A package's starting sheets: the blank one and its presets. A
+      // disabled package is answered as one that is not installed, but for
+      // those whose sheets are on it.
+      const held = heldPackage(gameSystem);
+      if (held !== undefined) {
+        if (!(await mayReadPackage({ userId: req.session.userId!, platformRole: req.session.platformRole }, held))) {
+          return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
+        }
+        const starting = held.entry.templates.all().find((template) => template.key === templateName);
+        if (starting === undefined) {
+          return res.status(404).json({
+            error: 'Template Not Found',
+            message: 'This game system has no starting sheet of that name',
+          });
+        }
+        return res.status(200).json({
+          message: 'Template retrieved successfully',
+          name: starting.name,
+          description: starting.description,
+          gameSystem: starting.gameSystem,
+          data: starting.data,
         });
       }
 
@@ -1243,9 +1295,10 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
     const copiedSheet = originalCharacter.gameSystem && stored
       ? applyIdentityToSheet(originalCharacter.gameSystem, stored, name, '')
       : sheet;
+    const copiedEntry = systemEntry(originalCharacter.gameSystem);
     const copiedCharacter = await prisma.$transaction(async (tx) => {
       await roomForCharacter(tx, userId);
-      return tx.character.create({
+      const copy = await tx.character.create({
         data: {
           userId,
           name,
@@ -1255,6 +1308,9 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
           campaignId: null, // Copies are unassigned by default
         },
       });
+      // The GM's parts were left out by the package as it was loaded.
+      await holdToLoadedPackage(tx, copiedEntry);
+      return copy;
     });
 
     return res.status(201).json({
@@ -1265,6 +1321,7 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
     if (error instanceof CharacterLimitReached) {
       return res.status(400).json({ error: 'Validation Error', message: CHARACTER_LIMIT_REACHED });
     }
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error copying character', { err: error });
