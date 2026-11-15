@@ -116,8 +116,8 @@ describe('a package\'s definition', () => {
 });
 
 function Installed({ id }: { id: string | null }) {
-  const { entry, definitionLoading, definitionMissing } = useInstalledSystem(id);
-  const state = definitionMissing ? 'missing' : definitionLoading ? 'loading' : 'ready';
+  const { entry, definitionLoading, definitionMissing, definitionError } = useInstalledSystem(id);
+  const state = definitionMissing ? 'missing' : definitionError ? 'error' : definitionLoading ? 'loading' : 'ready';
   return <p>{`${entry.kind} ${entry.label} ${state} ${entry.kind === 'package' && entry.sheet ? 'sheet' : 'no sheet'}`}</p>;
 }
 
@@ -140,13 +140,59 @@ describe('an installed system for a sheet', () => {
     expect(getGameSystemDefinition).toHaveBeenCalledWith(EXAMPLE_ID);
   });
 
-  it('says the definition is missing when the server answers 404', async () => {
+  // An id the page does not hold is never answered as the entry of no
+  // system, which would draw or name it as Flexible.
+  it('says the definition is missing when the server answers 404, and names the system unsupported', async () => {
     getGameSystemDefinition.mockRejectedValue(notFound);
     show(<Installed id={EXAMPLE_ID} />);
-    expect(await screen.findByText('none Flexible missing no sheet')).toBeTruthy();
+    expect(await screen.findByText('unsupported Unsupported system missing no sheet')).toBeTruthy();
   });
 
-  it('says the definition is missing when its formulas cannot be read', async () => {
+  it('names a package it does not hold yet unsupported while its definition loads', () => {
+    getGameSystemDefinition.mockReturnValue(new Promise(() => {}));
+    show(<Installed id={EXAMPLE_ID} />);
+    expect(screen.getByText('unsupported Unsupported system loading no sheet')).toBeTruthy();
+  });
+
+  it('says nothing is loading while signed out, when nothing is asked for', async () => {
+    auth.authenticated = false;
+    show(<Installed id={EXAMPLE_ID} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByText('unsupported Unsupported system ready no sheet')).toBeTruthy();
+    expect(getGameSystemDefinition).not.toHaveBeenCalled();
+  });
+
+  it('says the definition failed, and not that it is missing, when the server fails otherwise', async () => {
+    holdListedSystems([exampleRow()]);
+    getGameSystemDefinition.mockRejectedValue({ response: { status: 500, data: { message: 'Failed to load the game system' } } });
+    show(<Installed id={EXAMPLE_ID} />);
+    expect(await screen.findByText('package Brine & Bellows error no sheet')).toBeTruthy();
+  });
+
+  // An administrator updated the package after the page last fetched the
+  // list: the list is fetched again, and the definition held once it agrees.
+  it('holds a definition newer than the list once the list, fetched again, names its checksum', async () => {
+    const newer = 'b'.repeat(64);
+    holdListedSystems([exampleRow()]);
+    listGameSystems.mockResolvedValue([...BUILT_IN_ROWS, exampleRow({ checksum: newer, version: '1.1.0' })]);
+    getGameSystemDefinition.mockResolvedValue({ id: EXAMPLE_ID, checksum: newer, definition: { ...examplePackage(), version: '1.1.0' } });
+    show(<Installed id={EXAMPLE_ID} />);
+    expect(await screen.findByText('package Brine & Bellows ready sheet')).toBeTruthy();
+    expect(listGameSystems).toHaveBeenCalled();
+    expect(heldDefinition(EXAMPLE_ID)?.checksum).toBe(newer);
+    expect(getGameSystemDefinition).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the definition failed, and not that it is missing, when the list fetched again still names another checksum', async () => {
+    holdListedSystems([exampleRow()]);
+    listGameSystems.mockResolvedValue([...BUILT_IN_ROWS, exampleRow()]);
+    getGameSystemDefinition.mockResolvedValue({ id: EXAMPLE_ID, checksum: 'b'.repeat(64), definition: examplePackage() });
+    show(<Installed id={EXAMPLE_ID} />);
+    expect(await screen.findByText('package Brine & Bellows error no sheet')).toBeTruthy();
+    expect(listGameSystems).toHaveBeenCalled();
+  });
+
+  it('says the definition failed, and not that it is missing, when its formulas cannot be read', async () => {
     holdListedSystems([exampleRow()]);
     const unreadable = examplePackage();
     const group = unreadable.sheet.sections.find((section) => section.type === 'group');
@@ -154,7 +200,7 @@ describe('an installed system for a sheet', () => {
     group.fields.push({ id: 'broken', label: 'Broken', type: 'computed', formula: 'nothing_here + 1' });
     getGameSystemDefinition.mockResolvedValue({ id: EXAMPLE_ID, checksum: EXAMPLE_CHECKSUM, definition: unreadable });
     show(<Installed id={EXAMPLE_ID} />);
-    expect(await screen.findByText('package Brine & Bellows missing no sheet')).toBeTruthy();
+    expect(await screen.findByText('package Brine & Bellows error no sheet')).toBeTruthy();
   });
 
   it('asks nothing for a built-in system or none', async () => {

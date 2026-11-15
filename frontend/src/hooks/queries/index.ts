@@ -16,7 +16,7 @@
 // ============================================
 
 import { useEffect } from 'react';
-import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import campaignService from '@/services/campaign.service';
 import characterService from '@/services/character.service';
 import { api } from '@/services/api';
@@ -69,11 +69,7 @@ export function useGameSystemsQuery() {
   const { authenticated } = useAuth();
   const query = useQuery({
     queryKey: queryKeys.gameSystems,
-    queryFn: async () => {
-      const systems = await api.listGameSystems();
-      holdListedSystems(systems);
-      return systems;
-    },
+    queryFn: fetchListedSystems,
     enabled: authenticated,
     staleTime: 0,
     refetchOnWindowFocus: true,
@@ -86,7 +82,18 @@ export function useGameSystemsQuery() {
   return query;
 }
 
-/** A definition the server sent that the page cannot hold: of another id, or with formulas it cannot read. */
+/** The list of systems, fetched and held in the registry's store. */
+async function fetchListedSystems() {
+  const systems = await api.listGameSystems();
+  holdListedSystems(systems);
+  return systems;
+}
+
+/**
+ * A definition the server sent that the page cannot hold: of another id,
+ * with formulas it cannot read, or under a checksum the list does not name
+ * even when fetched again.
+ */
 export class UnreadableDefinitionError extends Error {
   constructor() {
     super('The game system could not be read.');
@@ -100,11 +107,17 @@ export class UnreadableDefinitionError extends Error {
  * the list names, so a package updated since is fetched again and the old
  * definition is dropped. A package the list leaves out (a disabled one) is
  * asked for by its id alone; the server answers it to those whose sheets
- * need it, and 404 to anyone else. A 404 and a definition the page cannot
- * read are not tried again.
+ * need it, and 404 to anyone else.
+ *
+ * A definition under another checksum than the list's is one an
+ * administrator updated since the list was fetched: the list is fetched
+ * again, and the definition held once the list names its checksum, under
+ * the key that checksum gives. A 404 and a definition the page cannot read
+ * are not tried again.
  */
 export function useGameSystemDefinitionQuery(id: string | null) {
   const { authenticated } = useAuth();
+  const client = useQueryClient();
   useInstalledSystems();
   const checksum = id === null ? null : listedSystem(id)?.checksum ?? null;
   return useQuery({
@@ -112,7 +125,14 @@ export function useGameSystemDefinitionQuery(id: string | null) {
     queryFn: async () => {
       if (id === null) throw new UnreadableDefinitionError();
       const reply = await api.getGameSystemDefinition(id);
-      if (reply.id !== id || !holdDefinition(id, reply.checksum, reply.definition)) throw new UnreadableDefinitionError();
+      if (reply.id !== id) throw new UnreadableDefinitionError();
+      const listedChecksum = listedSystem(id)?.checksum;
+      if (listedChecksum !== undefined && listedChecksum !== reply.checksum) {
+        // Put under the key the new checksum gives first, so the list naming it fetches it no second time.
+        client.setQueryData(queryKeys.gameSystemDefinition(id, reply.checksum), reply);
+        await client.fetchQuery({ queryKey: queryKeys.gameSystems, queryFn: fetchListedSystems, staleTime: 0 });
+      }
+      if (!holdDefinition(id, reply.checksum, reply.definition)) throw new UnreadableDefinitionError();
       return reply;
     },
     enabled: authenticated && id !== null,
