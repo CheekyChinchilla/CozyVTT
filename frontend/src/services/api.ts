@@ -6,6 +6,8 @@ import { signInPath } from '@/utils/returnTo';
 import type { WallSegment, WallsAdded } from '@/types/walls';
 import type {
   User,
+  GameSystemDefinitionReply,
+  ListedGameSystem,
   AdminListedUser,
   InvitableUserSearch,
   AuthResponse,
@@ -239,6 +241,26 @@ class ApiClient {
    */
   async getServerConfig(): Promise<ServerConfig> {
     const response = await this.client.get<ServerConfig>('/api/config');
+    return response.data;
+  }
+
+  // ============================================
+  // Game systems
+  // ============================================
+
+  /** The systems a new campaign or character may choose: the built-in ones, then each enabled installed package. */
+  async listGameSystems(): Promise<ListedGameSystem[]> {
+    const response = await this.client.get<{ systems: ListedGameSystem[] }>('/api/game-systems');
+    return response.data.systems;
+  }
+
+  /**
+   * An installed package's definition. No If-None-Match is sent here: the
+   * server answers with the checksum as its ETag and `no-cache`, so the
+   * browser revalidates by itself, and a 304 handed to axios would be thrown.
+   */
+  async getGameSystemDefinition(id: string): Promise<GameSystemDefinitionReply> {
+    const response = await this.client.get<GameSystemDefinitionReply>(`/api/game-systems/${encodeURIComponent(id)}/definition`);
     return response.data;
   }
 

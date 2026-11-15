@@ -9,6 +9,7 @@ import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
 import ThemeSyncBridge from '@/contexts/ThemeSyncBridge';
+import { InstalledSystemsBridge } from '@/contexts/InstalledSystemsBridge';
 import { PlatformRole } from '@/types/user.types';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import ErrorBoundary from '@/components/common/ErrorBoundary';
@@ -66,6 +67,8 @@ function App() {
         <AuthProvider>
           {/* Sync per-user theme prefs with auth state */}
           <ThemeSyncBridge />
+          {/* The game systems an administrator installed, while signed in */}
+          <InstalledSystemsBridge />
           {/* Skip to main content — WCAG 2.4.1 Bypass Blocks */}
           <a
             href="#main-content"

@@ -15,10 +15,15 @@
 // CampaignContext `useCampaign()` hook.
 // ============================================
 
+import { useEffect } from 'react';
 import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import campaignService from '@/services/campaign.service';
 import characterService from '@/services/character.service';
 import { api } from '@/services/api';
+import { useAuth } from '@/contexts/AuthContext';
+import { holdDefinition, holdListedSystems, listedSystem } from '@/game-systems/installedSystems';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { apiErrorStatus } from '@/utils/errors';
 import type { AssetScope, AssetType, Character, CharacterSummary, PersonalNoteSummary } from '@/types';
 
 export const queryKeys = {
@@ -29,6 +34,9 @@ export const queryKeys = {
   characterTemplates: (params: CharacterTemplateListParams) =>
     ['character-templates', params] as const,
   serverConfig: ['server-config'] as const,
+  gameSystems: ['gameSystems'] as const,
+  /** A package's definition under the checksum the list names for it; null for a package the list leaves out. */
+  gameSystemDefinition: (id: string | null, checksum: string | null) => ['gameSystemDefinition', id, checksum] as const,
   leftCampaigns: ['left-campaigns'] as const,
   leftCampaignNote: (campaignId: string, noteId: string, updatedAt: string) =>
     ['left-campaign-note', campaignId, noteId, updatedAt] as const,
@@ -46,6 +54,71 @@ export function useServerConfigQuery() {
     queryFn: () => api.getServerConfig(),
     staleTime: Infinity,
     retry: 1,
+  });
+}
+
+/**
+ * The game systems a new campaign or character may choose (GET
+ * /api/game-systems), held in the registry's store
+ * (game-systems/installedSystems.ts) as they arrive. Fetched once signed in,
+ * and again whenever the page regains focus, so a package an administrator
+ * imported, updated or disabled meanwhile is seen without a reload. App.tsx
+ * keeps one of these mounted while signed in.
+ */
+export function useGameSystemsQuery() {
+  const { authenticated } = useAuth();
+  const query = useQuery({
+    queryKey: queryKeys.gameSystems,
+    queryFn: async () => {
+      const systems = await api.listGameSystems();
+      holdListedSystems(systems);
+      return systems;
+    },
+    enabled: authenticated,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  // The cached list, held again after the store was emptied on signing out.
+  const { data } = query;
+  useEffect(() => {
+    if (data) holdListedSystems(data);
+  }, [data]);
+  return query;
+}
+
+/** A definition the server sent that the page cannot hold: of another id, or with formulas it cannot read. */
+export class UnreadableDefinitionError extends Error {
+  constructor() {
+    super('The game system could not be read.');
+    this.name = 'UnreadableDefinitionError';
+  }
+}
+
+/**
+ * An installed package's definition (GET /api/game-systems/:id/definition),
+ * held in the registry's store with its formulas read. Keyed by the checksum
+ * the list names, so a package updated since is fetched again and the old
+ * definition is dropped. A package the list leaves out (a disabled one) is
+ * asked for by its id alone; the server answers it to those whose sheets
+ * need it, and 404 to anyone else. A 404 and a definition the page cannot
+ * read are not tried again.
+ */
+export function useGameSystemDefinitionQuery(id: string | null) {
+  const { authenticated } = useAuth();
+  useInstalledSystems();
+  const checksum = id === null ? null : listedSystem(id)?.checksum ?? null;
+  return useQuery({
+    queryKey: queryKeys.gameSystemDefinition(id, checksum),
+    queryFn: async () => {
+      if (id === null) throw new UnreadableDefinitionError();
+      const reply = await api.getGameSystemDefinition(id);
+      if (reply.id !== id || !holdDefinition(id, reply.checksum, reply.definition)) throw new UnreadableDefinitionError();
+      return reply;
+    },
+    enabled: authenticated && id !== null,
+    // A checksum names one definition for good; one fetched by id alone is asked for again as any list is.
+    ...(checksum !== null ? { staleTime: Infinity } : {}),
+    retry: (failures, error) => failures < 1 && !(error instanceof UnreadableDefinitionError) && apiErrorStatus(error) !== 404,
   });
 }
 
