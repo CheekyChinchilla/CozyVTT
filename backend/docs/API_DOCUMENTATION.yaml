@@ -2695,7 +2695,13 @@ paths:
         unknown campaign, gets 403). The campaign's library assets become
         their uploaders' personal (`USER`) assets in the same transaction as
         the delete, so a failed delete changes neither, and an asset written
-        into the campaign while it is being deleted goes the same way.
+        into the campaign while it is being deleted goes the same way. The
+        optional body's `deleteFiles` names assets to delete instead, from
+        `GET /api/campaigns/{campaignId}/deletion-files`: each is deleted
+        when, read again inside the transaction, it is one of the campaign's
+        assets that only the campaign uses and the caller may delete;
+        any other id is ignored and the asset moves as the rest do. Their
+        files are removed once the transaction commits.
         Characters are kept, with their `campaignId` set to null; the rest of
         what the campaign holds (maps, memberships, invitations, sessions,
         chat, dice rolls, personal notes, macros, creatures, token templates
@@ -2709,6 +2715,19 @@ paths:
         - cookieAuth: []
       parameters:
         - $ref: '#/components/parameters/CampaignId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                deleteFiles:
+                  type: array
+                  maxItems: 10000
+                  items:
+                    type: string
+                    format: uuid
       responses:
         '200':
           description: Campaign deleted
@@ -2719,6 +2738,61 @@ paths:
                 properties:
                   message:
                     type: string
+                  deletedFiles:
+                    type: integer
+                    description: How many of the assets named in `deleteFiles` were deleted.
+        '400':
+          description: '`deleteFiles` is not a list of at most 10,000 asset ids. Nothing is deleted.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/campaigns/{campaignId}/deletion-files:
+    get:
+      tags:
+        - Campaigns
+      summary: Files a campaign deletion could take
+      description: >-
+        The campaign's assets that could be deleted with it, for its owner or
+        an admin (anyone else, including for an unknown campaign, gets 403):
+        those the caller could delete in the Asset Library whose every use
+        goes with the campaign (its maps and their tokens, creatures, token
+        templates and its own settings), with no character, character
+        template, document or other campaign using or sharing them. While
+        documents stored before 1.6.0 by the campaign's members or the
+        assets' uploaders are still to be read for the pictures they show,
+        none is offered. `kept` counts the campaign's other assets.
+      operationId: getCampaignDeletionFiles
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: The files only this campaign uses that the caller may delete
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  files:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+                        type:
+                          type: string
+                          enum: [MAP, TOKEN, AUDIO, AVATAR, DOCUMENT, OTHER]
+                  kept:
+                    type: integer
         '403':
           $ref: '#/components/responses/Forbidden'
 

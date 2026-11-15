@@ -20,7 +20,8 @@ import { CAMPAIGN_ARCHIVE_MAX_BYTES, megabytes } from '../utils/campaignArchiveS
 import { previewCampaignImport, importCampaign, importTempDirectory, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { ArchiveRefusedError } from '../utils/archive';
-import { CreateCampaignSchema, UpdateCampaignSchema, TransferGMSchema, CampaignInviteSchema, VibeSettingsSchema } from '../validators/campaigns';
+import { CreateCampaignSchema, UpdateCampaignSchema, TransferGMSchema, CampaignInviteSchema, VibeSettingsSchema, DeleteCampaignSchema } from '../validators/campaigns';
+import { campaignFilesOnDeletion, deleteCampaignAndFiles } from '../services/campaignDeletion';
 import { CreatePersonalNoteSchema, UpdatePersonalNoteSchema, MAX_NOTES_PER_CAMPAIGN } from '../validators/personalNotes';
 import { UpdateSessionNotesSchema, EndSessionSchema } from '../validators/sessionNotes';
 import { listLeftCampaigns, getLeftCampaign, getLeftCampaignNote, getLeftCampaignNotes } from './leftCampaigns';
@@ -625,8 +626,36 @@ router.put('/:campaignId/vibe', campaignGM, async (req: AuthenticatedRequest, re
 });
 
 /**
+ * GET /api/campaigns/:campaignId/deletion-files
+ * The campaign's files that could be deleted with it: those only it uses
+ * that the caller could delete in the Asset Library (services/campaignDeletion).
+ * Requires: Campaign owner or Admin, as the deletion does
+ */
+router.get('/:campaignId/deletion-files', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.session.userId!;
+    const platformRole = req.session.platformRole!;
+    const { campaignId } = req.params;
+    if (!(await canDeleteCampaign(userId, campaignId, platformRole))) {
+      return res.status(403).json({
+        error: 'Forbidden',
+        message: 'Only the campaign owner or admin can delete this campaign',
+      });
+    }
+    return res.json(await campaignFilesOnDeletion(campaignId, { userId, isAdmin: platformRole === 'ADMIN' }));
+  } catch (error) {
+    logger.error('Error listing the files a campaign deletion could take', { err: error });
+    return res.status(500).json({
+      error: 'Internal Server Error',
+      message: 'Failed to list the campaign\'s files',
+    });
+  }
+});
+
+/**
  * DELETE /api/campaigns/:campaignId
- * Delete a campaign
+ * Delete a campaign. With `deleteFiles`, the files named there that only the
+ * campaign uses, and the caller may delete, go with it.
  * Requires: Campaign owner or Admin
  */
 router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, res: Response) => {
@@ -645,25 +674,24 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
       });
     }
 
-    // Convert CAMPAIGN-scoped assets to USER scope before deleting.
-    // Each asset is reassigned to its uploader's personal library.
-    //
-    // One transaction, so a delete that fails leaves the library as it was.
-    // The campaign's row is locked first: an asset written into the campaign
-    // holds a share lock on that row until it commits, so none can land
-    // between the two writes and be left a campaign asset with no campaign,
-    // which the permission check lets anyone read. The array form has no
-    // time limit, which a large campaign's cascade may need.
-    await prisma.$transaction([
-      prisma.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`,
-      prisma.asset.updateMany({
-        where: { campaignId, scope: 'CAMPAIGN' },
-        data: { scope: 'USER', campaignId: null },
-      }),
-      prisma.campaign.delete({
-        where: { id: campaignId },
-      }),
-    ]);
+    const parsed = DeleteCampaignSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'Validation Error',
+        message: parsed.error.issues[0]?.message ?? 'Invalid deletion request',
+      });
+    }
+
+    // The files asked for that only the campaign uses go with it; every other
+    // campaign file moves to its uploader's personal library. One transaction,
+    // with the campaign's row locked first, so a delete that fails leaves the
+    // library as it was and no upload lands between the writes as a campaign
+    // file with no campaign, which the permission check lets anyone read.
+    const { deletedFiles } = await deleteCampaignAndFiles(
+      campaignId,
+      { userId, isAdmin: platformRole === 'ADMIN' },
+      parsed.data.deleteFiles ?? []
+    );
 
     // The live half of the cascade: sockets still in the room would keep
     // relaying to each other and fail every write against the missing row.
@@ -677,6 +705,7 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
 
     return res.status(200).json({
       message: 'Campaign deleted successfully',
+      deletedFiles,
     });
   } catch (error) {
     logger.error('Error deleting campaign', { err: error });

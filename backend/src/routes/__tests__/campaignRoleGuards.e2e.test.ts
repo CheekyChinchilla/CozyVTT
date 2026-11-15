@@ -187,6 +187,8 @@ it('has every campaign route guarded, or listed as deciding in its own handler',
   // These answer for themselves, and their refusals are tested where named.
   const ownChecks: Record<string, string> = {
     'DELETE /api/campaigns/:campaignId': 'this file, below',
+    // The owner or an admin, as the deletion it lists the files for.
+    'GET /api/campaigns/:campaignId/deletion-files': 'campaignDeleteFiles.e2e.test.ts',
     'PUT /api/campaigns/:campaignId/gm': 'gmTransfer.e2e.test.ts',
     // The same hand-over at the path older versions gave it.
     'PUT /api/campaigns/:campaignId/dm': 'legacy/__tests__/oldValuesAccepted.e2e.test.ts',

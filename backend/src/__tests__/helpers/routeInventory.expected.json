@@ -546,6 +546,14 @@
       ]
     },
     {
+      "method": "GET",
+      "path": "/api/campaigns/:campaignId/deletion-files",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
       "method": "DELETE",
       "path": "/api/campaigns/:campaignId",
       "handlers": [

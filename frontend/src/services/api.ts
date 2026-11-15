@@ -68,6 +68,7 @@ import type {
   RosterMember,
   CampaignMembership,
   AssignableCampaignRole,
+  CampaignDeletionFiles,
 } from '@/types';
 import { withKnownCreatureChoices, withKnownTemplateChoices } from '@/utils/knownChoices';
 import { saveBlob } from '@/utils/download';
@@ -546,8 +547,19 @@ class ApiClient {
     return response.data;
   }
 
-  async deleteCampaign(id: string): Promise<{ message: string }> {
-    const response = await this.client.delete(`/api/campaigns/${id}`);
+  /**
+   * Delete a campaign. The files named in `deleteFiles`, from
+   * getCampaignDeletionFiles, go with it where only it uses them; every
+   * other file moves to its uploader's personal library.
+   */
+  async deleteCampaign(id: string, deleteFiles: readonly string[] = []): Promise<{ message: string; deletedFiles: number }> {
+    const response = await this.client.delete(`/api/campaigns/${id}`, deleteFiles.length > 0 ? { data: { deleteFiles } } : undefined);
+    return response.data;
+  }
+
+  /** The campaign's files that could be deleted with it, for its owner or an admin. */
+  async getCampaignDeletionFiles(id: string): Promise<CampaignDeletionFiles> {
+    const response = await this.client.get(`/api/campaigns/${id}/deletion-files`);
     return response.data;
   }
 
