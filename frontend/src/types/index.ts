@@ -12,8 +12,41 @@ import type { CharacterHpInfo } from '@/utils/characterHp';
 // ============================================
 
 import { GameSystem } from './gameSystem';
+import type { SystemPackage } from '@/utils/rules/packageDefinition';
 
 export { GameSystem };
+
+/**
+ * A game system as a campaign, character or template stores it: a built-in
+ * system's GameSystem value, or the id of a package an administrator
+ * installed. The registry (game-systems/registry.ts) answers for either.
+ */
+export type SystemId = string;
+
+/**
+ * A system as GET /api/game-systems lists it: the built-in systems first,
+ * then each enabled package. Everything but the id is null for a built-in
+ * system, which the page describes itself.
+ */
+export interface ListedGameSystem {
+  id: SystemId;
+  builtIn: boolean;
+  name: string | null;
+  version: string | null;
+  /** The package's checksum, which its definition is fetched and held by. */
+  checksum: string | null;
+  licence: { name: string; notice: string | null } | null;
+  description: string | null;
+  /** One of the tint names a package may choose; the page draws any other as no tint. */
+  tint: string | null;
+}
+
+/** What GET /api/game-systems/:id/definition answers. */
+export interface GameSystemDefinitionReply {
+  id: SystemId;
+  checksum: string;
+  definition: SystemPackage;
+}
 
 export enum PlatformRole {
   ADMIN = 'ADMIN',
@@ -208,7 +241,7 @@ export interface NpcStatBlock {
 export interface CreatureTemplate {
   id: string;
   name: string;
-  gameSystem: GameSystem | null;
+  gameSystem: SystemId | null;
   source: string;
   challengeRating: string | null;
   creatureType: string | null;
@@ -323,7 +356,7 @@ export interface CharacterTemplate {
   id: string;
   name: string;
   description: string | null;
-  gameSystem: GameSystem | null;
+  gameSystem: SystemId | null;
   /** Always a GLOBAL asset — a template is readable by everyone, so its image must be too. */
   tokenImageUrl: string | null;
   data: unknown;
@@ -566,7 +599,7 @@ export interface Campaign {
   name: string;
   description: string | null;
   ownerId: string;
-  gameSystem: GameSystem | null;
+  gameSystem: SystemId | null;
   status: CampaignStatus;
   currentMapId: string | null;
   vibeSettings: VibeSettings;
@@ -639,7 +672,7 @@ export interface CampaignInvitation {
     id: string;
     name: string;
     description: string | null;
-    gameSystem: GameSystem | null;
+    gameSystem: SystemId | null;
     status: CampaignStatus;
     owner?: {
       displayName: string;
@@ -809,7 +842,7 @@ export interface Character {
   id: string;
   userId: string;
   campaignId: string | null;
-  gameSystem: GameSystem | null;
+  gameSystem: SystemId | null;
   name: string;
   data: CharacterData;
   tokenImageUrl: string | null;
@@ -952,7 +985,7 @@ export interface RosterMember {
     id: string;
     name: string;
     tokenImageUrl: string | null;
-    gameSystem: GameSystem | null;
+    gameSystem: SystemId | null;
     userId: string;
     hp: CharacterHpInfo | null;
   }[];
@@ -1204,13 +1237,13 @@ export interface ChangePasswordRequest {
 // Campaign
 export interface CreateCampaignRequest {
   name: string;
-  gameSystem?: GameSystem;
+  gameSystem?: SystemId;
   description?: string;
 }
 
 export interface UpdateCampaignRequest {
   name?: string;
-  gameSystem?: GameSystem | null;
+  gameSystem?: SystemId | null;
   /** null clears it. */
   description?: string | null;
   status?: CampaignStatus;
@@ -1227,7 +1260,7 @@ export interface CreateCharacterRequest {
   name: string;
   data?: CharacterData;
   tokenImageUrl?: string;
-  gameSystem?: GameSystem | null;
+  gameSystem?: SystemId | null;
   campaignId?: string;
 }
 

@@ -13,9 +13,11 @@
  * value and with the same answer for no system.
  *
  * `systemEntry` takes whatever a character or campaign holds and never
- * throws: a value that is not a system CozyVTT knows is answered as no
- * system. Where such a value is shown differently from none, as Unsupported
- * system, the caller asks `isKnownSystem` first.
+ * throws. It asks the built-in systems, then the packages an administrator
+ * installed that the page holds (installedSystems.ts), and answers any other
+ * value as no system. Where such a value is shown differently from none, as
+ * Unsupported system, the caller asks `isKnownSystem` first; what has one
+ * answer for each built-in system asks `isBuiltInSystem`.
  *
  * Code that needs to know something about a system asks its entry. An answer
  * no entry gives yet is added to the entry type, so every system, and no
@@ -32,17 +34,19 @@
  * imports may import the registry back, a component, or anything built from
  * the entries as it loads (constants/game-systems.ts): what an entry needs
  * from elsewhere is in a file that imports nothing that runs, as
- * conditionLists.ts and constants/gameContentNotices.ts are.
+ * conditionLists.ts and constants/gameContentNotices.ts are. The store of
+ * installed packages holds to the same rule.
  */
 
 import { GameSystem } from '@/types/gameSystem';
 import type { BuiltInSystemEntry, NoSystemEntry, SystemEntry } from './entry';
+import { installedEntry } from './installedSystems';
 import { fifthEdition } from './fifthEdition';
 import { fantasyD20 } from './fantasyD20';
 import { horrorD100 } from './horrorD100';
 import { noSystem } from './noSystem';
 
-export type { BuiltInSystemEntry, CreatureModel, NoSystemEntry, StarterPreset, SystemEntry, SystemTint } from './entry';
+export type { BuiltInSystemEntry, CreatureModel, NoSystemEntry, PackageSystemEntry, StarterPreset, SystemEntry, SystemTint } from './entry';
 
 export const NO_SYSTEM: NoSystemEntry = noSystem;
 
@@ -56,18 +60,29 @@ const SYSTEM_IDS: readonly GameSystem[] = Object.values(GameSystem);
 
 const BUILT_IN_ENTRIES: readonly BuiltInSystemEntry[] = SYSTEM_IDS.map((id) => BUILT_IN[id]);
 
-/**
- * Whether `value` names a game system this build knows. A character or
- * campaign stored with the value of a system CozyVTT no longer supports
- * names one it does not, as can a file made on another instance.
- */
-export function isKnownSystem(value: unknown): value is GameSystem {
+/** Whether `value` names one of the game systems CozyVTT ships, each of which has an answer of its own beside the registry. */
+export function isBuiltInSystem(value: unknown): value is GameSystem {
   return SYSTEM_IDS.some((id) => id === value);
 }
 
-/** The entry of a system; that of no system for null, undefined or a value CozyVTT does not know. */
+/**
+ * Whether `value` names a game system the page can answer for: one CozyVTT
+ * ships, or an installed package it holds. A character or campaign stored
+ * with the value of a system CozyVTT no longer supports names neither, as
+ * can a file made on another instance, or a package not listed and whose
+ * definition is not held (yet, or ever).
+ */
+export function isKnownSystem(value: unknown): value is string {
+  return isBuiltInSystem(value) || installedEntry(value) !== undefined;
+}
+
+/**
+ * The entry of a system CozyVTT ships, then of an installed package the page
+ * holds; that of no system for null, undefined or any other value.
+ */
 export function systemEntry(system: string | null | undefined): SystemEntry {
-  return isKnownSystem(system) ? BUILT_IN[system] : NO_SYSTEM;
+  if (isBuiltInSystem(system)) return BUILT_IN[system];
+  return installedEntry(system) ?? NO_SYSTEM;
 }
 
 /** The entries of the game systems, in the order they are listed. */

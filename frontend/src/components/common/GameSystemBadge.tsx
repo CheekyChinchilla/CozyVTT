@@ -3,17 +3,18 @@
 // Display badge for game system with color coding
 // ============================================
 
-import type { GameSystem } from '@/types';
+import type { SystemId } from '@/types';
 import { FLEXIBLE_SYSTEM_LABEL, UNSUPPORTED_SYSTEM_LABEL } from '@/constants/game-systems';
 import { isKnownSystem, systemEntry } from '@/game-systems/registry';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 
 interface GameSystemBadgeProps {
-  gameSystem: GameSystem | null;
+  gameSystem: SystemId | null;
   size?: 'sm' | 'md' | 'lg';
   showFull?: boolean; // Show full label vs short label
 }
 
-/** No game system's colours: a Flexible sheet, or a code this build does not know. */
+/** No game system's colours: a Flexible sheet, a code the page cannot answer for, or a package that names no tint. */
 const PLAIN_COLORS = { bg: 'bg-surface', text: 'text-ink-muted', border: 'border-ink/20' };
 
 export default function GameSystemBadge({
@@ -21,8 +22,10 @@ export default function GameSystemBadge({
   size = 'md',
   showFull = false,
 }: GameSystemBadgeProps) {
-  // A code this build does not know, such as the value of a system CozyVTT
-  // no longer supports, is shown as Unsupported system.
+  // An installed package is shown by its own name and tint once the page
+  // holds it. A code it cannot answer for, such as the value of a system
+  // CozyVTT no longer supports, is shown as Unsupported system.
+  useInstalledSystems();
   const entry = systemEntry(gameSystem);
   const known = isKnownSystem(gameSystem);
   const colors = entry.tint ?? PLAIN_COLORS;

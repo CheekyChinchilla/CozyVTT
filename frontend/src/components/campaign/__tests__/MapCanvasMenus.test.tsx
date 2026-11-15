@@ -20,6 +20,8 @@ import { CampaignRole, TokenLayer, TokenType, type CampaignMap, type RosterMembe
 import type { WallSegment } from '@/types/walls';
 import { contact, mouse } from '@/test/pointer';
 import { openCharacterMenu } from '@/test/characterMenuRows';
+import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -766,11 +768,15 @@ describe('where a roll picker from the token menu opens', () => {
 
   // A stat block is read as 5E's when the campaign's system gives no other
   // rules, so the picker offers 5E's Roll mode: in a campaign with no system,
-  // or one CozyVTT no longer supports.
+  // one CozyVTT no longer supports, or an installed package, until the map
+  // learns a package's rules.
   it.each([
     ['no system', null],
     ['a system CozyVTT no longer supports', 'SOMETHING_ELSE'],
+    ['an installed package', EXAMPLE_ID],
   ])("gives a creature's picker the 5E rules in a campaign with %s", async (_case, gameSystem) => {
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
     h.set({ gameSystem });
     render(<MapCanvas />);
     show(goblin({ statBlock: { ac: 15, speed: '30 ft.', abilities: { str: 8, dex: 14, con: 10, int: 10, wis: 8, cha: 8 } } }));
@@ -779,6 +785,7 @@ describe('where a roll picker from the token menu opens', () => {
 
     expect(screen.getByText('Roll mode')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'DEX +2' })).toBeInTheDocument();
+    clearInstalledSystems();
   });
 
   it("opens a character's picker at the pointer", async () => {

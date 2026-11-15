@@ -11,6 +11,8 @@ import type { GameSystem } from '@/types/gameSystem';
 import type { RollMode } from '@/utils/rollModes';
 import type { AbilityKey } from '@/utils/rules/fifthEdition';
 import type { ConeRule } from '@/components/campaign/map/aoeGeometry';
+import type { PackageTint, SystemPackage } from '@/utils/rules/packageDefinition';
+import type { PackageSheet } from '@/utils/rules/packageSheet';
 
 /**
  * How a system writes a creature's numbers: worked out from its scores,
@@ -25,6 +27,33 @@ export interface SystemTint {
   text: string;
   border: string;
 }
+
+/**
+ * The theme's tints a badge may be drawn in. They use the semantic tokens
+ * purely as a set of distinguishable, themed hues: a badge drawn in
+ * `danger` is not a warning, it just needs to look different from one in
+ * `info` and stay readable on every theme.
+ */
+export const THEME_TINTS = {
+  danger: { bg: 'bg-danger/10', text: 'text-danger-ink', border: 'border-danger/30' },
+  info: { bg: 'bg-info/10', text: 'text-info-ink', border: 'border-info/30' },
+  success: { bg: 'bg-success/10', text: 'text-success-ink', border: 'border-success/30' },
+  warning: { bg: 'bg-warning/10', text: 'text-warning-ink', border: 'border-warning/30' },
+  accent: { bg: 'bg-accent/10', text: 'text-accent-ink', border: 'border-accent/30' },
+} as const satisfies Record<string, SystemTint>;
+
+/**
+ * The theme's tint for each colour a package may name. Red, blue and green
+ * are the tints the built-in systems are drawn in, so a package and a
+ * built-in system of the same colour are told apart by their names.
+ */
+export const PACKAGE_TINTS: Readonly<Record<PackageTint, SystemTint>> = {
+  red: THEME_TINTS.danger,
+  blue: THEME_TINTS.info,
+  green: THEME_TINTS.success,
+  amber: THEME_TINTS.warning,
+  purple: THEME_TINTS.accent,
+};
 
 /** A starting sheet a new character is offered: `value` is the template name the server is asked for. */
 export interface StarterPreset {
@@ -41,7 +70,7 @@ export const STANDARD_ROLL_MODE_LABELS: Record<RollMode, string> = {
 };
 
 /** What every entry answers, a system's and no system's alike. */
-interface EntryAnswers {
+export interface EntryAnswers {
   /** The name shown wherever the system is named. */
   readonly label: string;
   /** The name where there is little room: badges and card lines. */
@@ -75,6 +104,7 @@ interface EntryAnswers {
 
 /** The entry of a game system. */
 export interface BuiltInSystemEntry extends EntryAnswers {
+  readonly kind: 'builtIn';
   readonly id: GameSystem;
   /** The line under the system's name where one is chosen. */
   readonly description: string;
@@ -85,6 +115,7 @@ export interface BuiltInSystemEntry extends EntryAnswers {
 
 /** The entry of no game system: a Flexible sheet. */
 export interface NoSystemEntry extends EntryAnswers {
+  readonly kind: 'none';
   readonly id: null;
   readonly description: null;
   /** No tint: each place that draws a badge has its own plain colours. */
@@ -100,4 +131,28 @@ export interface NoSystemEntry extends EntryAnswers {
   readonly creatureSystem: GameSystem;
 }
 
-export type SystemEntry = BuiltInSystemEntry | NoSystemEntry;
+/**
+ * The entry of a game system an administrator installed as a package
+ * (installedSystems.ts builds it). It answers from the list of systems
+ * until the package's definition is held, and every answer a sheet needs
+ * waits for the definition.
+ */
+export interface PackageSystemEntry extends EntryAnswers {
+  readonly kind: 'package';
+  /** The package's own id. */
+  readonly id: string;
+  /** The checksum of the package as the server holds it, which its definition is fetched by. */
+  readonly checksum: string;
+  readonly description: string | null;
+  /** Null for a package that names no tint: its badge is drawn plain, as no system's is. */
+  readonly tint: SystemTint | null;
+  /** The licence's name, and its notice when the package gives one. */
+  readonly licence: { name: string; notice: string | null };
+  /** Null until the definition is held. */
+  readonly definition: SystemPackage | null;
+  /** The package's formulas, read; null until the definition is held. */
+  readonly sheet: PackageSheet | null;
+}
+
+/** An entry of any kind; `kind` tells them apart. */
+export type SystemEntry = BuiltInSystemEntry | NoSystemEntry | PackageSystemEntry;

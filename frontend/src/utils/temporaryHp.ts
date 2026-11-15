@@ -10,10 +10,10 @@
  * (utils/rules/hitPoints), and only where there are hit points to add them to.
  */
 
-import { CampaignRole, type GameSystem, type Token, type TokenHp } from '@/types';
+import { CampaignRole, type GameSystem, type SystemId, type Token, type TokenHp } from '@/types';
 import type { CharacterHpInfo } from './characterHp';
 import { grantTemporaryHitPoints } from './rules/hitPoints';
-import { playedGameSystem } from '@/constants/game-systems';
+import { playedBuiltInSystem } from '@/constants/game-systems';
 
 /** What Temporary HP... grants to: a character's sheet, or a creature's token. */
 export type TemporaryHpTarget =
@@ -28,10 +28,10 @@ interface Viewer {
 interface CharacterSummary {
   id: string;
   userId: string;
-  gameSystem: GameSystem | null;
+  gameSystem: SystemId | null;
 }
 
-const hasTemporaryHp = (system: GameSystem | null | undefined): boolean => grantTemporaryHitPoints(0, 1, system) !== null;
+const hasTemporaryHp = (system: SystemId | null | undefined): boolean => grantTemporaryHitPoints(0, 1, system) !== null;
 
 /** A character's temporary hit points, when this viewer may grant them. */
 export function characterTemporaryHp(
@@ -42,7 +42,7 @@ export function characterTemporaryHp(
   if (!hp || !hasTemporaryHp(character.gameSystem)) return null;
   const mayChange = viewer.role === CampaignRole.GM || (viewer.role === CampaignRole.PLAYER && character.userId === viewer.userId);
   if (!mayChange) return null;
-  return { kind: 'character', characterId: character.id, current: hp.temp, system: character.gameSystem };
+  return { kind: 'character', characterId: character.id, current: hp.temp, system: playedBuiltInSystem(character.gameSystem) };
 }
 
 /**
@@ -52,7 +52,7 @@ export function characterTemporaryHp(
  */
 export function tokenTemporaryHp(
   token: Token,
-  campaign: { gameSystem: GameSystem | null; characters?: CharacterSummary[] } | null | undefined,
+  campaign: { gameSystem: SystemId | null; characters?: CharacterSummary[] } | null | undefined,
   characterHp: Record<string, CharacterHpInfo>,
   viewer: Viewer,
 ): TemporaryHpTarget | null {
@@ -60,8 +60,9 @@ export function tokenTemporaryHp(
     const character = campaign?.characters?.find((c) => c.id === token.characterId);
     return character ? characterTemporaryHp(character, characterHp[character.id], viewer) : null;
   }
-  // A campaign of a system CozyVTT no longer supports is played as one with none.
-  const system = playedGameSystem(campaign?.gameSystem);
+  // A campaign of a system CozyVTT no longer supports, or of an installed
+  // package, is played as one with none: a package's hit points come later.
+  const system = playedBuiltInSystem(campaign?.gameSystem);
   if (viewer.role !== CampaignRole.GM || !token.hp || !hasTemporaryHp(system)) return null;
   return { kind: 'token', tokenId: token.id, hp: token.hp, system };
 }

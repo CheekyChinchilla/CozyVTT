@@ -1,11 +1,13 @@
 /**
  * Create New Character.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import NewCharacterModal from '../NewCharacterModal';
 import { SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import { GameSystem } from '@/types';
+import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
 const listCampaigns = vi.fn();
 const getStarterSheet = vi.fn();
@@ -102,6 +104,40 @@ describe('a campaign of a system this build does not have', () => {
     await waitFor(() => expect(createCharacter).toHaveBeenCalled());
     expect(getStarterSheet).toHaveBeenCalledWith('null', 'blank');
     expect(createCharacter.mock.calls[0][0]).toMatchObject({ campaignId: 'camp-old', gameSystem: undefined });
+  });
+});
+
+// A campaign on an installed package gives its package, as the server would
+// on its own: the character starts from the package's starting sheet.
+describe('a campaign on an installed package', () => {
+  afterEach(() => clearInstalledSystems());
+
+  const choosePackageCampaign = async () => {
+    listCampaigns.mockResolvedValue({ campaigns: [{ id: 'camp-harbour', name: 'Harbour Table', gameSystem: EXAMPLE_ID }] });
+    show();
+    await screen.findByRole('option', { name: /Harbour Table \(Brine & Bellows\)/ });
+    fireEvent.change(screen.getByLabelText(/^Campaign/), { target: { value: 'camp-harbour' } });
+    await waitFor(() => expect(screen.getByLabelText(/^Game System/)).toBeDisabled());
+  };
+
+  it('chooses the package, held and named, and creates the character on it from its blank sheet', async () => {
+    holdListedSystems([exampleRow()]);
+    await choosePackageCampaign();
+    expect(screen.getByLabelText(/^Game System/)).toHaveDisplayValue('Brine & Bellows');
+    expect(screen.getByRole('radio', { name: /Blank sheet/ })).toBeChecked();
+
+    typeName('Wren Tallow');
+    fireEvent.click(screen.getByRole('button', { name: /Create Character/ }));
+    await waitFor(() => expect(createCharacter).toHaveBeenCalled());
+    expect(getStarterSheet).toHaveBeenCalledWith(EXAMPLE_ID, 'blank');
+    expect(createCharacter.mock.calls[0][0]).toMatchObject({ campaignId: 'camp-harbour', gameSystem: EXAMPLE_ID });
+  });
+
+  it('offers the package\'s presets once its definition is held', async () => {
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
+    await choosePackageCampaign();
+    expect(screen.getByRole('radio', { name: /Harbour pilot/ })).toBeTruthy();
   });
 });
 

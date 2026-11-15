@@ -11,7 +11,7 @@ import type { NpcStatBlock } from '@/types';
 import { GameSystem } from '@/types/gameSystem';
 import type { CharacterRolls } from '@/utils/characterRolls';
 import { fantasyD20NpcRolls, fifthEditionNpcRolls, noNpcRolls } from '@/utils/npcRolls';
-import { NO_SYSTEM, isKnownSystem } from './registry';
+import { NO_SYSTEM, isBuiltInSystem } from './registry';
 
 // Called through: utils/npcRolls.ts asks this file, so its functions may
 // not be there yet when this one loads.
@@ -24,5 +24,5 @@ const CREATURE_ROLLS: Readonly<Record<GameSystem, (statBlock: NpcStatBlock) => C
 
 /** Every roll the stat block of a creature offers in a campaign of `system`. */
 export function creatureRolls(system: string | null | undefined, statBlock: NpcStatBlock): CharacterRolls {
-  return CREATURE_ROLLS[isKnownSystem(system) ? system : NO_SYSTEM.creatureSystem](statBlock);
+  return CREATURE_ROLLS[isBuiltInSystem(system) ? system : NO_SYSTEM.creatureSystem](statBlock);
 }

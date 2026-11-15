@@ -7,6 +7,7 @@ import { GameSystem } from '@/types/gameSystem';
 import type { NoSystemEntry } from './entry';
 
 export const noSystem: NoSystemEntry = {
+  kind: 'none',
   id: null,
   label: 'Flexible',
   shortLabel: 'Flexible',

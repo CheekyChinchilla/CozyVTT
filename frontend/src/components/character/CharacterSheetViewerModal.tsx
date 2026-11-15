@@ -13,7 +13,7 @@ import { useRollFeedback } from '@/hooks/useRollFeedback';
 import { canEditCharacter, canEditCharacterIn, canRollAsCharacter } from '@/services/permissions';
 import { api } from '@/services/api';
 import type { Campaign, Character, CampaignMembership } from '@/types';
-import { gameSystemName, isSupportedOrNoSystem } from '@/constants/game-systems';
+import { gameSystemName, isBuiltInOrNoSystem } from '@/constants/game-systems';
 
 // The sheet of each game system
 import { renderSheetView } from '@/game-systems/sheetWindows';
@@ -199,8 +199,9 @@ export default function CharacterSheetViewerModal({
 
   // Render appropriate character sheet view based on game system
   const renderCharacterSheet = () => {
-    // A system CozyVTT no longer supports: its data, read-only.
-    if (!isSupportedOrNoSystem(character.gameSystem)) {
+    // A system CozyVTT no longer supports, or an installed package until the
+    // page draws a package's sheet: its data, read-only.
+    if (!isBuiltInOrNoSystem(character.gameSystem)) {
       return <UnsupportedSystemSheet character={character} />;
     }
     return renderSheetView(character.gameSystem, {

@@ -19,6 +19,8 @@ import { useGameStore } from '@/stores/gameStore';
 import type { CombatantEntry, Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { characterMenuRows, openCharacterMenu } from '@/test/characterMenuRows';
+import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
 const seat = vi.hoisted(() => ({ role: 'PLAYER', gameSystem: 'FIFTH_EDITION' as string | null }));
 const getCharacter = vi.hoisted(() => vi.fn());
@@ -320,11 +322,15 @@ describe("a combatant's menu, as each viewer is shown it", () => {
   });
 
   // A stat block is read as 5E's when the campaign's system gives no other
-  // rules: one with no system, or one CozyVTT no longer supports.
+  // rules: one with no system, one CozyVTT no longer supports, or an
+  // installed package, until the turn order learns a package's rules.
   it.each([
     ['no system', null],
     ['a system CozyVTT no longer supports', 'SOMETHING_ELSE'],
+    ['an installed package', EXAMPLE_ID],
   ])("gives a creature's Roll... picker the 5E rules in a campaign with %s", (_case, gameSystem) => {
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
     seat.role = 'GM';
     seat.gameSystem = gameSystem;
     render(<InitiativeTracker />);
@@ -332,6 +338,7 @@ describe("a combatant's menu, as each viewer is shown it", () => {
     fireEvent.click(menuItem('Roll...')!);
 
     expect(screen.getByTestId('creature-rolls')).toHaveAttribute('data-game-system', 'FIFTH_EDITION');
+    clearInstalledSystems();
   });
 
   it('closes after an item, and on a press elsewhere', async () => {

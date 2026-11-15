@@ -25,7 +25,7 @@ import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
-import { playedGameSystem } from '@/constants/game-systems';
+import { playedBuiltInSystem } from '@/constants/game-systems';
 import type { TokenTemplate, NpcStatBlock, Campaign } from '@/types';
 import { TokenType, AssetType, AssetScope, CampaignRole } from '@/types';
 import type { TokenDisplayMode } from '@/types';
@@ -871,7 +871,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
               <StatBlockEditor
                 statBlock={statBlock}
                 onChange={setStatBlock}
-                gameSystem={playedGameSystem(campaign?.gameSystem)}
+                gameSystem={playedBuiltInSystem(campaign?.gameSystem)}
               />
               <button
                 type="button"

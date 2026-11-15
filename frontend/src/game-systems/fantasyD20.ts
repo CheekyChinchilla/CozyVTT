@@ -5,14 +5,15 @@
 
 import { GameSystem } from '@/types/gameSystem';
 import { FANTASY_D20_NOTICE } from '@/constants/gameContentNotices';
-import type { BuiltInSystemEntry } from './entry';
+import { THEME_TINTS, type BuiltInSystemEntry } from './entry';
 
 export const fantasyD20: BuiltInSystemEntry = {
+  kind: 'builtIn',
   id: GameSystem.FANTASY_D20,
   label: 'Fantasy d20 (ORC)',
   shortLabel: 'ORC d20',
   description: 'Tactical fantasy with three actions a turn, proficiency ranks and four degrees of success.',
-  tint: { bg: 'bg-info/10', text: 'text-info-ink', border: 'border-info/30' },
+  tint: THEME_TINTS.info,
   notice: FANTASY_D20_NOTICE,
   starterPresets: [
     {

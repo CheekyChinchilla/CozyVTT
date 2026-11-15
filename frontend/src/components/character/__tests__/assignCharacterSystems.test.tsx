@@ -9,6 +9,8 @@ import { it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import AssignCharacterModal from '../AssignCharacterModal';
 import type { CharacterSummary, GameSystem } from '@/types';
+import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
 const listCampaigns = vi.fn();
 vi.mock('@/services/api', () => {
@@ -27,6 +29,7 @@ beforeEach(() => {
       { id: 'camp-typed', name: 'Typed Table', gameSystem: 'FIFTH_EDITION' },
       { id: 'camp-none', name: 'Open Table', gameSystem: null },
       { id: 'camp-old', name: 'Old Table', gameSystem: 'SOMETHING_ELSE' as GameSystem },
+      { id: 'camp-harbour', name: 'Harbour Table', gameSystem: EXAMPLE_ID },
     ],
   });
 });
@@ -37,4 +40,20 @@ it('offers a Flexible character a campaign of a system this build does not have,
   expect(await screen.findByText('Open Table')).toBeTruthy();
   expect(screen.getByText('Old Table')).toBeTruthy();
   expect(screen.queryByText('Typed Table')).toBeNull();
+});
+
+// The server takes a character of the campaign's own package and no other.
+it('offers a character of an installed package its package\'s campaign alone, and a Flexible one not that campaign', async () => {
+  holdListedSystems([exampleRow()]);
+  const pilot: CharacterSummary = { ...flexible, id: 'char-2', name: 'Wren', gameSystem: EXAMPLE_ID };
+  const { unmount } = render(<AssignCharacterModal isOpen character={pilot} onClose={vi.fn()} onConfirm={vi.fn()} />);
+  expect(await screen.findByText('Harbour Table')).toBeTruthy();
+  expect(screen.queryByText('Open Table')).toBeNull();
+  expect(screen.queryByText('Typed Table')).toBeNull();
+  unmount();
+
+  render(<AssignCharacterModal isOpen character={flexible} onClose={vi.fn()} onConfirm={vi.fn()} />);
+  expect(await screen.findByText('Open Table')).toBeTruthy();
+  expect(screen.queryByText('Harbour Table')).toBeNull();
+  clearInstalledSystems();
 });

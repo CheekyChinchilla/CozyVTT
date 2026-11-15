@@ -159,7 +159,7 @@ describe('each entry', () => {
 describe('what the entries import', () => {
   /** The registry's files and the two outside its folder the entries import, as text, by path. */
   const SOURCES = import.meta.glob<string>(
-    ['/src/game-systems/*.{ts,tsx}', '/src/constants/gameContentNotices.ts', '/src/types/gameSystem.ts'],
+    ['/src/game-systems/*.{ts,tsx}', '/src/constants/gameContentNotices.ts', '/src/types/gameSystem.ts', '/src/utils/rules/packageSheet.ts', '/src/utils/formula.ts'],
     { query: '?raw', import: 'default', eager: true },
   );
   const text = (file: string): string => {
@@ -187,9 +187,17 @@ describe('what the entries import', () => {
     expect(runtimeImports(file)).toEqual([]);
   });
 
-  it('the registry imports the entries and the list of systems alone', () => {
+  it('the registry imports the entries, the list of systems and the installed packages alone', () => {
     expect(runtimeImports('game-systems/registry.ts').sort())
-      .toEqual(['./fantasyD20', './fifthEdition', './horrorD100', './noSystem', '@/types/gameSystem']);
+      .toEqual(['./fantasyD20', './fifthEdition', './horrorD100', './installedSystems', './noSystem', '@/types/gameSystem']);
+  });
+
+  // The packages' store is loaded with the registry, so with the sign-in page.
+  it('the installed packages\' store imports the entry type\'s file, no system\'s entry and the shared rules files alone', () => {
+    expect(runtimeImports('game-systems/installedSystems.ts').sort())
+      .toEqual(['./entry', './noSystem', '@/utils/rules/packageSheet']);
+    expect(runtimeImports('utils/rules/packageSheet.ts')).toEqual(['../formula']);
+    expect(runtimeImports('utils/formula.ts')).toEqual([]);
   });
 });
 
@@ -204,6 +212,7 @@ describe('whichever file is loaded first', () => {
     '@/game-systems/fantasyD20',
     '@/game-systems/horrorD100',
     '@/game-systems/noSystem',
+    '@/game-systems/installedSystems',
     '@/game-systems/entry',
     '@/game-systems/conditionLists',
     '@/game-systems/sheetRolls',

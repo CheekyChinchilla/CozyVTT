@@ -18,7 +18,7 @@ import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
 // The editor of each game system
 import { renderSheetEditor } from '@/game-systems/sheetWindows';
 import { UnsupportedSystemSheet } from '../character-sheets/UnsupportedSystemSheet';
-import { isSupportedOrNoSystem } from '@/constants/game-systems';
+import { isBuiltInOrNoSystem } from '@/constants/game-systems';
 import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
 import { isStaleCharacterSave } from '@/utils/staleCharacter';
@@ -147,8 +147,9 @@ export default function CharacterSheetEditorModal({
 
   // Render appropriate character sheet editor based on game system
   const renderCharacterEditor = () => {
-    // A system CozyVTT no longer supports has no editor: its data, read-only.
-    if (!isSupportedOrNoSystem(character.gameSystem)) {
+    // A system CozyVTT no longer supports has no editor, nor has an installed
+    // package until the page draws a package's sheet: its data, read-only.
+    if (!isBuiltInOrNoSystem(character.gameSystem)) {
       return <UnsupportedSystemSheet character={character} />;
     }
     return renderSheetEditor(character.gameSystem, {
