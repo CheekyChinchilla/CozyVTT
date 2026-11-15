@@ -34,6 +34,7 @@ import { checkPresets } from './presets';
 import { SHAPE_REASONS, holds, zodReason } from './reasons';
 import { PACKAGE_FORMAT, SystemPackageSchema, type SystemPackage } from './schema';
 import { shapeIssues, type ShapeIssue } from './shape';
+import { parseJsonExactly } from '../../utils/jsonExact';
 
 export type { PackageIssue };
 export { PACKAGE_ISSUES_LISTED };
@@ -105,21 +106,10 @@ const isObject = (value: JsonValue): value is { [key: string]: JsonValue } =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * Why a key cannot be one of a package; null when it can. A key that holds
- * a backslash is refused because it may not be the key the file wrote:
- * once Node's JSON.parse has read an object with such a key, it can take a
- * key written with an escape in the same place of a later object for it
- * (seen in Node 24 and 26). The key it gives then always holds a backslash,
- * and no key of the format and no id does, so a file read with none was
- * read as it is written.
- *
- * TODO(security): every other JSON text from outside is read by the same
- * JSON.parse: request bodies and a campaign archive's data files. A key a
- * sender wrote with an escape can come out as a key an earlier body held,
- * if that key holds a backslash. Each is held to its schema afterwards, so
- * a wrong key is refused or dropped where the schema is strict; what a
- * free-form object (a sheet's custom keys) can be made to hold this way
- * should be worked out, and such keys refused there too if it matters.
+ * Why a key cannot be one of a package; null when it can. No key of the
+ * format and no id holds a backslash, so a key that does is refused. The
+ * text is read by parseJsonExactly (utils/jsonExact.ts), so a key is the
+ * one the file wrote.
  */
 function keyProblem(key: string): string | null {
   if (FORBIDDEN_KEYS.includes(key)) return REASONS.forbiddenKey;
@@ -279,7 +269,7 @@ function read(bytes: Buffer): PackageReadResult {
 
   let root: JsonValue;
   try {
-    root = JSON.parse(text) as JsonValue;
+    root = parseJsonExactly(text);
   } catch {
     return refused([issue([], REASONS.notJson)]);
   }

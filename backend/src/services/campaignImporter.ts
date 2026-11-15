@@ -77,6 +77,7 @@ import { startsWithMp3Header } from '../middleware/fileValidation';
 import { isPictureAssetType, pictureLimitProblem } from '../utils/pictureLimits';
 import { getCampaignArchiveSizeLimit, megabytes } from '../utils/campaignArchiveSize';
 import logger from '../utils/logger';
+import { parseJsonExactly } from '../utils/jsonExact';
 
 // Unresolved: the paths built from it are stored (utils/fileUtils.ts).
 const UPLOADS_BASE = uploadsDirectorySetting();
@@ -180,7 +181,7 @@ async function readEntryText(archivePath: string, entry: ArchiveEntry, total: Un
 function parseEntryText(text: string, entry: ArchiveEntry, report?: ImportReport): unknown {
   let data: unknown;
   try {
-    data = JSON.parse(text);
+    data = parseJsonExactly(text);
   } catch {
     throw new ArchiveRefusedError(`${entry.path} in the archive is damaged: it is not readable data.`);
   }
