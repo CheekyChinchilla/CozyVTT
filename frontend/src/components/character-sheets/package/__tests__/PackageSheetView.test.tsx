@@ -403,9 +403,12 @@ describe('the layout of an installed game system\'s sheet', () => {
     }
   });
 
-  // There is no time bound on the Flexible view's own tests; this is the one
-  // the Flexible editor's tests give a list or table of 1,000 rows.
-  it('draws 1,000 fields', { timeout: 20_000 }, () => {
+  // The render is held to 3 seconds, measured around it alone. It takes
+  // about 0.2 s here, and CI runs these tests with coverage at about 2.7
+  // times the time they take on a developer's machine. The test's own
+  // timeout is the one the Flexible editor's tests give 1,000 rows.
+  const RENDER_BOUND_MS = 3_000;
+  it('draws 1,000 fields within the time bound', { timeout: 20_000 }, () => {
     const definition = examplePackage();
     definition.id = 'many-fields';
     const kinds = (index: number): PackageField => {
@@ -428,7 +431,11 @@ describe('the layout of an installed game system\'s sheet', () => {
     definition.table = {};
     definition.presets = [];
     const data = Object.fromEntries(Array.from({ length: 1000 }, (_, index) => [`f${index}`, index % 5 === 0 ? index % 100 : index % 5 === 3 ? 'two' : 'x']));
-    const { container } = show(data, { onRoll: vi.fn() }, definition);
+    const entry = entryOf(definition);
+    const started = performance.now();
+    const { container } = render(<PackageSheetView character={characterWith(data, entry.id)} entry={entry} onRoll={vi.fn()} />);
+    const took = performance.now() - started;
+    expect(took).toBeLessThan(RENDER_BOUND_MS);
     expect(container.querySelectorAll('dt')).toHaveLength(1000);
     expect(valueOf('Worked out 101')).toBe('0');
     expect(valueOf('Worked out 996')).toBe('190');
