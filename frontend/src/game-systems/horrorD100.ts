@@ -6,7 +6,7 @@
 import { GameSystem } from '@/types/gameSystem';
 import { HORROR_D100_NOTICE } from '@/constants/gameContentNotices';
 import { HORROR_D100_CONDITION_LABELS } from './conditionLists';
-import type { BuiltInSystemEntry } from './entry';
+import { THEME_TINTS, type BuiltInSystemEntry } from './entry';
 
 /**
  * A template's sheet without the record of its own conversion. A template an
@@ -20,11 +20,12 @@ function withoutConversionRecord(sheet: unknown): unknown {
 }
 
 export const horrorD100: BuiltInSystemEntry = {
+  kind: 'builtIn',
   id: GameSystem.HORROR_D100,
   label: 'Horror d100',
   shortLabel: 'd100',
   description: 'Investigative horror on percentile dice, with Sanity and Luck.',
-  tint: { bg: 'bg-success/10', text: 'text-success-ink', border: 'border-success/30' },
+  tint: THEME_TINTS.success,
   notice: HORROR_D100_NOTICE,
   starterPresets: [
     {

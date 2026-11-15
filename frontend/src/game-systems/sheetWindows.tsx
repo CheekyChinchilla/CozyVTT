@@ -17,7 +17,7 @@ import FifthEditionCharacterEditor from '@/components/character-sheets/fifth-edi
 import FantasyD20CharacterEditor from '@/components/character-sheets/fantasy-d20/FantasyD20CharacterEditor';
 import HorrorD100CharacterEditor from '@/components/character-sheets/horror-d100/HorrorD100CharacterEditor';
 import { FlexibleCharacterSheetEdit } from '@/components/character-sheets/flexible/FlexibleCharacterSheetEdit';
-import { isKnownSystem } from './registry';
+import { isBuiltInSystem } from './registry';
 
 type FifthEditionViewProps = ComponentProps<typeof FifthEditionCharacterView>;
 
@@ -72,13 +72,13 @@ const EDITORS: Readonly<Record<GameSystem, (props: SheetEditorProps) => ReactNod
  * shows as unsupported before it asks.
  */
 export function renderSheetView(system: string | null | undefined, props: SheetViewProps): ReactNode {
-  if (isKnownSystem(system)) return VIEWS[system](props);
+  if (isBuiltInSystem(system)) return VIEWS[system](props);
   return <FlexibleCharacterSheetView character={props.character} onEdit={props.onEdit} />;
 }
 
 /** The sheet a character of `system` is edited on; the Flexible one as renderSheetView's. */
 export function renderSheetEditor(system: string | null | undefined, props: SheetEditorProps): ReactNode {
-  if (isKnownSystem(system)) return EDITORS[system](props);
+  if (isBuiltInSystem(system)) return EDITORS[system](props);
   const { character, onSave, onCancel, onDirtyChange, onDone } = props;
   return <FlexibleCharacterSheetEdit character={character} onSave={onSave} onCancel={onCancel} onDirtyChange={onDirtyChange} onDone={onDone} />;
 }

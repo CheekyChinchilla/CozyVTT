@@ -9,7 +9,7 @@ import { CharacterSheetProps } from './types';
 import { UnsupportedSystemSheet } from './UnsupportedSystemSheet';
 import { CharacterSheetLoadingSpinner } from './LoadingSpinner';
 import { CharacterSheetErrorBoundary } from './ErrorBoundary';
-import { isKnownSystem } from '@/game-systems/registry';
+import { isBuiltInSystem } from '@/game-systems/registry';
 import { sheetPage } from '@/game-systems/sheetPages';
 
 export interface CharacterSheetRouterProps extends CharacterSheetProps {
@@ -42,8 +42,9 @@ export const CharacterSheetRouter: React.FC<CharacterSheetRouterProps> = ({
     const system = character.gameSystem;
     // No game system - use flexible JSON-based sheet
     if (system === null || system === undefined) return createElement(sheetPage(null), props);
-    if (isKnownSystem(system)) return createElement(sheetPage(system), props);
-    // A system CozyVTT no longer supports: its data, read-only.
+    if (isBuiltInSystem(system)) return createElement(sheetPage(system), props);
+    // A system CozyVTT no longer supports, or an installed package until the
+    // page draws a package's sheet: its data, read-only.
     return <UnsupportedSystemSheet character={character} isTemplate={isTemplate} />;
   };
 

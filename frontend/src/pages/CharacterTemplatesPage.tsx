@@ -20,6 +20,7 @@ import { canModifyTemplate } from '@/utils/templatePermissions';
 import { apiErrorMessage } from '@/utils/errors';
 import { FLEXIBLE_SYSTEM_LABEL, GAME_SYSTEM_OPTIONS, UNSUPPORTED_SYSTEM_LABEL, isSupportedOrNoSystem } from '@/constants/game-systems';
 import { isKnownSystem, systemEntry } from '@/game-systems/registry';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/common/EmptyState';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -28,6 +29,8 @@ import CharacterTemplateEditorModal from '@/components/character/CharacterTempla
 import ImportCharacterModal from '@/components/character/ImportCharacterModal';
 
 export default function CharacterTemplatesPage() {
+  // Names an installed package's templates once the list of systems arrives.
+  useInstalledSystems();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useToast();

@@ -6,8 +6,8 @@
 import { useState, FormEvent, useEffect, useRef } from 'react';
 import { Loader2, User, Sparkles } from 'lucide-react';
 import { Modal } from '@/components/ui';
-import { Character, GameSystem, Campaign } from '@/types';
-import { GAME_SYSTEM_OPTIONS, gameSystemName, playedGameSystem } from '@/constants/game-systems';
+import type { Character, Campaign, SystemId } from '@/types';
+import { GAME_SYSTEM_OPTIONS, gameSystemName, isGameSystem, playedGameSystem } from '@/constants/game-systems';
 import { systemEntry, type StarterPreset } from '@/game-systems/registry';
 import { SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import api from '@/services/api';
@@ -33,7 +33,7 @@ interface NewCharacterModalProps {
   /** If provided, character will be assigned to this campaign */
   campaign?: Campaign;
   /** If provided, this game system will be pre-selected and locked */
-  preselectedGameSystem?: GameSystem | null;
+  preselectedGameSystem?: SystemId | null;
 }
 
 export default function NewCharacterModal({
@@ -47,7 +47,7 @@ export default function NewCharacterModal({
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(
     campaign?.id || null
   );
-  const [gameSystem, setGameSystem] = useState<GameSystem | null>(
+  const [gameSystem, setGameSystem] = useState<SystemId | null>(
     preselectedGameSystem || playedGameSystem(campaign?.gameSystem)
   );
   const [selectedTemplate, setSelectedTemplate] = useState<string>('blank');
@@ -66,7 +66,8 @@ export default function NewCharacterModal({
   // The game system follows the chosen campaign's, Flexible for a campaign
   // with none: a 5E campaign and then a Flexible one left 5E chosen, with
   // nothing locking it. A new system starts from its blank sheet. A campaign
-  // of a system CozyVTT no longer supports is one with none.
+  // on an installed package gives its package; one of a system CozyVTT no
+  // longer supports is one with none.
   const chooseCampaign = (campaignId: string | null) => {
     setSelectedCampaignId(campaignId);
     const chosen = availableCampaigns.find((c) => c.id === campaignId);
@@ -307,7 +308,7 @@ export default function NewCharacterModal({
                     id="gameSystem"
                     value={gameSystem || ''}
                     onChange={(e) => {
-                      setGameSystem((e.target.value as GameSystem) || null);
+                      setGameSystem(e.target.value || null);
                       setSelectedTemplate('blank'); // Reset template when game system changes
                     }}
                     disabled={loading || isGameSystemLocked()}
@@ -319,6 +320,10 @@ export default function NewCharacterModal({
                         {option.label}
                       </option>
                     ))}
+                    {/* An installed package, which only a chosen campaign gives here. */}
+                    {gameSystem && !isGameSystem(gameSystem) && (
+                      <option value={gameSystem}>{gameSystemName(gameSystem)}</option>
+                    )}
                   </select>
                   <p className="mt-1 text-xs text-ink-muted">
                     {isGameSystemLocked()

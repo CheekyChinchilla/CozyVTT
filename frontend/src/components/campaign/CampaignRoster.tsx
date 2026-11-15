@@ -18,6 +18,7 @@ import { showRowWhileDraggedByGrip } from '@/utils/rowDrag';
 import { api } from '@/services/api';
 import { UNSUPPORTED_SYSTEM_LABEL } from '@/constants/game-systems';
 import { isKnownSystem, systemEntry } from '@/game-systems/registry';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { canRollAsCharacter, canEditCharacter, canRemoveCharacterFromCampaign } from '@/services/permissions';
 import { Users, Crown, Gamepad2, Eye, Edit, X, Minus, Plus, Dices, MapPin, GripVertical, ShieldPlus } from 'lucide-react';
@@ -674,7 +675,9 @@ interface CharacterRowProps {
 function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: CharacterRowProps) {
   const longPress = useLongPress(onMenu);
   const dragTitle = `Drag ${character.name} onto the map`;
-  // A code this build does not know is shown as Unsupported system, untinted.
+  // An installed package is shown by its own label and tint once the page
+  // holds it; a code it cannot answer for as Unsupported system, untinted.
+  useInstalledSystems();
   // TODO(ui): this chip should be GameSystemBadge. The two draw a system this
   // build does not know in different plain colours, and only the badge has a
   // border and names a character with no system.

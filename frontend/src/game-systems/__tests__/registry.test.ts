@@ -3,7 +3,7 @@
  * system, with the answers the page shows and plays by, and the rolls of
  * each system's sheet beside it.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, expectTypeOf, vi } from 'vitest';
 import type { CharacterData } from '@/types';
 import { GameSystem } from '@/types/gameSystem';
 import { FIFTH_EDITION_CONDITIONS, FIFTH_EDITION_EFFECTS } from '@/utils/conditions';
@@ -27,6 +27,16 @@ describe('the registry', () => {
   it('knows the three systems and nothing else', () => {
     expect(IDS.map(isKnownSystem)).toEqual([true, true, true]);
     expect([...NOT_SYSTEMS, 3, {}, ['FIFTH_EDITION']].map(isKnownSystem)).toEqual([...NOT_SYSTEMS, 3, {}, []].map(() => false));
+  });
+
+  // A package id the page does not hold yet is a string all the same, so the
+  // answer says nothing of a value's type when it is no.
+  it('leaves a value it does not know as the type it was', () => {
+    const ids: (string | null)[] = ['not-installed', null];
+    for (const id of ids) {
+      if (!isKnownSystem(id)) expectTypeOf(id).toEqualTypeOf<string | null>();
+      expect(isKnownSystem(id)).toBe(false);
+    }
   });
 
   it('gives one answer for each system, keyed by the system in order', () => {
@@ -159,7 +169,7 @@ describe('each entry', () => {
 describe('what the entries import', () => {
   /** The registry's files and the two outside its folder the entries import, as text, by path. */
   const SOURCES = import.meta.glob<string>(
-    ['/src/game-systems/*.{ts,tsx}', '/src/constants/gameContentNotices.ts', '/src/types/gameSystem.ts'],
+    ['/src/game-systems/*.{ts,tsx}', '/src/constants/gameContentNotices.ts', '/src/types/gameSystem.ts', '/src/utils/rules/packageSheet.ts', '/src/utils/formula.ts'],
     { query: '?raw', import: 'default', eager: true },
   );
   const text = (file: string): string => {
@@ -187,9 +197,17 @@ describe('what the entries import', () => {
     expect(runtimeImports(file)).toEqual([]);
   });
 
-  it('the registry imports the entries and the list of systems alone', () => {
+  it('the registry imports the entries, the list of systems and the installed packages alone', () => {
     expect(runtimeImports('game-systems/registry.ts').sort())
-      .toEqual(['./fantasyD20', './fifthEdition', './horrorD100', './noSystem', '@/types/gameSystem']);
+      .toEqual(['./fantasyD20', './fifthEdition', './horrorD100', './installedSystems', './noSystem', '@/types/gameSystem']);
+  });
+
+  // The packages' store is loaded with the registry, so with the sign-in page.
+  it('the installed packages\' store imports the entry type\'s file, no system\'s entry and the shared rules files alone', () => {
+    expect(runtimeImports('game-systems/installedSystems.ts').sort())
+      .toEqual(['./entry', './noSystem', '@/utils/rules/packageSheet']);
+    expect(runtimeImports('utils/rules/packageSheet.ts')).toEqual(['../formula']);
+    expect(runtimeImports('utils/formula.ts')).toEqual([]);
   });
 });
 
@@ -204,6 +222,7 @@ describe('whichever file is loaded first', () => {
     '@/game-systems/fantasyD20',
     '@/game-systems/horrorD100',
     '@/game-systems/noSystem',
+    '@/game-systems/installedSystems',
     '@/game-systems/entry',
     '@/game-systems/conditionLists',
     '@/game-systems/sheetRolls',

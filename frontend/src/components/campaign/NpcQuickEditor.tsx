@@ -28,7 +28,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { conditionKey, conditionsOffered, effectsOffered } from '@/utils/conditions';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
-import { playedGameSystem } from '@/constants/game-systems';
+import { playedBuiltInSystem } from '@/constants/game-systems';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
 import api from '@/services/api';
 import { useGameStore } from '@/stores/gameStore';
@@ -171,8 +171,9 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
   // A condition of the GM's own, as typed.
   const [customCondition, setCustomCondition] = useState('');
-  // A campaign of a system CozyVTT no longer supports is played as one with none.
-  const campaignSystem = playedGameSystem(campaign?.gameSystem);
+  // A campaign of a system CozyVTT no longer supports, or of an installed
+  // package, is played as one with none: a package's conditions come later.
+  const campaignSystem = playedBuiltInSystem(campaign?.gameSystem);
   const offeredConditions = conditionsOffered(campaignSystem);
   const offeredEffects = effectsOffered(campaignSystem);
   const effectsHeadingId = useId();

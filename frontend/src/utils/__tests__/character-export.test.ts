@@ -5,6 +5,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { validateImportedCharacter } from '../character-export';
+import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 import { LEGACY_GAME_SYSTEMS } from '@/legacy/gameSystemAliases';
 import { RETIRED_GAME_SYSTEM } from '@/legacy/retiredGameSystem';
 // A Horror d100 sheet as 1.6.0 stored and exported it, from the server's
@@ -47,6 +49,16 @@ describe('validateImportedCharacter', () => {
     const refused = { valid: false, error: 'This character is for a game system this CozyVTT does not have.' };
     expect(validateImportedCharacter(file('MY_SYSTEM'))).toEqual(refused);
     expect(validateImportedCharacter(file(5))).toEqual(refused);
+  });
+
+  // A file of an installed package names no checksum yet, so it stays refused
+  // even while the page holds that package.
+  it('refuses a file for an installed package the page holds', () => {
+    holdListedSystems([exampleRow()]);
+    expect(validateImportedCharacter(file(EXAMPLE_ID))).toEqual({
+      valid: false, error: 'This character is for a game system this CozyVTT does not have.',
+    });
+    clearInstalledSystems();
   });
 
   // The server converts the sheet when the file is imported

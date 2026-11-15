@@ -5,8 +5,11 @@
  * is where a label, a tint or a description is written.
  */
 
-import type { CampaignMap, GameSystem } from '../types';
-import { NO_SYSTEM, builtInEntries, isKnownSystem, perSystem, type SystemTint } from '../game-systems/registry';
+import type { CampaignMap, GameSystem, SystemId } from '../types';
+import { NO_SYSTEM, builtInEntries, isBuiltInSystem, isKnownSystem, perSystem, systemEntry, type SystemTint } from '../game-systems/registry';
+
+export { PACKAGE_TINTS } from '../game-systems/entry';
+export { packageShortLabel } from '../game-systems/installedSystems';
 
 /**
  * Display labels for each game system
@@ -64,21 +67,30 @@ export function getGameSystemLabel(
 }
 
 /**
- * Whether `code` names a game system this build knows. A character or
- * campaign stored with the value of a system CozyVTT no longer supports
- * names one it does not, as can a file made on another instance.
+ * Whether `code` names one of the game systems CozyVTT ships. An installed
+ * package's id is not one; nor is the value of a system CozyVTT no longer
+ * supports, or one a file made on another instance names.
  */
 export function isGameSystem(code: unknown): code is GameSystem {
-  return isKnownSystem(code);
+  return isBuiltInSystem(code);
 }
 
 /**
- * Whether a character, template or campaign has a game system this build
- * knows, or none: what can be edited, used or published as a template. The
- * value of a system CozyVTT no longer supports is neither, and its sheet is
- * shown read-only.
+ * Whether a character, template or campaign has a game system the page can
+ * answer for (one CozyVTT ships, or an installed package it holds), or none:
+ * what can be used or published as a template. The value of a system
+ * CozyVTT no longer supports is neither, and its sheet is shown read-only.
  */
 export function isSupportedOrNoSystem(code: unknown): boolean {
+  return !code || isKnownSystem(code);
+}
+
+/**
+ * Whether a character's sheet is one CozyVTT draws itself: a built-in
+ * system's, or a Flexible one. An installed package's sheet opens read-only,
+ * as an unsupported system's does, until the page draws a package's sheet.
+ */
+export function isBuiltInOrNoSystem(code: unknown): boolean {
   return !code || isGameSystem(code);
 }
 
@@ -97,20 +109,32 @@ export const UNSUPPORTED_SYSTEM_TEMPLATE_NOTICE =
   'This template was made for a game system CozyVTT no longer supports. Its data is kept; you can delete it.';
 
 /**
- * The name to show for a character's or campaign's game system: its label,
- * Flexible for none, and Unsupported system for a code this build does not know.
+ * The name to show for a character's or campaign's game system: its label
+ * (an installed package's name), Flexible for none, and Unsupported system
+ * for a code the page cannot answer for.
  */
-export function gameSystemName(gameSystem: GameSystem | string | null | undefined): string {
+export function gameSystemName(gameSystem: SystemId | null | undefined): string {
   if (!gameSystem) return FLEXIBLE_SYSTEM_LABEL;
-  return isGameSystem(gameSystem) ? GAME_SYSTEM_LABELS[gameSystem] : UNSUPPORTED_SYSTEM_LABEL;
+  return isKnownSystem(gameSystem) ? systemEntry(gameSystem).label : UNSUPPORTED_SYSTEM_LABEL;
 }
 
 /**
- * A campaign's game system as the app plays it: none for a code this build
- * does not know, so such a campaign's creature library, rolls and initiative
- * are those of a campaign with no system.
+ * A campaign's game system as the app plays it: a built-in system or an
+ * installed package the page holds, and none for any other code, so such a
+ * campaign's characters, rolls and starting sheets are those of a campaign
+ * with no system.
  */
-export function playedGameSystem(gameSystem: GameSystem | string | null | undefined): GameSystem | null {
+export function playedGameSystem(gameSystem: SystemId | null | undefined): SystemId | null {
+  return gameSystem && isKnownSystem(gameSystem) ? gameSystem : null;
+}
+
+/**
+ * A campaign's game system as the table plays it: a built-in system, and
+ * none for anything else. The map, the turn order, the token editor's
+ * conditions, temporary hit points and the creatures play an installed
+ * package as no system until they learn a package's rules.
+ */
+export function playedBuiltInSystem(gameSystem: SystemId | null | undefined): GameSystem | null {
   return isGameSystem(gameSystem) ? gameSystem : null;
 }
 

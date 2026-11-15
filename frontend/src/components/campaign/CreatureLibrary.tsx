@@ -46,7 +46,7 @@ import { creatureModel, scoreLabel, withGameSystem } from './npc-stat-blocks/cre
 import NumberField from '@/components/ui/NumberField';
 import { SCORE_BOX_CLASS } from './npc-stat-blocks/scoreBox';
 import { ABILITY_KEYS, CHALLENGE_RATINGS, type AbilityKey } from '@/utils/rules/fifthEdition';
-import { GAME_SYSTEM_SHORT_LABELS, isGameSystem, playedGameSystem } from '@/constants/game-systems';
+import { GAME_SYSTEM_SHORT_LABELS, isGameSystem, playedBuiltInSystem } from '@/constants/game-systems';
 import { SRD_CREATURES_SYSTEM } from '@/game-systems/registry';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
@@ -107,8 +107,9 @@ interface CreatureLibraryProps {
 
 export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProps) {
   const { campaign, viewedMap } = useCampaign();
-  // A campaign stored with a system CozyVTT no longer supports is one with none here.
-  const campaignSystem = playedGameSystem(campaign?.gameSystem);
+  // A campaign stored with a system CozyVTT no longer supports, or on an
+  // installed package, is one with none here: a creature takes a built-in system or none.
+  const campaignSystem = playedBuiltInSystem(campaign?.gameSystem);
 
   // ── Search & filter state ──
   const [searchQuery, setSearchQuery] = useState('');

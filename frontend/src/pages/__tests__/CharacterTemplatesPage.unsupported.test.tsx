@@ -8,12 +8,14 @@
  * deleted; its card names its system Unsupported system.
  */
 
-import { it, expect, vi } from 'vitest';
+import { it, expect, vi, afterEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CharacterTemplatesPage from '../CharacterTemplatesPage';
 import type { CharacterTemplateSummary } from '@/types';
+import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { exampleRow } from '@/test/examplePackage';
 
 const summary = (id: string, name: string, gameSystem: string | null) => ({
   id, name, description: null, gameSystem, tokenImageUrl: null, createdById: 'u1',
@@ -30,7 +32,10 @@ vi.mock('@/contexts/ToastContext', () => ({
 vi.mock('@/services/api', () => {
   const api = {
     listCharacterTemplates: () => Promise.resolve({
-      templates: [summary('t1', 'Old Ranger', 'NOT_A_SYSTEM'), summary('t2', 'Level 1 Fighter', 'FIFTH_EDITION')],
+      templates: [
+        summary('t1', 'Old Ranger', 'NOT_A_SYSTEM'), summary('t2', 'Level 1 Fighter', 'FIFTH_EDITION'),
+        summary('t3', 'Harbour pilot', 'brine-and-bellows'),
+      ],
     }),
   };
   return { default: api, api };
@@ -67,4 +72,23 @@ it('still offers Use on a template of a supported system', async () => {
   renderPage();
   const fighter = await card('Level 1 Fighter');
   expect(within(fighter).getByRole('button', { name: /^Use$/ })).toBeInTheDocument();
+});
+
+afterEach(() => clearInstalledSystems());
+
+// The server makes a character from a template of an installed package.
+it('names an installed package on its template\'s card and offers Use', async () => {
+  holdListedSystems([exampleRow()]);
+  renderPage();
+  const pilot = await card('Harbour pilot');
+  expect(within(pilot).getByText(/B&B/)).toBeInTheDocument();
+  expect(within(pilot).queryByText(/Unsupported system/)).toBeNull();
+  expect(within(pilot).getByRole('button', { name: /^Use$/ })).toBeInTheDocument();
+});
+
+it('offers no Use on a template of a package the page does not hold, and names it Unsupported system', async () => {
+  renderPage();
+  const pilot = await card('Harbour pilot');
+  expect(within(pilot).getByText(/Unsupported system/)).toBeInTheDocument();
+  expect(within(pilot).queryByRole('button', { name: /^Use$/ })).toBeNull();
 });

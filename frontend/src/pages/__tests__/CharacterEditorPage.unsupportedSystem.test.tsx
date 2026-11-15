@@ -6,12 +6,14 @@
  * system, so the window ended in a refusal for something the page had
  * offered. It is not offered there now; Export still is.
  */
-import { it, expect, vi } from 'vitest';
+import { it, expect, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CharacterEditorPage from '../CharacterEditorPage';
 import type { Character, GameSystem } from '@/types';
+import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
 const stored = vi.hoisted(() => ({ gameSystem: 'SOMETHING_ELSE' as string | null }));
 // One account object, as the real context gives: the page loads the
@@ -72,4 +74,16 @@ it.each([
   stored.gameSystem = gameSystem;
   await openPage();
   expect(screen.getByRole('button', { name: /Save as Template/ })).toBeInTheDocument();
+});
+
+afterEach(() => clearInstalledSystems());
+
+// The server takes a template of an installed package. Until the page draws
+// a package's sheet, the character's own is shown read-only.
+it('offers Save as Template for a character of an installed package, over its read-only sheet', async () => {
+  holdListedSystems([exampleRow()]);
+  stored.gameSystem = EXAMPLE_ID;
+  await openPage();
+  expect(screen.getByRole('button', { name: /Save as Template/ })).toBeInTheDocument();
+  expect(screen.getByRole('note')).toBeInTheDocument();
 });

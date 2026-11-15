@@ -9,9 +9,11 @@
  * are hit points to add them to.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { CampaignRole, GameSystem, TokenLayer, TokenType, type Token } from '@/types';
 import { characterTemporaryHp, tokenTemporaryHp } from '../temporaryHp';
+import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
 const hp = (temp: number) => ({ current: 10, max: 20, temp });
 const character = { id: 'char-1', userId: 'alice', gameSystem: GameSystem.FIFTH_EDITION };
@@ -74,5 +76,20 @@ describe('a token', () => {
     const gm = { userId: 'dm', role: CampaignRole.GM };
     expect(tokenTemporaryHp(token({ hp: null }), campaign, {}, gm)).toBeNull();
     expect(tokenTemporaryHp(token(), { ...campaign, gameSystem: GameSystem.HORROR_D100 }, {}, gm)).toBeNull();
+  });
+});
+
+// An installed package's hit points come with its table rules; until then
+// the table offers what it offers with no system: nothing.
+describe('on an installed package', () => {
+  afterEach(() => clearInstalledSystems());
+
+  it('is offered on neither a character nor a creature, as with no system', () => {
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
+    const gm = { userId: 'dm', role: CampaignRole.GM };
+    expect(characterTemporaryHp({ ...character, gameSystem: EXAMPLE_ID }, hp(4), gm)).toBeNull();
+    expect(tokenTemporaryHp(token(), { gameSystem: EXAMPLE_ID, characters: [] }, {}, gm)).toBeNull();
+    expect(tokenTemporaryHp(token(), { gameSystem: null, characters: [] }, {}, gm)).toBeNull();
   });
 });

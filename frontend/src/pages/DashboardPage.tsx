@@ -24,10 +24,13 @@ import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
 import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
 import { gameSystemName } from '@/constants/game-systems';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { AboutButton } from '@/components/common/AboutDialog';
 
 export default function DashboardPage() {
   const { user, logout } = useAuth();
+  // Names an installed package's characters once the list of systems arrives.
+  useInstalledSystems();
   const navigate = useNavigate();
   const { showToast } = useToast();
   const { mascotUrl } = useTheme();

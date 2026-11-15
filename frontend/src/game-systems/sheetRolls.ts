@@ -12,7 +12,7 @@ import {
   fantasyD20CharacterRolls, fifthEditionCharacterRolls, horrorD100CharacterRolls, noCharacterRolls,
   type CharacterRolls,
 } from '@/utils/characterRolls';
-import { isKnownSystem } from './registry';
+import { isBuiltInSystem } from './registry';
 
 // Called through: utils/characterRolls.ts asks this file, so its functions
 // may not be there yet when this one loads.
@@ -24,5 +24,5 @@ const SHEET_ROLLS: Readonly<Record<GameSystem, (data: CharacterData) => Characte
 
 /** Every roll the sheet of a character of `system` offers; none for no system or a value CozyVTT does not know. */
 export function sheetRolls(system: string | null | undefined, data: CharacterData): CharacterRolls {
-  return isKnownSystem(system) ? SHEET_ROLLS[system](data) : noCharacterRolls();
+  return isBuiltInSystem(system) ? SHEET_ROLLS[system](data) : noCharacterRolls();
 }

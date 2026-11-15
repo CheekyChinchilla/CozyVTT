@@ -317,6 +317,7 @@ src/
 │   ├── LayoutContext.tsx     Which arrangement the campaign page draws (useCompactLayout)
 │   ├── ThemeContext.tsx      The theme and font in force, and the instance's default
 │   ├── ThemeSyncBridge.tsx   Applies the signed-in user's saved theme over the default, and clears it at sign-out
+│   ├── InstalledSystemsBridge.tsx  Keeps the installed game systems fetched while signed in, and drops them at sign-out
 │   └── ToastContext.tsx      The small notices the app shows
 ├── constants/         The limits and upload types the server holds too, each file identical to its backend
 │                      copy (keepInStep.test.ts compares them), game system labels (read from the
@@ -327,8 +328,10 @@ src/
 │                      sheets it offers, its roll modes, its conditions, the shape of its cones, how
 │                      its creatures' numbers are written), which labels, badges, the roll pickers,
 │                      the token editor, the creature screens and the map ask;
-│                      conditionLists.ts holds the condition lists the entries name. Beside it,
-│                      each with one answer for every system: sheetRolls.ts (the rolls of a sheet),
+│                      conditionLists.ts holds the condition lists the entries name, and
+│                      installedSystems.ts the installed packages the page holds, which the
+│                      registry asks after the built-in systems. Beside it, each with one answer
+│                      for every built-in system: sheetRolls.ts (the rolls of a sheet),
 │                      sheetPages.tsx (the sheet the character page draws, loaded when first drawn),
 │                      sheetWindows.tsx (the sheets the two windows over a character draw),
 │                      creatureRolls.ts (the rolls of a creature's stat block) and statBlocks.tsx
@@ -363,7 +366,9 @@ src/
 │   ├── drawnPicture.ts  Uploads a picture made in CozyVTT into the campaign's library, tagged cozyvtt-drawn-map, or writes it over the drawn picture it replaces
 │   └── auth.service.ts  Auth-specific API calls
 ├── hooks/
-│   └── queries/       React Query hooks wrapping the REST services (useCampaignsQuery, useCharactersQuery, useAssetsQuery, …)
+│   ├── queries/       React Query hooks wrapping the REST services (useCampaignsQuery, useCharactersQuery, useAssetsQuery,
+│   │                  useGameSystemsQuery, useGameSystemDefinitionQuery, …)
+│   └── useInstalledSystem.ts  A sheet's system entry, with an installed package's definition fetched
 ├── types/             TypeScript type definitions mirroring backend types
 ├── utils/             Client-side helpers (validation, formatting); utils/rules/ mirrors the
 │                      backend's game-system rules files byte for byte
@@ -1333,9 +1338,9 @@ Every question the app asks about a game system is answered by a registry: one e
 |---|---|---|
 | The rules | `utils/rules/systemRules.ts`, the same file in both projects | What the server and the page must agree on: the sheet field that holds the character's name, the fields only the GM reads, where the sheet keeps hit points and how they change, the most hit points a sheet says its character has, whether it tracks hit dice, the scale of its stat blocks, and how initiative is settled for a character and for a creature. It also lists the systems (`BUILT_IN_SYSTEM_IDS`) |
 | The server's entries | `backend/src/game-systems/registry.ts` | What only the server has: the Zod schema a sheet is checked by, the starter templates, the conversion of sheets an older version stored, the move of fields from before 1.3.0, and what a sheet of the system looks like with no system recorded. Each entry carries its system's rules |
-| The browser's entries | `frontend/src/game-systems/`: `registry.ts`, one file for each system, and five files that each hold one answer for every system (`sheetRolls.ts`, `sheetPages.tsx`, `sheetWindows.tsx`, `creatureRolls.ts`, `statBlocks.tsx`) | What only the page has: labels, badge tint, credits, starting sheets, roll modes, conditions, the cone and diagonal rules, the creature model, and which sheet, rolls and stat block to draw. The page asks `systemRules` for the rules |
+| The browser's entries | `frontend/src/game-systems/`: `registry.ts`, one file for each system, `installedSystems.ts` for the installed packages the page holds, and five files that each hold one answer for every built-in system (`sheetRolls.ts`, `sheetPages.tsx`, `sheetWindows.tsx`, `creatureRolls.ts`, `statBlocks.tsx`) | What only the page has: labels, badge tint, credits, starting sheets, roll modes, conditions, the cone and diagonal rules, the creature model, and which sheet, rolls and stat block to draw. The page asks `systemRules` for the rules |
 
-**Asking.** `systemEntry(gameSystem)` in each registry and `systemRules(gameSystem)` take whatever a stored row or a payload holds and never throw. For `null`, `undefined` or a value CozyVTT does not know they answer as no system: a Flexible sheet's schema, no templates, no hit point rule and no initiative rule (the caller then rolls a flat d20), and on the page the creature editor and rolls of the system the entry names as `creatureSystem`, which is 5E. The entry of no system is written out like any other, so what the app does without a system is in one place. A value from before 1.7.0 is read as its new one first, by `legacy/gameSystemAliases.ts`, wherever a request, an archive or a file can still carry one; the registries are asked with a stored value or one already read this way. The frontend's `isKnownSystem` tells a system from a value it does not know where the page shows the latter as **Unsupported system**.
+**Asking.** `systemEntry(gameSystem)` in each registry and `systemRules(gameSystem)` take whatever a stored row or a payload holds and never throw. For `null`, `undefined` or a value CozyVTT does not know they answer as no system: a Flexible sheet's schema, no templates, no hit point rule and no initiative rule (the caller then rolls a flat d20), and on the page the creature editor and rolls of the system the entry names as `creatureSystem`, which is 5E. The entry of no system is written out like any other, so what the app does without a system is in one place. A value from before 1.7.0 is read as its new one first, by `legacy/gameSystemAliases.ts`, wherever a request, an archive or a file can still carry one; the registries are asked with a stored value or one already read this way. The frontend's `isKnownSystem` tells a system (a built-in one or an installed package the page holds) from a value it does not know where the page shows the latter as **Unsupported system**; `isBuiltInSystem` tells a built-in system where an answer is kept for each of those alone.
 
 **Files both projects hold.** The two projects share no package, so what both need is the same file in each, and a test in the backend suite compares the copies byte for byte:
 
@@ -1518,6 +1523,22 @@ flowchart LR
 **What reads it.** The character and template routes check a package's sheet by its entry's schema, write the name to its name field and keep its GM-only parts to the GM, as they do for a built-in system; a handler that cannot answer for a package yet (hit points and initiative at the table) names the `'package'` kind and answers as it does for no system. `validators/gameSystem.ts` decides which values a request may name, and `systemIsOffered` whether a new campaign, character or template may take a package: only an enabled one, except a character joining a campaign already on a disabled one.
 
 **For the page.** `routes/gameSystems.ts` answers two routes from the registry alone, for any signed-in user: `GET /api/game-systems`, the built-in systems and the enabled packages with what a picker shows, and `GET /api/game-systems/:id/definition`, a package's definition with its checksum as the `ETag`, answered `304` to a reader that already holds it. A disabled package's definition goes only to those with a character or a campaign on it and to administrators (`services/gameSystemAccess.ts`); to anyone else it is answered as a package that is not installed.
+
+#### The registry in the browser
+
+The page holds installed packages in two layers. The list (`GET /api/game-systems`) gives what a badge, a picker and **About CozyVTT** need: a package's name, tint, description, licence and checksum. The definition (`GET /api/game-systems/:id/definition`) is fetched when something needs the sheet. Both are held in `frontend/src/game-systems/installedSystems.ts`, a store that `registry.ts` asks after the built-in entries and before the entry of no system, as the server's registry does; it imports only the entry type's file, the entry of no system and the shared rules files, so the registry still loads with the sign-in page. A package's entry (`kind: 'package'`) answers from the list until its definition is held, its formulas read into a `PackageSheet` by the same `utils/rules/packageSheet.ts` the server uses, and from the definition alone for a package the list leaves out (a disabled one, whose characters still open for those the server sends it to). Its short label is its name up to 12 characters, otherwise the first letters of its first three words; its tint is one of the theme's tokens (red, blue and green are the built-in systems' own, amber the warning token, purple the accent), or plain for none.
+
+React Query fills the store (`hooks/queries/index.ts`): the list under `['gameSystems']`, fetched once signed in and again when the page regains focus (`contexts/InstalledSystemsBridge.tsx` keeps it mounted and empties the store on signing out), and each definition under `['gameSystemDefinition', id, checksum]`. A new checksum in the list is a new key and drops the definition held for the old one, so a package updated while the page is open is fetched again before its next sheet. No `If-None-Match` is sent by hand: the server answers `no-cache` with the checksum as the `ETag`, so the browser revalidates, and a `304` reaching axios would be thrown. A definition sent under a newer checksum than the list's (an administrator updated the package after the page fetched the list) has the list fetched again, and is held once the list names that checksum. `useInstalledSystem(id)` gives a sheet its entry, an `unsupported` one for a package id the page holds nothing for (never the entry of no system, which would draw it as Flexible), and whether the definition is loading, missing (a `404` alone, which the sheet shows as an unsupported system's) or failed (any other failure, or a definition the page cannot read).
+
+```mermaid
+flowchart LR
+    L[GET /api/game-systems] -->|useGameSystemsQuery| S[installedSystems.ts]
+    D[GET /api/game-systems/:id/definition] -->|useGameSystemDefinitionQuery| S
+    S --> R[registry.ts systemEntry]
+    R --> B[Badge, roster, gallery, guards in constants/game-systems.ts]
+```
+
+What answers for a package now: its name and tint wherever a system is named, Use and Save as Template, which campaigns take its characters, and New Character in a campaign on an enabled one. A campaign on a disabled package, which the list leaves out, is still offered the Flexible starting sheets there. Its sheet opens read-only, as an unsupported system's does, until the page draws a package's sheet; the map, the turn order, the token editor's conditions, temporary hit points and the creatures play a package as no system (`playedBuiltInSystem`) until the page learns a package's table rules, and a character file of a package system is still refused on import.
 
 ## Key Design Decisions
 

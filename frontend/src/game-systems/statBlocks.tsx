@@ -12,7 +12,7 @@ import FifthEditionStatBlock from '@/components/campaign/npc-stat-blocks/FifthEd
 import FantasyD20StatBlockView from '@/components/campaign/npc-stat-blocks/FantasyD20StatBlockView';
 import HorrorD100StatBlockView from '@/components/campaign/npc-stat-blocks/HorrorD100StatBlockView';
 import GenericStatBlock from '@/components/campaign/npc-stat-blocks/GenericStatBlock';
-import { isKnownSystem } from './registry';
+import { isBuiltInSystem } from './registry';
 
 /** What a stat block is handed: the creature's numbers and the name over them. */
 export type StatBlockProps = ComponentProps<typeof GenericStatBlock>;
@@ -25,6 +25,6 @@ const STAT_BLOCKS: Readonly<Record<GameSystem, (props: StatBlockProps) => ReactN
 
 /** The stat block of a creature in a campaign of `system`; the plain one for no system or a value CozyVTT does not know. */
 export function renderStatBlock(system: string | null | undefined, props: StatBlockProps): ReactNode {
-  if (isKnownSystem(system)) return STAT_BLOCKS[system](props);
+  if (isBuiltInSystem(system)) return STAT_BLOCKS[system](props);
   return <GenericStatBlock statBlock={props.statBlock} tokenName={props.tokenName} />;
 }

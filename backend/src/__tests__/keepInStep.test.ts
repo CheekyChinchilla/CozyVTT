@@ -1399,6 +1399,11 @@ describe('a game system package, as both projects describe it', () => {
     expect(PACKAGE_FIELD_ID_PATTERN.test('a'.repeat(PACKAGE_SHEET_ID_MAX + 1))).toBe(false);
   });
 
+  it('has the example package the frontend\'s tests read in the same file as the server\'s', () => {
+    expect(read('frontend/src/test/fixtures/examplePackage.json'))
+      .toBe(read('backend/src/validators/systemPackage/__fixtures__/examplePackage.json'));
+  });
+
   it('has, in that type, every key the format\'s schema takes and no other', () => {
     const mismatches = sheetTypeMismatches([{
       label: 'package',
