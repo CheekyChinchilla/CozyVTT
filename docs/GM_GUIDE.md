@@ -1245,11 +1245,11 @@ Change a creature's hit points on its token, in **Edit Token** or the quick edit
 
 ### Removing Combatants
 
-Click the remove button next to any combatant to pull them from the tracker (when they flee, are defeated, or the situation changes).
+Click the remove button next to any combatant to pull them from the tracker (when they flee, are defeated, or the situation changes). Their number is cleared from their token too.
 
 ### Ending Combat
 
-Click **End combat** (the circled ✕ beside **Next Turn**) and confirm with **End Combat**. The order is cleared for everyone; the initiative values stay on the tokens, and the next fight starts from an empty order as you add combatants to it.
+Click **End combat** (the circled ✕ beside **Next Turn**) and confirm with **End Combat**. The order is cleared for everyone, and so is each combatant's number on its token (the **Initiative** box in the quick editor); the next fight starts from an empty order as you add combatants to it.
 
 ---
 

@@ -10,6 +10,16 @@ Game systems and the game master's role are called by their current names throug
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- **Changes for scripts and integrations.** See [API changes in Unreleased](docs/api-changes/unreleased.md).
+
+### Fixed
+
+- **A token no longer keeps its initiative number once it leaves the initiative tracker.** Removing it, or ending the fight, clears the number its **Initiative** box in the quick editor showed long after. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
+
 ## [1.7.0] - 2026-11-12
 
 ### Upgrading from 1.6.0

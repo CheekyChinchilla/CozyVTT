@@ -46,6 +46,17 @@ const entry = (tokenId: string, type: 'npc' | 'player') => ({
   tokenId, mapId, name: tokenId, imageUrl: '', initiative: null, hp: null, type, disposition: null, characterId: null,
 });
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The number stored on a token, once it is null or after two seconds. */
+const storedInitiativeOnceCleared = async (tokenId: string) => {
+  let value: unknown;
+  for (let tries = 0; tries < 40; tries++) {
+    const map = await prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
+    value = (map.tokens as Array<{ id: string; initiative?: number | null }>).find((t) => t.id === tokenId)?.initiative ?? null;
+    if (value === null) return value;
+    await pause(50);
+  }
+  return value;
+};
 
 /**
  * Until a roll is waiting for the map lock the test holds: it has read the
@@ -167,6 +178,8 @@ it('does not bring back a fight the GM ended while a roll was in progress', asyn
   await holder;
   await rolled;
   expect(getState(campaignId).combatants).toEqual([]);
+  // Nor leave the number it rolled on the token.
+  expect(await storedInitiativeOnceCleared(HERO)).toBeNull();
   player.disconnect();
 });
 
@@ -191,5 +204,34 @@ it("does not bring back a combatant the GM removed while the GM's own roll for i
   await holder;
   await rolled;
   expect(getState(campaignId).combatants.map((c) => c.tokenId)).toEqual([HERO]);
+  expect(await storedInitiativeOnceCleared(GOBLIN)).toBeNull();
 });
 
+it('clears the number of a token removed while its roll was under way, once the roll has stored it', async () => {
+  setState(campaignId, { active: true, round: 1, currentTokenId: null, combatants: [entry(GOBLIN, 'npc'), entry(HERO, 'player')] });
+
+  // The goblin names a character, so the roll looks it up after reading the
+  // order and before it waits for the map; it is held there.
+  const tokens = (await prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } })).tokens as Array<Record<string, unknown>>;
+  await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens.map((t) => (t.id === GOBLIN ? { ...t, characterId: randomUUID() } : t))) } });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let reading!: () => void;
+  const hasRead = new Promise<void>((resolve) => { reading = resolve; });
+  const findFirst = prisma.character.findFirst.bind(prisma.character);
+  const held = jest.spyOn(prisma.character, 'findFirst').mockImplementationOnce(((args: never) =>
+    findFirst(args).then(async (row) => { reading(); await gate; return row; })) as never);
+
+  gm.emit('initiative.roll', { tokenId: GOBLIN, mapId });
+  await hasRead;
+  const removed = waitForEvent<{ combatants: Array<{ tokenId: string }> }>(gm, 'initiative.state');
+  gm.emit('initiative.remove', { tokenId: GOBLIN });
+  expect((await removed).combatants.map((c) => c.tokenId)).toEqual([HERO]);
+
+  const rolled = waitForEvent(gm, 'dice.rolled');
+  release();
+  await rolled;
+  held.mockRestore();
+  expect(getState(campaignId).combatants.map((c) => c.tokenId)).toEqual([HERO]);
+  expect(await storedInitiativeOnceCleared(GOBLIN)).toBeNull();
+});
