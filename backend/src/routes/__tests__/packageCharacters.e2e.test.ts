@@ -32,6 +32,7 @@ const userIds: string[] = [];
 const campaignIds: string[] = [];
 let gm: Member;
 let player: Member;
+let stranger: Member;
 let enabledCampaign: string;
 let disabledCampaign: string;
 let builtInCampaign: string;
@@ -66,6 +67,7 @@ beforeAll(async () => {
   await installPackage(DISABLED, { enabled: false });
   gm = await signedIn('GM');
   player = await signedIn('Maren\'s Player');
+  stranger = await signedIn('A stranger');
   enabledCampaign = await campaignOn(ENABLED);
   disabledCampaign = await campaignOn(DISABLED);
   builtInCampaign = await campaignOn('FIFTH_EDITION');
@@ -378,19 +380,29 @@ describe('a character template of a package', () => {
     expect(res.body.message).toBe('Template data does not match game system schema');
   });
 
-  it('is listed by its package, held or not offered, and by no value that is not a system', async () => {
+  it('is listed by its package and by no value that is not a system', async () => {
     await gm.agent.post('/api/character-templates').send({ name: 'Listed pilot', gameSystem: ENABLED, data: {} });
     const listed = await player.agent.get('/api/character-templates').query({ gameSystem: ENABLED });
     expect(listed.status).toBe(200);
     expect((listed.body.templates as { gameSystem: string }[]).length).toBeGreaterThan(0);
     expect((listed.body.templates as { gameSystem: string }[]).every((template) => template.gameSystem === ENABLED)).toBe(true);
 
-    expect((await player.agent.get('/api/character-templates').query({ gameSystem: DISABLED })).status).toBe(200);
     for (const gameSystem of ['not-installed-here', 'toString', '__proto__']) {
       const res = await player.agent.get('/api/character-templates').query({ gameSystem });
       expect(res.status).toBe(400);
       expect(res.body).toEqual(NOT_SUPPORTED);
     }
+  });
+
+  it('answers a disabled package to a stranger as a package that is not installed, and lists it for a member of a campaign on it', async () => {
+    const unknown = await stranger.agent.get('/api/character-templates').query({ gameSystem: 'not-installed-here' });
+    const disabled = await stranger.agent.get('/api/character-templates').query({ gameSystem: DISABLED });
+    expect(disabled.status).toBe(unknown.status);
+    expect(disabled.body).toEqual(unknown.body);
+    expect(disabled.status).toBe(400);
+    expect(disabled.body).toEqual(NOT_SUPPORTED);
+
+    expect((await player.agent.get('/api/character-templates').query({ gameSystem: DISABLED })).status).toBe(200);
   });
 });
 

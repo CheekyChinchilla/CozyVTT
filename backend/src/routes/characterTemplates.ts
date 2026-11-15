@@ -29,8 +29,8 @@ import {
   sheetWithoutPlayerName,
 } from '../validators/game-systems';
 import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
-import { heldPackages, systemIsOffered } from '../game-systems/registry';
-import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage } from '../services/gameSystemAccess';
+import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
+import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import {
   CreateCharacterTemplateSchema,
@@ -241,12 +241,16 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
     // 'flexible' selects the system-agnostic templates, which store null. A
     // system's value from an older version is read as its new one.
     const asked = normaliseGameSystem(req.query.gameSystem) ?? req.query.gameSystem;
-    // Any system the registry holds: a template of a disabled package is listed as every template is.
+    // Any system the registry holds. A disabled package is asked after below, as an id that is not installed.
     const system = readEnumQuery(asked, 'gameSystem', [...SUPPORTED_GAME_SYSTEMS, 'flexible', ...heldPackages().map(({ entry }) => entry.id)]);
     if (!system.ok) {
       return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
     }
     const gameSystem = system.value;
+    const held = gameSystem === undefined ? undefined : heldPackage(gameSystem);
+    if (held !== undefined && !(await mayReadPackage({ userId, platformRole: req.session.platformRole }, held))) {
+      return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
+    }
 
     const take = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 50));
     const skip = Math.max(0, parseInt(offset as string, 10) || 0);

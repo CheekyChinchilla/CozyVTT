@@ -18,8 +18,9 @@
 // A disabled package is in no list. Its definition is sent only to those
 // whose sheets need it (services/gameSystemAccess.ts) and is answered to
 // anyone else as a package that is not installed, so the id of a package an
-// administrator has put away tells nothing. A package the server could not
-// load has no definition to send; its characters are closed.
+// administrator has put away tells nothing: the template routes answer it
+// the same way (a list filtered by it, a starting sheet of it). A package the
+// server could not load has no definition to send; its characters are closed.
 //
 // The administrator's own routes are routes/adminGameSystems.ts.
 // ============================================

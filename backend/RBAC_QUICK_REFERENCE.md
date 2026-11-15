@@ -811,8 +811,9 @@ campaign on it, and a platform administrator, by the session's
 `platformRole`. Anyone else is answered `404`, the same answer as for an
 id that is not installed, so a disabled package's id tells nothing. The
 starting sheets of a package (`GET
-/api/characters/templates/:gameSystem/:templateName`) follow the same
-rule, answering `400` as for an unknown system.
+/api/characters/templates/:gameSystem/:templateName`) and the template
+list's `?gameSystem=` filter (`GET /api/character-templates`) follow the
+same rule, answering `400` as for an unknown system.
 
 **Choosing a game system.** Who may put a campaign, a character or a
 template on an installed package is decided by the package's `enabled`,

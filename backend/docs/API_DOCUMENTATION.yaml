@@ -12452,7 +12452,9 @@ paths:
         A to Z, and paged with `limit` and `offset`; `total` counts every
         match. A `gameSystem` value that is neither `flexible`, a system
         CozyVTT ships nor the id of an installed package the server has
-        loaded answers 400. Each template is listed without its sheet
+        loaded answers 400, and so does the id of a disabled package to
+        anyone with no character or campaign on it and who is not an
+        administrator. Each template is listed without its sheet
         (`data`); `GET /api/character-templates/{id}` returns one with it.
       operationId: listCharacterTemplates
       security:
@@ -12465,7 +12467,7 @@ paths:
             type: string
         - name: gameSystem
           in: query
-          description: '`flexible` selects the system-agnostic templates (stored with a null gameSystem); otherwise a system CozyVTT ships or the id of an installed package.'
+          description: '`flexible` selects the system-agnostic templates (stored with a null gameSystem); otherwise a system CozyVTT ships or the id of an installed package (a disabled one only for those who may read it).'
           schema:
             type: string
             enum: [flexible, FIFTH_EDITION, FANTASY_D20, HORROR_D100]
