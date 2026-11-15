@@ -4,8 +4,6 @@
  * all where one stands for none or the roller would refuse what results.
  */
 import { describe, it, expect } from 'vitest';
-import partsSource from '../../../../../../backend/src/validators/systemPackage/parts.ts?raw';
-import rollsSource from '../rolls.ts?raw';
 import { filledDice, rollExpression } from '../rolls';
 
 const numbers: Record<string, number> = { grit: 41, haul: 2, low: -3, 'stamina.current': 4 };
@@ -30,11 +28,5 @@ describe('a package roll\'s dice', () => {
     expect(rollExpression('1d6 + {low}', valueOf)).toBe('1d6 + -3');
     expect(rollExpression('1d6 + {missing}', valueOf)).toBeNull();
     expect(rollExpression('1d6 + {grit} * {grit} * {grit} * {grit} * {grit} * {grit}', valueOf)).toBeNull();
-  });
-
-  it('find a placeholder as the server\'s package reader does', () => {
-    const pattern = 'const PLACEHOLDER = /\\{([^{}]*)\\}/g;';
-    expect(partsSource).toContain(pattern);
-    expect(rollsSource).toContain(pattern);
   });
 });

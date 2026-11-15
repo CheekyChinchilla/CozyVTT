@@ -11,9 +11,9 @@
  * dice read is looked at here, where the dice texts are found (parts.ts).
  */
 
-import { buildPackageSheet, type PackageSheet } from '../../utils/rules/packageSheet';
+import { buildPackageSheet, dicePlaceholders, type PackageSheet } from '../../utils/rules/packageSheet';
 import { Issues, PACKAGE_ISSUES_LISTED, type PackageIssue } from './issues';
-import { dicePlaceholders, packageDice } from './parts';
+import { packageDice } from './parts';
 import type { SystemPackage } from './schema';
 
 export type PackageFormulasResult =

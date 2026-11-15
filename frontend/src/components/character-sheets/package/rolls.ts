@@ -6,29 +6,23 @@
  * A placeholder that stands for no whole number on the sheet leaves the
  * roll with nothing to roll, and so does a text the dice roller would
  * refuse once filled; the sheet then offers no roll there, never a broken
- * expression. The number a placeholder stands for is the shared rules'
- * reading of the sheet (PackageSheetValues.placeholder), as the server's.
+ * expression. The placeholders are found, and the number each stands for
+ * is read, by the shared rules (utils/rules/packageSheet.ts), as the
+ * server's package reader and initiative find and read them.
  */
 
 import { diceExpressionProblem } from '@/utils/diceExpression';
-
-/**
- * A placeholder in a dice text: braces around what it names, with nothing
- * inside them that is a brace. The server's package reader finds them by
- * the same pattern (backend/src/validators/systemPackage/parts.ts), and a
- * test holds the two together.
- */
-const PLACEHOLDER = /\{([^{}]*)\}/g;
+import { dicePlaceholders, diceWithValues } from '@/utils/rules/packageSheet';
 
 /** The dice text with each placeholder's number in its place; null when one stands for none. */
 export function filledDice(source: string, valueOf: (reference: string) => number | null): string | null {
-  let missing = false;
-  const filled = source.replace(PLACEHOLDER, (_whole, reference: string) => {
+  const numbers = new Map<string, number>();
+  for (const reference of dicePlaceholders(source)) {
     const value = valueOf(reference);
-    if (value === null) missing = true;
-    return String(value ?? 0);
-  });
-  return missing ? null : filled;
+    if (value === null) return null;
+    numbers.set(reference, value);
+  }
+  return diceWithValues(source, (reference) => numbers.get(reference) ?? 0);
 }
 
 /** What a roll button rolls: the dice text filled, when the dice roller takes it; null otherwise. */

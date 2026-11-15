@@ -1,6 +1,6 @@
 import {
-  PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, packageNumberBounds, packageNumberFits,
-  packageResourceReads, packageResourceStores,
+  PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, dicePlaceholders,
+  diceWithPlaceholders, diceWithValues, packageNumberBounds, packageNumberFits, packageResourceReads, packageResourceStores,
 } from '../rules/packageSheet';
 import type { PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
 import type { PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
@@ -1075,5 +1075,25 @@ describe('the parts of a resource a formula or a roll may read', () => {
     expect([...packageResourceReads({ max: { formula: '1' }, temporary: false })]).toEqual(['current', 'maximum']);
     expect([...packageResourceReads({ temporary: true })]).toEqual(['current', 'maximum', 'temporary']);
     expect([...packageResourceReads({ max: 3, temporary: true })]).toEqual(['current', 'maximum', 'temporary']);
+  });
+});
+
+describe('the placeholders of a roll\'s dice', () => {
+  it('are each name written in braces, once each, in the order written', () => {
+    expect(dicePlaceholders('1d20 + {grit} - {stamina.current} + {grit}')).toEqual(['grit', 'stamina.current']);
+    expect(dicePlaceholders('1d100')).toEqual([]);
+    // Whatever is between two braces with no brace inside, for the package reader to judge.
+    expect(dicePlaceholders('1d6 + { Grit } + {} + {{a}}')).toEqual([' Grit ', '', 'a']);
+  });
+
+  it('are each written over with one text', () => {
+    expect(diceWithPlaceholders('1d20 + {grit} - {stamina.current}', '0')).toBe('1d20 + 0 - 0');
+    expect(diceWithPlaceholders('1d100', '0')).toBe('1d100');
+  });
+
+  it('are each written over with the number given for it', () => {
+    const numbers = new Map([['grit', 41], ['stamina.current', -4]]);
+    expect(diceWithValues('1d20 + {grit} - {stamina.current} + {grit}', (name) => numbers.get(name) ?? 0)).toBe('1d20 + 41 - -4 + 41');
+    expect(diceWithValues('1d6 + {missing}', () => 0)).toBe('1d6 + 0');
   });
 });

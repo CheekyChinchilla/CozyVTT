@@ -7,6 +7,7 @@
  */
 
 import { pathText, type PackagePath } from './issues';
+import { dicePlaceholders } from '../../utils/rules/packageSheet';
 import type { PackageField, PackageRoll, PackageSection, PackageTableSection, SystemPackage } from './schema';
 
 /**
@@ -75,24 +76,6 @@ export function packageFormulas(definition: SystemPackage): PackageFormula[] {
     }
     return found;
   });
-}
-
-/** A placeholder in a dice text: braces around what it names, with nothing inside them that is a brace. */
-const PLACEHOLDER = /\{([^{}]*)\}/g;
-
-/** What the placeholders of a dice text name, each once, in the order they are written. */
-export function dicePlaceholders(source: string): string[] {
-  return [...new Set([...source.matchAll(PLACEHOLDER)].map((match) => match[1]))];
-}
-
-/** A dice text with `value` in place of each placeholder. */
-export function diceWithPlaceholders(source: string, value: string): string {
-  return source.replace(PLACEHOLDER, value);
-}
-
-/** A dice text with the number `valueOf` gives for each placeholder in its place. */
-export function diceWithValues(source: string, valueOf: (placeholder: string) => number): string {
-  return source.replace(PLACEHOLDER, (_whole, placeholder: string) => String(valueOf(placeholder)));
 }
 
 export interface PackageDiceString {
