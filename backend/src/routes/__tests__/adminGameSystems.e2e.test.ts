@@ -449,7 +449,9 @@ describe('POST /api/admin/game-systems', () => {
   });
 
   it('refuses each kind of file the reader refuses, with its issues, and stores nothing', async () => {
-    const before = await prisma.installedGameSystem.count({ where: { builtIn: false, id: { notIn: systems } } });
+    // Other test files may write packages into the same database meanwhile;
+    // what this test imports carries its administrator and its start time.
+    const started = new Date();
     expect(REFUSED.length).toBeGreaterThan(50);
     for (const refused of REFUSED) {
       const res = await send(admin, 'post', ROOT, refused.bytes);
@@ -460,7 +462,7 @@ describe('POST /api/admin/game-systems', () => {
       });
     }
     expect(await stored(example.id)).toBeNull();
-    expect(await prisma.installedGameSystem.count({ where: { builtIn: false, id: { notIn: systems } } })).toBe(before);
+    expect(await prisma.installedGameSystem.count({ where: { importedById: adminId, createdAt: { gte: started } } })).toBe(0);
   });
 
   it('refuses a file over 1 MB before it is read whole, and never hands it to the reader', async () => {
