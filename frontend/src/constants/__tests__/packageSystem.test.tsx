@@ -97,8 +97,8 @@ describe('a character on an installed package', () => {
 // later: each asks for the system as the table plays it, a built-in one or
 // none. Their behaviour for a package is pinned beside each where it can be
 // rendered (the turn order's and the map's Roll pickers, the token editor's
-// conditions, the Creature Library, temporary hit points); the token
-// template editor's stat block reads the same answer.
+// conditions, the Creature Library, temporary hit points, the token
+// template editor's stat block). This check keeps each on that answer.
 describe('the places that play a package as no system', () => {
   const SOURCES = import.meta.glob<string>(
     [
