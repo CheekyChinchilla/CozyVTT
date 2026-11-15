@@ -42,7 +42,13 @@ describe('the migrations and the schema', () => {
     const run = spawnSync(
       process.execPath,
       [require.resolve('prisma/build/index.js'), 'migrate', 'diff', '--from-migrations', 'prisma/migrations', '--to-schema', 'prisma/schema.prisma', '--exit-code'],
-      { cwd: BACKEND, env: { ...process.env, SHADOW_DATABASE_URL: shadow.href }, encoding: 'utf8' }
+      // Without these Prisma may ask the network for a newer release and print
+      // a notice after its answer, which is no part of the comparison.
+      {
+        cwd: BACKEND,
+        env: { ...process.env, SHADOW_DATABASE_URL: shadow.href, CHECKPOINT_DISABLE: '1', PRISMA_HIDE_UPDATE_MESSAGE: '1' },
+        encoding: 'utf8',
+      }
     );
     // 0: no difference. 2: a difference, printed. 1: the command failed.
     expect({ status: run.status, output: `${run.stdout}${run.stderr}`.replace(/^Loaded Prisma config.*\n/m, '').trim() })
