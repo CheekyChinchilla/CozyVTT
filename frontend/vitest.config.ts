@@ -12,13 +12,16 @@ export default defineConfig({
   // Vite serves files from inside frontend/ only. One test reads the proxy's
   // settings in the repository's nginx/ folder, and one the deployment guide
   // in docs/, whose sections the Admin Panel links to, so those two folders
-  // are allowed too.
+  // are allowed too. The roll of an installed game system's sheet finds its
+  // dice's placeholders as the server's package reader does, and its test
+  // reads the reader's file, so that reader's folder is allowed as well.
   server: {
     fs: {
       allow: [
         import.meta.dirname,
         path.resolve(import.meta.dirname, '../nginx'),
         path.resolve(import.meta.dirname, '../docs'),
+        path.resolve(import.meta.dirname, '../backend/src/validators/systemPackage'),
       ],
     },
   },

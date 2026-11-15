@@ -1,0 +1,383 @@
+/**
+ * The sheet of a character on an installed game system, as the package's
+ * definition lays it out: its sections in order, each field with its label,
+ * the values a formula works out read from the shared rules, its rolls, and
+ * what is for the GM alone only where the server sent it.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { Character, CharacterData } from '@/types';
+import type { PackageSystemEntry } from '@/game-systems/entry';
+import type { PackageField, PackageGroupSection, SystemPackage } from '@/utils/rules/packageDefinition';
+import { clearInstalledSystems, holdDefinition, holdListedSystems, installedEntry } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
+import { PackageSheetView } from '../PackageSheetView';
+
+beforeEach(() => clearInstalledSystems());
+
+/** The entry of `definition`, held as the page holds a fetched one. */
+function entryOf(definition: SystemPackage = examplePackage()): PackageSystemEntry {
+  if (definition.id === EXAMPLE_ID) holdListedSystems([exampleRow()]);
+  expect(holdDefinition(definition.id, EXAMPLE_CHECKSUM, definition)).toBe(true);
+  const entry = installedEntry(definition.id);
+  if (entry === undefined) throw new Error('The definition was not held');
+  return entry;
+}
+
+function characterWith(data: unknown, gameSystem = EXAMPLE_ID): Character {
+  return {
+    id: 'char-1', userId: 'owner', campaignId: 'camp-1', gameSystem, name: 'Wren Tallow', tokenImageUrl: null,
+    data: data as CharacterData, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
+/** A sheet of the example package with something in every part but the GM's notes. */
+const FILLED = {
+  name: 'Wren Tallow', calling: 'pilot', motto: 'Read the water first.', veteran: true,
+  grit: 41, knack: 65, nerve: 55,
+  strain: { current: 5 }, luck: 7, debts: 'Owes the chandler\nfor rope',
+  stamina: { current: 4 },
+  trades: { caulk: { value: 30, practised: true }, rig: { value: 45 } },
+  tools: [{ id: 'a', tool: 'Adze', condition: 'sound', edge: 3 }, { id: 'b', tool: 'Mallet', condition: 'rusty' }],
+  cargo: [{ id: 'c1', text: 'Tar', checked: true }, { id: 'c2', text: 'Oakum', checked: false }],
+  story: 'Came down the coast in the autumn.\n\n**Not bold**',
+};
+
+function show(data: unknown = FILLED, props: Partial<Parameters<typeof PackageSheetView>[0]> = {}, definition?: SystemPackage) {
+  const entry = entryOf(definition);
+  return render(<PackageSheetView character={characterWith(data, entry.id)} entry={entry} {...props} />);
+}
+
+const titles = (root: ParentNode) => [...root.querySelectorAll('h3')].map((heading) => heading.textContent);
+const labels = (root: ParentNode) => [...root.querySelectorAll('dt')].map((term) => term.textContent);
+const section = (title: string) => screen.getByRole('region', { name: title });
+
+/** The value shown under a field's label. */
+function valueOf(label: string, root: HTMLElement = document.body): string {
+  const term = [...root.querySelectorAll('dt')].find((each) => each.textContent === label);
+  if (!term) throw new Error(`No field labelled ${label}`);
+  const value = term.parentElement?.querySelector('dd');
+  if (!value) throw new Error(`No value for ${label}`);
+  return value.textContent ?? '';
+}
+
+/** The example package with `change` made to a copy of it. */
+function changed(change: (definition: SystemPackage) => void): SystemPackage {
+  const definition = examplePackage();
+  change(definition);
+  return definition;
+}
+
+function group(definition: SystemPackage, id: string): PackageGroupSection {
+  const found = definition.sheet.sections.find((each) => each.id === id);
+  if (found?.type !== 'group') throw new Error(`No group ${id}`);
+  return found;
+}
+
+describe('the sheet of an installed game system', () => {
+  it('shows every section and field with its label, in order, with each group\'s columns', () => {
+    show();
+    expect(screen.getByRole('heading', { level: 2, name: 'Wren Tallow' })).toBeInTheDocument();
+    expect(screen.getByText('Brine & Bellows')).toBeInTheDocument();
+    expect(titles(document.body)).toEqual(['Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far']);
+
+    expect(labels(section('Identity'))).toEqual(['Name', 'Calling', 'Motto', 'Sailed through a great storm']);
+    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul']);
+    expect(labels(section('Wear'))).toEqual(['Strain', 'How it shows', 'Luck', 'Debts']);
+
+    const columns = (title: string) => section(title).querySelector('dl')?.className.split(/\s+/) ?? [];
+    expect(columns('Identity')).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-2']));
+    expect(columns('Makings')).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-3']));
+    expect(columns('Wear')).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-2']));
+  });
+
+  it('shows each kind of field\'s value', () => {
+    show();
+    expect(valueOf('Name')).toBe('Wren Tallow');
+    expect(valueOf('Motto')).toBe('Read the water first.');
+    expect(valueOf('Sailed through a great storm')).toBe('Yes');
+    expect(valueOf('Grit')).toBe('41');
+    expect(valueOf('Luck')).toBe('7');
+    expect(valueOf('Debts')).toBe('Owes the chandler\nfor rope');
+    expect(valueOf('Strain')).toContain('5 / 10');
+  });
+
+  it('shows a value a formula works out, and "—" where it comes to nothing', () => {
+    const { rerender } = show();
+    expect(valueOf('Grit, hard going')).toBe('20');
+    expect(valueOf('Quickness')).toBe('6');
+    expect(valueOf('Haul')).toBe('2');
+    expect(valueOf('How it shows')).toBe('Tired');
+
+    const entry = installedEntry(EXAMPLE_ID)!;
+    rerender(<PackageSheetView character={characterWith({ ...FILLED, knack: undefined, strain: undefined })} entry={entry} />);
+    expect(valueOf('Quickness')).toBe('—');
+    expect(valueOf('How it shows')).toBe('—');
+    expect(valueOf('Knack')).toBe('—');
+  });
+
+  it('shows the label of the chosen option, and nothing for an id the select does not offer', () => {
+    const { rerender } = show();
+    expect(valueOf('Calling')).toBe('Pilot');
+
+    const entry = installedEntry(EXAMPLE_ID)!;
+    rerender(<PackageSheetView character={characterWith({ ...FILLED, calling: 'admiral' })} entry={entry} />);
+    expect(valueOf('Calling')).toBe('');
+    expect(screen.queryByText(/admiral/)).toBeNull();
+  });
+
+  it('shows a label holding markup as text', () => {
+    const hostile = changed((definition) => {
+      const identity = group(definition, 'identity');
+      identity.title = '<i>Identity</i>';
+      identity.fields[0].label = '<b>Name</b>';
+      const calling = identity.fields[1];
+      if (calling.type === 'select') calling.options[2].label = '<img src="x" onerror="alert(1)">';
+      const trades = definition.sheet.sections.find((each) => each.type === 'table' && each.id === 'trades');
+      if (trades?.type === 'table') {
+        trades.columns[1].label = '<u>Value</u>';
+        if (trades.fixedRows) trades.fixedRows[0].labels.trade = '<b>Caulk</b>';
+      }
+      definition.licence.notice = '<a href="https://example.com">Credits</a>';
+    });
+    const { container } = show(FILLED, {}, hostile);
+    expect(screen.getByRole('heading', { name: '<i>Identity</i>' })).toBeInTheDocument();
+    expect(valueOf('<b>Name</b>')).toBe('Wren Tallow');
+    expect(valueOf('Calling')).toBe('<img src="x" onerror="alert(1)">');
+    expect(screen.getByRole('columnheader', { name: '<u>Value</u>' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: '<b>Caulk</b>' })).toBeInTheDocument();
+    expect(screen.getByText('<a href="https://example.com">Credits</a>')).toBeInTheDocument();
+    expect(container.querySelector('b, i, u, img, a, script')).toBeNull();
+  });
+
+  it('shows a long text as it was written, never as formatting', () => {
+    show();
+    const story = within(section('Story so far')).getByText(/Came down the coast/);
+    expect(story.textContent).toBe('Came down the coast in the autumn.\n\n**Not bold**');
+    expect(story.className).toContain('whitespace-pre-wrap');
+    expect(section('Story so far').querySelector('strong, b')).toBeNull();
+  });
+
+  it('shows a resource\'s current value against its maximum, worked out where a formula gives it', () => {
+    show();
+    const stamina = section('Stamina');
+    expect(within(stamina).getByText('4 / 9')).toBeInTheDocument();
+    expect(stamina.querySelector<HTMLElement>('.rounded-full > div')?.style.width).toBe('44%');
+    expect(section('Wear').querySelector<HTMLElement>('.rounded-full > div')?.style.width).toBe('50%');
+  });
+
+  it('shows a table\'s fixed rows with their labels, and the rows a player added', () => {
+    show();
+    const trades = section('Trades');
+    expect(within(trades).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Trade', 'Value', 'Practised']);
+    expect(within(trades).getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual(['Caulk', 'Rig', 'Haggle', 'Forecast', 'Swim']);
+    const caulk = within(trades).getByRole('rowheader', { name: 'Caulk' }).closest('tr') as HTMLElement;
+    expect(within(caulk).getByText('30')).toBeInTheDocument();
+    expect(within(caulk).getByText('Yes')).toBeInTheDocument();
+
+    const tools = section('Tools');
+    expect(within(tools).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Tool', 'Condition', 'Edge']);
+    const rows = within(tools).getAllByRole('row').slice(1);
+    expect(rows.map((row) => [...row.querySelectorAll('td')].slice(0, 3).map((cell) => cell.textContent))).toEqual([
+      ['Adze', 'Sound', '3'],
+      ['Mallet', '', '—'],
+    ]);
+  });
+
+  it('shows a list\'s entries, ticked where they are', () => {
+    show();
+    const cargo = section('Cargo');
+    expect(within(cargo).getByText('Tar')).toBeInTheDocument();
+    expect(within(cargo).getByText('Oakum')).toBeInTheDocument();
+    expect(cargo.querySelectorAll('svg.lucide-circle-check-big, svg.lucide-check-circle-2, svg.lucide-circle-check').length).toBe(1);
+  });
+
+  it('shows the package\'s licence as its footer', () => {
+    show();
+    const footer = screen.getByText(/AGPL-3\.0/).closest('footer') as HTMLElement;
+    expect(footer).not.toBeNull();
+    expect(within(footer).getByText(/Brine & Bellows is an invented game/)).toBeInTheDocument();
+  });
+
+  it('offers Edit to a reader who may edit', async () => {
+    const onEdit = vi.fn();
+    const { unmount } = show(FILLED, { onEdit });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    unmount();
+    show();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('draws a sheet that holds values of the wrong kind, or none, with nothing in their place', () => {
+    const odd = { name: 7, calling: ['pilot'], grit: 'lots', veteran: 'yes', strain: 5, stamina: [], trades: [], tools: 'none', cargo: {}, story: 12 };
+    const { unmount } = show(odd);
+    expect(valueOf('Grit')).toBe('—');
+    expect(valueOf('Grit, hard going')).toBe('—');
+    expect(valueOf('Calling')).toBe('');
+    expect(valueOf('Sailed through a great storm')).toBe('No');
+    expect(titles(document.body)).toEqual(['Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far']);
+    unmount();
+    for (const data of [null, [], 'sheet', 42]) {
+      const { unmount: again } = show(data);
+      expect(valueOf('Grit')).toBe('—');
+      again();
+    }
+  });
+});
+
+describe('the rolls of an installed game system\'s sheet', () => {
+  it('roll their dice, with each placeholder filled from the sheet, named by the roll\'s label', async () => {
+    const onRoll = vi.fn();
+    show(FILLED, { onRoll });
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Hard going' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Haul' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Caulk' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Adze' }));
+    expect(onRoll.mock.calls).toEqual([
+      ['1d100', 'Grit'],
+      ['1d100', 'Hard going'],
+      ['1d6 + 2', 'Haul'],
+      ['1d100', 'Caulk'],
+      ['1d6 + 3', 'Adze'],
+    ]);
+  });
+
+  it('offer no roll whose placeholder the sheet has no whole number for', () => {
+    show({ ...FILLED, grit: undefined }, { onRoll: vi.fn() });
+    expect(screen.queryByRole('button', { name: 'Roll Haul' })).toBeNull();
+    // A placeholder for a column the row leaves empty.
+    expect(screen.queryByRole('button', { name: 'Roll Mallet' })).toBeNull();
+    // A roll with no placeholder still rolls.
+    expect(screen.getByRole('button', { name: 'Roll Grit' })).toBeInTheDocument();
+  });
+
+  it('offer no roll whose dice, once filled, the dice roller would refuse', () => {
+    show({ ...FILLED, tools: [{ id: 'a', tool: 'Adze', edge: 20 }] }, { onRoll: vi.fn() }, changed((definition) => {
+      const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+      if (tools?.type === 'table') tools.rowRoll = { dice: '1d6 * {edge} * {edge} * {edge} * {edge} * {edge} * {edge} * {edge}' };
+    }));
+    expect(screen.queryByRole('button', { name: 'Roll Adze' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Roll Caulk' })).toBeInTheDocument();
+  });
+
+  it('name a row\'s roll by its label and the row', async () => {
+    const onRoll = vi.fn();
+    show(FILLED, { onRoll }, changed((definition) => {
+      const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+      if (tools?.type === 'table') tools.rowRoll = { dice: '1d6 + {edge}', label: 'Strike' };
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Strike: Adze' }));
+    expect(onRoll).toHaveBeenCalledWith('1d6 + 3', 'Strike: Adze');
+  });
+
+  it('are offered only where the sheet rolls, and carry the mark the roll\'s pulse looks for', () => {
+    const { unmount } = show();
+    expect(screen.queryByRole('button', { name: /^Roll / })).toBeNull();
+    unmount();
+    show(FILLED, { onRoll: vi.fn() });
+    const roll = screen.getByRole('button', { name: 'Roll Grit' });
+    expect(roll).toHaveAttribute('data-sheet-roll');
+    // No right-click menu of roll modes yet: the table rolls a package as no system.
+    expect(roll).not.toHaveAttribute('data-roll');
+  });
+});
+
+describe('the parts of an installed game system\'s sheet for the GM alone', () => {
+  it('show a GM-only section, headed GM only, when the server sent it, and not otherwise', () => {
+    const { unmount } = show({ ...FILLED, gm_notes: 'Owes the harbourmaster' });
+    const notes = section("GM's notes");
+    expect(within(notes).getByText('GM only')).toBeInTheDocument();
+    expect(within(notes).getByText('Owes the harbourmaster')).toBeInTheDocument();
+    unmount();
+
+    show(FILLED);
+    expect(screen.queryByRole('region', { name: "GM's notes" })).toBeNull();
+    expect(screen.queryByText('GM only')).toBeNull();
+  });
+
+  it('show a GM-only field when the server sent it, and a GM-only worked-out value with it', () => {
+    const withSecrets = changed((definition) => {
+      const secret: PackageField = { id: 'secret', label: 'Secret debt', type: 'number', gmOnly: true };
+      const half: PackageField = { id: 'secret_half', label: 'Half the secret', type: 'computed', formula: 'floor(secret / 2)', gmOnly: true };
+      group(definition, 'wear').fields.push(secret, half);
+    });
+    const { unmount } = show({ ...FILLED, secret: 8 }, {}, withSecrets);
+    expect(valueOf('Secret debt')).toBe('8');
+    expect(valueOf('Half the secret')).toBe('4');
+    expect(within(section('Wear')).getAllByText('GM only')).toHaveLength(2);
+    unmount();
+
+    clearInstalledSystems();
+    show(FILLED, {}, withSecrets);
+    expect(labels(section('Wear'))).toEqual(['Strain', 'How it shows', 'Luck', 'Debts']);
+    expect(screen.queryByText('GM only')).toBeNull();
+  });
+});
+
+describe('the layout of an installed game system\'s sheet', () => {
+  it('is one column under 640 px, whatever each group asks for', () => {
+    const everyCount = changed((definition) => {
+      group(definition, 'identity').columns = 4;
+      group(definition, 'makings').columns = 1;
+      delete group(definition, 'wear').columns;
+    });
+    const { container } = show(FILLED, { onRoll: vi.fn() }, everyCount);
+    const grids = [...container.querySelectorAll('[class*="grid-cols-"]')];
+    expect(grids.length).toBeGreaterThanOrEqual(3);
+    for (const grid of grids) {
+      const phone = grid.className.split(/\s+/).filter((cls) => /^grid-cols-/.test(cls));
+      expect(phone).toEqual(['grid-cols-1']);
+    }
+    expect(section('Identity').querySelector('dl')?.className.split(/\s+/)).toEqual(expect.arrayContaining(['sm:grid-cols-2', 'lg:grid-cols-4']));
+    // A table wider than the phone scrolls inside its own box, and the page does not.
+    for (const table of container.querySelectorAll('table')) {
+      expect(table.parentElement?.className.split(/\s+/)).toContain('overflow-x-auto');
+    }
+  });
+
+  // There is no time bound on the Flexible view's own tests; this is the one
+  // the Flexible editor's tests give a list or table of 1,000 rows.
+  it('draws 1,000 fields', { timeout: 20_000 }, () => {
+    const definition = examplePackage();
+    definition.id = 'many-fields';
+    const kinds = (index: number): PackageField => {
+      const id = `f${index}`;
+      switch (index % 5) {
+        case 0: return { id, label: `Number ${index}`, type: 'number', min: 0, max: 99, roll: { dice: `1d20 + {${id}}` } };
+        case 1: return { id, label: `Worked out ${index}`, type: 'computed', formula: `f${index - 1} * 2` };
+        case 2: return { id, label: `Text ${index}`, type: 'text' };
+        case 3: return { id, label: `Choice ${index}`, type: 'select', options: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }] };
+        default: return { id, label: `Tick ${index}`, type: 'boolean' };
+      }
+    };
+    definition.sheet = {
+      nameField: 'f2',
+      sections: Array.from({ length: 10 }, (_, at): PackageGroupSection => ({
+        id: `g${at}`, title: `Group ${at}`, type: 'group', columns: 3,
+        fields: Array.from({ length: 100 }, (_, index) => kinds(at * 100 + index)),
+      })),
+    };
+    definition.table = {};
+    definition.presets = [];
+    const data = Object.fromEntries(Array.from({ length: 1000 }, (_, index) => [`f${index}`, index % 5 === 0 ? index % 100 : index % 5 === 3 ? 'two' : 'x']));
+    const { container } = show(data, { onRoll: vi.fn() }, definition);
+    expect(container.querySelectorAll('dt')).toHaveLength(1000);
+    expect(valueOf('Worked out 101')).toBe('0');
+    expect(valueOf('Worked out 996')).toBe('190');
+  });
+});
+
+describe('an entry whose definition is not held', () => {
+  it('draws the character\'s name and says the sheet is not loaded', () => {
+    holdListedSystems([exampleRow()]);
+    const entry = installedEntry(EXAMPLE_ID)!;
+    expect(entry.definition).toBeNull();
+    render(<PackageSheetView character={characterWith(FILLED)} entry={entry} />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Wren Tallow' })).toBeInTheDocument();
+    expect(screen.getByText('This game system\'s sheet has not loaded yet.')).toBeInTheDocument();
+    expect(screen.queryAllByRole('region')).toEqual([]);
+  });
+});

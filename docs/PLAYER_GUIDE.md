@@ -28,6 +28,7 @@ No technical knowledge required. Let's go.
 9. [The Initiative Tracker](#the-initiative-tracker)
 10. [The Vibe Tracker](#the-vibe-tracker)
 11. [Managing Your Characters](#managing-your-characters)
+    - [The sheet of an installed game system](#the-sheet-of-an-installed-game-system)
 12. [Your Profile](#your-profile)
 13. [Quick Reference](#quick-reference)
     - [Keyboard Shortcuts](#keyboard-shortcuts)
@@ -651,6 +652,19 @@ Renaming a character on its sheet renames it everywhere: the card in your librar
 **If your character changes while you're editing it**, say your GM takes hit points with the **−** on your roster card, your save is refused so it can't put the old numbers back. You don't lose what you typed. The editor stays open and a box headed **This character has changed** lists your changes, already put onto the new version, which keeps the hit points your GM set. Press **Save my changes** to save them, or **Keep editing** to carry on without saving. If you both changed the same thing, the box shows your value and the newer one, and you pick which to keep before saving. A sheet you only have open to read on the campaign page follows changes by itself. One opened from the Characters page, or the Character Editor, does not update while it is open.
 
 > **Tip:** Update your character after each session — update HP, spell slots, inventory, and anything that changed. Your GM will thank you.
+
+### The sheet of an installed game system
+
+The administrator of your server can install game systems beyond the three CozyVTT comes with. A character of an installed game system has a sheet laid out by that game system:
+
+| On the sheet | What it means |
+|---|---|
+| Sections and fields | In the order the game system lists them, each value under its field's name. A group of fields is laid out in columns on a wide screen and in one column on a phone. A table wider than the screen scrolls sideways inside its own box. |
+| Numbers worked out for you | Some values, such as half of a score, are worked out from others by the game system and follow them. One shows a dash while a value it needs is empty. |
+| A dice button | Beside a field or a table row, it rolls at the table, as the rest of a sheet does (see [Rolling from your sheet](#rolling-from-your-sheet)). The **Dice** panel names the roll as the game system does. A roll that needs a number your sheet doesn't have yet has no button. These rolls have no Advantage and Disadvantage menu. |
+| A bar with two numbers | A value that is spent and regained, such as stamina: what is left, then the most it can be. |
+| **GM only** | A section or field the game system keeps for the GM of the character's campaign. It is sent to them alone, so nobody else sees it. |
+| The line at the foot | The game system's name, its version and its licence, with any credit the licence asks to be shown. |
 
 ### Levelling up (5E)
 

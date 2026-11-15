@@ -351,7 +351,9 @@ src/
 │   ├── character-sheets/  Game system sheet renderers. horror-d100/sheetForm.ts holds what the Horror d100
 │   │                  editor adds as a sheet opens and works out as a characteristic or a skill changes; the
 │   │                  read-only sheet shows a sheet as it is stored. Its Original values panel shows a
-│   │                  converted sheet's `converted` record, to the character's owner and the campaign's GM
+│   │                  converted sheet's `converted` record, to the character's owner and the campaign's GM.
+│   │                  package/ draws the sheet of an installed game system from its definition;
+│   │                  ResourceBar.tsx is the bar of a value spent and regained (Sanity, a package's resource)
 │   ├── common/        Reusable primitives (ToastContainer, ConfirmDialog, EmptyState, etc.)
 │   └── admin/         Parts of the Admin Panel (activity details, deletion blockers, the
 │                      leftover files panel); the tabs themselves are in pages/AdminPage.tsx
@@ -1537,6 +1539,8 @@ flowchart LR
     S --> R[registry.ts systemEntry]
     R --> B[Badge, roster, gallery, guards in constants/game-systems.ts]
 ```
+
+`components/character-sheets/package/PackageSheetView.tsx` draws a package's sheet from its entry, read-only: the sections in the definition's order, one display for each field type and each section type, a group in its `columns` from 640 px up and in one below. A value is shown as stored and a computed one as the entry's `PackageSheet` reads it (`over(data)`), so the page and the server cannot disagree; nothing from the package is set as markup or an attribute but text and `aria-label`. A roll fills its dice's `{id}` placeholders with `values.placeholder` and is offered only when every one has a whole number and the dice parser takes the result (`package/rolls.ts`, whose placeholder pattern a test holds to the server's package reader). A GM-only section or field is drawn when its key is in the sheet the server sent, a GM-only computed field when any GM-only key is. No window shows it yet.
 
 What answers for a package now: its name and tint wherever a system is named, Use and Save as Template, which campaigns take its characters, and New Character in a campaign on an enabled one. A campaign on a disabled package, which the list leaves out, is still offered the Flexible starting sheets there. Its sheet opens read-only, as an unsupported system's does, until the page draws a package's sheet; the map, the turn order, the token editor's conditions, temporary hit points and the creatures play a package as no system (`playedBuiltInSystem`) until the page learns a package's table rules, and a character file of a package system is still refused on import.
 
