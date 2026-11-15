@@ -17,9 +17,9 @@ import {
 } from '../game-systems/sheetLimits';
 import { parseDiceExpression } from '../../utils/dice-parser';
 import { packageIdProblem, type PackageColumn, type PackageOption, type PackageTableSection, type SystemPackage } from './schema';
-import { packageResourceReads } from '../../utils/rules/packageSheet';
+import { dicePlaceholders, diceWithPlaceholders, packageResourceReads } from '../../utils/rules/packageSheet';
 import { Issues, pathText, type PackageIssue, type PackagePath } from './issues';
-import { dicePlaceholders, diceWithPlaceholders, packageDice, packageFormulas, packageParts, type PackagePart } from './parts';
+import { packageDice, packageFormulas, packageParts, type PackagePart } from './parts';
 
 const count = (value: number): string => value.toLocaleString('en-US');
 

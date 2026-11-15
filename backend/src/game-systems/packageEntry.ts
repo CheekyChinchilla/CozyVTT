@@ -19,12 +19,11 @@
 
 import type { InitiativeResolution } from '../utils/rules/initiative';
 import type { SystemRules } from '../utils/rules/systemRules';
-import { buildPackageSheet, type PackageSheet } from '../utils/rules/packageSheet';
+import { buildPackageSheet, diceWithValues, type PackageSheet } from '../utils/rules/packageSheet';
 import type { PackageField, PackageSection, SystemPackage } from '../utils/rules/packageDefinition';
 import { parseDiceExpression } from '../utils/dice-parser';
 import { PACKAGE_ISSUES_LISTED, packageIssue, type PackageIssue } from '../validators/systemPackage/issues';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
-import { diceWithValues } from '../validators/systemPackage/parts';
 import { buildSheetSchema } from './packageSchema';
 import type { PackageStarterTemplate, PackageStarterTemplates, PackageSystemEntry } from './registry';
 

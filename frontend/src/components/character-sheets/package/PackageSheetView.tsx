@@ -1,0 +1,128 @@
+/**
+ * The sheet of a character on a game system an administrator installed as a
+ * package, read-only: the package's sections in the order its definition
+ * lists them, each field under its label, and the package's licence at the
+ * foot.
+ *
+ * - The sheet is stored flat, by field and section id. Each value is shown
+ *   as stored; what a formula works out is the shared rules' reading
+ *   (utils/rules/packageSheet.ts), the one the server works it out by.
+ * - A part for the GM alone is drawn only where the server sent it, or,
+ *   for the campaign's GM (`readerIsGm`), also where nothing is written in
+ *   it yet: the server decides who is sent what, and the sheet draws what
+ *   it was given.
+ * - A roll button rolls the package's dice with each placeholder filled
+ *   from the sheet, through the sheet's rolls (useSheetRolls), so Roll mode
+ *   applies once the table rolls a package by its rules.
+ * - Everything the package names is drawn as text, or read out as a
+ *   button's name; none of it is markup, a class, a style or a link.
+ */
+
+import React, { useMemo } from 'react';
+import { Edit, User } from 'lucide-react';
+import type { Character } from '@/types';
+import type { PackageSystemEntry } from '@/game-systems/entry';
+import type { PackageSection } from '@/utils/rules/packageDefinition';
+import type { PackageSheetValues } from '@/utils/rules/packageSheet';
+import type { RollMode } from '@/utils/rollModes';
+import Button from '@/components/ui/Button';
+import { useSheetRolls, type SheetRollHandler } from '../useSheetRolls';
+import { isSheetObject, ownKeys, partsShown, type SheetReading } from './sheetValues';
+import { GroupSection } from './sections/GroupSection';
+import { TableSection } from './sections/TableSection';
+import { ListSection } from './sections/ListSection';
+import { LongTextSection } from './sections/LongTextSection';
+import { ResourceSection } from './sections/ResourceSection';
+
+interface PackageSheetViewProps {
+  character: Character;
+  /** The entry of the character's game system, with its definition held. */
+  entry: PackageSystemEntry;
+  /** Opens the editor; absent for a reader who may not edit. */
+  onEdit?: () => void;
+  /** Rolls at the table; absent where the reader may not roll or there is no table. */
+  onRoll?: SheetRollHandler;
+  /** The roll mode chosen in the window's header. */
+  rollMode?: RollMode;
+  /**
+   * Whether the reader is the GM of the character's campaign, from the
+   * campaign role: the parts for the GM alone are then drawn even where
+   * nothing is written in them yet. It decides only what is drawn; the
+   * server decides what the sheet holds.
+   */
+  readerIsGm?: boolean;
+}
+
+function sectionOf(section: PackageSection, reading: SheetReading) {
+  if (section.type !== 'group' && !reading.shown(section)) return null;
+  switch (section.type) {
+    case 'group': return <GroupSection key={section.id} section={section} reading={reading} />;
+    case 'table': return <TableSection key={section.id} section={section} reading={reading} />;
+    case 'list': return <ListSection key={section.id} section={section} reading={reading} />;
+    case 'longtext': return <LongTextSection key={section.id} section={section} reading={reading} />;
+    case 'resource': return <ResourceSection key={section.id} section={section} reading={reading} />;
+    default: return null;
+  }
+}
+
+export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, onRoll, rollMode, readerIsGm = false }) => {
+  const { definition, sheet } = entry;
+  const data = character.data;
+  const { rollTest, rootProps, menu } = useSheetRolls(onRoll, entry.id, rollMode);
+  const stored = useMemo(() => ownKeys(data), [data]);
+  const values = useMemo<PackageSheetValues | null>(() => (sheet ? sheet.over(isSheetObject(data) ? data : {}) : null), [sheet, data]);
+
+  const reading: SheetReading | null = definition === null || values === null ? null : {
+    stored,
+    values,
+    shown: partsShown(definition, stored, readerIsGm),
+    roll: onRoll ? (expression, purpose) => { void rollTest(expression, purpose); } : null,
+  };
+
+  return (
+    <div className="bg-paper border border-ink/10 rounded-cozy shadow-lg p-3 sm:p-6 wrap-anywhere" {...rootProps}>
+      {/* Header; Edit goes under the name where the row is too narrow for both */}
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-moss-green/20 mb-6">
+        <div className="flex items-center gap-3 min-w-0">
+          {character.tokenImageUrl ? (
+            <img
+              src={character.tokenImageUrl}
+              alt={character.name}
+              className="w-12 h-12 shrink-0 rounded-full border-2 border-moss-green/30 object-cover"
+            />
+          ) : (
+            <div className="p-2 shrink-0 rounded-lg bg-moss-green/10">
+              <User className="w-6 h-6 text-brand-ink" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <h2 className="text-2xl font-bold text-brand-ink">{character.name}</h2>
+            <p className="text-sm text-stone-gray">{entry.label}</p>
+          </div>
+        </div>
+        {onEdit && (
+          <Button onClick={onEdit} icon={Edit}>
+            Edit
+          </Button>
+        )}
+      </div>
+
+      {definition === null || reading === null ? (
+        <p className="text-center py-12 text-stone-gray">This game system&apos;s sheet has not loaded yet.</p>
+      ) : (
+        <>
+          <div className="space-y-4">
+            {definition.sheet.sections.map((section) => sectionOf(section, reading))}
+          </div>
+          <footer className="mt-6 pt-4 border-t border-moss-green/20 space-y-1 text-xs text-stone-gray">
+            <p>{`${definition.name} ${definition.version} · Licence: ${definition.licence.name}`}</p>
+            {definition.licence.notice !== undefined && <p className="whitespace-pre-wrap">{definition.licence.notice}</p>}
+          </footer>
+        </>
+      )}
+      {menu}
+    </div>
+  );
+};
+
+export default PackageSheetView;

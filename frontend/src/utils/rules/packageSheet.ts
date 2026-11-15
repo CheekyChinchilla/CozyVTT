@@ -3,7 +3,9 @@
  * The formulas of a game system package, read once, and what they come to
  * over a character's sheet: every computed field, every maximum a formula
  * gives, the number a roll is held against and the number a placeholder in
- * a roll's dice stands for.
+ * a roll's dice stands for; and how a roll's dice text writes its
+ * placeholders, which the server's package reader and the page both find
+ * by this file.
  *
  * ---------------------------------------------------------------------------
  * DUPLICATED FILE — these two copies must stay byte-for-byte identical:
@@ -106,6 +108,24 @@ export function packageResourceStores(resource: { max?: PackageResourceMax; temp
   if (resource.max === undefined) stores.add('maximum');
   if (resource.temporary === true) stores.add('temporary');
   return stores;
+}
+
+/** A placeholder in a roll's dice text: braces around what it names, with nothing inside them that is a brace. */
+const PLACEHOLDER = /\{([^{}]*)\}/g;
+
+/** What the placeholders of a dice text name, each once, in the order they are written. */
+export function dicePlaceholders(source: string): string[] {
+  return [...new Set([...source.matchAll(PLACEHOLDER)].map((match) => match[1]))];
+}
+
+/** A dice text with `value` in place of each placeholder. */
+export function diceWithPlaceholders(source: string, value: string): string {
+  return source.replace(PLACEHOLDER, value);
+}
+
+/** A dice text with the number `valueOf` gives for each placeholder in its place. */
+export function diceWithValues(source: string, valueOf: (placeholder: string) => number): string {
+  return source.replace(PLACEHOLDER, (_whole, placeholder: string) => String(valueOf(placeholder)));
 }
 
 /** A character's sheet as stored: one object keyed by the ids of the package's parts. */
