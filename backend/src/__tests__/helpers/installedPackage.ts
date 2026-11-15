@@ -38,6 +38,18 @@ export async function storePackageRow(id: string, options: InstallOptions = {}):
   await prisma.installedGameSystem.upsert({ where: { id }, create: { id, ...row }, update: row });
 }
 
+/**
+ * Writes the example package's row under an id the reader refuses, as a
+ * database edited by hand could hold, and asks the loader to load it.
+ */
+export async function storeRowUnderRefusedId(id: string): Promise<void> {
+  const read = packageOf('refused-id-stand-in');
+  const definition = { ...read.definition, id };
+  const row = { builtIn: false, enabled: true, name: definition.name, version: definition.version, definition: toJson(definition), checksum: read.checksum };
+  await prisma.installedGameSystem.upsert({ where: { id }, create: { id, ...row }, update: row });
+  await reloadInstalledSystem(id);
+}
+
 /** Installs the package, or replaces the one of that id, and loads it. Answers its registry entry. */
 export async function installPackage(id: string, options: InstallOptions = {}): Promise<PackageSystemEntry> {
   await storePackageRow(id, options);

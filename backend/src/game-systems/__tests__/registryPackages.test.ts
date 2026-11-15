@@ -13,6 +13,15 @@ import {
 } from '../registry';
 import { SUPPORTED_GAME_SYSTEMS } from '../index';
 
+/** The example's entry under an id the reader would refuse, built past the reader. */
+function entryUnder(id: string): PackageSystemEntry {
+  const read = readSystemPackage(bytesOf(exampleCopy()));
+  if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+  const made = packageEntry({ ...read.definition, id });
+  if (!made.ok) throw new Error(`refused: ${JSON.stringify(made.issues)}`);
+  return made.entry;
+}
+
 function entryOf(id: string, change: (pkg: ReturnType<typeof exampleCopy>) => void = () => {}): PackageSystemEntry {
   const pkg = exampleCopy();
   put(pkg, 'id', id);
@@ -52,15 +61,16 @@ describe('a package the registry holds', () => {
     expect(builtInEntries().map((entry) => entry.id)).toEqual([...SUPPORTED_GAME_SYSTEMS]);
   });
 
-  it('is found by an id named as a member of every object, and such a name finds nothing when it is not held', () => {
+  it('finds nothing by an id named as a member of every object, and holds an entry under one only by its own id', () => {
     for (const id of ['constructor', 'toString', 'hasOwnProperty', 'valueOf', '__proto__', 'prototype']) {
       expect(systemEntry(id)).toBe(NO_SYSTEM);
       expect(systemIsHeld(id)).toBe(false);
       expect(systemIsOffered(id)).toBe(false);
     }
-    // The reader takes these two as package ids today.
-    const constructor = entryOf('constructor');
-    const prototype = entryOf('prototype');
+    // The reader refuses these two as package ids; held directly, the Map
+    // still finds each by its own id alone.
+    const constructor = entryUnder('constructor');
+    const prototype = entryUnder('prototype');
     holdPackages([{ entry: constructor, enabled: true, rowChecksum: null }, { entry: prototype, enabled: false, rowChecksum: null }]);
     expect(systemEntry('constructor')).toBe(constructor);
     expect(systemEntry('prototype')).toBe(prototype);

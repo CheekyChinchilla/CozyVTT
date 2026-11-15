@@ -12,7 +12,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import {
   prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
-import { installPackage, storePackageRow, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { installPackage, storePackageRow, uninstallPackage, storeRowUnderRefusedId } from '../../__tests__/helpers/installedPackage';
 import { put, push } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { GAME_SYSTEM_NOT_SUPPORTED } from '../../game-systems';
 import { FLEXIBLE_MAX_ROWS, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_SHORT_TEXT_MAX } from '../../validators/game-systems/sheetLimits';
@@ -288,16 +288,17 @@ describe('the game system a new character may name', () => {
     expect(mismatch.body.error).toBe('Game System Mismatch');
   });
 
-  it('is a package whose id is the name of a member every object has, once it is installed, and not before', async () => {
+  it('is never an id that is the name of a member every object has, even with a row stored under it', async () => {
     const before = await player.agent.post('/api/characters').send({ name: 'Maren Tolk', gameSystem: MEMBER_NAMED });
     expect(before.status).toBe(400);
     expect(before.body).toEqual(NOT_SUPPORTED);
 
-    await installPackage(MEMBER_NAMED);
+    // The reader refuses such an id, so a row written under it straight into
+    // the database is never loaded.
+    await storeRowUnderRefusedId(MEMBER_NAMED);
     const after = await player.agent.post('/api/characters').send({ name: 'Maren Tolk', gameSystem: MEMBER_NAMED, data: { grit: 40 } });
-    expect(after.status).toBe(201);
-    expect(after.body.character.gameSystem).toBe(MEMBER_NAMED);
-    expect(after.body.character.data).toEqual({ name: 'Maren Tolk', playerName: 'Maren\'s Player', grit: 40 });
+    expect(after.status).toBe(400);
+    expect(after.body).toEqual(NOT_SUPPORTED);
   });
 
   it('keeps a disabled package\'s character working: read, saved, copied and moved into a campaign on it', async () => {

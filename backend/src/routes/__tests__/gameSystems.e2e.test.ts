@@ -11,7 +11,7 @@
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { installPackage, storePackageRow, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { installPackage, storePackageRow, uninstallPackage, storeRowUnderRefusedId } from '../../__tests__/helpers/installedPackage';
 import { put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
 import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
@@ -184,13 +184,14 @@ describe('GET /api/game-systems/:id/definition', () => {
     expect(String(res.headers.etag)).not.toContain(checksum);
   });
 
-  it('sends a package whose id is the name of a member every object has, once it is installed', async () => {
+  it('sends nothing for an id that is the name of a member every object has, even with a row stored under it', async () => {
     expect((await stranger.agent.get(`/api/game-systems/${MEMBER_NAMED}/definition`)).status).toBe(404);
-    const installed = await installPackage(MEMBER_NAMED);
+    // The reader refuses such an id, so a row written under it straight into
+    // the database is never loaded.
+    await storeRowUnderRefusedId(MEMBER_NAMED);
     const res = await stranger.agent.get(`/api/game-systems/${MEMBER_NAMED}/definition`);
-    expect(res.status).toBe(200);
-    expect(res.body.id).toBe(MEMBER_NAMED);
-    expect(res.headers.etag).toBe(`"${installed.checksum}"`);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual(NOT_FOUND);
   });
 
   describe('of a disabled package', () => {

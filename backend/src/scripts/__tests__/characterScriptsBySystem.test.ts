@@ -337,9 +337,9 @@ describe('validate:characters names the game systems', () => {
     expect(one.systemBreakdown).toEqual({ FANTASY_D20: { total: 1, valid: 1, invalid: 0 } });
   });
 
-  it('judges a character of an installed package by the package, under an id that is the name of a member every object has', async () => {
+  it('judges a character of an installed package by the package', async () => {
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
-    const PACKAGE = 'constructor';
+    const PACKAGE = 'tide-flats';
     await uninstallPackage(PACKAGE);
     await installPackage(PACKAGE);
     try {
