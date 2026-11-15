@@ -7,10 +7,14 @@
  * (backend/src/game-systems/packageSchema.ts). The editor works on the
  * stored sheet itself, so every key it does not draw (one a later version
  * of the package dropped, the keys CozyVTT keeps on every sheet) goes back
- * as it was. Two kinds of key are never sent: a value a formula works out,
- * which the server works out again and never stores, and, from anyone but
- * the GM of the character's campaign, a part for the GM alone, which the
- * server keeps as stored whatever a player sends.
+ * as it was. A value a formula works out is never sent: the server works
+ * it out again and never stores it. A part for the GM alone is drawn and
+ * sent where the view draws it (`partsShown`): for the GM of the character's
+ * campaign, and wherever the sheet handed in holds its key, which the server
+ * sends to that GM alone. A GM's save replaces the whole sheet, so a part
+ * the GM was sent and the editor left out would be deleted; a player's
+ * sheet holds none, and the server keeps them as stored whatever a player
+ * sends.
  *
  * The sheet and the package are both a stranger's, so a key is read as the
  * object's own (`ownKeys`) and written into a new object, never through a
@@ -29,24 +33,19 @@ export function sheetParts(definition: SystemPackage): SheetPart[] {
   return definition.sheet.sections.flatMap((section): SheetPart[] => (section.type === 'group' ? section.fields : [section]));
 }
 
-/** Whether a part is drawn in the editor: a part for the GM alone only for the campaign's GM. */
-export function editorShows(readerIsGm: boolean): (part: SheetPart) => boolean {
-  return (part) => readerIsGm || part.gmOnly !== true;
-}
-
-/** The keys the editor never sends: those of the values a formula works out, and, for anyone but the campaign's GM, the parts for the GM alone. */
-function keysNotSent(definition: SystemPackage, readerIsGm: boolean): ReadonlySet<string> {
-  const shown = editorShows(readerIsGm);
+/** The keys the editor never sends: those of the values a formula works out, and of the parts it does not draw. */
+function keysNotSent(definition: SystemPackage, shown: (part: SheetPart) => boolean): ReadonlySet<string> {
   return new Set(sheetParts(definition).filter((part) => part.type === 'computed' || !shown(part)).map((part) => part.id));
 }
 
 /**
  * The sheet as the editor sends it: `data` without the keys it never sends,
+ * given which parts it draws (`partsShown` over the sheet it was handed),
  * every other key as it was and where it was. Anything that is no sheet is
  * an empty one. The editor starts from this, and a save sends this.
  */
-export function sheetSent(definition: SystemPackage, data: unknown, readerIsGm: boolean): EditedSheet {
-  const notSent = keysNotSent(definition, readerIsGm);
+export function sheetSent(definition: SystemPackage, data: unknown, shown: (part: SheetPart) => boolean): EditedSheet {
+  const notSent = keysNotSent(definition, shown);
   return Object.fromEntries([...ownKeys(data)].filter(([key]) => !notSent.has(key)));
 }
 

@@ -335,8 +335,11 @@ describe('the parts for the GM alone', () => {
     field(definition, 'luck').gmOnly = true;
   });
 
-  it('are neither shown to a player nor sent by one, even where the sheet passed in held them', async () => {
-    const { onSave } = edit({ ...FILLED, gm_notes: 'Owes the harbourmaster' }, {}, withSecretLuck());
+  // The server sends a GM-only key to the campaign's GM alone, so a
+  // player's sheet holds none.
+  it('are neither shown to a player nor sent by one, whose sheet holds none of them', async () => {
+    const { luck: _luck, ...playerSheet } = FILLED;
+    const { onSave } = edit(playerSheet, {}, withSecretLuck());
     expect(screen.queryByRole('textbox', { name: "GM's notes" })).toBeNull();
     expect(screen.queryByRole('spinbutton', { name: 'Luck' })).toBeNull();
     expect(screen.queryByText('GM only')).toBeNull();
@@ -345,7 +348,26 @@ describe('the parts for the GM alone', () => {
     const sheet = await saved(onSave);
     expect(sheet).not.toHaveProperty('gm_notes');
     expect(sheet).not.toHaveProperty('luck');
-    expect(sheet.motto).toBe('Mind the tide.');
+    expect(sheet).toEqual({ ...playerSheet, motto: 'Mind the tide.' });
+  });
+
+  // The GM's save replaces the whole sheet, so a part the editor left out
+  // would be deleted. A sheet that holds a GM-only key was sent to the GM.
+  it('are drawn and sent where the sheet handed in holds them, though the host does not say the reader is the GM', async () => {
+    const { onSave } = edit({ ...FILLED, gm_notes: 'Owes the harbourmaster' }, {}, withSecretLuck());
+    expect(within(region("GM's notes")).getByText('GM only')).toBeInTheDocument();
+    expect(textbox("GM's notes")).toHaveValue('Owes the harbourmaster');
+    expect(number('Luck')).toHaveValue(7);
+
+    type(textbox('Motto'), 'Mind the tide.');
+    expect(await saved(onSave)).toEqual({ ...FILLED, gm_notes: 'Owes the harbourmaster', motto: 'Mind the tide.' });
+  });
+
+  it('stay drawn while the GM empties one', async () => {
+    const { onSave } = edit({ ...FILLED, gm_notes: 'Owes the harbourmaster' }, {}, withSecretLuck());
+    type(number('Luck'), '');
+    expect(number('Luck')).toHaveValue(null);
+    expect(await saved(onSave)).not.toHaveProperty('luck');
   });
 
   it('are shown to the campaign\'s GM, marked, and saved with what the GM typed', async () => {

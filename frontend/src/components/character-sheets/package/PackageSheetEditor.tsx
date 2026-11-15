@@ -9,10 +9,11 @@
  *   that schema takes. A value a formula works out is read out, by the
  *   shared rules the server works it out by, and never sent. Every key the
  *   editor does not draw goes back as it was (sheetEdits.ts).
- * - A part for the GM alone is drawn and sent only for the GM of the
- *   character's campaign (`readerIsGm`, from the campaign role). A player
- *   neither sees one nor sends one, whatever the sheet handed in holds; the
- *   server keeps them as stored.
+ * - A part for the GM alone is drawn and sent where the view draws it: for
+ *   the GM of the character's campaign (`readerIsGm`, from the campaign
+ *   role), and wherever the sheet handed in holds its key, which the server
+ *   sends to that GM alone. A player's sheet holds none, so a player neither
+ *   sees one nor sends one; the server keeps them as stored.
  * - Like the other editors it tells its host when it has unsaved changes,
  *   keeps what is typed while a save is in flight, and calls `onDone` only
  *   once a save went through with nothing typed meanwhile. The host asks
@@ -34,8 +35,8 @@ import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { sameValue } from '@/utils/reapplyEdits';
 import Button from '@/components/ui/Button';
 import PortraitNotes from '../PortraitNotes';
-import { ownKeys, storedText, type SheetReading } from './sheetValues';
-import { editorShows, ownValue, sheetSent, withKey, type EditedSheet, type SheetEditing } from './sheetEdits';
+import { ownKeys, partsShown, storedText, type SheetReading } from './sheetValues';
+import { ownValue, sheetSent, withKey, type EditedSheet, type SheetEditing } from './sheetEdits';
 import { GroupEditor } from './sections/GroupEditor';
 import { TableEditor } from './sections/TableEditor';
 import { ListSectionEditor } from './sections/ListSectionEditor';
@@ -60,9 +61,10 @@ interface PackageSheetEditorProps {
   allowTokenPicture?: boolean;
   /**
    * Whether the editor is the GM of the character's campaign, from the
-   * campaign role: the parts for the GM alone are then drawn and sent. It
-   * decides only what is drawn and sent; the server decides who may change
-   * them.
+   * campaign role: the parts for the GM alone are then drawn and sent, the
+   * ones nothing is written in yet too. Without it, those the sheet handed
+   * in holds are. It decides only what is drawn and sent; the server
+   * decides who is sent them and who may change them.
    */
   readerIsGm?: boolean;
 }
@@ -98,7 +100,11 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
   allowTokenPicture = true,
   readerIsGm = false,
 }) => {
-  const [sheet, setSheet] = useState<EditedSheet>(() => sheetSent(definition, character.data, readerIsGm));
+  // Which parts are drawn and sent, by the sheet as it was handed in: a part
+  // the GM empties stays drawn.
+  const [handedIn] = useState(() => ownKeys(character.data));
+  const shown = useMemo(() => partsShown(definition, handedIn, readerIsGm), [definition, handedIn, readerIsGm]);
+  const [sheet, setSheet] = useState<EditedSheet>(() => sheetSent(definition, character.data, shown));
   // What the sheet was when last saved, or opened. Changes are measured against it.
   const [cleanSheet, setCleanSheet] = useState<EditedSheet>(sheet);
   // Always the current sheet, for reading once a save has finished.
@@ -144,7 +150,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
   }, []);
   const values = useMemo(() => formulas.over(sheet), [formulas, sheet]);
   const stored = useMemo(() => ownKeys(sheet), [sheet]);
-  const reading: SheetReading = { stored, values, shown: editorShows(readerIsGm), roll: null };
+  const reading: SheetReading = { stored, values, shown, roll: null };
   const editing: SheetEditing = { reading, change, nameField, nameMissing: askForName };
 
   const handleTokenImageChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -184,7 +190,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
       }
 
       // What the editor holds is what is sent, but never a key it does not send.
-      await onSave(sheetSent(definition, savedSheet, readerIsGm), true, newTokenImageUrl);
+      await onSave(sheetSent(definition, savedSheet, shown), true, newTokenImageUrl);
 
       // A picture that went up with this save is on the character now. Leave
       // the editor only if nothing else was changed while the save was in
