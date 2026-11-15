@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'util';
 import { REFUSED, bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
 import { PACKAGE_ISSUES_LISTED, readSystemPackage } from '../read';
 import { checkPresets } from '../presets';
+import { packageParts } from '../parts';
 import { sheetSchemaOf } from '../../../game-systems/packageSchema';
 import { PACKAGE_MAX_BYTES } from '../../game-systems/sheetLimits';
 import type { JsonValue } from '../canonical';
@@ -14,7 +15,7 @@ function changed(change: (pkg: { [key: string]: JsonValue }) => void): Buffer {
   return bytesOf(pkg);
 }
 
-/** A starting sheet with every part of the example filled in. */
+/** A starting sheet with every part of the example filled in but the one for the GM only. */
 const full: JsonValue = {
   themeColor: '#336699',
   name: 'Maren Tolk',
@@ -32,11 +33,10 @@ const full: JsonValue = {
   tools: [{ id: 'row-a', tool: 'Sounding line', condition: 'sound', edge: 2 }, { id: 'row-b' }],
   cargo: [{ id: 'item-a', text: 'Tar', checked: true }, { id: 'item-b', text: 'Oakum' }],
   story: 'Came down the coast in the autumn.',
-  gm_notes: 'Does not know the harbour master is her uncle.',
 };
 
 describe('the starting sheets of a package', () => {
-  it('may fill in every part of the sheet', () => {
+  it('may fill in every part of the sheet that is not for the GM only', () => {
     const result = readSystemPackage(changed((pkg) => put(pkg, 'presets.1.data', full)));
     expect(result.ok ? [] : result.issues).toEqual([]);
   });
@@ -60,7 +60,10 @@ describe('the starting sheets of a package', () => {
       const keepsAll = presets.every((preset) => {
         const parsed = schema.safeParse(preset.data);
         // A player's name is kept by the schema, and is the one thing a preset may not hold that a sheet does.
-        return parsed.success && isDeepStrictEqual(parsed.data, preset.data) && !('playerName' in (preset.data as object));
+        const keys = Object.keys(preset.data as object);
+        // Nor may one set a part for the GM only, which the sheet's schema keeps.
+        const setsGmOnly = packageParts(pkg as SystemPackage).some(({ part }) => part.gmOnly === true && keys.includes(part.id));
+        return parsed.success && isDeepStrictEqual(parsed.data, preset.data) && !keys.includes('playerName') && !setsGmOnly;
       });
       expect([refused.name, keepsAll]).toEqual([refused.name, refused.issues.length === 0]);
       expect([refused.name, checkPresets(pkg as SystemPackage).length === 0]).toEqual([refused.name, keepsAll]);

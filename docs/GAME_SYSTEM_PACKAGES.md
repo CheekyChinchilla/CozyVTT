@@ -409,7 +409,7 @@ Text in a preset is counted as everywhere in this guide: an emoji made of one sy
 
 Beside the parts, `data` may hold `themeColor`, the colour of the sheet's header, as a colour written like `#336699`.
 
-A file is not a valid package when a preset holds anything else: a key that is no part of the sheet, a value of the wrong kind or outside what its part allows, a row a `fixed` table does not have, a cell for a column the table does not have or for a `label` column, or a part of a resource that the resource does not keep. A preset holds exactly what a character's sheet would keep.
+A file is not a valid package when a preset holds anything else: a key that is no part of the sheet, a value of the wrong kind or outside what its part allows, a row a `fixed` table does not have, a cell for a column the table does not have or for a `label` column, or a part of a resource that the resource does not keep. A preset holds exactly what a character's sheet would keep. A preset cannot set a part marked `gmOnly`, whatever its kind (a field, a resource, a list, a table or a long text section): a starting sheet is shown to everyone who may read the package, and what is for the GM only is kept from everyone else.
 
 ## Limits
 
