@@ -1,9 +1,12 @@
 /**
  * The choices of a select on an installed game system's sheet: each of the
  * package's options by its label, and "Not chosen" first, which leaves the
- * sheet storing none. The sheet stores the chosen option's id. A stored id
- * the package does not offer shows as not chosen, and is kept until
- * another is chosen.
+ * sheet storing none. The sheet stores the chosen option's id.
+ *
+ * A stored value the package does not offer (an option a later version of
+ * the package dropped) shows as "(no longer offered)" and is kept until
+ * another is chosen. It cannot be chosen again: the server refuses a save
+ * holding it, so choosing "Not chosen" or an option has to be a change.
  *
  * An option's label is its text; each is told apart by its place in the
  * list, so no id of the package is written into the page.
@@ -26,21 +29,28 @@ interface OptionSelectProps {
 
 /** What "Not chosen" is told apart by. */
 const NONE = '';
+/** What a stored value the package does not offer is told apart by. */
+const NOT_OFFERED = 'not-offered';
 
 export const OptionSelect: React.FC<OptionSelectProps> = ({ options, value, onChange, id, 'aria-label': ariaLabel, className }) => {
   const chosen = typeof value === 'string' ? options.findIndex((option) => option.id === value) : -1;
+  const notOffered = value !== undefined && chosen === -1;
+  const selected = chosen !== -1 ? String(chosen) : notOffered ? NOT_OFFERED : NONE;
   return (
     <select
       id={id}
       aria-label={ariaLabel}
-      value={chosen === -1 ? NONE : String(chosen)}
+      value={selected}
       onChange={(event) => {
-        const place = event.target.value === NONE ? -1 : Number(event.target.value);
+        const picked = event.target.value;
+        if (picked === NOT_OFFERED) return;
+        const place = picked === NONE ? -1 : Number(picked);
         onChange(Number.isInteger(place) ? options[place]?.id : undefined);
       }}
       className={className}
     >
       <option value={NONE}>Not chosen</option>
+      {notOffered && <option value={NOT_OFFERED} disabled>(no longer offered)</option>}
       {options.map((option, index) => (
         <option key={index} value={String(index)}>{option.label}</option>
       ))}

@@ -200,7 +200,7 @@ describe('the editor of an installed game system\'s sheet', () => {
   it('sends no number outside its field\'s bounds, and settles one typed there as the box is left', async () => {
     const { onSave } = edit();
     type(number('Grit'), '150');
-    type(number('Luck'), '7.5');
+    type(number('Luck'), '7.6');
     type(number('Tools 1, Edge'), '25');
     type(number('Strain, current'), '-1');
     expect(number('Grit')).toHaveAttribute('aria-invalid', 'true');
@@ -219,7 +219,8 @@ describe('the editor of an installed game system\'s sheet', () => {
     expect(number('Grit')).not.toHaveAttribute('aria-invalid');
 
     const second = await saved(onSave, 2);
-    expect(second).toMatchObject({ grit: 99, luck: 7, strain: { current: 0 } });
+    // A whole number box moves to the nearest whole number.
+    expect(second).toMatchObject({ grit: 99, luck: 8, strain: { current: 0 } });
     expect((second.tools as Sheet[])[0].edge).toBe(20);
   });
 
@@ -392,18 +393,32 @@ describe('the parts for the GM alone', () => {
 
 describe('each kind of box', () => {
   it('offers a select\'s choices by their labels, and stores the chosen id or none', async () => {
-    const { onSave } = edit({ ...FILLED, calling: 'rusty' });
+    const { onSave } = edit();
     const calling = select('Calling');
     expect([...calling.querySelectorAll('option')].map((option) => option.textContent)).toEqual(['Not chosen', 'Shipwright', 'Chandler', 'Pilot']);
     // Told apart by their places: no id of the package is written into the page.
     expect([...calling.querySelectorAll('option')].map((option) => option.value)).toEqual(['', '0', '1', '2']);
-    expect(calling).toHaveValue('');
-    expect((await saved(onSave)).calling).toBe('rusty');
+    expect((calling as HTMLSelectElement).selectedOptions[0]).toHaveTextContent('Pilot');
 
     choose(calling, 'Chandler');
-    expect((await saved(onSave, 2)).calling).toBe('chandler');
+    expect((await saved(onSave)).calling).toBe('chandler');
     choose(calling, 'Not chosen');
-    expect(await saved(onSave, 3)).not.toHaveProperty('calling');
+    expect(await saved(onSave, 2)).not.toHaveProperty('calling');
+  });
+
+  // The server refuses a save holding an id the package does not offer, so
+  // the player must be able to choose another, or none.
+  it('shows a stored choice the package no longer offers as such, kept until another is chosen', async () => {
+    const { onSave } = edit({ ...FILLED, calling: 'rusty' });
+    const calling = select('Calling') as HTMLSelectElement;
+    const kept = calling.selectedOptions[0];
+    expect(kept).toHaveTextContent('(no longer offered)');
+    expect(kept).toBeDisabled();
+    expect((await saved(onSave)).calling).toBe('rusty');
+
+    choose(calling, 'Not chosen');
+    expect(await saved(onSave, 2)).not.toHaveProperty('calling');
+    expect(screen.queryByRole('option', { name: '(no longer offered)' })).toBeNull();
   });
 
   it('edits only the parts of a resource the sheet stores, and reads out a maximum the package gives', async () => {

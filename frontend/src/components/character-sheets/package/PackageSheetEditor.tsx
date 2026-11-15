@@ -8,7 +8,8 @@
  *   schema for the package decides what is kept. Each box is held to what
  *   that schema takes. A value a formula works out is read out, by the
  *   shared rules the server works it out by, and never sent. Every key the
- *   editor does not draw goes back as it was (sheetEdits.ts).
+ *   editor does not draw is sent back as it was, for the schema to keep or
+ *   drop (sheetEdits.ts).
  * - A part for the GM alone is drawn and sent where the view draws it: for
  *   the GM of the character's campaign (`readerIsGm`, from the campaign
  *   role), and wherever the sheet handed in holds its key, which the server

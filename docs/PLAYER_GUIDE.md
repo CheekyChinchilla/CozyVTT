@@ -671,7 +671,7 @@ When you edit a character of an installed game system, each field is a box of it
 | In the editor | What it does |
 |---|---|
 | A number box | Takes only the numbers the game system allows, and only whole numbers in some boxes. A number outside them is not kept: the box says which numbers it takes, and moves to the nearest one when you leave it. Empty the box to leave the value blank. |
-| A list of choices | Offers the game system's choices. **Not chosen** leaves it blank. |
+| A list of choices | Offers the game system's choices. **Not chosen** leaves it blank. A choice the game system no longer offers shows as **(no longer offered)**, and the sheet can't be saved until you pick another or **Not chosen**. |
 | Numbers worked out for you | Shown as they come to, with no box: they follow what you type. |
 | A value that is spent and regained | You type what is left, and its temporary points where it has them. Where the game system sets the most it can be, that is shown beside it; otherwise you type it too. |
 | A table | Where the game system names the rows, you fill in the boxes of each row. In any other table, **Add Row** adds a row, the arrows move a row up or down, and the bin removes it. |

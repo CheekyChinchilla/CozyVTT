@@ -5,16 +5,17 @@
  * The sheet is stored flat, one key for each field or section by its id,
  * and the server's schema for the package decides what is kept
  * (backend/src/game-systems/packageSchema.ts). The editor works on the
- * stored sheet itself, so every key it does not draw (one a later version
- * of the package dropped, the keys CozyVTT keeps on every sheet) goes back
- * as it was. A value a formula works out is never sent: the server works
- * it out again and never stores it. A part for the GM alone is drawn and
- * sent where the view draws it (`partsShown`): for the GM of the character's
- * campaign, and wherever the sheet handed in holds its key, which the server
- * sends to that GM alone. A GM's save replaces the whole sheet, so a part
- * the GM was sent and the editor left out would be deleted; a player's
- * sheet holds none, and the server keeps them as stored whatever a player
- * sends.
+ * stored sheet itself, so every key it does not draw is sent back as it
+ * was, and the schema decides: it keeps the keys CozyVTT keeps on every
+ * sheet, and drops a key the package has no part for, such as one a later
+ * version of the package dropped. A value a formula works out is never
+ * sent: the server works it out again and never stores it. A part for the
+ * GM alone is drawn and sent where the view draws it (`partsShown`): for
+ * the GM of the character's campaign, and wherever the sheet handed in
+ * holds its key, which the server sends to that GM alone. A GM's save
+ * replaces the whole sheet, so a part the GM was sent and the editor left
+ * out would be deleted; a player's sheet holds none, and the server keeps
+ * them as stored whatever a player sends.
  *
  * The sheet and the package are both a stranger's, so a key is read as the
  * object's own (`ownKeys`) and written into a new object, never through a
