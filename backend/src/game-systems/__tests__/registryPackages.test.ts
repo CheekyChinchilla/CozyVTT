@@ -95,6 +95,18 @@ describe('a package the registry holds', () => {
     expect(() => { (held.definition as { name: string }).name = 'Other'; }).toThrow(TypeError);
   });
 
+  it('has rules and a set of starting sheets nothing can change', () => {
+    holdPackages([{ entry: entryOf('tide-flats'), enabled: true, rowChecksum: null }]);
+    const held = systemEntry('tide-flats');
+    if (held.kind !== 'package') throw new Error('not held');
+    expect(Object.isFrozen(held.rules)).toBe(true);
+    expect(Object.isFrozen(held.rules.gmOnlyFields)).toBe(true);
+    expect(held.rules.hitPoints).not.toBeNull();
+    expect(Object.isFrozen(held.rules.hitPoints)).toBe(true);
+    expect(Object.isFrozen(held.templates)).toBe(true);
+    expect(() => { (held.rules.gmOnlyFields as string[]).push('anything'); }).toThrow(TypeError);
+  });
+
   it('never takes the place of a built-in system', () => {
     const entry = { ...entryOf('tide-flats'), id: SUPPORTED_GAME_SYSTEMS[0] } as PackageSystemEntry;
     expect(() => holdPackages([{ entry, enabled: true, rowChecksum: null }])).toThrow();

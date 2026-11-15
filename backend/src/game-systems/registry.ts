@@ -278,11 +278,28 @@ function frozen<T>(value: T): T {
   return value;
 }
 
+/**
+ * `value` frozen where it is plain data: an object made by `{}` or an array,
+ * and what they hold, deeply. A function, a class instance (the Zod sheet
+ * schema, a Map) and whatever is already frozen are left as they are:
+ * freezing the first two would not stop them being changed or could break
+ * them, and a frozen object is frozen already.
+ */
+function frozenPlain<T>(value: T): T {
+  if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return value;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return value;
+  for (const inner of Object.values(value)) frozenPlain(inner);
+  return Object.freeze(value);
+}
+
 /** What the registry keeps of a package: the entry and its definition, which nothing may change after. */
 function kept(id: string, held: HeldPackage): HeldPackage {
   if (held.entry.id !== id) throw new Error('A package is held under its own id');
   if (isBuiltInSystemId(id)) throw new Error('A package cannot take the id of a game system CozyVTT ships');
   frozen(held.entry.definition);
+  // The rules, the list of the GM's keys, the hit points and the set of starting sheets are plain data too.
+  frozenPlain(held.entry);
   return Object.freeze({ entry: Object.freeze(held.entry), enabled: held.enabled, rowChecksum: held.rowChecksum });
 }
 
