@@ -180,23 +180,34 @@ function entryName(entry: unknown): string | null {
 }
 
 /**
- * A field's place on the sheet in words, for telling the user what changed:
- * "Inventory › Torch › Quantity". A list entry is named by its own name in
- * `sheet` where it has one, and by its position otherwise.
+ * What a sheet calls the part at `path` (a key, or a list entry's place,
+ * and every step before it), given the sheet's value there; null where the
+ * words of the key, or the entry's own name, say it. A sheet whose keys are
+ * not words a player reads gives one: an installed game system's labels.
  */
-export function describePath(path: EditPath, sheet: unknown): string {
+export type PathLabel = (path: EditPath, value: unknown) => string | null;
+
+/**
+ * A field's place on the sheet in words, for telling the user what changed:
+ * "Inventory › Torch › Quantity". Each step is what `labelOf` calls it where
+ * it is given and names it; otherwise a list entry is named by its own name
+ * in `sheet` where it has one, and by its position, and a key by its words.
+ */
+export function describePath(path: EditPath, sheet: unknown, labelOf?: PathLabel): string {
   const parts: string[] = [];
   let node: unknown = sheet;
-  for (const segment of path) {
+  path.forEach((segment, at) => {
+    let words: string;
     if (typeof segment === 'number') {
       const entry = Array.isArray(node) ? node[segment] : undefined;
-      parts.push(entryName(entry) ?? `Entry ${segment + 1}`);
+      words = entryName(entry) ?? `Entry ${segment + 1}`;
       node = entry;
     } else {
-      parts.push(fieldWords(segment));
+      words = fieldWords(segment);
       node = isPlain(node) ? node[segment] : undefined;
     }
-  }
+    parts.push(labelOf?.(path.slice(0, at + 1), node) ?? words);
+  });
   return parts.join(' › ');
 }
 
