@@ -32,15 +32,23 @@ export default function GameSystemBadge({
   const label = known
     ? showFull ? entry.label : entry.shortLabel
     : gameSystem ? UNSUPPORTED_SYSTEM_LABEL : FLEXIBLE_SYSTEM_LABEL;
+  // A package's name is a stranger's text and goes nowhere but text content:
+  // its short label is shown, and its full name read out in place of it.
+  const packageShort = entry.kind === 'package' && !showFull && entry.label !== entry.shortLabel;
 
   return (
     <span
       className={`inline-flex items-center rounded-full px-2.5 py-0.5 border
                  ${colors.bg} ${colors.text} ${colors.border}
                  ${size === 'sm' ? 'text-xs' : size === 'lg' ? 'text-sm font-medium' : 'text-xs font-medium'}`}
-      title={known && !showFull ? entry.label : undefined}
+      title={entry.kind === 'builtIn' && !showFull ? entry.label : undefined}
     >
-      {label}
+      {packageShort ? (
+        <>
+          <span aria-hidden="true">{label}</span>
+          <span className="sr-only">{entry.label}</span>
+        </>
+      ) : label}
     </span>
   );
 }

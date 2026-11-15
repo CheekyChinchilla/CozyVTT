@@ -34,13 +34,18 @@ describe('GameSystemBadge', () => {
     expect(badge.className).toContain('text-ink-muted');
   });
 
-  it('shows an installed package by its short label and tint, its name in full on hover', () => {
+  // A package's text is only ever text content: its full name is read out
+  // as text, never put in a title.
+  it('shows an installed package by its short label and tint, and reads its name in full', () => {
     holdListedSystems([...BUILT_IN_ROWS, exampleRow({ tint: 'amber' })]);
-    render(<GameSystemBadge gameSystem={EXAMPLE_ID} />);
-    const badge = screen.getByText('B&B');
+    const { container } = render(<GameSystemBadge gameSystem={EXAMPLE_ID} />);
+    const shown = screen.getByText('B&B');
+    expect(shown.getAttribute('aria-hidden')).toBe('true');
+    const badge = shown.parentElement!;
     expect(badge.className).toContain('text-warning-ink');
     expect(badge.className).toContain('bg-warning/10');
-    expect(badge.getAttribute('title')).toBe('Brine & Bellows');
+    expect(screen.getByText('Brine & Bellows').className).toContain('sr-only');
+    expect(container.querySelector('[title]')).toBeNull();
   });
 
   it('shows an installed package by its name in full when asked, plain where it names no tint', () => {
