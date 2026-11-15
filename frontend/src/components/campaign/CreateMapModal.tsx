@@ -12,6 +12,7 @@ import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, CreateMapRequest } from '@/types';
 import { AssetType } from '@/types';
 import { diagonalRuleNote } from '@/constants/game-systems';
+import { systemEntry } from '@/game-systems/registry';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
@@ -29,6 +30,8 @@ import MapDimensionField from './MapDimensionField';
 interface CreateMapModalProps {
   isOpen: boolean;
   campaignId: string;
+  /** The campaign's game system, whose diagonal rule the map starts on. */
+  gameSystem: string | null;
   onClose: () => void;
   /** The map made, and for a drawn map the picture uploaded for it. */
   onCreated: (map: CampaignMap, drawnPicture?: Asset) => void;
@@ -50,9 +53,12 @@ const count = (n: number) => n.toLocaleString('en-US');
 export default function CreateMapModal({
   isOpen,
   campaignId,
+  gameSystem,
   onClose,
   onCreated,
 }: CreateMapModalProps) {
+  // A system with no rule of its own starts on Flat.
+  const systemDiagonalRule = systemEntry(gameSystem).diagonalRule ?? 'flat';
   // From a picture, or drawn in CozyVTT.
   const [making, setMaking] = useState<'picture' | 'drawing'>('picture');
   const drawing = making === 'drawing';
@@ -71,7 +77,7 @@ export default function CreateMapModal({
   const [gridSize, setGridSize] = useState(50);
   const [feetPreset, setFeetPreset] = useState<'5' | '10' | 'custom'>('5');
   const [feetCustom, setFeetCustom] = useState(5);
-  const [diagonalRule, setDiagonalRule] = useState<'flat' | 'alternating'>('flat');
+  const [diagonalRule, setDiagonalRule] = useState<'flat' | 'alternating'>(systemDiagonalRule);
 
   // Preview zoom (1 = fit-to-preview, higher zooms in)
   const [previewZoom, setPreviewZoom] = useState(1);
@@ -100,13 +106,13 @@ export default function CreateMapModal({
       setGridSize(50);
       setFeetPreset('5');
       setFeetCustom(5);
-      setDiagonalRule('flat');
+      setDiagonalRule(systemDiagonalRule);
       setPreviewZoom(1);
       setDetectedGrid(null);
       setIsDetecting(false);
       setError(null);
     }
-  }, [isOpen]);
+  }, [isOpen, systemDiagonalRule]);
 
   // When the map image changes, attempt to auto-detect the grid
   useEffect(() => {

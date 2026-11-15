@@ -586,6 +586,7 @@ export default function MapManager({ isOpen, onClose }: MapManagerProps) {
       <CreateMapModal
         isOpen={createModalOpen}
         campaignId={campaign.id}
+        gameSystem={campaign.gameSystem}
         onClose={() => setCreateModalOpen(false)}
         onCreated={handleCreated}
       />
