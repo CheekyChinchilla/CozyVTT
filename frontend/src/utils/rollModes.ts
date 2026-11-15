@@ -21,12 +21,22 @@ export const ROLL_MODES: readonly RollMode[] = ['normal', 'advantage', 'disadvan
 // (systemSupportsAdvantage), so a roll there is always Normal, and it takes
 // the standard names.
 export function getModeLabels(gameSystem: string | null): Record<RollMode, string> {
-  return systemEntry(gameSystem).rollModes ?? STANDARD_ROLL_MODE_LABELS;
+  return rollModesAtTheTable(gameSystem) ?? STANDARD_ROLL_MODE_LABELS;
 }
 
 /** Whether the system rolls a d20 twice for advantage or disadvantage, so the selector is shown. */
 export function systemSupportsAdvantage(gameSystem: string | null): boolean {
-  return systemEntry(gameSystem).rollModes !== null;
+  return rollModesAtTheTable(gameSystem) !== null;
+}
+
+/**
+ * The roll modes the table rolls by. An installed package's are its entry's
+ * answer, but the table rolls a package as no system until it learns a
+ * package's rules, so it has none here yet.
+ */
+function rollModesAtTheTable(gameSystem: string | null): Record<RollMode, string> | null {
+  const entry = systemEntry(gameSystem);
+  return entry.kind === 'package' ? null : entry.rollModes;
 }
 
 /**
