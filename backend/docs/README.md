@@ -137,6 +137,13 @@ must be one of its documented paths, and the header of `redocly.yaml` must say
 how many lint rules it turns off. `keepInStep.test.ts` checks the YAML's list
 of the kinds of thing that can use an asset against the code.
 
+Two more tests hold a document to the code. `backend/src/validators/systemPackage/__tests__/guide.test.ts`
+holds the package authors' guide (`docs/GAME_SYSTEM_PACKAGES.md`) to the
+reader: its limits, keys, examples and rules. `defences.test.ts`, beside it,
+holds the index of defences against a hostile package file in
+`docs/ARCHITECTURE.md`: every file it names exists, each defence names a
+test file, and every test file of the reader is named.
+
 ### Validate
 
 ```bash

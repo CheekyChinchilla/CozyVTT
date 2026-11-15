@@ -2,7 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { PACKAGE_LONGEST_LIST, PACKAGE_WIDEST_OBJECT, readSystemPackage } from '../read';
 import {
-  PACKAGE_DICE_CHECKS, PACKAGE_PIECES, PACKAGE_RESERVED_IDS, PACKAGE_RESOURCE_PARTS, PACKAGE_SHAPES, PACKAGE_TINTS, SystemPackageSchema,
+  PACKAGE_DICE_CHECKS, PACKAGE_PIECES, PACKAGE_RESERVED_IDS, PACKAGE_RESERVED_PACKAGE_IDS, PACKAGE_RESOURCE_PARTS, PACKAGE_SHAPES, PACKAGE_TINTS,
+  SystemPackageSchema,
 } from '../schema';
 import { parseDiceExpression } from '../../../utils/dice-parser';
 import * as limits from '../../game-systems/sheetLimits';
@@ -45,6 +46,20 @@ describe('the package authors\' guide', () => {
     expect(readSystemPackage(Buffer.from(printed[1], 'utf8'))).toMatchObject({ ok: true });
   });
 
+  it('says a key written twice in one object is refused, an escape read as the key it spells, as they are', () => {
+    const row = /^\| No object writes the same key twice \| `(.+?)` in one object\. .+ `"(.+?)"` beside `"label"` is the same key twice \|$/m.exec(section('## The file'));
+    if (!row) throw new Error('the guide has no rule for a key written twice');
+    const [, twice, escaped] = row;
+    expect(escaped).toBe('\\u006cabel');
+    const example = exampleBytes.toString('utf8');
+    const repeated = { ok: false, issues: [{ path: 'sheet.sections.0.fields.0.label', reason: 'This key is written more than once in its object.' }] };
+    for (const written of [twice, `"label": "Name", "${escaped}": "Might"`]) {
+      const text = example.replace('"label": "Name"', written);
+      expect(text).not.toBe(example);
+      expect(readSystemPackage(Buffer.from(text, 'utf8'))).toEqual(repeated);
+    }
+  });
+
   it('gives every limit as the code has it', () => {
     const rows = new Map(
       [...section('## Limits').matchAll(/^\| (.+?) \| (.+?) \|$/gm)].map((row) => [row[1], row[2]] as const),
@@ -83,6 +98,15 @@ describe('the package authors\' guide', () => {
   it('names every key a package has at the top', () => {
     const named = [...section('## The keys of a package').matchAll(/^\| `(\w+)` \|/gm)].map((row) => row[1]);
     expect(named.sort()).toEqual(Object.keys(SystemPackageSchema.shape).sort());
+  });
+
+  it('lists every word a package cannot take for its own id', () => {
+    const row = /^\| `id` \| required \| (.+) \|$/m.exec(section('## The keys of a package'));
+    if (!row) throw new Error('the guide has no row for a package\'s id');
+    const words = /(\w+) words CozyVTT uses for other things are also refused: (.+)\.$/.exec(row[1]);
+    if (!words) throw new Error('the guide lists no words a package id cannot be');
+    expect([...words[2].matchAll(/`([a-z]+)`/g)].map((match) => match[1])).toEqual([...PACKAGE_RESERVED_PACKAGE_IDS]);
+    expect(words[1]).toBe(['Seven', 'Eight', 'Nine', 'Ten'][PACKAGE_RESERVED_PACKAGE_IDS.length - 7]);
   });
 
   it('lists the tints, the dice checks, the ids kept back and the parts of a resource', () => {

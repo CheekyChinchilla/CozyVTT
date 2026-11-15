@@ -20,6 +20,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD
 import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
 import { REFUSED, bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { largePackageFile } from '../../validators/systemPackage/__fixtures__/largePackage';
+import { fixedTablesPackage, fullPresetsPackage } from '../../validators/systemPackage/__fixtures__/maximalPackages';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { canonicalJson, definitionChecksum, packageChecksum } from '../../validators/systemPackage/canonical';
 import * as reader from '../../validators/systemPackage/read';
@@ -776,6 +777,52 @@ describe('PUT /api/admin/game-systems/:id', () => {
   });
 });
 
+describe('a file as large as a package can be', () => {
+  /**
+   * The most a request that carries the largest legal file may take, and the
+   * most the heap may grow across it. The slowest, an update, takes about
+   * 1.2 s on a developer's machine and up to 3.3 s with every core busy and
+   * coverage on; its heap grows by up to 60 MB.
+   */
+  const TIME_MS = 10_000;
+  const HEAP_BYTES = 200 * 1024 * 1024;
+
+  const files: [string, (id: string, version?: string) => Buffer][] = [
+    ['four tables of 500 fixed rows with 50 labels each', fixedTablesPackage],
+    ['starting sheets that fill a table of 49 columns', fullPresetsPackage],
+  ];
+
+  it.each(files)('%s: previewed, imported, previewed as an update and updated, each in bounded time and memory', async (_name, make) => {
+    const id = newId();
+    const steps: [string, () => request.Test, number][] = [
+      ['preview', () => send(admin, 'post', `${ROOT}/preview`, make(id)), 200],
+      ['import', () => send(admin, 'post', ROOT, make(id)), 201],
+      // The installed package is read from its row, and compared.
+      ['preview of an update', () => send(admin, 'post', `${ROOT}/preview`, make(id, '1.0.1')), 200],
+      ['update', () => send(admin, 'put', `${ROOT}/${id}`, make(id, '1.0.1')), 200],
+    ];
+    const bodies: Record<string, Json> = {};
+    for (const [step, call, status] of steps) {
+      // The heap's growth across the request, whatever a collection inside it
+      // freed: a reading can be too low, and never too high.
+      const heapBefore = process.memoryUsage().heapUsed;
+      const started = Date.now();
+      const res = await call();
+      const took = Date.now() - started;
+      const grew = process.memoryUsage().heapUsed - heapBefore;
+      expect({ step, status: res.status }).toEqual({ step, status });
+      expect({ step, inTime: took < TIME_MS, took }).toEqual({ step, inTime: true, took });
+      expect({ step, inMemory: grew < HEAP_BYTES, grew }).toEqual({ step, inMemory: true, grew });
+      bodies[step] = res.body as Json;
+    }
+    expect(bodies.preview).toMatchObject({ ok: true, summary: { id, version: '1.0.0', installed: null } });
+    const none = { added: [], removed: [], changed: [], gmOnlyChanged: [] };
+    expect(bodies['preview of an update']).toMatchObject({ ok: true, summary: { version: '1.0.1', installed: { version: '1.0.0', changes: none, updateRefused: false } } });
+    expect(bodies.update).toMatchObject({ message: 'Game system updated', changes: none, system: { id, version: '1.0.1' } });
+    expect((await stored(id))?.version).toBe('1.0.1');
+  });
+});
+
 describe('PATCH /api/admin/game-systems/:id', () => {
   it('disables and enables a package', async () => {
     const id = await imported();
@@ -1016,27 +1063,29 @@ describe('a system CozyVTT ships', () => {
 describe('what stands in front of the routes', () => {
   it('one file of an administrator\'s is read at a time: a second sent while the first is still arriving is answered 429', async () => {
     const server = app.listen(0, '127.0.0.1');
-    await new Promise<void>((resolve) => { server.once('listening', resolve); });
-    const { port } = server.address() as AddressInfo;
-    const user = await createTestUser({ role: 'ADMIN', displayName: 'Slow package admin' });
-    users.push(user.id);
-    const login = await request(server).post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD });
-    const cookie = String((login.headers['set-cookie'] as unknown as string[])[0]).split(';')[0];
-    const preview = () => request(server).post(`${ROOT}/preview`).set('Cookie', cookie).attach('file', fileOf(newId()), 'package.json');
-    /** Asks until the answer is `status`, for two seconds at most. */
-    const until = async (status: number): Promise<request.Response> => {
-      for (let tries = 0; ; tries++) {
-        const res = await preview();
-        if (res.status === status || tries >= 40) return res;
-        await new Promise((resolve) => { setTimeout(resolve, 50); });
-      }
-    };
-
     // A first upload that says it is long and sends only its beginning.
-    const socket = net.connect(port, '127.0.0.1');
+    let socket: net.Socket | undefined;
     try {
-      await new Promise<void>((resolve) => { socket.once('connect', resolve); });
-      socket.write([
+      await new Promise<void>((resolve) => { server.once('listening', resolve); });
+      const { port } = server.address() as AddressInfo;
+      const user = await createTestUser({ role: 'ADMIN', displayName: 'Slow package admin' });
+      users.push(user.id);
+      const login = await request(server).post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD });
+      const cookie = String((login.headers['set-cookie'] as unknown as string[])[0]).split(';')[0];
+      const preview = () => request(server).post(`${ROOT}/preview`).set('Cookie', cookie).attach('file', fileOf(newId()), 'package.json');
+      /** Asks until the answer is `status`, for two seconds at most. */
+      const until = async (status: number): Promise<request.Response> => {
+        for (let tries = 0; ; tries++) {
+          const res = await preview();
+          if (res.status === status || tries >= 40) return res;
+          await new Promise((resolve) => { setTimeout(resolve, 50); });
+        }
+      };
+
+      const stalled = net.connect(port, '127.0.0.1');
+      socket = stalled;
+      await new Promise<void>((resolve) => { stalled.once('connect', resolve); });
+      stalled.write([
         `POST ${ROOT}/preview HTTP/1.1`, 'Host: 127.0.0.1', `Cookie: ${cookie}`, 'Content-Type: multipart/form-data; boundary=cut', 'Content-Length: 100000', '',
         '--cut', 'Content-Disposition: form-data; name="file"; filename="package.json"', 'Content-Type: application/json', '', '{',
       ].join('\r\n'));
@@ -1046,12 +1095,16 @@ describe('what stands in front of the routes', () => {
       expect(second.body).toEqual({ error: 'Too Many Requests', message: 'Another game system package of yours is still being read. Try again when it has finished.' });
       // Another administrator is not held back by it.
       expect((await send(admin, 'post', `${ROOT}/preview`, fileOf(newId()))).status).toBe(200);
+
+      stalled.destroy();
+      // The first has ended, so the next is read.
+      expect((await until(200)).status).toBe(200);
     } finally {
-      socket.destroy();
+      // Whatever failed above, the upload that never ends and the server go, or the file's run would wait on them.
+      socket?.destroy();
+      server.closeAllConnections();
+      await new Promise((resolve) => { server.close(resolve); });
     }
-    // The first has ended, so the next is read.
-    expect((await until(200)).status).toBe(200);
-    await new Promise((resolve) => { server.close(resolve); });
   });
 
   it('a form that holds the null character is refused once it is read', async () => {
@@ -1104,6 +1157,58 @@ describe('what stands in front of the routes', () => {
       expect(await stored(id)).not.toBeNull();
     } finally {
       transaction.mockRestore();
+    }
+  });
+});
+
+describe('a change the database gives no more time', () => {
+  const busy = { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' };
+
+  it.each([['at its next query', false], ['when it would be kept', true]])('a transaction that runs past its time is ended %s with the code P2028, and nothing it wrote is kept', async (_when, atCommit) => {
+    const id = await imported();
+    const failure: unknown = await appPrisma.$transaction(async (tx) => {
+      await tx.installedGameSystem.update({ where: { id }, data: { enabled: false } });
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
+      if (atCommit) return;
+      await tx.installedGameSystem.count();
+    }, { timeout: 100 }).then(() => null, (error: unknown) => error);
+    expect((failure as { code?: unknown } | null)?.code).toBe('P2028');
+    expect((await stored(id))?.enabled).toBe(true);
+  });
+
+  // The real one needs a database slower than the 33 seconds a change is given, so the client's error is stood in for.
+  it('an update, a disable and a removal are answered as busy, never 500, and change nothing', async () => {
+    const id = await imported();
+    const before = await stored(id);
+    const timedOut = () => Object.assign(new Error('Transaction API error: Transaction already closed'), { code: 'P2028', meta: {} });
+    const calls: [string, () => request.Test][] = [
+      ['update', () => send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; }))],
+      ['disable', () => admin.patch(`${ROOT}/${id}`).send({ enabled: false })],
+      ['removal', () => admin.delete(`${ROOT}/${id}`)],
+    ];
+    for (const [name, call] of calls) {
+      const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(timedOut());
+      try {
+        const res = await call();
+        expect(transaction).toHaveBeenCalledTimes(1);
+        expect({ name, status: res.status, body: res.body }).toEqual({ name, status: 409, body: busy });
+      } finally {
+        transaction.mockRestore();
+      }
+    }
+    expect(await stored(id)).toEqual(before);
+    expect((await logged(id)).length).toBe(1);
+  });
+
+  it('any other failure of the database is still an error', async () => {
+    const id = await imported();
+    const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(Object.assign(new Error('Server has closed the connection'), { code: 'P1017' }));
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger);
+    try {
+      expect((await admin.patch(`${ROOT}/${id}`).send({ enabled: false })).status).toBe(500);
+    } finally {
+      transaction.mockRestore();
+      error.mockRestore();
     }
   });
 });

@@ -108,9 +108,13 @@ function namesBuiltInSystem(id: string): boolean {
  * Package ids the app would take for something else: the ways no system is
  * written (`null`, `undefined`, `none`), the sheet a character with no
  * system has (`flexible`), the administrator's own route beside the ids
- * (`preview`), and what a form writes for yes and no.
+ * (`preview`), what a form writes for yes and no, and the two names every
+ * object answers to that an id can spell, so that nothing keyed by a
+ * system's id finds what no system put there.
  */
-export const PACKAGE_RESERVED_PACKAGE_IDS: readonly string[] = ['null', 'undefined', 'none', 'flexible', 'preview', 'true', 'false'];
+export const PACKAGE_RESERVED_PACKAGE_IDS: readonly string[] = [
+  'null', 'undefined', 'none', 'flexible', 'preview', 'true', 'false', 'constructor', 'prototype',
+];
 
 /** A custom issue raised by a check on a text. */
 function refuse(ctx: z.RefinementCtx, message: string): void {

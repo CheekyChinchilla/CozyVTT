@@ -19,6 +19,8 @@ export interface RefusedCase {
   name: string;
   bytes: Buffer;
   issues: PackageIssue[];
+  /** Refused only for how its text is written: a key written twice, which the file once parsed no longer shows. */
+  textOnly?: true;
 }
 
 type JsonObject = { [key: string]: JsonValue };
@@ -86,6 +88,17 @@ function raw(name: string, bytes: Buffer, issues: [string, string][]): RefusedCa
   return { name, bytes, issues: issues.map(([at_, reason]) => ({ path: at_, reason })) };
 }
 
+const REPEATED_KEY = 'This key is written more than once in its object.';
+
+/** The example as its text, with `change` made to the text: for what no parsed value can hold, such as a key written twice. */
+function written(name: string, change: (text: string) => string, issues: [string, string][]): RefusedCase {
+  const before = JSON.stringify(exampleCopy());
+  const after = change(before);
+  if (after === before) throw new Error(`"${name}" changes nothing of the example`);
+  const refused = raw(name, Buffer.from(after, 'utf8'), issues);
+  return issues.every(([, reason]) => reason === REPEATED_KEY) ? { ...refused, textOnly: true } : refused;
+}
+
 const times = <T>(count: number, make: (index: number) => T): T[] => Array.from({ length: count }, (_, index) => make(index));
 
 /** `depth` objects, one inside the other. */
@@ -95,6 +108,7 @@ function nested(depth: number): JsonValue {
   return value;
 }
 
+const BACKSLASH_KEY = 'A key cannot hold a backslash.';
 const FORBIDDEN_KEY = 'A key cannot be named __proto__, constructor or prototype.';
 const UNKNOWN_KEY = 'The format has no key of this name.';
 const BAD_ID = 'An id holds up to 40 lowercase letters, digits and underscores, and starts with a letter.';
@@ -122,8 +136,8 @@ const builtInIds: RefusedCase[] = [...SUPPORTED_GAME_SYSTEMS, ...Object.keys(LEG
   changed(`id equal to built-in value ${index}, with its words run together and a hyphen and an underscore elsewhere`, (pkg) => put(pkg, 'id', value.toLowerCase().replace(/_/g, '').replace(/^(.)(.)/, '$1-$2_')), [['id', BUILT_IN_ID]]),
 ]);
 
-/** Ids the app would take for something else: no system, a Flexible sheet, a route of its own, a value JSON or a form writes. */
-const misreadIds: RefusedCase[] = ['null', 'undefined', 'none', 'flexible', 'preview', 'true', 'false'].map((value) =>
+/** Ids the app would take for something else: no system, a Flexible sheet, a route of its own, a value JSON or a form writes, a name every object answers to. */
+const misreadIds: RefusedCase[] = ['null', 'undefined', 'none', 'flexible', 'preview', 'true', 'false', 'constructor', 'prototype'].map((value) =>
   changed(`id the app would misread: ${value}`, (pkg) => put(pkg, 'id', value), [['id', RESERVED_ID]]));
 
 export const REFUSED: RefusedCase[] = [
@@ -139,11 +153,57 @@ export const REFUSED: RefusedCase[] = [
   raw('empty', Buffer.alloc(0), [['', 'The file is not readable JSON.']]),
   raw('a list', Buffer.from('[1, 2]'), [['', 'A package is one JSON object.']]),
   raw('a text', Buffer.from('"package"'), [['', 'A package is one JSON object.']]),
+  // ── A key written twice in one object ──────────────────────────────────
+  written('a key written twice at the top', (text) => text.replace('"version":"1.0.0"', '"version":"1.0.0","version":"2.0.0"'), [
+    ['version', REPEATED_KEY],
+  ]),
+  written('a key written twice with one value', (text) => text.replace('"tint":"blue"', '"tint":"blue","tint":"blue"'), [['tint', REPEATED_KEY]]),
+  written('a key written twice with other keys between, and spaces', (text) => text.replace(/\}$/, ' ,\n\t"id" : "another-id" }'), [
+    ['id', REPEATED_KEY],
+  ]),
+  written('a key written twice in an object inside a list', (text) => text.replace(
+    '{"id":"name","label":"Name","type":"text"}', '{"id":"name","label":"Name","label":"Other","type":"text"}',
+  ), [['sheet.sections.0.fields.0.label', REPEATED_KEY]]),
+  written('a key written the second time with an escape', (text) => text.replace('"version":"1.0.0"', '"version":"1.0.0","\\u0076ersi\\u006Fn":"2.0.0"'), [
+    ['version', REPEATED_KEY],
+  ]),
+  written('a key of the file\'s own written twice', (text) => text.replace('"grit":40', '"grit":40,"grit":41'), [['presets.1.data.grit', REPEATED_KEY]]),
+  written('a key that is no name written twice', (text) => text.replace('"grit":40', '"grit":40,"Bad key!":1,"Bad key!":2'), [
+    ['presets.1.data."Bad key?"', REPEATED_KEY],
+  ]),
+  written('a symbol as a key, written plainly and as its two escapes', (text) => text.replace('"grit":40', '"grit":40,"\\ud83d\\udd25":1,"\u{1f525}":2'), [
+    ['presets.1.data."??"', REPEATED_KEY],
+  ]),
+  written('a key written twice that no file may have at all', (text) => text.replace('"grit":40', '"grit":40,"__proto__":1,"__proto__":2'), [
+    ['presets.1.data.__proto__', REPEATED_KEY],
+  ]),
+  written('three keys written more than once, one of them three times', (text) => text
+    .replace('"grit":40', '"grit":40,"grit":41,"grit":42')
+    .replace('"tint":"blue"', '"tint":"blue","tint":"red"')
+    .replace('"version":"1.0.0"', '"version":"1.0.0","version":"1.0.0"'), [
+    ['version', REPEATED_KEY],
+    ['tint', REPEATED_KEY],
+    ['presets.1.data.grit', REPEATED_KEY],
+  ]),
+  written('a key written twice in a file with more wrong', (text) => text.replace('"tint":"blue"', '"tint":"mauve","tint":"blue","colour":1'), [
+    ['tint', REPEATED_KEY],
+  ]),
+  written('a key written twice in text that is not JSON', (text) => text.replace('"tint":"blue"', '"tint":"blue","tint":"blue",'), [
+    ['', 'The file is not readable JSON.'],
+  ]),
+  written('a key written twice in an object with too many keys', (text) => text.replace(
+    '"lookups":{', `"lookups":{${times(1101, (i) => `"k${i}":[]`).join(',')},"k0":[],`,
+  ), [['lookups.k0', REPEATED_KEY]]),
+  written('a key written twice past the most keys an object may have, which is refused for its keys', (text) => text.replace(
+    '"lookups":{', `"lookups":{${times(1101, (i) => `"k${i}":[]`).join(',')},"k1100":[],`,
+  ), [['lookups', 'No object in a package holds more than 1,100 keys.']]),
   raw('forbidden key at the top', file('forbidden-key-top.json'), [['__proto__', FORBIDDEN_KEY]]),
   raw('forbidden key nested', file('forbidden-key-nested.json'), [
     ['presets.0.data.a.constructor', FORBIDDEN_KEY],
     ['presets.0.data.a.constructor.prototype', FORBIDDEN_KEY],
   ]),
+  changed('a backslash in a key', (pkg) => put(pkg, 'presets.1.data.a\\b', 1), [['presets.1.data."a?b"', BACKSLASH_KEY]]),
+  changed('a key that is one backslash, beside keys the format has', (pkg) => put(pkg, 'licence.\\', 1), [['licence."?"', BACKSLASH_KEY]]),
   changed('control character in a label', (pkg) => put(pkg, `${FIELDS}.0.label`, 'Grit\u001b[31m'), [[`${FIELDS}.0.label`, CONTROL]]),
   changed('null character in a preset', (pkg) => put(pkg, 'presets.1.data.motto', 'a\u0000b'), [['presets.1.data.motto', CONTROL]]),
   changed('control character in a key', (pkg) => put(pkg, 'presets.1.data.a\u0007b', 1), [['presets.1.data."a?b"', CONTROL]]),
@@ -160,7 +220,7 @@ export const REFUSED: RefusedCase[] = [
     ['lookups."?script?alert?1???script?"', BAD_ID],
   ]),
   changed('a key of digits', (pkg) => { (pkg.lookups as JsonObject)['12'] = [[0, 1, 1]]; }, [['lookups."12"', BAD_ID]]),
-  changed('a key with a quote and a backslash', (pkg) => { (pkg.lookups as JsonObject)['a"b\\c'] = [[0, 1, 1]]; }, [['lookups."a?b?c"', BAD_ID]]),
+  changed('a key with a quote and a backslash', (pkg) => { (pkg.lookups as JsonObject)['a"b\\c'] = [[0, 1, 1]]; }, [['lookups."a?b?c"', BACKSLASH_KEY]]),
   changed('a key of 5,000 characters that are not ASCII', (pkg) => { (pkg.lookups as JsonObject)[`\u00e9\u00e8${'x'.repeat(5000)}`] = [[0, 1, 1]]; }, [
     [`lookups."??${'x'.repeat(58)}..."`, BAD_ID],
   ]),

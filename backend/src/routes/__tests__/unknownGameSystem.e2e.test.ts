@@ -67,7 +67,8 @@ afterAll(async () => {
   process.env.DATABASE_URL = sharedUrl;
 });
 
-it('the schema holds no system\'s row', async () => {
+// Each test finds the schema with no system's row, whichever ran before it, and whichever runs alone.
+beforeEach(async () => {
   expect(await db.installedGameSystem.count()).toBe(0);
 });
 
@@ -88,14 +89,14 @@ it('a character made on it', async () => {
   const res = await gm.post('/api/characters').send({ name: 'Named', gameSystem: system, data: sheet });
   expect(res.status).toBe(400);
   expect(res.body).toEqual(refusal);
-  expect(await db.character.count()).toBe(0);
+  expect(await db.character.count({ where: { name: 'Named' } })).toBe(0);
 });
 
 it('a character template made on it', async () => {
   const res = await gm.post('/api/character-templates').send({ name: 'Named', gameSystem: system, data: sheet });
   expect(res.status).toBe(400);
   expect(res.body).toEqual(refusal);
-  expect(await db.characterTemplate.count()).toBe(0);
+  expect(await db.characterTemplate.count({ where: { name: 'Named' } })).toBe(0);
 });
 
 it('a creature made on it, and one changed to it', async () => {
@@ -111,8 +112,7 @@ it('a creature made on it, and one changed to it', async () => {
 });
 
 describe('a row that already names a system whose row is gone', () => {
-  // The second system: the last test gives the first its row.
-  const [, gone] = BUILT_IN_SYSTEM_IDS;
+  const gone = system;
 
   /** Runs `write` with the database's foreign keys set aside, as nothing in the app can. */
   const unchecked = async <T>(write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
@@ -123,19 +123,23 @@ describe('a row that already names a system whose row is gone', () => {
 
   it('a character copied', async () => {
     const user = await db.user.findFirstOrThrow();
+    const before = await db.character.count();
     const original = await unchecked((tx) => tx.character.create({ data: { userId: user.id, name: 'Left behind', gameSystem: gone, data: {} } }));
     const res = await gm.post(`/api/characters/${original.id}/copy`).send({});
     expect(res.status).toBe(400);
     expect(res.body).toEqual(refusal);
-    expect(await db.character.count({ where: { gameSystem: gone } })).toBe(1);
+    expect(await db.character.count()).toBe(before + 1);
+    await db.character.delete({ where: { id: original.id } });
   });
 
   it('a creature duplicated', async () => {
+    const before = await db.creatureTemplate.count();
     const original = await unchecked((tx) => tx.creatureTemplate.create({ data: { name: 'Left behind', gameSystem: gone, statBlock, source: 'srd' } }));
     const res = await gm.post(`/api/campaigns/${campaignId}/creatures/${original.id}/duplicate`).send({});
     expect(res.status).toBe(400);
     expect(res.body).toEqual(refusal);
-    expect(await db.creatureTemplate.count({ where: { gameSystem: gone } })).toBe(1);
+    expect(await db.creatureTemplate.count()).toBe(before + 1);
+    await db.creatureTemplate.delete({ where: { id: original.id } });
   });
 
   it('a campaign imported from an archive that names it', async () => {
@@ -157,11 +161,19 @@ describe('a row that already names a system whose row is gone', () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: 'Import Failed', message: 'The archive names a game system that is not installed on this server, so nothing was imported.' });
     expect(await db.campaign.count()).toBe(before);
+    await db.campaign.delete({ where: { id: named.id } });
   });
 });
 
 it('and each goes through once the row is there', async () => {
   await db.installedGameSystem.create({ data: { id: system, builtIn: true } });
-  expect((await gm.post('/api/campaigns').send({ name: 'Named', gameSystem: system })).status).toBe(201);
-  expect((await gm.post('/api/characters').send({ name: 'Named', gameSystem: system, data: sheet })).status).toBe(201);
+  try {
+    expect((await gm.post('/api/campaigns').send({ name: 'Named', gameSystem: system })).status).toBe(201);
+    expect((await gm.post('/api/characters').send({ name: 'Named', gameSystem: system, data: sheet })).status).toBe(201);
+  } finally {
+    // The row goes again with what was made on it, so no other test finds it.
+    await db.character.deleteMany({ where: { gameSystem: system } });
+    await db.campaign.deleteMany({ where: { gameSystem: system } });
+    await db.installedGameSystem.delete({ where: { id: system } });
+  }
 });

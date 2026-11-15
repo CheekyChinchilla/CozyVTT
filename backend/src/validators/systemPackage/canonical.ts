@@ -13,32 +13,33 @@ import { createHash } from 'crypto';
 /** A value as JSON.parse gives one. */
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
-function write(value: JsonValue, parts: string[]): void {
-  if (value === null || typeof value === 'boolean' || typeof value === 'string') {
-    parts.push(JSON.stringify(value));
-  } else if (typeof value === 'number') {
+/**
+ * The text of one value. It is put together as it goes: a list of every
+ * piece to join at the end is several times the size of the text for a
+ * package of many small values.
+ */
+function write(value: JsonValue): string {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'number') {
     // JSON has no way to write these, and JSON.stringify writes null in
     // their place, which would give two different values one text.
     if (!Number.isFinite(value)) throw new TypeError('A number that is not finite has no canonical text');
-    parts.push(JSON.stringify(value));
-  } else if (Array.isArray(value)) {
-    parts.push('[');
-    value.forEach((item, index) => {
-      if (index > 0) parts.push(',');
-      write(item, parts);
-    });
-    parts.push(']');
-  } else {
-    parts.push('{');
-    // Own keys only, in code unit order, so the text does not depend on the
-    // order the file wrote them in.
-    Object.keys(value).sort().forEach((key, index) => {
-      if (index > 0) parts.push(',');
-      parts.push(JSON.stringify(key), ':');
-      write(value[key], parts);
-    });
-    parts.push('}');
+    return JSON.stringify(value);
   }
+  if (Array.isArray(value)) {
+    let text = '[';
+    for (let index = 0; index < value.length; index++) text += index > 0 ? `,${write(value[index])}` : write(value[index]);
+    return `${text}]`;
+  }
+  // Own keys only, in code unit order, so the text does not depend on the
+  // order the file wrote them in.
+  const keys = Object.keys(value).sort();
+  let text = '{';
+  for (let index = 0; index < keys.length; index++) {
+    const key = keys[index];
+    text += `${index > 0 ? ',' : ''}${JSON.stringify(key)}:${write(value[key])}`;
+  }
+  return `${text}}`;
 }
 
 /**
@@ -49,9 +50,7 @@ function write(value: JsonValue, parts: string[]): void {
  * throws; the reader refuses a file holding one before it gets here.
  */
 export function canonicalJson(value: JsonValue): string {
-  const parts: string[] = [];
-  write(value, parts);
-  return parts.join('');
+  return write(value);
 }
 
 /** The SHA-256 of a package's canonical text, in hex. */
@@ -61,6 +60,19 @@ export function packageChecksum(canonical: string): string {
 
 /** The checksum worked out for each package object, so it is worked out once. */
 const checksums = new WeakMap<object, string>();
+
+/**
+ * The canonical text of a package and its checksum, worked out together
+ * and the checksum remembered for the object, so that what asks for it
+ * after (definitionChecksum) does not write the text again. For the
+ * reader, which gives both. Throws for a value that has no canonical text.
+ */
+export function canonicalWithChecksum(definition: object): { canonical: string; checksum: string } {
+  const canonical = canonicalJson(definition as JsonValue);
+  const checksum = packageChecksum(canonical);
+  checksums.set(definition, checksum);
+  return { canonical, checksum };
+}
 
 /**
  * The checksum of a package held in memory: that of its canonical text, as

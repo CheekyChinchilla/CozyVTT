@@ -4,7 +4,8 @@
  *
  * The file is hostile whoever uploads it. It is held to its size, then to
  * being UTF-8, then to its nesting and a first count of its values, before
- * anything parses it; then to how many values it holds exactly and how
+ * anything parses it, and its text is looked through for a key one object
+ * writes twice; then to how many values it holds exactly and how
  * long its lists are; then to the keys and
  * text no package may hold; then to the format, a part at a time (shape.ts,
  * schema.ts); then to what one part says of another (check.ts); then to its
@@ -24,7 +25,8 @@ import {
   PACKAGE_MAX_LOOKUP_ROWS, PACKAGE_MAX_OPTIONS, PACKAGE_MAX_PRESETS, PACKAGE_MAX_SECTIONS, PACKAGE_MAX_VALUES,
 } from '../game-systems/sheetLimits';
 import { JSON_DEPTH_MAX, jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '../../utils/jsonDepth';
-import { canonicalJson, packageChecksum, type JsonValue } from './canonical';
+import { jsonRepeatedKeys } from '../../utils/jsonRepeatedKeys';
+import { canonicalWithChecksum, type JsonValue } from './canonical';
 import { checkPackage } from './check';
 import { checkFormulas } from './formulas';
 import { PACKAGE_ISSUES_LISTED, packageIssue as issue, type PackageIssue } from './issues';
@@ -51,8 +53,10 @@ const REASONS = {
   tooDeep: `The file nests more than ${JSON_DEPTH_MAX} levels deep, far deeper than a package needs.`,
   notJson: 'The file is not readable JSON.',
   tooManyValues: `The file holds more than ${count(PACKAGE_MAX_VALUES)} values, more than a package can use.`,
+  repeatedKey: 'This key is written more than once in its object.',
   notObject: 'A package is one JSON object.',
   forbiddenKey: 'A key cannot be named __proto__, constructor or prototype.',
+  backslashKey: 'A key cannot hold a backslash.',
   controlCharacter: 'Text cannot hold control characters, apart from line breaks and tabs.',
   brokenUnicode: 'Text cannot hold half of a Unicode surrogate pair.',
   formatCharacter: 'Text cannot hold invisible format characters, such as marks that change the direction of text, or invisible line breaks.',
@@ -101,9 +105,32 @@ const isObject = (value: JsonValue): value is { [key: string]: JsonValue } =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
+ * Why a key cannot be one of a package; null when it can. A key that holds
+ * a backslash is refused because it may not be the key the file wrote:
+ * once Node's JSON.parse has read an object with such a key, it can take a
+ * key written with an escape in the same place of a later object for it
+ * (seen in Node 24 and 26). The key it gives then always holds a backslash,
+ * and no key of the format and no id does, so a file read with none was
+ * read as it is written.
+ *
+ * TODO(security): every other JSON text from outside is read by the same
+ * JSON.parse: request bodies and a campaign archive's data files. A key a
+ * sender wrote with an escape can come out as a key an earlier body held,
+ * if that key holds a backslash. Each is held to its schema afterwards, so
+ * a wrong key is refused or dropped where the schema is strict; what a
+ * free-form object (a sheet's custom keys) can be made to hold this way
+ * should be worked out, and such keys refused there too if it matters.
+ */
+function keyProblem(key: string): string | null {
+  if (FORBIDDEN_KEYS.includes(key)) return REASONS.forbiddenKey;
+  if (key.includes('\\')) return REASONS.backslashKey;
+  return textProblem(key);
+}
+
+/**
  * What no package may hold, wherever it is: a key named for an object's
- * prototype, text the database cannot store or a screen should not be sent,
- * and a number JSON.parse read as infinite (1e999). A zero written with a
+ * prototype or holding a backslash, text the database cannot store or a
+ * screen should not be sent, and a number JSON.parse read as infinite (1e999). A zero written with a
  * minus sign is made a plain zero on the way, so the package holds the
  * number its canonical text does. The file is nested no
  * deeper than the limit by now, so this walks it as it nests. It stops at
@@ -127,7 +154,7 @@ function findForbidden(value: JsonValue, path: PropertyKey[], found: PackageIssu
   } else if (isObject(value)) {
     for (const key of Object.keys(value)) {
       path.push(key);
-      const problem = FORBIDDEN_KEYS.includes(key) ? REASONS.forbiddenKey : textProblem(key);
+      const problem = keyProblem(key);
       if (problem) found.push(issue(path, problem));
       if (Object.is(value[key], -0)) value[key] = 0;
       findForbidden(value[key], path, found);
@@ -242,12 +269,21 @@ function read(bytes: Buffer): PackageReadResult {
   // exact count is made once it is (sizeIssue).
   if (jsonHoldsMoreValuesThan(text, PACKAGE_MAX_VALUES)) return refused([issue([], REASONS.tooManyValues)]);
 
+  // Looked for in the text, which is all that shows them: JSON.parse keeps
+  // the last of a key's values and drops the rest, so two files that differ
+  // in a dropped one would be one package with one checksum. The text is no
+  // deeper than the limit by now. An object wider than the format's widest
+  // is not looked at past that many keys; its width refuses it below
+  // (sizeIssue). What is found is believed once the text is known to be JSON.
+  const repeated = jsonRepeatedKeys(text, { maxDepth: JSON_DEPTH_MAX, maxKeys: PACKAGE_WIDEST_OBJECT, listed: PACKAGE_ISSUES_LISTED });
+
   let root: JsonValue;
   try {
     root = JSON.parse(text) as JsonValue;
   } catch {
     return refused([issue([], REASONS.notJson)]);
   }
+  if (repeated.length > 0) return refused(repeated.map((path) => issue(path, REASONS.repeatedKey)));
   return readParsed(root);
 }
 
@@ -313,10 +349,10 @@ function readParsed(root: JsonValue): PackageReadResult {
   const presets = checkPresets(parsed.data);
   if (presets.length > 0) return refused(presets);
 
-  // The schema is strict and changes nothing, so the file's own values are
-  // the definition's, and its canonical text is the package's.
-  const canonical = canonicalJson(root);
-  return { ok: true, definition: parsed.data, canonical, checksum: packageChecksum(canonical) };
+  // The schema is strict and changes nothing, so the definition's values
+  // are the file's own, and its canonical text is the file's. The checksum
+  // is remembered for the definition: its registry entry asks for it next.
+  return { ok: true, definition: parsed.data, ...canonicalWithChecksum(parsed.data) };
 }
 
 function readStored(definition: unknown): PackageReadResult {
@@ -328,8 +364,9 @@ function readStored(definition: unknown): PackageReadResult {
 
 /**
  * A package already parsed, as a stored row holds one, read by every stage
- * but those about a file's bytes and text: its size, its encoding, and the
- * nesting and first count made on the text. The value is held to the same
+ * but those about a file's bytes and text: its size, its encoding, the
+ * nesting and first count made on the text, and the look for a key written
+ * twice, which no parsed value holds. The value is held to the same
  * nesting and the same count of values instead, so what a file's package
  * passes, its stored copy passes, however long its text is written out
  * again (`1e8` in a file is `100000000` in the copy). Answers as

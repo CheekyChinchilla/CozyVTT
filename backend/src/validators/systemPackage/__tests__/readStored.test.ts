@@ -46,8 +46,9 @@ it('refuses whatever the reader refuses in a file once it is parsed', () => {
     } catch {
       continue;
     }
-    // What is refused for the file's size alone is not a fault of the package.
-    if (refused.bytes.length > PACKAGE_MAX_BYTES) continue;
+    // What is refused for the file's size alone is not a fault of the package,
+    // and a key its text writes twice is one key once it is parsed.
+    if (refused.bytes.length > PACKAGE_MAX_BYTES || refused.textOnly) continue;
     tried++;
     const read = readStoredPackage(parsed);
     expect({ name: refused.name, ok: read.ok }).toEqual({ name: refused.name, ok: false });

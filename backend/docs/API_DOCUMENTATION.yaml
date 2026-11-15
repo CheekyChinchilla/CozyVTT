@@ -11974,7 +11974,8 @@ paths:
           still being saved that names the system; if it has not finished
           they answer 409 "Something on this game system is being saved
           right now. Nothing was changed. Try again in a moment." and
-          change nothing.
+          change nothing. A change the database does not finish in 33
+          seconds is answered the same way.
         schema:
           type: string
           example: brine-and-bellows

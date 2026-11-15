@@ -39,10 +39,12 @@ A package is a single text file in **JSON**, a common way to write structured da
 |---|---|
 | The file is JSON, saved as UTF-8 (the usual encoding; most editors use it unless told otherwise) | A missing comma or quote, a comma after the last entry of a list, text saved in another encoding |
 | The file is one object | A file that is a list, or a bare text |
+| No object writes the same key twice | `"label": "Grit", "label": "Might"` in one object. A key written with an escape is the key it spells, so `"\u006cabel"` beside `"label"` is the same key twice |
 | It is no larger than 1 MB | Pasting whole rulebooks into it |
 | Objects and lists sit at most 32 levels inside one another | Not something a real package comes near |
 | Every key is one this guide names, spelled and capitalised the same way | `"Label"` for `"label"`, a key from another tool, a note to yourself |
 | No key anywhere is named `__proto__`, `constructor` or `prototype` | These three names are never allowed |
+| No key anywhere holds a backslash (`\`) | Not something a real package has: every key is one this guide names, or an id |
 | Text holds no control characters other than line breaks and tabs, and no invisible format characters (marks that change the direction of text, zero width spaces, soft hyphens and the like) or invisible line breaks. The two joiners that some scripts and many emoji are written with are allowed | Text pasted from a terminal, a broken export, a web page, or a document that mixes left-to-right and right-to-left writing |
 | Numbers are ordinary numbers | `1e999`, which is too large to read |
 
@@ -90,7 +92,7 @@ These are the keys at the top of the file. A key marked *required* must be there
 | Key | | What it holds |
 |---|---|---|
 | `cozyVttPackage` | required | The number `1`: the version of this format. |
-| `id` | required | The package's own id: 3 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit, such as `brine-and-bellows`. It cannot be the name CozyVTT stores for one of its built-in game systems, nor differ from one only by letter case, hyphens and underscores (the id of a built-in system written as one word is refused too). Seven words CozyVTT uses for other things are also refused: `null`, `undefined`, `none`, `flexible`, `preview`, `true` and `false`. |
+| `id` | required | The package's own id: 3 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit, such as `brine-and-bellows`. It cannot be the name CozyVTT stores for one of its built-in game systems, nor differ from one only by letter case, hyphens and underscores (the id of a built-in system written as one word is refused too). Nine words CozyVTT uses for other things are also refused: `null`, `undefined`, `none`, `flexible`, `preview`, `true`, `false`, `constructor` and `prototype`. |
 | `name` | required | The game system's name as people see it. Up to 200 characters, and not blank. |
 | `version` | required | The version of your package: three numbers of up to five digits each with dots between them, such as `1.0.0`. |
 | `licence` | required | An object with `name` (required, up to 200 characters), the licence your package is under, and `notice` (up to 5,000 characters), the credit or notice that licence asks to be shown. |

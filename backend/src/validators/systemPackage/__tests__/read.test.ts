@@ -2,9 +2,12 @@ import fs from 'fs';
 import path from 'path';
 import example from '../__fixtures__/examplePackage.json';
 import { REFUSED, at, bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
-import { canonicalJson, packageChecksum, type JsonValue } from '../canonical';
+import { largePackageFile } from '../__fixtures__/largePackage';
+import { fixedTablesPackage, fullPresetsPackage } from '../__fixtures__/maximalPackages';
+import { canonicalJson, definitionChecksum, packageChecksum, type JsonValue } from '../canonical';
 import { PACKAGE_ISSUES_LISTED, readSystemPackage, type PackageReadResult } from '../read';
 import { packageDiceStrings, packageFormulas } from '../parts';
+import { packageEntry } from '../../../game-systems/packageEntry';
 import { SystemPackageSchema } from '../schema';
 import { shapeIssues } from '../shape';
 import { PACKAGE_DICE_MAX, PACKAGE_MAX_BYTES } from '../../game-systems/sheetLimits';
@@ -59,6 +62,24 @@ describe('readSystemPackage', () => {
     expect(result.canonical).toBe(canonicalJson(result.definition as unknown as JsonValue));
     expect(result.checksum).toBe(packageChecksum(result.canonical));
     expect(result.checksum).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('gives the canonical text of what the file holds, for the largest files too', () => {
+    for (const bytes of [exampleBytes, largePackageFile('large-package'), fixedTablesPackage('fixed-tables'), fullPresetsPackage('full-presets')]) {
+      const result = accepted(bytes);
+      const canonical = canonicalJson(JSON.parse(bytes.toString('utf8')) as JsonValue);
+      expect(result.canonical === canonical).toBe(true);
+      expect(result.checksum).toBe(packageChecksum(canonical));
+    }
+  });
+
+  it('remembers the checksum for the package it gives, so nothing after it works the text out again', () => {
+    const result = accepted(exampleBytes);
+    const name = result.definition.name;
+    // Asked for a package that has changed since, the remembered checksum is that of what was read.
+    result.definition.name = 'Changed';
+    expect(definitionChecksum(result.definition)).toBe(result.checksum);
+    result.definition.name = name;
   });
 
   it('gives the same canonical text and checksum whatever the key order', () => {
@@ -249,6 +270,40 @@ describe('readSystemPackage', () => {
     });
   });
 
+  it('refuses both of two files that differ only in the first value of a key written twice', () => {
+    const text = JSON.stringify(exampleCopy());
+    const repeated = [{ path: 'presets.1.data.grit', reason: 'This key is written more than once in its object.' }];
+    expect(readSystemPackage(Buffer.from(text.replace('"grit":40', '"grit":1,"grit":40')))).toEqual({ ok: false, issues: repeated });
+    expect(readSystemPackage(Buffer.from(text.replace('"grit":40', '"grit":99,"grit":40')))).toEqual({ ok: false, issues: repeated });
+  });
+
+  it('refuses a file whose keys JSON.parse may take for one another', () => {
+    // After an object with a backslash for its second key, JSON.parse can
+    // read a key written as one escape in that place as the backslash. Read
+    // rightly or not, the file holds a backslash for a key and is refused.
+    const text = JSON.stringify(exampleCopy()).replace(
+      '"grit":40', '"grit":40,"tools":[{"id":"a","\\\\":1},{"id":"b","\\u0041":2},{"id":"c","\\n":3},{"id":"d","\\\\":4}]',
+    );
+    const result = readSystemPackage(Buffer.from(text));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues.map((issue) => issue.reason)).toEqual(result.issues.map(() => 'A key cannot hold a backslash.'));
+    const paths = result.issues.map((issue) => issue.path);
+    expect(paths).toContain('presets.1.data.tools.0."?"');
+    expect(paths).toContain('presets.1.data.tools.3."?"');
+  });
+
+  it('lists no more keys written twice than its limit', () => {
+    const fields = Array.from({ length: 80 }, (_, index) => `{"id":"f${index}","label":"a","label":"b","type":"text"}`).join(',');
+    const text = JSON.stringify(exampleCopy()).replace('{"id":"name","label":"Name","type":"text"}', `{"id":"name","label":"Name","type":"text"},${fields}`);
+    const result = readSystemPackage(Buffer.from(text));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues).toHaveLength(PACKAGE_ISSUES_LISTED);
+    expect(result.issues[0]).toEqual({ path: 'sheet.sections.0.fields.1.label', reason: 'This key is written more than once in its object.' });
+    expect(result.issues[49].path).toBe('sheet.sections.0.fields.50.label');
+  });
+
   it('lists no more issues than its limit', () => {
     const pkg = exampleCopy();
     const fields = at(pkg, 'sheet.sections.1.fields');
@@ -338,6 +393,7 @@ describe('a file built to exhaust the reader', () => {
   };
   const TOO_MANY_VALUES = [{ path: '', reason: 'The file holds more than 200,000 values, more than a package can use.' }];
   const notAnObject = (path: string) => ({ path, reason: 'This must be an object.' });
+  const REPEATED = (path: string) => ({ path, reason: 'This key is written more than once in its object.' });
 
   const cases: [string, string, { path: string; reason: string }[]][] = [
     ['500,000 zeros where fields go', group(`${'0,'.repeat(500_000)}0`), TOO_MANY_VALUES],
@@ -362,6 +418,27 @@ describe('a file built to exhaust the reader', () => {
         { path: 'dice', reason: 'This key is missing.' },
         ...Array.from({ length: 45 }, (_, index) => ({ path: `sheet.sections.0.fields.${index}`, reason: 'This must be an object.' })),
       ],
+    ],
+    ['150,000 writings of one key', `{"cozyVttPackage":1,${'"a":0,'.repeat(149_999)}"a":0}`, [REPEATED('a')]],
+    [
+      '40,000 objects that each write a key twice',
+      `{"cozyVttPackage":1,"a":[${'{"b":0,"b":0},'.repeat(39_999)}{"b":0,"b":0}]}`,
+      Array.from({ length: 50 }, (_, index) => REPEATED(`a.${index}.b`)),
+    ],
+    [
+      'objects of 1,100 keys one inside the other as deep as the limit, the innermost writing a key twice',
+      `${`{${Array.from({ length: 1099 }, (_, index) => `"k${index}":0`).join(',')},"n":`.repeat(31)}{"a":0,"a":0}${'}'.repeat(31)}`,
+      [REPEATED(`${'n.'.repeat(31)}a`)],
+    ],
+    [
+      '30 keys of 5,000 characters each written as an escape, the last of them twice',
+      `{"cozyVttPackage":2,${Array.from({ length: 30 }, (_, index) => `"${'\\u0061'.repeat(4999)}${String.fromCharCode(0x62 + (index % 20))}${index}":0`).join(',')},"${'a'.repeat(4999)}${String.fromCharCode(0x62 + 9)}29":0}`,
+      [REPEATED(`"${'a'.repeat(60)}..."`)],
+    ],
+    [
+      '90,000 keys with nothing written twice, in objects as wide as the format has',
+      `{"cozyVttPackage":2,"a":[${Array.from({ length: 82 }, () => `{${Array.from({ length: 1100 }, (_, index) => `"k${index}":0`).join(',')}}`).join(',')}]}`,
+      [{ path: 'cozyVttPackage', reason: 'This version of CozyVTT reads package format 1.' }],
     ],
     // Fewer commas than the limit, so only the count of the parsed file finds it.
     ['100,001 lists of one value', `{"cozyVttPackage":1,"a":[${'[0],'.repeat(100_000)}[0]]}`, TOO_MANY_VALUES],
@@ -399,6 +476,61 @@ describe('a file built to exhaust the reader', () => {
     expect(result).toEqual({ ok: false, issues });
     expect(took).toBeLessThan(1000);
     expect(grew).toBeLessThan(28 * 1024 * 1024);
+  });
+});
+
+describe('a file as large as a package can be', () => {
+  /**
+   * The most one reading of the largest legal file may take, and the most
+   * the heap may grow across it. A reading takes about 0.4 s and 45 MB on a
+   * developer's machine, and up to 0.75 s with every core busy.
+   */
+  const TIME_MS = 4000;
+  const HEAP_BYTES = 128 * 1024 * 1024;
+
+  const files: [string, Buffer][] = [
+    ['four tables of 500 fixed rows with 50 labels each', fixedTablesPackage('fixed-tables')],
+    ['starting sheets that fill a table of 49 columns', fullPresetsPackage('full-presets')],
+    ['24 selects of 200 long choices', largePackageFile('large-package')],
+  ];
+
+  it('is as full as the limits let it be', () => {
+    const [[, tables], [, presets], [, selects]] = files;
+    const labels = JSON.parse(tables.toString('utf8')) as { sheet: { sections: { fixedRows?: { labels: object }[] }[] } };
+    expect(labels.sheet.sections.flatMap((section) => section.fixedRows ?? []).reduce((sum, row) => sum + Object.keys(row.labels).length, 0)).toBe(100_000);
+    // Within a row of the limit, and the next row would pass it.
+    expect(presets.length).toBeGreaterThan(PACKAGE_MAX_BYTES - 5000);
+    expect(selects.length).toBe(PACKAGE_MAX_BYTES);
+  });
+
+  it.each(files)('%s: read, and its registry entry built, in bounded time and memory', (_name, bytes) => {
+    expect(bytes.length).toBeLessThanOrEqual(PACKAGE_MAX_BYTES);
+    const read = () => {
+      const result = accepted(bytes);
+      const built = packageEntry(result.definition);
+      if (!built.ok) throw new Error(`no entry: ${JSON.stringify(built.issues)}`);
+      return result;
+    };
+    // Once first, so what the first call loads is not counted.
+    read();
+    // Measured as the file built to exhaust the reader is, above: the heap's
+    // growth across one call, readings a collection made negative left out,
+    // the middle one held to the bound; the quickest call held to the time.
+    let took = Infinity;
+    const readings: number[] = [];
+    const collect = (globalThis as { gc?: () => void }).gc;
+    for (let attempt = 0; attempt < 9 && readings.length < 5; attempt++) {
+      collect?.();
+      const heapBefore = process.memoryUsage().heapUsed;
+      const started = Date.now();
+      read();
+      took = Math.min(took, Date.now() - started);
+      const reading = process.memoryUsage().heapUsed - heapBefore;
+      if (reading >= 0) readings.push(reading);
+    }
+    expect(readings.length).toBeGreaterThan(0);
+    expect(took).toBeLessThan(TIME_MS);
+    expect(readings.sort((a, b) => a - b)[Math.floor(readings.length / 2)]).toBeLessThan(HEAP_BYTES);
   });
 });
 
