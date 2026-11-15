@@ -19,6 +19,7 @@ import { randomUUID } from 'crypto';
 import logger from '../utils/logger';
 import type { WallSegment, LightSource } from '../types/walls';
 import { MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES } from '../validators/walls';
+import { parseJsonExactly } from '../utils/jsonExact';
 
 // ── UVTT file types ────────────────────────────────────────────────────────────
 
@@ -346,10 +347,11 @@ export function parseUVTT(
     json = Buffer.concat(parts);
   }
 
-  // Parse the JSON
+  // Parse the JSON. What it holds is checked field by field below.
   let data: UVTTFile;
   try {
-    data = JSON.parse(json.toString('utf-8'));
+    const parsed: unknown = parseJsonExactly(json.toString('utf-8'));
+    data = parsed as UVTTFile;
   } catch {
     throw new Error('Invalid UVTT file: not valid JSON');
   }
