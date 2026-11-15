@@ -27,6 +27,21 @@ export const TransferGMSchema = z.object({
 
 export type TransferGMInput = z.infer<typeof TransferGMSchema>;
 
+/** The most files one campaign deletion may be asked to delete. */
+export const MAX_FILES_DELETED_WITH_CAMPAIGN = 10_000;
+
+/**
+ * DELETE /api/campaigns/:campaignId: the campaign's files to delete with it,
+ * by id, from GET /api/campaigns/:campaignId/deletion-files. Left out, every
+ * file moves to its uploader's personal library.
+ */
+export const DeleteCampaignSchema = z.object({
+  deleteFiles: z
+    .array(z.string().uuid('Each file to delete must be named by its id'), 'deleteFiles must be a list of file ids')
+    .max(MAX_FILES_DELETED_WITH_CAMPAIGN, `At most ${MAX_FILES_DELETED_WITH_CAMPAIGN.toLocaleString('en-US')} files can be deleted with a campaign`)
+    .optional(),
+});
+
 /** The longest a campaign invitation can be set to last. */
 export const MAX_INVITE_EXPIRY_DAYS = 365;
 

@@ -57,6 +57,14 @@ export enum AssetType {
   OTHER = 'OTHER',
 }
 
+/** GET /api/campaigns/:campaignId/deletion-files */
+export interface CampaignDeletionFiles {
+  /** The files only the campaign uses that the caller may delete. */
+  files: Array<{ id: string; name: string; type: AssetType }>;
+  /** How many other files of the campaign move to their uploaders. */
+  kept: number;
+}
+
 export enum AssetScope {
   GLOBAL = 'GLOBAL',
   USER = 'USER',

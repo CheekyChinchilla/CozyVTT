@@ -989,7 +989,10 @@ or the `campaignGM` middleware.
 
 `ownerId` decides three things. Only the owner (or an admin) may delete the
 campaign (`canDeleteCampaign`), which is deliberate: the destructive power
-stays with whoever created it. The owner may always hand the GM seat on
+stays with whoever created it. The same check guards the list of files a
+deletion could take (`GET /api/campaigns/:campaignId/deletion-files`); of
+those, the deletion deletes only the ones the caller could delete in the
+Asset Library anyway (`mayRemoveAsset`), so it gives no right over a file. The owner may always hand the GM seat on
 (`canTransferGM`). And the owner cannot be removed from the campaign
 (`DELETE /api/campaigns/:campaignId/members/:userId` answers `400`) or leave
 it (`POST /api/campaigns/:campaignId/leave` answers `409`), since only the GM

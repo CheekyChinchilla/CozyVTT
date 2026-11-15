@@ -1,0 +1,169 @@
+/**
+ * Deleting a campaign, and the files only it uses.
+ *
+ * A campaign's files move to the personal library of whoever uploaded each
+ * when the campaign is deleted. The person deleting it may instead ask for
+ * the files only the campaign uses to be deleted with it. A file is one of
+ * those when:
+ *
+ * - they could delete it in the Asset Library now (mayRemoveAsset), so who
+ *   may delete what does not change;
+ * - everything that uses it goes with the campaign: its maps and the tokens
+ *   on them, its creatures and token templates, and its own settings. A
+ *   character outlives the campaign, a character template is everyone's,
+ *   and another campaign's map is not this one's, so each keeps the file;
+ * - no document shows it and no other campaign has it shared, which the
+ *   uses above do not cover. Documents stored before 1.6.0 are read for the
+ *   pictures they show first: every one of the campaign's members and the
+ *   files' uploaders, and while any of those is still to be read no file is
+ *   offered or deleted (as mayRemoveAsset holds an uploader to); others'
+ *   as far as one request reads, as the Asset Library's delete does.
+ *
+ * The uses are read again inside the deletion, under the lock on the
+ * campaign's row, so a file that came to be used elsewhere after the list
+ * was shown moves to its uploader as the others do. The rows go with the
+ * campaign in one transaction and the files after it commits.
+ */
+
+import type { Asset, AssetType, Prisma } from '@prisma/client';
+import { prisma } from '../config/database';
+import { findUses, type AssetUseKind } from './assetUsage';
+import { mayRemoveAsset } from './assetRemoval';
+import { readSomeUnreadDocuments, readUnreadDocumentsBy } from './sharedDocumentPictures';
+import { deleteFile } from '../utils/fileUtils';
+import logger from '../utils/logger';
+
+/** A file the person deleting a campaign may have deleted with it. */
+export interface DeletableCampaignFile {
+  id: string;
+  name: string;
+  type: AssetType;
+}
+
+export interface CampaignFilesOnDeletion {
+  /** The files only the campaign uses that the caller may delete. */
+  files: DeletableCampaignFile[];
+  /** How many other files of the campaign would move to their uploaders. */
+  kept: number;
+}
+
+/** Uses that are deleted with the campaign they belong to. */
+const GOES_WITH_THE_CAMPAIGN: ReadonlySet<AssetUseKind> = new Set<AssetUseKind>([
+  'map', 'token', 'creature', 'tokenTemplate', 'campaignSetting', 'vibePeriod',
+]);
+
+/** Whether everything that uses the asset goes with the campaign, read through `db`. */
+async function usedOnlyBy(campaignId: string, assetId: string, db: Prisma.TransactionClient): Promise<boolean> {
+  const [uses, shownInDocuments, sharedElsewhere] = await Promise.all([
+    findUses(assetId, db),
+    db.documentPicture.count({ where: { pictureId: assetId } }),
+    db.campaignDocument.count({ where: { assetId, campaignId: { not: campaignId } } }),
+  ]);
+  if (shownInDocuments > 0 || sharedElsewhere > 0) return false;
+  return uses.every((use) => GOES_WITH_THE_CAMPAIGN.has(use.kind) && use.campaignId === campaignId);
+}
+
+/**
+ * Whether the documents most likely to show one of the campaign's files,
+ * its members' and the files' uploaders', have all been read for the
+ * pictures they show. Other documents are read as far as one request does.
+ */
+async function documentsAllRead(campaignId: string, files: CampaignFile[], viewerId: string): Promise<boolean> {
+  const members = await prisma.campaignMembership.findMany({ where: { campaignId }, select: { userId: true } });
+  const writers = [...members.map((m) => m.userId), ...files.flatMap((f) => (f.uploadedById ? [f.uploadedById] : []))];
+  if ((await readUnreadDocumentsBy(writers)) === 'some-unread') return false;
+  await readSomeUnreadDocuments({ ownerId: viewerId, campaignIds: [campaignId], othersToo: true });
+  return true;
+}
+
+type CampaignFile = Pick<Asset, 'id' | 'name' | 'type' | 'scope' | 'uploadedById' | 'campaignId'>;
+
+/** The campaign's files the caller could delete in the Asset Library now. */
+async function filesTheyMayRemove(files: CampaignFile[], viewer: { userId: string; isAdmin: boolean }): Promise<CampaignFile[]> {
+  const allowed: CampaignFile[] = [];
+  for (const file of files) {
+    if ((await mayRemoveAsset(file, viewer.userId, viewer.isAdmin)).allowed) allowed.push(file);
+  }
+  return allowed;
+}
+
+function campaignFiles(campaignId: string, db: Prisma.TransactionClient = prisma): Promise<CampaignFile[]> {
+  return db.asset.findMany({
+    where: { campaignId, scope: 'CAMPAIGN' },
+    select: { id: true, name: true, type: true, scope: true, uploadedById: true, campaignId: true },
+    orderBy: { name: 'asc' },
+  });
+}
+
+/** What deleting the campaign could take with it, for the caller. */
+export async function campaignFilesOnDeletion(
+  campaignId: string,
+  viewer: { userId: string; isAdmin: boolean }
+): Promise<CampaignFilesOnDeletion> {
+  const files = await campaignFiles(campaignId);
+  const deletable: DeletableCampaignFile[] = [];
+  if (!(await documentsAllRead(campaignId, files, viewer.userId))) return { files: deletable, kept: files.length };
+  for (const file of await filesTheyMayRemove(files, viewer)) {
+    if (await usedOnlyBy(campaignId, file.id, prisma)) deletable.push({ id: file.id, name: file.name, type: file.type });
+  }
+  return { files: deletable, kept: files.length - deletable.length };
+}
+
+/** How long the deletion may take: a large campaign's cascade is a long write. */
+const DELETION_TIMEOUT_MS = 120_000;
+const DELETION_MAX_WAIT_MS = 10_000;
+
+/**
+ * Delete the campaign. Of the files named in `deleteFiles`, those only it
+ * uses and the caller may delete are deleted with it; every other file of
+ * the campaign moves to its uploader's personal library. An id that is not
+ * one of the campaign's files is ignored. Answers how many files went.
+ */
+export async function deleteCampaignAndFiles(
+  campaignId: string,
+  viewer: { userId: string; isAdmin: boolean },
+  deleteFiles: readonly string[]
+): Promise<{ deletedFiles: number }> {
+  const asked = new Set(deleteFiles);
+  // Decided before the transaction: it reads other tables and may read older
+  // documents for the pictures they show, which is no work to hold a lock for.
+  let mayGo = new Set<string>();
+  if (asked.size > 0) {
+    const files = await campaignFiles(campaignId);
+    if (await documentsAllRead(campaignId, files, viewer.userId)) {
+      mayGo = new Set((await filesTheyMayRemove(files.filter((f) => asked.has(f.id)), viewer)).map((f) => f.id));
+    }
+  }
+
+  const gone = await prisma.$transaction(async (tx) => {
+    // An asset written into the campaign holds a share lock on this row
+    // until it commits, so none lands between the reads and the delete.
+    await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
+    const doomed: Array<Pick<Asset, 'id' | 'filePath' | 'thumbnailPath'>> = [];
+    if (mayGo.size > 0) {
+      const candidates = await tx.asset.findMany({
+        where: { id: { in: [...mayGo] }, campaignId, scope: 'CAMPAIGN' },
+        select: { id: true, filePath: true, thumbnailPath: true },
+      });
+      for (const file of candidates) {
+        if (await usedOnlyBy(campaignId, file.id, tx)) doomed.push(file);
+      }
+      await tx.asset.deleteMany({ where: { id: { in: doomed.map((f) => f.id) } } });
+    }
+    await tx.asset.updateMany({ where: { campaignId, scope: 'CAMPAIGN' }, data: { scope: 'USER', campaignId: null } });
+    await tx.campaign.delete({ where: { id: campaignId } });
+    return doomed;
+  }, { timeout: DELETION_TIMEOUT_MS, maxWait: DELETION_MAX_WAIT_MS });
+
+  // The rows are gone; a file that cannot be removed is left for the Admin
+  // Panel's leftover files check.
+  for (const file of gone) {
+    for (const filePath of [file.filePath, file.thumbnailPath]) {
+      if (!filePath) continue;
+      await deleteFile(filePath).catch((err: unknown) =>
+        logger.error('A file deleted with its campaign is still on disk', { err, assetId: file.id })
+      );
+    }
+  }
+  return { deletedFiles: gone.length };
+}

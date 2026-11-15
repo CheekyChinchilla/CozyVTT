@@ -53,8 +53,8 @@ class CampaignService {
   /**
    * Delete a campaign (Owner/Admin only)
    */
-  async deleteCampaign(id: string): Promise<void> {
-    await api.deleteCampaign(id);
+  async deleteCampaign(id: string, deleteFiles: readonly string[] = []): Promise<void> {
+    await api.deleteCampaign(id, deleteFiles);
   }
 }
 
