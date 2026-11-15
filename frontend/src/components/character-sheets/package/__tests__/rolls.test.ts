@@ -4,7 +4,8 @@
  * all where one stands for none or the roller would refuse what results.
  */
 import { describe, it, expect } from 'vitest';
-import { filledDice, rollExpression } from '../rolls';
+import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
+import { filledDice, rollExpression, rollPurpose } from '../rolls';
 
 const numbers: Record<string, number> = { grit: 41, haul: 2, low: -3, 'stamina.current': 4 };
 const valueOf = (reference: string) => (Object.prototype.hasOwnProperty.call(numbers, reference) ? numbers[reference] : null);
@@ -28,5 +29,16 @@ describe('a package roll\'s dice', () => {
     expect(rollExpression('1d6 + {low}', valueOf)).toBe('1d6 + -3');
     expect(rollExpression('1d6 + {missing}', valueOf)).toBeNull();
     expect(rollExpression('1d6 + {grit} * {grit} * {grit} * {grit} * {grit} * {grit}', valueOf)).toBeNull();
+  });
+
+  it('are named within what the dice log takes, cut at a whole character', () => {
+    expect(rollPurpose('Haul')).toBe('Haul');
+    const exactly = 'a'.repeat(MAX_ROLL_PURPOSE_LENGTH);
+    expect(rollPurpose(exactly)).toBe(exactly);
+    expect(rollPurpose(`${exactly}b`)).toBe(`${'a'.repeat(MAX_ROLL_PURPOSE_LENGTH - 1)}…`);
+    // A symbol written as two code units is kept whole or left out, never halved.
+    const cut = rollPurpose(`${'a'.repeat(MAX_ROLL_PURPOSE_LENGTH - 2)}\u{1F3B2}tail`);
+    expect(cut).toBe(`${'a'.repeat(MAX_ROLL_PURPOSE_LENGTH - 2)}…`);
+    expect(cut.length).toBeLessThanOrEqual(MAX_ROLL_PURPOSE_LENGTH);
   });
 });

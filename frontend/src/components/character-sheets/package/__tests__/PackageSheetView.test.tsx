@@ -12,6 +12,7 @@ import type { PackageSystemEntry } from '@/game-systems/entry';
 import type { PackageField, PackageGroupSection, SystemPackage } from '@/utils/rules/packageDefinition';
 import { clearInstalledSystems, holdDefinition, holdListedSystems, installedEntry } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
+import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { PackageSheetView } from '../PackageSheetView';
 
 beforeEach(() => clearInstalledSystems());
@@ -271,6 +272,23 @@ describe('the rolls of an installed game system\'s sheet', () => {
     }));
     await userEvent.click(screen.getByRole('button', { name: 'Roll Strike: Adze' }));
     expect(onRoll).toHaveBeenCalledWith('1d6 + 3', 'Strike: Adze');
+  });
+
+  it('are named within what the dice log takes, a row\'s and a field\'s alike', async () => {
+    const onRoll = vi.fn();
+    const longRow = 'Adze '.repeat(200).trim();
+    show({ ...FILLED, tools: [{ id: 'a', tool: longRow, edge: 3 }] }, { onRoll }, changed((definition) => {
+      const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+      if (tools?.type === 'table') tools.rowRoll = { dice: '1d6 + {edge}', label: 'S'.repeat(200) };
+      const grit = group(definition, 'makings').fields[0];
+      if (grit.type === 'number' && grit.roll) grit.roll.label = 'G'.repeat(400);
+    }));
+    await userEvent.click(screen.getByRole('button', { name: /^Roll S+: Adze/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Roll G+/ }));
+    const [[, rowPurpose], [, fieldPurpose]] = onRoll.mock.calls;
+    expect(rowPurpose).toHaveLength(MAX_ROLL_PURPOSE_LENGTH);
+    expect(rowPurpose).toBe(`${'S'.repeat(200)}: ${longRow}`.slice(0, MAX_ROLL_PURPOSE_LENGTH - 1) + '…');
+    expect(fieldPurpose).toBe(`${'G'.repeat(MAX_ROLL_PURPOSE_LENGTH - 1)}…`);
   });
 
   it('are offered only where the sheet rolls, and carry the mark the roll\'s pulse looks for', () => {

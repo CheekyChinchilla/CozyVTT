@@ -11,6 +11,7 @@
  * server's package reader and initiative find and read them.
  */
 
+import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { dicePlaceholders, diceWithValues } from '@/utils/rules/packageSheet';
 
@@ -29,4 +30,20 @@ export function filledDice(source: string, valueOf: (reference: string) => numbe
 export function rollExpression(source: string, valueOf: (reference: string) => number | null): string | null {
   const filled = filledDice(source, valueOf);
   return filled !== null && diceExpressionProblem(filled) === null ? filled : null;
+}
+
+/**
+ * A roll's name as the server takes it: the name itself up to the longest
+ * purpose a roll carries, and cut there otherwise, at a whole character,
+ * with "…" in what is cut. A name the package and the sheet make up, such
+ * as a row's roll and the row, can be longer than the server stores.
+ */
+export function rollPurpose(name: string): string {
+  if (name.length <= MAX_ROLL_PURPOSE_LENGTH) return name;
+  let kept = '';
+  for (const character of name) {
+    if (kept.length + character.length > MAX_ROLL_PURPOSE_LENGTH - 1) break;
+    kept += character;
+  }
+  return `${kept}…`;
 }

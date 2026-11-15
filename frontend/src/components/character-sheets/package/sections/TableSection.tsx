@@ -3,7 +3,8 @@
  * with their labels, or the rows a player added, each cell drawn by its
  * column's type, and a roll button on each row the table's roll can roll.
  *
- * A row's roll reads the number columns of that row. A row a player added
+ * A row's roll reads the number columns of that row, and is named by the
+ * roll's label and the row, within the length the server takes. A row a player added
  * is found by its id, so one whose id is missing, or is an earlier row's,
  * has no roll: it would roll the other row's numbers. A table wider than
  * the sheet scrolls inside its own box.
@@ -13,7 +14,7 @@ import React, { type ReactNode } from 'react';
 import type { PackageColumn, PackageTableSection } from '@/utils/rules/packageDefinition';
 import type { PackageRowRef } from '@/utils/rules/packageSheet';
 import { numberText, optionLabel, ownKeys, storedNumber, storedText, type SheetReading } from '../sheetValues';
-import { rollExpression } from '../rolls';
+import { rollExpression, rollPurpose } from '../rolls';
 import { RollButton } from '../RollButton';
 import { Ticked } from '../Ticked';
 import { SectionFrame } from './SectionFrame';
@@ -76,7 +77,7 @@ export const TableSection: React.FC<{ section: PackageTableSection; reading: She
     if (!rowRoll || !onRoll || ref === null) return null;
     const expression = rollExpression(rowRoll.dice, (reference) => reading.values.placeholder(reference, ref));
     if (expression === null) return null;
-    const purpose = rowRoll.label === undefined ? row.name : `${rowRoll.label}: ${row.name}`;
+    const purpose = rollPurpose(rowRoll.label === undefined ? row.name : `${rowRoll.label}: ${row.name}`);
     return <RollButton expression={expression} purpose={purpose} onRoll={onRoll} />;
   };
 
