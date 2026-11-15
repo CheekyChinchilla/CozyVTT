@@ -79,12 +79,17 @@ function gmOnlyStored(definition: SystemPackage): string[] {
 }
 
 /**
- * Which parts are drawn for the reader the sheet was sent to. A part for
- * the GM alone is sent to the GM of the character's campaign only, so it is
- * drawn when its key is in the sheet. A worked-out value is never stored,
- * so one for the GM alone is drawn when the sheet holds any part that is.
+ * Which parts are drawn for the reader the sheet was sent to. The server
+ * sends a part for the GM alone to the GM of the character's campaign only,
+ * and sends it as stored, so one nothing is written in yet is not in the
+ * sheet. The host says when the reader is that GM (`readerIsGm`, from the
+ * campaign role): every part for the GM is then drawn, written or not.
+ * Otherwise a part for the GM is drawn when its key is in the sheet, and a
+ * worked-out value for the GM, which is never stored, when the sheet holds
+ * any part that is the GM's.
  */
-export function partsShown(definition: SystemPackage, stored: ReadonlyMap<string, unknown>): (part: SheetPart) => boolean {
+export function partsShown(definition: SystemPackage, stored: ReadonlyMap<string, unknown>, readerIsGm: boolean): (part: SheetPart) => boolean {
+  if (readerIsGm) return () => true;
   const heldForGm = gmOnlyStored(definition).some((id) => stored.has(id));
   return (part) => {
     if (part.gmOnly !== true) return true;

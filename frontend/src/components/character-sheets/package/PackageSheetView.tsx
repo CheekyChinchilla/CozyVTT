@@ -7,8 +7,10 @@
  * - The sheet is stored flat, by field and section id. Each value is shown
  *   as stored; what a formula works out is the shared rules' reading
  *   (utils/rules/packageSheet.ts), the one the server works it out by.
- * - A part for the GM alone is drawn only where the server sent it: the
- *   server decides who is sent what, and the sheet draws what it was given.
+ * - A part for the GM alone is drawn only where the server sent it, or,
+ *   for the campaign's GM (`readerIsGm`), also where nothing is written in
+ *   it yet: the server decides who is sent what, and the sheet draws what
+ *   it was given.
  * - A roll button rolls the package's dice with each placeholder filled
  *   from the sheet, through the sheet's rolls (useSheetRolls), so Roll mode
  *   applies once the table rolls a package by its rules.
@@ -42,6 +44,13 @@ interface PackageSheetViewProps {
   onRoll?: SheetRollHandler;
   /** The roll mode chosen in the window's header. */
   rollMode?: RollMode;
+  /**
+   * Whether the reader is the GM of the character's campaign, from the
+   * campaign role: the parts for the GM alone are then drawn even where
+   * nothing is written in them yet. It decides only what is drawn; the
+   * server decides what the sheet holds.
+   */
+  readerIsGm?: boolean;
 }
 
 function sectionOf(section: PackageSection, reading: SheetReading) {
@@ -56,7 +65,7 @@ function sectionOf(section: PackageSection, reading: SheetReading) {
   }
 }
 
-export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, onRoll, rollMode }) => {
+export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, onRoll, rollMode, readerIsGm = false }) => {
   const { definition, sheet } = entry;
   const data = character.data;
   const { rollTest, rootProps, menu } = useSheetRolls(onRoll, entry.id, rollMode);
@@ -66,7 +75,7 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
   const reading: SheetReading | null = definition === null || values === null ? null : {
     stored,
     values,
-    shown: partsShown(definition, stored),
+    shown: partsShown(definition, stored, readerIsGm),
     roll: onRoll ? (expression, purpose) => { void rollTest(expression, purpose); } : null,
   };
 

@@ -315,6 +315,43 @@ describe('the parts of an installed game system\'s sheet for the GM alone', () =
     expect(labels(section('Wear'))).toEqual(['Strain', 'How it shows', 'Luck', 'Debts']);
     expect(screen.queryByText('GM only')).toBeNull();
   });
+
+  it('show the campaign\'s GM every part for the GM alone, the ones nothing is written in yet too', () => {
+    const withSecrets = changed((definition) => {
+      const secret: PackageField = { id: 'secret', label: 'Secret debt', type: 'number', gmOnly: true };
+      const half: PackageField = { id: 'secret_half', label: 'Half the secret', type: 'computed', formula: 'floor(secret / 2)', gmOnly: true };
+      group(definition, 'wear').fields.push(secret, half);
+    });
+    // A character a player made: the server sends its GM the sheet as stored, with nothing for the GM in it.
+    show(FILLED, { readerIsGm: true }, withSecrets);
+    const notes = section("GM's notes");
+    expect(within(notes).getByText('GM only')).toBeInTheDocument();
+    expect(within(notes).getByText('Nothing written yet.')).toBeInTheDocument();
+    expect(labels(section('Wear'))).toEqual(['Strain', 'How it shows', 'Luck', 'Debts', 'Secret debt', 'Half the secret']);
+    expect(valueOf('Secret debt')).toBe('—');
+    expect(valueOf('Half the secret')).toBe('—');
+  });
+
+  it('show a GM-only worked-out value to the campaign\'s GM where it is the package\'s only part for the GM alone', () => {
+    const onlyComputed = changed((definition) => {
+      definition.sheet.sections = definition.sheet.sections.filter((each) => each.id !== 'gm_notes');
+      group(definition, 'makings').fields.push({ id: 'grit_odds', label: 'Grit, as the GM reads it', type: 'computed', formula: 'grit * 2', gmOnly: true });
+    });
+    const { unmount } = show(FILLED, { readerIsGm: true }, onlyComputed);
+    expect(valueOf('Grit, as the GM reads it')).toBe('82');
+    expect(within(section('Makings')).getByText('GM only')).toBeInTheDocument();
+    unmount();
+
+    // Anyone else, or a host that does not say: the value is drawn for no one the server's data does not show is the GM.
+    show(FILLED, {}, onlyComputed);
+    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul']);
+    expect(screen.queryByText('GM only')).toBeNull();
+  });
+
+  it('draw for a reader who is not the GM only what the server sent', () => {
+    show({ ...FILLED, gm_notes: 'Owes the harbourmaster' }, { readerIsGm: false });
+    expect(within(section("GM's notes")).getByText('Owes the harbourmaster')).toBeInTheDocument();
+  });
 });
 
 describe('the layout of an installed game system\'s sheet', () => {
