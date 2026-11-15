@@ -4,8 +4,9 @@
  *
  * Why in-memory instead of DB?
  * Initiative order is ephemeral combat data that resets between combats.
- * Token initiative *values* are persisted via the token.initiative field in the
- * Map.tokens JSON (updated through the existing token update path).
+ * A combatant's number is also stored on its token (token.initiative in the
+ * Map.tokens JSON) while it is in the order, and cleared when it is removed
+ * or the fight ends.
  * The round counter and active combatant are transient and intentionally lost
  * on server restart — the GM can simply start a new combat.
  */

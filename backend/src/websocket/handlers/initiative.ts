@@ -202,6 +202,32 @@ async function setTokenInitiative(mapId: string, tokenId: string, value: number 
 }
 
 /**
+ * Clear the number each combatant's token was given in the fight, once it
+ * has left the order: removed, or the fight ended, or rolled for after
+ * either (initiative.roll clears it then). A token keeps no number
+ * between fights (initiative.add never reads one). A failure is logged and
+ * the order's change stands.
+ */
+async function clearStoredInitiative(combatants: readonly Pick<CombatantEntry, 'tokenId' | 'mapId'>[]): Promise<void> {
+  const byMap = new Map<string, Set<string>>();
+  for (const c of combatants) byMap.set(c.mapId, (byMap.get(c.mapId) ?? new Set()).add(c.tokenId));
+  for (const [mapId, ids] of byMap) {
+    try {
+      await withMapsLocked([mapId], async (tx) => {
+        const fresh = await tx.map.findUnique({ where: { id: mapId }, select: { tokens: true } });
+        if (!fresh) return;
+        const tokens = readTokens(fresh.tokens);
+        if (!tokens.some((t) => ids.has(t.id) && t.initiative !== null && t.initiative !== undefined)) return;
+        const cleared = tokens.map((t) => (ids.has(t.id) ? { ...t, initiative: null } : t));
+        await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(cleared) } });
+      });
+    } catch (error) {
+      logger.warn('A token kept its initiative number after leaving the order; the change stands', { err: error, mapId });
+    }
+  }
+}
+
+/**
  * Whether every member who is not a GM is sent `token`, online or not: it
  * stands on the map the table is showing, and the role filter keeps it for
  * each of them (visible, on their plane). A roll for a token some player is
@@ -317,9 +343,13 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
 
       // The turn passes on, and an emptied order ends the fight, as when a
       // combatant's token is deleted (withoutCombatants).
-      const next = withoutCombatants(getCombatState(socket.campaignId), (c) => c.tokenId === tokenId);
+      const before = getCombatState(socket.campaignId);
+      const next = withoutCombatants(before, (c) => c.tokenId === tokenId);
       if (next) setCombatState(socket.campaignId, next);
       await broadcastInitiativeState(socket.campaignId);
+      // After the send: a roll writing the token's number holds its map, and
+      // the order must not wait for it.
+      if (next) await clearStoredInitiative(before.combatants.filter((c) => c.tokenId === tokenId));
     } catch (error) {
       logger.error('initiative.remove failed', { err: error });
       socket.emit('error', { message: 'Failed to remove from initiative' });
@@ -566,6 +596,10 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         });
         current.combatants = sortCombatants(current.combatants);
         setCombatState(socket.campaignId, current);
+      } else {
+        // The token left the order, or the fight ended, while it was rolled
+        // for: the number just stored is cleared again, as leaving does.
+        await clearStoredInitiative([{ tokenId, mapId }]);
       }
 
       // Store the roll in the dice history and announce it, but only when dice
@@ -722,7 +756,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
   });
 
   /**
-   * INITIATIVE.END — GM ends combat and clears all state.
+   * INITIATIVE.END — GM ends combat and clears all state, the numbers on
+   * the combatants' tokens included.
    */
   socket.on('initiative.end', async () => {
     try {
@@ -730,8 +765,10 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (!withinCeiling(socket, 'initiative.end')) return;
       if (socket.role !== 'GM') { socket.emit('error', { message: 'Only the GM can end combat' }); return; }
 
+      const { combatants } = getCombatState(socket.campaignId);
       clearCombatState(socket.campaignId);
       await broadcastInitiativeState(socket.campaignId);
+      await clearStoredInitiative(combatants);
       logger.info('initiative.end', { campaignId: socket.campaignId });
     } catch (error) {
       logger.error('initiative.end failed', { err: error });

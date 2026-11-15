@@ -1344,7 +1344,7 @@ _Who may send it is read from the shared permission predicates each handler call
 | `fog:operation` | GM only | GM applies a fog operation (reveal/hide cells). |
 | `fog:request_state` | Any member | Any campaign member requests current fog state on (re)join. |
 | `initiative.add` | GM only | GM adds a token to the combatant list. |
-| `initiative.end` | GM only | GM ends combat and clears all state. |
+| `initiative.end` | GM only | GM ends combat and clears all state, the numbers on the combatants' tokens included. |
 | `initiative.next` | GM only | GM advances to the next combatant. |
 | `initiative.remove` | GM only | GM removes a token from the combatant list. |
 | `initiative.reorder` | GM only | GM drags combatants into a custom order. |
