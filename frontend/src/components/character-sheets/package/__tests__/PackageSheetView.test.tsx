@@ -13,6 +13,7 @@ import type { PackageField, PackageGroupSection, SystemPackage } from '@/utils/r
 import { clearInstalledSystems, holdDefinition, holdListedSystems, installedEntry } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
+import { ListDisplay } from '../../flexible/components/sections/ListDisplay';
 import { PackageSheetView } from '../PackageSheetView';
 
 beforeEach(() => clearInstalledSystems());
@@ -192,6 +193,15 @@ describe('the sheet of an installed game system', () => {
     expect(within(cargo).getByText('Tar')).toBeInTheDocument();
     expect(within(cargo).getByText('Oakum')).toBeInTheDocument();
     expect(cargo.querySelectorAll('svg.lucide-circle-check-big, svg.lucide-check-circle-2, svg.lucide-circle-check').length).toBe(1);
+  });
+
+  it('says a list with nothing in it has nothing listed, and nothing about editing', () => {
+    show({ ...FILLED, cargo: [] });
+    expect(within(section('Cargo')).getByText('Nothing listed yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/Switch to edit mode/)).toBeNull();
+    // The Flexible sheet's list keeps its own words.
+    render(<ListDisplay section={{ id: 'kit', title: 'Kit', type: 'list', items: [] }} />);
+    expect(screen.getByText('No items in this list. Switch to edit mode to add items.')).toBeInTheDocument();
   });
 
   it('shows the package\'s licence as its footer', () => {

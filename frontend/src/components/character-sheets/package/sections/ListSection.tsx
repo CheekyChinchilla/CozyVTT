@@ -1,7 +1,8 @@
 /**
  * A list of an installed game system's sheet, drawn by the Flexible sheet's
  * list: a stored entry is an id, a text and, in a list with checkboxes, a
- * tick, which is the Flexible list's entry. An entry with no text is left
+ * tick, which is the Flexible list's entry. An empty one says so in words
+ * of its own: the sheet is read-only. An entry with no text is left
  * out; entries are told apart by their place, so two with one id are both
  * drawn.
  */
@@ -26,6 +27,9 @@ function itemsOf(section: PackageListSection, stored: unknown): FlexibleListSect
 
 export const ListSection: React.FC<{ section: PackageListSection; reading: SheetReading }> = ({ section, reading }) => (
   <SectionFrame title={section.title} gmOnly={section.gmOnly === true}>
-    <ListDisplay section={{ id: section.id, title: section.title, type: 'list', items: itemsOf(section, reading.stored.get(section.id)) }} />
+    <ListDisplay
+      section={{ id: section.id, title: section.title, type: 'list', items: itemsOf(section, reading.stored.get(section.id)) }}
+      emptyText="Nothing listed yet."
+    />
   </SectionFrame>
 );
