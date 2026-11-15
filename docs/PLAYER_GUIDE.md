@@ -666,6 +666,20 @@ The administrator of your server can install game systems beyond the three CozyV
 | **GM only** | A section or field the game system keeps for the GM of the character's campaign. It is sent to them alone, so nobody else sees it. |
 | The line at the foot | The game system's name, its version and its licence, with any credit the licence asks to be shown. |
 
+When you edit a character of an installed game system, each field is a box of its kind, in the same order and columns:
+
+| In the editor | What it does |
+|---|---|
+| A number box | Takes only the numbers the game system allows, and only whole numbers in some boxes. A number outside them is not kept: the box says which numbers it takes, and moves to the nearest one when you leave it. Empty the box to leave the value blank. |
+| A list of choices | Offers the game system's choices. **Not chosen** leaves it blank. |
+| Numbers worked out for you | Shown as they come to, with no box: they follow what you type. |
+| A value that is spent and regained | You type what is left, and its temporary points where it has them. Where the game system sets the most it can be, that is shown beside it; otherwise you type it too. |
+| A table | Where the game system names the rows, you fill in the boxes of each row. In any other table, **Add Row** adds a row, the arrows move a row up or down, and the bin removes it. |
+| A list | **Add Item** adds an entry and the bin removes one. Some lists have a tick on each entry. |
+| **GM only** | Only the GM of the character's campaign sees and edits these. A save by anyone else leaves them as they were. |
+
+The character's name can't be left empty: **Save** asks for one first. Otherwise **Save** and **Cancel** work as on any sheet (see [Editing Your Character](#editing-your-character)).
+
 ### Levelling up (5E)
 
 Change **Level** at the top of the editor and **Proficiency Bonus** moves with it: +2 at levels 1 to 4, +3 at 5 to 8, +4 at 9 to 12, +5 at 13 to 16 and +6 at 17 to 20. Every save, skill and spell number worked out from it follows. If your table uses a different bonus, type it in the box and it stays as you set it; the sheet shows what your level gives under the box, with a button to switch back to it.

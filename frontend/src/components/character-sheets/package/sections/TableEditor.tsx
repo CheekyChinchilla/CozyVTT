@@ -1,0 +1,166 @@
+/**
+ * A table of an installed game system's sheet editor. The rows a package
+ * fixes are its own, with their labels, and the player fills in their
+ * cells; a sheet stores them by row id. The rows of any other table are the
+ * player's: added with Add Row, moved up and down, and removed, up to as
+ * many as the server keeps; a sheet stores them in order, each with an id.
+ * Each cell's box is its column's (CellInput). A table wider than the sheet
+ * scrolls inside its own box.
+ *
+ * A row the player added is found by its place, so two rows stored with
+ * one id are still edited apart.
+ */
+
+import React, { type ReactNode } from 'react';
+import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
+import type { PackageColumn, PackageTableSection } from '@/utils/rules/packageDefinition';
+import { FLEXIBLE_MAX_ROWS } from '@/constants/sheetLimits';
+import { randomId } from '@/utils/uuid';
+import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../../ListLimitNote';
+import { CellInput } from '../CellInput';
+import { fixedRowName, freeRowName, ownKeys, storedText } from '../sheetValues';
+import { movedRow, rowsOf, withKey, type SheetEditing } from '../sheetEdits';
+import { SectionFrame } from './SectionFrame';
+
+const ROW_BUTTON = 'touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
+
+function Head({ columns, actions }: { columns: readonly PackageColumn[]; actions: boolean }) {
+  return (
+    <thead>
+      <tr className="bg-moss-green/10 border-b-2 border-moss-green/30">
+        {columns.map((column) => (
+          <th key={column.id} scope="col" className="px-2 py-2 text-left font-semibold text-brand-ink">{column.label}</th>
+        ))}
+        {actions && <th scope="col" className="w-0 px-1"><span className="sr-only">Move or remove</span></th>}
+      </tr>
+    </thead>
+  );
+}
+
+function FixedRows({ section, editing }: { section: PackageTableSection; editing: SheetEditing }) {
+  const table = ownKeys(editing.reading.stored.get(section.id));
+  return (
+    <tbody>
+      {(section.fixedRows ?? []).map((row, index) => {
+        const cells = ownKeys(table.get(row.id));
+        const labels = ownKeys(row.labels);
+        const name = fixedRowName(section, row);
+        const change = (column: string, next: unknown) => editing.change(section.id, (stored) => {
+          const rowNow = ownKeys(stored).get(row.id);
+          return withKey(stored, row.id, withKey(rowNow, column, next));
+        });
+        return (
+          <tr key={row.id} className={`border-b border-stone-gray/20 ${index % 2 === 0 ? 'bg-ink/5' : ''}`}>
+            {section.columns.map((column) => (column.type === 'label' ? (
+              <th key={column.id} scope="row" className="px-2 py-2 text-left font-medium text-ink">{storedText(labels.get(column.id))}</th>
+            ) : (
+              <td key={column.id} className="px-2 py-1">
+                <CellInput column={column} value={cells.get(column.id)} name={`${name}, ${column.label}`} onChange={(next) => change(column.id, next)} />
+              </td>
+            )))}
+          </tr>
+        );
+      })}
+    </tbody>
+  );
+}
+
+function FreeRows({ section, editing }: { section: PackageTableSection; editing: SheetEditing }) {
+  const rows = rowsOf(editing.reading.stored.get(section.id));
+  const seen = new Set<string>();
+  const changeRows = (next: (rows: readonly unknown[]) => unknown[]) => editing.change(section.id, (stored) => next(rowsOf(stored)));
+  return (
+    <tbody>
+      {rows.map((entry, index) => {
+        const cells = ownKeys(entry);
+        const id = cells.get('id');
+        // A row's boxes keep their place by its id while rows move; one with no id of its own goes by its place.
+        const key = typeof id === 'string' && !seen.has(id) ? `id:${id}` : `at:${index}`;
+        if (typeof id === 'string') seen.add(id);
+        const name = freeRowName(section, cells, index);
+        const place = `${section.title} ${index + 1}`;
+        const cell = (column: PackageColumn): ReactNode => (column.type === 'label' ? null : (
+          <CellInput
+            column={column}
+            value={cells.get(column.id)}
+            name={`${place}, ${column.label}`}
+            onChange={(next) => changeRows((now) => now.map((row, at) => (at === index ? withKey(row, column.id, next) : row)))}
+          />
+        ));
+        return (
+          <tr key={key} className={`border-b border-stone-gray/20 ${index % 2 === 0 ? 'bg-ink/5' : ''}`}>
+            {section.columns.map((column) => <td key={column.id} className="px-2 py-1">{cell(column)}</td>)}
+            <td className="px-1 py-1">
+              <div className="flex items-center justify-end gap-1">
+                <button
+                  type="button"
+                  onClick={() => changeRows((now) => movedRow(now, index, index - 1))}
+                  disabled={index === 0}
+                  aria-label={`Move ${name} up`}
+                  className={`${ROW_BUTTON} text-ink-secondary hover:bg-ink/5`}
+                >
+                  <ChevronUp className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => changeRows((now) => movedRow(now, index, index + 1))}
+                  disabled={index === rows.length - 1}
+                  aria-label={`Move ${name} down`}
+                  className={`${ROW_BUTTON} text-ink-secondary hover:bg-ink/5`}
+                >
+                  <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => changeRows((now) => now.filter((_row, at) => at !== index))}
+                  aria-label={`Remove ${name}`}
+                  className={`${ROW_BUTTON} bg-danger/10 text-danger-ink hover:bg-danger/15`}
+                >
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </td>
+          </tr>
+        );
+      })}
+    </tbody>
+  );
+}
+
+export const TableEditor: React.FC<{ section: PackageTableSection; editing: SheetEditing }> = ({ section, editing }) => {
+  const fixed = section.rows === 'fixed';
+  const rows = rowsOf(editing.reading.stored.get(section.id));
+  // The server keeps at most FLEXIBLE_MAX_ROWS rows the player adds, so Add Row turns off there.
+  const full = listIsFull(rows, FLEXIBLE_MAX_ROWS);
+  const showsTable = fixed ? (section.fixedRows ?? []).length > 0 : rows.length > 0;
+  return (
+    <SectionFrame title={section.title} gmOnly={section.gmOnly === true}>
+      <div className="p-4 space-y-3">
+        {showsTable ? (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <Head columns={section.columns} actions={!fixed} />
+              {fixed ? <FixedRows section={section} editing={editing} /> : <FreeRows section={section} editing={editing} />}
+            </table>
+          </div>
+        ) : (
+          <p className="text-center text-stone-gray">No rows yet.</p>
+        )}
+        {!fixed && (
+          <>
+            <button
+              type="button"
+              onClick={() => editing.change(section.id, (stored) => (listIsFull(rowsOf(stored), FLEXIBLE_MAX_ROWS) ? stored : [...rowsOf(stored), { id: randomId() }]))}
+              disabled={full}
+              className={`flex items-center gap-2 px-4 py-2 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              Add Row
+            </button>
+            <ListLimitNote full={full} max={FLEXIBLE_MAX_ROWS} />
+          </>
+        )}
+      </div>
+    </SectionFrame>
+  );
+};
