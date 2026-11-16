@@ -7,10 +7,24 @@
  * refused, and the editor carries the user's changes onto the newest version
  * for them to confirm (components/character/StaleSaveDialog). A template save
  * is refused the same way when someone else saved the template meanwhile.
+ *
+ * A 409 with the code GAME_SYSTEM_CHANGED is another answer: an administrator
+ * replaced the installed game system while a character or template was being
+ * made on it, and nothing was saved. It is no stale save, and nothing is
+ * carried over: the page shows the server's message and fetches the systems
+ * again (`refetchGameSystems` in hooks/queries).
  */
 
-import { apiErrorStatus } from './errors';
+import { apiErrorCode, apiErrorStatus } from './errors';
+
+/** The code of the server's answer when a game system was updated under a save. */
+export const GAME_SYSTEM_CHANGED = 'GAME_SYSTEM_CHANGED';
+
+/** Whether the server refused a create, copy or template because its game system was updated meanwhile. */
+export function isGameSystemChanged(err: unknown): boolean {
+  return apiErrorStatus(err) === 409 && apiErrorCode(err) === GAME_SYSTEM_CHANGED;
+}
 
 export function isStaleCharacterSave(err: unknown): boolean {
-  return apiErrorStatus(err) === 409;
+  return apiErrorStatus(err) === 409 && !isGameSystemChanged(err);
 }

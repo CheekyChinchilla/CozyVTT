@@ -24,6 +24,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { holdDefinition, holdListedSystems, listedSystem } from '@/game-systems/installedSystems';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { apiErrorStatus } from '@/utils/errors';
+import { isGameSystemChanged } from '@/utils/staleCharacter';
 import type { AssetScope, AssetType, Character, CharacterSummary, PersonalNoteSummary } from '@/types';
 
 export const queryKeys = {
@@ -87,6 +88,26 @@ async function fetchListedSystems() {
   const systems = await api.listGameSystems();
   holdListedSystems(systems);
   return systems;
+}
+
+/**
+ * Fetches the list of systems and every definition held again, so the
+ * pickers and the sheets show what the server has now: after it refused a
+ * system the list offered (disabled meanwhile), or said a package was
+ * updated while something was being saved on it.
+ */
+export function refetchGameSystems(client: QueryClient): void {
+  void client.invalidateQueries({ queryKey: queryKeys.gameSystems });
+  void client.invalidateQueries({ queryKey: ['gameSystemDefinition'] });
+}
+
+/**
+ * After a create, copy or template the server refused with
+ * GAME_SYSTEM_CHANGED (utils/staleCharacter.ts), fetches the systems again;
+ * any other error is left alone. The caller shows the server's message.
+ */
+export function refetchGameSystemsIfChanged(client: QueryClient, err: unknown): void {
+  if (isGameSystemChanged(err)) refetchGameSystems(client);
 }
 
 /**

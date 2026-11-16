@@ -39,8 +39,9 @@ const getCharacterTemplate = vi.fn();
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'u1', platformRole: 'USER' } }),
 }));
+const showToast = vi.fn();
 vi.mock('@/contexts/ToastContext', () => ({
-  useToast: () => ({ showToast: vi.fn() }),
+  useToast: () => ({ showToast }),
 }));
 vi.mock('@/services/api', () => {
   const api = {
@@ -52,6 +53,7 @@ vi.mock('@/services/api', () => {
 });
 
 beforeEach(() => {
+  showToast.mockReset();
   createCharacter.mockReset().mockResolvedValue({ character: created });
   getCharacterTemplate.mockReset().mockResolvedValue(template);
 });
@@ -121,5 +123,24 @@ describe('using a template', () => {
     await screen.findByText('Editor');
 
     expect(createCharacter).toHaveBeenCalledWith(expect.objectContaining({ data: { converted: 'kept' } }));
+  });
+});
+
+// An administrator updated the template's package while the character was
+// being made from it: nothing was saved, and the server says so.
+describe('using a template whose game system was updated meanwhile', () => {
+  it('shows the server\'s message as sent and fetches the systems again', async () => {
+    const message = 'This game system was updated while your change was being saved. Nothing was saved. Try again.';
+    createCharacter.mockRejectedValue({ response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message } } });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    renderPage(client);
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Use$/ }));
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(message, 'error'));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystems'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition'] });
+    expect(screen.queryByText('Editor')).toBeNull();
   });
 });

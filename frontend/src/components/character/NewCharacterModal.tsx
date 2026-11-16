@@ -5,12 +5,14 @@
 
 import { useState, FormEvent, useEffect, useRef } from 'react';
 import { Loader2, User, Sparkles } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/ui';
 import type { Character, Campaign, SystemId } from '@/types';
 import { GAME_SYSTEM_OPTIONS, gameSystemName, isGameSystem, playedGameSystem } from '@/constants/game-systems';
 import { systemEntry, type StarterPreset } from '@/game-systems/registry';
 import { SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import api from '@/services/api';
+import { refetchGameSystemsIfChanged } from '@/hooks/queries';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
 
@@ -43,6 +45,7 @@ export default function NewCharacterModal({
   campaign,
   preselectedGameSystem,
 }: NewCharacterModalProps) {
+  const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(
     campaign?.id || null
@@ -173,6 +176,7 @@ export default function NewCharacterModal({
             data: response.character.data,
           });
         } catch (templateErr) {
+          refetchGameSystemsIfChanged(queryClient, templateErr);
           const reason = apiErrorMessage(templateErr);
           templateFailure = reason ? { templateFailed: true, reason } : { templateFailed: true };
         }
@@ -194,6 +198,8 @@ export default function NewCharacterModal({
       // Close modal
       onClose();
     } catch (err) {
+      // A package updated meanwhile: its message is shown below as sent.
+      refetchGameSystemsIfChanged(queryClient, err);
       // Show detailed validation errors if available
       const issues = apiValidationIssues(err);
       if (issues) {

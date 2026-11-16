@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import NewCharacterTemplateModal from '../NewCharacterTemplateModal';
 
 const showToast = vi.fn();
@@ -30,11 +31,13 @@ const PICTURE = '/api/assets/tokens/7d1c2b9e-0000-4000-8000-000000000001';
 function publishWithPicture() {
   const onCreated = vi.fn();
   render(
-    <NewCharacterTemplateModal
-      initial={{ name: 'Aldra', gameSystem: 'FIFTH_EDITION', data: { characterName: 'Aldra' }, tokenImageUrl: PICTURE }}
-      onClose={vi.fn()}
-      onCreated={onCreated}
-    />
+    <QueryClientProvider client={new QueryClient()}>
+      <NewCharacterTemplateModal
+        initial={{ name: 'Aldra', gameSystem: 'FIFTH_EDITION', data: { characterName: 'Aldra' }, tokenImageUrl: PICTURE }}
+        onClose={vi.fn()}
+        onCreated={onCreated}
+      />
+    </QueryClientProvider>
   );
   fireEvent.click(screen.getByRole('button', { name: 'Publish Template' }));
   return onCreated;

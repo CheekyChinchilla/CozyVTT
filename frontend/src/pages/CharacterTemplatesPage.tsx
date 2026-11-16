@@ -12,7 +12,7 @@ import { useNavigate } from 'react-router';
 import { Home, Plus, Search, X, Loader2, Pencil, Trash2, Copy, Upload, User as UserIcon } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
-import { useCharacterTemplatesQuery, storeCharacterInList } from '@/hooks/queries';
+import { useCharacterTemplatesQuery, refetchGameSystemsIfChanged, storeCharacterInList } from '@/hooks/queries';
 import { useToast } from '@/contexts/ToastContext';
 import api from '@/services/api';
 import type { CharacterTemplate, CharacterTemplateSummary } from '@/types';
@@ -91,6 +91,7 @@ export default function CharacterTemplatesPage() {
     } catch (err) {
       // The server says why, such as an account already at its most characters.
       showToast(apiErrorMessage(err) || 'Failed to create a character from this template', 'error');
+      refetchGameSystemsIfChanged(queryClient, err);
     } finally {
       setUsingId(null);
     }

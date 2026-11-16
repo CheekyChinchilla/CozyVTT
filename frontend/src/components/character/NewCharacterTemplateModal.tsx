@@ -9,8 +9,10 @@
 
 import { useState } from 'react';
 import { FileText } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
+import { refetchGameSystemsIfChanged } from '@/hooks/queries';
 import { GAME_SYSTEM_OPTIONS } from '@/constants/game-systems';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
@@ -36,6 +38,7 @@ export default function NewCharacterTemplateModal({
   initial,
 }: NewCharacterTemplateModalProps) {
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
 
   const [name, setName] = useState(initial?.name ?? '');
   const [description, setDescription] = useState('');
@@ -84,6 +87,8 @@ export default function NewCharacterTemplateModal({
       }
       onCreated();
     } catch (err) {
+      // A package updated meanwhile: the server's message says so, and the systems are fetched again.
+      refetchGameSystemsIfChanged(queryClient, err);
       const message =
         (err as { response?: { data?: { message?: string } } }).response?.data?.message ??
         'Failed to create the template';

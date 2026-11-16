@@ -2,7 +2,8 @@
  * Create New Character.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render as renderInDom, screen, fireEvent, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import NewCharacterModal from '../NewCharacterModal';
 import { SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import { GameSystem } from '@/types';
@@ -13,10 +14,14 @@ const listCampaigns = vi.fn();
 const getStarterSheet = vi.fn();
 const createCharacter = vi.fn();
 const createCharacterTemplate = vi.fn();
+const getGameSystemDefinition = vi.fn();
 
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-1', platformRole: 'USER' }, authenticated: true }) }));
 vi.mock('@/services/api', () => {
   const api = {
     listCampaigns: () => listCampaigns(),
+    listGameSystems: () => Promise.resolve([]),
+    getGameSystemDefinition: (id: string) => getGameSystemDefinition(id),
     getStarterSheet: (system: string, template: string) => getStarterSheet(system, template),
     createCharacter: (body: unknown) => createCharacter(body),
     createCharacterTemplate: (body: unknown) => createCharacterTemplate(body),
@@ -31,8 +36,12 @@ beforeEach(() => {
     Promise.resolve({ message: 'ok', character: { id: 'char-1', userId: 'user-1', campaignId: null, gameSystem: body.gameSystem ?? null, name: body.name, data: { sections: [] } } })
   );
   createCharacterTemplate.mockReset().mockResolvedValue({ id: 'tpl-1' });
+  getGameSystemDefinition.mockReset().mockRejectedValue({ response: { status: 404, data: { error: 'Not Found', message: 'Game system not found' } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 
+let client: QueryClient;
+const render = (node: React.ReactNode) => renderInDom(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
 const show = () => render(<NewCharacterModal isOpen onClose={vi.fn()} onSuccess={vi.fn()} />);
 const typeName = (name: string) => fireEvent.change(screen.getByLabelText(/Character Name/), { target: { value: name } });
 
@@ -243,5 +252,36 @@ describe('Create & Publish as Template', () => {
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     expect(onSuccess.mock.calls[0][1]).toBeUndefined();
+  });
+});
+
+// An administrator updated the package while the character was being made:
+// nothing was saved, the server says so, and the systems are fetched again.
+describe('a game system updated while the character was being made', () => {
+  const MESSAGE = 'This game system was updated while your change was being saved. Nothing was saved. Try again.';
+  const CHANGED = { response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message: MESSAGE } } };
+
+  it('shows the server\'s message as sent and fetches the systems again', async () => {
+    createCharacter.mockRejectedValueOnce(CHANGED);
+    show();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    typeName('Aldra');
+    fireEvent.click(screen.getByRole('button', { name: /Create Character/ }));
+
+    expect(await screen.findByText(MESSAGE)).toBeInTheDocument();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystems'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition'] });
+  });
+
+  it('fetches the systems again when the template published with the character meets it', async () => {
+    createCharacterTemplate.mockRejectedValueOnce(CHANGED);
+    const onSuccess = vi.fn();
+    render(<NewCharacterModal isOpen onClose={vi.fn()} onSuccess={onSuccess} />);
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    typeName('Aldra');
+    fireEvent.click(screen.getByRole('button', { name: /Create & Publish as Template/ }));
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(expect.objectContaining({ id: 'char-1' }), { templateFailed: true, reason: MESSAGE }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystems'] });
   });
 });
