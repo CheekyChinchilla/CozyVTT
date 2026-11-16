@@ -5,9 +5,14 @@
 
 import { useState, useCallback, FormEvent } from 'react';
 import { Plus } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import campaignService from '@/services/campaign.service';
-import type { Campaign, GameSystem } from '@/types';
-import { GAME_SYSTEM_OPTIONS } from '@/constants/game-systems';
+import type { Campaign, SystemId } from '@/types';
+import { gameSystemName } from '@/constants/game-systems';
+import { offeredSystems, systemEntry } from '@/game-systems/registry';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { refetchGameSystems } from '@/hooks/queries';
+import GameSystemBadge from '@/components/common/GameSystemBadge';
 import { Button, Modal, Field, Input, Textarea, Select } from '@/components/ui';
 import { apiErrorMessage } from '@/utils/errors';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
@@ -24,10 +29,16 @@ export default function CreateCampaignModal({
   onSuccess,
 }: CreateCampaignModalProps) {
   const [name, setName] = useState('');
-  const [gameSystem, setGameSystem] = useState<GameSystem | null>(null);
+  // The systems offered change as the list of installed ones arrives or is fetched again.
+  useInstalledSystems();
+  const queryClient = useQueryClient();
+  const [gameSystem, setGameSystem] = useState<SystemId | null>(null);
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const offered = offeredSystems();
+  const chosen = systemEntry(gameSystem);
 
   const handleClose = useCallback(() => {
     if (!loading) {
@@ -70,6 +81,8 @@ export default function CreateCampaignModal({
       onClose();
     } catch (err) {
       setError(apiErrorMessage(err) || 'Failed to create campaign');
+      // A package refused here was disabled or changed since the list was fetched.
+      if (systemEntry(gameSystem).kind === 'package') refetchGameSystems(queryClient);
     } finally {
       setLoading(false);
     }
@@ -110,18 +123,34 @@ export default function CreateCampaignModal({
             <Select
               {...field}
               value={gameSystem || ''}
-              onChange={(e) => setGameSystem((e.target.value as GameSystem) || null)}
+              onChange={(e) => setGameSystem(e.target.value || null)}
               disabled={loading}
             >
               <option value="">Flexible (No System)</option>
-              {GAME_SYSTEM_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
+              {offered.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
                 </option>
               ))}
+              {/* A package chosen and then left out of the list: the server says why when it is sent. */}
+              {gameSystem && !offered.some((entry) => entry.id === gameSystem) && (
+                <option value={gameSystem}>{gameSystemName(gameSystem)}</option>
+              )}
             </Select>
           )}
         </Field>
+
+        {chosen.kind === 'package' && (
+          <div className="rounded-lg p-3 border border-ink/10 space-y-2">
+            <GameSystemBadge gameSystem={chosen.id} showFull />
+            {chosen.description && (
+              <p className="text-sm text-ink-muted whitespace-pre-wrap">{chosen.description}</p>
+            )}
+            <p className="text-xs text-ink-muted">
+              A campaign on a game system an administrator installed keeps it: it cannot be changed to another game system later.
+            </p>
+          </div>
+        )}
 
         <Field label="Description" hint="Brief overview of your campaign's story and setting">
           {(field) => (

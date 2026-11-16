@@ -9,6 +9,7 @@
 
 import { it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
 
 const createCampaign = vi.hoisted(() => vi.fn());
@@ -20,7 +21,11 @@ beforeEach(() => {
   createCampaign.mockReset().mockResolvedValue({ id: 'c1', name: 'x' });
 });
 
-const open = () => render(<CreateCampaignModal isOpen onClose={() => {}} onSuccess={() => {}} />);
+const open = () => render(
+  <QueryClientProvider client={new QueryClient()}>
+    <CreateCampaignModal isOpen onClose={() => {}} onSuccess={() => {}} />
+  </QueryClientProvider>
+);
 
 it('stops the name and description at the server\'s limits', () => {
   open();

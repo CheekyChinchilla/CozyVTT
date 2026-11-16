@@ -194,3 +194,12 @@ export function installedEntry(id: unknown): PackageSystemEntry | undefined {
   if (entry !== undefined) entries.set(id, entry);
   return entry;
 }
+
+/**
+ * The entries of the packages the server lists, in the order it lists them:
+ * the enabled ones, which a new campaign, character or template may choose.
+ * A package held by its definition alone (a disabled one) is not among them.
+ */
+export function listedEntries(): readonly PackageSystemEntry[] {
+  return [...listed.keys()].flatMap((id) => installedEntry(id) ?? []);
+}

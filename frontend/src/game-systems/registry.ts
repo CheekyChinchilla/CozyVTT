@@ -39,8 +39,8 @@
  */
 
 import { GameSystem } from '@/types/gameSystem';
-import type { BuiltInSystemEntry, NoSystemEntry, SystemEntry } from './entry';
-import { installedEntry } from './installedSystems';
+import type { BuiltInSystemEntry, NoSystemEntry, PackageSystemEntry, SystemEntry } from './entry';
+import { installedEntry, listedEntries } from './installedSystems';
 import { fifthEdition } from './fifthEdition';
 import { fantasyD20 } from './fantasyD20';
 import { horrorD100 } from './horrorD100';
@@ -88,6 +88,15 @@ export function systemEntry(system: string | null | undefined): SystemEntry {
 /** The entries of the game systems, in the order they are listed. */
 export function builtInEntries(): readonly BuiltInSystemEntry[] {
   return BUILT_IN_ENTRIES;
+}
+
+/**
+ * The systems a new campaign, character or character template may choose:
+ * those CozyVTT ships, then each enabled package the server lists, in its
+ * order. A disabled package is never offered, though a sheet on one opens.
+ */
+export function offeredSystems(): readonly (BuiltInSystemEntry | PackageSystemEntry)[] {
+  return [...BUILT_IN_ENTRIES, ...listedEntries()];
 }
 
 /** One answer from each system's entry, keyed by the system, in the order they are listed. */
