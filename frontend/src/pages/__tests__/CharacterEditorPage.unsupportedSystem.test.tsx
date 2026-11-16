@@ -13,12 +13,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CharacterEditorPage from '../CharacterEditorPage';
 import type { Character, GameSystem } from '@/types';
 import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
-import { EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
 const stored = vi.hoisted(() => ({ gameSystem: 'SOMETHING_ELSE' as string | null }));
 // One account object, as the real context gives: the page loads the
 // character again whenever it changes.
-const auth = vi.hoisted(() => ({ user: { id: 'user-1', platformRole: 'USER' } }));
+const auth = vi.hoisted(() => ({ user: { id: 'user-1', platformRole: 'USER' }, authenticated: true }));
 
 vi.mock('@/hooks/queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/queries')>()),
@@ -31,6 +31,13 @@ vi.mock('@/contexts/ToastContext', () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 vi.mock('@/components/character/NewCharacterTemplateModal', () => ({ default: () => null }));
+vi.mock('@/services/api', () => {
+  const client = {
+    getGameSystemDefinition: () => Promise.resolve({ id: EXAMPLE_ID, checksum: EXAMPLE_CHECKSUM, definition: examplePackage() }),
+    listGameSystems: () => Promise.resolve([]),
+  };
+  return { api: client, default: client };
+});
 vi.mock('@/services/character.service', () => ({
   default: {
     getCharacter: (): Promise<Character> => Promise.resolve({
@@ -78,12 +85,12 @@ it.each([
 
 afterEach(() => clearInstalledSystems());
 
-// The server takes a template of an installed package. Until the page draws
-// a package's sheet, the character's own is shown read-only.
-it('offers Save as Template for a character of an installed package, over its read-only sheet', async () => {
+// The server takes a template of an installed package, whose sheet the page draws.
+it('offers Save as Template for a character of an installed package, over its sheet', async () => {
   holdListedSystems([exampleRow()]);
   stored.gameSystem = EXAMPLE_ID;
   await openPage();
   expect(screen.getByRole('button', { name: /Save as Template/ })).toBeInTheDocument();
-  expect(screen.getByRole('note')).toBeInTheDocument();
+  expect(await screen.findByRole('textbox', { name: 'Motto' })).toBeInTheDocument();
+  expect(screen.queryByRole('note')).toBeNull();
 });

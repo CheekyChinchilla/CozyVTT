@@ -902,7 +902,7 @@ The game system badge (`components/common/GameSystemBadge.tsx`) and the roster r
 
 A sheet is opened in three places, which take it from two files in `frontend/src/game-systems/`. Each holds one answer for every system and does not compile without yours.
 
-1. **The router**, `frontend/src/components/character-sheets/CharacterSheetRouter.tsx`, used by the Character Editor page and the template editor, draws `sheetPage(system)`. Add a lazy import to `SHEET_PAGES` in `sheetPages.tsx`:
+1. **The router**, `frontend/src/components/character-sheets/CharacterSheetRouter.tsx`, used by the Character Editor page and the template editor, draws `renderSheetPage(entry, …)` with the system's entry. Add a lazy import to `SHEET_PAGES` in `sheetPages.tsx`:
 
    ```tsx
    [GameSystem.MY_SYSTEM]: lazy(() => import('@/components/character-sheets/my-system/MySystemCharacterSheet')),
@@ -913,7 +913,7 @@ A sheet is opened in three places, which take it from two files in `frontend/src
 
 The sheets are apart from the registry, and the router's from the windows', so that a page naming a system loads no sheet and the Character Editor page loads one system's.
 
-A character with no game system opens the Flexible sheet, the section-based one. A code this build does not know opens its data in that sheet read-only, under a line saying the system is no longer supported (`UnsupportedSystemSheet`): the router and the two windows ask `isKnownSystem` before they ask for a sheet.
+A character with no game system opens the Flexible sheet, the section-based one. Any other value goes through `InstalledSystemSheet`, in the router and the two windows alike: an installed package's sheet (`PackageCharacterSheet`, `PackageSheetView`, `PackageSheetEditor`) is drawn from its entry once the page holds its definition, with a loading state before. Otherwise the data opens in the Flexible sheet read-only, with nothing to save, under a line saying why (`UnsupportedSystemSheet`): a value no package can have is a system CozyVTT no longer supports; a package the server answers 404 for is not installed, or could not be loaded by the server; a definition that could not be fetched or read here is said so, with **Try again**.
 
 ### Rolls and roll modes
 
@@ -1087,7 +1087,7 @@ Nothing to do in these, which ask the registry: `validateCharacterData` and the 
 
 ## Game systems from a package
 
-A game system can also be described by a file, a game system package, with no code of its own. [GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the guide for someone writing one; this section is for someone working on CozyVTT. A platform administrator can import a package, which stores it as a row of `InstalledGameSystem` (the routes under `/api/admin/game-systems`; [ARCHITECTURE.md](ARCHITECTURE.md#installed-packages)) and loads it into the server's registry, where `systemEntry` answers its id with the entry below. A campaign, a character and a character template can then be on the package's system: the server checks and stores their sheets, keeps the GM-only parts to the GM and serves the package's starting sheets. The page does not draw a package's sheet yet: it shows a package character as an unsupported system, read-only, and offers no package in its pickers. Hit points and initiative at the table are not read from a package's sheet yet either ([below](#what-the-server-does-for-a-package-character)).
+A game system can also be described by a file, a game system package, with no code of its own. [GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the guide for someone writing one; this section is for someone working on CozyVTT. A platform administrator can import a package, which stores it as a row of `InstalledGameSystem` (the routes under `/api/admin/game-systems`; [ARCHITECTURE.md](ARCHITECTURE.md#installed-packages)) and loads it into the server's registry, where `systemEntry` answers its id with the entry below. A campaign, a character and a character template can then be on the package's system: the server checks and stores their sheets, keeps the GM-only parts to the GM and serves the package's starting sheets. The page draws a package's sheet, to read and to edit, in the Character Editor, the template editor and the windows over a character; it offers no package in its pickers yet. Hit points and initiative at the table are not read from a package's sheet yet either ([below](#what-the-server-does-for-a-package-character)).
 
 ### What a package character's sheet stores
 

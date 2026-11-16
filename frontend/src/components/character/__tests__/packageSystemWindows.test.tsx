@@ -1,9 +1,8 @@
 /**
  * The sheet window, the editor window and the template editor, for a
  * character or template on an installed game system package the page
- * holds: the sheet window and the editor window draw the package's own
- * sheet, and the sheet window's header names the package. The template
- * editor still shows the read-only sheet, with nothing to save.
+ * holds: each draws the package's own sheet, and the sheet window's header
+ * names the package.
  */
 import { it, expect, vi, beforeEach } from 'vitest';
 import { render as renderBare, screen } from '@testing-library/react';
@@ -69,13 +68,13 @@ it('the editor window draws the package\'s editor, with Save', () => {
   expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
 });
 
-it('the template editor window shows the read-only sheet, with nothing to save', () => {
+it('the template editor window draws the package\'s editor, with Save', async () => {
   const template: CharacterTemplate = {
     id: 'tpl-1', name: 'Harbour pilot', description: null, gameSystem: EXAMPLE_ID, tokenImageUrl: null, createdById: 'owner',
     createdBy: null, data: character.data, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   };
   render(<CharacterTemplateEditorModal template={template} onClose={() => {}} onSaved={() => {}} />);
 
-  expect(screen.getByRole('note')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Save', hidden: true })).toBeNull();
+  expect(await screen.findByRole('button', { name: 'Save' })).toBeTruthy();
+  expect(screen.queryByRole('note')).toBeNull();
 });
