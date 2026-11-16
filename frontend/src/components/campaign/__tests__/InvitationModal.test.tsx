@@ -89,7 +89,7 @@ describe('InvitationModal', () => {
     expect(await offered('tide-and-tallow')).toEqual([]);
   });
 
-    // A failed load showed "No compatible characters available", as if the
+  // A failed load showed "No compatible characters available", as if the
   // player had none, and wrote the reason to the console alone.
   it('says the characters could not be loaded, and why', async () => {
     listCharacters.mockRejectedValue({ response: { status: 429, data: { message: 'Too many requests, please slow down' } } });

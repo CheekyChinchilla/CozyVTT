@@ -33,23 +33,6 @@ export const GAME_SYSTEM_TINTS: Record<GameSystem, SystemTint> = perSystem((entr
 export const GAME_SYSTEM_DESCRIPTIONS: Record<GameSystem, string> = perSystem((entry) => entry.description);
 
 /**
- * Options array for form selects
- */
-export interface GameSystemOption {
-  value: GameSystem;
-  label: string;
-  shortLabel: string;
-  description: string;
-}
-
-export const GAME_SYSTEM_OPTIONS: GameSystemOption[] = builtInEntries().map((entry) => ({
-  value: entry.id,
-  label: entry.label,
-  shortLabel: entry.shortLabel,
-  description: entry.description,
-}));
-
-/**
  * Get display label for a game system
  * @param gameSystem - The game system enum value
  * @param useShort - Whether to use short label (default: false)
