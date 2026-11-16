@@ -156,11 +156,16 @@ export function playedGameSystem(gameSystem: SystemId | null | undefined): Syste
 
 /**
  * The game system a character must have to be made in, or join, a campaign
- * of `campaignSystem`, as the server holds them (utils/gameSystemCompatibility.ts):
- * the campaign's own, an installed package's id among them whether or not
- * the page holds the package (a disabled one is not listed, and its
- * definition is fetched for a sheet made there); none for any other value,
- * which names no game system this server has.
+ * of `campaignSystem`: the campaign's own when it is a built-in system or
+ * an installed package's id, whether or not the page holds the package (a
+ * disabled one is not listed, and its definition is fetched for a sheet
+ * made there). The server compares the stored values
+ * (utils/gameSystemCompatibility.ts), and for these the answers agree.
+ *
+ * Any other value is answered as none, where the server would ask for a
+ * character of that value. No campaign holds one: the server refuses such
+ * a value on input, an archive naming one imports with no system, and
+ * 1.7.0's migration cleared the one value older versions could store.
  */
 export function campaignCharacterSystem(campaignSystem: SystemId | null | undefined): SystemId | null {
   return canNamePackage(campaignSystem) ? campaignSystem : playedGameSystem(campaignSystem);

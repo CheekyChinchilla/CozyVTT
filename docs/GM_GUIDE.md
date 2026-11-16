@@ -43,7 +43,7 @@ Click **Create Campaign** and you're taken directly to the campaign page.
 
 **A game system your administrator installed.** If the administrator of your server has installed game systems beyond the three CozyVTT comes with, each one they have enabled is listed in **Game System** by its name, after the three. Choosing one shows its badge in its colour, its description, and the line "A campaign on a game system an administrator installed keeps it: it cannot be changed to another game system later." The campaign's characters are made on that game system's sheet, from the starting sheets it offers. To play under another game system, make a new campaign.
 
-A game system the administrator has disabled is not offered for a new campaign. A campaign already on it carries on as before: its players can still open their sheets and make new characters in it. If the game system is disabled or changed while you have **Create Campaign** open, creating the campaign shows the server's message, such as "CozyVTT does not support that game system.", and the list is fetched again.
+A game system the administrator has disabled is not offered for a new campaign. A campaign already on it carries on as before: its players can still open their sheets and make new characters in it. If the game system is disabled while you have **Create Campaign** open, creating the campaign shows the server's message, "CozyVTT does not support that game system.", the list is fetched again, and **Game System** goes back to Flexible (No System) so you can choose again.
 
 *Screenshot pending — Campaign creation modal.*
 
