@@ -16,9 +16,11 @@ import { CharacterSheetErrorBoundary } from '../character-sheets/ErrorBoundary';
 import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
 
 // The editor of each game system
-import { renderSheetEditor } from '@/game-systems/sheetWindows';
-import { UnsupportedSystemSheet } from '../character-sheets/UnsupportedSystemSheet';
+import { renderSheetEditor, type SheetEditorProps } from '@/game-systems/sheetWindows';
+import { InstalledSystemSheet } from '../character-sheets/InstalledSystemSheet';
+import { sheetPathLabels } from '../character-sheets/package/pathLabels';
 import { isBuiltInOrNoSystem } from '@/constants/game-systems';
+import { systemEntry } from '@/game-systems/registry';
 import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
 import { isStaleCharacterSave } from '@/utils/staleCharacter';
@@ -31,12 +33,19 @@ interface CharacterSheetEditorModalProps {
   character: Character;
   onClose: () => void;
   onSaved?: () => void; // Optional callback after save
+  /**
+   * Whether the editor is the GM of the character's campaign, from the
+   * campaign role: an installed package's sheet then draws and sends the
+   * parts for the GM alone. False when left out, as outside a campaign.
+   */
+  readerIsGm?: boolean;
 }
 
 export default function CharacterSheetEditorModal({
   character,
   onClose,
   onSaved,
+  readerIsGm = false,
 }: CharacterSheetEditorModalProps) {
   const [saving, setSaving] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
@@ -73,6 +82,7 @@ export default function CharacterSheetEditorModal({
           opened: openedSheetRef.current,
           edited: data,
           withNewPicture: tokenImageUrl !== undefined,
+          labels: sheetPathLabels(character.gameSystem),
           fetchLatest: async () => (await api.getCharacter(character.id)).character,
           // The sheet behind loads it too, and the Characters page with it.
           onLatest: () => onSaved?.(),
@@ -145,20 +155,21 @@ export default function CharacterSheetEditorModal({
   // answer, so this one stands aside.
   const modalRef = useFocusTrap(true, confirmClose || staleSave.asking ? undefined : handleCancel);
 
-  // Render appropriate character sheet editor based on game system
+  // The editor of the character's game system. An installed package's is
+  // drawn once its definition is held; until then, and when it cannot be
+  // had, InstalledSystemSheet shows a loading state or the data read-only,
+  // with nothing to save.
   const renderCharacterEditor = () => {
-    // A system CozyVTT no longer supports has no editor, nor has an installed
-    // package until the page draws a package's sheet: its data, read-only.
-    if (!isBuiltInOrNoSystem(character.gameSystem)) {
-      return <UnsupportedSystemSheet character={character} />;
-    }
-    return renderSheetEditor(character.gameSystem, {
+    const editorProps: SheetEditorProps = {
       character,
       onSave: handleSave,
       onCancel: handleCancel,
       onDirtyChange: setHasUnsavedChanges,
       onDone: onClose,
-    });
+      readerIsGm,
+    };
+    if (isBuiltInOrNoSystem(character.gameSystem)) return renderSheetEditor(systemEntry(character.gameSystem), editorProps);
+    return <InstalledSystemSheet character={character}>{(entry) => renderSheetEditor(entry, editorProps)}</InstalledSystemSheet>;
   };
 
   // Portaled to the body, as the sheet it is opened over is (sheetShell.ts).

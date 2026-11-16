@@ -27,6 +27,7 @@ import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
 import { isStaleCharacterSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from '@/components/character/StaleSaveDialog';
+import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
 import { isSignedOutSave, SIGNED_OUT_NOT_SAVED } from '@/utils/signedOut';
 import type { CharacterData } from '@/types';
 
@@ -175,6 +176,7 @@ export default function CharacterEditorPage() {
             opened: editingFrom.data,
             edited: data,
             withNewPicture: tokenImageUrl !== undefined,
+            labels: sheetPathLabels(character.gameSystem),
             fetchLatest: () => characterService.getCharacter(character.id),
             onLatest: (latest) => {
               setCharacter(latest);
@@ -305,6 +307,12 @@ export default function CharacterEditorPage() {
   const handleCancel = () => {
     handleBack();
   };
+
+  // An installed package's sheet draws the parts for the GM alone to the
+  // campaign's GM, read from the campaign as canEditCharacterIn reads it.
+  // Without a campaign, nobody is its GM.
+  const campaignRole = campaign ? campaign.userRole ?? campaign.memberships?.find((m) => m.userId === user?.id)?.role : undefined;
+  const readerIsGm = campaignRole === 'GM';
 
   // ============================================
   // Render
@@ -454,6 +462,7 @@ export default function CharacterEditorPage() {
           mode="edit"
           onSave={handleSheetSave}
           onCancel={handleCancel}
+          readerIsGm={readerIsGm}
         />
       </div>
     </div>

@@ -24,6 +24,7 @@ import { Input, Textarea } from '@/components/ui/Input';
 import { CharacterSheetRouter } from '@/components/character-sheets/CharacterSheetRouter';
 import { isStaleCharacterSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
+import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
 
 interface CharacterTemplateEditorModalProps {
   template: CharacterTemplate;
@@ -154,6 +155,7 @@ export default function CharacterTemplateEditorModal({
           edited: data,
           withNewPicture: false,
           subject: 'template',
+          labels: sheetPathLabels(template.gameSystem),
           fetchLatest: () => api.getCharacterTemplate(template.id),
           save: (merged, updatedAt) => api.updateCharacterTemplate(template.id, { data: merged, updatedAt }),
         });
@@ -241,6 +243,8 @@ export default function CharacterTemplateEditorModal({
             onCancel={requestClose}
             onDirtyChange={setSheetDirty}
             allowTokenPicture={false}
+            // A template is in no campaign, so it has no GM to draw the GM's parts for.
+            readerIsGm={false}
             isTemplate
           />
         </div>

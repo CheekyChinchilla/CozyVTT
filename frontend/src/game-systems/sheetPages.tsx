@@ -1,17 +1,19 @@
 /**
  * The whole sheet of each game system, as the character page draws it: one
- * for every system, each loaded when first drawn, and the Flexible sheet for
- * a character with no system.
+ * for every system, each loaded when first drawn, the Flexible sheet for a
+ * character with no system, and the sheet of an installed package, laid out
+ * by its definition, which the entry holds.
  *
  * Apart from registry.ts so that asking a system's entry loads no sheet, and
  * apart from sheetWindows.tsx so that the character page loads the sheet of
  * one system and not of all.
  */
 
-import { lazy, type ComponentType } from 'react';
+import { createElement, lazy, type ComponentType, type ReactNode } from 'react';
 import { GameSystem } from '@/types/gameSystem';
 import type { CharacterSheetProps } from '@/components/character-sheets/types';
 import { FlexibleCharacterSheet } from '@/components/character-sheets/FlexibleCharacterSheet';
+import type { SystemEntry } from './entry';
 
 const SHEET_PAGES: Readonly<Record<GameSystem, ComponentType<CharacterSheetProps>>> = {
   [GameSystem.FIFTH_EDITION]: lazy(() => import('@/components/character-sheets/fifth-edition/FifthEditionCharacterSheet')),
@@ -19,7 +21,27 @@ const SHEET_PAGES: Readonly<Record<GameSystem, ComponentType<CharacterSheetProps
   [GameSystem.HORROR_D100]: lazy(() => import('@/components/character-sheets/horror-d100/HorrorD100CharacterSheet')),
 };
 
-/** The sheet of a system, or the Flexible sheet for none. */
-export function sheetPage(system: GameSystem | null): ComponentType<CharacterSheetProps> {
-  return system === null ? FlexibleCharacterSheet : SHEET_PAGES[system];
+const PackageCharacterSheet = lazy(() => import('@/components/character-sheets/package/PackageCharacterSheet'));
+
+/** What the character page hands a sheet. */
+export interface SheetPageProps extends CharacterSheetProps {
+  /**
+   * Whether the reader is the GM of the character's campaign, from the
+   * campaign role. Only an installed package's sheet reads it, to draw the
+   * parts for the GM alone.
+   */
+  readerIsGm?: boolean;
+}
+
+/**
+ * The sheet of a character whose system's entry is `entry`: the system's
+ * own, the Flexible one for none, and a package's laid out by its
+ * definition, which the entry must hold.
+ */
+export function renderSheetPage(entry: SystemEntry, { readerIsGm = false, ...props }: SheetPageProps): ReactNode {
+  switch (entry.kind) {
+    case 'builtIn': return createElement(SHEET_PAGES[entry.id], props);
+    case 'none': return createElement(FlexibleCharacterSheet, props);
+    case 'package': return <PackageCharacterSheet {...props} entry={entry} readerIsGm={readerIsGm} />;
+  }
 }

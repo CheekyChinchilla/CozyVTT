@@ -22,6 +22,7 @@ import {
   withChoices,
   describePath,
   describeValue,
+  type PathLabel,
   type Reapplied,
 } from '@/utils/reapplyEdits';
 import { isStaleCharacterSave } from '@/utils/staleCharacter';
@@ -40,6 +41,8 @@ interface StaleSaveDialogProps {
   /** A new token picture goes with the save. */
   withNewPicture: boolean;
   subject?: StaleSaveSubject;
+  /** What the sheet calls its places, where its keys are not words: an installed package's labels. */
+  labels?: PathLabel;
   onSave: (keepMine: boolean[]) => void;
   onKeepEditing: () => void;
 }
@@ -48,6 +51,7 @@ export function StaleSaveDialog({
   result,
   withNewPicture,
   subject = 'character',
+  labels,
   onSave,
   onKeepEditing,
 }: StaleSaveDialogProps) {
@@ -97,7 +101,7 @@ export function StaleSaveDialog({
             <ul className="max-h-48 overflow-y-auto space-y-1 rounded-cozy border border-ink/10 p-2">
               {applied.map((edit) => (
                 <li key={edit.path.join('.')}>
-                  <span className="font-medium text-ink">{describePath(edit.path, merged)}:</span>{' '}
+                  <span className="font-medium text-ink">{describePath(edit.path, merged, labels)}:</span>{' '}
                   {describeValue(edit.mine)}
                 </li>
               ))}
@@ -120,7 +124,7 @@ export function StaleSaveDialog({
               const key = conflict.path.join('.');
               return (
                 <fieldset key={key} className="rounded-cozy border border-ink/10 p-2">
-                  <legend className="px-1 font-medium text-ink">{describePath(conflict.path, merged)}</legend>
+                  <legend className="px-1 font-medium text-ink">{describePath(conflict.path, merged, labels)}</legend>
                   <label className="flex items-start gap-2">
                     <input
                       type="radio"
@@ -164,6 +168,12 @@ export interface StaleSaveRequest<T extends Versioned> {
   withNewPicture: boolean;
   /** What is being saved, for the dialog's wording. A character when left out. */
   subject?: StaleSaveSubject;
+  /**
+   * What the sheet calls its places, for a sheet whose keys are not words a
+   * player reads: an installed package's (packagePathLabels). Each change is
+   * named from its key without it.
+   */
+  labels?: PathLabel;
   fetchLatest: () => Promise<T>;
   /** Told about each newer version fetched, so the host can show it elsewhere. */
   onLatest?: (latest: T) => void;
@@ -175,6 +185,7 @@ interface Question {
   result: Reapplied<CharacterData>;
   withNewPicture: boolean;
   subject?: StaleSaveSubject;
+  labels?: PathLabel;
   answer: (keepMine: boolean[] | null) => void;
 }
 
@@ -200,6 +211,7 @@ export function useStaleSaveReapply() {
           result,
           withNewPicture: request.withNewPicture,
           subject: request.subject,
+          labels: request.labels,
           answer: (choice) => {
             setQuestion(null);
             resolve(choice);
@@ -224,6 +236,7 @@ export function useStaleSaveReapply() {
       result={question.result}
       withNewPicture={question.withNewPicture}
       subject={question.subject}
+      labels={question.labels}
       onSave={(keepMine) => question.answer(keepMine)}
       onKeepEditing={() => question.answer(null)}
     />

@@ -467,6 +467,7 @@ export default function CampaignRoster() {
           character={editorCharacter}
           onClose={handleCloseEditor}
           onSaved={handleEditorSaved}
+          readerIsGm={userRole === 'GM'}
         />
       )}
 
