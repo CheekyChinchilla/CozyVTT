@@ -1416,6 +1416,37 @@ describe('a game system package, as both projects describe it', () => {
   });
 });
 
+describe('what the administrator\'s game system routes answer, as the server writes it and the Admin Panel reads it', () => {
+  const client = read('frontend/src/types/adminGameSystems.ts');
+  const changes = read('backend/src/game-systems/packageChanges.ts');
+  const service = read('backend/src/services/installedGameSystems.ts');
+
+  it.each(['PackagePartRef', 'PackageChangeReport'])('%s has the same fields on both sides', (name) => {
+    expect(interfaceFields(client, name)).toEqual(interfaceFields(changes, name));
+  });
+
+  it.each(['GameSystemCounts', 'InstalledComparison'])('%s has the same fields on both sides', (name) => {
+    expect(interfaceFields(client, name)).toEqual(interfaceFields(service, name));
+  });
+
+  it('has the same kinds of change to a part, each with the same fields', () => {
+    const members = (source: string) => {
+      const m = /export type StoredShapeChange =([\s\S]*?\});\n/.exec(source);
+      if (!m) throw new Error('no StoredShapeChange; update this test with the declaration');
+      return m[1].replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    };
+    expect(members(client)).toEqual(members(changes));
+  });
+
+  it('has a part\'s type and its removal written the same way', () => {
+    const line = (source: string, pattern: RegExp) => pattern.exec(source)?.[0] ?? 'missing';
+    expect(line(client, /export type PackagePartType = .*;/)).toBe(line(changes, /export type PackagePartType = .*;/));
+    expect(line(client, /type SheetPart = .*;/)).toBe(line(changes, /type SheetPart = .*;/));
+    const removed = /export interface PackagePartRemoved extends PackagePartRef \{([\s\S]*?)\n\}/;
+    expect(removed.exec(client)?.[1].replace(/\/\*[\s\S]*?\*\//g, '').trim()).toBe(removed.exec(changes)?.[1].replace(/\/\*[\s\S]*?\*\//g, '').trim());
+  });
+});
+
 // A game system's identifier is written where the system is described: its
 // registry entry in each project, its rules, its own files, and the code that
 // reads what older versions stored. Every other source file asks the registry,

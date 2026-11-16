@@ -1,0 +1,132 @@
+/**
+ * What the administrator's game system routes answer (/api/admin/game-systems,
+ * backend/src/routes/adminGameSystems.ts): the systems this instance holds,
+ * a package file read for a preview, and what an update changes for the
+ * sheets already stored.
+ *
+ * The change report's shapes are the server's
+ * (backend/src/game-systems/packageChanges.ts), written again here because
+ * the page cannot import the server's file; keepInStep.test.ts holds the two
+ * to the same fields and the same kinds of change.
+ *
+ * Every text here that a package gave (a name, an author, a licence, a
+ * description, an id, an issue's path) is a stranger's, shown as text.
+ */
+
+import type { PackageColumn, PackageField, PackageSection } from '@/utils/rules/packageDefinition';
+
+/** How many rows of each kind name a system. */
+export interface GameSystemCounts {
+  campaigns: number;
+  characters: number;
+  characterTemplates: number;
+  creatures: number;
+}
+
+/** A system as GET /api/admin/game-systems lists it. Never its definition. */
+export interface AdminGameSystem {
+  id: string;
+  builtIn: boolean;
+  enabled: boolean;
+  /** Null for a system CozyVTT ships, as are the version, the licence, the description and the checksum. */
+  name: string | null;
+  version: string | null;
+  authors: string[];
+  licenceName: string | null;
+  description: string | null;
+  checksum: string | null;
+  importedBy: { id: string; displayName: string } | null;
+  importedAt: string;
+  updatedAt: string;
+  counts: GameSystemCounts;
+}
+
+/** Where in a refused file, and why. An empty path is the file as a whole. */
+export interface PackageIssue {
+  path: string;
+  reason: string;
+}
+
+type SheetPart = PackageField | Exclude<PackageSection, { type: 'group' }>;
+
+/** The type a part is written with in the package. */
+export type PackagePartType = SheetPart['type'];
+
+export interface PackagePartRef {
+  id: string;
+  type: PackagePartType;
+}
+
+/** A part taken away. `stored` is false for a computed field, which a sheet never held a value for. */
+export interface PackagePartRemoved extends PackagePartRef {
+  stored: boolean;
+}
+
+/** One way a part's stored shape differs. `column` is there when it is a column of a table that differs. */
+export type StoredShapeChange =
+  | { kind: 'type'; from: PackagePartType; to: PackagePartType }
+  | { kind: 'nameField' }
+  | { kind: 'bounds'; column?: string }
+  | { kind: 'optionsRemoved'; options: string[]; column?: string }
+  | { kind: 'resourceParts'; gained: string[]; lost: string[] }
+  | { kind: 'checkableRemoved' }
+  | { kind: 'tableRows'; from: 'fixed' | 'free'; to: 'fixed' | 'free' }
+  | { kind: 'columnsRemoved'; columns: string[] }
+  | { kind: 'columnType'; column: string; from: PackageColumn['type']; to: PackageColumn['type'] }
+  | { kind: 'rowsRemoved'; rows: string[] };
+
+export interface PackagePartChanged extends PackagePartRef {
+  changes: StoredShapeChange[];
+}
+
+export interface PackageChangeReport {
+  added: PackagePartRef[];
+  removed: PackagePartRemoved[];
+  changed: PackagePartChanged[];
+  gmOnlyChanged: { id: string; gmOnly: boolean }[];
+}
+
+/** A starting sheet of a package, as the preview answers it. */
+export interface PackageStartingSheet {
+  key: string;
+  name: string;
+  description: string;
+  data: Record<string, unknown>;
+}
+
+/** What a file would change for the installed package of its id. `changes` is null when the installed package cannot be read. */
+export interface InstalledComparison {
+  version: string | null;
+  checksum: string | null;
+  enabled: boolean;
+  changes: PackageChangeReport | null;
+  characters: number;
+  characterTemplates: number;
+  updateRefused: boolean;
+}
+
+/** What a file the server accepted holds. */
+export interface PackageSummary {
+  id: string;
+  name: string;
+  version: string;
+  authors: string[];
+  licenceName: string;
+  description: string | null;
+  checksum: string;
+  startingSheets: PackageStartingSheet[];
+  /** Null when no package of its id is installed. */
+  installed: InstalledComparison | null;
+}
+
+/** What POST /api/admin/game-systems/preview answers: a file it refused, or what the file holds. */
+export type PackagePreview = { ok: false; issues: PackageIssue[] } | { ok: true; summary: PackageSummary };
+
+/** What PUT /api/admin/game-systems/:id answers, for an update made and for the file already installed. */
+export interface PackageUpdated {
+  message: string;
+  system: AdminGameSystem;
+  changes: PackageChangeReport | null;
+  characters: number;
+  characterTemplates: number;
+}

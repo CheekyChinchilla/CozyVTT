@@ -40,3 +40,42 @@ describe('the game system requests', () => {
     expect(get).toHaveBeenLastCalledWith('/api/characters/templates/a%2Fb/x%2F..%2Fy%3Fz');
   });
 });
+
+describe('the administrator game system requests', () => {
+  const file = () => new File(['{}'], 'package.json', { type: 'application/json' });
+  const sentFile = (call: unknown[]) => {
+    const body = call[1];
+    if (!(body instanceof FormData)) throw new Error('The request sent no form');
+    return [...body.keys()];
+  };
+
+  it('ask for the list and answer its systems', async () => {
+    const get = vi.spyOn(client, 'get').mockResolvedValue({ data: { systems: [] } });
+    expect(await api.listAdminGameSystems()).toEqual([]);
+    expect(get).toHaveBeenCalledWith('/api/admin/game-systems');
+  });
+
+  // The server takes the package in a part named file, and refuses any other name.
+  it('send a preview, an import and an update as a form with the one part file', async () => {
+    const post = vi.spyOn(client, 'post').mockResolvedValue({ data: { ok: false, issues: [] } });
+    const put = vi.spyOn(client, 'put').mockResolvedValue({ data: {} });
+    await api.previewGameSystemPackage(file());
+    expect(post.mock.calls[0][0]).toBe('/api/admin/game-systems/preview');
+    expect(sentFile(post.mock.calls[0])).toEqual(['file']);
+    await api.importGameSystemPackage(file());
+    expect(post.mock.calls[1][0]).toBe('/api/admin/game-systems');
+    expect(sentFile(post.mock.calls[1])).toEqual(['file']);
+    await api.updateGameSystemPackage('a/b', file());
+    expect(put.mock.calls[0][0]).toBe('/api/admin/game-systems/a%2Fb');
+    expect(sentFile(put.mock.calls[0])).toEqual(['file']);
+  });
+
+  it('enable, disable and remove a package by its id, written into the path as a part of it', async () => {
+    const patch = vi.spyOn(client, 'patch').mockResolvedValue({ data: { message: 'Game system disabled', system: {} } });
+    const remove = vi.spyOn(client, 'delete').mockResolvedValue({ data: '' });
+    await api.setGameSystemEnabled(EXAMPLE_ID, false);
+    expect(patch).toHaveBeenCalledWith(`/api/admin/game-systems/${EXAMPLE_ID}`, { enabled: false });
+    await api.removeGameSystem('a?b');
+    expect(remove).toHaveBeenCalledWith('/api/admin/game-systems/a%3Fb');
+  });
+});

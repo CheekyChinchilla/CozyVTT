@@ -17,6 +17,7 @@ import type {
   AdminBackup,
   CreatedBackup,
 } from '@/types';
+import type { AdminGameSystem, PackagePreview, PackageUpdated } from '@/types/adminGameSystems';
 
 class AdminService {
   async getStats(): Promise<SystemStats> {
@@ -132,6 +133,30 @@ class AdminService {
 
   async restoreBackup(file: File): Promise<RestoreReply> {
     return api.restoreAdminBackup(file);
+  }
+
+  async listGameSystems(): Promise<AdminGameSystem[]> {
+    return api.listAdminGameSystems();
+  }
+
+  async previewGameSystem(file: File): Promise<PackagePreview> {
+    return api.previewGameSystemPackage(file);
+  }
+
+  async importGameSystem(file: File): Promise<{ message: string; system: AdminGameSystem }> {
+    return api.importGameSystemPackage(file);
+  }
+
+  async updateGameSystem(id: string, file: File): Promise<PackageUpdated> {
+    return api.updateGameSystemPackage(id, file);
+  }
+
+  async setGameSystemEnabled(id: string, enabled: boolean): Promise<{ message: string; system: AdminGameSystem }> {
+    return api.setGameSystemEnabled(id, enabled);
+  }
+
+  async removeGameSystem(id: string): Promise<void> {
+    await api.removeGameSystem(id);
   }
 }
 

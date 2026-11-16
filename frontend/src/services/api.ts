@@ -72,6 +72,7 @@ import type {
   AssignableCampaignRole,
   CampaignDeletionFiles,
 } from '@/types';
+import type { AdminGameSystem, PackagePreview, PackageUpdated } from '@/types/adminGameSystems';
 import { withKnownCreatureChoices, withKnownTemplateChoices } from '@/utils/knownChoices';
 import { saveBlob } from '@/utils/download';
 
@@ -538,6 +539,54 @@ class ApiClient {
       timeout: 0,
     });
     return response.data;
+  }
+
+  // ============================================
+  // Admin: game systems
+  // ============================================
+
+  /** Every system this instance holds: the three CozyVTT ships, then each package, with what is on each. */
+  async listAdminGameSystems(): Promise<AdminGameSystem[]> {
+    const response = await this.client.get<{ systems: AdminGameSystem[] }>('/api/admin/game-systems');
+    return response.data.systems;
+  }
+
+  /** A package file in the form the server takes it: one part, named `file`. */
+  private packageForm(file: File): FormData {
+    const formData = new FormData();
+    formData.append('file', file);
+    return formData;
+  }
+
+  /** Reads a package file and installs nothing: the issues of a file it refuses, or what the file holds. */
+  async previewGameSystemPackage(file: File): Promise<PackagePreview> {
+    const response = await this.client.post<PackagePreview>('/api/admin/game-systems/preview', this.packageForm(file), {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data;
+  }
+
+  async importGameSystemPackage(file: File): Promise<{ message: string; system: AdminGameSystem }> {
+    const response = await this.client.post<{ message: string; system: AdminGameSystem }>('/api/admin/game-systems', this.packageForm(file), {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data;
+  }
+
+  async updateGameSystemPackage(id: string, file: File): Promise<PackageUpdated> {
+    const response = await this.client.put<PackageUpdated>(`/api/admin/game-systems/${encodeURIComponent(id)}`, this.packageForm(file), {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data;
+  }
+
+  async setGameSystemEnabled(id: string, enabled: boolean): Promise<{ message: string; system: AdminGameSystem }> {
+    const response = await this.client.patch<{ message: string; system: AdminGameSystem }>(`/api/admin/game-systems/${encodeURIComponent(id)}`, { enabled });
+    return response.data;
+  }
+
+  async removeGameSystem(id: string): Promise<void> {
+    await this.client.delete(`/api/admin/game-systems/${encodeURIComponent(id)}`);
   }
 
   // ============================================
