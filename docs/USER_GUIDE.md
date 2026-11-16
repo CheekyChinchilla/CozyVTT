@@ -1029,7 +1029,9 @@ To open it, click **About CozyVTT**:
 | The sign-in page | Under the sign-in form, so it can be read without an account |
 | A campaign | At the foot of the **Campaign Info** panel, under **Your role** (on a phone, in **Party**) |
 
-The window lists each game system's credit under the system's name, then the statements CozyVTT makes about its own material. The web addresses in a credit open in a new tab. Close the window with **Close**, the **X** or `Esc`.
+The window lists each game system's credit under the system's name, then the statements CozyVTT makes about its own material. The web addresses in a credit open in a new tab.
+
+Signed in, the window then has a part named **Installed game systems**, when your server's administrators have installed any game system packages. It lists each one by its name, with the licence it is under and the notice its package gives, shown as plain text just as the package wrote it. On the sign-in page you see CozyVTT's own credits only. Close the window with **Close**, the **X** or `Esc`.
 
 The full notices are in [GAME_CONTENT_NOTICES.md](../GAME_CONTENT_NOTICES.md), which also says what each game system takes from its open rules. The open game rules CozyVTT draws on are not offered under its own licence, the AGPL-3.0: each stays under its own.
 
