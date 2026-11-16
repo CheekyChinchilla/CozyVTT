@@ -33,7 +33,11 @@ export function describeChange(change: StoredShapeChange): string {
     case 'columnsRemoved': return `columns no longer stored: ${list(change.columns)}`;
     case 'columnType': return `column ${change.column} now a ${change.to}, was a ${change.from}`;
     case 'rowsRemoved': return `rows taken away: ${list(change.rows)}`;
-    default: return 'changed';
+    default: {
+      // A kind added to StoredShapeChange fails to compile here until it is described.
+      const undescribed: never = change;
+      return undescribed;
+    }
   }
 }
 

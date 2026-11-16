@@ -1438,6 +1438,40 @@ describe('what the administrator\'s game system routes answer, as the server wri
     expect(members(client)).toEqual(members(changes));
   });
 
+  it('has a listed system with the same fields on both sides, its times sent as text', () => {
+    const sent = interfaceFields(service, 'GameSystemRow').map((line) => line.replace(/: Date;$/, ': string;'));
+    expect(interfaceFields(client, 'AdminGameSystem')).toEqual(sent);
+  });
+
+  it('has a starting sheet with the same fields on both sides', () => {
+    expect(interfaceFields(client, 'PackageStartingSheet')).toEqual(interfaceFields(service, 'StartingSheet'));
+  });
+
+  /** The names of an interface's fields, in order. */
+  const names = (fields: string[]) => fields.map((line) => {
+    const m = /^(\w+)\??:/.exec(line);
+    if (!m) throw new Error(`a field line this test cannot read: ${line}`);
+    return m[1];
+  });
+  /** The keys of an object literal's body, shorthand or not. */
+  const keysOf = (literal: string) => literal.split(',').map((part) => part.trim().split(':')[0].trim()).filter(Boolean);
+  const routes = read('backend/src/routes/adminGameSystems.ts');
+
+  it('has a preview\'s summary with the fields the route answers', () => {
+    const summary = /const summaryOf = [^=]*=> \(\{([\s\S]*?)\}\);/.exec(routes);
+    if (!summary) throw new Error('no summaryOf in routes/adminGameSystems.ts; update this test with it');
+    const answered = /summary: \{ \.\.\.summaryOf\(file\.accepted\), (\w+) \}/.exec(routes);
+    if (!answered) throw new Error('the preview no longer answers summaryOf with one field beside it; update this test');
+    expect(names(interfaceFields(client, 'PackageSummary'))).toEqual([...keysOf(summary[1]), answered[1]]);
+  });
+
+  it('has an update\'s answer with the fields the route answers, for an update made and for the file already installed', () => {
+    const answers = [...routes.matchAll(/res\.status\(200\)\.json\(\{ message: '[^']*', system: row, ([^}]*) \}\)/g)]
+      .map((m) => ['message', 'system', ...keysOf(m[1])]);
+    expect(answers).toHaveLength(2);
+    for (const keys of answers) expect(names(interfaceFields(client, 'PackageUpdated'))).toEqual(keys);
+  });
+
   it('has a part\'s type and its removal written the same way', () => {
     const line = (source: string, pattern: RegExp) => pattern.exec(source)?.[0] ?? 'missing';
     expect(line(client, /export type PackagePartType = .*;/)).toBe(line(changes, /export type PackagePartType = .*;/));

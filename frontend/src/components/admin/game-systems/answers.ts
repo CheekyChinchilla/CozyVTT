@@ -48,15 +48,25 @@ function partRef(value: unknown): PackagePartRef | null {
   return isRecord(value) && isText(value.id) && isText(value.type) ? { id: value.id, type: value.type as PackagePartRef['type'] } : null;
 }
 
+/** Every kind of change to a part. A kind added to StoredShapeChange fails to compile until it is listed here and read below. */
+const SHAPE_CHANGE_KINDS: Record<StoredShapeChange['kind'], true> = {
+  type: true, nameField: true, bounds: true, optionsRemoved: true, resourceParts: true,
+  checkableRemoved: true, tableRows: true, columnsRemoved: true, columnType: true, rowsRemoved: true,
+};
+
+const isShapeChangeKind = (kind: string): kind is StoredShapeChange['kind'] =>
+  Object.prototype.hasOwnProperty.call(SHAPE_CHANGE_KINDS, kind);
+
 function shapeChange(value: unknown): StoredShapeChange | null {
-  if (!isRecord(value) || !isText(value.kind)) return null;
+  if (!isRecord(value) || !isText(value.kind) || !isShapeChangeKind(value.kind)) return null;
+  const kind = value.kind;
   const column = isText(value.column) ? { column: value.column } : {};
-  switch (value.kind) {
+  switch (kind) {
     case 'type':
       return isText(value.from) && isText(value.to) ? { kind: 'type', from: value.from, to: value.to } as StoredShapeChange : null;
     case 'nameField':
     case 'checkableRemoved':
-      return { kind: value.kind };
+      return { kind };
     case 'bounds':
       return { kind: 'bounds', ...column };
     case 'optionsRemoved':
@@ -77,8 +87,10 @@ function shapeChange(value: unknown): StoredShapeChange | null {
         : null;
     case 'rowsRemoved':
       return { kind: 'rowsRemoved', rows: texts(value.rows) };
-    default:
-      return null;
+    default: {
+      const unread: never = kind;
+      return unread;
+    }
   }
 }
 
