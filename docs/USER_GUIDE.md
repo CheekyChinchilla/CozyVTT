@@ -520,7 +520,7 @@ A character or template of a game system your administrator installed opens the 
 | The line over the sheet | What it means |
 |---|---|
 | *This character was made for a game system that is not installed on this server, or that the server could not load. Its data is kept; you can export or delete it.* (for a template: *...; you can delete it.*) | The server has no such game system to send, or could not read the one it has. Ask your administrator. |
-| *The sheet of this character's game system, (its name), could not be loaded, so its data is shown as stored and cannot be changed here. Nothing has been changed.* | Your browser did not get the game system, or could not read it. Press **Try again**, or reload the page later. |
+| *The sheet of this character's game system, (its name), could not be loaded, so its data is shown as stored and cannot be changed here. Nothing has been changed.* The name is left out where your browser does not have it, such as for a game system your administrator has disabled. | Your browser did not get the game system, or could not read it. Press **Try again**, or reload the page later. |
 
 ---
 
