@@ -57,3 +57,26 @@ it('offers a character of an installed package its package\'s campaign alone, an
   expect(screen.queryByText('Harbour Table')).toBeNull();
   clearInstalledSystems();
 });
+
+// A disabled package is not listed, and the page holds it only once a sheet
+// on it was opened; the server still compares the stored ids alone.
+it('offers a character of a package the page does not hold its campaign alone, and a Flexible one not that campaign', async () => {
+  listCampaigns.mockResolvedValue({
+    campaigns: [
+      { id: 'camp-none', name: 'Open Table', gameSystem: null },
+      { id: 'camp-harbour', name: 'Harbour Table', gameSystem: EXAMPLE_ID },
+      { id: 'camp-tide', name: 'Tide Table', gameSystem: 'tide-and-tallow' },
+    ],
+  });
+  const pilot: CharacterSummary = { ...flexible, id: 'char-2', name: 'Wren', gameSystem: EXAMPLE_ID };
+  const { unmount } = render(<AssignCharacterModal isOpen character={pilot} onClose={vi.fn()} onConfirm={vi.fn()} />);
+  expect(await screen.findByText('Harbour Table')).toBeTruthy();
+  expect(screen.queryByText('Tide Table')).toBeNull();
+  expect(screen.queryByText('Open Table')).toBeNull();
+  unmount();
+
+  render(<AssignCharacterModal isOpen character={flexible} onClose={vi.fn()} onConfirm={vi.fn()} />);
+  expect(await screen.findByText('Open Table')).toBeTruthy();
+  expect(screen.queryByText('Harbour Table')).toBeNull();
+  expect(screen.queryByText('Tide Table')).toBeNull();
+});
