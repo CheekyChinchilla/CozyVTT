@@ -1,0 +1,361 @@
+/**
+ * The Admin Panel's Game Systems tab: the systems the instance holds, with
+ * what is on each, and the controls that import, preview, enable, disable,
+ * update and remove a package. Every refusal is shown as the server sent it.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { AdminGameSystem, PackageChangeReport, PackageSummary } from '@/types/adminGameSystems';
+import { clearInstalledSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage } from '@/test/examplePackage';
+import exampleText from '@/test/fixtures/examplePackage.json?raw';
+import GameSystemsTab from '../GameSystemsTab';
+
+const adminService = vi.hoisted(() => ({
+  listGameSystems: vi.fn(),
+  previewGameSystem: vi.fn(),
+  importGameSystem: vi.fn(),
+  updateGameSystem: vi.fn(),
+  setGameSystemEnabled: vi.fn(),
+  removeGameSystem: vi.fn(),
+}));
+vi.mock('@/services/admin.service', () => ({ adminService }));
+const listGameSystems = vi.hoisted(() => vi.fn());
+vi.mock('@/services/api', () => ({ api: { listGameSystems }, default: { listGameSystems } }));
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
+
+const counts = (campaigns = 0, characters = 0, characterTemplates = 0, creatures = 0) => ({ campaigns, characters, characterTemplates, creatures });
+
+function builtIn(id: string, inUse = counts()): AdminGameSystem {
+  return {
+    id, builtIn: true, enabled: true, name: null, version: null, authors: [], licenceName: null, description: null, checksum: null,
+    importedBy: null, importedAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', counts: inUse,
+  };
+}
+
+const BUILT_INS = [builtIn('FIFTH_EDITION', counts(4, 12, 3, 40)), builtIn('FANTASY_D20'), builtIn('HORROR_D100')];
+
+function packageRow(change: Partial<AdminGameSystem> = {}): AdminGameSystem {
+  const definition = examplePackage();
+  return {
+    id: EXAMPLE_ID, builtIn: false, enabled: true, name: definition.name, version: definition.version,
+    authors: definition.authors ?? [], licenceName: definition.licence.name, description: definition.description ?? null,
+    checksum: EXAMPLE_CHECKSUM, importedBy: { id: 'admin-1', displayName: 'Root' },
+    importedAt: '2026-11-14T00:00:00.000Z', updatedAt: '2026-11-14T00:00:00.000Z', counts: counts(1, 3, 2, 0), ...change,
+  };
+}
+
+function summary(change: Partial<PackageSummary> = {}): PackageSummary {
+  const definition = examplePackage();
+  return {
+    id: EXAMPLE_ID, name: definition.name, version: definition.version, authors: definition.authors ?? [],
+    licenceName: definition.licence.name, description: definition.description ?? null, checksum: EXAMPLE_CHECKSUM,
+    startingSheets: [
+      { key: 'blank', name: 'Blank sheet', description: '', data: { name: '', grit: 50, knack: 50, nerve: 50 } },
+      { key: 'pilot', name: 'Pilot', description: 'Reads the water.', data: { name: '', calling: 'pilot' } },
+    ],
+    installed: null,
+    ...change,
+  };
+}
+
+/** An error as the API client throws one for an answer that is not a success. */
+function refusal(status: number, data: Record<string, unknown>) {
+  return Object.assign(new Error(`Request failed with status code ${status}`), { response: { status, data } });
+}
+
+const packageFile = (text = exampleText, name = 'brine.json') => new File([text], name, { type: 'application/json' });
+
+function renderTab() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <GameSystemsTab />
+    </QueryClientProvider>
+  );
+}
+
+/** The list item of a system, found by its name. */
+async function rowOf(name: string): Promise<HTMLElement> {
+  const heading = await screen.findByRole('heading', { name });
+  const row = heading.closest('li');
+  if (!row) throw new Error(`No row for ${name}`);
+  return row;
+}
+
+/** The value shown under a label in a row. */
+function shown(row: HTMLElement, label: string): string {
+  const term = [...row.querySelectorAll('dt')].find((each) => each.textContent === label);
+  if (!term) throw new Error(`No ${label} in the row`);
+  return term.parentElement?.querySelector('dd')?.textContent ?? '';
+}
+
+/** Chooses a file in a panel's file box. */
+function choose(panel: HTMLElement, file: File) {
+  const input = panel.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) throw new Error('No file box in the panel');
+  fireEvent.change(input, { target: { files: [file] } });
+}
+
+const importPanel = () => screen.getByRole('region', { name: 'Import a game system' });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow()]);
+  listGameSystems.mockResolvedValue([]);
+});
+afterEach(() => clearInstalledSystems());
+
+describe('the Game Systems tab', () => {
+  it('lists each package with its version, authors, licence and what is on it, after the built-in systems marked as part of CozyVTT', async () => {
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    expect(shown(row, 'Version')).toBe('1.0.0');
+    expect(shown(row, 'Authors')).toBe('The CozyVTT project');
+    expect(shown(row, 'Licence')).toBe('AGPL-3.0');
+    expect(shown(row, 'Campaigns')).toBe('1');
+    expect(shown(row, 'Characters')).toBe('3');
+    expect(shown(row, 'Templates')).toBe('2');
+    expect(shown(row, 'Creatures')).toBe('0');
+    expect(within(row).getByText('Enabled')).toBeInTheDocument();
+
+    const fifth = await rowOf('5E (SRD 5.1)');
+    expect(within(fifth).getByText('Part of CozyVTT')).toBeInTheDocument();
+    expect(shown(fifth, 'Characters')).toBe('12');
+    expect(shown(fifth, 'Creatures')).toBe('40');
+    expect(within(fifth).queryByRole('button')).toBeNull();
+
+    const names = screen.getAllByRole('listitem').map((item) => item.querySelector('h3')?.textContent);
+    expect(names).toEqual(['5E (SRD 5.1)', 'Fantasy d20 (ORC)', 'Horror d100', 'Brine & Bellows']);
+  });
+
+  it('shows a package\'s text as text', async () => {
+    adminService.listGameSystems.mockResolvedValue([packageRow({ name: '<b>Bold</b>', authors: ['<img src=x>'] })]);
+    renderTab();
+    const row = await rowOf('<b>Bold</b>');
+    expect(row.querySelector('b, img')).toBeNull();
+    expect(shown(row, 'Authors')).toBe('<img src=x>');
+  });
+
+  it('links to the guide for writing a package', async () => {
+    renderTab();
+    const link = await screen.findByRole('link', { name: /How to write a game system package/ });
+    expect(link).toHaveAttribute('href', 'https://github.com/CheekyChinchilla/CozyVTT/blob/main/docs/GAME_SYSTEM_PACKAGES.md');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('shows each issue of a refused file with its path', async () => {
+    adminService.previewGameSystem.mockResolvedValue({
+      ok: false,
+      issues: [
+        { path: 'sheet.sections.0.fields.2.id', reason: 'This id is used twice.' },
+        { path: '', reason: 'The file is larger than 1 MB, the most a package can be.' },
+      ],
+    });
+    renderTab();
+    await rowOf('Brine & Bellows');
+    choose(importPanel(), packageFile('{}', 'broken.json'));
+    await userEvent.click(within(importPanel()).getByRole('button', { name: 'Preview' }));
+
+    const issues = await within(importPanel()).findByRole('list', { name: 'Issues' });
+    const items = within(issues).getAllByRole('listitem').map((item) => item.textContent);
+    expect(items).toEqual([
+      'sheet.sections.0.fields.2.id: This id is used twice.',
+      'The whole file: The file is larger than 1 MB, the most a package can be.',
+    ]);
+    expect(adminService.previewGameSystem.mock.calls[0][0]).toBeInstanceOf(File);
+    expect(within(importPanel()).queryByRole('button', { name: 'Import' })).toBeNull();
+  });
+
+  it('draws the blank sheet of a file it accepts, read-only', async () => {
+    adminService.previewGameSystem.mockResolvedValue({ ok: true, summary: summary() });
+    renderTab();
+    await rowOf('Brine & Bellows');
+    choose(importPanel(), packageFile());
+    await userEvent.click(within(importPanel()).getByRole('button', { name: 'Preview' }));
+
+    const sheet = await within(importPanel()).findByRole('region', { name: 'Blank sheet' });
+    const titles = [...sheet.querySelectorAll('h3')].map((heading) => heading.textContent);
+    expect(titles).toEqual(expect.arrayContaining(['Identity', 'Makings']));
+    expect(within(sheet).queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(sheet.textContent).toContain('Brine & Bellows 1.0.0 · Licence: AGPL-3.0');
+    expect(within(importPanel()).getByText('Pilot')).toBeInTheDocument();
+  });
+
+  it('imports the file, and the package joins the list and the systems everyone is offered', async () => {
+    adminService.listGameSystems.mockResolvedValue(BUILT_INS);
+    adminService.previewGameSystem.mockResolvedValue({ ok: true, summary: summary() });
+    adminService.importGameSystem.mockImplementation(async () => {
+      adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ counts: counts() })]);
+      return { message: 'Game system imported', system: packageRow({ counts: counts() }) };
+    });
+    renderTab();
+    await rowOf('Horror d100');
+    expect(screen.queryByRole('heading', { name: 'Brine & Bellows' })).toBeNull();
+    choose(importPanel(), packageFile());
+    await userEvent.click(within(importPanel()).getByRole('button', { name: 'Preview' }));
+    await userEvent.click(await within(importPanel()).findByRole('button', { name: 'Import' }));
+
+    const row = await rowOf('Brine & Bellows');
+    expect(shown(row, 'Characters')).toBe('0');
+    expect(showToast).toHaveBeenCalledWith('Game system imported', 'success');
+    await waitFor(() => expect(listGameSystems).toHaveBeenCalled());
+  });
+
+  it('shows the server\'s refusal of an import as it was sent', async () => {
+    adminService.previewGameSystem.mockResolvedValue({ ok: true, summary: summary() });
+    adminService.importGameSystem.mockRejectedValue(refusal(409, { error: 'Conflict', message: 'A game system with this id is already installed. Update it instead.' }));
+    renderTab();
+    await rowOf('Brine & Bellows');
+    choose(importPanel(), packageFile());
+    await userEvent.click(within(importPanel()).getByRole('button', { name: 'Preview' }));
+    await userEvent.click(await within(importPanel()).findByRole('button', { name: 'Import' }));
+    expect(await within(importPanel()).findByRole('alert')).toHaveTextContent('A game system with this id is already installed. Update it instead.');
+  });
+
+  it('shows "still being read" when another file of the administrator\'s is being read', async () => {
+    adminService.previewGameSystem.mockRejectedValue(refusal(429, {
+      error: 'Too Many Requests', message: 'Another game system package of yours is still being read. Try again when it has finished.',
+    }));
+    renderTab();
+    await rowOf('Brine & Bellows');
+    choose(importPanel(), packageFile());
+    await userEvent.click(within(importPanel()).getByRole('button', { name: 'Preview' }));
+    expect(await within(importPanel()).findByRole('alert'))
+      .toHaveTextContent('Another game system package of yours is still being read. Try again when it has finished.');
+  });
+
+  it('disables a package and enables it again', async () => {
+    adminService.setGameSystemEnabled.mockImplementation(async (_id: string, enabled: boolean) => {
+      adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ enabled })]);
+      return { message: enabled ? 'Game system enabled' : 'Game system disabled', system: packageRow({ enabled }) };
+    });
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Disable Brine & Bellows' }));
+    expect(adminService.setGameSystemEnabled).toHaveBeenLastCalledWith(EXAMPLE_ID, false);
+    expect(await within(row).findByText(/^Disabled/)).toBeInTheDocument();
+    expect(showToast).toHaveBeenCalledWith('Game system disabled', 'success');
+
+    await userEvent.click(await within(row).findByRole('button', { name: 'Enable Brine & Bellows' }));
+    expect(adminService.setGameSystemEnabled).toHaveBeenLastCalledWith(EXAMPLE_ID, true);
+    expect(await within(row).findByText('Enabled')).toBeInTheDocument();
+    await waitFor(() => expect(listGameSystems).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows "being saved right now" on a row as the server sent it', async () => {
+    adminService.setGameSystemEnabled.mockRejectedValue(refusal(409, {
+      error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.',
+    }));
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Disable Brine & Bellows' }));
+    expect(await within(row).findByRole('alert'))
+      .toHaveTextContent('Something on this game system is being saved right now. Nothing was changed. Try again in a moment.');
+  });
+
+  const report: PackageChangeReport = {
+    added: [{ id: 'spite', type: 'number' }],
+    removed: [{ id: 'luck', type: 'number', stored: true }],
+    changed: [{ id: 'calling', type: 'select', changes: [{ kind: 'optionsRemoved', options: ['chandler'] }] }],
+    gmOnlyChanged: [{ id: 'gm_notes', gmOnly: false }],
+  };
+
+  it('shows the change report a preview answers for an update, and the server\'s refusal of the update with its report', async () => {
+    adminService.previewGameSystem.mockResolvedValue({
+      ok: true,
+      summary: summary({
+        version: '1.1.0',
+        installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: report, characters: 3, characterTemplates: 2, updateRefused: true },
+      }),
+    });
+    const message = 'This update takes away or changes parts of the sheet that characters or character templates on this game system may hold values for. Nothing was changed.';
+    adminService.updateGameSystem.mockRejectedValue(refusal(409, { error: 'Conflict', message, changes: report, characters: 3, characterTemplates: 2 }));
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
+    choose(panel, packageFile());
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
+
+    const changes = await within(panel).findByRole('region', { name: 'What this file changes' });
+    expect(changes).toHaveTextContent('Added: spite (number)');
+    expect(changes).toHaveTextContent('Removed: luck (number)');
+    expect(changes).toHaveTextContent('Changed: calling (select): choices taken away: chandler');
+    expect(changes).toHaveTextContent('Everyone can now read: gm_notes');
+    expect(within(panel).getByText(/the server would refuse this update/)).toBeInTheDocument();
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Update' }));
+    expect(adminService.updateGameSystem).toHaveBeenCalledWith(EXAMPLE_ID, expect.any(File));
+    const alert = await within(panel).findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(alert).toHaveTextContent('Removed: luck (number)');
+    expect(alert).toHaveTextContent('3 characters and 2 character templates are on this game system.');
+  });
+
+  it('answers an update with the file already installed as the server does', async () => {
+    adminService.previewGameSystem.mockResolvedValue({
+      ok: true,
+      summary: summary({
+        installed: {
+          version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [] },
+          characters: 3, characterTemplates: 2, updateRefused: false,
+        },
+      }),
+    });
+    adminService.updateGameSystem.mockResolvedValue({
+      message: 'This is the package already installed. Nothing was changed.', system: packageRow(),
+      changes: { added: [], removed: [], changed: [], gmOnlyChanged: [] }, characters: 3, characterTemplates: 2,
+    });
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
+    choose(panel, packageFile());
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
+    expect(await within(panel).findByText('Nothing this sheet stores is added, taken away or changed.')).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Update' }));
+    expect(await within(panel).findByRole('status')).toHaveTextContent('This is the package already installed. Nothing was changed.');
+  });
+
+  it('offers Remove only while nothing is on a package, and shows what is on it otherwise', async () => {
+    adminService.listGameSystems.mockResolvedValue([
+      ...BUILT_INS,
+      packageRow(),
+      packageRow({ id: 'tidy-tables', name: 'Tidy Tables', counts: counts() }),
+    ]);
+    renderTab();
+    const used = await rowOf('Brine & Bellows');
+    expect(within(used).queryByRole('button', { name: /Remove/ })).toBeNull();
+    expect(within(used).getByText(/Remove is offered once/)).toBeInTheDocument();
+    expect(shown(used, 'Campaigns')).toBe('1');
+
+    const unused = await rowOf('Tidy Tables');
+    expect(within(unused).getByRole('button', { name: 'Remove Tidy Tables' })).toBeInTheDocument();
+  });
+
+  it('removes a package nothing is on once asked, and shows the counts when the server finds something on it', async () => {
+    adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ counts: counts() })]);
+    adminService.removeGameSystem.mockRejectedValueOnce(refusal(409, {
+      error: 'Conflict', message: 'This game system is still in use. Nothing was removed.', counts: counts(1, 0, 0, 0),
+    }));
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    const alert = await within(row).findByRole('alert');
+    expect(alert).toHaveTextContent('This game system is still in use. Nothing was removed.');
+    expect(alert).toHaveTextContent('Campaigns: 1');
+
+    adminService.removeGameSystem.mockImplementation(async () => {
+      adminService.listGameSystems.mockResolvedValue(BUILT_INS);
+    });
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Brine & Bellows' })).toBeNull());
+    expect(adminService.removeGameSystem).toHaveBeenLastCalledWith(EXAMPLE_ID);
+  });
+});

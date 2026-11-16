@@ -20,6 +20,7 @@ import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanst
 import campaignService from '@/services/campaign.service';
 import characterService from '@/services/character.service';
 import { api } from '@/services/api';
+import { adminService } from '@/services/admin.service';
 import { useAuth } from '@/contexts/AuthContext';
 import { holdDefinition, holdListedSystems, listedSystem } from '@/game-systems/installedSystems';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -37,6 +38,8 @@ export const queryKeys = {
     ['character-templates', params] as const,
   serverConfig: ['server-config'] as const,
   gameSystems: ['gameSystems'] as const,
+  /** Every system the instance holds, with what is on each: the Admin Panel's Game Systems tab. */
+  adminGameSystems: ['admin', 'gameSystems'] as const,
   /** A package's definition under the checksum the list names for it; null for a package the list leaves out. */
   gameSystemDefinition: (id: string | null, checksum: string | null) => ['gameSystemDefinition', id, checksum] as const,
   leftCampaigns: ['left-campaigns'] as const,
@@ -117,6 +120,31 @@ export async function refetchGameSystems(client: QueryClient, systemId: string |
  */
 export async function refetchGameSystemsAfterRefusal(client: QueryClient, err: unknown, systemId: string | null | undefined): Promise<void> {
   if (isGameSystemChanged(err) || canNamePackage(systemId)) await refetchGameSystems(client, systemId);
+}
+
+/**
+ * Every system the instance holds (GET /api/admin/game-systems), with how
+ * many campaigns, characters, templates and creatures are on each. For the
+ * Admin Panel's Game Systems tab; fetched again after each change made there
+ * (`refetchAfterGameSystemChange`).
+ */
+export function useAdminGameSystemsQuery() {
+  return useQuery({
+    queryKey: queryKeys.adminGameSystems,
+    queryFn: () => adminService.listGameSystems(),
+  });
+}
+
+/**
+ * After an administrator imported, updated, enabled, disabled or removed a
+ * package: the tab's list, and the list every picker reads with the
+ * package's definition, so this page offers what the server now does.
+ */
+export async function refetchAfterGameSystemChange(client: QueryClient, systemId: string): Promise<void> {
+  await Promise.all([
+    client.invalidateQueries({ queryKey: queryKeys.adminGameSystems }),
+    refetchGameSystems(client, systemId),
+  ]);
 }
 
 /**

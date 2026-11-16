@@ -1,0 +1,100 @@
+/**
+ * A package file the server accepted, before it is imported or installed
+ * as an update: what the server read from it, its starting sheets, and its
+ * blank sheet drawn by the sheet a player sees (PackageSheetView),
+ * read-only.
+ *
+ * The preview's answer carries no definition, so the sheet is drawn from
+ * the file's own text: the same bytes the server read and will be sent
+ * again on Import or Update, read only once the server accepted them, and
+ * built into an entry that nothing holds (previewEntry). If the text cannot
+ * be built into one, the sheet is not drawn and the rest is shown.
+ *
+ * Everything the package names is drawn as text.
+ */
+
+import { useMemo } from 'react';
+import type { Character, CharacterData } from '@/types';
+import type { PackageSummary } from '@/types/adminGameSystems';
+import type { SystemPackage } from '@/utils/rules/packageDefinition';
+import { previewEntry } from '@/game-systems/installedSystems';
+import ErrorBoundary from '@/components/common/ErrorBoundary';
+import { PackageSheetView } from '@/components/character-sheets/package/PackageSheetView';
+
+/** The starting sheet the server adds first, by the key it answers it under. */
+const BLANK = 'blank';
+
+/** The file's text as a package of the summary's id, or null when it is not one. */
+function definitionOf(text: string, id: string): SystemPackage | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+    // The server read these same bytes and accepted them as a package of this id.
+    return (parsed as { id?: unknown }).id === id ? parsed as SystemPackage : null;
+  } catch {
+    return null;
+  }
+}
+
+function BlankSheet({ summary, text }: { summary: PackageSummary; text: string }) {
+  const entry = useMemo(() => {
+    const definition = definitionOf(text, summary.id);
+    if (definition === null) return null;
+    try {
+      return previewEntry(definition, summary.checksum);
+    } catch {
+      return null;
+    }
+  }, [text, summary.id, summary.checksum]);
+  const character = useMemo<Character>(() => ({
+    id: 'preview', userId: '', campaignId: null, gameSystem: summary.id, name: 'Blank sheet', tokenImageUrl: null,
+    data: (summary.startingSheets.find((sheet) => sheet.key === BLANK)?.data ?? {}) as CharacterData,
+    createdAt: '', updatedAt: '',
+  }), [summary]);
+
+  const notDrawn = <p className="text-xs text-warm-gray">The blank sheet cannot be drawn here.</p>;
+  if (entry === null) return notDrawn;
+  return (
+    <section aria-label="Blank sheet" className="max-h-[32rem] overflow-y-auto rounded-lg">
+      <ErrorBoundary fallback={notDrawn}>
+        {/* The administrator sees every part, the GM's included, as the GM of a campaign on it would. */}
+        <PackageSheetView character={character} entry={entry} readerIsGm />
+      </ErrorBoundary>
+    </section>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex gap-2">
+      <dt className="text-warm-gray shrink-0">{label}</dt>
+      <dd className="text-stone-gray min-w-0 wrap-anywhere">{value}</dd>
+    </div>
+  );
+}
+
+export function PackagePreview({ summary, text }: { summary: PackageSummary; text: string }) {
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1 text-xs">
+        <p className="text-sm font-semibold text-brand-ink wrap-anywhere">{summary.name}</p>
+        <dl className="space-y-0.5">
+          <Detail label="Id" value={summary.id} />
+          <Detail label="Version" value={summary.version} />
+          {summary.authors.length > 0 && <Detail label="Authors" value={summary.authors.join(', ')} />}
+          <Detail label="Licence" value={summary.licenceName} />
+        </dl>
+        {summary.description !== null && <p className="text-stone-gray whitespace-pre-wrap wrap-anywhere">{summary.description}</p>}
+      </div>
+      <div className="text-xs">
+        <p className="text-warm-gray">Starting sheets</p>
+        <ul className="list-disc pl-5 text-stone-gray wrap-anywhere">
+          {summary.startingSheets.map((sheet) => <li key={sheet.key}>{sheet.name}</li>)}
+        </ul>
+      </div>
+      <BlankSheet summary={summary} text={text} />
+    </div>
+  );
+}
+
+export default PackagePreview;
