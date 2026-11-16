@@ -81,3 +81,20 @@ it('shows the data, read-only, in every case', () => {
     unmount();
   }
 });
+
+describe("the read-only sheet's own heading", () => {
+  it('keeps "Flexible Character Sheet" for a system an older version had', () => {
+    render(<UnsupportedSystemSheet character={character} reason="retired" />);
+    expect(screen.getByText('Flexible Character Sheet')).toBeInTheDocument();
+  });
+
+  it('says read-only, not Flexible, for a package not installed or not loaded', () => {
+    for (const reason of ['notInstalled', 'unreadable'] as const) {
+      const { unmount } = render(<UnsupportedSystemSheet character={character} reason={reason} />);
+      expect(screen.queryByText('Flexible Character Sheet')).toBeNull();
+      expect(screen.getByText('Read-only')).toBeInTheDocument();
+      unmount();
+    }
+  });
+});
+
