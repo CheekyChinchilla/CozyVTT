@@ -356,7 +356,10 @@ src/
 │   │                  ResourceBar.tsx is the bar of a value spent and regained (Sanity, a package's resource)
 │   ├── common/        Reusable primitives (ToastContainer, ConfirmDialog, EmptyState, etc.)
 │   └── admin/         Parts of the Admin Panel (activity details, deletion blockers, the
-│                      leftover files panel); the tabs themselves are in pages/AdminPage.tsx
+│                      leftover files panel); the tabs themselves are in pages/AdminPage.tsx,
+│                      except GameSystemsTab.tsx, loaded when opened, and its parts in
+│                      game-systems/ (a package file's preview draws its blank sheet with
+│                      PackageSheetView, from an entry nothing holds: previewEntry)
 ├── services/
 │   ├── api.ts         Axios-based REST API client (singleton)
 │   ├── socket.ts      Socket.io client wrapper (singleton)
@@ -369,7 +372,7 @@ src/
 │   └── auth.service.ts  Auth-specific API calls
 ├── hooks/
 │   ├── queries/       React Query hooks wrapping the REST services (useCampaignsQuery, useCharactersQuery, useAssetsQuery,
-│   │                  useGameSystemsQuery, useGameSystemDefinitionQuery, …)
+│   │                  useGameSystemsQuery, useGameSystemDefinitionQuery, useAdminGameSystemsQuery, …)
 │   └── useInstalledSystem.ts  A sheet's system entry, with an installed package's definition fetched
 ├── types/             TypeScript type definitions mirroring backend types
 ├── utils/             Client-side helpers (validation, formatting); utils/rules/ mirrors the

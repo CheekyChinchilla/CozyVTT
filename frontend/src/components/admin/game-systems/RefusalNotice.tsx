@@ -1,0 +1,45 @@
+/**
+ * A refusal from the administrator's game system routes, as the server sent
+ * it, with what it carries: a refused file's issues, an update's change
+ * report and the sheets on the system, and what is on a system that cannot
+ * be removed.
+ */
+
+import { AlertCircle } from 'lucide-react';
+import type { GameSystemCounts } from '@/types/adminGameSystems';
+import type { GameSystemRefusal } from './answers';
+import { ChangeReport } from './ChangeReport';
+import { PackageIssues } from './PackageIssues';
+
+export const COUNT_LABELS: readonly [keyof GameSystemCounts, string][] = [
+  ['campaigns', 'Campaigns'],
+  ['characters', 'Characters'],
+  ['characterTemplates', 'Templates'],
+  ['creatures', 'Creatures'],
+];
+
+const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/** How many sheets are on a system, as a sentence. */
+export function sheetsSentence({ characters, characterTemplates }: { characters: number; characterTemplates: number }): string {
+  return `${count(characters, 'character', 'characters')} and ${count(characterTemplates, 'character template', 'character templates')} are on this game system.`;
+}
+
+export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {
+  return (
+    <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-xs space-y-2 wrap-anywhere">
+      <p className="flex items-start gap-2">
+        <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+        <span>{refusal.message}</span>
+      </p>
+      {refusal.issues !== null && refusal.issues.length > 0 && <PackageIssues issues={refusal.issues} />}
+      {refusal.changes !== null && <ChangeReport report={refusal.changes} />}
+      {refusal.sheets !== null && <p>{sheetsSentence(refusal.sheets)}</p>}
+      {refusal.counts !== null && (
+        <p>{COUNT_LABELS.map(([key, label]) => `${label}: ${(refusal.counts?.[key] ?? 0).toLocaleString()}`).join(' · ')}</p>
+      )}
+    </div>
+  );
+}
+
+export default RefusalNotice;

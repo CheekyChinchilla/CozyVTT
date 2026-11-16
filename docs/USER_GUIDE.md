@@ -119,6 +119,7 @@ The **Activity** tab of the Admin Panel, headed **Platform Activity** and reload
 - clears an account's sign-in lock;
 - changes the instance's settings or default theme (only the settings whose value changed are listed, and saving without changing anything writes no line);
 - makes, deletes or restores a backup, or deletes leftover files;
+- imports, updates, enables, disables or removes a game system package (see [Game systems](#game-systems-admins));
 - moves someone else's personal file into a campaign or to **Global** (the line names the file, its owner and where it went);
 - sends a test email from the **Settings** tab.
 
@@ -132,6 +133,42 @@ The instance writes lines of its own too, such as an account locked after too ma
 | **Action** | What was done, naming the account it was done to by its email address. Under a change to an account or to the settings, **What changed** opens a list of each value before and after, except a bio, which shows only **Bio: changed**. Lines about the settings written by earlier versions list every setting that was sent, with its new value only |
 
 **What the log keeps, and for how long.** Lines are kept for as long as the instance exists: nothing removes them, and there is no control to clear them. A line names the account it was about by its email address, and deleting that account leaves the line as it is. **By** is looked up each time the tab opens, so if the administrator's own account is deleted later, their lines stay and **By** shows **Deleted account**. **What a line stores about an account change:** the email address, display name and avatar address before and after, and whether Global Assets and template editing were granted or taken away. For a bio it stores only that the bio changed: none of the old or new text is kept, so nothing a person wrote about themselves stays in the log. Lines written by earlier versions of CozyVTT still hold the bio text they stored; they are not rewritten. The log is part of every backup.
+
+### Game systems (admins)
+
+The **Game Systems** tab of the Admin Panel lists every game system on the instance, and installs more from *game system packages*: files that each describe a game system's character sheet, its starting sheets and its rolls. CozyVTT ships no packages. How to write one is in [Game System Packages](GAME_SYSTEM_PACKAGES.md), which the tab links to as **How to write a game system package**. You are responsible for having the right to use a package you install.
+
+**The list.** The three game systems CozyVTT comes with come first, marked **Part of CozyVTT**. They have no buttons: they cannot be changed or removed. Each installed package follows, with its **Version**, **Authors** and **Licence**, whether it is **Enabled** or **Disabled**, and how many **Campaigns**, **Characters**, **Templates** and **Creatures** are on it. **Refresh** reads the list again.
+
+**Importing a package.**
+
+1. Under **Import a game system**, click **Choose File** and pick the package's `.json` file. Its name appears beside the buttons.
+2. Click **Preview**. The server reads the file and installs nothing. If it can read it, you see the package's name, id, version, authors, licence and description, its starting sheets, and its blank sheet as it will look to players, with the parts for the GM shown too. If it cannot, you see "CozyVTT cannot read this file as a game system package:" and each problem it found (at most 50), as the place in the file and what is wrong there; fix the file, then choose it again and preview it.
+3. Click **Import**. The package joins the list, enabled. GMs can choose it for a new campaign straight away, and players can make characters on it.
+
+**Import** sends the file as it was when you clicked **Preview**. If you edit the file afterwards, choose it again. If a game system with the file's id is installed already, the preview says so and offers no **Import**: use **Update** on that package's row. A file larger than 1 MB is not read in full: the server answers it with the problem "The file is larger than 1 MB, the most a package can be."
+
+**Disable and Enable.** **Disable** stops a package being offered for anything new: a new campaign, a new character outside a campaign, or a new character template. Everything already on it works as before: its campaigns, characters and templates open and save as usual, and a new character can still be made in a campaign that is on it. **Enable** offers it again.
+
+**Updating a package.** **Update** on a package's row opens the same steps for a new version of its file, with **Update** in place of **Import**. If the file is of another game system, the preview says "This file is a different game system", names both ids, and offers no **Update**. Otherwise it also shows what the new file changes for the sheets already stored: each part **Added**, **Removed** or **Changed** (and what about it changed, such as choices taken away from a list), and each part that is now for the GM alone or that everyone can now read. Changes to labels and to the order of things are not listed, as they change nothing stored. While any character or character template is on the package, an update is refused, with nothing changed, if it takes away or changes a part their sheets may hold a value in, or lets everyone read a part that only the GM reads now; the preview warns "As things stand, the server would refuse this update". Such a change needs a package with an id of its own, imported as a new game system. A file that is the package already installed changes nothing.
+
+**Removing a package.** **Remove** is offered only while no campaign, character, template or creature is on the package; otherwise the row says so, and its numbers show what is on it. **Remove** asks first, then deletes the package from the server. Its file can be imported again later. To stop a package being chosen without removing it, disable it.
+
+**Messages you may see.** Each one is the server's, and in every case nothing was changed:
+
+| Message | What it means |
+|---|---|
+| *Another game system package of yours is still being read. Try again when it has finished.* | You sent a file while another of yours was still being read. Wait a moment and try again |
+| *The file is larger than 1 MB, the most a package can be.* (a problem with the whole file) | A package is at most 1 MB |
+| *A game system with this id is already installed. Update it instead.* | It was installed after your preview. Use **Update** on the package's row, which the list now shows |
+| *This file is a different game system: its id is not the one being updated. Nothing was changed.* | A file of another package was sent to be the update. The tab's preview says so first and offers no **Update**, so you meet this only from a script |
+| *This update takes away or changes parts of the sheet that characters or character templates on this game system may hold values for. Nothing was changed.* | See **Updating a package** above. Under the message are the changes and how many characters and character templates are on the package |
+| *This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.* | The same, for a part the GM alone reads now |
+| *This is the package already installed. Nothing was changed.* | The file under **Update** is the one installed |
+| *Something on this game system is being saved right now. Nothing was changed. Try again in a moment.* | Something on the package was being saved, or the server had no time for the change. Try again in a moment |
+| *This game system is still in use. Nothing was removed.* | Something was put on the package after the list was read. Under the message is what is on it now |
+
+Each import, update, enable, disable and removal is written to the [activity log](#the-activity-log-admins).
 
 ### Campaign Roles
 

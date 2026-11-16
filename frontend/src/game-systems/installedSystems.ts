@@ -159,10 +159,8 @@ function presetsOf(definition: SystemPackage | null): readonly StarterPreset[] {
   return presets.some((preset) => preset.value === BLANK_PRESET.value) ? presets : [BLANK_PRESET, ...presets];
 }
 
-function buildEntry(id: string): PackageSystemEntry | undefined {
-  const row = listed.get(id);
-  const held = definitions.get(id);
-  if (row === undefined && held === undefined) return undefined;
+/** A package's entry, from its listed row, the definition held for it, or both. */
+function entryFrom(id: string, row: ListedGameSystem | undefined, held: HeldDefinition | undefined): PackageSystemEntry {
   const definition = held?.definition ?? null;
   const name = row?.name ?? definition?.name ?? id;
   const entry: PackageSystemEntry = {
@@ -190,6 +188,24 @@ function buildEntry(id: string): PackageSystemEntry | undefined {
     sheetForNewCharacter: (sheet) => sheet,
   };
   return entry;
+}
+
+function buildEntry(id: string): PackageSystemEntry | undefined {
+  const row = listed.get(id);
+  const held = definitions.get(id);
+  if (row === undefined && held === undefined) return undefined;
+  return entryFrom(id, row, held);
+}
+
+/**
+ * The entry of a package file an administrator is previewing, built as a
+ * held definition's is (from the definition alone) and held nowhere: no
+ * sheet, picker or list sees it. Null when its formulas cannot be read.
+ */
+export function previewEntry(definition: SystemPackage, checksum: string): PackageSystemEntry | null {
+  const built = buildPackageSheet(definition);
+  if (!built.ok) return null;
+  return entryFrom(definition.id, undefined, { checksum, definition, sheet: built.sheet });
 }
 
 /** The entry of an installed package the page holds, listed or by its definition alone; undefined for any other value. */

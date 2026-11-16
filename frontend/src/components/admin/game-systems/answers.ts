@@ -1,0 +1,136 @@
+/**
+ * What the administrator's game system routes send with a refusal, read off
+ * a caught error without trusting its shape: the message, a refused file's
+ * issues, an update's change report and the sheets on the system, and what
+ * is on a system that cannot be removed.
+ *
+ * Anything not shaped as the server writes it is left out, so a malformed
+ * answer shows less and never breaks the tab.
+ */
+
+import { apiErrorMessage } from '@/utils/errors';
+import type {
+  GameSystemCounts, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved, StoredShapeChange,
+} from '@/types/adminGameSystems';
+
+/** The most issues a refusal lists (the server's PACKAGE_ISSUES_LISTED). */
+export const ISSUES_SHOWN = 50;
+
+export interface GameSystemRefusal {
+  message: string;
+  issues: PackageIssue[] | null;
+  changes: PackageChangeReport | null;
+  sheets: { characters: number; characterTemplates: number } | null;
+  counts: GameSystemCounts | null;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown): value is string => typeof value === 'string';
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
+const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText) : []);
+
+function body(err: unknown): Record<string, unknown> {
+  if (!isRecord(err) || !isRecord(err.response)) return {};
+  const data = err.response.data;
+  return isRecord(data) ? data : {};
+}
+
+/** A refused file's issues, each `{ path, reason }` as sent, at most ISSUES_SHOWN of them. */
+export function readIssues(value: unknown): PackageIssue[] | null {
+  if (!Array.isArray(value)) return null;
+  return value
+    .filter((issue): issue is { path: string; reason: string } => isRecord(issue) && isText(issue.path) && isText(issue.reason))
+    .slice(0, ISSUES_SHOWN)
+    .map(({ path, reason }) => ({ path, reason }));
+}
+
+function partRef(value: unknown): PackagePartRef | null {
+  return isRecord(value) && isText(value.id) && isText(value.type) ? { id: value.id, type: value.type as PackagePartRef['type'] } : null;
+}
+
+/** Every kind of change to a part. A kind added to StoredShapeChange fails to compile until it is listed here and read below. */
+const SHAPE_CHANGE_KINDS: Record<StoredShapeChange['kind'], true> = {
+  type: true, nameField: true, bounds: true, optionsRemoved: true, resourceParts: true,
+  checkableRemoved: true, tableRows: true, columnsRemoved: true, columnType: true, rowsRemoved: true,
+};
+
+const isShapeChangeKind = (kind: string): kind is StoredShapeChange['kind'] =>
+  Object.prototype.hasOwnProperty.call(SHAPE_CHANGE_KINDS, kind);
+
+function shapeChange(value: unknown): StoredShapeChange | null {
+  if (!isRecord(value) || !isText(value.kind) || !isShapeChangeKind(value.kind)) return null;
+  const kind = value.kind;
+  const column = isText(value.column) ? { column: value.column } : {};
+  switch (kind) {
+    case 'type':
+      return isText(value.from) && isText(value.to) ? { kind: 'type', from: value.from, to: value.to } as StoredShapeChange : null;
+    case 'nameField':
+    case 'checkableRemoved':
+      return { kind };
+    case 'bounds':
+      return { kind: 'bounds', ...column };
+    case 'optionsRemoved':
+      return { kind: 'optionsRemoved', options: texts(value.options), ...column };
+    case 'resourceParts':
+      return { kind: 'resourceParts', gained: texts(value.gained), lost: texts(value.lost) };
+    case 'tableRows': {
+      const rows = (side: unknown) => (side === 'fixed' || side === 'free' ? side : null);
+      const from = rows(value.from);
+      const to = rows(value.to);
+      return from && to ? { kind: 'tableRows', from, to } : null;
+    }
+    case 'columnsRemoved':
+      return { kind: 'columnsRemoved', columns: texts(value.columns) };
+    case 'columnType':
+      return isText(value.column) && isText(value.from) && isText(value.to)
+        ? { kind: 'columnType', column: value.column, from: value.from, to: value.to } as StoredShapeChange
+        : null;
+    case 'rowsRemoved':
+      return { kind: 'rowsRemoved', rows: texts(value.rows) };
+    default: {
+      const unread: never = kind;
+      return unread;
+    }
+  }
+}
+
+/** An update's change report as sent, or null where there is none or it is not shaped as one. */
+export function readChangeReport(value: unknown): PackageChangeReport | null {
+  if (!isRecord(value)) return null;
+  const list = (entries: unknown) => (Array.isArray(entries) ? entries : []);
+  const added = list(value.added).flatMap((entry) => partRef(entry) ?? []);
+  const removed = list(value.removed).flatMap((entry): PackagePartRemoved[] => {
+    const ref = partRef(entry);
+    return ref && isRecord(entry) ? [{ ...ref, stored: entry.stored !== false }] : [];
+  });
+  const changed = list(value.changed).flatMap((entry): PackagePartChanged[] => {
+    const ref = partRef(entry);
+    if (!ref || !isRecord(entry)) return [];
+    return [{ ...ref, changes: list(entry.changes).flatMap((change) => shapeChange(change) ?? []) }];
+  });
+  const gmOnlyChanged = list(value.gmOnlyChanged).flatMap((entry) =>
+    isRecord(entry) && isText(entry.id) && typeof entry.gmOnly === 'boolean' ? [{ id: entry.id, gmOnly: entry.gmOnly }] : []
+  );
+  return { added, removed, changed, gmOnlyChanged };
+}
+
+function readCounts(value: unknown): GameSystemCounts | null {
+  if (!isRecord(value)) return null;
+  const { campaigns, characters, characterTemplates, creatures } = value;
+  return isCount(campaigns) && isCount(characters) && isCount(characterTemplates) && isCount(creatures)
+    ? { campaigns, characters, characterTemplates, creatures }
+    : null;
+}
+
+/** What a refusal carries; `fallback` is the message when it carries none (the request never reached the server). */
+export function readRefusal(err: unknown, fallback: string): GameSystemRefusal {
+  const data = body(err);
+  const { characters, characterTemplates } = data;
+  return {
+    message: apiErrorMessage(err) || fallback,
+    issues: readIssues(data.issues),
+    changes: readChangeReport(data.changes),
+    sheets: isCount(characters) && isCount(characterTemplates) ? { characters, characterTemplates } : null,
+    counts: readCounts(data.counts),
+  };
+}

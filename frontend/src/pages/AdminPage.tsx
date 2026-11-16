@@ -7,7 +7,7 @@
 // Tabs: Dashboard | Users | Settings | Activity
 // ============================================
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useAssetDelete } from '@/hooks/useAssetDelete';
 import { useLiveConnectionCheck } from '@/hooks/useLiveConnectionCheck';
@@ -50,6 +50,7 @@ import {
   RotateCcw,
   Palette,
   LockOpen,
+  Package,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -169,7 +170,10 @@ const LOG_LEVEL_COLORS: Record<string, string> = {
   CRITICAL: 'bg-danger/15 text-danger-ink font-bold',
 };
 
-type Tab = 'dashboard' | 'users' | 'settings' | 'appearance' | 'activity' | 'backups' | 'assets';
+type Tab = 'dashboard' | 'users' | 'settings' | 'appearance' | 'activity' | 'backups' | 'assets' | 'gameSystems';
+
+// The Game Systems tab draws a package's sheet; it is loaded when opened.
+const GameSystemsTab = lazy(() => import('@/components/admin/GameSystemsTab'));
 
 // ============================================
 // AdminPage
@@ -967,6 +971,7 @@ export default function AdminPage() {
     { id: 'appearance', label: 'Appearance', icon: <Palette className="w-4 h-4" /> },
     { id: 'backups',   label: 'Backups',   icon: <HardDrive className="w-4 h-4" /> },
     { id: 'activity',  label: 'Activity',  icon: <Activity className="w-4 h-4" /> },
+    { id: 'gameSystems', label: 'Game Systems', icon: <Package className="w-4 h-4" /> },
   ];
 
   // The open tab is the one stop for Tab; the arrows, Home and End open
@@ -1017,7 +1022,7 @@ export default function AdminPage() {
 
           {/* Tab Navigation */}
           <nav aria-label="Admin panel sections" className={tabStripMore === 'none' ? undefined : 'relative'}>
-            {/* The seven tabs need about 820 px. Below 1024 px they scroll
+            {/* The eight tabs are wider than a phone. Below 1024 px they scroll
                 sideways in their own strip, which runs to the screen's
                 edges, so the page never does; its padding keeps a focus
                 ring and the open tab's lower edge inside it, and an end
@@ -2376,6 +2381,15 @@ export default function AdminPage() {
                 </div>
               </>
             )}
+          </div>
+        )}
+
+        {/* ===== GAME SYSTEMS TAB ===== */}
+        {activeTab === 'gameSystems' && (
+          <div role="tabpanel" id="tabpanel-gameSystems" aria-labelledby="tab-gameSystems">
+            <Suspense fallback={<div className="flex items-center justify-center py-12"><Loader2 className="w-6 h-6 text-brand-ink animate-spin" aria-label="Loading" /></div>}>
+              <GameSystemsTab />
+            </Suspense>
           </div>
         )}
 

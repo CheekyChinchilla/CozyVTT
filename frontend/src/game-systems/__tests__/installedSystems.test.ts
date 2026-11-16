@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   clearInstalledSystems, heldDefinition, holdDefinition, holdListedSystems, installedSystemsVersion, listedSystem,
-  packageShortLabel, subscribeInstalledSystems,
+  packageShortLabel, previewEntry, subscribeInstalledSystems,
 } from '../installedSystems';
 import { NO_SYSTEM, isBuiltInSystem, isKnownSystem, offeredSystems, systemEntry } from '../registry';
 import { BUILT_IN_ROWS, EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
@@ -137,6 +137,30 @@ describe('the installed systems', () => {
     group.fields.push({ id: 'broken', label: 'Broken', type: 'computed', formula: 'nothing_here + 1' });
     expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, unreadable)).toBe(false);
     expect(heldDefinition(EXAMPLE_ID)).toBeUndefined();
+  });
+
+  // The Admin Panel draws a package file's blank sheet before it is imported, from the file itself.
+  it('build an entry for a package file being previewed, as for a held one, and hold nothing', () => {
+    let heard = 0;
+    const stop = subscribeInstalledSystems(() => { heard += 1; });
+    const entry = previewEntry(examplePackage(), EXAMPLE_CHECKSUM);
+    stop();
+    if (entry === null) throw new Error('no entry');
+    expect(entry.kind).toBe('package');
+    expect(entry.label).toBe('Brine & Bellows');
+    expect(entry.tint?.text).toBe('text-info-ink');
+    expect(entry.definition?.id).toBe(EXAMPLE_ID);
+    expect(entry.sheet?.over({ grit: 41 })).not.toBeNull();
+    expect(entry.starterPresets.map((preset) => preset.value)).toEqual(['blank', 'pilot']);
+    expect(heard).toBe(0);
+    expect(heldDefinition(EXAMPLE_ID)).toBeUndefined();
+    expect(systemEntry(EXAMPLE_ID)).toBe(NO_SYSTEM);
+
+    const unreadable = examplePackage();
+    const group = unreadable.sheet.sections.find((section) => section.type === 'group');
+    if (group?.type !== 'group') throw new Error('the example has no group');
+    group.fields.push({ id: 'broken', label: 'Broken', type: 'computed', formula: 'nothing_here + 1' });
+    expect(previewEntry(unreadable, EXAMPLE_CHECKSUM)).toBeNull();
   });
 
   it('tell those listening when what they hold changes, and not when the list is the same', () => {
