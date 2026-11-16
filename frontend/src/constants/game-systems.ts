@@ -172,6 +172,18 @@ export function playedGameSystem(gameSystem: SystemId | null | undefined): Syste
 }
 
 /**
+ * The game system a character must have to be made in, or join, a campaign
+ * of `campaignSystem`, as the server holds them (utils/gameSystemCompatibility.ts):
+ * the campaign's own, an installed package's id among them whether or not
+ * the page holds the package (a disabled one is not listed, and its
+ * definition is fetched for a sheet made there); none for any other value,
+ * which names no game system this server has.
+ */
+export function campaignCharacterSystem(campaignSystem: SystemId | null | undefined): SystemId | null {
+  return canNamePackage(campaignSystem) ? campaignSystem : playedGameSystem(campaignSystem);
+}
+
+/**
  * A campaign's game system as the table plays it: a built-in system, and
  * none for anything else. The map, the turn order, the token editor's
  * conditions, temporary hit points and the creatures play an installed

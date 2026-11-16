@@ -8,7 +8,8 @@ import NewCharacterModal from '../NewCharacterModal';
 import { SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import { GameSystem } from '@/types';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
-import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
+import { BUILT_IN_ROWS, EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
+import type { Campaign } from '@/types';
 
 const listCampaigns = vi.fn();
 const getStarterSheet = vi.fn();
@@ -36,7 +37,7 @@ beforeEach(() => {
     Promise.resolve({ message: 'ok', character: { id: 'char-1', userId: 'user-1', campaignId: null, gameSystem: body.gameSystem ?? null, name: body.name, data: { sections: [] } } })
   );
   createCharacterTemplate.mockReset().mockResolvedValue({ id: 'tpl-1' });
-  getGameSystemDefinition.mockReset().mockRejectedValue({ response: { status: 404, data: { error: 'Not Found', message: 'Game system not found' } } });
+  getGameSystemDefinition.mockReset().mockResolvedValue({ id: EXAMPLE_ID, checksum: EXAMPLE_CHECKSUM, definition: examplePackage() });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 
@@ -147,6 +148,98 @@ describe('a campaign on an installed package', () => {
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
     await choosePackageCampaign();
     expect(screen.getByRole('radio', { name: /Harbour pilot/ })).toBeTruthy();
+  });
+
+  it('fetches the package\'s definition, offers its presets by label and creates with the chosen one', async () => {
+    holdListedSystems([exampleRow()]);
+    await choosePackageCampaign();
+    fireEvent.click(await screen.findByRole('radio', { name: /Harbour pilot/ }));
+    expect(getGameSystemDefinition).toHaveBeenCalledWith(EXAMPLE_ID);
+    expect(screen.getByText('Quick hands and a steady eye for weather.')).toBeInTheDocument();
+
+    typeName('Wren Tallow');
+    fireEvent.click(screen.getByRole('button', { name: /Create Character/ }));
+    await waitFor(() => expect(createCharacter).toHaveBeenCalled());
+    expect(getStarterSheet).toHaveBeenCalledWith(EXAMPLE_ID, 'pilot');
+    expect(createCharacter.mock.calls[0][0]).toMatchObject({ campaignId: 'camp-harbour', gameSystem: EXAMPLE_ID });
+  });
+
+  it('holds the system to the campaign it is opened from, and offers its presets', async () => {
+    holdListedSystems([exampleRow()]);
+    const harbour = { id: 'camp-harbour', name: 'Harbour Table', gameSystem: EXAMPLE_ID } as unknown as Campaign;
+    render(<NewCharacterModal isOpen onClose={vi.fn()} onSuccess={vi.fn()} campaign={harbour} preselectedGameSystem={EXAMPLE_ID} />);
+    expect(await screen.findByRole('radio', { name: /Harbour pilot/ })).toBeTruthy();
+    expect(screen.getByLabelText(/^Game System/)).toBeDisabled();
+    expect(screen.getByLabelText(/^Game System/)).toHaveDisplayValue('Brine & Bellows');
+  });
+});
+
+// Outside a campaign, the system choice offers each enabled package after
+// the built-in systems; a disabled one is never offered there.
+describe('the game system choice outside a campaign', () => {
+  afterEach(() => clearInstalledSystems());
+
+  it('offers an enabled package and its presets, and no disabled one', async () => {
+    holdListedSystems([...BUILT_IN_ROWS, exampleRow()]);
+    holdDefinition('tide-and-tallow', 'b'.repeat(64), { ...examplePackage(), id: 'tide-and-tallow', name: 'Tide and Tallow' });
+    show();
+    const systemBox = screen.getByLabelText(/^Game System/);
+    const options = [...systemBox.querySelectorAll('option')].map((option) => [option.value, option.textContent]);
+    expect(options.slice(1)).toEqual([
+      ['FIFTH_EDITION', '5E (SRD 5.1)'],
+      ['FANTASY_D20', 'Fantasy d20 (ORC)'],
+      ['HORROR_D100', 'Horror d100'],
+      [EXAMPLE_ID, 'Brine & Bellows'],
+    ]);
+
+    fireEvent.change(systemBox, { target: { value: EXAMPLE_ID } });
+    fireEvent.click(await screen.findByRole('radio', { name: /Harbour pilot/ }));
+    typeName('Wren Tallow');
+    fireEvent.click(screen.getByRole('button', { name: /Create Character/ }));
+    await waitFor(() => expect(createCharacter).toHaveBeenCalled());
+    expect(getStarterSheet).toHaveBeenCalledWith(EXAMPLE_ID, 'pilot');
+    expect(createCharacter.mock.calls[0][0]).toMatchObject({ gameSystem: EXAMPLE_ID });
+    expect(createCharacter.mock.calls[0][0].campaignId).toBeUndefined();
+  });
+});
+
+// A campaign on a package an administrator disabled: the list leaves the
+// package out, and the server still takes a character made in that
+// campaign on it, with the package's definition sent to its members.
+describe('a campaign on a disabled package', () => {
+  afterEach(() => clearInstalledSystems());
+
+  const chooseDisabledCampaign = async () => {
+    holdListedSystems(BUILT_IN_ROWS);
+    listCampaigns.mockResolvedValue({ campaigns: [{ id: 'camp-harbour', name: 'Harbour Table', gameSystem: EXAMPLE_ID }] });
+    show();
+    await screen.findByRole('option', { name: /Harbour Table/ });
+    fireEvent.change(screen.getByLabelText(/^Campaign/), { target: { value: 'camp-harbour' } });
+  };
+
+  it('uses the campaign\'s package and offers its starting sheets', async () => {
+    await chooseDisabledCampaign();
+    fireEvent.click(await screen.findByRole('radio', { name: /Harbour pilot/ }));
+    const systemBox = screen.getByLabelText(/^Game System/);
+    expect(systemBox).toBeDisabled();
+    expect(systemBox).toHaveDisplayValue('Brine & Bellows');
+    expect(screen.queryByText('Flexible (No System)', { selector: 'option:checked' })).toBeNull();
+
+    typeName('Wren Tallow');
+    fireEvent.click(screen.getByRole('button', { name: /Create Character/ }));
+    await waitFor(() => expect(createCharacter).toHaveBeenCalled());
+    expect(getStarterSheet).toHaveBeenCalledWith(EXAMPLE_ID, 'pilot');
+    expect(createCharacter.mock.calls[0][0]).toMatchObject({ campaignId: 'camp-harbour', gameSystem: EXAMPLE_ID });
+  });
+
+  it('says so, and offers no character, when the package\'s definition cannot be had', async () => {
+    getGameSystemDefinition.mockRejectedValue({ response: { status: 404, data: { error: 'Not Found', message: 'Game system not found' } } });
+    await chooseDisabledCampaign();
+    expect(await screen.findByText(/game system of this campaign could not be loaded/)).toBeInTheDocument();
+    typeName('Wren Tallow');
+    expect(screen.getByRole('button', { name: /Create Character/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Create & Publish as Template/ })).toBeDisabled();
+    expect(screen.queryAllByRole('radio')).toEqual([]);
   });
 });
 

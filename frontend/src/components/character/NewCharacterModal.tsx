@@ -8,8 +8,9 @@ import { Loader2, User, Sparkles } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/ui';
 import type { Character, Campaign, SystemId } from '@/types';
-import { GAME_SYSTEM_OPTIONS, gameSystemName, isGameSystem, playedGameSystem } from '@/constants/game-systems';
-import { systemEntry, type StarterPreset } from '@/game-systems/registry';
+import { campaignCharacterSystem, gameSystemName } from '@/constants/game-systems';
+import { offeredSystems, type StarterPreset } from '@/game-systems/registry';
+import { useInstalledSystem } from '@/hooks/useInstalledSystem';
 import { SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import api from '@/services/api';
 import { refetchGameSystemsIfChanged } from '@/hooks/queries';
@@ -51,7 +52,7 @@ export default function NewCharacterModal({
     campaign?.id || null
   );
   const [gameSystem, setGameSystem] = useState<SystemId | null>(
-    preselectedGameSystem || playedGameSystem(campaign?.gameSystem)
+    preselectedGameSystem || campaignCharacterSystem(campaign?.gameSystem)
   );
   const [selectedTemplate, setSelectedTemplate] = useState<string>('blank');
   const [availableCampaigns, setAvailableCampaigns] = useState<Campaign[]>([]);
@@ -69,13 +70,13 @@ export default function NewCharacterModal({
   // The game system follows the chosen campaign's, Flexible for a campaign
   // with none: a 5E campaign and then a Flexible one left 5E chosen, with
   // nothing locking it. A new system starts from its blank sheet. A campaign
-  // on an installed package gives its package; one of a system CozyVTT no
-  // longer supports is one with none.
+  // on an installed package gives its package, a disabled one included; one
+  // of a system this server does not have is one with none.
   const chooseCampaign = (campaignId: string | null) => {
     setSelectedCampaignId(campaignId);
     const chosen = availableCampaigns.find((c) => c.id === campaignId);
     if (!chosen) return;
-    const system = playedGameSystem(chosen.gameSystem);
+    const system = campaignCharacterSystem(chosen.gameSystem);
     if (system !== gameSystem) {
       setGameSystem(system);
       setSelectedTemplate('blank');
@@ -109,9 +110,21 @@ export default function NewCharacterModal({
     return false;
   };
 
+  // The chosen system's entry, with an installed package's definition
+  // fetched: its presets are the starting sheets offered. A package's
+  // definition is sent to the members of a campaign on it even once the
+  // package is disabled.
+  const installed = useInstalledSystem(gameSystem);
+  const { entry } = installed;
+  const offered = offeredSystems();
+  const sheetsLoading = installed.definitionLoading;
+  // A package whose definition the page could not have: no starting sheet to offer, so no character.
+  const systemUnavailable = !sheetsLoading && (entry.kind === 'unsupported' || (entry.kind === 'package' && entry.definition === null));
+
   // The starting sheets of the chosen system. They are listed only once a
   // system is chosen.
-  const getTemplateOptions = (): readonly StarterPreset[] => systemEntry(gameSystem).starterPresets;
+  const getTemplateOptions = (): readonly StarterPreset[] =>
+    entry.kind === 'unsupported' || systemUnavailable ? [] : entry.starterPresets;
 
   /**
    * When true, the sheet is also published as a shared template after the
@@ -185,7 +198,7 @@ export default function NewCharacterModal({
       // Reset form
       setName('');
       setSelectedCampaignId(campaign?.id || null);
-      setGameSystem(preselectedGameSystem || playedGameSystem(campaign?.gameSystem));
+      setGameSystem(preselectedGameSystem || campaignCharacterSystem(campaign?.gameSystem));
       setSelectedTemplate('blank');
 
       // Notify parent
@@ -220,14 +233,14 @@ export default function NewCharacterModal({
     if (!loading) {
       setName('');
       setSelectedCampaignId(campaign?.id || null);
-      setGameSystem(preselectedGameSystem || playedGameSystem(campaign?.gameSystem));
+      setGameSystem(preselectedGameSystem || campaignCharacterSystem(campaign?.gameSystem));
       setSelectedTemplate('blank');
       setError('');
       onClose();
     }
   };
 
-  const isFormValid = name.trim().length >= 2;
+  const isFormValid = name.trim().length >= 2 && !sheetsLoading && !systemUnavailable;
 
   return (
     <Modal open={isOpen} onClose={handleClose} title="Create New Character" icon={User} size="lg" closeDisabled={loading}>
@@ -321,13 +334,14 @@ export default function NewCharacterModal({
                     className="input-cozy w-full disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <option value="">Flexible (No System)</option>
-                    {GAME_SYSTEM_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
+                    {/* The built-in systems, then each enabled package the server lists. */}
+                    {offered.map((option) => (
+                      <option key={option.id} value={option.id}>
                         {option.label}
                       </option>
                     ))}
-                    {/* An installed package, which only a chosen campaign gives here. */}
-                    {gameSystem && !isGameSystem(gameSystem) && (
+                    {/* A package no longer listed (a disabled one), which only a chosen campaign gives here. */}
+                    {gameSystem && !offered.some((option) => option.id === gameSystem) && (
                       <option value={gameSystem}>{gameSystemName(gameSystem)}</option>
                     )}
                   </select>
@@ -338,8 +352,30 @@ export default function NewCharacterModal({
                   </p>
                 </div>
 
+                {gameSystem && sheetsLoading && (
+                  <p className="text-sm text-ink-muted flex items-center gap-2" role="status">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Loading starting sheets...
+                  </p>
+                )}
+
+                {gameSystem && systemUnavailable && (
+                  <div role="alert" className="rounded-lg p-4 bg-danger/10 border border-danger/30 space-y-2">
+                    <p className="text-sm text-danger-ink font-medium">
+                      {isGameSystemLocked()
+                        ? 'The game system of this campaign could not be loaded, so no character can be made in it here.'
+                        : 'This game system could not be loaded, so no character can be made on it here.'}
+                    </p>
+                    {installed.definitionError && (
+                      <Button type="button" variant="secondary" onClick={installed.retryDefinition}>
+                        Try again
+                      </Button>
+                    )}
+                  </div>
+                )}
+
                 {/* Template Selection (only if game system is selected) */}
-                {gameSystem && (
+                {gameSystem && getTemplateOptions().length > 0 && (
                   <div>
                     <label
                       htmlFor="template"
