@@ -18,6 +18,7 @@ import { rollExpression, rollPurpose } from '../rolls';
 import { RollButton } from '../RollButton';
 import { Ticked } from '../Ticked';
 import { SectionFrame } from './SectionFrame';
+import { PACKAGE_TABLE, PACKAGE_TABLE_LABEL } from './tableClasses';
 
 interface Row {
   key: string;
@@ -86,12 +87,11 @@ export const TableSection: React.FC<{ section: PackageTableSection; reading: She
         <p className="p-4 text-center text-stone-gray">No rows yet.</p>
       ) : (
         <div className="p-4 overflow-x-auto">
-          {/* Words are not broken inside a cell: a narrow table scrolls in its box. */}
-          <table className="w-full border-collapse text-sm wrap-break-word">
+          <table className={PACKAGE_TABLE}>
             <thead>
               <tr className="bg-moss-green/10 border-b-2 border-moss-green/30">
                 {section.columns.map((column) => (
-                  <th key={column.id} scope="col" className="px-3 py-2 text-left font-semibold text-brand-ink">{column.label}</th>
+                  <th key={column.id} scope="col" className="px-3 py-2 text-left font-semibold text-brand-ink"><span className={PACKAGE_TABLE_LABEL}>{column.label}</span></th>
                 ))}
                 {rowRoll && <th scope="col" className="w-0 px-1"><span className="sr-only">Roll</span></th>}
               </tr>
@@ -100,7 +100,7 @@ export const TableSection: React.FC<{ section: PackageTableSection; reading: She
               {rows.map((row, index) => (
                 <tr key={row.key} className={`border-b border-stone-gray/20 ${index % 2 === 0 ? 'bg-ink/5' : ''}`}>
                   {section.columns.map((column) => (column.type === 'label' ? (
-                    <th key={column.id} scope="row" className="px-3 py-2 text-left font-medium text-ink">{storedText(row.labels.get(column.id))}</th>
+                    <th key={column.id} scope="row" className="px-3 py-2 text-left font-medium text-ink"><span className={PACKAGE_TABLE_LABEL}>{storedText(row.labels.get(column.id))}</span></th>
                   ) : (
                     <td key={column.id} className="px-3 py-2 text-ink">{cell(column, row)}</td>
                   )))}
