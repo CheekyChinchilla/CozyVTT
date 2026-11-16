@@ -16,8 +16,9 @@
  * object has finds only a package of that id.
  *
  * Loaded with the registry, so with the sign-in page: it imports the entry
- * type's file and the entry for no system, which import nothing that runs,
- * and the shared rules files a package's formulas are read by.
+ * type's file, the entry for no system and the sheet limits, which import
+ * nothing that runs, and the shared rules files a package's formulas are
+ * read by.
  */
 
 import type { ListedGameSystem } from '@/types';
@@ -25,6 +26,7 @@ import type { PackageTint, SystemPackage } from '@/utils/rules/packageDefinition
 import { buildPackageSheet, type PackageSheet } from '@/utils/rules/packageSheet';
 import { PACKAGE_TINTS, STANDARD_ROLL_MODE_LABELS, type PackageSystemEntry, type StarterPreset, type SystemTint } from './entry';
 import { noSystem } from './noSystem';
+import { PACKAGE_ID_PATTERN } from '@/constants/sheetLimits';
 
 /** A definition the page holds, with the checksum it was sent under and its formulas read. */
 export interface HeldDefinition {
@@ -49,9 +51,14 @@ function changed(): void {
   for (const listener of [...listeners]) listener();
 }
 
-/** What a listed row must hold to be a package's: the server sends a name and a checksum for each. */
+/**
+ * What a listed row must hold to be a package's: an id a package can have,
+ * and the name and checksum the server sends for each. A row with any other
+ * id is dropped, as one no server of ours would send.
+ */
 function isPackageRow(row: ListedGameSystem): boolean {
-  return !row.builtIn && typeof row.id === 'string' && typeof row.name === 'string' && typeof row.checksum === 'string';
+  return !row.builtIn && typeof row.id === 'string' && PACKAGE_ID_PATTERN.test(row.id)
+    && typeof row.name === 'string' && typeof row.checksum === 'string';
 }
 
 /**

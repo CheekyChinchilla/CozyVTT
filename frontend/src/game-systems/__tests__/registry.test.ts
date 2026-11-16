@@ -167,9 +167,9 @@ describe('each entry', () => {
 // first to load. So an entry imports only files that import nothing that
 // runs, the list of systems, and the entry type's file.
 describe('what the entries import', () => {
-  /** The registry's files and the two outside its folder the entries import, as text, by path. */
+  /** The registry's files and those outside its folder the entries and the store import, as text, by path. */
   const SOURCES = import.meta.glob<string>(
-    ['/src/game-systems/*.{ts,tsx}', '/src/constants/gameContentNotices.ts', '/src/types/gameSystem.ts', '/src/utils/rules/packageSheet.ts', '/src/utils/formula.ts'],
+    ['/src/game-systems/*.{ts,tsx}', '/src/constants/gameContentNotices.ts', '/src/constants/sheetLimits.ts', '/src/types/gameSystem.ts', '/src/utils/rules/packageSheet.ts', '/src/utils/formula.ts'],
     { query: '?raw', import: 'default', eager: true },
   );
   const text = (file: string): string => {
@@ -203,9 +203,10 @@ describe('what the entries import', () => {
   });
 
   // The packages' store is loaded with the registry, so with the sign-in page.
-  it('the installed packages\' store imports the entry type\'s file, no system\'s entry and the shared rules files alone', () => {
+  it('the installed packages\' store imports the entry type\'s file, no system\'s entry, the sheet limits and the shared rules files alone', () => {
     expect(runtimeImports('game-systems/installedSystems.ts').sort())
-      .toEqual(['./entry', './noSystem', '@/utils/rules/packageSheet']);
+      .toEqual(['./entry', './noSystem', '@/constants/sheetLimits', '@/utils/rules/packageSheet']);
+    expect(runtimeImports('constants/sheetLimits.ts')).toEqual([]);
     expect(runtimeImports('utils/rules/packageSheet.ts')).toEqual(['../formula']);
     expect(runtimeImports('utils/formula.ts')).toEqual([]);
   });
