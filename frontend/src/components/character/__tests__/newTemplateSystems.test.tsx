@@ -1,0 +1,70 @@
+/**
+ * The game systems New Character Template offers: those CozyVTT ships, then
+ * each enabled package, and the package of a sheet saved as a template.
+ */
+import { it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
+import { BUILT_IN_ROWS, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
+import NewCharacterTemplateModal from '../NewCharacterTemplateModal';
+
+const showToast = vi.fn();
+const createCharacterTemplate = vi.fn();
+const getStarterSheet = vi.fn();
+
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
+vi.mock('@/services/api', () => {
+  const api = {
+    createCharacterTemplate: (body: unknown) => createCharacterTemplate(body),
+    getStarterSheet: (system: string, name: string) => getStarterSheet(system, name),
+  };
+  return { default: api, api };
+});
+
+let client: QueryClient;
+beforeEach(() => {
+  showToast.mockReset();
+  createCharacterTemplate.mockReset().mockResolvedValue({ id: 'tpl-1' });
+  getStarterSheet.mockReset().mockResolvedValue({ name: 'Blank sheet', description: '', gameSystem: EXAMPLE_ID, data: { name: '' } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  holdListedSystems([...BUILT_IN_ROWS, exampleRow()]);
+});
+afterEach(() => clearInstalledSystems());
+
+const open = (initial?: Parameters<typeof NewCharacterTemplateModal>[0]['initial']) => render(
+  <QueryClientProvider client={client}>
+    <NewCharacterTemplateModal onClose={vi.fn()} onCreated={vi.fn()} initial={initial} />
+  </QueryClientProvider>
+);
+
+it('offers each enabled package after the built-in systems, and no disabled one', () => {
+  holdDefinition('tide-and-tallow', 'b'.repeat(64), { ...examplePackage(), id: 'tide-and-tallow', name: 'Tide and Tallow' });
+  open();
+  const options = [...screen.getByLabelText(/Game system/).querySelectorAll('option')].map((option) => [option.value, option.textContent]);
+  expect(options).toEqual([
+    ['', 'Flexible (No System)'],
+    ['FIFTH_EDITION', '5E (SRD 5.1)'],
+    ['FANTASY_D20', 'Fantasy d20 (ORC)'],
+    ['HORROR_D100', 'Horror d100'],
+    [EXAMPLE_ID, 'Brine & Bellows'],
+  ]);
+});
+
+it('publishes a template on a package from its blank sheet', async () => {
+  open();
+  fireEvent.change(screen.getByLabelText(/Template name/), { target: { value: 'Harbour hand' } });
+  fireEvent.change(screen.getByLabelText(/Game system/), { target: { value: EXAMPLE_ID } });
+  fireEvent.click(screen.getByRole('button', { name: 'Publish Template' }));
+  await waitFor(() => expect(createCharacterTemplate).toHaveBeenCalled());
+  expect(getStarterSheet).toHaveBeenCalledWith(EXAMPLE_ID, 'blank');
+  expect(createCharacterTemplate.mock.calls[0][0]).toMatchObject({ name: 'Harbour hand', gameSystem: EXAMPLE_ID, data: { name: '' } });
+});
+
+it('names the package of a sheet saved as a template, held, though the package is disabled', () => {
+  holdListedSystems(BUILT_IN_ROWS);
+  holdDefinition(EXAMPLE_ID, 'a'.repeat(64), examplePackage());
+  open({ name: 'Wren Tallow', gameSystem: EXAMPLE_ID, data: { name: 'Wren Tallow' } });
+  expect(screen.getByLabelText(/Game system/)).toHaveDisplayValue('Brine & Bellows');
+  expect(screen.getByLabelText(/Game system/)).toBeDisabled();
+});

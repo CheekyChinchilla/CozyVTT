@@ -13,7 +13,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
 import { refetchGameSystemsIfChanged } from '@/hooks/queries';
-import { GAME_SYSTEM_OPTIONS } from '@/constants/game-systems';
+import { gameSystemName } from '@/constants/game-systems';
+import { offeredSystems } from '@/game-systems/registry';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
@@ -39,6 +41,9 @@ export default function NewCharacterTemplateModal({
 }: NewCharacterTemplateModalProps) {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
+  // The systems offered change as the list of installed ones arrives or is fetched again.
+  useInstalledSystems();
+  const offered = offeredSystems();
 
   const [name, setName] = useState(initial?.name ?? '');
   const [description, setDescription] = useState('');
@@ -166,11 +171,15 @@ export default function NewCharacterTemplateModal({
               onChange={(e) => setGameSystem(e.target.value)}
             >
               <option value="">Flexible (No System)</option>
-              {GAME_SYSTEM_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
+              {offered.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
                 </option>
               ))}
+              {/* The system of the sheet saved as a template, when it is offered no longer: the server says whether it takes it. */}
+              {gameSystem && !offered.some((entry) => entry.id === gameSystem) && (
+                <option value={gameSystem}>{gameSystemName(gameSystem)}</option>
+              )}
             </Select>
           )}
         </Field>
