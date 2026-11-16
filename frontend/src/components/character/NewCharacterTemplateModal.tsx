@@ -54,6 +54,9 @@ export default function NewCharacterTemplateModal({
   // When prefilled from an existing sheet the system is fixed — the data only
   // makes sense against the system it was written for.
   const systemLocked = initial?.data !== undefined;
+  // The server takes a new template only on a system offered for one: a
+  // sheet of a disabled package, say, cannot be saved as a template.
+  const lockedSystemRefused = systemLocked && !!gameSystem && !offered.some((entry) => entry.id === gameSystem);
 
   const handleSubmit = async () => {
     if (!name.trim()) {
@@ -119,7 +122,7 @@ export default function NewCharacterTemplateModal({
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={handleSubmit} loading={saving}>
+          <Button onClick={handleSubmit} loading={saving} disabled={lockedSystemRefused}>
             Publish Template
           </Button>
         </>
@@ -166,6 +169,9 @@ export default function NewCharacterTemplateModal({
               ? 'Taken from the sheet this template was made from.'
               : 'Fixed once published, the same way a character works.'
           }
+          error={lockedSystemRefused
+            ? 'This sheet\'s game system is not offered for new templates on this server, so it cannot be saved as a template.'
+            : undefined}
         >
           {(props) => (
             <Select

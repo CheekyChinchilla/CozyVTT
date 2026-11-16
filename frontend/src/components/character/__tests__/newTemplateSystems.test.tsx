@@ -64,12 +64,26 @@ it('publishes a template on a package from its blank sheet', async () => {
   expect(createCharacterTemplate.mock.calls[0][0]).toMatchObject({ name: 'Harbour hand', gameSystem: EXAMPLE_ID, data: { name: '' } });
 });
 
-it('names the package of a sheet saved as a template, held, though the package is disabled', () => {
+// The server takes a new template only on a system offered for one, so a
+// sheet of a disabled package is not offered to be saved as one.
+it('names the package of a sheet saved as a template, says it is not offered for templates, and publishes nothing', () => {
   holdListedSystems(BUILT_IN_ROWS);
   holdDefinition(EXAMPLE_ID, 'a'.repeat(64), examplePackage());
   open({ name: 'Wren Tallow', gameSystem: EXAMPLE_ID, data: { name: 'Wren Tallow' } });
   expect(screen.getByLabelText(/Game system/)).toHaveDisplayValue('Brine & Bellows');
   expect(screen.getByLabelText(/Game system/)).toBeDisabled();
+  expect(screen.getByText(/not offered for new templates on this server/)).toBeInTheDocument();
+  const publish = screen.getByRole('button', { name: 'Publish Template' });
+  expect(publish).toBeDisabled();
+  fireEvent.click(publish);
+  expect(createCharacterTemplate).not.toHaveBeenCalled();
+});
+
+it('saves a sheet of an enabled package as a template', async () => {
+  open({ name: 'Wren Tallow', gameSystem: EXAMPLE_ID, data: { name: 'Wren Tallow' } });
+  expect(screen.queryByText(/not offered for new templates/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Publish Template' }));
+  await waitFor(() => expect(createCharacterTemplate).toHaveBeenCalledWith(expect.objectContaining({ gameSystem: EXAMPLE_ID, data: { name: 'Wren Tallow' } })));
 });
 
 // An administrator disabled the package while the window was open.
