@@ -11,7 +11,7 @@ import type { Campaign, SystemId } from '@/types';
 import { gameSystemName } from '@/constants/game-systems';
 import { offeredSystems, systemEntry } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
-import { refetchGameSystems } from '@/hooks/queries';
+import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import { Button, Modal, Field, Input, Textarea, Select } from '@/components/ui';
 import { apiErrorMessage } from '@/utils/errors';
@@ -81,8 +81,12 @@ export default function CreateCampaignModal({
       onClose();
     } catch (err) {
       setError(apiErrorMessage(err) || 'Failed to create campaign');
-      // A package refused here was disabled or changed since the list was fetched.
-      if (systemEntry(gameSystem).kind === 'package') refetchGameSystems(queryClient);
+      // A package refused here may have been disabled since the list was
+      // fetched: the list is fetched again, and a package it no longer
+      // offers is no longer chosen. The server's message stays shown.
+      const tried = gameSystem;
+      await refetchGameSystemsAfterRefusal(queryClient, err, tried);
+      if (tried && !offeredSystems().some((entry) => entry.id === tried)) setGameSystem(null);
     } finally {
       setLoading(false);
     }

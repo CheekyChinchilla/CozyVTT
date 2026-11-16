@@ -41,6 +41,7 @@ beforeEach(() => {
 it('shows the server\'s message and fetches the game systems again when the copy meets an updated package', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidate = vi.spyOn(client, 'invalidateQueries');
+  const fetchQuery = vi.spyOn(client, 'fetchQuery');
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -53,6 +54,8 @@ it('shows the server\'s message and fetches the game systems again when the copy
 
   await waitFor(() => expect(showToast).toHaveBeenCalledWith(MESSAGE, 'error'));
   expect(copyCharacter).toHaveBeenCalledWith('char-1');
-  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystems'] });
-  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition'] });
+  expect(fetchQuery).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['gameSystems'] }));
+  // Only the package's own definition is fetched again.
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition', EXAMPLE_ID] });
+  expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition'] });
 });

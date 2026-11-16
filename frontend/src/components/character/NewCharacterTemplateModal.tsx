@@ -12,7 +12,7 @@ import { FileText } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
-import { refetchGameSystemsIfChanged } from '@/hooks/queries';
+import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
 import { gameSystemName } from '@/constants/game-systems';
 import { offeredSystems } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -92,12 +92,16 @@ export default function NewCharacterTemplateModal({
       }
       onCreated();
     } catch (err) {
-      // A package updated meanwhile: the server's message says so, and the systems are fetched again.
-      refetchGameSystemsIfChanged(queryClient, err);
       const message =
         (err as { response?: { data?: { message?: string } } }).response?.data?.message ??
         'Failed to create the template';
       setError(message);
+      // A package disabled or updated meanwhile: the list is fetched again,
+      // and a package it no longer offers is no longer chosen, unless the
+      // sheet being saved holds it. The server's message stays shown.
+      const tried = gameSystem;
+      await refetchGameSystemsAfterRefusal(queryClient, err, tried);
+      if (!systemLocked && tried && !offeredSystems().some((entry) => entry.id === tried)) setGameSystem('');
     } finally {
       setSaving(false);
     }

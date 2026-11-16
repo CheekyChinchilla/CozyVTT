@@ -134,13 +134,14 @@ describe('using a template whose game system was updated meanwhile', () => {
     createCharacter.mockRejectedValue({ response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message } } });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const fetchQuery = vi.spyOn(client, 'fetchQuery');
     renderPage(client);
 
     await userEvent.click(await screen.findByRole('button', { name: /^Use$/ }));
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(message, 'error'));
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystems'] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition'] });
+    expect(fetchQuery).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['gameSystems'] }));
+    expect(invalidate).not.toHaveBeenCalled();
     expect(screen.queryByText('Editor')).toBeNull();
   });
 });

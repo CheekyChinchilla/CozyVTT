@@ -12,12 +12,14 @@ import NewCharacterTemplateModal from '../NewCharacterTemplateModal';
 const showToast = vi.fn();
 const createCharacterTemplate = vi.fn();
 const getStarterSheet = vi.fn();
+const listGameSystems = vi.fn();
 
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 vi.mock('@/services/api', () => {
   const api = {
     createCharacterTemplate: (body: unknown) => createCharacterTemplate(body),
     getStarterSheet: (system: string, name: string) => getStarterSheet(system, name),
+    listGameSystems: () => listGameSystems(),
   };
   return { default: api, api };
 });
@@ -27,6 +29,7 @@ beforeEach(() => {
   showToast.mockReset();
   createCharacterTemplate.mockReset().mockResolvedValue({ id: 'tpl-1' });
   getStarterSheet.mockReset().mockResolvedValue({ name: 'Blank sheet', description: '', gameSystem: EXAMPLE_ID, data: { name: '' } });
+  listGameSystems.mockReset().mockResolvedValue(BUILT_IN_ROWS);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   holdListedSystems([...BUILT_IN_ROWS, exampleRow()]);
 });
@@ -67,4 +70,21 @@ it('names the package of a sheet saved as a template, held, though the package i
   open({ name: 'Wren Tallow', gameSystem: EXAMPLE_ID, data: { name: 'Wren Tallow' } });
   expect(screen.getByLabelText(/Game system/)).toHaveDisplayValue('Brine & Bellows');
   expect(screen.getByLabelText(/Game system/)).toBeDisabled();
+});
+
+// An administrator disabled the package while the window was open.
+it('shows the server\'s refusal, fetches the list again and drops a package it no longer offers', async () => {
+  createCharacterTemplate.mockRejectedValue({ response: { status: 400, data: { error: 'Validation Error', message: 'CozyVTT does not support that game system.' } } });
+  open();
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  fireEvent.change(screen.getByLabelText(/Template name/), { target: { value: 'Harbour hand' } });
+  const systemBox = screen.getByLabelText(/Game system/);
+  fireEvent.change(systemBox, { target: { value: EXAMPLE_ID } });
+  fireEvent.click(screen.getByRole('button', { name: 'Publish Template' }));
+
+  expect(await screen.findByText('CozyVTT does not support that game system.')).toBeInTheDocument();
+  await waitFor(() => expect(systemBox).toHaveValue(''));
+  expect(listGameSystems).toHaveBeenCalled();
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition', EXAMPLE_ID] });
+  expect([...systemBox.querySelectorAll('option')].map((option) => option.value)).not.toContain(EXAMPLE_ID);
 });

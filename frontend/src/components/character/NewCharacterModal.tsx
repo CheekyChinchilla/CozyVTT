@@ -8,12 +8,12 @@ import { Loader2, User, Sparkles } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/ui';
 import type { Character, Campaign, SystemId } from '@/types';
-import { campaignCharacterSystem, gameSystemName } from '@/constants/game-systems';
+import { campaignCharacterSystem, canNamePackage, gameSystemName } from '@/constants/game-systems';
 import { offeredSystems, type StarterPreset } from '@/game-systems/registry';
 import { useInstalledSystem } from '@/hooks/useInstalledSystem';
 import { SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import api from '@/services/api';
-import { refetchGameSystemsIfChanged } from '@/hooks/queries';
+import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
 
@@ -189,7 +189,7 @@ export default function NewCharacterModal({
             data: response.character.data,
           });
         } catch (templateErr) {
-          refetchGameSystemsIfChanged(queryClient, templateErr);
+          void refetchGameSystemsAfterRefusal(queryClient, templateErr, response.character.gameSystem);
           const reason = apiErrorMessage(templateErr);
           templateFailure = reason ? { templateFailed: true, reason } : { templateFailed: true };
         }
@@ -211,8 +211,6 @@ export default function NewCharacterModal({
       // Close modal
       onClose();
     } catch (err) {
-      // A package updated meanwhile: its message is shown below as sent.
-      refetchGameSystemsIfChanged(queryClient, err);
       // Show detailed validation errors if available
       const issues = apiValidationIssues(err);
       if (issues) {
@@ -223,6 +221,16 @@ export default function NewCharacterModal({
         console.error('Validation errors:', issues);
       } else {
         setError(apiErrorMessage(err) || errorMessage(err) || 'Failed to create character');
+      }
+      // A package disabled or updated meanwhile: the list is fetched again,
+      // and outside a campaign a package it no longer offers is no longer
+      // chosen. The server's message stays shown.
+      const tried = gameSystem;
+      const locked = isGameSystemLocked();
+      await refetchGameSystemsAfterRefusal(queryClient, err, tried);
+      if (!locked && canNamePackage(tried) && !offeredSystems().some((option) => option.id === tried)) {
+        setGameSystem(null);
+        setSelectedTemplate('blank');
       }
     } finally {
       setLoading(false);

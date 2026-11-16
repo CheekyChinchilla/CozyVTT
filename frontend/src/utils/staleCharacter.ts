@@ -12,7 +12,7 @@
  * replaced the installed game system while a character or template was being
  * made on it, and nothing was saved. It is no stale save, and nothing is
  * carried over: the page shows the server's message and fetches the systems
- * again (`refetchGameSystems` in hooks/queries).
+ * again (`refetchGameSystemsAfterRefusal` in hooks/queries).
  */
 
 import { apiErrorCode, apiErrorStatus } from './errors';

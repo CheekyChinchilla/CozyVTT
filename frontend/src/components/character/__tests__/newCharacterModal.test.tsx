@@ -16,12 +16,13 @@ const getStarterSheet = vi.fn();
 const createCharacter = vi.fn();
 const createCharacterTemplate = vi.fn();
 const getGameSystemDefinition = vi.fn();
+const listGameSystems = vi.fn();
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-1', platformRole: 'USER' }, authenticated: true }) }));
 vi.mock('@/services/api', () => {
   const api = {
     listCampaigns: () => listCampaigns(),
-    listGameSystems: () => Promise.resolve([]),
+    listGameSystems: () => listGameSystems(),
     getGameSystemDefinition: (id: string) => getGameSystemDefinition(id),
     getStarterSheet: (system: string, template: string) => getStarterSheet(system, template),
     createCharacter: (body: unknown) => createCharacter(body),
@@ -38,6 +39,7 @@ beforeEach(() => {
   );
   createCharacterTemplate.mockReset().mockResolvedValue({ id: 'tpl-1' });
   getGameSystemDefinition.mockReset().mockResolvedValue({ id: EXAMPLE_ID, checksum: EXAMPLE_CHECKSUM, definition: examplePackage() });
+  listGameSystems.mockReset().mockResolvedValue([]);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 
@@ -203,6 +205,51 @@ describe('the game system choice outside a campaign', () => {
   });
 });
 
+// An administrator disabled the package while the window was open: the
+// server refuses it as a system it does not support, the list is fetched
+// again, and the choice goes where the list no longer offers it.
+describe('a package disabled while New Character is open', () => {
+  afterEach(() => clearInstalledSystems());
+  const REFUSED = { response: { status: 400, data: { error: 'Validation Error', message: 'CozyVTT does not support that game system.' } } };
+
+  it('shows the server\'s message, fetches the list again and drops the package once it is no longer offered', async () => {
+    holdListedSystems([...BUILT_IN_ROWS, exampleRow()]);
+    listGameSystems.mockResolvedValue(BUILT_IN_ROWS);
+    getStarterSheet.mockRejectedValue(REFUSED);
+    show();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const systemBox = screen.getByLabelText(/^Game System/);
+    fireEvent.change(systemBox, { target: { value: EXAMPLE_ID } });
+    fireEvent.click(await screen.findByRole('radio', { name: /Harbour pilot/ }));
+    typeName('Wren Tallow');
+    fireEvent.click(screen.getByRole('button', { name: /Create Character/ }));
+
+    expect(await screen.findByText('CozyVTT does not support that game system.')).toBeInTheDocument();
+    await waitFor(() => expect(systemBox).toHaveValue(''));
+    expect(listGameSystems).toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition', EXAMPLE_ID] });
+    expect([...systemBox.querySelectorAll('option')].map((option) => option.value)).not.toContain(EXAMPLE_ID);
+    expect(createCharacter).not.toHaveBeenCalled();
+  });
+
+  it('keeps a campaign\'s package chosen, since the campaign holds it', async () => {
+    holdListedSystems([...BUILT_IN_ROWS, exampleRow()]);
+    listGameSystems.mockResolvedValue(BUILT_IN_ROWS);
+    createCharacter.mockRejectedValue(REFUSED);
+    listCampaigns.mockResolvedValue({ campaigns: [{ id: 'camp-harbour', name: 'Harbour Table', gameSystem: EXAMPLE_ID }] });
+    show();
+    await screen.findByRole('option', { name: /Harbour Table/ });
+    fireEvent.change(screen.getByLabelText(/^Campaign/), { target: { value: 'camp-harbour' } });
+    await screen.findByRole('radio', { name: /Harbour pilot/ });
+    typeName('Wren Tallow');
+    fireEvent.click(screen.getByRole('button', { name: /Create Character/ }));
+
+    expect(await screen.findByText('CozyVTT does not support that game system.')).toBeInTheDocument();
+    await waitFor(() => expect(listGameSystems).toHaveBeenCalled());
+    expect(screen.getByLabelText(/^Game System/)).toHaveValue(EXAMPLE_ID);
+  });
+});
+
 // A campaign on a package an administrator disabled: the list leaves the
 // package out, and the server still takes a character made in that
 // campaign on it, with the package's definition sent to its members.
@@ -358,12 +405,13 @@ describe('a game system updated while the character was being made', () => {
     createCharacter.mockRejectedValueOnce(CHANGED);
     show();
     const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const fetchQuery = vi.spyOn(client, 'fetchQuery');
     typeName('Aldra');
     fireEvent.click(screen.getByRole('button', { name: /Create Character/ }));
 
     expect(await screen.findByText(MESSAGE)).toBeInTheDocument();
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystems'] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition'] });
+    expect(fetchQuery).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['gameSystems'] }));
+    expect(invalidate).not.toHaveBeenCalled();
   });
 
   it('fetches the systems again when the template published with the character meets it', async () => {
@@ -371,10 +419,12 @@ describe('a game system updated while the character was being made', () => {
     const onSuccess = vi.fn();
     render(<NewCharacterModal isOpen onClose={vi.fn()} onSuccess={onSuccess} />);
     const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const fetchQuery = vi.spyOn(client, 'fetchQuery');
     typeName('Aldra');
     fireEvent.click(screen.getByRole('button', { name: /Create & Publish as Template/ }));
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(expect.objectContaining({ id: 'char-1' }), { templateFailed: true, reason: MESSAGE }));
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystems'] });
+    expect(fetchQuery).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['gameSystems'] }));
+    expect(invalidate).not.toHaveBeenCalled();
   });
 });

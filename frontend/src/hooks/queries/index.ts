@@ -25,6 +25,7 @@ import { holdDefinition, holdListedSystems, listedSystem } from '@/game-systems/
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { apiErrorStatus } from '@/utils/errors';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
+import { canNamePackage } from '@/constants/game-systems';
 import type { AssetScope, AssetType, Character, CharacterSummary, PersonalNoteSummary } from '@/types';
 
 export const queryKeys = {
@@ -91,23 +92,31 @@ async function fetchListedSystems() {
 }
 
 /**
- * Fetches the list of systems and every definition held again, so the
- * pickers and the sheets show what the server has now: after it refused a
- * system the list offered (disabled meanwhile), or said a package was
- * updated while something was being saved on it.
+ * Fetches the list of systems again, and the definition of `systemId` when
+ * it names a package, so the pickers and the sheets show what the server
+ * has now. Resolves once the list is held, for the caller to see whether a
+ * system is still offered; a list that cannot be fetched is fetched again
+ * when the page regains focus.
  */
-export function refetchGameSystems(client: QueryClient): void {
-  void client.invalidateQueries({ queryKey: queryKeys.gameSystems });
-  void client.invalidateQueries({ queryKey: ['gameSystemDefinition'] });
+export async function refetchGameSystems(client: QueryClient, systemId: string | null | undefined): Promise<void> {
+  if (canNamePackage(systemId)) void client.invalidateQueries({ queryKey: ['gameSystemDefinition', systemId] });
+  try {
+    await client.fetchQuery({ queryKey: queryKeys.gameSystems, queryFn: fetchListedSystems, staleTime: 0 });
+  } catch {
+    // Left for the next fetch: the caller shows the server's refusal either way.
+  }
 }
 
 /**
- * After a create, copy or template the server refused with
- * GAME_SYSTEM_CHANGED (utils/staleCharacter.ts), fetches the systems again;
- * any other error is left alone. The caller shows the server's message.
+ * After the server refused a create, copy or template on `systemId`,
+ * fetches the systems again (`refetchGameSystems`) when the system is a
+ * package, which may have been disabled meanwhile (answered as a system the
+ * server does not support), or when the answer was GAME_SYSTEM_CHANGED
+ * (utils/staleCharacter.ts). Any other refusal is left alone. The caller
+ * shows the server's message.
  */
-export function refetchGameSystemsIfChanged(client: QueryClient, err: unknown): void {
-  if (isGameSystemChanged(err)) refetchGameSystems(client);
+export async function refetchGameSystemsAfterRefusal(client: QueryClient, err: unknown, systemId: string | null | undefined): Promise<void> {
+  if (isGameSystemChanged(err) || canNamePackage(systemId)) await refetchGameSystems(client, systemId);
 }
 
 /**

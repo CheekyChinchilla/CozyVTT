@@ -11,7 +11,12 @@ import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game
 import { BUILT_IN_ROWS, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
 const createCampaign = vi.hoisted(() => vi.fn());
+const listGameSystems = vi.hoisted(() => vi.fn());
 vi.mock('@/services/campaign.service', () => ({ default: { createCampaign } }));
+vi.mock('@/services/api', () => {
+  const api = { listGameSystems: () => listGameSystems() };
+  return { default: api, api };
+});
 
 import CreateCampaignModal from '../CreateCampaignModal';
 
@@ -19,6 +24,7 @@ const DISABLED_ID = 'tide-and-tallow';
 
 beforeEach(() => {
   createCampaign.mockReset().mockResolvedValue({ id: 'c1', name: 'Harbour Table' });
+  listGameSystems.mockReset().mockResolvedValue(BUILT_IN_ROWS);
   holdListedSystems([...BUILT_IN_ROWS, exampleRow()]);
   // A disabled package: the list leaves it out, and a sheet on it fetched its definition.
   holdDefinition(DISABLED_ID, 'b'.repeat(64), { ...examplePackage(), id: DISABLED_ID, name: 'Tide and Tallow' });
@@ -59,13 +65,19 @@ it('shows a chosen package in its tint, says it is kept, and creates the campaig
   await waitFor(() => expect(createCampaign).toHaveBeenCalledWith(expect.objectContaining({ name: 'Harbour Table', gameSystem: EXAMPLE_ID })));
 });
 
-it('shows the server\'s refusal as sent when the package was disabled meanwhile, and fetches the list again', async () => {
+it('shows the server\'s refusal as sent when the package was disabled meanwhile, fetches the list again and drops the package', async () => {
   createCampaign.mockRejectedValue({ response: { status: 400, data: { error: 'Validation Error', message: 'CozyVTT does not support that game system.' } } });
   open();
   const invalidate = vi.spyOn(client, 'invalidateQueries');
+  const fetchQuery = vi.spyOn(client, 'fetchQuery');
   fireEvent.change(screen.getByLabelText(/Game System/), { target: { value: EXAMPLE_ID } });
   fireEvent.change(screen.getByPlaceholderText('The Lantern Road'), { target: { value: 'Harbour Table' } });
   fireEvent.click(screen.getByRole('button', { name: /Create Campaign/ }));
   expect(await screen.findByRole('alert')).toHaveTextContent('CozyVTT does not support that game system.');
-  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystems'] });
+  expect(fetchQuery).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['gameSystems'] }));
+  // Only the package's own definition is fetched again.
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition', EXAMPLE_ID] });
+  expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition'] });
+  await waitFor(() => expect(screen.getByLabelText(/Game System/)).toHaveValue(''));
+  expect(screen.getByRole('alert')).toHaveTextContent('CozyVTT does not support that game system.');
 });

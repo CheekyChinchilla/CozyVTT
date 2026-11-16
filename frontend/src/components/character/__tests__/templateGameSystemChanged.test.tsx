@@ -3,10 +3,11 @@
  * updated while it was being saved: the server saves nothing and says so,
  * the window shows its message as sent and the systems are fetched again.
  */
-import { it, expect, vi } from 'vitest';
+import { it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { EXAMPLE_ID } from '@/test/examplePackage';
+import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 import NewCharacterTemplateModal from '../NewCharacterTemplateModal';
 
 const MESSAGE = 'This game system was updated while your change was being saved. Nothing was saved. Try again.';
@@ -18,8 +19,11 @@ vi.mock('@/services/api', () => {
   return { default: api, api };
 });
 
+afterEach(() => clearInstalledSystems());
+
 it('shows the server\'s message as sent and fetches the systems again when the package was updated meanwhile', async () => {
   createCharacterTemplate.mockRejectedValue({ response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message: MESSAGE } } });
+  holdListedSystems([exampleRow()]);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -27,9 +31,12 @@ it('shows the server\'s message as sent and fetches the systems again when the p
     </QueryClientProvider>
   );
   const invalidate = vi.spyOn(client, 'invalidateQueries');
+  const fetchQuery = vi.spyOn(client, 'fetchQuery');
   fireEvent.click(screen.getByRole('button', { name: 'Publish Template' }));
 
   expect(await screen.findByText(MESSAGE)).toBeInTheDocument();
-  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystems'] });
-  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition'] });
+  expect(fetchQuery).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['gameSystems'] }));
+  // Only the package's own definition is fetched again.
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition', EXAMPLE_ID] });
+  expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition'] });
 });
