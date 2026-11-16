@@ -24,8 +24,41 @@ import { PackageSheetView } from '@/components/character-sheets/package/PackageS
 /** The starting sheet the server adds first, by the key it answers it under. */
 const BLANK = 'blank';
 
-/** The file's text as a package of the summary's id, or null when it is not one. */
-function definitionOf(text: string, id: string): SystemPackage | null {
+/**
+ * Whether the text writes any key with an escape (`"\u0061"`). The browser's
+ * JSON.parse can read such a key as another one, as the server's does
+ * (backend/src/utils/jsonExact.ts, which reads them one by one); the page
+ * does not draw such a file's sheet. Read once, a character at a time: a
+ * key is a string followed by a colon, past any spaces.
+ */
+export function holdsEscapedKey(text: string): boolean {
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== '"') {
+      i++;
+      continue;
+    }
+    let escaped = false;
+    i++;
+    while (i < text.length && text[i] !== '"') {
+      if (text[i] === '\\') {
+        escaped = true;
+        i += 2;
+      } else {
+        i++;
+      }
+    }
+    i++;
+    let next = i;
+    while (next < text.length && ' \t\n\r'.includes(text[next])) next++;
+    if (escaped && text[next] === ':') return true;
+  }
+  return false;
+}
+
+/** The file's text as a package of the summary's id, or null when it is not one or a key in it is written with an escape. */
+function definitionOf(text: string | null, id: string): SystemPackage | null {
+  if (text === null || holdsEscapedKey(text)) return null;
   try {
     const parsed: unknown = JSON.parse(text);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
@@ -36,7 +69,7 @@ function definitionOf(text: string, id: string): SystemPackage | null {
   }
 }
 
-function BlankSheet({ summary, text }: { summary: PackageSummary; text: string }) {
+function BlankSheet({ summary, text }: { summary: PackageSummary; text: string | null }) {
   const entry = useMemo(() => {
     const definition = definitionOf(text, summary.id);
     if (definition === null) return null;
@@ -73,7 +106,7 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function PackagePreview({ summary, text }: { summary: PackageSummary; text: string }) {
+export function PackagePreview({ summary, text }: { summary: PackageSummary; text: string | null }) {
   return (
     <div className="space-y-3">
       <div className="space-y-1 text-xs">

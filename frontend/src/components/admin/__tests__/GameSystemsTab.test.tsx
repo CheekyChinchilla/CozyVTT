@@ -11,6 +11,7 @@ import type { AdminGameSystem, PackageChangeReport, PackageSummary } from '@/typ
 import { clearInstalledSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage } from '@/test/examplePackage';
 import exampleText from '@/test/fixtures/examplePackage.json?raw';
+import { PACKAGE_MAX_BYTES } from '@/constants/sheetLimits';
 import GameSystemsTab from '../GameSystemsTab';
 
 const adminService = vi.hoisted(() => ({
@@ -357,5 +358,168 @@ describe('the Game Systems tab', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Brine & Bellows' })).toBeNull());
     expect(adminService.removeGameSystem).toHaveBeenLastCalledWith(EXAMPLE_ID);
+  });
+});
+
+describe('the Game Systems tab, sending a file', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const previewOk = (change: Partial<PackageSummary> = {}) => adminService.previewGameSystem.mockResolvedValue({ ok: true, summary: summary(change) });
+
+  async function previewIn(panel: HTMLElement, file: File) {
+    choose(panel, file);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
+  }
+
+  // The page never reads more than the server would: past the limit it sends one byte more, and the server answers its own issue.
+  it('sends no more than one byte past the limit of a larger file, and shows the server\'s issue as sent', async () => {
+    adminService.previewGameSystem.mockResolvedValue({ ok: false, issues: [{ path: '', reason: 'The file is larger than 1 MB, the most a package can be.' }] });
+    const decode = vi.spyOn(TextDecoder.prototype, 'decode');
+    renderTab();
+    await rowOf('Brine & Bellows');
+    await previewIn(importPanel(), packageFile('x'.repeat(PACKAGE_MAX_BYTES + 5000), 'huge.json'));
+
+    expect(await within(importPanel()).findByRole('list', { name: 'Issues' })).toHaveTextContent('The whole file: The file is larger than 1 MB, the most a package can be.');
+    const sent: File = adminService.previewGameSystem.mock.calls[0][0];
+    expect(sent.size).toBe(PACKAGE_MAX_BYTES + 1);
+    expect(sent.name).toBe('huge.json');
+    expect(decode).not.toHaveBeenCalled();
+    decode.mockRestore();
+  });
+
+  it('shows the server\'s answer when the file\'s text cannot be read in the page', async () => {
+    previewOk();
+    const decode = vi.spyOn(TextDecoder.prototype, 'decode').mockImplementation(() => { throw new TypeError('cannot decode'); });
+    renderTab();
+    await rowOf('Brine & Bellows');
+    await previewIn(importPanel(), packageFile());
+    expect(await within(importPanel()).findByText('The blank sheet cannot be drawn here.')).toBeInTheDocument();
+    expect(within(importPanel()).getByText('Pilot')).toBeInTheDocument();
+    expect(within(importPanel()).getByRole('button', { name: 'Import' })).toBeInTheDocument();
+    decode.mockRestore();
+  });
+
+  it('imports the bytes it previewed, and choosing another file clears the preview', async () => {
+    previewOk();
+    adminService.importGameSystem.mockResolvedValue({ message: 'Game system imported', system: packageRow() });
+    renderTab();
+    await rowOf('Brine & Bellows');
+    const chosen = packageFile();
+    await previewIn(importPanel(), chosen);
+    const previewed: File = adminService.previewGameSystem.mock.calls[0][0];
+    expect(previewed).not.toBe(chosen);
+    expect(await previewed.text()).toBe(exampleText);
+
+    choose(importPanel(), packageFile('{"id":"other"}', 'other.json'));
+    expect(within(importPanel()).queryByRole('button', { name: 'Import' })).toBeNull();
+    expect(within(importPanel()).queryByRole('region', { name: 'Blank sheet' })).toBeNull();
+    expect(within(importPanel()).getByText('other.json')).toBeInTheDocument();
+
+    await previewIn(importPanel(), chosen);
+    const again: File = adminService.previewGameSystem.mock.calls[1][0];
+    await userEvent.click(await within(importPanel()).findByRole('button', { name: 'Import' }));
+    expect(adminService.importGameSystem.mock.calls[0][0]).toBe(again);
+  });
+
+  it('updates with the bytes it previewed', async () => {
+    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [] }, characters: 0, characterTemplates: 0, updateRefused: false } });
+    adminService.updateGameSystem.mockResolvedValue({ message: 'Game system updated', system: packageRow(), changes: null, characters: 0, characterTemplates: 0 });
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
+    await previewIn(panel, packageFile());
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Update' }));
+    expect(adminService.updateGameSystem.mock.calls[0][1]).toBe(adminService.previewGameSystem.mock.calls[0][0]);
+  });
+
+  it('keeps Change File and Preview from being pressed while a file is being read', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    adminService.previewGameSystem.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    renderTab();
+    await rowOf('Brine & Bellows');
+    await previewIn(importPanel(), packageFile());
+    expect(within(importPanel()).getByRole('button', { name: 'Change File' })).toBeDisabled();
+    expect(within(importPanel()).getByRole('button', { name: 'Preview' })).toBeDisabled();
+    answer({ ok: true, summary: summary() });
+    expect(await within(importPanel()).findByRole('button', { name: 'Import' })).toBeInTheDocument();
+    expect(within(importPanel()).getByRole('button', { name: 'Change File' })).toBeEnabled();
+  });
+
+  it('under Update, says a file of another game system is one, shows nothing of it, and offers no Update', async () => {
+    adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow(), packageRow({ id: 'tidy-tables', name: 'Tidy Tables' })]);
+    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [{ id: 'spite', type: 'number' }], removed: [], changed: [], gmOnlyChanged: [] }, characters: 3, characterTemplates: 2, updateRefused: true } });
+    renderTab();
+    const row = await rowOf('Tidy Tables');
+    await userEvent.click(within(row).getByRole('button', { name: 'Update Tidy Tables' }));
+    const panel = within(row).getByRole('region', { name: 'Update Tidy Tables' });
+    await previewIn(panel, packageFile());
+    expect(await within(panel).findByText('This file is a different game system: its id is brine-and-bellows, not tidy-tables.')).toBeInTheDocument();
+    expect(within(panel).queryByRole('region', { name: 'What this file changes' })).toBeNull();
+    expect(within(panel).queryByText(/Added: spite/)).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Update' })).toBeNull();
+  });
+
+  it('under Import, says a file of an installed game system is installed already, and offers no Import', async () => {
+    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [] }, characters: 0, characterTemplates: 0, updateRefused: false } });
+    renderTab();
+    await rowOf('Brine & Bellows');
+    await previewIn(importPanel(), packageFile());
+    expect(await within(importPanel()).findByText(/is installed already, version 1\.0\.0\. Use Update on its row/)).toBeInTheDocument();
+    expect(within(importPanel()).queryByRole('button', { name: 'Import' })).toBeNull();
+  });
+
+  it('does not draw the blank sheet of a file holding a key written with an escape', async () => {
+    previewOk();
+    renderTab();
+    await rowOf('Brine & Bellows');
+    await previewIn(importPanel(), packageFile(exampleText.replace('"cozyVttPackage"', '"\\u0063ozyVttPackage"')));
+    expect(await within(importPanel()).findByText('The blank sheet cannot be drawn here.')).toBeInTheDocument();
+    expect(within(importPanel()).queryByRole('region', { name: 'Blank sheet' })).toBeNull();
+  });
+});
+
+describe('the Game Systems tab after a refusal', () => {
+  it('fetches the list again after a removal refused for what is on the package, so the row shows it and offers Remove no more', async () => {
+    adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ counts: counts() })]);
+    adminService.removeGameSystem.mockImplementation(async () => {
+      adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ counts: counts(1, 0, 0, 0) })]);
+      throw refusal(409, { error: 'Conflict', message: 'This game system is still in use. Nothing was removed.', counts: counts(1, 0, 0, 0) });
+    });
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(shown(row, 'Campaigns')).toBe('1'));
+    expect(within(row).queryByRole('button', { name: /Remove/ })).toBeNull();
+    expect(within(row).getByRole('alert')).toHaveTextContent('This game system is still in use. Nothing was removed.');
+    await waitFor(() => expect(listGameSystems).toHaveBeenCalled());
+  });
+
+  it('fetches the list again when a package is gone', async () => {
+    adminService.setGameSystemEnabled.mockImplementation(async () => {
+      adminService.listGameSystems.mockResolvedValue(BUILT_INS);
+      throw refusal(404, { error: 'Not Found', message: 'Game system not found' });
+    });
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Disable Brine & Bellows' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Brine & Bellows' })).toBeNull());
+    expect(listGameSystems).toHaveBeenCalled();
+  });
+
+  it('fetches the list again after an import refused as already installed', async () => {
+    adminService.listGameSystems.mockResolvedValue(BUILT_INS);
+    adminService.previewGameSystem.mockResolvedValue({ ok: true, summary: summary() });
+    adminService.importGameSystem.mockImplementation(async () => {
+      adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow()]);
+      throw refusal(409, { error: 'Conflict', message: 'A game system with this id is already installed. Update it instead.' });
+    });
+    renderTab();
+    await rowOf('Horror d100');
+    choose(importPanel(), packageFile());
+    await userEvent.click(within(importPanel()).getByRole('button', { name: 'Preview' }));
+    await userEvent.click(await within(importPanel()).findByRole('button', { name: 'Import' }));
+    expect(await within(importPanel()).findByRole('alert')).toHaveTextContent('A game system with this id is already installed. Update it instead.');
+    expect(await rowOf('Brine & Bellows')).toBeInTheDocument();
   });
 });

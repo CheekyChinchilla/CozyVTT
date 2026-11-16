@@ -12,6 +12,8 @@
  */
 
 import { useId, useRef, useState } from 'react';
+import { PACKAGE_MAX_BYTES } from '@/constants/sheetLimits';
+import { apiErrorStatus } from '@/utils/errors';
 import { Eye, Loader2, Upload } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { useToast } from '@/contexts/ToastContext';
@@ -28,13 +30,56 @@ export type PackageFileMode = { kind: 'import' } | { kind: 'update'; system: Adm
 interface Previewed {
   /** The bytes sent for the preview, sent again on Import or Update. */
   file: File;
-  text: string;
+  /** The file's text, read only once the server accepted it; null when it could not be read. */
+  text: string | null;
   preview: Preview;
+}
+
+/**
+ * The bytes to send for a chosen file, held so that Import or Update sends
+ * what the preview read. A file past the package limit is cut one byte past
+ * it without being read, and the server answers it with its own issue.
+ */
+async function bytesToSend(chosen: File): Promise<File> {
+  const type = chosen.type || 'application/json';
+  if (chosen.size > PACKAGE_MAX_BYTES) return new File([chosen.slice(0, PACKAGE_MAX_BYTES + 1)], chosen.name, { type });
+  return new File([await chosen.arrayBuffer()], chosen.name, { type });
+}
+
+/** The text of a file the server accepted, as the server reads it: UTF-8, a byte order mark dropped. Null when it cannot be read. */
+async function textOf(file: File): Promise<string | null> {
+  try {
+    return new TextDecoder().decode(await file.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a refusal says the list the tab shows is out of date: the
+ * package is gone (404), or something on it or another of its id changed
+ * meanwhile (409).
+ */
+export const listIsStale = (err: unknown): boolean => {
+  const status = apiErrorStatus(err);
+  return status === 404 || status === 409;
+};
+
+/** Whether the file can be sent under the panel's action: a file of the row's own id to Update, one of an id not installed to Import. */
+function canSend(summary: PackageSummary, mode: PackageFileMode): boolean {
+  return mode.kind === 'update' ? summary.id === mode.system.id : summary.installed === null;
 }
 
 /** What a file would change for the installed package of its id. */
 function Comparison({ summary, mode }: { summary: PackageSummary; mode: PackageFileMode }) {
   const installed = summary.installed;
+  if (mode.kind === 'update' && summary.id !== mode.system.id) {
+    return (
+      <p className="text-xs text-warning-ink wrap-anywhere">
+        {`This file is a different game system: its id is ${summary.id}, not ${mode.system.id}.`}
+      </p>
+    );
+  }
   if (installed === null) {
     return mode.kind === 'update'
       ? <p className="text-xs text-warm-gray">No game system with this file&apos;s id is installed.</p>
@@ -43,7 +88,7 @@ function Comparison({ summary, mode }: { summary: PackageSummary; mode: PackageF
   if (mode.kind === 'import') {
     return (
       <p className="text-xs text-warm-gray wrap-anywhere">
-        {`A game system with this id is installed, version ${installed.version ?? 'unknown'}. Use Update on its row to replace it.`}
+        {`A game system with this id is installed already, version ${installed.version ?? 'unknown'}. Use Update on its row to replace it.`}
       </p>
     );
   }
@@ -74,6 +119,8 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
   const [busy, setBusy] = useState<'preview' | 'send' | null>(null);
   const [refusal, setRefusal] = useState<GameSystemRefusal | null>(null);
   const [result, setResult] = useState<{ message: string; changes: PackageChangeReport | null } | null>(null);
+  /** Counts the files chosen, so an answer for one no longer chosen is not shown. */
+  const choice = useRef(0);
 
   const reset = () => {
     setPreviewed(null);
@@ -85,15 +132,15 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
     if (!chosen || busy) return;
     reset();
     setBusy('preview');
+    const asked = choice.current;
     try {
-      const bytes = await chosen.arrayBuffer();
-      const file = new File([bytes], chosen.name, { type: chosen.type || 'application/json' });
+      const file = await bytesToSend(chosen);
       const answer = await adminService.previewGameSystem(file);
-      // The server reads the file as UTF-8 and drops a byte order mark, as the decoder does.
-      const text = new TextDecoder().decode(bytes);
+      const text = answer.ok ? await textOf(file) : null;
+      if (asked !== choice.current) return;
       setPreviewed({ file, text, preview: answer.ok ? answer : { ok: false, issues: readIssues(answer.issues) ?? [] } });
     } catch (err) {
-      setRefusal(readRefusal(err, 'Failed to read the package'));
+      if (asked === choice.current) setRefusal(readRefusal(err, 'Failed to read the package'));
     } finally {
       setBusy(null);
     }
@@ -120,6 +167,8 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
       }
     } catch (err) {
       setRefusal(readRefusal(err, mode.kind === 'import' ? 'Failed to import the game system' : 'Failed to update the game system'));
+      const sentId = mode.kind === 'update' ? mode.system.id : previewed.preview.ok ? previewed.preview.summary.id : null;
+      if (listIsStale(err) && sentId !== null) onChanged(sentId);
     } finally {
       setBusy(null);
     }
@@ -145,11 +194,16 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
           aria-label="Package file"
           className="hidden"
           onChange={(e) => {
+            choice.current += 1;
             setChosen(e.target.files?.[0] ?? null);
             reset();
           }}
         />
-        <Button onClick={() => inputRef.current?.click()} variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3">
+        <Button
+          onClick={() => inputRef.current?.click()}
+          disabled={busy !== null}
+          variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
+        >
           <Upload className="w-3.5 h-3.5" aria-hidden="true" />
           {chosen ? 'Change File' : 'Choose File'}
         </Button>
@@ -175,10 +229,12 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
         <div className="space-y-3 border border-moss-green/20 rounded-lg p-3">
           <Comparison summary={accepted} mode={mode} />
           <PackagePreview summary={accepted} text={previewed.text} />
-          <Button onClick={() => { void send(); }} disabled={busy !== null} className="flex items-center gap-2 text-sm py-1.5 px-3">
-            {busy === 'send' && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-            {action}
-          </Button>
+          {canSend(accepted, mode) && (
+            <Button onClick={() => { void send(); }} disabled={busy !== null} className="flex items-center gap-2 text-sm py-1.5 px-3">
+              {busy === 'send' && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+              {action}
+            </Button>
+          )}
         </div>
       )}
 
