@@ -21,7 +21,7 @@ import { CellInput } from '../CellInput';
 import { fixedRowName, freeRowName, ownKeys, storedText } from '../sheetValues';
 import { movedRow, rowsOf, withKey, type SheetEditing } from '../sheetEdits';
 import { SectionFrame } from './SectionFrame';
-import { PACKAGE_TABLE } from './tableClasses';
+import { PACKAGE_TABLE, PACKAGE_TABLE_LABEL } from './tableClasses';
 
 const ROW_BUTTON = 'touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
 
@@ -30,7 +30,7 @@ function Head({ columns, actions }: { columns: readonly PackageColumn[]; actions
     <thead>
       <tr className="bg-moss-green/10 border-b-2 border-moss-green/30">
         {columns.map((column) => (
-          <th key={column.id} scope="col" className="px-2 py-2 text-left font-semibold text-brand-ink">{column.label}</th>
+          <th key={column.id} scope="col" className="px-2 py-2 text-left font-semibold text-brand-ink"><span className={PACKAGE_TABLE_LABEL}>{column.label}</span></th>
         ))}
         {actions && <th scope="col" className="w-0 px-1"><span className="sr-only">Move or remove</span></th>}
       </tr>
@@ -53,7 +53,7 @@ function FixedRows({ section, editing }: { section: PackageTableSection; editing
         return (
           <tr key={row.id} className={`border-b border-stone-gray/20 ${index % 2 === 0 ? 'bg-ink/5' : ''}`}>
             {section.columns.map((column) => (column.type === 'label' ? (
-              <th key={column.id} scope="row" className="px-2 py-2 text-left font-medium text-ink">{storedText(labels.get(column.id))}</th>
+              <th key={column.id} scope="row" className="px-2 py-2 text-left font-medium text-ink"><span className={PACKAGE_TABLE_LABEL}>{storedText(labels.get(column.id))}</span></th>
             ) : (
               <td key={column.id} className="px-2 py-1">
                 <CellInput column={column} value={cells.get(column.id)} name={`${name}, ${column.label}`} onChange={(next) => change(column.id, next)} />
