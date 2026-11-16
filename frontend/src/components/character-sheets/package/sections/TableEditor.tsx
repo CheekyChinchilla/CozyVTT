@@ -153,7 +153,7 @@ export const TableEditor: React.FC<{ section: PackageTableSection; editing: Shee
               type="button"
               onClick={() => editing.change(section.id, (stored) => (listIsFull(rowsOf(stored), FLEXIBLE_MAX_ROWS) ? stored : [...rowsOf(stored), { id: randomId() }]))}
               disabled={full}
-              className={`flex items-center gap-2 px-4 py-2 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
+              className={`flex items-center gap-2 px-4 py-2 pointer-coarse:min-h-11 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               Add Row
