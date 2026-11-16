@@ -59,6 +59,19 @@ function changed(change: (definition: SystemPackage) => void): SystemPackage {
   return definition;
 }
 
+/**
+ * The example with a resource section that stores its maximum and temporary
+ * points (the package gives no maximum), and with a list without ticks:
+ * the server's test of editor shapes builds the same package.
+ */
+const withReserve = (pkg: SystemPackage) => {
+  pkg.sheet.sections.push({ id: 'reserve', type: 'resource', title: 'Reserve', temporary: true });
+};
+const withoutTicks = (pkg: SystemPackage) => {
+  const cargo = pkg.sheet.sections.find((each) => each.id === 'cargo');
+  if (cargo?.type === 'list') cargo.checkable = false;
+};
+
 function group(definition: SystemPackage, id: string): PackageGroupSection {
   const found = definition.sheet.sections.find((each) => each.id === id);
   if (found?.type !== 'group') throw new Error(`No group ${id}`);
@@ -422,10 +435,7 @@ describe('each kind of box', () => {
   });
 
   it('edits only the parts of a resource the sheet stores, and reads out a maximum the package gives', async () => {
-    const definition = changed((pkg) => {
-      pkg.sheet.sections.push({ id: 'reserve', type: 'resource', title: 'Reserve', temporary: true });
-    });
-    const { onSave } = edit({ ...FILLED, grit: 40, nerve: 60 }, {}, definition);
+    const { onSave } = edit({ ...FILLED, grit: 40, nerve: 60 }, {}, changed(withReserve));
     expect(screen.queryByRole('spinbutton', { name: 'Strain, maximum' })).toBeNull();
     expect(screen.queryByRole('spinbutton', { name: 'Stamina, maximum' })).toBeNull();
     expect(screen.queryByRole('spinbutton', { name: 'Stamina, temporary' })).toBeNull();
@@ -466,16 +476,34 @@ describe('each kind of box', () => {
   });
 
   it('edits a list\'s entries, and adds one without a tick to a list that has none', async () => {
-    const definition = changed((pkg) => {
-      const cargo = pkg.sheet.sections.find((each) => each.id === 'cargo');
-      if (cargo?.type === 'list') cargo.checkable = false;
-    });
-    const { onSave } = edit({ ...FILLED, cargo: [{ id: 'c1', text: 'Tar' }] }, {}, definition);
+    const { onSave } = edit({ ...FILLED, cargo: [{ id: 'c1', text: 'Tar' }] }, {}, changed(withoutTicks));
     const cargo = within(region('Cargo'));
     expect(cargo.queryByRole('button', { name: 'Tar done' })).toBeNull();
     type(textbox('Cargo, entry 1'), 'Tar, two barrels');
     fireEvent.click(cargo.getByRole('button', { name: /Add Item/ }));
     expect((await saved(onSave)).cargo).toEqual([{ id: 'c1', text: 'Tar, two barrels' }, { id: 'id-1', text: '' }]);
+  });
+
+  // Held to the server's schema by its test of editor shapes, as the save of the example is.
+  it('saves a resource that stores its maximum and temporary points, and a list without ticks, in the shape the schema takes', async () => {
+    const { onSave } = edit({ name: 'Wren Tallow', playerName: 'Ines' }, {}, changed((pkg) => {
+      withReserve(pkg);
+      withoutTicks(pkg);
+    }));
+    type(number('Reserve, current'), '2');
+    type(number('Reserve, maximum'), '8');
+    type(number('Reserve, temporary'), '1');
+    const cargo = within(region('Cargo'));
+    fireEvent.click(cargo.getByRole('button', { name: /Add Item/ }));
+    type(textbox('Cargo, entry 1'), 'Tar');
+    fireEvent.click(cargo.getByRole('button', { name: /Add Item/ }));
+
+    const sheet = await saved(onSave);
+    expect(sheet).toEqual({
+      name: 'Wren Tallow', playerName: 'Ines', reserve: { current: 2, maximum: 8, temporary: 1 },
+      cargo: [{ id: 'id-1', text: 'Tar' }, { id: 'id-2', text: '' }],
+    });
+    await expect(`${JSON.stringify(sheet, null, 2)}\n`).toMatchFileSnapshot('../../__tests__/storedSheets/saved/brine-and-bellows-reserve-edited.json');
   });
 
   it('writes long text as plain text, in a box of several lines', () => {
@@ -587,12 +615,14 @@ describe('the editor\'s own parts', () => {
   });
 });
 
-// The render is held to the bound the view's test holds 1,000 fields to, and
-// so is the keystroke after it, which draws the sheet again: the editor
-// works the formulas out once for each change. Here they take about 0.2 s
-// and 0.15 s, and CI runs these tests with coverage at about 2.7 times that.
+// The render is held to the bound the view's test holds 1,000 fields to. The
+// keystroke after it draws the sheet again, and the editor works the
+// formulas out once for each change; it is held to 1 s, so a slowdown of
+// several times fails. Here they take about 0.2 s and 0.15 s, and CI runs
+// these tests with coverage at about 2.7 times that.
 describe('a sheet of 1,000 fields', () => {
   const BOUND_MS = 3_000;
+  const KEYSTROKE_BOUND_MS = 1_000;
   it('is drawn, and takes a keystroke, within the time bound', { timeout: 20_000 }, () => {
     const definition = examplePackage();
     definition.id = 'many-fields';
@@ -627,7 +657,7 @@ describe('a sheet of 1,000 fields', () => {
     const typed = performance.now();
     type(number('Number 100'), '7');
     const keystroke = performance.now() - typed;
-    expect(keystroke).toBeLessThan(BOUND_MS);
+    expect(keystroke).toBeLessThan(KEYSTROKE_BOUND_MS);
     expect(within(screen.getByRole('group', { name: 'Worked out 101' })).getByText('14')).toBeInTheDocument();
   });
 });

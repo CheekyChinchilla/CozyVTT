@@ -26,7 +26,8 @@ import { getBlankTemplate } from '../../../utils/character-templates';
 import { holdPackages } from '../../../game-systems/registry';
 import { packageEntry } from '../../../game-systems/packageEntry';
 import { readSystemPackage } from '../../systemPackage';
-import { bytesOf, exampleCopy } from '../../systemPackage/__fixtures__/refused/cases';
+import { at, bytesOf, exampleCopy, put } from '../../systemPackage/__fixtures__/refused/cases';
+import type { JsonValue } from '../../systemPackage/canonical';
 
 type Sheet = Record<string, unknown>;
 
@@ -243,25 +244,29 @@ describe('a Horror d100 name box left empty', () => {
   });
 });
 
+const savedSheets = path.resolve(__dirname, '../../../../../frontend/src/components/character-sheets/__tests__/storedSheets/saved');
+const sheetIn = (file: string): Sheet => JSON.parse(fs.readFileSync(path.join(savedSheets, file), 'utf8')) as Sheet;
+
+/** Holds `pkg` as an installed package, read as a package file is. */
+function holdAsInstalled(pkg: JsonValue): void {
+  const read = readSystemPackage(bytesOf(pkg));
+  if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+  const made = packageEntry(read.definition);
+  if (!made.ok) throw new Error(`refused: ${JSON.stringify(made.issues)}`);
+  holdPackages([{ entry: made.entry, enabled: true, rowChecksum: null }]);
+}
+
 // The example package held as an installed one, so the save is checked as
 // the route checks it: by the schema the registry built from the package.
 describe('what the editor of an installed game system\'s sheet writes', () => {
-  const saved = path.resolve(__dirname, '../../../../../frontend/src/components/character-sheets/__tests__/storedSheets/saved');
-  const sheetIn = (file: string): Sheet => JSON.parse(fs.readFileSync(path.join(saved, file), 'utf8')) as Sheet;
-
-  beforeAll(() => {
-    const read = readSystemPackage(bytesOf(exampleCopy()));
-    if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
-    const made = packageEntry(read.definition);
-    if (!made.ok) throw new Error(`refused: ${JSON.stringify(made.issues)}`);
-    holdPackages([{ entry: made.entry, enabled: true, rowChecksum: null }]);
-  });
+  beforeAll(() => holdAsInstalled(exampleCopy()));
   afterAll(() => holdPackages([]));
 
   it.each([
     'brine-and-bellows-edited.json',
     'brine-and-bellows-unchanged.json',
     'brine-and-bellows-renamed.json',
+    'brine-and-bellows-player-unchanged.json',
   ])('is kept whole: %s', (file) => {
     expectKeptWhole('brine-and-bellows', sheetIn(file));
   });
@@ -272,5 +277,28 @@ describe('what the editor of an installed game system\'s sheet writes', () => {
       'calling', 'cargo', 'debts', 'gm_notes', 'grit', 'knack', 'luck', 'motto', 'name', 'nerve', 'playerName',
       'stamina', 'story', 'strain', 'tools', 'trades', 'veteran',
     ]);
+  });
+});
+
+// The example with the parts it lacks: a resource that stores its maximum
+// and temporary points, the package giving no maximum, and a list without
+// ticks. The editor's test changes its copy of the package the same way.
+describe('what the editor writes for a resource storing its maximum and a list without ticks', () => {
+  beforeAll(() => {
+    const pkg = exampleCopy();
+    const sections = at(pkg, 'sheet.sections');
+    if (!Array.isArray(sections)) throw new Error('The example has no sections');
+    sections.push({ id: 'reserve', type: 'resource', title: 'Reserve', temporary: true });
+    expect(at(pkg, 'sheet.sections.6.id')).toBe('cargo');
+    put(pkg, 'sheet.sections.6.checkable', false);
+    holdAsInstalled(pkg);
+  });
+  afterAll(() => holdPackages([]));
+
+  it('is kept whole', () => {
+    const sheet = sheetIn('brine-and-bellows-reserve-edited.json');
+    expectKeptWhole('brine-and-bellows', sheet);
+    expect(Object.keys(sheet.reserve as Sheet).sort()).toEqual(['current', 'maximum', 'temporary']);
+    for (const entry of sheet.cargo as Sheet[]) expect(Object.keys(entry).sort()).toEqual(['id', 'text']);
   });
 });

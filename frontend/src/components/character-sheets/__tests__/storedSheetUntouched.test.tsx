@@ -21,7 +21,8 @@
  * the sheet before 1.7.0 (`converted`) included, whatever else is edited.
  *
  * The sheet of the example game system package, opened by the GM of its
- * campaign so that its part for the GM alone is in it, is held the same way.
+ * campaign so that its part for the GM alone is in it, is held the same way,
+ * and so is the sheet a player is sent, which holds no such part.
  */
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
@@ -94,7 +95,7 @@ describe.each(EDITORS)('the $file editor', (entry) => {
 });
 
 describe('the editor of an installed game system\'s sheet', () => {
-  function openPackage() {
+  function openPackage(sheet: Record<string, unknown> = packageSheet, readerIsGm = true) {
     clearInstalledSystems();
     holdListedSystems([exampleRow()]);
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
@@ -104,9 +105,9 @@ describe('the editor of an installed game system\'s sheet', () => {
     const character = {
       id: 'char-1', userId: 'user-1', name: packageSheet.name, gameSystem: EXAMPLE_ID, campaignId: 'camp-1', tokenImageUrl: null,
       createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
-      data: JSON.parse(JSON.stringify(packageSheet)),
+      data: JSON.parse(JSON.stringify(sheet)),
     } as unknown as Character;
-    render(<PackageSheetEditor character={character} entry={entry} onSave={onSave} onCancel={vi.fn()} readerIsGm />);
+    render(<PackageSheetEditor character={character} entry={entry} onSave={onSave} onCancel={vi.fn()} readerIsGm={readerIsGm} />);
     return onSave;
   }
 
@@ -121,6 +122,16 @@ describe('the editor of an installed game system\'s sheet', () => {
     const onSave = openPackage();
     fireEvent.change(screen.getByDisplayValue(packageSheet.name), { target: { value: 'Renamed in the editor' } });
     await expect(await saved(onSave)).toMatchFileSnapshot('./storedSheets/saved/brine-and-bellows-renamed.json');
+  });
+
+  // The server sends a player the sheet without its parts for the GM alone.
+  it('saves the stored sheet a player is sent, with no part for the GM, as it was', async () => {
+    const { gm_notes: _notes, ...playerSheet } = packageSheet;
+    const onSave = openPackage(playerSheet, false);
+    const text = await saved(onSave);
+    expect(JSON.parse(text)).toEqual(playerSheet);
+    expect(JSON.parse(text)).not.toHaveProperty('gm_notes');
+    await expect(text).toMatchFileSnapshot('./storedSheets/saved/brine-and-bellows-player-unchanged.json');
   });
 });
 
