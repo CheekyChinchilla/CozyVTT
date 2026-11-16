@@ -47,7 +47,8 @@ export function UnsupportedSystemSheet({
           Try again
         </Button>
       )}
-      <FlexibleCharacterSheetView character={character} />
+      {/* A package's sheet is not a Flexible one: only a system an older version had keeps that line. */}
+      <FlexibleCharacterSheetView character={character} subtitle={reason === 'retired' ? undefined : 'Read-only'} />
     </div>
   );
 }

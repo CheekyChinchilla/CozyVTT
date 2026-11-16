@@ -18,11 +18,14 @@ import Button from '@/components/ui/Button';
 interface FlexibleCharacterSheetViewProps {
   character: Character;
   onEdit?: () => void;
+  /** The line under the character's name. */
+  subtitle?: string;
 }
 
 export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProps> = ({
   character,
   onEdit,
+  subtitle = 'Flexible Character Sheet',
 }) => {
   const data = initializeFlexibleData(character.data);
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
@@ -84,7 +87,7 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
           )}
           <div>
             <h2 className="text-2xl font-bold text-brand-ink">{character.name}</h2>
-            <p className="text-sm text-stone-gray">Flexible Character Sheet</p>
+            <p className="text-sm text-stone-gray">{subtitle}</p>
           </div>
         </div>
         {onEdit && (
