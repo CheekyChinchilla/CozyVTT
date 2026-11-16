@@ -7,10 +7,10 @@
  * parts for the GM alone; a player and a reader outside a campaign are not.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CampaignRole, type CampaignMembership, type Character, type CharacterData } from '@/types';
-import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { clearInstalledSystems, heldDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import CharacterSheetViewerModal from '../CharacterSheetViewerModal';
 import CharacterSheetEditorModal from '../CharacterSheetEditorModal';
@@ -77,6 +77,7 @@ beforeEach(() => {
   h.getGameSystemDefinition.mockReset();
   h.updateCharacter.mockReset();
   h.getCharacter.mockReset();
+  vi.clearAllMocks();
 });
 
 describe('the window a character on an installed package is read in', () => {
@@ -196,6 +197,28 @@ describe('the window a character on an installed package is edited in', () => {
     open();
     await screen.findByRole('textbox', { name: 'Motto' });
     expect(screen.queryByRole('textbox', { name: 'GM\'s notes' })).toBeNull();
+  });
+
+  // The page drops a package's definition when the list names a new
+  // checksum, and everything on signing out. An editor already drawn stays,
+  // with what was typed, and leaving it still asks.
+  it('keeps the editor, what was typed and the guard while the definition is replaced, and after the store is emptied', async () => {
+    definitionAnswers();
+    open();
+    const motto = await screen.findByRole('textbox', { name: 'Motto' });
+    fireEvent.change(motto, { target: { value: 'Mind the tide' } });
+
+    h.getGameSystemDefinition.mockReturnValue(new Promise(() => {}));
+    act(() => holdListedSystems([exampleRow({ checksum: 'b'.repeat(64) })]));
+    expect(heldDefinition(EXAMPLE_ID)).toBeUndefined();
+    act(() => clearInstalledSystems());
+
+    expect(screen.queryByText(LOADING)).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Motto' })).toHaveValue('Mind the tide');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    expect(await screen.findByRole('dialog', { name: 'Discard Changes?' })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('names a field changed elsewhere by its label when the save is stale', async () => {
