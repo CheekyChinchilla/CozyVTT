@@ -100,10 +100,10 @@ describe('the sheet a character is read on', () => {
     expect(handed()).toEqual(['character', 'onEdit']);
   });
 
-  it('is the read-only one for a system this build does not know, handed the character alone', () => {
+  it('is the read-only one for a system this build does not know, handed the character and why', () => {
     const sheet = open('SOMETHING_ELSE');
     expect(new Set(h.drawn.map((d) => d.sheet))).toEqual(new Set(['Unsupported']));
-    expect(last().props).toEqual({ character: sheet });
+    expect(last().props).toEqual({ character: sheet, isTemplate: false, reason: 'retired' });
   });
 
   it.each([
@@ -137,9 +137,9 @@ describe('the sheet a character is edited on', () => {
     expect(last().props.onDirtyChange).toBeTypeOf('function');
   });
 
-  it('is the read-only one for a system this build does not know, handed the character alone', () => {
+  it('is the read-only one for a system this build does not know, handed the character and why', () => {
     const sheet = open('SOMETHING_ELSE');
     expect(new Set(h.drawn.map((d) => d.sheet))).toEqual(new Set(['Unsupported']));
-    expect(last().props).toEqual({ character: sheet });
+    expect(last().props).toEqual({ character: sheet, isTemplate: false, reason: 'retired' });
   });
 });

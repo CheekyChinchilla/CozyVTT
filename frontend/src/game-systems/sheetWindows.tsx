@@ -1,8 +1,9 @@
 /**
  * The sheet each game system is read on and the one it is edited on, in the
- * windows over a character: one of each for every system, and the Flexible
- * pair for a character with no system. Each is handed what its sheet takes
- * and nothing else.
+ * windows over a character: one of each for every system, the Flexible pair
+ * for a character with no system, and an installed package's pair, laid out
+ * by its definition, which the entry holds. Each is handed what its sheet
+ * takes and nothing else.
  *
  * Apart from registry.ts so that asking a system's entry loads no sheet.
  */
@@ -17,7 +18,9 @@ import FifthEditionCharacterEditor from '@/components/character-sheets/fifth-edi
 import FantasyD20CharacterEditor from '@/components/character-sheets/fantasy-d20/FantasyD20CharacterEditor';
 import HorrorD100CharacterEditor from '@/components/character-sheets/horror-d100/HorrorD100CharacterEditor';
 import { FlexibleCharacterSheetEdit } from '@/components/character-sheets/flexible/FlexibleCharacterSheetEdit';
-import { isBuiltInSystem } from './registry';
+import { PackageSheetView } from '@/components/character-sheets/package/PackageSheetView';
+import { PackageSheetEditor } from '@/components/character-sheets/package/PackageSheetEditor';
+import type { SystemEntry } from './entry';
 
 type FifthEditionViewProps = ComponentProps<typeof FifthEditionCharacterView>;
 
@@ -34,13 +37,18 @@ export interface SheetViewProps {
   onSpendHitDie: FifthEditionViewProps['onSpendHitDie'];
   /** Whether this reader is shown the values a converted sheet held before. */
   showOriginalValues: ComponentProps<typeof HorrorD100CharacterView>['showOriginalValues'];
+  /** Whether the reader is the GM of the character's campaign, from the campaign role; a package's sheet reads it. */
+  readerIsGm: boolean;
 }
 
 /** What the window a character is edited in hands a sheet. */
 export type SheetEditorProps = Pick<
   ComponentProps<typeof FlexibleCharacterSheetEdit>,
   'character' | 'onSave' | 'onCancel' | 'onDirtyChange' | 'onDone'
->;
+> & {
+  /** Whether the editor is the GM of the character's campaign, from the campaign role; a package's sheet reads it. */
+  readerIsGm: boolean;
+};
 
 const VIEWS: Readonly<Record<GameSystem, (props: SheetViewProps) => ReactNode>> = {
   [GameSystem.FIFTH_EDITION]: ({ character, onEdit, onRoll, rollMode, onSpendHitDie }) => (
@@ -67,18 +75,44 @@ const EDITORS: Readonly<Record<GameSystem, (props: SheetEditorProps) => ReactNod
 };
 
 /**
- * The sheet a character of `system` is read on: the Flexible one for no
- * system, and for a value that is no system CozyVTT knows, which the window
- * shows as unsupported before it asks.
+ * The sheet a character whose system's entry is `entry` is read on: the
+ * system's own, the Flexible one for no system, and a package's laid out by
+ * its definition, which the entry must hold. A value that is no system the
+ * page holds never gets here: the window shows it as unsupported first
+ * (InstalledSystemSheet).
  */
-export function renderSheetView(system: string | null | undefined, props: SheetViewProps): ReactNode {
-  if (isBuiltInSystem(system)) return VIEWS[system](props);
-  return <FlexibleCharacterSheetView character={props.character} onEdit={props.onEdit} />;
+export function renderSheetView(entry: SystemEntry, props: SheetViewProps): ReactNode {
+  switch (entry.kind) {
+    case 'builtIn':
+      return VIEWS[entry.id](props);
+    case 'package': {
+      const { character, onEdit, onRoll, rollMode, readerIsGm } = props;
+      return <PackageSheetView character={character} entry={entry} onEdit={onEdit} onRoll={onRoll} rollMode={rollMode} readerIsGm={readerIsGm} />;
+    }
+    case 'none':
+      return <FlexibleCharacterSheetView character={props.character} onEdit={props.onEdit} />;
+  }
 }
 
-/** The sheet a character of `system` is edited on; the Flexible one as renderSheetView's. */
-export function renderSheetEditor(system: string | null | undefined, props: SheetEditorProps): ReactNode {
-  if (isBuiltInSystem(system)) return EDITORS[system](props);
-  const { character, onSave, onCancel, onDirtyChange, onDone } = props;
-  return <FlexibleCharacterSheetEdit character={character} onSave={onSave} onCancel={onCancel} onDirtyChange={onDirtyChange} onDone={onDone} />;
+/** The sheet a character whose system's entry is `entry` is edited on, as renderSheetView's. */
+export function renderSheetEditor(entry: SystemEntry, props: SheetEditorProps): ReactNode {
+  const { character, onSave, onCancel, onDirtyChange, onDone, readerIsGm } = props;
+  switch (entry.kind) {
+    case 'builtIn':
+      return EDITORS[entry.id](props);
+    case 'package':
+      return (
+        <PackageSheetEditor
+          character={character}
+          entry={entry}
+          onSave={onSave}
+          onCancel={onCancel}
+          onDirtyChange={onDirtyChange}
+          onDone={onDone}
+          readerIsGm={readerIsGm}
+        />
+      );
+    case 'none':
+      return <FlexibleCharacterSheetEdit character={character} onSave={onSave} onCancel={onCancel} onDirtyChange={onDirtyChange} onDone={onDone} />;
+  }
 }

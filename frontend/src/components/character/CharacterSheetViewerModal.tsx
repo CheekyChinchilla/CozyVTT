@@ -14,10 +14,12 @@ import { canEditCharacter, canEditCharacterIn, canRollAsCharacter } from '@/serv
 import { api } from '@/services/api';
 import type { Campaign, Character, CampaignMembership } from '@/types';
 import { gameSystemName, isBuiltInOrNoSystem } from '@/constants/game-systems';
+import { systemEntry } from '@/game-systems/registry';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 
 // The sheet of each game system
-import { renderSheetView } from '@/game-systems/sheetWindows';
-import { UnsupportedSystemSheet } from '../character-sheets/UnsupportedSystemSheet';
+import { renderSheetView, type SheetViewProps } from '@/game-systems/sheetWindows';
+import { InstalledSystemSheet } from '../character-sheets/InstalledSystemSheet';
 import { CharacterSheetErrorBoundary } from '../character-sheets/ErrorBoundary';
 import { RollModeControl } from '../character-sheets/RollModeControl';
 import { systemSupportsAdvantage, type RollMode } from '@/utils/rollModes';
@@ -70,6 +72,8 @@ export default function CharacterSheetViewerModal({
   onCharacterChanged,
 }: CharacterSheetViewerModalProps) {
   const { user } = useAuth();
+  // Drawn again when the page comes to hold a package, so the header names it.
+  useInstalledSystems();
   // Optional: this modal opens both from the campaign roster, where there is a
   // websocket, and from the character gallery, where there is not. Live updates
   // and click-to-roll are a bonus in the first case rather than a requirement.
@@ -141,6 +145,10 @@ export default function CharacterSheetViewerModal({
   // shown. The role is read as canEditCharacterIn reads it.
   const viewerRole = membership?.role ?? campaign?.userRole ?? campaign?.memberships?.find((m) => m.userId === user?.id)?.role;
   const showOriginalValues = character.userId === user?.id || viewerRole === 'GM';
+  // An installed package's sheet draws the parts for the GM alone to the
+  // campaign's GM, the ones nothing is written in yet too. The server decides
+  // who is sent them; this decides only what is drawn.
+  const readerIsGm = viewerRole === 'GM';
   const isGMEditingOtherCharacter =
     membership?.role === 'GM' && character.userId !== user?.id;
 
@@ -197,21 +205,21 @@ export default function CharacterSheetViewerModal({
     ? (index: number) => socket.emitHitDiceSpend({ characterId: character.id, index })
     : undefined;
 
-  // Render appropriate character sheet view based on game system
+  // The sheet of the character's game system. An installed package's is
+  // drawn once its definition is held; until then, and when it cannot be
+  // had, InstalledSystemSheet shows a loading state or the data read-only.
   const renderCharacterSheet = () => {
-    // A system CozyVTT no longer supports, or an installed package until the
-    // page draws a package's sheet: its data, read-only.
-    if (!isBuiltInOrNoSystem(character.gameSystem)) {
-      return <UnsupportedSystemSheet character={character} />;
-    }
-    return renderSheetView(character.gameSystem, {
+    const sheetProps: SheetViewProps = {
       character,
       onEdit: canEdit ? handleEdit : undefined,
       onRoll: rollHandler,
       rollMode,
       onSpendHitDie: spendHitDie,
       showOriginalValues,
-    });
+      readerIsGm,
+    };
+    if (isBuiltInOrNoSystem(character.gameSystem)) return renderSheetView(systemEntry(character.gameSystem), sheetProps);
+    return <InstalledSystemSheet character={character}>{(entry) => renderSheetView(entry, sheetProps)}</InstalledSystemSheet>;
   };
 
   // Portaled to the body, as Modal is: it is opened inside the roster, the
@@ -317,6 +325,7 @@ export default function CharacterSheetViewerModal({
           character={character}
           onClose={handleCloseEditor}
           onSaved={handleEditorSaved}
+          readerIsGm={readerIsGm}
         />
       )}
     </>

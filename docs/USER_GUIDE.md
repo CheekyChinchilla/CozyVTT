@@ -515,6 +515,13 @@ Importing a campaign archive that names that system makes a campaign with no sys
 
 **Unsupported system** is what the app shows wherever it names a game system it does not know. The sheet of such a character opens as a Flexible sheet that you can read but not change, under the line *This character was made for a game system CozyVTT no longer supports. Its data is kept; you can export or delete it.* A template's opens the same way, under the line *This template was made for a game system CozyVTT no longer supports. Its data is kept; you can delete it.* Since 1.7.0 the server neither stores nor sends such a system, so you should meet neither unless a page was left open across an upgrade; reload it.
 
+A character or template of a game system your administrator installed opens the same way, read-only, when its sheet cannot be drawn:
+
+| The line over the sheet | What it means |
+|---|---|
+| *This character was made for a game system that is not installed on this server, or that the server could not load. Its data is kept; you can export or delete it.* (for a template: *...; you can delete it.*) | The server has no such game system to send, or could not read the one it has. Ask your administrator. |
+| *The sheet of this character's game system, (its name), could not be loaded, so its data is shown as stored and cannot be changed here. Nothing has been changed.* | Your browser did not get the game system, or could not read it. Press **Try again**, or reload the page later. |
+
 ---
 
 ## The Asset Library

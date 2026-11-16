@@ -7,6 +7,7 @@
 
 import type { CampaignMap, GameSystem, SystemId } from '../types';
 import { NO_SYSTEM, builtInEntries, isBuiltInSystem, isKnownSystem, perSystem, systemEntry, type SystemTint } from '../game-systems/registry';
+import { PACKAGE_ID_PATTERN } from './sheetLimits';
 
 export { PACKAGE_TINTS } from '../game-systems/entry';
 export { packageShortLabel } from '../game-systems/installedSystems';
@@ -92,6 +93,16 @@ export function isSupportedOrNoSystem(code: unknown): boolean {
  */
 export function isBuiltInOrNoSystem(code: unknown): boolean {
   return !code || isGameSystem(code);
+}
+
+/**
+ * Whether `code` is a value an installed package's id can be: 3 to 40
+ * lowercase letters, digits and hyphens. The value of a system an older
+ * version had, written in capitals, is not, nor is a system CozyVTT ships;
+ * the page asks the server for no package by such a value.
+ */
+export function canNamePackage(code: unknown): code is string {
+  return typeof code === 'string' && !isBuiltInSystem(code) && PACKAGE_ID_PATTERN.test(code);
 }
 
 /** What a character, template or campaign with no game system is called. */

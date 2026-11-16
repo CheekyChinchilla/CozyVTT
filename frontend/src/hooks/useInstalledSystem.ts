@@ -16,7 +16,7 @@
  * other failure, a definition the page cannot read among them. Nothing is
  * fetched for a built-in system or none, nor while signed out.
  */
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import type { SystemEntry } from '@/game-systems/entry';
 import { isBuiltInSystem, isKnownSystem, systemEntry } from '@/game-systems/registry';
 import { heldDefinition, holdDefinition } from '@/game-systems/installedSystems';
@@ -40,24 +40,27 @@ export interface InstalledSystem {
   definitionMissing: boolean;
   /** Set when the definition could not be had for another reason, or the page cannot read it. */
   definitionError: boolean;
+  /** Fetches the definition again, as Try again does where it could not be had. */
+  retryDefinition: () => void;
 }
 
 export function useInstalledSystem(id: string | null): InstalledSystem {
   useInstalledSystems();
   const isPackage = id !== null && id !== '' && !isBuiltInSystem(id);
   const query = useGameSystemDefinitionQuery(isPackage ? id : null);
-  const { data } = query;
+  const { data, refetch } = query;
+  const retryDefinition = useCallback(() => { void refetch(); }, [refetch]);
   // A definition the cache kept, held again after the store was emptied on signing out.
   useEffect(() => {
     if (data && heldDefinition(data.id)?.checksum !== data.checksum) holdDefinition(data.id, data.checksum, data.definition);
   }, [data]);
 
-  if (!isPackage) return { entry: systemEntry(id), definitionLoading: false, definitionMissing: false, definitionError: false };
+  if (!isPackage) return { entry: systemEntry(id), definitionLoading: false, definitionMissing: false, definitionError: false, retryDefinition };
   const entry: SystemEntry | UnsupportedSystem = isKnownSystem(id)
     ? systemEntry(id)
     : { kind: 'unsupported', id, label: UNSUPPORTED_SYSTEM_LABEL };
   const definitionMissing = query.isError && apiErrorStatus(query.error) === 404;
   const definitionError = query.isError && !definitionMissing;
   const held = entry.kind === 'package' && entry.definition !== null;
-  return { entry, definitionLoading: !held && query.isLoading, definitionMissing, definitionError };
+  return { entry, definitionLoading: !held && query.isLoading, definitionMissing, definitionError, retryDefinition };
 }

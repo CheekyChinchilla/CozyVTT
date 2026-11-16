@@ -12,6 +12,7 @@
  */
 
 import type { PathLabel } from '@/utils/reapplyEdits';
+import { systemEntry } from '@/game-systems/registry';
 import type { PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
 import { fixedRowName, freeRowName, ownKeys, storedText } from './sheetValues';
 
@@ -68,4 +69,16 @@ export function packagePathLabels(definition: SystemPackage): PathLabel {
     }
     return null;
   };
+}
+
+/**
+ * What the sheet of a character or template on `gameSystem` calls its
+ * places, for a stale save's dialog: an installed package's labels, from the
+ * definition the page holds. Undefined for any other system, and for a
+ * package whose definition the page does not hold, whose changes are then
+ * named from their keys.
+ */
+export function sheetPathLabels(gameSystem: string | null | undefined): PathLabel | undefined {
+  const entry = systemEntry(gameSystem);
+  return entry.kind === 'package' && entry.definition !== null ? packagePathLabels(entry.definition) : undefined;
 }
