@@ -109,6 +109,38 @@ export const UNSUPPORTED_SYSTEM_TEMPLATE_NOTICE =
   'This template was made for a game system CozyVTT no longer supports. Its data is kept; you can delete it.';
 
 /**
+ * Why the page shows a sheet as stored, read-only, in place of the sheet of
+ * its game system:
+ * - `retired`: the value names no system CozyVTT has, nor can name a
+ *   package: a system an older version had, or one a file from elsewhere names;
+ * - `notInstalled`: a package the server has no definition of for this
+ *   reader (it answered 404): not installed here, or one it could not load;
+ * - `unreadable`: a package whose definition did not reach the page, or
+ *   reached it and could not be read here.
+ */
+export type UnsupportedSheetReason = 'retired' | 'notInstalled' | 'unreadable';
+
+/**
+ * The line over a sheet shown read-only for `reason`, naming a template as
+ * one. `systemName` is the package's name where the page has it, which only
+ * the `unreadable` line names: it is a stranger's text, shown as text.
+ */
+export function unsupportedSheetNotice(reason: UnsupportedSheetReason, isTemplate: boolean, systemName: string | null = null): string {
+  const subject = isTemplate ? 'template' : 'character';
+  const youCan = isTemplate ? 'you can delete it' : 'you can export or delete it';
+  switch (reason) {
+    case 'retired':
+      return isTemplate ? UNSUPPORTED_SYSTEM_TEMPLATE_NOTICE : UNSUPPORTED_SYSTEM_NOTICE;
+    case 'notInstalled':
+      return `This ${subject} was made for a game system that is not installed on this server, or that the server could not load. Its data is kept; ${youCan}.`;
+    case 'unreadable': {
+      const system = systemName ? `game system, ${systemName},` : 'game system';
+      return `The sheet of this ${subject}'s ${system} could not be loaded, so its data is shown as stored and cannot be changed here. Nothing has been changed.`;
+    }
+  }
+}
+
+/**
  * The name to show for a character's or campaign's game system: its label
  * (an installed package's name), Flexible for none, and Unsupported system
  * for a code the page cannot answer for.
