@@ -7,6 +7,8 @@ import { describe, it, expect, expectTypeOf, vi } from 'vitest';
 import type { CharacterData } from '@/types';
 import { GameSystem } from '@/types/gameSystem';
 import { FIFTH_EDITION_CONDITIONS, FIFTH_EDITION_EFFECTS } from '@/utils/conditions';
+import { clearInstalledSystems, holdListedSystems } from '../installedSystems';
+import { BUILT_IN_ROWS, exampleRow } from '@/test/examplePackage';
 import { NO_SYSTEM, GAME_CONTENT_NOTICES, SRD_CREATURES_SYSTEM, builtInEntries, isKnownSystem, perSystem, systemEntry } from '../registry';
 
 const IDS = ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100'];
@@ -79,6 +81,17 @@ describe('each entry', () => {
     expect(GAME_CONTENT_NOTICES[0].lines[0]).toMatch(/^This work includes material taken from the System Reference Document 5\.1/);
     expect(GAME_CONTENT_NOTICES[1].lines[1]).toBe('This product is based on the following Licensed Material:');
     expect(GAME_CONTENT_NOTICES[2].lines[3]).toBe("CozyVTT's Horror d100 sheet follows this document's rules for a character, in CozyVTT's own words.");
+  });
+
+  // An installed package's notice is its own, shown apart in About CozyVTT;
+  // these are CozyVTT's credits, which the backend holds to its notices file.
+  it('lists the credits of the built-in systems alone, with a package installed', () => {
+    holdListedSystems([...BUILT_IN_ROWS, exampleRow()]);
+    try {
+      expect(GAME_CONTENT_NOTICES.map((notice) => notice.system)).toEqual(['5E (SRD 5.1)', 'Fantasy d20 (ORC)', 'Horror d100']);
+    } finally {
+      clearInstalledSystems();
+    }
   });
 
   it('lists the starting sheets a new character is offered', () => {

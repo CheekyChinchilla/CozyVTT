@@ -86,6 +86,10 @@ CozyVTT's code is under the AGPL-3.0. The rules it expresses in the files listed
 
 If you use our Licensed Material in your own published works, please credit us as follows: CozyVTT, © 2026 CozyVTT Development Team, https://github.com/CheekyChinchilla/CozyVTT.
 
+## Game systems an administrator installs
+
+An administrator can install further game systems on an instance as packages (see [docs/GAME_SYSTEM_PACKAGES.md](docs/GAME_SYSTEM_PACKAGES.md)). A package is its author's content, not part of CozyVTT, and this file does not cover it. Each package carries its own licence name and notice, and **About CozyVTT** shows them to anyone signed in, under **Installed game systems** after CozyVTT's own credits, as plain text exactly as the package gives them.
+
 ## Scope
 
 The game content named here is not offered under the AGPL-3.0: SRD material stays under CC-BY-4.0, and ORC Licensed Material under the ORC License. CozyVTT's own code is under the AGPL-3.0. The files that hold material under the ORC License are listed in [Files that hold ORC material](docs/GAME_SYSTEMS.md#files-that-hold-orc-material), and each that can hold a comment says so at its top.
