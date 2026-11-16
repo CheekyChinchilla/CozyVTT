@@ -13,7 +13,7 @@
 import React, { type ReactNode } from 'react';
 import type { PackageColumn, PackageTableSection } from '@/utils/rules/packageDefinition';
 import type { PackageRowRef } from '@/utils/rules/packageSheet';
-import { numberText, optionLabel, ownKeys, storedNumber, storedText, type SheetReading } from '../sheetValues';
+import { fixedRowName, freeRowName, numberText, optionLabel, ownKeys, storedNumber, storedText, type SheetReading } from '../sheetValues';
 import { rollExpression, rollPurpose } from '../rolls';
 import { RollButton } from '../RollButton';
 import { Ticked } from '../Ticked';
@@ -33,26 +33,25 @@ interface Row {
 
 function fixedRows(section: PackageTableSection, reading: SheetReading): Row[] {
   const stored = ownKeys(reading.stored.get(section.id));
-  const labelColumns = section.columns.filter((column) => column.type === 'label');
-  return (section.fixedRows ?? []).map((row) => {
-    const labels = ownKeys(row.labels);
-    const name = labelColumns.map((column) => storedText(labels.get(column.id))).filter((text) => text.trim() !== '').join(' ');
-    return { key: row.id, cells: ownKeys(stored.get(row.id)), labels, name: name || section.title, ref: { table: section.id, row: row.id } };
-  });
+  return (section.fixedRows ?? []).map((row) => ({
+    key: row.id,
+    cells: ownKeys(stored.get(row.id)),
+    labels: ownKeys(row.labels),
+    name: fixedRowName(section, row),
+    ref: { table: section.id, row: row.id },
+  }));
 }
 
 function freeRows(section: PackageTableSection, reading: SheetReading): Row[] {
   const stored = reading.stored.get(section.id);
   if (!Array.isArray(stored)) return [];
-  const firstText = section.columns.find((column) => column.type === 'text');
   const seen = new Set<string>();
   return stored.map((entry: unknown, index) => {
     const cells = ownKeys(entry);
     const id = cells.get('id');
     const ref = typeof id === 'string' && !seen.has(id) ? { table: section.id, row: id } : null;
     if (typeof id === 'string') seen.add(id);
-    const text = firstText ? storedText(cells.get(firstText.id)).trim() : '';
-    return { key: String(index), cells, labels: new Map(), name: text || `${section.title} ${index + 1}`, ref };
+    return { key: String(index), cells, labels: new Map(), name: freeRowName(section, cells, index), ref };
   });
 }
 

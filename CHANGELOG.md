@@ -26,6 +26,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **Create Map in a Fantasy d20 campaign starts on the Alternating diagonal rule, the system's default.** It started on Flat in every campaign. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
+- **Each entry box in a Flexible sheet's list is named for screen readers.** A screen reader read out only its placeholder, and now says the list's title and the entry's place, such as "Inventory, entry 2".
+
 ## [1.7.0] - 2026-11-12
 
 ### Upgrading from 1.6.0

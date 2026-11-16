@@ -1,5 +1,9 @@
 /**
  * List Editor Component
+ *
+ * The Flexible sheet's list, and an installed game system's list, whose
+ * stored entry is the same: an id, a text and, in a list with checkboxes, a
+ * tick.
  */
 
 import React from 'react';
@@ -14,19 +18,20 @@ import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../../../ListLimitNot
 interface ListEditorProps {
   section: ListSection;
   onUpdate: (updates: Partial<ListSection>) => void;
+  /** Whether each entry has a tick; true unless said otherwise. An entry added to a list without is stored with none. */
+  checkable?: boolean;
+  /** The most entries the server keeps in this list: a Flexible sheet's unless said otherwise. */
+  max?: number;
 }
 
-export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate }) => {
-  // The server keeps at most FLEXIBLE_MAX_ROWS entries in a list section, so
-  // Add Item turns off there.
-  const itemsFull = listIsFull(section.items, FLEXIBLE_MAX_ROWS);
+export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, checkable = true, max = FLEXIBLE_MAX_ROWS }) => {
+  // The server keeps at most `max` entries in the list, so Add Item turns
+  // off there.
+  const itemsFull = listIsFull(section.items, max);
+  const listName = section.title.trim() || 'List';
   const addItem = () => {
     if (itemsFull) return;
-    const newItem = {
-      id: generateId(),
-      text: '',
-      checked: false,
-    };
+    const newItem = checkable ? { id: generateId(), text: '', checked: false } : { id: generateId(), text: '' };
     onUpdate({ items: [...section.items, newItem] });
   };
 
@@ -60,26 +65,29 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate }) => 
                     <GripVertical className="w-5 h-5 text-stone-gray" />
                   </div>
 
-                  <button
-                    onClick={() =>
-                      updateItem(item.id, { checked: !item.checked })
-                    }
-                    aria-label={`${item.text.trim() || `Entry ${index + 1}`} done`}
-                    aria-pressed={item.checked === true}
-                    className="shrink-0"
-                  >
-                    {item.checked ? (
-                      <CheckSquare className="w-5 h-5 text-brand-ink" />
-                    ) : (
-                      <Square className="w-5 h-5 text-stone-gray" />
+                  {checkable && (
+                    <button
+                      onClick={() =>
+                        updateItem(item.id, { checked: !item.checked })
+                      }
+                      aria-label={`${item.text.trim() || `Entry ${index + 1}`} done`}
+                      aria-pressed={item.checked === true}
+                      className="shrink-0"
+                    >
+                      {item.checked ? (
+                        <CheckSquare className="w-5 h-5 text-brand-ink" />
+                      ) : (
+                        <Square className="w-5 h-5 text-stone-gray" />
+                      )}
+                    </button>
                   )}
-                </button>
 
                 <input
                   type="text"
                   value={item.text}
                   onChange={(e) => updateItem(item.id, { text: e.target.value })}
                   maxLength={SHEET_SHORT_TEXT_MAX}
+                  aria-label={`${listName}, entry ${index + 1}`}
                   className="min-w-0 flex-1 bg-transparent border-none focus:outline-hidden text-warm-gray"
                   placeholder="Enter item text..."
                 />
@@ -110,7 +118,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate }) => 
         <Plus className="w-4 h-4" />
         Add Item
       </button>
-      <ListLimitNote full={itemsFull} max={FLEXIBLE_MAX_ROWS} />
+      <ListLimitNote full={itemsFull} max={max} />
     </div>
   );
 };

@@ -10,6 +10,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { reapplyEdits, withChoices, describePath, describeValue } from '../reapplyEdits';
+import { packagePathLabels } from '@/components/character-sheets/package/pathLabels';
+import { examplePackage } from '@/test/examplePackage';
 
 type Sheet = Record<string, unknown>;
 
@@ -149,6 +151,58 @@ describe('describePath', () => {
   // property every object has found Object's function.
   it('names a field called constructor in words, as any other', () => {
     expect(describePath(['constructor', 'toString'], {})).toBe('Constructor › To string');
+  });
+});
+
+// A sheet of an installed game system is keyed by the package's ids, which
+// are not the words a player reads: the conflict names each part as the
+// sheet labels it.
+describe('describePath with the labels of an installed game system', () => {
+  const labels = packagePathLabels(examplePackage());
+
+  it('names a stale save\'s conflicts by the sheet\'s labels', () => {
+    const opened = {
+      veteran: false, story: 'Came ashore.', gm_notes: 'Owes the harbour.',
+      trades: { caulk: { value: 30 } }, tools: [{ id: 't1', tool: 'Adze', edge: 1 }, { id: 't2', edge: 2 }],
+      cargo: [{ id: 'c1', text: 'Tar', checked: false }],
+      strain: { current: 2 },
+    };
+    const edited = {
+      veteran: true, story: 'Came ashore in spring.', gm_notes: 'Owes the chandler.',
+      trades: { caulk: { value: 35 } }, tools: [{ id: 't1', tool: 'Adze', edge: 4 }, { id: 't2', edge: 5 }],
+      cargo: [{ id: 'c1', text: 'Tar', checked: true }],
+      strain: { current: 3 },
+    };
+    const latest = {
+      veteran: true, story: 'Came ashore in autumn.', gm_notes: 'Owes nobody.',
+      trades: { caulk: { value: 40 } }, tools: [{ id: 't1', tool: 'Adze', edge: 6 }, { id: 't2', edge: 7 }],
+      cargo: [{ id: 'c1', text: 'Tar', checked: false }],
+      strain: { current: 4 },
+    };
+    const result = reapplyEdits<Sheet>(opened, edited, latest);
+
+    expect(result.conflicts.map((conflict) => describePath(conflict.path, result.merged, labels))).toEqual([
+      'Story so far',
+      "GM's notes",
+      'Trades › Caulk › Value',
+      'Tools › Adze › Edge',
+      'Tools › Tools 2 › Edge',
+      'Strain › Current',
+    ]);
+    expect(result.applied.map((edit) => describePath(edit.path, result.merged, labels))).toEqual(['Cargo › Tar › Checked']);
+  });
+
+  it('names a field and a cell by their labels where the words of their ids differ', () => {
+    expect(describePath(['veteran'], {}, labels)).toBe('Sailed through a great storm');
+    expect(describePath(['veteran'], {})).toBe('Veteran');
+    expect(describePath(['trades', 'forecast', 'practised'], {}, labels)).toBe('Trades › Forecast › Practised');
+  });
+
+  it('falls back to the words of a key the package does not have', () => {
+    expect(describePath(['themeColor'], {}, labels)).toBe('Theme color');
+    expect(describePath(['retired_part', 'current'], {}, labels)).toBe('Retired part › Current');
+    expect(describePath(['trades', 'mend_sails', 'value'], {}, labels)).toBe('Trades › Mend sails › Value');
+    expect(describePath(['toString', 0], { toString: [{}] }, labels)).toBe('To string › Entry 1');
   });
 });
 

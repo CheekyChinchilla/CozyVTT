@@ -11,7 +11,7 @@
  */
 
 import type { FormulaValue } from '@/utils/formula';
-import type { PackageOption, PackageSection, SystemPackage } from '@/utils/rules/packageDefinition';
+import type { PackageFixedRow, PackageOption, PackageSection, PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
 import type { PackageSheetValues } from '@/utils/rules/packageSheet';
 
 /** What the sheet shows where a number comes to nothing. */
@@ -62,6 +62,24 @@ export function optionLabel(options: readonly PackageOption[], stored: unknown):
   if (typeof stored !== 'string') return '';
   for (const option of options) if (option.id === stored) return option.label;
   return '';
+}
+
+/** What a row the package fixes in a table is called: the texts of its label columns, or the table's title where they are empty. */
+export function fixedRowName(section: PackageTableSection, row: PackageFixedRow): string {
+  const labels = ownKeys(row.labels);
+  const name = section.columns
+    .filter((column) => column.type === 'label')
+    .map((column) => storedText(labels.get(column.id)))
+    .filter((text) => text.trim() !== '')
+    .join(' ');
+  return name || section.title;
+}
+
+/** What a row a player added to a table is called: the text of its first text column, or the table's title and the row's place. */
+export function freeRowName(section: PackageTableSection, cells: ReadonlyMap<string, unknown>, index: number): string {
+  const firstText = section.columns.find((column) => column.type === 'text');
+  const text = firstText ? storedText(cells.get(firstText.id)).trim() : '';
+  return text || `${section.title} ${index + 1}`;
 }
 
 /** A part of a sheet: a field, or a section that is no group. Either may be marked for the GM alone. */

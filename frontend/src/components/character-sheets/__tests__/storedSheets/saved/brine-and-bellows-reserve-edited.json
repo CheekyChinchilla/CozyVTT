@@ -1,0 +1,19 @@
+{
+  "name": "Wren Tallow",
+  "playerName": "Ines",
+  "reserve": {
+    "current": 2,
+    "maximum": 8,
+    "temporary": 1
+  },
+  "cargo": [
+    {
+      "id": "id-1",
+      "text": "Tar"
+    },
+    {
+      "id": "id-2",
+      "text": ""
+    }
+  ]
+}
