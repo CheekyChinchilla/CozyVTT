@@ -892,7 +892,7 @@ export const mySystem: BuiltInSystemEntry = {
 };
 ```
 
-> The entry type is exhaustive, and so are `BUILT_IN` and `perSystem`, so TypeScript forces every line of this. The entry is all it takes to make the system **selectable**: `constants/game-systems.ts` builds `GAME_SYSTEM_LABELS`, `GAME_SYSTEM_SHORT_LABELS`, `GAME_SYSTEM_TINTS`, `GAME_SYSTEM_DESCRIPTIONS` and `GAME_SYSTEM_OPTIONS` from the entries, and `GAME_SYSTEM_OPTIONS` is what New Campaign, New Character, New Template and the Character Templates page's filter list.
+> The entry type is exhaustive, and so are `BUILT_IN` and `perSystem`, so TypeScript forces every line of this. The entry is all it takes to make the system **selectable**: `constants/game-systems.ts` builds `GAME_SYSTEM_LABELS`, `GAME_SYSTEM_SHORT_LABELS`, `GAME_SYSTEM_TINTS` and `GAME_SYSTEM_DESCRIPTIONS` from the entries, and the registry's `offeredSystems()`, the built-in entries and then each enabled installed package, is what Create Campaign, New Character, New Character Template and the Character Templates page's filter list.
 
 The registry is loaded with the sign-in page, which names the systems in **About CozyVTT**. Keep an entry to plain values: nothing it imports may import the registry back, a component or `constants/game-systems.ts`. What an entry takes from elsewhere is in a file that imports nothing that runs, as the condition lists are (`conditionLists.ts` beside the entries) and the credits (`constants/gameContentNotices.ts`), so the registry loads whichever file a page imports first.
 
@@ -960,7 +960,7 @@ rules check; per-system sanity belongs in the editor.
 
 A system is a feature self-hosters choose by name, so these change with it, in the same pull request:
 
-- **This guide:** the count of systems in the first paragraph, and the system in the per-system tables (initiative, hit points). `backend/src/__tests__/documentedFacts.test.ts` fails until the count matches the entries of the frontend's registry, which `GAME_SYSTEM_OPTIONS` lists.
+- **This guide:** the count of systems in the first paragraph, and the system in the per-system tables (initiative, hit points). `backend/src/__tests__/documentedFacts.test.ts` fails until the count matches the entries of the frontend's registry, which `offeredSystems()` lists first.
 - **`README.md`:** the **Character Sheets** list and the **Game Systems** table.
 - **`docs/USER_GUIDE.md`:** a section under **Character Sheets by Game System**. **`docs/PLAYER_GUIDE.md`:** the systems table under **Step 1: Start a New Character**, and the table under **Rolling Your Own Initiative**.
 - **`CHANGELOG.md`:** an **Added** entry, and the database change under **Upgrading** ([The stored value](#the-stored-value)). **`docs/api-changes/unreleased.md`**, the file for the release ahead: the new value, which a script can now send and receive as a `gameSystem`.

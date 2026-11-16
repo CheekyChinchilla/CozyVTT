@@ -301,7 +301,7 @@ describe('the game systems named in the guides', () => {
   const entries = registry.slice(registry.indexOf('const BUILT_IN:'));
   /**
    * The systems the creation lists offer, which are the registry's entries
-   * (GAME_SYSTEM_OPTIONS in constants/game-systems.ts lists every one): a
+   * (offeredSystems in the registry lists every one first): a
    * commented-out entry starts with //, not with its system.
    */
   const selectable = [...entries.slice(0, entries.indexOf('};')).matchAll(/^\s*\[GameSystem\.(\w+)\]:/gm)].map((m) => m[1]);

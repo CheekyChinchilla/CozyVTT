@@ -33,23 +33,6 @@ export const GAME_SYSTEM_TINTS: Record<GameSystem, SystemTint> = perSystem((entr
 export const GAME_SYSTEM_DESCRIPTIONS: Record<GameSystem, string> = perSystem((entry) => entry.description);
 
 /**
- * Options array for form selects
- */
-export interface GameSystemOption {
-  value: GameSystem;
-  label: string;
-  shortLabel: string;
-  description: string;
-}
-
-export const GAME_SYSTEM_OPTIONS: GameSystemOption[] = builtInEntries().map((entry) => ({
-  value: entry.id,
-  label: entry.label,
-  shortLabel: entry.shortLabel,
-  description: entry.description,
-}));
-
-/**
  * Get display label for a game system
  * @param gameSystem - The game system enum value
  * @param useShort - Whether to use short label (default: false)
@@ -169,6 +152,23 @@ export function gameSystemName(gameSystem: SystemId | null | undefined): string 
  */
 export function playedGameSystem(gameSystem: SystemId | null | undefined): SystemId | null {
   return gameSystem && isKnownSystem(gameSystem) ? gameSystem : null;
+}
+
+/**
+ * The game system a character must have to be made in, or join, a campaign
+ * of `campaignSystem`: the campaign's own when it is a built-in system or
+ * an installed package's id, whether or not the page holds the package (a
+ * disabled one is not listed, and its definition is fetched for a sheet
+ * made there). The server compares the stored values
+ * (utils/gameSystemCompatibility.ts), and for these the answers agree.
+ *
+ * Any other value is answered as none, where the server would ask for a
+ * character of that value. No campaign holds one: the server refuses such
+ * a value on input, an archive naming one imports with no system, and
+ * 1.7.0's migration cleared the one value older versions could store.
+ */
+export function campaignCharacterSystem(campaignSystem: SystemId | null | undefined): SystemId | null {
+  return canNamePackage(campaignSystem) ? campaignSystem : playedGameSystem(campaignSystem);
 }
 
 /**

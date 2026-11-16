@@ -30,4 +30,13 @@ describe('the game system requests', () => {
     expect(get).toHaveBeenLastCalledWith('/api/game-systems/a%2Fb%3Fc/definition');
     expect(JSON.stringify(get.mock.calls)).not.toMatch(/If-None-Match/i);
   });
+
+  // A preset's name comes from a package: it is one part of the path, whatever it holds.
+  it('ask for a starting sheet by its system and name, each written into the path as a part of it', async () => {
+    const get = vi.spyOn(client, 'get').mockResolvedValue({ data: { name: 'Blank sheet', description: '', gameSystem: EXAMPLE_ID, data: {} } });
+    await api.getStarterSheet(EXAMPLE_ID, 'pilot');
+    expect(get).toHaveBeenLastCalledWith(`/api/characters/templates/${EXAMPLE_ID}/pilot`);
+    await api.getStarterSheet('a/b', 'x/../y?z');
+    expect(get).toHaveBeenLastCalledWith('/api/characters/templates/a%2Fb/x%2F..%2Fy%3Fz');
+  });
 });

@@ -366,6 +366,10 @@ One account can have up to 1,000 characters, copies included. Past that, creatin
 
 Click **Create Character** to open the character creation dialog. Choose your **Game System** first — this determines which character sheet you'll fill out.
 
+The game systems are the three CozyVTT comes with, then any your administrator installed and enabled, by name. Choosing a **Campaign** in the dialog sets the game system to the campaign's. A game system's starting sheets are offered under **Character Template**, the blank sheet first; an installed game system's are listed once they have loaded, and if they cannot be loaded the dialog says so and creates nothing. See [Step 1: Start a New Character](PLAYER_GUIDE.md#step-1-start-a-new-character).
+
+If an administrator updated the game system while the character was being made, nothing is saved and the dialog shows "This game system was updated while your change was being saved. Nothing was saved. Try again." Press **Create Character** again. The same message can answer **Copy/Duplicate**, **Use** on a template, and publishing a template.
+
 *Screenshot pending — New character dialog with game system selector.*
 
 Give the character a name and click **Create Character**. The dialog closes, **Character created successfully!** appears, and the new character is added to your Characters page. Choose **Edit Character** from its card's menu (**⋮**) to fill in the sheet in the **Character Editor**.
@@ -396,24 +400,24 @@ You can also click **Export** in the editor header at any time to download a JSO
 
 A template is a starter sheet somebody has already filled in and shared. If you're new to a system — or your GM has prepared something for you — starting from one saves you a blank page.
 
-Open **Character Templates** from the dashboard. Every template on the instance is listed; filter by game system, search by name, or tick **Only mine** to see just your own.
+Open **Character Templates** from the dashboard. Every template on the instance is listed; filter by game system (the three CozyVTT comes with, any your administrator installed and enabled, and Flexible), search by name, or tick **Only mine** to see just your own.
 
 **Using one.** Click **Use** on any template. That creates a character that belongs entirely to you — you can rename it and change anything you like, and the original template is untouched. Whoever published it has no control over your character.
 
 **Publishing one.** There are four ways:
 
-- **New Template** on the templates page, which starts from a blank sheet for the system you pick
-- **Save as Template** in the character editor, which publishes the sheet you're looking at. The character's picture goes with it only if it is a global asset; a picture you uploaded yourself is left out, and a message says so (see the note on template images below)
+- **New Template** on the templates page, which starts from a blank sheet for the system you pick. A game system your administrator installed is offered while it is enabled
+- **Save as Template** in the character editor, which publishes the sheet you're looking at. The character's picture goes with it only if it is a global asset; a picture you uploaded yourself is left out, and a message says so (see the note on template images below). A sheet of a game system your administrator has disabled cannot be saved as a template: the window says so and **Publish Template** stays greyed out
 - while creating a character, if you want to keep the character and share it at the same time
 - **Import** on the templates page, which publishes a character JSON file as a template
 
-Templates you publish are visible to everyone on your instance, so a template never keeps the player's name, and a Horror d100 character's GM's Notes are left out. You can edit or delete your own at any time while you have an account; if you delete your account, they stay in the library for everyone, no longer linked to you. One account can publish up to 500 templates; past that, publishing another says so, and deleting one you no longer need makes room.
+Templates you publish are visible to everyone on your instance, so a template never keeps the player's name, and a Horror d100 character's GM's Notes, like the GM-only parts of an installed game system's sheet, are left out. You can edit or delete your own at any time while you have an account; if you delete your account, they stay in the library for everyone, no longer linked to you. One account can publish up to 500 templates; past that, publishing another says so, and deleting one you no longer need makes room.
 
 **Editing one.** The pencil on one of your templates opens **Edit Template**, with the name and description at the top and the sheet below. **Save Details** saves the name and description and closes the dialog; the sheet's own **Save** saves the sheet, and the dialog stays open showing it. If the sheet has changes you haven't saved, closing the dialog asks first, and **Save Details** keeps it open so you can save them. The template's sheet has no token picture box, because a template's picture has to be a global asset (see the note below).
 
 If someone else saved the template while you had it open, such as a template editor tidying it, your save is refused so that it cannot put the older version back. For the sheet, a box headed **This template has changed** lists your changes, already put onto the newest version, and works as it does for a character (see [The Character Editor](#the-character-editor)): **Save my changes** saves them, **Keep editing** goes back without saving. For **Save Details**, if the other person changed the name or description too, a message under the name says what it is now called, and pressing **Save Details** again saves yours in its place; otherwise yours is saved straight away.
 
-**Importing from another instance.** The **Import** button accepts any character JSON — one you exported from this instance, one you wrote yourself, or one exported from a *different* CozyVTT server. That last case is the useful one: export a character from wherever you built it, bring the file to a new instance, and publish it there for that group to copy. Character exports and templates hold the same thing — a sheet plus a game system — so no conversion is involved. You'll see a preview before anything is published, and you can set the name and description at that point. A file made for a game system this instance doesn't have is refused when you choose it, with the message "This character is for a game system this CozyVTT does not have."
+**Importing from another instance.** The **Import** button accepts any character JSON — one you exported from this instance, one you wrote yourself, or one exported from a *different* CozyVTT server. That last case is the useful one: export a character from wherever you built it, bring the file to a new instance, and publish it there for that group to copy. Character exports and templates hold the same thing — a sheet plus a game system — so no conversion is involved. You'll see a preview before anything is published, and you can set the name and description at that point. A file made for a game system this instance doesn't have is refused when you choose it, with the message "This character is for a game system this CozyVTT does not have." A file of a game system your administrator installed is refused the same way, even on a server that has it.
 
 > **A note on template images.** A template's picture has to be a **global** asset, because everyone who can see the template needs to be able to load it — a personal asset would show as broken for everyone but you. If you don't have permission to upload global assets, pick an existing global one or leave the image blank.
 

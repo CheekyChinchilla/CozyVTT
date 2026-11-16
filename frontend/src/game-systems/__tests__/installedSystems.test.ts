@@ -8,7 +8,7 @@ import {
   clearInstalledSystems, heldDefinition, holdDefinition, holdListedSystems, installedSystemsVersion, listedSystem,
   packageShortLabel, subscribeInstalledSystems,
 } from '../installedSystems';
-import { NO_SYSTEM, isBuiltInSystem, isKnownSystem, systemEntry } from '../registry';
+import { NO_SYSTEM, isBuiltInSystem, isKnownSystem, offeredSystems, systemEntry } from '../registry';
 import { BUILT_IN_ROWS, EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
 beforeEach(() => clearInstalledSystems());
@@ -33,6 +33,17 @@ describe('the installed systems', () => {
     for (const other of ['another-game', 'constructor', '__proto__', 'toString', null, undefined, '']) {
       expect(systemEntry(other)).toBe(NO_SYSTEM);
     }
+  });
+
+  // The list is the server's, but a row is held only by an id a package can have.
+  it('drop a listed row whose id no package can have', () => {
+    holdListedSystems([...BUILT_IN_ROWS, exampleRow(), exampleRow({ id: '../admin' }), exampleRow({ id: 'Upper-Case' }), exampleRow({ id: 'ab' })]);
+    expect(listedSystem(EXAMPLE_ID)).toBeDefined();
+    for (const id of ['../admin', 'Upper-Case', 'ab']) {
+      expect(listedSystem(id)).toBeUndefined();
+      expect(isKnownSystem(id)).toBe(false);
+    }
+    expect(offeredSystems().map((entry) => entry.id)).toEqual(['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100', EXAMPLE_ID]);
   });
 
   it('leave the built-in rows to the built-in entries', () => {

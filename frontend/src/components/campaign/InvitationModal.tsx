@@ -11,7 +11,7 @@ import type { CampaignInvitation, CharacterSummary } from '@/types';
 import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
 import { Modal } from '@/components/ui';
 import { apiErrorMessage } from '@/utils/errors';
-import { gameSystemName, playedGameSystem } from '@/constants/game-systems';
+import { campaignCharacterSystem, gameSystemName } from '@/constants/game-systems';
 import { systemsCompatible } from '@/utils/gameSystemCompatibility';
 
 interface InvitationModalProps {
@@ -44,7 +44,7 @@ export default function InvitationModal({
 
         // Unassigned characters the server will let join this campaign
         const compatible = response.characters.filter(
-          (char: CharacterSummary) => !char.campaignId && systemsCompatible(char.gameSystem, playedGameSystem(invitation.campaign?.gameSystem))
+          (char: CharacterSummary) => !char.campaignId && systemsCompatible(char.gameSystem, campaignCharacterSystem(invitation.campaign?.gameSystem))
         );
 
         setCharacters(compatible);

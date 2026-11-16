@@ -11,7 +11,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { Plus, LogOut, Loader2, RefreshCw, Upload } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import characterService from '@/services/character.service';
-import { useCampaignsQuery, useCharactersQuery, queryKeys, toCharacterSummary } from '@/hooks/queries';
+import { useCampaignsQuery, useCharactersQuery, queryKeys, refetchGameSystemsAfterRefusal, toCharacterSummary } from '@/hooks/queries';
 import CharacterCard from '@/components/character/CharacterCard';
 import NewCharacterModal, { type TemplatePublishFailure } from '@/components/character/NewCharacterModal';
 import DeleteCharacterModal from '@/components/character/DeleteCharacterModal';
@@ -106,6 +106,7 @@ export default function CharactersPage() {
       showSuccess(`${character.name} copied successfully`);
     } catch (err) {
       showToast(apiErrorMessage(err) || 'Failed to copy character', 'error');
+      void refetchGameSystemsAfterRefusal(queryClient, err, character.gameSystem);
     }
   };
 

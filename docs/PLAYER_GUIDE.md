@@ -97,6 +97,9 @@ Ask your GM which system you're playing:
 | Fantasy d20 (ORC) | Tactical fantasy with three actions a turn, proficiency ranks and four degrees of success |
 | Horror d100 | Investigative horror on percentile dice, with Sanity and rolls from your characteristics |
 | Flexible | Homebrew or rules-light systems |
+| A game system your administrator installed | Listed by its name after the three above, when your administrator has installed and enabled it |
+
+If you choose a **Campaign** in the dialog, the game system is the campaign's and cannot be changed. Each game system offers its starting sheets under **Character Template**: a blank sheet first, then any ready-made characters. For a game system your administrator installed, these are the starting sheets it comes with, listed once they have loaded. If they cannot be loaded, the dialog says so and **Create Character** stays greyed out; unless the server said it has no such game system, **Try again** fetches them again.
 
 *Screenshot pending — New character dialog with game system options.*
 

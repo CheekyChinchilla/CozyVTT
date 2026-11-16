@@ -1227,7 +1227,7 @@ class ApiClient {
     templateName: string
   ): Promise<{ name: string; description: string; gameSystem: string | null; data: Record<string, unknown> }> {
     const response = await this.client.get(
-      `/api/characters/templates/${gameSystem}/${templateName}`
+      `/api/characters/templates/${encodeURIComponent(gameSystem)}/${encodeURIComponent(templateName)}`
     );
     return response.data;
   }

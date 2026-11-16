@@ -3,14 +3,18 @@
  * their names, their lines and their order.
  */
 import { it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render as renderInDom, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import NewCharacterModal from '../NewCharacterModal';
 import type { GameSystem } from '@/types';
 
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-1', platformRole: 'USER' }, authenticated: true }) }));
 vi.mock('@/services/api', () => {
   const api = { listCampaigns: () => Promise.resolve({ campaigns: [] }) };
   return { default: api, api };
 });
+
+const render = (node: React.ReactNode) => renderInDom(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>);
 
 /** Each starting sheet offered, as the name the server is asked for, the label and the line under it. */
 function offered(): string[][] {

@@ -12,14 +12,14 @@ import { useNavigate } from 'react-router';
 import { Home, Plus, Search, X, Loader2, Pencil, Trash2, Copy, Upload, User as UserIcon } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
-import { useCharacterTemplatesQuery, storeCharacterInList } from '@/hooks/queries';
+import { useCharacterTemplatesQuery, refetchGameSystemsAfterRefusal, storeCharacterInList } from '@/hooks/queries';
 import { useToast } from '@/contexts/ToastContext';
 import api from '@/services/api';
 import type { CharacterTemplate, CharacterTemplateSummary } from '@/types';
 import { canModifyTemplate } from '@/utils/templatePermissions';
 import { apiErrorMessage } from '@/utils/errors';
-import { FLEXIBLE_SYSTEM_LABEL, GAME_SYSTEM_OPTIONS, UNSUPPORTED_SYSTEM_LABEL, isSupportedOrNoSystem } from '@/constants/game-systems';
-import { isKnownSystem, systemEntry } from '@/game-systems/registry';
+import { FLEXIBLE_SYSTEM_LABEL, UNSUPPORTED_SYSTEM_LABEL, isSupportedOrNoSystem } from '@/constants/game-systems';
+import { isKnownSystem, offeredSystems, systemEntry } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/common/EmptyState';
@@ -29,7 +29,7 @@ import CharacterTemplateEditorModal from '@/components/character/CharacterTempla
 import ImportCharacterModal from '@/components/character/ImportCharacterModal';
 
 export default function CharacterTemplatesPage() {
-  // Names an installed package's templates once the list of systems arrives.
+  // Names an installed package's templates, and filters by it, once the list of systems arrives.
   useInstalledSystems();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -91,6 +91,7 @@ export default function CharacterTemplatesPage() {
     } catch (err) {
       // The server says why, such as an account already at its most characters.
       showToast(apiErrorMessage(err) || 'Failed to create a character from this template', 'error');
+      void refetchGameSystemsAfterRefusal(queryClient, err, summary.gameSystem);
     } finally {
       setUsingId(null);
     }
@@ -187,9 +188,10 @@ export default function CharacterTemplatesPage() {
               className="input-cozy lg:w-64"
             >
               <option value="">All game systems</option>
-              {GAME_SYSTEM_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
+              {/* The built-in systems, then each enabled package the server lists. */}
+              {offeredSystems().map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
                 </option>
               ))}
               <option value="flexible">Flexible (No System)</option>

@@ -78,6 +78,17 @@ describe('InvitationModal', () => {
     clearInstalledSystems();
   });
 
+  // A disabled package is not listed, and the page holds it only once a
+  // sheet on it was opened; the server still takes the package's characters
+  // into a campaign already on it, and no others.
+  it('offers a campaign on a package the page does not hold only characters of that package', async () => {
+    expect(await offered(EXAMPLE_ID)).toEqual(['Pilot']);
+  });
+
+  it('offers a character of one package no campaign on another', async () => {
+    expect(await offered('tide-and-tallow')).toEqual([]);
+  });
+
   // A failed load showed "No compatible characters available", as if the
   // player had none, and wrote the reason to the console alone.
   it('says the characters could not be loaded, and why', async () => {

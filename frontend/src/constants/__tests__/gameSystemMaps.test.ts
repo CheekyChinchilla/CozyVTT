@@ -6,7 +6,6 @@ import { describe, it, expect } from 'vitest';
 import {
   GAME_SYSTEM_DESCRIPTIONS,
   GAME_SYSTEM_LABELS,
-  GAME_SYSTEM_OPTIONS,
   GAME_SYSTEM_SHORT_LABELS,
   GAME_SYSTEM_TINTS,
   gameSystemName,
@@ -16,6 +15,7 @@ import {
   playedGameSystem,
 } from '../game-systems';
 import { GameSystem } from '@/types';
+import { offeredSystems } from '@/game-systems/registry';
 
 const IDS = ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100'];
 
@@ -49,22 +49,13 @@ describe('the game system constants', () => {
     ]);
   });
 
+  // With no package installed, the pickers offer the three systems alone (registry.offeredSystems).
   it('list the systems to choose from, in order', () => {
-    expect(GAME_SYSTEM_OPTIONS).toEqual([
-      {
-        value: 'FIFTH_EDITION', label: '5E (SRD 5.1)', shortLabel: '5E',
-        description: 'Heroic fantasy with classes, levels and a d20. Compatible with fifth edition.',
-      },
-      {
-        value: 'FANTASY_D20', label: 'Fantasy d20 (ORC)', shortLabel: 'ORC d20',
-        description: 'Tactical fantasy with three actions a turn, proficiency ranks and four degrees of success.',
-      },
-      {
-        value: 'HORROR_D100', label: 'Horror d100', shortLabel: 'd100',
-        description: 'Investigative horror on percentile dice, with Sanity and Luck.',
-      },
+    expect(offeredSystems().map((entry) => [entry.id, entry.label, entry.shortLabel, entry.description])).toEqual([
+      ['FIFTH_EDITION', '5E (SRD 5.1)', '5E', 'Heroic fantasy with classes, levels and a d20. Compatible with fifth edition.'],
+      ['FANTASY_D20', 'Fantasy d20 (ORC)', 'ORC d20', 'Tactical fantasy with three actions a turn, proficiency ranks and four degrees of success.'],
+      ['HORROR_D100', 'Horror d100', 'd100', 'Investigative horror on percentile dice, with Sanity and Luck.'],
     ]);
-    expect(GAME_SYSTEM_OPTIONS.map((option) => Object.keys(option))).toEqual(IDS.map(() => ['value', 'label', 'shortLabel', 'description']));
   });
 
   it('give a system its label, long or short, and say so when none is selected', () => {
