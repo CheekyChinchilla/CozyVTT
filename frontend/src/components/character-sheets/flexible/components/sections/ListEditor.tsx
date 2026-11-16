@@ -110,6 +110,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
         </div>
       )}
 
+      {/* TODO(ui): Add Item is 40 px high on a touch screen (the Flexible sheet's lists and a package sheet's); it should take pointer-coarse:min-h-11, as a package table's Add Row does. */}
       <button
         onClick={addItem}
         disabled={itemsFull}
