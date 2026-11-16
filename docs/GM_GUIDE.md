@@ -41,6 +41,10 @@ From the **Dashboard**, click **Create Campaign**. Fill in:
 
 Click **Create Campaign** and you're taken directly to the campaign page.
 
+**A game system your administrator installed.** If the administrator of your server has installed game systems beyond the three CozyVTT comes with, each one they have enabled is listed in **Game System** by its name, after the three. Choosing one shows its badge in its colour, its description, and the line "A campaign on a game system an administrator installed keeps it: it cannot be changed to another game system later." The campaign's characters are made on that game system's sheet, from the starting sheets it offers. To play under another game system, make a new campaign.
+
+A game system the administrator has disabled is not offered for a new campaign. A campaign already on it carries on as before: its players can still open their sheets and make new characters in it. If the game system is disabled or changed while you have **Create Campaign** open, creating the campaign shows the server's message, such as "CozyVTT does not support that game system.", and the list is fetched again.
+
 *Screenshot pending — Campaign creation modal.*
 
 ### Campaign Settings
@@ -111,6 +115,11 @@ What happens:
   stay at the table; you simply stop having the GM's controls.
 - **It happens live.** Nobody has to reload. If you are both in the session when
   you do it, the controls move between you there and then.
+- **The GM's own characters show their GM-only parts.** A sheet's GM-only
+  parts (a Horror d100 sheet's **GM's Notes**, or a part a game system your
+  administrator installed keeps for the GM) are sent to the campaign's GM. If
+  the new GM has a character in the campaign, they can now read those parts of
+  their own sheet. This is expected: they are the GM now.
 - **Owning the campaign does not move.** If you created it, you still own it —
   which means you can still delete it, and you can be made GM again later.
 
