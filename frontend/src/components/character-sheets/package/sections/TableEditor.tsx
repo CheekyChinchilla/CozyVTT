@@ -21,6 +21,7 @@ import { CellInput } from '../CellInput';
 import { fixedRowName, freeRowName, ownKeys, storedText } from '../sheetValues';
 import { movedRow, rowsOf, withKey, type SheetEditing } from '../sheetEdits';
 import { SectionFrame } from './SectionFrame';
+import { PACKAGE_TABLE } from './tableClasses';
 
 const ROW_BUTTON = 'touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
 
@@ -138,7 +139,7 @@ export const TableEditor: React.FC<{ section: PackageTableSection; editing: Shee
       <div className="p-4 space-y-3">
         {showsTable ? (
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
+            <table className={PACKAGE_TABLE}>
               <Head columns={section.columns} actions={!fixed} />
               {fixed ? <FixedRows section={section} editing={editing} /> : <FreeRows section={section} editing={editing} />}
             </table>

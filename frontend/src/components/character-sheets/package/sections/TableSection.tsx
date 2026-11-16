@@ -18,6 +18,7 @@ import { rollExpression, rollPurpose } from '../rolls';
 import { RollButton } from '../RollButton';
 import { Ticked } from '../Ticked';
 import { SectionFrame } from './SectionFrame';
+import { PACKAGE_TABLE } from './tableClasses';
 
 interface Row {
   key: string;
@@ -86,8 +87,7 @@ export const TableSection: React.FC<{ section: PackageTableSection; reading: She
         <p className="p-4 text-center text-stone-gray">No rows yet.</p>
       ) : (
         <div className="p-4 overflow-x-auto">
-          {/* Words are not broken inside a cell: a narrow table scrolls in its box. */}
-          <table className="w-full border-collapse text-sm wrap-break-word">
+          <table className={PACKAGE_TABLE}>
             <thead>
               <tr className="bg-moss-green/10 border-b-2 border-moss-green/30">
                 {section.columns.map((column) => (
