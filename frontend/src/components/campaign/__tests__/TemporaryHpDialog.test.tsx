@@ -108,4 +108,23 @@ describe("on an installed package's character", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Take 12' }));
     expect(onTake).toHaveBeenCalledWith(12);
   });
+
+  it('stays open and says so when the package was updated while it was open, until its definition is back', () => {
+    const definition = examplePackage();
+    definition.sheet.sections[3] = { id: 'stamina', type: 'resource', title: 'Stamina', temporary: true };
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    const { onTake, onClose } = open(0, EXAMPLE_ID);
+    // An update names a new checksum, which drops the definition held for the old one.
+    const updated = 'b'.repeat(64);
+    holdListedSystems([exampleRow({ checksum: updated })]);
+    grant('5');
+    expect(screen.getByRole('alert')).toHaveTextContent('This game system was just updated. Try again in a moment.');
+    expect(onTake).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    // Once the new definition is held, Grant works again.
+    holdDefinition(EXAMPLE_ID, updated, definition);
+    fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
+    expect(onTake).toHaveBeenCalledWith(5);
+  });
 });
