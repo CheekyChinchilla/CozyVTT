@@ -11,6 +11,7 @@
 import { readFileSync } from 'fs';
 import path from 'path';
 import { extractCharacterHp, sameCharacterHp } from '../characterHp';
+import { systemRules } from '../rules/systemRules';
 import { RETIRED_GAME_SYSTEM } from '../../__tests__/helpers/retiredGameSystem';
 
 const OLD_HORROR_D100_SHEET: unknown = JSON.parse(
@@ -20,13 +21,13 @@ const OLD_HORROR_D100_SHEET: unknown = JSON.parse(
 describe('extractCharacterHp', () => {
   it('reads top-level hp for 5E', () => {
     expect(
-      extractCharacterHp('FIFTH_EDITION', { hp: { maximum: 27, current: 11, temporary: 4 } })
+      extractCharacterHp(systemRules('FIFTH_EDITION'), { hp: { maximum: 27, current: 11, temporary: 4 } })
     ).toEqual({ current: 11, max: 27, temp: 4 });
   });
 
   it('reads top-level hp for Fantasy d20', () => {
     expect(
-      extractCharacterHp('FANTASY_D20', { hp: { maximum: 20, current: 20, temporary: 0 } })
+      extractCharacterHp(systemRules('FANTASY_D20'), { hp: { maximum: 20, current: 20, temporary: 0 } })
     ).toEqual({ current: 20, max: 20, temp: 0 });
   });
 
@@ -34,7 +35,7 @@ describe('extractCharacterHp', () => {
   // hit points — a sheet carrying them anyway must not report them.
   it('reads hitPoints for Horror d100, ignoring temporary', () => {
     expect(
-      extractCharacterHp('HORROR_D100', {
+      extractCharacterHp(systemRules('HORROR_D100'), {
         hitPoints: { maximum: 12, current: 9, temporary: 3 },
       })
     ).toEqual({ current: 9, max: 12, temp: 0 });
@@ -42,11 +43,11 @@ describe('extractCharacterHp', () => {
 
   // Hit points below 0 are something the open d100 rules track.
   it('reads Horror d100 hit points below 0 as they are', () => {
-    expect(extractCharacterHp('HORROR_D100', { hitPoints: { maximum: 12, current: -2 } })).toEqual({ current: -2, max: 12, temp: 0 });
+    expect(extractCharacterHp(systemRules('HORROR_D100'), { hitPoints: { maximum: 12, current: -2 } })).toEqual({ current: -2, max: 12, temp: 0 });
   });
 
   it('falls back to full when current is missing', () => {
-    expect(extractCharacterHp('FIFTH_EDITION', { hp: { maximum: 27 } })).toEqual({
+    expect(extractCharacterHp(systemRules('FIFTH_EDITION'), { hp: { maximum: 27 } })).toEqual({
       current: 27,
       max: 27,
       temp: 0,
@@ -73,7 +74,7 @@ describe('extractCharacterHp', () => {
     // such a sheet before it is read (legacy/sheetConversion.ts).
     ['a Horror d100 sheet still in the shape before 1.7.0', 'HORROR_D100', OLD_HORROR_D100_SHEET],
   ])('returns null for %s', (_label, system, data) => {
-    expect(extractCharacterHp(system as string | null, data as Record<string, unknown> | null)).toBeNull();
+    expect(extractCharacterHp(systemRules(system as string | null), data as Record<string, unknown> | null)).toBeNull();
   });
 });
 

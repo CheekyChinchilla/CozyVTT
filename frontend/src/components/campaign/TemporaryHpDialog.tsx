@@ -13,6 +13,7 @@ import { useId, useState } from 'react';
 import { ShieldPlus } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 import { grantTemporaryHitPoints, MAX_TEMPORARY_HIT_POINTS } from '@/utils/rules/hitPoints';
+import { systemRules } from '@/utils/rules/systemRules';
 
 interface TemporaryHpDialogProps {
   /** Who gets them, as this viewer may name them. */
@@ -49,7 +50,7 @@ export default function TemporaryHpDialog({ name, current, system, onTake, onClo
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (granted === null) return;
-    const grant = grantTemporaryHitPoints(current, granted, system);
+    const grant = grantTemporaryHitPoints(current, granted, systemRules(system));
     if (!grant) {
       onClose();
       return;

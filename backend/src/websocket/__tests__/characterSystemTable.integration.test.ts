@@ -31,7 +31,7 @@ const BARE = { characterName: 'Bare' };
 
 const NOT_SUPPORTED = 'HP tracking not supported for this game system';
 const NO_TRACKING = 'Character does not have HP tracking';
-const NO_TEMPORARY_HERE = 'Horror d100 sheets keep no temporary hit points';
+const NO_TEMPORARY_HERE = 'This game system keeps no temporary hit points';
 const TEMPORARY_NOT_TRACKED = 'Temporary hit points are not tracked for this game system';
 const HIT_DICE_NOT_TRACKED = 'Hit dice are not tracked for this game system';
 const NO_POOL = 'No hit dice pool at that position';

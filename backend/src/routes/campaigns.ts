@@ -436,10 +436,10 @@ router.get('/:campaignId/characters', campaignMember, async (req: AuthenticatedR
     const roster = memberships.map((membership) => {
       const memberCharacters = characters
         .filter((c) => membership.characterIds.includes(c.id))
-        .map(({ data, ...char }) => ({
-          ...char,
-          hp: extractCharacterHp(char.gameSystem, readJsonObject(systemEntry(char.gameSystem).sheetConversion?.asRead(data) ?? data)),
-        }));
+        .map(({ data, ...char }) => {
+          const entry = systemEntry(char.gameSystem);
+          return { ...char, hp: extractCharacterHp(entry.rules, readJsonObject(entry.sheetConversion?.asRead(data) ?? data)) };
+        });
 
       return {
         userId: membership.userId,

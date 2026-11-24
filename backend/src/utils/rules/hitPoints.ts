@@ -24,10 +24,12 @@
  * together: a creature that already has some and is granted more keeps the
  * ones it has or takes the new ones. A Horror d100 sheet has no temporary
  * hit points: the open d100 rules give a character none of their own, so
- * its sheet keeps no pool a grant could add to.
+ * its sheet keeps no pool a grant could add to. An installed package's hit
+ * points take damage and healing as 5E's do, and have temporary hit points
+ * where the package gives its resource a temporary part.
  */
 
-import { systemRules } from './systemRules';
+import type { SystemRules } from './systemRules';
 
 export interface HitPoints {
   current: number;
@@ -62,14 +64,15 @@ export interface TemporaryHitPointGrant {
 }
 
 /**
- * Temporary hit points `granted` to a creature that has `current`, by the
- * rules of `system`: never added together, so the creature ends with either
- * amount, whichever is chosen, and with the new one when it has none. Null in
- * a system whose sheet keeps no temporary hit points, which the system's
- * rules say (rules/systemRules.ts).
+ * Temporary hit points `granted` to a creature that has `current`, by a
+ * system's rules: never added together, so the creature ends with either
+ * amount, whichever is chosen, and with the new one when it has none. Null
+ * where the system's sheet keeps no temporary hit points, which its rules
+ * say (rules/systemRules.ts for the systems CozyVTT ships; a package's entry
+ * for an installed one).
  */
-export function grantTemporaryHitPoints(current: number, granted: number, system: string | null | undefined): TemporaryHitPointGrant | null {
-  if (!systemRules(system).hitPoints?.temporary) return null;
+export function grantTemporaryHitPoints(current: number, granted: number, rules: Pick<SystemRules, 'hitPoints'>): TemporaryHitPointGrant | null {
+  if (!rules.hitPoints?.temporary) return null;
   const held = Math.max(0, current);
   return { keep: held > 0 && held !== granted ? held : null, take: granted };
 }

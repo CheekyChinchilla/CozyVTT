@@ -13,6 +13,7 @@
 import { CampaignRole, type GameSystem, type SystemId, type Token, type TokenHp } from '@/types';
 import type { CharacterHpInfo } from './characterHp';
 import { grantTemporaryHitPoints } from './rules/hitPoints';
+import { systemRules } from './rules/systemRules';
 import { playedBuiltInSystem } from '@/constants/game-systems';
 
 /** What Temporary HP... grants to: a character's sheet, or a creature's token. */
@@ -31,7 +32,7 @@ interface CharacterSummary {
   gameSystem: SystemId | null;
 }
 
-const hasTemporaryHp = (system: SystemId | null | undefined): boolean => grantTemporaryHitPoints(0, 1, system) !== null;
+const hasTemporaryHp = (system: SystemId | null | undefined): boolean => grantTemporaryHitPoints(0, 1, systemRules(system)) !== null;
 
 /** A character's temporary hit points, when this viewer may grant them. */
 export function characterTemporaryHp(

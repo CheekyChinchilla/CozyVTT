@@ -16,6 +16,7 @@ import { HorrorD100CharacterView } from '../HorrorD100CharacterView';
 import type { Character } from '../../../../types';
 import stored from '../../__tests__/storedSheets/horror-d100.json';
 import { extractCharacterHp } from '@/utils/characterHp';
+import { systemRules } from '@/utils/rules/systemRules';
 import { getCharacterRolls } from '@/utils/characterRolls';
 
 vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }) }));
@@ -97,7 +98,7 @@ describe('a sheet holding only what the server requires', () => {
     const overview = document.body.textContent ?? '';
     for (const shown of ['STR12', 'Effort60%', 'CHA9', 'Damage ModifierNone', 'Experience Bonus+8%']) expect(overview).toContain(shown);
     for (const absent of ['EDU', 'Hit Points', 'Power Points', 'Sanity Points', 'MOV']) expect(overview).not.toContain(absent);
-    expect(extractCharacterHp('HORROR_D100', minimal.data as unknown as Record<string, unknown>)).toBeNull();
+    expect(extractCharacterHp(systemRules('HORROR_D100'), minimal.data as unknown as Record<string, unknown>)).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Skills' }));
     expect(screen.queryByText('Dodge')).toBeNull();
     expect(getCharacterRolls('HORROR_D100', minimal.data).skills).toEqual([]);

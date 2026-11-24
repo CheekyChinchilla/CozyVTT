@@ -345,6 +345,7 @@ creature's token. Checked against the SRD 5.1 and the Fantasy d20 rules.
 | **5E** | Off temporary hit points first, the rest off current | Current only, up to the maximum | Never added together: the creature keeps the ones it has or takes the new ones (`grantTemporaryHitPoints`), so **Temporary HP...** offers **Keep N** and **Take M** |
 | **Fantasy d20** | As 5E | As 5E | As 5E: temporary hit points come from one source at a time |
 | **Horror d100** | Off current | Current only | None to grant: the open d100 rules give a character no temporary hit points, so the sheet keeps no pool and **Temporary HP...** is not offered. Damage takes current hit points below 0, which the rules keep track of; healing stops at the maximum |
+| Installed package | As 5E, on the resource `table.hitPoints` names | As 5E, up to the maximum the package gives, works out or the sheet stores | As 5E where the resource has temporary points; otherwise none to grant, and **Temporary HP...** is not offered |
 | Flexible / unknown | As 5E on a token | As 5E on a token | No rule to follow: **Temporary HP...** is not offered |
 
 A grant gives 1 to 99,999 (`MAX_TEMPORARY_HIT_POINTS`, which also bounds a
@@ -497,10 +498,10 @@ A system without hit points or an initiative rule still works: its characters sh
 
 **Hit points.** If the sheet keeps hit points:
 
-- Give `hitPoints` in the system's rules: `field`, the top-level sheet key holding `{ maximum, current, temporary }`; `temporary`, whether the system has temporary hit points; and `stopsAtZero`, whether current hit points stop at 0. Write it as `...hitPointsIn('hp', true, true)`, which also gives `hitPointMaximum` as the block's `maximum`. Nothing reads `hitPointMaximum` yet: the three readers below take the maximum from the block themselves.
-- `extractCharacterHp` in `utils/characterHp.ts` (two copies, in `backend/src/utils/` and `frontend/src/utils/`, compared by `backend/src/utils/__tests__/characterHp.test.ts`) reads the sheet's maximum, current and temporary hit points through `field` and `temporary`. It feeds the roster cards, the HP bars on tokens and the `character.hp.updated` event, and reads none for a system whose rules say `hitPoints: null`.
+- Give `hitPoints` in the system's rules: `field`, the top-level sheet key holding `{ maximum, current, temporary }`; `temporary`, whether the system has temporary hit points; and `stopsAtZero`, whether current hit points stop at 0. Write it as `...hitPointsIn('hp', true, true)`, which also gives `hitPointMaximum` as the block's `maximum`.
+- `extractCharacterHp` in `utils/characterHp.ts` (two copies, in `backend/src/utils/` and `frontend/src/utils/`, compared by `backend/src/utils/__tests__/characterHp.test.ts`) takes the system's rules and reads the sheet's current and temporary hit points through `field` and `temporary`, and the maximum through `hitPointMaximum`. It feeds the roster cards, the HP bars on tokens and the `character.hp.updated` event, and reads none for a system whose rules say `hitPoints: null`. The server passes `systemEntry(gameSystem).rules`, which every entry carries.
 - `applyHpDelta` in `backend/src/websocket/handlers/characters.ts`, which applies the roster's damage and healing, and `takeTemporaryHp` beside it read the sheet through the same rules, and refuse both for a system whose rules say `hitPoints: null`.
-- `grantTemporaryHitPoints` in `utils/rules/hitPoints.ts` (two copies) reads `temporary` too. Where it is `false`, or the rules say `hitPoints: null`, **Temporary HP...** is not offered and the server refuses it.
+- `grantTemporaryHitPoints` in `utils/rules/hitPoints.ts` (two copies) takes the system's rules too and reads `temporary`. Where it is `false`, or the rules say `hitPoints: null`, **Temporary HP...** is not offered and the server refuses it.
 
 Nothing in `characterHp.ts`, the handlers or `hitPoints.ts` changes for a new system. A sheet that keeps `hp` as 5E does (`{ current, maximum, temporary }`, as in the schema example below) gives the `hitPoints` 5E gives.
 
@@ -1162,7 +1163,8 @@ Every caller that asks the registry for an entry handles a package's by its `kin
 | GM-only parts (`utils/gmNotes.ts`) | Every key in `rules.gmOnlyFields` is filtered, kept, cleared and left out as a built-in system's is. The GM is sent them as stored |
 | Starting sheets (`GET /api/characters/templates/:gameSystem/:templateName`) | `blank` and each preset by name, from the entry's `templates` |
 | Joining a campaign (`systemsCompatible`) | The same id, as for every system |
-| Hit points, temporary hit points and hit dice at the table (`websocket/handlers/characters.ts`), the roster's hit points (`extractCharacterHp`) | Not read yet: each answers as for a character with no game system and writes nothing |
+| Hit points and temporary hit points at the table (`websocket/handlers/characters.ts`), the roster's hit points and a save's `character.hp.updated` (`extractCharacterHp`) | Read through the entry's `rules`: the resource `table.hitPoints` names, against `rules.hitPointMaximum`. Damage, healing and a grant write `current` and, where the resource has them, `temporary`; a maximum the package gives is never written. A package naming no hit points answers as no system does |
+| Hit dice at the table | None: a package has no hit dice |
 | Initiative (`websocket/handlers/initiative.ts`) | Not read yet: the token rolls the default, as one of a character with no game system does |
 | A creature, and a campaign archive | Take no package: a creature's system is one CozyVTT ships or none, and an archive naming a package imports with none |
 
