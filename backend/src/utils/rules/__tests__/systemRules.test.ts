@@ -176,27 +176,27 @@ describe('a creature\'s initiative, by game system', () => {
 
 describe('temporary hit points granted, by game system', () => {
   it.each(['FIFTH_EDITION', 'FANTASY_D20'])('are kept or taken in %s', (system) => {
-    expect(grantTemporaryHitPoints(10, 12, system)).toEqual({ keep: 10, take: 12 });
-    expect(grantTemporaryHitPoints(0, 12, system)).toEqual({ keep: null, take: 12 });
-    expect(grantTemporaryHitPoints(12, 12, system)).toEqual({ keep: null, take: 12 });
-    expect(grantTemporaryHitPoints(-3, 5, system)).toEqual({ keep: null, take: 5 });
+    expect(grantTemporaryHitPoints(10, 12, systemRules(system))).toEqual({ keep: 10, take: 12 });
+    expect(grantTemporaryHitPoints(0, 12, systemRules(system))).toEqual({ keep: null, take: 12 });
+    expect(grantTemporaryHitPoints(12, 12, systemRules(system))).toEqual({ keep: null, take: 12 });
+    expect(grantTemporaryHitPoints(-3, 5, systemRules(system))).toEqual({ keep: null, take: 5 });
     expect(systemRules(system).hitPoints).toEqual({ field: 'hp', temporary: true, stopsAtZero: true });
   });
 
   it('are refused in Horror d100, whose hit points also go below 0', () => {
-    expect(grantTemporaryHitPoints(0, 5, 'HORROR_D100')).toBeNull();
-    expect(grantTemporaryHitPoints(10, 12, 'HORROR_D100')).toBeNull();
+    expect(grantTemporaryHitPoints(0, 5, systemRules('HORROR_D100'))).toBeNull();
+    expect(grantTemporaryHitPoints(10, 12, systemRules('HORROR_D100'))).toBeNull();
     expect(systemRules('HORROR_D100').hitPoints).toEqual({ field: 'hitPoints', temporary: false, stopsAtZero: false });
   });
 
   it.each(NOT_A_SYSTEM)('are refused for %s', (_label, system) => {
-    expect(grantTemporaryHitPoints(0, 5, system)).toBeNull();
-    expect(grantTemporaryHitPoints(10, 12, system)).toBeNull();
+    expect(grantTemporaryHitPoints(0, 5, systemRules(system))).toBeNull();
+    expect(grantTemporaryHitPoints(10, 12, systemRules(system))).toBeNull();
     expect(systemRules(system).hitPoints).toBeNull();
   });
 
   it('are refused for a value a system had before 1.7.0', () => {
-    expect(grantTemporaryHitPoints(0, 5, oldValueOf('FIFTH_EDITION'))).toBeNull();
+    expect(grantTemporaryHitPoints(0, 5, systemRules(oldValueOf('FIFTH_EDITION')))).toBeNull();
   });
 });
 
@@ -208,27 +208,27 @@ describe('the hit points a sheet holds, by game system', () => {
   };
 
   it.each(['FIFTH_EDITION', 'FANTASY_D20'])('are read from hp in %s, temporary ones with them', (system) => {
-    expect(extractCharacterHp(system, sheet)).toEqual({ current: 11, max: 27, temp: 4 });
-    expect(extractCharacterHp(system, { hitPoints: sheet.hitPoints })).toBeNull();
+    expect(extractCharacterHp(systemRules(system), sheet)).toEqual({ current: 11, max: 27, temp: 4 });
+    expect(extractCharacterHp(systemRules(system), { hitPoints: sheet.hitPoints })).toBeNull();
   });
 
   it('are read from hitPoints in Horror d100, below 0 as they are and with no temporary ones', () => {
-    expect(extractCharacterHp('HORROR_D100', sheet)).toEqual({ current: -2, max: 12, temp: 0 });
-    expect(extractCharacterHp('HORROR_D100', { hp: sheet.hp })).toBeNull();
+    expect(extractCharacterHp(systemRules('HORROR_D100'), sheet)).toEqual({ current: -2, max: 12, temp: 0 });
+    expect(extractCharacterHp(systemRules('HORROR_D100'), { hp: sheet.hp })).toBeNull();
   });
 
   it.each(NOT_A_SYSTEM.filter(([, system]) => system !== undefined))('are null for %s', (_label, system) => {
-    expect(extractCharacterHp(system ?? null, sheet)).toBeNull();
+    expect(extractCharacterHp(systemRules(system ?? null), sheet)).toBeNull();
   });
 
   it('are null for a value a system had before 1.7.0', () => {
-    expect(extractCharacterHp(oldValueOf('FIFTH_EDITION'), sheet)).toBeNull();
-    expect(extractCharacterHp(oldValueOf('HORROR_D100'), sheet)).toBeNull();
+    expect(extractCharacterHp(systemRules(oldValueOf('FIFTH_EDITION')), sheet)).toBeNull();
+    expect(extractCharacterHp(systemRules(oldValueOf('HORROR_D100')), sheet)).toBeNull();
   });
 
   it.each(['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100'])('are null in %s with no sheet', (system) => {
-    expect(extractCharacterHp(system, null)).toBeNull();
-    expect(extractCharacterHp(system, undefined)).toBeNull();
+    expect(extractCharacterHp(systemRules(system), null)).toBeNull();
+    expect(extractCharacterHp(systemRules(system), undefined)).toBeNull();
   });
 });
 
@@ -269,7 +269,7 @@ describe('the most hit points a sheet says its character has, by game system', (
 
   it('agrees with the hit points read off the sheet wherever those are read', () => {
     for (const system of ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100']) {
-      expect(systemRules(system).hitPointMaximum(sheet)).toBe(extractCharacterHp(system, sheet)?.max);
+      expect(systemRules(system).hitPointMaximum(sheet)).toBe(extractCharacterHp(systemRules(system), sheet)?.max);
     }
   });
 });

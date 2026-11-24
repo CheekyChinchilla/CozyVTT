@@ -6,6 +6,7 @@
 import { readFileSync } from 'fs';
 import path from 'path';
 import { applyHitPointChange, grantTemporaryHitPoints } from '../hitPoints';
+import { systemRules } from '../systemRules';
 import { RETIRED_GAME_SYSTEM } from '../../../__tests__/helpers/retiredGameSystem';
 
 describe('applyHitPointChange', () => {
@@ -36,24 +37,24 @@ describe('grantTemporaryHitPoints', () => {
   // points never add together, and a creature that already has some keeps
   // them or takes the new ones.
   it.each(['FIFTH_EDITION', 'FANTASY_D20'])('in %s offers keeping what a creature has or taking the new ones, never both added', (system) => {
-    expect(grantTemporaryHitPoints(10, 12, system)).toEqual({ keep: 10, take: 12 });
-    expect(grantTemporaryHitPoints(10, 4, system)).toEqual({ keep: 10, take: 4 });
+    expect(grantTemporaryHitPoints(10, 12, systemRules(system))).toEqual({ keep: 10, take: 12 });
+    expect(grantTemporaryHitPoints(10, 4, systemRules(system))).toEqual({ keep: 10, take: 4 });
   });
 
   it('offers no choice to a creature with none, or with as many as it is granted', () => {
-    expect(grantTemporaryHitPoints(0, 12, 'FIFTH_EDITION')).toEqual({ keep: null, take: 12 });
-    expect(grantTemporaryHitPoints(12, 12, 'FANTASY_D20')).toEqual({ keep: null, take: 12 });
+    expect(grantTemporaryHitPoints(0, 12, systemRules('FIFTH_EDITION'))).toEqual({ keep: null, take: 12 });
+    expect(grantTemporaryHitPoints(12, 12, systemRules('FANTASY_D20'))).toEqual({ keep: null, take: 12 });
   });
 
   it('reads negative temporary hit points as none', () => {
-    expect(grantTemporaryHitPoints(-3, 5, 'FIFTH_EDITION')).toEqual({ keep: null, take: 5 });
+    expect(grantTemporaryHitPoints(-3, 5, systemRules('FIFTH_EDITION'))).toEqual({ keep: null, take: 5 });
   });
 
   // A Horror d100 sheet keeps no temporary hit points a grant could add
   // to, and a campaign with no game system, or one CozyVTT no longer
   // supports, has no rule to follow.
   it.each(['HORROR_D100', RETIRED_GAME_SYSTEM, null, undefined])('is null in %s, whose sheet keeps none', (system) => {
-    expect(grantTemporaryHitPoints(0, 5, system)).toBeNull();
+    expect(grantTemporaryHitPoints(0, 5, systemRules(system))).toBeNull();
   });
 });
 

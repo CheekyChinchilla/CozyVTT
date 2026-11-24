@@ -7,12 +7,16 @@
 // keeps the ones it has or takes the new ones, and the dialog asks which:
 // whoever grants them chooses, the GM for the table. The cursor goes to
 // Take M, and both choices carry the question, so a screen reader says it.
+// A grant the page finds no rule for (an installed package updated while
+// the dialog was open, whose new definition has not come yet) keeps the
+// dialog open with a line saying so, to try again.
 // ============================================
 
 import { useId, useState } from 'react';
 import { ShieldPlus } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 import { grantTemporaryHitPoints, MAX_TEMPORARY_HIT_POINTS } from '@/utils/rules/hitPoints';
+import { hitPointRules } from '@/game-systems/hitPointRules';
 
 interface TemporaryHpDialogProps {
   /** Who gets them, as this viewer may name them. */
@@ -37,6 +41,7 @@ function grantedAmount(text: string): number | null {
 export default function TemporaryHpDialog({ name, current, system, onTake, onClose }: TemporaryHpDialogProps) {
   const [text, setText] = useState('');
   const [choice, setChoice] = useState<{ keep: number; take: number } | null>(null);
+  const [noRule, setNoRule] = useState(false);
   const inputId = useId();
   const questionId = useId();
   const granted = grantedAmount(text);
@@ -49,11 +54,9 @@ export default function TemporaryHpDialog({ name, current, system, onTake, onClo
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (granted === null) return;
-    const grant = grantTemporaryHitPoints(current, granted, system);
-    if (!grant) {
-      onClose();
-      return;
-    }
+    const grant = grantTemporaryHitPoints(current, granted, hitPointRules(system));
+    setNoRule(grant === null);
+    if (!grant) return;
     if (grant.keep === null) take(grant.take);
     else setChoice({ keep: grant.keep, take: grant.take });
   };
@@ -95,6 +98,9 @@ export default function TemporaryHpDialog({ name, current, system, onTake, onClo
             />
             {current > 0 && (
               <p className="text-xs text-warm-gray mt-1">They have {current} now.</p>
+            )}
+            {noRule && (
+              <p role="alert" className="text-xs text-danger-ink mt-1">This game system was just updated. Try again in a moment.</p>
             )}
           </div>
           <div className="flex items-center justify-end gap-3">

@@ -10,11 +10,16 @@
  * map tokens. A difference between the two would show one number on the sheet
  * and a different one on the map.
  *
- * Where a system's sheet keeps its hit points, and whether it has temporary
- * ones, is in that system's rules (rules/systemRules.ts).
+ * Where a system's sheet keeps its hit points, whether it has temporary
+ * ones and the most it has are in that system's rules (rules/systemRules.ts
+ * for the systems CozyVTT ships; a package's entry for an installed one),
+ * which the caller passes.
  */
 
-import { systemRules } from './rules/systemRules';
+import type { SystemRules } from './rules/systemRules';
+
+/** The part of a system's rules hit points are read by. */
+export type HitPointRules = Pick<SystemRules, 'hitPoints' | 'hitPointMaximum'>;
 
 export interface CharacterHpInfo {
   current: number;
@@ -23,14 +28,14 @@ export interface CharacterHpInfo {
 }
 
 export function extractCharacterHp(
-  gameSystem: string | null,
+  rules: HitPointRules,
   data: Record<string, unknown> | null | undefined
 ): CharacterHpInfo | null {
-  if (!data || !gameSystem) return null;
+  if (!data) return null;
 
-  const rule = systemRules(gameSystem).hitPoints;
+  const rule = rules.hitPoints;
   if (!rule) return null;
-  return readHp(record(data[rule.field]), !rule.temporary);
+  return readHp(record(data[rule.field]), rules.hitPointMaximum(data), !rule.temporary);
 }
 
 /**
@@ -53,23 +58,24 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 /**
- * Read `{ maximum, current, temporary }` off an HP block.
+ * Read `{ current, temporary }` off an HP block, against the maximum the
+ * system's rules give: the one written in the block for each system CozyVTT
+ * ships, and for a package its number, its formula's or the stored one.
  *
- * Returns null unless `maximum` is a positive number, which is what tells a
- * sheet that has HP from one that simply has the field present — an unfilled
+ * Returns null unless the maximum is a positive number, which is what tells a
+ * sheet that has HP from one that simply has the field present: an unfilled
  * sheet stores zero, and a bar drawn against a maximum of zero is meaningless.
- * `current` falls back to full, and temporary hit points to none.
+ * `current` falls back to full, and temporary hit points to none, as they do
+ * when there is no block at all.
  */
-function readHp(hp: Record<string, unknown> | null, ignoreTemporary: boolean): CharacterHpInfo | null {
-  if (!hp) return null;
-  const max = hp.maximum;
-  // `!(max > 0)` rather than `max <= 0`: the two differ on NaN, which fails
+function readHp(hp: Record<string, unknown> | null, max: number | null, ignoreTemporary: boolean): CharacterHpInfo | null {
+  // `!(max > 0)` and not `max <= 0`: the two differ on NaN, which fails
   // every comparison. Inverting the guard to `<= 0` would let NaN through and
   // return a bar with a NaN maximum.
   if (typeof max !== 'number' || !(max > 0)) return null;
   return {
-    current: typeof hp.current === 'number' ? hp.current : max,
+    current: typeof hp?.current === 'number' ? hp.current : max,
     max,
-    temp: !ignoreTemporary && typeof hp.temporary === 'number' ? hp.temporary : 0,
+    temp: !ignoreTemporary && typeof hp?.temporary === 'number' ? hp.temporary : 0,
   };
 }

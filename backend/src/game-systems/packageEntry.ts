@@ -19,7 +19,7 @@
 
 import type { InitiativeResolution } from '../utils/rules/initiative';
 import type { SystemRules } from '../utils/rules/systemRules';
-import { buildPackageSheet, diceWithValues, type PackageSheet } from '../utils/rules/packageSheet';
+import { buildPackageSheet, diceWithValues, packageHitPoints, type PackageSheet } from '../utils/rules/packageSheet';
 import type { PackageField, PackageSection, SystemPackage } from '../utils/rules/packageDefinition';
 import { parseDiceExpression } from '../utils/dice-parser';
 import { PACKAGE_ISSUES_LISTED, packageIssue, type PackageIssue } from '../validators/systemPackage/issues';
@@ -94,14 +94,12 @@ function initiativeOf(definition: SystemPackage, parts: readonly SheetPart[], sh
 }
 
 function rulesOf(definition: SystemPackage, parts: readonly SheetPart[], sheet: PackageSheet): SystemRules {
-  const hitPoints = definition.table?.hitPoints;
-  const resource = hitPoints === undefined ? undefined : parts.find((part) => part.id === hitPoints && part.type === 'resource');
   return {
     nameField: definition.sheet.nameField,
     // A computed field is worked out and is no key of a stored sheet.
     gmOnlyFields: parts.filter((part) => part.gmOnly === true && part.type !== 'computed').map((part) => part.id),
-    hitPoints: resource?.type === 'resource' ? { field: resource.id, temporary: resource.temporary === true, stopsAtZero: true } : null,
-    hitPointMaximum: (data) => (resource === undefined ? null : sheet.maximum(resource.id, isSheet(data) ? data : {})),
+    // The same reading as the page's (utils/rules/packageSheet.ts).
+    ...packageHitPoints(definition, sheet),
     hitDice: false,
     statBlockScale: 'standard',
     characterInitiative: initiativeOf(definition, parts, sheet),

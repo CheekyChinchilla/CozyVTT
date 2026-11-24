@@ -132,7 +132,7 @@ describe('the character\'s owner', () => {
 
   it('is told a Horror d100 sheet keeps none, and a sheet with no hit points has nothing to add them to', async () => {
     await as('owner', async (owner) => {
-      expect(await refused(owner, { characterId: horrorId, temporary: 3 })).toBe('Horror d100 sheets keep no temporary hit points');
+      expect(await refused(owner, { characterId: horrorId, temporary: 3 })).toBe('This game system keeps no temporary hit points');
       expect(await refused(owner, { characterId: blankId, temporary: 3 })).toBe('Character does not have HP tracking');
     });
   });

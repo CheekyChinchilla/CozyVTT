@@ -728,3 +728,45 @@ export function buildPackageSheet(definition: SystemPackage, options: { issues?:
     return { ok: false, issues: [{ path: [], reason: REASONS.unreadable }] };
   }
 }
+
+/** Whether `value` can be a sheet: an object that is no list. */
+const isSheetData = (value: unknown): value is PackageSheetData => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * A package's hit points as a system's rules give them (`hitPoints` and
+ * `hitPointMaximum` of SystemRules in rules/systemRules.ts, which this file
+ * does not import): the server's entry and the page's hitPointRules take
+ * this where they take those, so the compiler holds the two shapes together.
+ */
+export interface PackageHitPoints {
+  readonly hitPoints: { readonly field: string; readonly temporary: boolean; readonly stopsAtZero: boolean } | null;
+  hitPointMaximum(data: unknown): number | null;
+}
+
+/**
+ * Where a package's sheet keeps the character's hit points, and the most it
+ * has: the resource `table.hitPoints` names, which keeps them under its own
+ * id, has temporary points where the package gives it them, and stops at 0
+ * as every resource does; its maximum is the one `sheet` works out
+ * (`maximum`), when that is above 0. A maximum of 0 leaves nothing to
+ * damage or heal, so it is none, as a sheet with no hit points has. No rule,
+ * and no maximum, where the package names no resource. The server's entry
+ * and the page both read a package's hit points by this.
+ */
+export function packageHitPoints(definition: SystemPackage, sheet: PackageSheet): PackageHitPoints {
+  const named = definition.table?.hitPoints;
+  const resource = named === undefined
+    ? undefined
+    : definition.sheet.sections
+      .flatMap((section): SheetPart[] => (section.type === 'group' ? section.fields : [section]))
+      .find((part) => part.id === named && part.type === 'resource');
+  if (resource?.type !== 'resource') return { hitPoints: null, hitPointMaximum: () => null };
+  const field = resource.id;
+  return {
+    hitPoints: { field, temporary: resource.temporary === true, stopsAtZero: true },
+    hitPointMaximum: (data) => {
+      const maximum = sheet.maximum(field, isSheetData(data) ? data : {});
+      return maximum !== null && maximum > 0 ? maximum : null;
+    },
+  };
+}

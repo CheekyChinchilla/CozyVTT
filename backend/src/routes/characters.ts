@@ -939,14 +939,9 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
         //
         // Sent only when the value really moved: every roster card and token bar
         // re-renders on this, and most sheet saves do not touch hit points.
-        const previousHp = extractCharacterHp(
-          updatedCharacter.gameSystem,
-          readJsonObject(character.data)
-        );
-        const currentHp = extractCharacterHp(
-          updatedCharacter.gameSystem,
-          readJsonObject(updatedCharacter.data)
-        );
+        const { rules } = systemEntry(updatedCharacter.gameSystem);
+        const previousHp = extractCharacterHp(rules, readJsonObject(character.data));
+        const currentHp = extractCharacterHp(rules, readJsonObject(updatedCharacter.data));
         if (currentHp && !sameCharacterHp(previousHp, currentHp)) {
           broadcastToCampaign(sheetCampaignId, 'character.hp.updated', {
             characterId: updatedCharacter.id,
