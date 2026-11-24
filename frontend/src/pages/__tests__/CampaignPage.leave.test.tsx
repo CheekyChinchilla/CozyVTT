@@ -47,6 +47,7 @@ vi.mock('@/contexts/WebSocketContext', () => ({
 }));
 vi.mock('@/hooks/useInitiativeSync', () => ({ useInitiativeSync: () => undefined }));
 vi.mock('@/hooks/useOnRejoin', () => ({ useOnRejoin: () => undefined }));
+vi.mock('@/hooks/useCampaignSystem', () => ({ useCampaignSystem: () => undefined }));
 // The page's handler for the end of its table, as useAccessRevoked returns it.
 const endTable = vi.hoisted(() => vi.fn());
 vi.mock('@/hooks/useAccessRevoked', () => ({ useAccessRevoked: () => endTable }));

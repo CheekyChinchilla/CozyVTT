@@ -5,8 +5,9 @@
  * A character's hit points are on its sheet, and its owner while a player
  * and the GM change them (character.hp.temporary). A creature's are its
  * token's, the GM's alone (the token update route). Only in 5E and
- * Fantasy d20, whose sheets keep temporary hit points, and only where there
- * are hit points to add them to.
+ * Fantasy d20, whose sheets keep temporary hit points, and on a package
+ * character whose hit points have them, and only where there are hit points
+ * to add them to.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
@@ -79,16 +80,43 @@ describe('a token', () => {
   });
 });
 
-// An installed package's hit points come with its table rules; until then
-// the table offers what it offers with no system: nothing.
+// An installed package's character has temporary hit points where the
+// package gives its hit points' resource a temporary part, once the page
+// holds the package's definition. A creature on its campaign's map is played
+// as one with no system.
 describe('on an installed package', () => {
   afterEach(() => clearInstalledSystems());
 
-  it('is offered on neither a character nor a creature, as with no system', () => {
+  const gm = { userId: 'dm', role: CampaignRole.GM };
+  const pc = { ...character, gameSystem: EXAMPLE_ID };
+
+  function hold(temporary: boolean) {
+    const definition = examplePackage();
+    definition.sheet.sections[3] = { id: 'stamina', type: 'resource', title: 'Stamina', max: 12, temporary };
     holdListedSystems([exampleRow()]);
-    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
-    const gm = { userId: 'dm', role: CampaignRole.GM };
-    expect(characterTemporaryHp({ ...character, gameSystem: EXAMPLE_ID }, hp(4), gm)).toBeNull();
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+  }
+
+  it('is offered on a character whose hit points have temporary points, by the package', () => {
+    hold(true);
+    expect(characterTemporaryHp(pc, hp(4), { userId: 'alice', role: CampaignRole.PLAYER }))
+      .toEqual({ kind: 'character', characterId: 'char-1', current: 4, system: EXAMPLE_ID });
+    expect(characterTemporaryHp(pc, hp(4), { userId: 'bob', role: CampaignRole.PLAYER })).toBeNull();
+    const bound = token({ characterId: 'char-1', type: TokenType.PLAYER, hp: null });
+    expect(tokenTemporaryHp(bound, { gameSystem: EXAMPLE_ID, characters: [pc] }, { 'char-1': hp(5) }, gm))
+      .toEqual({ kind: 'character', characterId: 'char-1', current: 5, system: EXAMPLE_ID });
+  });
+
+  it('is not offered on a character whose hit points have none, nor while the definition is not held', () => {
+    hold(false);
+    expect(characterTemporaryHp(pc, hp(4), gm)).toBeNull();
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
+    expect(characterTemporaryHp(pc, hp(4), gm)).toBeNull();
+  });
+
+  it("is not offered on a creature's token, as with no system", () => {
+    hold(true);
     expect(tokenTemporaryHp(token(), { gameSystem: EXAMPLE_ID, characters: [] }, {}, gm)).toBeNull();
     expect(tokenTemporaryHp(token(), { gameSystem: null, characters: [] }, {}, gm)).toBeNull();
   });

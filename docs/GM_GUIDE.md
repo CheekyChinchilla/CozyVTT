@@ -445,7 +445,7 @@ Temporary hit points don't add together, in 5E or in Fantasy d20. When the creat
 - **On a character's token, or a character in the roster,** they go on the character's sheet, and every token of that character shows them.
 - **Players** get the item on their own characters, from the roster or from their token, but not on a creature they control or on another player's character.
 
-A Horror d100 sheet keeps no temporary hit points, since its rules give a character none. So the item isn't offered there, nor in a campaign with no game system.
+A Horror d100 sheet keeps no temporary hit points, since its rules give a character none. So the item isn't offered there, nor in a campaign with no game system. In a campaign on a game system your administrator installed, it's offered on a character whose hit points have temporary points in that game system, and not on a creature's token.
 
 *Screenshot pending — NPC quick editor popup with image picker.*
 

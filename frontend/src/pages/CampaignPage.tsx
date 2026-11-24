@@ -23,6 +23,7 @@ import { LayoutProvider, useCompactLayout } from '@/contexts/LayoutContext';
 import { useGameStore } from '@/stores/gameStore';
 import { useInitiativeSync } from '@/hooks/useInitiativeSync';
 import { usePresenceSync } from '@/hooks/usePresenceSync';
+import { useCampaignSystem } from '@/hooks/useCampaignSystem';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 
 // Campaign components
@@ -85,6 +86,9 @@ function CampaignPageContent() {
   useInitiativeSync();
   // Who is online, for the roster's dots and the chat's To list, the same way.
   usePresenceSync(campaign?.id);
+  // The campaign's game system: an installed package's definition is fetched
+  // and held, so the table answers for it as the registry does.
+  useCampaignSystem(campaign?.gameSystem);
 
   // After a WebSocket reconnect, catch up via REST. The real-time stream
   // only pushes deltas; moves, wall edits and fog ops, a pause or an end, a

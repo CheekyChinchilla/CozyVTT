@@ -7,18 +7,20 @@
  * (character.hp.temporary), as the roster's damage buttons do. A creature's
  * are its token's, and only the GM changes a token's hit points (the token
  * update route). Only in a system whose sheet keeps temporary hit points
- * (utils/rules/hitPoints), and only where there are hit points to add them to.
+ * (utils/rules/hitPoints), an installed package among them where its hit
+ * points have a temporary part and the page holds its definition, and only
+ * where there are hit points to add them to.
  */
 
 import { CampaignRole, type GameSystem, type SystemId, type Token, type TokenHp } from '@/types';
 import type { CharacterHpInfo } from './characterHp';
 import { grantTemporaryHitPoints } from './rules/hitPoints';
-import { systemRules } from './rules/systemRules';
+import { hitPointRules } from '@/game-systems/hitPointRules';
 import { playedBuiltInSystem } from '@/constants/game-systems';
 
 /** What Temporary HP... grants to: a character's sheet, or a creature's token. */
 export type TemporaryHpTarget =
-  | { kind: 'character'; characterId: string; current: number; system: GameSystem | null }
+  | { kind: 'character'; characterId: string; current: number; system: SystemId | null }
   | { kind: 'token'; tokenId: string; hp: TokenHp; system: GameSystem | null };
 
 interface Viewer {
@@ -32,7 +34,7 @@ interface CharacterSummary {
   gameSystem: SystemId | null;
 }
 
-const hasTemporaryHp = (system: SystemId | null | undefined): boolean => grantTemporaryHitPoints(0, 1, systemRules(system)) !== null;
+const hasTemporaryHp = (system: SystemId | null | undefined): boolean => grantTemporaryHitPoints(0, 1, hitPointRules(system)) !== null;
 
 /** A character's temporary hit points, when this viewer may grant them. */
 export function characterTemporaryHp(
@@ -43,7 +45,7 @@ export function characterTemporaryHp(
   if (!hp || !hasTemporaryHp(character.gameSystem)) return null;
   const mayChange = viewer.role === CampaignRole.GM || (viewer.role === CampaignRole.PLAYER && character.userId === viewer.userId);
   if (!mayChange) return null;
-  return { kind: 'character', characterId: character.id, current: hp.temp, system: playedBuiltInSystem(character.gameSystem) };
+  return { kind: 'character', characterId: character.id, current: hp.temp, system: character.gameSystem };
 }
 
 /**
@@ -62,7 +64,7 @@ export function tokenTemporaryHp(
     return character ? characterTemporaryHp(character, characterHp[character.id], viewer) : null;
   }
   // A campaign of a system CozyVTT no longer supports, or of an installed
-  // package, is played as one with none: a package's hit points come later.
+  // package, is played as one with none: a package says nothing of creatures.
   const system = playedBuiltInSystem(campaign?.gameSystem);
   if (viewer.role !== CampaignRole.GM || !token.hp || !hasTemporaryHp(system)) return null;
   return { kind: 'token', tokenId: token.id, hp: token.hp, system };

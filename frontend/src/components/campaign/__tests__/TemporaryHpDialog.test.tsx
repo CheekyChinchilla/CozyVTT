@@ -7,10 +7,12 @@
  * and Take M. Keeping changes nothing.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TemporaryHpDialog from '../TemporaryHpDialog';
+import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
 function open(current: number, system: string | null = 'FIFTH_EDITION') {
   const onTake = vi.fn();
@@ -88,6 +90,22 @@ describe('on a touch screen and from the keyboard', () => {
     expect(takeNew).toHaveAccessibleDescription(/Corvel already has 10 temporary hit points/);
     expect(screen.getByRole('button', { name: 'Keep 10' })).toHaveAccessibleDescription(/Corvel already has 10 temporary hit points/);
     await user.keyboard('{Enter}');
+    expect(onTake).toHaveBeenCalledWith(12);
+  });
+});
+
+describe("on an installed package's character", () => {
+  afterEach(() => clearInstalledSystems());
+
+  it('offers Keep N and Take M where its hit points have temporary points', () => {
+    const definition = examplePackage();
+    definition.sheet.sections[3] = { id: 'stamina', type: 'resource', title: 'Stamina', temporary: true };
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    const { onTake } = open(10, EXAMPLE_ID);
+    grant('12');
+    expect(screen.getByRole('button', { name: 'Keep 10' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Take 12' }));
     expect(onTake).toHaveBeenCalledWith(12);
   });
 });
