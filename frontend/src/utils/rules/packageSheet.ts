@@ -748,8 +748,10 @@ export interface PackageHitPoints {
  * has: the resource `table.hitPoints` names, which keeps them under its own
  * id, has temporary points where the package gives it them, and stops at 0
  * as every resource does; its maximum is the one `sheet` works out
- * (`maximum`). No rule, and no maximum, where the package names no resource.
- * The server's entry and the page both read a package's hit points by this.
+ * (`maximum`), when that is above 0. A maximum of 0 leaves nothing to
+ * damage or heal, so it is none, as a sheet with no hit points has. No rule,
+ * and no maximum, where the package names no resource. The server's entry
+ * and the page both read a package's hit points by this.
  */
 export function packageHitPoints(definition: SystemPackage, sheet: PackageSheet): PackageHitPoints {
   const named = definition.table?.hitPoints;
@@ -762,6 +764,9 @@ export function packageHitPoints(definition: SystemPackage, sheet: PackageSheet)
   const field = resource.id;
   return {
     hitPoints: { field, temporary: resource.temporary === true, stopsAtZero: true },
-    hitPointMaximum: (data) => sheet.maximum(field, isSheetData(data) ? data : {}),
+    hitPointMaximum: (data) => {
+      const maximum = sheet.maximum(field, isSheetData(data) ? data : {});
+      return maximum !== null && maximum > 0 ? maximum : null;
+    },
   };
 }

@@ -54,6 +54,12 @@ describe('hitPointRules', () => {
     expect(extractCharacterHp(hitPointRules(EXAMPLE_ID), { stamina: { current: 6, maximum: 9, temporary: 2 } })).toEqual({ current: 6, max: 9, temp: 2 });
   });
 
+  it('has no maximum where the package gives 0, which leaves nothing to track', () => {
+    hold(withStamina({ max: 0 }));
+    expect(hitPointRules(EXAMPLE_ID).hitPointMaximum({})).toBeNull();
+    expect(extractCharacterHp(hitPointRules(EXAMPLE_ID), { stamina: { current: 0 } })).toBeNull();
+  });
+
   it('is none for a package whose definition is not held, or that names no hit points', () => {
     holdListedSystems([exampleRow()]);
     expect(hitPointRules(EXAMPLE_ID).hitPoints).toBeNull();

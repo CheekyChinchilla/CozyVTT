@@ -26,8 +26,10 @@ const ROLLS = 'pkg-table-rolls';
 const FIXED = 'pkg-table-fixed';
 const TYPED = 'pkg-table-typed';
 const NO_HP = 'pkg-table-no-hp';
+const FIXED_TEMPORARY = 'pkg-table-fixed-temporary';
+const ZERO = 'pkg-table-zero';
 const NOT_LOADED = 'pkg-table-not-loaded';
-const SYSTEMS = [ROLLS, FIXED, TYPED, NO_HP, NOT_LOADED];
+const SYSTEMS = [ROLLS, FIXED, TYPED, NO_HP, FIXED_TEMPORARY, ZERO, NOT_LOADED];
 const app = createTestApp();
 
 type State = { combatants: { tokenId: string; initiative: number | null }[] };
@@ -37,6 +39,7 @@ type HpUpdated = { characterId: string; hp: Hp };
 let server: WsTestServer;
 let gmId: string;
 let playerId: string;
+let otherPlayerId: string;
 let playerAgent: ReturnType<typeof request.agent>;
 
 /** A campaign on `system` with the player's character of it, and a token bound to that character on its map. */
@@ -49,6 +52,7 @@ async function table(system: string, sheet: Record<string, unknown>) {
     data: [
       { userId: gmId, campaignId: campaign.id, role: 'GM', characterIds: [] },
       { userId: playerId, campaignId: campaign.id, role: 'PLAYER', characterIds: [character.id] },
+      { userId: otherPlayerId, campaignId: campaign.id, role: 'PLAYER', characterIds: [] },
     ],
   });
   const tokenId = randomUUID();
@@ -85,9 +89,18 @@ beforeAll(async () => {
   });
   // The same with no hit points named.
   await installPackage(NO_HP, { change: (pkg) => drop(pkg, 'table.hitPoints') });
+  // A written maximum with temporary points, and a written maximum of 0.
+  await installPackage(FIXED_TEMPORARY, {
+    change: (pkg) => put(pkg, 'sheet.sections.3', { id: 'stamina', type: 'resource', title: 'Stamina', max: 12, temporary: true }),
+  });
+  await installPackage(ZERO, {
+    change: (pkg) => put(pkg, 'sheet.sections.3', { id: 'stamina', type: 'resource', title: 'Stamina', max: 0 }),
+  });
   await storePackageRow(NOT_LOADED);
   const gm = await createTestUser({ displayName: 'GM' });
   const player = await createTestUser({ displayName: 'Player' });
+  const otherPlayer = await createTestUser({ displayName: 'Other Player' });
+  otherPlayerId = otherPlayer.id;
   gmId = gm.id;
   playerId = player.id;
   playerAgent = request.agent(app);
@@ -99,7 +112,7 @@ afterAll(async () => {
   await server.close();
   await prisma.campaign.deleteMany({ where: { ownerId: gmId } });
   for (const id of SYSTEMS) await uninstallPackage(id);
-  await cleanupUsers([gmId, playerId]);
+  await cleanupUsers([gmId, playerId, otherPlayerId]);
   await prisma.$disconnect();
 });
 
@@ -265,6 +278,64 @@ describe('a package character whose package names no hit points', () => {
     const roster = await playerAgent.get(`/api/campaigns/${campaignId}/characters`);
     const listed = (roster.body.roster as { characters: { id: string; hp: unknown }[] }[]).flatMap((member) => member.characters);
     expect(listed).toEqual([expect.objectContaining({ id: characterId, hp: null })]);
+  });
+});
+
+describe('a package character at the edges of its hit points', () => {
+  /** What `event` sent by `userId` is answered with, and that nothing changed. */
+  async function refusedFor(userId: string, campaignId: string, event: string, payload: Record<string, unknown>): Promise<string> {
+    const socket = await server.connectAndAuth(await server.loginAs(userId), campaignId);
+    const refused = waitForEvent<{ message: string }>(socket, 'error');
+    const noHp = expectNoEvent(socket, 'character.hp.updated', 300);
+    socket.emit(event, payload);
+    const { message } = await refused;
+    await noHp;
+    socket.disconnect();
+    return message;
+  }
+
+  it('takes damage with no hit points written yet, from full, and writes only current', async () => {
+    const sheet = { name: 'Maren Tolk', knack: 65, gm_notes: NOTES };
+    const { campaignId, characterId } = await table(FIXED, sheet);
+    const owner = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+    const seen = waitForEvent<HpUpdated>(owner, 'character.hp.updated');
+    owner.emit('character.hp.update', { characterId, delta: -3 });
+    expect(await seen).toEqual({ characterId, hp: { current: 9, max: 12, temp: 0 } });
+    expect(await storedSheet(characterId)).toEqual({ ...sheet, stamina: { current: 9 } });
+    owner.disconnect();
+  });
+
+  it('takes temporary hit points with no hit points written yet, and writes only them', async () => {
+    const sheet = { name: 'Maren Tolk', knack: 65, gm_notes: NOTES };
+    const { campaignId, characterId } = await table(FIXED_TEMPORARY, sheet);
+    const owner = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+    const seen = waitForEvent<HpUpdated>(owner, 'character.hp.updated');
+    owner.emit('character.hp.temporary', { characterId, temporary: 4 });
+    expect(await seen).toEqual({ characterId, hp: { current: 12, max: 12, temp: 4 } });
+    expect(await storedSheet(characterId)).toEqual({ ...sheet, stamina: { temporary: 4 } });
+    owner.disconnect();
+  });
+
+  it('is told it has no hit points when its maximum comes to nothing or to 0, and nothing is written', async () => {
+    // No grit on the sheet: the maximum's formula comes to nothing.
+    const unworked = { name: 'Maren Tolk', nerve: 55, stamina: { current: 6 }, gm_notes: NOTES };
+    const first = await table(ROLLS, unworked);
+    expect(await refusedFor(playerId, first.campaignId, 'character.hp.update', { characterId: first.characterId, delta: -1 })).toBe('Character does not have HP tracking');
+    expect(await storedSheet(first.characterId)).toEqual(unworked);
+
+    const zero = { name: 'Maren Tolk', stamina: { current: 0 }, gm_notes: NOTES };
+    const second = await table(ZERO, zero);
+    expect(await refusedFor(gmId, second.campaignId, 'character.hp.update', { characterId: second.characterId, delta: 2 })).toBe('Character does not have HP tracking');
+    expect(await storedSheet(second.characterId)).toEqual(zero);
+  });
+
+  it("will not let a player change another player's character", async () => {
+    const sheet = { name: 'Maren Tolk', grit: 40, nerve: 55, stamina: { current: 6 }, gm_notes: NOTES };
+    const { campaignId, characterId } = await table(ROLLS, sheet);
+    const notYours = 'You do not have permission to update this character\'s HP';
+    expect(await refusedFor(otherPlayerId, campaignId, 'character.hp.update', { characterId, delta: -3 })).toBe(notYours);
+    expect(await refusedFor(otherPlayerId, campaignId, 'character.hp.temporary', { characterId, temporary: 4 })).toBe(notYours);
+    expect(await storedSheet(characterId)).toEqual(sheet);
   });
 });
 
