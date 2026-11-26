@@ -261,8 +261,8 @@ about; the list is not exhaustive.
   from the `GameSystem` enum to text holding the id of a row, with a foreign
   key that refuses the delete of a system any row names; every stored value
   keeps its spelling, and null stays null. The enum type is dropped once no
-  column uses it. `DiceRoll` gains `target` and `outcome`, both null on every
-  roll made so far. Like every migration it runs by itself when the backend
+  column uses it. `DiceRoll` gains `target` and `outcome`, which nothing writes
+  yet, so both are null on every roll. Like every migration it runs by itself when the backend
   starts. It is written by hand: the script `migrate diff` writes for a
   column's change of type drops the column and adds it again, which would
   empty it. In order, it:
@@ -332,8 +332,8 @@ about; the list is not exhaustive.
      indexes of step 8, adds `SystemSettings.timezone` again as `UTC`, and
      removes the migration from Prisma's record, so a later upgrade runs
      this one again (the older version starts with or without the record). What it
-     loses: the target and outcome of rolls (the rolls, their totals and
-     their breakdowns stay), and a timezone other than `UTC`, whose old value
+     loses: the two columns of rolls, which nothing writes (the rolls,
+     their totals and their breakdowns stay), and a timezone other than `UTC`, whose old value
      is in the system log. It covers this migration alone. With the backend
      stopped and the newer version's files still in place:
 

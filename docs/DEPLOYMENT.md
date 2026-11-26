@@ -1840,7 +1840,7 @@ Campaign archives and character files go forward only, too. A file exported by a
 
 #### Putting the game systems back as 1.7.0 keeps them, without a restore (optional)
 
-Restoring the backup, above, always works. This way is for an instance that has been played on since the upgrade to 1.8.0 and wants to keep that play. It runs a script that takes back one change to the database, the one that gave the game systems a table of their own, and covers nothing else: if 1.8.0's **Upgrading** notes name another change to the database, they say whether this way is still enough. Every campaign, character, template and creature keeps its game system. One thing is lost: the target and the outcome noted on dice rolls made since the upgrade. The rolls and their totals stay.
+Restoring the backup, above, always works. This way is for an instance that has been played on since the upgrade to 1.8.0 and wants to keep that play. It runs a script that takes back one change to the database, the one that gave the game systems a table of their own, and covers nothing else: if 1.8.0's **Upgrading** notes name another change to the database, they say whether this way is still enough. Every campaign, character, template and creature keeps its game system, and every dice roll made since the upgrade stays with its total.
 
 The script needs every game system package you imported to be removed first, from the Admin Panel. If one is still installed it stops and changes nothing.
 
