@@ -603,6 +603,7 @@ Your GM can still roll for you (and re-roll, or type a value in by hand) — han
 | **5E** | `d20 +` your Dexterity modifier, plus the **other bonus** box on your sheet; two d20s keeping the higher with **Advantage on initiative** ticked |
 | **Fantasy d20** | `d20 +` whichever stat the **Uses:** dropdown names — Perception unless your GM asks for something else |
 | **Horror d100** | Nothing is rolled. Characters act in DEX order, so the button reads **Set Initiative** and takes your DEX |
+| **A game system your administrator installed** | What the game system says, shown beside **Roll Initiative**: a roll with numbers from your sheet in it, or a number from your sheet with no roll, where the button reads **Set Initiative** and nothing appears in the **Dice** panel. If it says neither, a plain d20 |
 
 **5E players — the "other bonus" box.** Your Dexterity is added automatically, but plenty of things add to initiative beyond it: a feat that adds a flat +5, a Bard's Jack of All Trades or a Champion's Remarkable Athlete, subclasses that let you use a different ability. Put the total of those in **Initiative — other bonus** on the Combat tab and it's included every time; the box takes anything from -30 to +30. The Initiative number itself is worked out for you now, so there's nothing to keep in step by hand.
 

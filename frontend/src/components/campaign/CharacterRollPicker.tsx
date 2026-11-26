@@ -22,9 +22,9 @@ import {
   type RollOption,
   type CharacterRolls,
 } from '@/utils/characterRolls';
-import { resolveCharacterInitiative } from '@/utils/rules/initiative';
 import { applyRollMode, getModeLabels, ROLL_MODES, systemSupportsAdvantage, type RollMode } from '@/utils/rollModes';
 import { systemEntry } from '@/game-systems/registry';
+import { characterInitiative } from '@/game-systems/initiativeRules';
 import CustomRollFooter from './CustomRollFooter';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { flipOntoScreen } from '@/components/ui/menu';
@@ -229,8 +229,9 @@ export default function CharacterRollPicker({
   // What initiative means for this character, purely so the entry can describe
   // itself ("1d20+3", or "DEX 65" for a system that does not roll). The server
   // works the same thing out from the same shared rules when the roll is
-  // actually made — this never decides the outcome.
-  const initiative = resolveCharacterInitiative(gameSystem, character?.data);
+  // actually made — this never decides the outcome. An installed package's
+  // answer waits for its definition.
+  const initiative = characterInitiative(gameSystem, character?.data);
 
   const characterName = character?.name ?? 'Character';
   const hasAnyRolls = rolls && (
@@ -305,8 +306,9 @@ export default function CharacterRollPicker({
             >
               <Dices className="w-3 h-3 text-brand-ink shrink-0" />
               {/* The wording follows the system. Horror d100 ranks
-                  combatants by Dexterity with no die involved, so offering to
-                  "roll" would promise something that does not happen. */}
+                  combatants by Dexterity with no die involved, and a package
+                  may take a field's number, so offering to "roll" would
+                  promise something that does not happen. */}
               <span className="flex-1">
                 {initiative?.kind === 'fixed' ? 'Set Initiative' : 'Roll Initiative'}
               </span>

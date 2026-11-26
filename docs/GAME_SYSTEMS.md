@@ -293,7 +293,7 @@ which is how the server asks.
 | **5E** | `d20 +` Dexterity modifier `+ initiativeBonus`; `2d20kh1` in place of the d20 when `initiativeAdvantage` is true, unless the sheet records disadvantage (below) | `roll` |
 | **Fantasy d20** | `d20 +` the stat named by `initiative.usedStat` — Perception by default, or a skill the GM calls for | `roll` |
 | **Horror d100** | **No roll.** Combatants are ranked in DEX order, highest first | `fixed` |
-| An installed package | What its `table.initiative` says: its roll with the sheet's numbers, a field's number, or nothing ([below](#what-the-server-does-for-a-package-character)) | `roll`, `fixed` or `null` |
+| An installed package | What its `table.initiative` says: its roll with the sheet's numbers, a field's number, or nothing; `packageInitiative` in `utils/rules/packageInitiative.ts`, duplicated the same way and held by `keepInStep.test.ts`, which the package's entry gives as `characterInitiative` ([below](#what-the-server-does-for-a-package-character)) | `roll`, `fixed` or `null` |
 | Flexible / unknown | Nothing to derive | `null` — caller falls back to `1d20` |
 
 Two consequences worth understanding before changing this code:

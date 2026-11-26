@@ -1387,6 +1387,19 @@ describe('a game system package, as both projects describe it', () => {
     expect(read('backend/src/utils/rules/packageSheet.ts')).not.toMatch(/\brequire\(|\bimport\(/);
   });
 
+  it('has its initiative settled by the same file in the browser and on the server', () => {
+    expect(read('frontend/src/utils/rules/packageInitiative.ts')).toBe(read('backend/src/utils/rules/packageInitiative.ts'));
+  });
+
+  it('has that file import the dice parser, the package\'s sheet and type and the initiative answer alone, by paths both projects have', () => {
+    const source = read('backend/src/utils/rules/packageInitiative.ts');
+    const imports = [...source.matchAll(/^import\b[^;]*?from '([^']+)';/gms)].map((match) => match[1]);
+    expect([...new Set(imports)].sort()).toEqual(['../dice-parser', './initiative', './packageDefinition', './packageSheet']);
+    // The rules of the built-in systems are no part of it: only the answer's type.
+    expect(source).toMatch(/^import type \{ InitiativeResolution \} from '\.\/initiative';$/m);
+    expect(source).not.toMatch(/\brequire\(|\bimport\(/);
+  });
+
   it('answers to the same tests in both, the frontend\'s under one line importing Vitest', () => {
     expect(read('frontend/src/utils/__tests__/packageSheet.test.ts'))
       .toBe(`import { describe, it, expect } from 'vitest';\n${read('backend/src/utils/__tests__/packageSheet.test.ts')}`);
