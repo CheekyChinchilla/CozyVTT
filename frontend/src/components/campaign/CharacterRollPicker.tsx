@@ -3,7 +3,9 @@
  * A small floating modal that lets a player pick a roll from their character sheet
  * via the right-click context menu on the Campaign Roster or a token on the map.
  *
- * Shows: Abilities (Characteristics for Horror d100) | Skills | Saving Throws | Combat
+ * Shows: Abilities (Characteristics for Horror d100) | Skills | Saving Throws | Combat,
+ * or, for a character of an installed package, its sheet's rolls under the
+ * titles of its sections, once the page holds the package's definition.
  * For d20 systems also shows a roll-mode selector: Normal / Advantage / Disadvantage
  * (labelled Fortune / Misfortune for Fantasy d20).
  *
@@ -13,7 +15,7 @@
  * which closes itself: the popover's placing and closers are off there.
  */
 
-import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Dices, X, ChevronDown } from 'lucide-react';
 import { api } from '@/services/api';
 import type { Character } from '@/types';
@@ -25,6 +27,7 @@ import {
 import { applyRollMode, getModeLabels, ROLL_MODES, systemSupportsAdvantage, type RollMode } from '@/utils/rollModes';
 import { systemEntry } from '@/game-systems/registry';
 import { characterInitiative } from '@/game-systems/initiativeRules';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import CustomRollFooter from './CustomRollFooter';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { flipOntoScreen } from '@/components/ui/menu';
@@ -135,11 +138,14 @@ export default function CharacterRollPicker({
   anchorY,
 }: CharacterRollPickerProps) {
   const compact = useCompactLayout();
+  // Drawn again when the installed game systems the page holds change: a
+  // package character's rolls, roll modes and initiative wait for its
+  // package's definition, which can arrive while the picker is open.
+  const installed = useInstalledSystems();
   const pickerRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
 
   const [character, setCharacter] = useState<Character | null>(initialCharacter ?? null);
-  const [rolls, setRolls] = useState<CharacterRolls | null>(null);
   const [loading, setLoading] = useState(!initialCharacter);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<RollMode>('normal');
@@ -148,21 +154,24 @@ export default function CharacterRollPicker({
   // Fetch character if not provided
   useEffect(() => {
     if (initialCharacter) {
-      const extracted = getCharacterRolls(initialCharacter.gameSystem, initialCharacter.data);
-      setRolls(extracted);
       setLoading(false);
       return;
     }
     if (!characterId) { setError('No character provided'); setLoading(false); return; }
 
     api.getCharacter(characterId)
-      .then(({ character: c }) => {
-        setCharacter(c);
-        setRolls(getCharacterRolls(c.gameSystem, c.data));
-      })
+      .then(({ character: c }) => setCharacter(c))
       .catch(() => setError('Failed to load character data'))
       .finally(() => setLoading(false));
-  }, [initialCharacter, characterId]);  
+  }, [initialCharacter, characterId]);
+
+  // The rolls of the character passed in, or of the one fetched.
+  const rolled = initialCharacter ?? character;
+  const rolls = useMemo<CharacterRolls | null>(
+    () => (rolled ? getCharacterRolls(rolled.gameSystem, rolled.data) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- installed is the version of the installed game systems the registry answers from: the rolls are read again when the page comes to hold the character's package
+    [rolled, installed],
+  );
 
   // Position picker, flipping if needed
   useEffect(() => {
@@ -238,7 +247,8 @@ export default function CharacterRollPicker({
     rolls.abilities.length > 0 ||
     rolls.skills.length > 0 ||
     rolls.savingThrows.length > 0 ||
-    rolls.combat.length > 0
+    rolls.combat.length > 0 ||
+    (rolls.groups ?? []).some((group) => group.rolls.length > 0)
   );
 
   // Everything below the popover's header: the sheet on the compact layout
@@ -337,6 +347,10 @@ export default function CharacterRollPicker({
             )}
             <Section title="Combat" rolls={rolls.combat} mode={mode} onRoll={handleRollOption} compact={compact} />
             <Section title="Hit Dice" rolls={rolls.hitDice} mode={mode} onRoll={handleRollOption} compact={compact} />
+            {/* An installed package's rolls, under its sections' titles, which are drawn as text. */}
+            {(rolls.groups ?? []).map((group, index) => (
+              <Section key={index} title={group.title} rolls={group.rolls} mode={mode} onRoll={handleRollOption} compact={compact} />
+            ))}
           </div>
         )}
       </div>

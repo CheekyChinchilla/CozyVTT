@@ -17,10 +17,11 @@
 
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { diceExpressionProblem } from '@/utils/diceExpression';
-import { dicePlaceholders, diceWithValues, type PackageSheetValues } from '@/utils/rules/packageSheet';
-import type { PackageComputedField, PackageNumberField, PackageTableSection } from '@/utils/rules/packageDefinition';
+import { dicePlaceholders, diceWithValues, type PackageSheet, type PackageSheetValues } from '@/utils/rules/packageSheet';
+import type { PackageComputedField, PackageNumberField, PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
+import type { CharacterRolls, RollGroup } from '@/utils/characterRolls';
 import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
-import { numberText, type TableRow } from './sheetValues';
+import { isSheetObject, numberText, ownKeys, partsShown, tableRows, type TableRow } from './sheetValues';
 
 /** The dice text with each placeholder's number in its place; null when one stands for none. */
 export function filledDice(source: string, valueOf: (reference: string) => number | null): string | null {
@@ -117,4 +118,40 @@ export function rowRoll(section: PackageTableSection, row: TableRow, values: Pac
   if (roll === undefined || ref === null) return null;
   const name = roll.label === undefined ? row.name : `${roll.label}: ${row.name}`;
   return sheetRoll(roll.dice, name, values.rollTarget(section.id, ref.row), (reference) => values.placeholder(reference, ref));
+}
+
+/** What the roll picker shows for a roll: its name, its dice and its target ("Climb (1d100, target: 45)"). */
+function pickerLabel(roll: PackageSheetRoll): string {
+  return `${roll.name} (${roll.expression}${roll.target === null ? '' : `, target: ${numberText(roll.target)}`})`;
+}
+
+/**
+ * Every roll the sheet of a character of an installed package offers, for
+ * the roll picker: a group for each section with rolls, under the
+ * section's title, in the order the package lists them, each roll named
+ * as the sheet's button names it. A part for the GM alone is listed only
+ * where the server sent it, as the sheet draws it for a reader who is not
+ * the GM. Where the package allows advantage a roll may take a roll mode,
+ * which changes only a roll that starts with one d20 (applyRollMode).
+ */
+export function packageCharacterRolls(definition: SystemPackage, sheet: PackageSheet, data: unknown): CharacterRolls {
+  const stored = ownKeys(data);
+  const values = sheet.over(isSheetObject(data) ? data : {});
+  const shown = partsShown(definition, stored, false);
+  const supportsAdvantage = definition.dice.advantage === true;
+  const groups: RollGroup[] = [];
+  for (const section of definition.sheet.sections) {
+    let rolls: PackageSheetRoll[] = [];
+    if (section.type === 'group') {
+      rolls = section.fields.filter(shown).flatMap((field) => (field.type === 'number' || field.type === 'computed' ? fieldRoll(field, values) ?? [] : []));
+    } else if (section.type === 'table' && shown(section)) {
+      rolls = tableRows(section, stored).flatMap((row) => rowRoll(section, row, values) ?? []);
+    }
+    if (rolls.length === 0) continue;
+    groups.push({
+      title: section.title,
+      rolls: rolls.map((roll) => ({ label: pickerLabel(roll), expression: roll.expression, purpose: roll.purpose, supportsAdvantage })),
+    });
+  }
+  return { abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [], groups };
 }

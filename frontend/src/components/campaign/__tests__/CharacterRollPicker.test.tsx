@@ -186,6 +186,72 @@ describe('the initiative entry', () => {
   });
 });
 
+describe('the rolls of a character of an installed game system', () => {
+  // The example package's sheet: grit 41 gives Haul, floor(grit / 20), 2.
+  const tamsin: Character = {
+    ...maren,
+    gameSystem: EXAMPLE_ID as SystemId,
+    name: 'Tamsin',
+    data: {
+      name: 'Tamsin', grit: 41, knack: 65, nerve: 55,
+      trades: { caulk: { value: 30 } },
+      tools: [{ id: 'a', tool: 'Adze', edge: 3 }, { id: 'b', tool: 'Mallet' }],
+    } as unknown as CharacterData,
+  };
+
+  afterEach(() => clearInstalledSystems());
+
+  function hold() {
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
+  }
+
+  function openFor(character: Character) {
+    const onRoll = vi.fn();
+    render(<CharacterRollPicker character={character} onRoll={onRoll} onClose={() => undefined} anchorX={0} anchorY={0} />);
+    return onRoll;
+  }
+
+  it("lists the sheet's rolls under its sections' titles, with the sheet's numbers in the dice and the target in the label", () => {
+    hold();
+    const onRoll = openFor(tamsin);
+    expect(screen.getByText('Makings')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Grit (1d100, target: 41)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit — target: 41', 'Tamsin');
+    fireEvent.click(screen.getByRole('button', { name: 'Haul (1d6 + 2)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d6 + 2', 'Haul', 'Tamsin');
+  });
+
+  it('leaves out a roll whose placeholder has no number on the sheet', () => {
+    hold();
+    openFor({ ...tamsin, data: { ...(tamsin.data as object), grit: undefined } as unknown as CharacterData });
+    expect(screen.queryByRole('button', { name: /^Haul/ })).toBeNull();
+    // The row with no Edge has none either.
+    expect(screen.queryByRole('button', { name: /^Mallet/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Grit (1d100)' })).toBeInTheDocument();
+  });
+
+  it('lists a row\'s roll from a table whose rows the package fixes and from one whose rows a player added', () => {
+    hold();
+    const onRoll = openFor(tamsin);
+    expect(screen.getByText('Trades')).toBeInTheDocument();
+    expect(screen.getByText('Tools')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Caulk (1d100, target: 30)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Caulk — target: 30', 'Tamsin');
+    fireEvent.click(screen.getByRole('button', { name: 'Adze (1d6 + 3)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d6 + 3', 'Adze', 'Tamsin');
+  });
+
+  it("lists them once the package's definition arrives, while it is open", () => {
+    holdListedSystems([exampleRow()]);
+    openFor(tamsin);
+    expect(screen.getByText(/No rollable stats found/)).toBeInTheDocument();
+    act(() => { holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage()); });
+    expect(screen.queryByText(/No rollable stats found/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Grit (1d100, target: 41)' })).toBeInTheDocument();
+  });
+});
+
 // The panel library takes a press in a divider's strip whenever the pressed
 // element is inside its group ([data-group]); the picker is opened from the
 // roster, the tracker and the map, all inside it.

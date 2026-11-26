@@ -60,12 +60,20 @@ export interface RollOption {
   hitDiceIndex?: number;
 }
 
+/** Rolls under a heading the sheet names: an installed package's, under the title of the section they are in. */
+export interface RollGroup {
+  title: string;
+  rolls: RollOption[];
+}
+
 export interface CharacterRolls {
   abilities:     RollOption[];   // Ability score / characteristic checks
   skills:        RollOption[];   // Skill checks
   savingThrows:  RollOption[];   // Saving throws / resistance rolls
   combat:        RollOption[];   // Attack rolls and damage rolls
   hitDice:       RollOption[];   // Spending a hit die on a short rest (5E)
+  /** An installed package's rolls, a group for each section of its sheet with rolls; absent for every other system. */
+  groups?:       RollGroup[];
 }
 
 // ---------------------------------------------------------------------------

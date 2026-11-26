@@ -3,8 +3,13 @@
  * filled with the number it stands for on the sheet, and no expression at
  * all where one stands for none or the roller would refuse what results.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
+import type { CharacterData } from '@/types';
+import type { SystemPackage } from '@/utils/rules/packageDefinition';
+import { getCharacterRolls } from '@/utils/characterRolls';
+import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import { ROLL_MODE_ROOM, filledDice, packageRollName, rollExpression, rollPurpose } from '../rolls';
 
 const numbers: Record<string, number> = { grit: 41, haul: 2, low: -3, 'stamina.current': 4 };
@@ -61,5 +66,85 @@ describe('a package roll\'s name in the dice log', () => {
     expect(`${long} (Disadvantage)`.length).toBeLessThanOrEqual(MAX_ROLL_PURPOSE_LENGTH);
     const fits = 'a'.repeat(MAX_ROLL_PURPOSE_LENGTH - ROLL_MODE_ROOM);
     expect(packageRollName(fits, null)).toBe(fits);
+  });
+});
+
+/**
+ * What the roll picker lists for a character of an installed package: the
+ * rolls its sheet offers, by the same code as the sheet's buttons.
+ */
+describe('a package character\'s rolls, as the roll picker lists them', () => {
+  afterEach(() => clearInstalledSystems());
+
+  function hold(definition: SystemPackage = examplePackage()): void {
+    holdListedSystems([exampleRow()]);
+    expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
+  }
+
+  /** The example package with `change` made to a copy of it. */
+  function changed(change: (definition: SystemPackage) => void): SystemPackage {
+    const definition = examplePackage();
+    change(definition);
+    return definition;
+  }
+
+  // A second row with the first's id has no roll of its own: it would roll the first row's numbers.
+  const sheet = {
+    name: 'Wren', grit: 41, knack: 65, nerve: 55,
+    trades: { caulk: { value: 30 } },
+    tools: [{ id: 'a', tool: 'Adze', edge: 3 }, { id: 'b', tool: 'Mallet' }, { id: 'a', tool: 'Twin', edge: 1 }],
+  };
+  const rollsOf = (data: object) => getCharacterRolls(EXAMPLE_ID, data as CharacterData);
+  const listed = (data: object) => rollsOf(data).groups?.map((group) => [group.title, group.rolls.map((roll) => roll.label)]);
+
+  it('are under the titles of the sheet\'s sections, each labelled with its filled dice and its target', () => {
+    hold();
+    expect(listed(sheet)).toEqual([
+      ['Makings', ['Grit (1d100, target: 41)', 'Knack (1d100, target: 65)', 'Nerve (1d100, target: 55)', 'Hard going (1d100, target: 20)', 'Haul (1d6 + 2)']],
+      ['Trades', ['Caulk (1d100, target: 30)', 'Rig (1d100)', 'Haggle (1d100)', 'Forecast (1d100)', 'Swim (1d100)']],
+      ['Tools', ['Adze (1d6 + 3)']],
+    ]);
+    const rolls = rollsOf(sheet);
+    expect(rolls.groups?.[0].rolls[0]).toEqual({ label: 'Grit (1d100, target: 41)', expression: '1d100', purpose: 'Grit — target: 41', supportsAdvantage: false });
+    expect(rolls.groups?.[0].rolls[4]).toEqual({ label: 'Haul (1d6 + 2)', expression: '1d6 + 2', purpose: 'Haul', supportsAdvantage: false });
+    expect([rolls.abilities, rolls.skills, rolls.savingThrows, rolls.combat, rolls.hitDice]).toEqual([[], [], [], [], []]);
+  });
+
+  it('leave out a roll whose placeholder has no whole number on the sheet', () => {
+    hold();
+    const makings = rollsOf({ ...sheet, grit: undefined }).groups?.[0];
+    expect(makings?.rolls.map((roll) => roll.label)).toEqual(['Grit (1d100)', 'Knack (1d100, target: 65)', 'Nerve (1d100, target: 55)', 'Hard going (1d100)']);
+  });
+
+  it('write a number below zero in the dice as a subtraction, and name a row\'s roll by its label and the row', () => {
+    hold(changed((definition) => {
+      const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+      if (tools?.type === 'table') tools.rowRoll = { dice: '1d6 - {edge}', label: 'Strike' };
+    }));
+    const tools = rollsOf(sheet).groups?.find((group) => group.title === 'Tools');
+    expect(tools?.rolls.map((roll) => [roll.label, roll.expression, roll.purpose])).toEqual([['Strike: Adze (1d6 - 3)', '1d6 - 3', 'Strike: Adze']]);
+  });
+
+  it('list a part for the GM alone only where the server sent it', () => {
+    hold(changed((definition) => {
+      const makings = definition.sheet.sections.find((each) => each.id === 'makings');
+      if (makings?.type === 'group') makings.fields.push({ id: 'secret', label: 'Secret', type: 'number', gmOnly: true, roll: { dice: '1d100', target: 'secret' } });
+    }));
+    const labels = (data: object) => rollsOf(data).groups?.[0].rolls.map((roll) => roll.label);
+    // A roll with no placeholder is otherwise listed whether or not its field holds a number.
+    expect(labels(sheet)).not.toContain('Secret (1d100)');
+    expect(labels({ ...sheet, secret: 12 })).toContain('Secret (1d100, target: 12)');
+  });
+
+  it('may take a roll mode where the package allows advantage', () => {
+    hold(changed((definition) => { definition.dice.advantage = true; }));
+    expect(rollsOf(sheet).groups?.flatMap((group) => group.rolls).every((roll) => roll.supportsAdvantage)).toBe(true);
+  });
+
+  it('are none while the definition is not held, nor for a sheet that is no object', () => {
+    holdListedSystems([exampleRow()]);
+    expect(rollsOf(sheet)).toEqual({ abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] });
+    hold();
+    expect(getCharacterRolls(EXAMPLE_ID, [] as unknown as CharacterData).groups?.map((group) => group.title)).toEqual(['Makings', 'Trades']);
   });
 });
