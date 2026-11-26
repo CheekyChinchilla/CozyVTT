@@ -230,6 +230,8 @@ A placeholder cannot name a `computed` field that can come to text (see [Text fr
 
 A placeholder stands for a whole number of its own: it has an operator or nothing on each side. `1d20 + {grit}` is right; `{grit}d6` and `1d{grit}` are not. The dice text must also be one the dice roller would take if every placeholder were 0, so `1d20 / {grit}` is not allowed, because it could divide by zero.
 
+A number below zero after a `+` or a `-` is written as a subtraction or an addition, which comes to the same total: with `grit` at -3, `1d20 + {grit}` rolls `1d20 - 3`, and `1d20 - {grit}` rolls `1d20 + 3`. The dice log shows the roll written that way.
+
 **`target`** is a [formula](#formulas) for the number the roll is held against. It is written without braces: `"target": "grit"`. In a `rowRoll`, the target names columns of the row being rolled: `"target": "value"`.
 
 The package's `dice` key says how a target is read:

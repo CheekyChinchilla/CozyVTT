@@ -123,9 +123,24 @@ export function diceWithPlaceholders(source: string, value: string): string {
   return source.replace(PLACEHOLDER, value);
 }
 
-/** A dice text with the number `valueOf` gives for each placeholder in its place. */
+/** A placeholder with the sign written before it, if there is one, and the space between them. */
+const SIGNED_PLACEHOLDER = /(?:([+-])(\s*))?\{([^{}]*)\}/g;
+
+/**
+ * A dice text with the number `valueOf` gives for each placeholder in its
+ * place. A number below zero after a sign is written as the other sign and
+ * the number, `1d10 - 3` for `1d10 + {low}` and `1d10 + 3` for
+ * `1d10 - {low}`: the dice roller reads a sign before a number ahead of
+ * anything else, so the two come to the same total, and the first reads
+ * better in the dice log.
+ */
 export function diceWithValues(source: string, valueOf: (placeholder: string) => number): string {
-  return source.replace(PLACEHOLDER, (_whole, placeholder: string) => String(valueOf(placeholder)));
+  return source.replace(SIGNED_PLACEHOLDER, (_whole, sign: string | undefined, space: string | undefined, placeholder: string) => {
+    const value = valueOf(placeholder);
+    if (sign === undefined) return String(value);
+    if (!(value < 0)) return `${sign}${space ?? ''}${String(value)}`;
+    return `${sign === '+' ? '-' : '+'}${space ?? ''}${String(-value)}`;
+  });
 }
 
 /** A character's sheet as stored: one object keyed by the ids of the package's parts. */

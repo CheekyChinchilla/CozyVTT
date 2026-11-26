@@ -26,7 +26,9 @@ describe('a package roll\'s dice', () => {
 
   it('roll only what the dice roller takes', () => {
     expect(rollExpression('1d6 + {haul}', valueOf)).toBe('1d6 + 2');
-    expect(rollExpression('1d6 + {low}', valueOf)).toBe('1d6 + -3');
+    // A number below zero reads as a subtraction, and rolls the same.
+    expect(rollExpression('1d6 + {low}', valueOf)).toBe('1d6 - 3');
+    expect(filledDice('1d20 - {low}', valueOf)).toBe('1d20 + 3');
     expect(rollExpression('1d6 + {missing}', valueOf)).toBeNull();
     expect(rollExpression('1d6 + {grit} * {grit} * {grit} * {grit} * {grit} * {grit}', valueOf)).toBeNull();
   });

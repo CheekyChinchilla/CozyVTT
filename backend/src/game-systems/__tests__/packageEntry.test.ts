@@ -150,10 +150,10 @@ describe('the registry entry of a package', () => {
       expect(halves.rules.characterInitiative({ knack: 70 })).toEqual({ kind: 'roll', expression: '1d10 + 7', label: '1d10 + 7' });
     });
 
-    it('by roll: a number below zero is written so the dice roller takes it', () => {
+    it('by roll: a number below zero is written as a subtraction, which the dice roller takes', () => {
       const below = entryOf((pkg) => put(pkg, 'sheet.sections.1.fields.4.formula', 'floor(knack / 10) - 9'));
       const resolved = below.rules.characterInitiative(pilot);
-      expect(resolved).toEqual({ kind: 'roll', expression: '1d10 + -3', label: '1d10 + -3' });
+      expect(resolved).toEqual({ kind: 'roll', expression: '1d10 - 3', label: '1d10 - 3' });
       if (resolved?.kind !== 'roll') throw new Error('no roll');
       expect(parseDiceExpression(resolved.expression)).toBe(true);
     });
