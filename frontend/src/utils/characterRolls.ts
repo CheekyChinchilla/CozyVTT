@@ -48,8 +48,9 @@ export interface RollOption {
   /** Human-readable purpose shown in the dice roller history */
   purpose: string;
   /**
-   * true for d20-based systems (5E, Fantasy d20): the caller may substitute
-   * "2d20kh1" (advantage) or "2d20kl1" (disadvantage) in place of "1d20".
+   * true for d20-based systems (5E, Fantasy d20) and an installed package
+   * that allows advantage: the caller may substitute "2d20kh1" (advantage)
+   * or "2d20kl1" (disadvantage) in place of a leading "1d20".
    */
   supportsAdvantage: boolean;
   /**

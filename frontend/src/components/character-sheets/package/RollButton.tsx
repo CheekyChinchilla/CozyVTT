@@ -3,9 +3,12 @@
  * table: a field's roll, or a table row's.
  *
  * It carries the mark the roll's pulse looks for (`sheetRoll`), and no
- * right-click menu of roll modes: the table rolls a package as no system
- * until it learns a package's rules. The roll's name is read out as text
- * (its `aria-label`), and nothing else of the package is an attribute.
+ * right-click menu of roll modes: that menu reads its roll from the
+ * element's attributes, and a package roll's name is the package's text,
+ * which no attribute holds. Where the package allows advantage the
+ * window's Roll mode applies instead, passed to the sheet's rolls
+ * (useSheetRolls' `rollTest`). The roll's name is read out as text (its
+ * `aria-label`), and nothing else of the package is an attribute.
  */
 
 import React from 'react';

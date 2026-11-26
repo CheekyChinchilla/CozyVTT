@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import CharacterRollPicker from '../CharacterRollPicker';
+import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { anyMenuShown, menuOpened, whenMenuOpens } from '@/components/ui/openMenus';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
@@ -240,6 +241,55 @@ describe('the rolls of a character of an installed game system', () => {
     expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Caulk — target: 30', 'Tamsin');
     fireEvent.click(screen.getByRole('button', { name: 'Adze (1d6 + 3)' }));
     expect(onRoll).toHaveBeenLastCalledWith('1d6 + 3', 'Adze', 'Tamsin');
+  });
+
+  /** The example package, rolling twice for advantage where `advantage`, with Tools rolling a d20 and the label given. */
+  function holdRollingTwice(advantage: boolean, label = 'Strike') {
+    const definition = examplePackage();
+    definition.dice.advantage = advantage;
+    const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+    if (tools?.type === 'table') tools.rowRoll = { dice: '1d20 + {edge}', label };
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+  }
+
+  it('offers Roll mode where the package rolls twice for advantage, and rolls a d20 roll twice in it', () => {
+    holdRollingTwice(true);
+    const onRoll = openFor(tamsin);
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(expect.arrayContaining(['Advantage', 'Disadvantage']));
+    fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Strike: Adze (1d20 + 3)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('2d20kh1 + 3', 'Strike: Adze (Advantage)', 'Tamsin');
+  });
+
+  it('leaves a d100 roll as written in a mode', () => {
+    holdRollingTwice(true);
+    const onRoll = openFor(tamsin);
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Grit (1d100, target: 41)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit — target: 41', 'Tamsin');
+  });
+
+  it('offers no Roll mode where the package does not roll twice', () => {
+    holdRollingTwice(false);
+    const onRoll = openFor(tamsin);
+    expect(screen.queryByRole('button', { name: 'Normal' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Strike: Adze (1d20 + 3)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d20 + 3', 'Strike: Adze', 'Tamsin');
+  });
+
+  it('names a roll within 300 characters, with its roll mode', () => {
+    holdRollingTwice(true, 'S'.repeat(200));
+    const longTool = 'Adze '.repeat(100).trim();
+    const onRoll = openFor({ ...tamsin, data: { ...(tamsin.data as object), tools: [{ id: 'a', tool: longTool, edge: 3 }] } as unknown as CharacterData });
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
+    fireEvent.click(screen.getByRole('button', { name: /^S+: Adze/ }));
+    const [, purpose] = onRoll.mock.lastCall as [string, string];
+    expect(purpose.endsWith('… (Disadvantage)')).toBe(true);
+    expect(purpose.length).toBeLessThanOrEqual(MAX_ROLL_PURPOSE_LENGTH);
   });
 
   it("lists them once the package's definition arrives, while it is open", () => {

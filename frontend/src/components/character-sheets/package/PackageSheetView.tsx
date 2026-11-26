@@ -12,8 +12,8 @@
  *   it yet: the server decides who is sent what, and the sheet draws what
  *   it was given.
  * - A roll button rolls the package's dice with each placeholder filled
- *   from the sheet, through the sheet's rolls (useSheetRolls), so Roll mode
- *   applies once the table rolls a package by its rules.
+ *   from the sheet, through the sheet's rolls (useSheetRolls), so the
+ *   window's Roll mode applies where the package allows advantage.
  * - Everything the package names is drawn as text, or read out as a
  *   button's name; none of it is markup, a class, a style or a link.
  */

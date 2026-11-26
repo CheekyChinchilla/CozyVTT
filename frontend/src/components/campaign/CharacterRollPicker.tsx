@@ -6,8 +6,9 @@
  * Shows: Abilities (Characteristics for Horror d100) | Skills | Saving Throws | Combat,
  * or, for a character of an installed package, its sheet's rolls under the
  * titles of its sections, once the page holds the package's definition.
- * For d20 systems also shows a roll-mode selector: Normal / Advantage / Disadvantage
- * (labelled Fortune / Misfortune for Fantasy d20).
+ * For d20 systems, and an installed package that allows advantage, also shows
+ * a roll-mode selector: Normal / Advantage / Disadvantage (labelled Fortune /
+ * Misfortune for Fantasy d20).
  *
  * Drawn on the body (components/ui/FloatingLayer.tsx), where the panel
  * dividers cannot take the presses on it. On the compact layout it is a
@@ -255,7 +256,7 @@ export default function CharacterRollPicker({
   // draws the same under its own.
   const body = (
     <>
-      {/* Roll Mode Selector (d20 systems only) */}
+      {/* Roll Mode Selector (d20 systems, and a package that allows advantage) */}
       {hasAdvantage && !loading && hasAnyRolls && (
         <div className="shrink-0 px-3 py-2 border-b border-moss-green/10 bg-parchment/30">
           <div className="text-xs text-warm-gray mb-1">Roll mode</div>

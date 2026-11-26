@@ -196,7 +196,8 @@ export default function CharacterSheetViewerModal({
   const rollHandler = canRoll && socket ? handleRoll : undefined;
 
   // Offered wherever the sheet rolls and its system rolls a d20 twice for
-  // advantage: 5E, and Fantasy d20's fortune and misfortune.
+  // advantage: 5E, Fantasy d20's fortune and misfortune, and an installed
+  // package whose definition says its game does.
   const offersRollMode = !!rollHandler && systemSupportsAdvantage(character.gameSystem);
 
   // Spending follows the same rule as rolling. The server checks it again

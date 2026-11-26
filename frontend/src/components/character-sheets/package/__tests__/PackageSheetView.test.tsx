@@ -331,7 +331,8 @@ describe('the rolls of an installed game system\'s sheet', () => {
     show(FILLED, { onRoll: vi.fn() });
     const roll = screen.getByRole('button', { name: 'Roll Grit' });
     expect(roll).toHaveAttribute('data-sheet-roll');
-    // No right-click menu of roll modes yet: the table rolls a package as no system.
+    // No right-click menu of roll modes: it would read the roll's name, the
+    // package's text, from an attribute. The window's Roll mode applies instead.
     expect(roll).not.toHaveAttribute('data-roll');
   });
 

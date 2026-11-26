@@ -123,13 +123,33 @@ describe('the window a character on an installed package is read in', () => {
     await waitFor(() => expect(h.rollDice).toHaveBeenCalledWith(expect.objectContaining({ expression: '1d100', purpose: 'Grit — target: 41', characterName: 'Wren Tallow' })));
   });
 
-  it('offers no Roll mode for a package, even one that rolls with advantage', async () => {
-    const definition = examplePackage();
-    definition.dice.advantage = true;
-    definitionAnswers(definition);
+  it('offers no Roll mode for a package that does not roll with advantage', async () => {
+    definitionAnswers();
     open();
     expect(await screen.findByRole('button', { name: 'Roll Grit' })).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Roll mode' })).toBeNull();
+  });
+
+  it('offers Roll mode for a package that rolls with advantage: a roll that starts with one d20 rolls twice, a d100 roll as written', async () => {
+    const definition = examplePackage();
+    definition.dice.advantage = true;
+    const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+    if (tools?.type === 'table') tools.rowRoll = { dice: '1d20 + {edge}', label: 'Strike' };
+    definitionAnswers(definition);
+    open({ character: character({ name: 'Wren Tallow', grit: 41, tools: [{ id: 'a', tool: 'Adze', edge: 3 }] }) });
+    expect(await screen.findByRole('button', { name: 'Roll Grit' })).toBeInTheDocument();
+    const modes = screen.getByRole('group', { name: 'Roll mode' });
+    fireEvent.click(within(modes).getByRole('button', { name: 'Advantage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll Strike: Adze' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
+    fireEvent.click(within(modes).getByRole('button', { name: 'Disadvantage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll Strike: Adze' }));
+    await waitFor(() => expect(h.rollDice).toHaveBeenCalledTimes(3));
+    expect(h.rollDice.mock.calls.map(([roll]) => [roll.expression, roll.purpose])).toEqual([
+      ['2d20kh1 + 3', 'Strike: Adze (Advantage)'],
+      ['1d100', 'Grit — target: 41'],
+      ['2d20kl1 + 3', 'Strike: Adze (Disadvantage)'],
+    ]);
   });
 
   it('draws the GM\'s parts for the campaign\'s GM', async () => {

@@ -243,7 +243,7 @@ The package's `dice` key says how a target is read:
 | `d20-high` | The game reads a roll as better the higher it is. |
 | `d100-under` | The game reads a roll as a success when its total is at or below the target. |
 
-`"advantage": true` says the game has rolls that are made twice, keeping the better or the worse result.
+`"advantage": true` says the game has rolls that are made twice, keeping the better or the worse result. At the table it offers **Roll mode** (**Normal**, **Advantage** and **Disadvantage**) on a character's sheet and in the roll picker. A mode changes only a roll whose dice start with one d20, `1d20` followed by nothing, a space or a sign: with `grit` at 41, `1d20 + {grit}` is rolled as `2d20kh1 + 41` with advantage and `2d20kl1 + 41` with disadvantage, and the dice log adds "(Advantage)" or "(Disadvantage)" to the roll's name. Any other roll, a `1d100` roll among them, is rolled as written whatever the mode.
 
 ## Formulas
 

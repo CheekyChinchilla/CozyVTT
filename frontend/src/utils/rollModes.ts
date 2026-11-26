@@ -30,24 +30,25 @@ export function systemSupportsAdvantage(gameSystem: string | null): boolean {
 }
 
 /**
- * The roll modes the table rolls by. An installed package's are its entry's
- * answer, but the table rolls a package as no system until it learns a
- * package's rules, so it has none here yet.
+ * The roll modes the table rolls by: the system's entry's. An installed
+ * package's are the standard names where its definition says the game
+ * rolls twice for advantage (`dice.advantage`), and none where it does
+ * not or the page does not hold the definition yet.
  */
 function rollModesAtTheTable(gameSystem: string | null): Record<RollMode, string> | null {
-  const entry = systemEntry(gameSystem);
-  return entry.kind === 'package' ? null : entry.rollModes;
+  return systemEntry(gameSystem).rollModes;
 }
 
 /**
  * A d20 test (an ability check, a save, a skill, an attack) as it is rolled
- * in `mode`. 5E's advantage and disadvantage, and Fantasy d20's fortune
- * and misfortune, roll the d20 twice and keep the higher or the lower, so a
- * leading `1d20` becomes `2d20kh1` or `2d20kl1` and the purpose names the
- * mode, which is how the dice log says so. Normal, a system with no such rule
- * (a Horror d100 roll is always one d100), and a roll
- * that does not begin with one d20 come back as they were. The caller decides
- * what is a test: a damage roll or a hit die is never passed here.
+ * in `mode`. 5E's advantage and disadvantage, Fantasy d20's fortune and
+ * misfortune, and an installed package's advantage where it has it, roll
+ * the d20 twice and keep the higher or the lower, so a leading `1d20`
+ * becomes `2d20kh1` or `2d20kl1` and the purpose names the mode, which is
+ * how the dice log says so. Normal, a system with no such rule (a Horror
+ * d100 roll is always one d100), and a roll that does not begin with one
+ * d20 (a package's d100 roll among them) come back as they were. The caller
+ * decides what is a test: a damage roll or a hit die is never passed here.
  */
 export function applyRollMode(
   expression: string,
