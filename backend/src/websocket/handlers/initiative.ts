@@ -244,24 +244,17 @@ async function sentToEveryPlayer(campaignId: string, token: ReturnType<typeof re
 }
 
 /**
- * How initiative is settled for a character, from its sheet; null where
- * nothing of its system applies and its token rolls the default. A sheet
- * still in an older shape is read converted, nothing written. A game system
- * package says how its characters' initiative is settled, and that is not
- * read from a sheet yet: its token rolls as one of a character with no
- * game system does. So does one whose system the registry does not hold,
- * which is answered as no system.
+ * How initiative is settled for a character, from its sheet, by its game
+ * system's rules; null where nothing of its system applies and its token
+ * rolls the default. A sheet still in an older shape is read converted,
+ * nothing written. A game system package's rules settle it as the package's
+ * table says: a roll with the sheet's numbers in it, a field's number, or
+ * none. A character whose system the registry does not hold is answered as
+ * one with no game system.
  */
 function characterInitiative(gameSystem: string | null, data: Prisma.JsonValue): InitiativeResolution | null {
   const entry = systemEntry(gameSystem);
-  switch (entry.kind) {
-    case 'builtIn':
-      return entry.rules.characterInitiative(entry.sheetConversion?.asRead(data) ?? data);
-    case 'none':
-      return null;
-    case 'package':
-      return null;
-  }
+  return entry.rules.characterInitiative(entry.sheetConversion?.asRead(data) ?? data);
 }
 
 export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSocket): void {
@@ -604,8 +597,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
 
       // Store the roll in the dice history and announce it, but only when dice
       // were actually thrown. A Horror d100 character's initiative is
-      // simply their Dexterity, and a dice-log entry claiming otherwise would
-      // be a lie. The value still reaches everyone through the initiative
+      // simply their Dexterity, a package's may be a field's number, and a
+      // dice-log entry claiming otherwise would be a lie. The value still reaches everyone through the initiative
       // broadcast below.
       const campaignId = socket.campaignId;
       const roll = rollResult;

@@ -17,11 +17,10 @@
  * from a stored package and nothing read is ever stored.
  */
 
-import type { InitiativeResolution } from '../utils/rules/initiative';
 import type { SystemRules } from '../utils/rules/systemRules';
-import { buildPackageSheet, diceWithValues, packageHitPoints, type PackageSheet } from '../utils/rules/packageSheet';
+import { buildPackageSheet, packageHitPoints, type PackageSheet } from '../utils/rules/packageSheet';
+import { packageInitiative } from '../utils/rules/packageInitiative';
 import type { PackageField, PackageSection, SystemPackage } from '../utils/rules/packageDefinition';
-import { parseDiceExpression } from '../utils/dice-parser';
 import { PACKAGE_ISSUES_LISTED, packageIssue, type PackageIssue } from '../validators/systemPackage/issues';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
 import { buildSheetSchema } from './packageSchema';
@@ -31,12 +30,8 @@ export type PackageEntryResult =
   | { ok: true; entry: PackageSystemEntry }
   | { ok: false; issues: PackageIssue[] };
 
-/**
- * The furthest from zero an initiative a field gives may be: the largest
- * total the dice roller gives, which is the most a roll can put on the
- * tracker.
- */
-export const PACKAGE_INITIATIVE_MAX = 2_147_483_647;
+/** How far from zero an initiative a field gives may be (utils/rules/packageInitiative.ts). */
+export { PACKAGE_INITIATIVE_MAX } from '../utils/rules/packageInitiative';
 
 /** The name `get` finds the blank starting sheet by. */
 const BLANK = 'blank';
@@ -48,8 +43,6 @@ function partsOf(definition: SystemPackage): SheetPart[] {
   return definition.sheet.sections.flatMap((section): SheetPart[] => (section.type === 'group' ? section.fields : [section]));
 }
 
-const isSheet = (data: unknown): data is Record<string, unknown> => typeof data === 'object' && data !== null && !Array.isArray(data);
-
 /** `value` and everything inside it, frozen. A package nests no deeper than its reader's limit. */
 function frozen<T>(value: T): T {
   if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
@@ -57,40 +50,6 @@ function frozen<T>(value: T): T {
     Object.freeze(value);
   }
   return value;
-}
-
-function initiativeOf(definition: SystemPackage, parts: readonly SheetPart[], sheet: PackageSheet): SystemRules['characterInitiative'] {
-  const initiative = definition.table?.initiative;
-  if (initiative === undefined || initiative.kind === 'none') return () => null;
-
-  if (initiative.kind === 'field') {
-    // What the value is called beside it, as a built-in system's "DEX 13".
-    const field = parts.find((part) => part.id === initiative.field);
-    const named = field !== undefined && (field.type === 'number' || field.type === 'computed') ? field.label : initiative.field;
-    return (data): InitiativeResolution | null => {
-      if (!isSheet(data)) return null;
-      const read = sheet.value(initiative.field, data);
-      // A whole number the tracker can hold, as a roll's total is; zero has no sign.
-      if (typeof read !== 'number' || !Number.isInteger(read) || Math.abs(read) > PACKAGE_INITIATIVE_MAX) return null;
-      const value = read === 0 ? 0 : read;
-      return { kind: 'fixed', value, label: `${named} ${value}` };
-    };
-  }
-
-  return (data): InitiativeResolution | null => {
-    if (!isSheet(data)) return null;
-    // A placeholder with no whole number counts as 0: the package was read
-    // with 0 in each, so the roll that makes is one the dice roller takes.
-    const values = sheet.over(data);
-    const expression = diceWithValues(initiative.expression, (placeholder) => values.placeholder(placeholder) ?? 0);
-    try {
-      parseDiceExpression(expression);
-    } catch {
-      // The sheet's numbers make a roll past the dice roller's limits.
-      return null;
-    }
-    return { kind: 'roll', expression, label: expression };
-  };
 }
 
 function rulesOf(definition: SystemPackage, parts: readonly SheetPart[], sheet: PackageSheet): SystemRules {
@@ -102,7 +61,8 @@ function rulesOf(definition: SystemPackage, parts: readonly SheetPart[], sheet: 
     ...packageHitPoints(definition, sheet),
     hitDice: false,
     statBlockScale: 'standard',
-    characterInitiative: initiativeOf(definition, parts, sheet),
+    // The same reading as the page's roll picker (utils/rules/packageInitiative.ts).
+    characterInitiative: packageInitiative(definition, sheet),
     statBlockInitiative: () => null,
   };
 }

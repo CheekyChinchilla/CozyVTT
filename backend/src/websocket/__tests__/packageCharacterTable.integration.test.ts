@@ -3,9 +3,11 @@
  * hit points are the resource the package's table names: damage, healing
  * and temporary hit points apply to it, against a maximum the package gives,
  * works out or reads from the sheet, and only the parts the sheet stores are
- * written. The roster and a save of the sheet send them. Hit dice and
- * initiative are not read from a package's sheet yet: each answers as it
- * does for a character with no game system, and writes nothing.
+ * written. The roster and a save of the sheet send them. Its initiative is
+ * what the package's table says: a roll with the sheet's numbers in it, a
+ * field's number placed with no dice, or the default roll. Hit dice are not
+ * read from a package's sheet: they answer as for a character with no game
+ * system, and write nothing.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -29,7 +31,8 @@ const NO_HP = 'pkg-table-no-hp';
 const FIXED_TEMPORARY = 'pkg-table-fixed-temporary';
 const ZERO = 'pkg-table-zero';
 const NOT_LOADED = 'pkg-table-not-loaded';
-const SYSTEMS = [ROLLS, FIXED, TYPED, NO_HP, FIXED_TEMPORARY, ZERO, NOT_LOADED];
+const NO_INITIATIVE = 'pkg-table-no-initiative';
+const SYSTEMS = [ROLLS, FIXED, TYPED, NO_HP, FIXED_TEMPORARY, ZERO, NOT_LOADED, NO_INITIATIVE];
 const app = createTestApp();
 
 type State = { combatants: { tokenId: string; initiative: number | null }[] };
@@ -96,6 +99,8 @@ beforeAll(async () => {
   await installPackage(ZERO, {
     change: (pkg) => put(pkg, 'sheet.sections.3', { id: 'stamina', type: 'resource', title: 'Stamina', max: 0 }),
   });
+  // The example package with no initiative rule.
+  await installPackage(NO_INITIATIVE, { change: (pkg) => put(pkg, 'table.initiative', { kind: 'none' }) });
   await storePackageRow(NOT_LOADED);
   const gm = await createTestUser({ displayName: 'GM' });
   const player = await createTestUser({ displayName: 'Player' });
@@ -211,24 +216,6 @@ describe.each([
     expect(await storedSheet(characterId)).toEqual(sheet);
   });
 
-  it('rolls a plain d20 for initiative, whatever the package says of it, and reads nothing of the sheet', async () => {
-    const { campaignId, characterId, mapId, tokenId } = await table(system, sheet);
-    const gm = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
-    const rolled = waitForEvent<State>(gm, 'initiative.state');
-    const logged = waitForEvent<{ expression: string; result: number; purpose: string }>(gm, 'dice.rolled');
-    gm.emit('initiative.roll', { tokenId, mapId });
-
-    const state = await rolled;
-    const roll = await logged;
-    expect(roll.expression).toBe('1d20');
-    expect(roll.result).toBeGreaterThanOrEqual(1);
-    expect(roll.result).toBeLessThanOrEqual(20);
-    expect(state.combatants.find((combatant) => combatant.tokenId === tokenId)?.initiative).toBe(roll.result);
-    expect(JSON.stringify([state, roll])).not.toContain('harbour master');
-    expect(await storedSheet(characterId)).toEqual(sheet);
-    gm.disconnect();
-  });
-
   it('shows its hit points on the roster, and a save of its sheet that changes them sends them', async () => {
     const { campaignId, characterId } = await table(system, sheet);
     const roster = await playerAgent.get(`/api/campaigns/${campaignId}/characters`);
@@ -250,6 +237,127 @@ describe.each([
     expect(again.status).toBe(200);
     await noHp;
     socket.disconnect();
+  });
+});
+
+type Logged = { expression: string; result: number; purpose: string; characterName: string };
+
+describe("a package character's initiative", () => {
+  const sheet = { name: 'Maren Tolk', grit: 40, knack: 65, nerve: 55, stamina: { current: 6 }, gm_notes: NOTES };
+  const combatant = (state: State, tokenId: string) => state.combatants.find((entry) => entry.tokenId === tokenId);
+
+  /** The token added to the order by the GM, and the player's and the GM's sockets. */
+  async function inTheOrder(system: string) {
+    const placed = await table(system, sheet);
+    const gm = await server.connectAndAuth(await server.loginAs(gmId), placed.campaignId);
+    const added = waitForEvent<State>(gm, 'initiative.state');
+    gm.emit('initiative.add', { tokenId: placed.tokenId, mapId: placed.mapId });
+    await added;
+    return { ...placed, gm };
+  }
+
+  it.each([
+    ['works out', ROLLS],
+    ['writes', FIXED],
+  ])('rolls the package\'s roll with the sheet\'s numbers, when it has a maximum the package %s', async (_name, system) => {
+    const { campaignId, characterId, mapId, tokenId } = await table(system, sheet);
+    const gm = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+    const rolled = waitForEvent<State>(gm, 'initiative.state');
+    const logged = waitForEvent<Logged>(gm, 'dice.rolled');
+    gm.emit('initiative.roll', { tokenId, mapId });
+
+    const state = await rolled;
+    const roll = await logged;
+    // knack 65: the package's Quickness, floor(knack / 10), is 6.
+    expect(roll.expression).toBe('1d10 + 6');
+    expect(roll.purpose).toBe('Maren Initiative');
+    expect(roll.result).toBeGreaterThanOrEqual(7);
+    expect(roll.result).toBeLessThanOrEqual(16);
+    expect(combatant(state, tokenId)?.initiative).toBe(roll.result);
+    const stored = await prisma.diceRoll.findMany({ where: { campaignId }, select: { expression: true, result: true, purpose: true } });
+    expect(stored).toEqual([{ expression: '1d10 + 6', result: roll.result, purpose: 'Maren Initiative' }]);
+    expect(JSON.stringify([state, roll])).not.toContain('harbour master');
+    expect(await storedSheet(characterId)).toEqual(sheet);
+    gm.disconnect();
+  });
+
+  it("places the character at its field's number, with no dice thrown and nothing in the dice log", async () => {
+    const { campaignId, characterId, mapId, tokenId } = await table(TYPED, sheet);
+    const gm = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+    const placed = waitForEvent<State>(gm, 'initiative.state');
+    const noRoll = expectNoEvent(gm, 'dice.rolled', 500);
+    gm.emit('initiative.roll', { tokenId, mapId, expression: '1d20+5' });
+
+    expect(combatant(await placed, tokenId)?.initiative).toBe(65);
+    await noRoll;
+    expect(await prisma.diceRoll.count({ where: { campaignId } })).toBe(0);
+    expect(await storedSheet(characterId)).toEqual(sheet);
+    gm.disconnect();
+  });
+
+  it('rolls the default when the package gives no initiative rule', async () => {
+    const { campaignId, mapId, tokenId } = await table(NO_INITIATIVE, sheet);
+    const gm = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+    const rolled = waitForEvent<State>(gm, 'initiative.state');
+    const logged = waitForEvent<Logged>(gm, 'dice.rolled');
+    gm.emit('initiative.roll', { tokenId, mapId });
+
+    const state = await rolled;
+    const roll = await logged;
+    expect(roll.expression).toBe('1d20');
+    expect(roll.result).toBeGreaterThanOrEqual(1);
+    expect(roll.result).toBeLessThanOrEqual(20);
+    expect(combatant(state, tokenId)?.initiative).toBe(roll.result);
+    gm.disconnect();
+  });
+
+  it("is rolled by the token's player with the package's roll, whatever expression they send", async () => {
+    const { campaignId, mapId, tokenId, gm } = await inTheOrder(ROLLS);
+    const owner = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+    const rolled = waitForEvent<State>(gm, 'initiative.state');
+    const logged = waitForEvent<Logged>(owner, 'dice.rolled');
+    owner.emit('initiative.roll', { tokenId, mapId, expression: '1d20+9999' });
+
+    const roll = await logged;
+    expect(roll.expression).toBe('1d10 + 6');
+    expect(roll.result).toBeLessThanOrEqual(16);
+    expect(combatant(await rolled, tokenId)?.initiative).toBe(roll.result);
+    owner.disconnect();
+    gm.disconnect();
+  });
+
+  it("is placed by the token's player at its field's number, with nothing in the dice log", async () => {
+    const { campaignId, mapId, tokenId, gm } = await inTheOrder(TYPED);
+    const owner = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+    const placed = waitForEvent<State>(gm, 'initiative.state');
+    const noRoll = expectNoEvent(owner, 'dice.rolled', 500);
+    owner.emit('initiative.roll', { tokenId, mapId });
+
+    expect(combatant(await placed, tokenId)?.initiative).toBe(65);
+    await noRoll;
+    expect(await prisma.diceRoll.count({ where: { campaignId } })).toBe(0);
+    owner.disconnect();
+    gm.disconnect();
+  });
+
+  it("is rolled by a player only once a fight, and never for another player's token", async () => {
+    const { campaignId, mapId, tokenId, gm } = await inTheOrder(ROLLS);
+    const other = await server.connectAndAuth(await server.loginAs(otherPlayerId), campaignId);
+    let refused = waitForEvent<{ message: string }>(other, 'error');
+    other.emit('initiative.roll', { tokenId, mapId });
+    expect((await refused).message).toBe('You can only roll initiative for your own token');
+
+    const owner = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+    const logged = waitForEvent<Logged>(owner, 'dice.rolled');
+    owner.emit('initiative.roll', { tokenId, mapId });
+    await logged;
+    refused = waitForEvent<{ message: string }>(owner, 'error');
+    owner.emit('initiative.roll', { tokenId, mapId });
+    expect((await refused).message).toBe('You have rolled initiative for this fight already. Ask your GM to change it.');
+    expect(await prisma.diceRoll.count({ where: { campaignId } })).toBe(1);
+    other.disconnect();
+    owner.disconnect();
+    gm.disconnect();
   });
 });
 

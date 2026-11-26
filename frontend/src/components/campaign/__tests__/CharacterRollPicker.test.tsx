@@ -11,7 +11,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import CharacterRollPicker from '../CharacterRollPicker';
 import { anyMenuShown, menuOpened, whenMenuOpens } from '@/components/ui/openMenus';
-import type { Character, CharacterData, GameSystem } from '@/types';
+import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
+import type { Character, CharacterData, GameSystem, SystemId } from '@/types';
 
 const maren: Character = {
   id: 'char-1',
@@ -144,6 +146,43 @@ describe('the initiative entry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
     fireEvent.click(screen.getByRole('button', { name: /Roll Initiative/ }));
     expect(onRollInitiative).toHaveBeenCalledWith();
+  });
+
+  describe('for a character of an installed game system', () => {
+    // knack 65: the example package's Quickness, floor(knack / 10), is 6.
+    const pilot: Character = {
+      ...maren,
+      gameSystem: EXAMPLE_ID as SystemId,
+      name: 'Tamsin',
+      data: { name: 'Tamsin', knack: 65 } as unknown as CharacterData,
+    };
+
+    afterEach(() => clearInstalledSystems());
+
+    it("shows the package's roll with the sheet's numbers, once the package's definition is held", () => {
+      holdListedSystems([exampleRow()]);
+      holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
+      openFor(pilot);
+      expect(screen.getByRole('button', { name: /Roll Initiative/ })).toHaveTextContent('Roll Initiative1d10 + 6');
+    });
+
+    it("offers to set the initiative at the field's number, named as the package names it", () => {
+      const definition = examplePackage();
+      definition.table = { ...definition.table, initiative: { kind: 'field', field: 'knack' } };
+      holdListedSystems([exampleRow()]);
+      holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+      const onRollInitiative = openFor(pilot);
+      const button = screen.getByRole('button', { name: /Set Initiative/ });
+      expect(button).toHaveTextContent('Set InitiativeKnack 65');
+      fireEvent.click(button);
+      expect(onRollInitiative).toHaveBeenCalledWith();
+    });
+
+    it('offers a roll with nothing beside it while the definition is not held', () => {
+      holdListedSystems([exampleRow()]);
+      openFor(pilot);
+      expect(screen.getByRole('button', { name: /Roll Initiative/ })).toHaveTextContent(/^Roll Initiative$/);
+    });
   });
 });
 
