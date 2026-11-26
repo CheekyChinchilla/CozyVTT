@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
-import { filledDice, rollExpression, rollPurpose } from '../rolls';
+import { ROLL_MODE_ROOM, filledDice, packageRollName, rollExpression, rollPurpose } from '../rolls';
 
 const numbers: Record<string, number> = { grit: 41, haul: 2, low: -3, 'stamina.current': 4 };
 const valueOf = (reference: string) => (Object.prototype.hasOwnProperty.call(numbers, reference) ? numbers[reference] : null);
@@ -42,5 +42,24 @@ describe('a package roll\'s dice', () => {
     const cut = rollPurpose(`${'a'.repeat(MAX_ROLL_PURPOSE_LENGTH - 2)}\u{1F3B2}tail`);
     expect(cut).toBe(`${'a'.repeat(MAX_ROLL_PURPOSE_LENGTH - 2)}…`);
     expect(cut.length).toBeLessThanOrEqual(MAX_ROLL_PURPOSE_LENGTH);
+  });
+});
+
+describe('a package roll\'s name in the dice log', () => {
+  it('is the roll\'s name, then the number it is held against, written as the sheet writes a number', () => {
+    expect(packageRollName('Climb', 45)).toBe('Climb — target: 45');
+    expect(packageRollName('Climb', -2)).toBe('Climb — target: -2');
+    expect(packageRollName('Climb', 13.666)).toBe('Climb — target: 13.67');
+    expect(packageRollName('Climb', null)).toBe('Climb');
+  });
+
+  it('leaves room for the longest roll mode\'s name, and never cuts the target', () => {
+    expect(ROLL_MODE_ROOM).toBe(' (Disadvantage)'.length);
+    const long = packageRollName('a'.repeat(400), 999_999_999);
+    expect(long).toHaveLength(MAX_ROLL_PURPOSE_LENGTH - ROLL_MODE_ROOM);
+    expect(long.endsWith('… — target: 999999999')).toBe(true);
+    expect(`${long} (Disadvantage)`.length).toBeLessThanOrEqual(MAX_ROLL_PURPOSE_LENGTH);
+    const fits = 'a'.repeat(MAX_ROLL_PURPOSE_LENGTH - ROLL_MODE_ROOM);
+    expect(packageRollName(fits, null)).toBe(fits);
   });
 });

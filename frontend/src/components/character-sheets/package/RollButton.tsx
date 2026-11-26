@@ -11,20 +11,19 @@
 import React from 'react';
 import { Dices } from 'lucide-react';
 import { sheetRoll } from '../useSheetRolls';
+import type { PackageSheetRoll } from './rolls';
 
 interface RollButtonProps {
-  /** The dice as the dice roller is asked them, every placeholder filled. */
-  expression: string;
-  /** What the roll is called in the dice log. */
-  purpose: string;
+  /** The roll: its dice with every placeholder filled, its name, and what the dice log calls it. */
+  roll: PackageSheetRoll;
   onRoll: (expression: string, purpose: string) => void;
 }
 
-export const RollButton: React.FC<RollButtonProps> = ({ expression, purpose, onRoll }) => (
+export const RollButton: React.FC<RollButtonProps> = ({ roll, onRoll }) => (
   <button
     type="button"
-    aria-label={`Roll ${purpose}`}
-    onClick={() => onRoll(expression, purpose)}
+    aria-label={`Roll ${roll.name}`}
+    onClick={() => onRoll(roll.expression, roll.purpose)}
     {...sheetRoll}
     className="touch-target inline-flex items-center justify-center shrink-0 p-1.5 rounded-md text-accent-ink hover:bg-accent/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand transition-colors select-none [-webkit-touch-callout:none]"
   >

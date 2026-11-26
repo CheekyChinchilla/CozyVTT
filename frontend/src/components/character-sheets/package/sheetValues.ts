@@ -12,7 +12,7 @@
 
 import type { FormulaValue } from '@/utils/formula';
 import type { PackageFixedRow, PackageOption, PackageSection, PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
-import type { PackageSheetValues } from '@/utils/rules/packageSheet';
+import type { PackageRowRef, PackageSheetValues } from '@/utils/rules/packageSheet';
 
 /** What the sheet shows where a number comes to nothing. */
 export const NO_NUMBER = '—';
@@ -80,6 +80,48 @@ export function freeRowName(section: PackageTableSection, cells: ReadonlyMap<str
   const firstText = section.columns.find((column) => column.type === 'text');
   const text = firstText ? storedText(cells.get(firstText.id)).trim() : '';
   return text || `${section.title} ${index + 1}`;
+}
+
+/** A row of a table as the sheet draws and rolls it. */
+export interface TableRow {
+  readonly key: string;
+  /** The row's stored cells, by column id. */
+  readonly cells: ReadonlyMap<string, unknown>;
+  /** A fixed row's labels, by column id. */
+  readonly labels: ReadonlyMap<string, unknown>;
+  /** What the row is called in the dice log. */
+  readonly name: string;
+  /** The row as the shared rules find it for a roll; null where it cannot be found. */
+  readonly ref: PackageRowRef | null;
+}
+
+/**
+ * A table's rows: the package's fixed rows with their labels, or the rows
+ * a player added. A row a player added is found by its id, so one whose id
+ * is missing, or is an earlier row's, has no `ref` and so no roll: it
+ * would roll the other row's numbers.
+ */
+export function tableRows(section: PackageTableSection, stored: ReadonlyMap<string, unknown>): TableRow[] {
+  if (section.rows === 'fixed') {
+    const rows = ownKeys(stored.get(section.id));
+    return (section.fixedRows ?? []).map((row) => ({
+      key: row.id,
+      cells: ownKeys(rows.get(row.id)),
+      labels: ownKeys(row.labels),
+      name: fixedRowName(section, row),
+      ref: { table: section.id, row: row.id },
+    }));
+  }
+  const entries = stored.get(section.id);
+  if (!Array.isArray(entries)) return [];
+  const seen = new Set<string>();
+  return entries.map((entry: unknown, index) => {
+    const cells = ownKeys(entry);
+    const id = cells.get('id');
+    const ref = typeof id === 'string' && !seen.has(id) ? { table: section.id, row: id } : null;
+    if (typeof id === 'string') seen.add(id);
+    return { key: String(index), cells, labels: NOTHING, name: freeRowName(section, cells, index), ref };
+  });
 }
 
 /** A part of a sheet: a field, or a section that is no group. Either may be marked for the GM alone. */

@@ -1,7 +1,7 @@
 /**
  * A roll of an installed game system's sheet as the dice roller is asked
  * it: the package's dice text, with the number each placeholder stands for
- * on the sheet written in its place.
+ * on the sheet written in its place, and what the dice log calls it.
  *
  * A placeholder that stands for no whole number on the sheet leaves the
  * roll with nothing to roll, and so does a text the dice roller would
@@ -9,11 +9,18 @@
  * expression. The placeholders are found, and the number each stands for
  * is read, by the shared rules (utils/rules/packageSheet.ts), as the
  * server's package reader and initiative find and read them.
+ *
+ * A roll is named by the package, and its target goes after the name, as
+ * a Horror d100 roll's chance does ("Climb — target: 45"), so the table
+ * can compare the total with it; nothing judges the roll.
  */
 
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { diceExpressionProblem } from '@/utils/diceExpression';
-import { dicePlaceholders, diceWithValues } from '@/utils/rules/packageSheet';
+import { dicePlaceholders, diceWithValues, type PackageSheetValues } from '@/utils/rules/packageSheet';
+import type { PackageComputedField, PackageNumberField, PackageTableSection } from '@/utils/rules/packageDefinition';
+import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
+import { numberText, type TableRow } from './sheetValues';
 
 /** The dice text with each placeholder's number in its place; null when one stands for none. */
 export function filledDice(source: string, valueOf: (reference: string) => number | null): string | null {
@@ -32,6 +39,17 @@ export function rollExpression(source: string, valueOf: (reference: string) => n
   return filled !== null && diceExpressionProblem(filled) === null ? filled : null;
 }
 
+/** `name` up to `limit` characters, and cut there otherwise, at a whole character, with "…" in what is cut. */
+function cutTo(name: string, limit: number): string {
+  if (name.length <= limit) return name;
+  let kept = '';
+  for (const character of name) {
+    if (kept.length + character.length > limit - 1) break;
+    kept += character;
+  }
+  return `${kept}…`;
+}
+
 /**
  * A roll's name as the server takes it: the name itself up to the longest
  * purpose a roll carries, and cut there otherwise, at a whole character,
@@ -39,11 +57,64 @@ export function rollExpression(source: string, valueOf: (reference: string) => n
  * as a row's roll and the row, can be longer than the server stores.
  */
 export function rollPurpose(name: string): string {
-  if (name.length <= MAX_ROLL_PURPOSE_LENGTH) return name;
-  let kept = '';
-  for (const character of name) {
-    if (kept.length + character.length > MAX_ROLL_PURPOSE_LENGTH - 1) break;
-    kept += character;
-  }
-  return `${kept}…`;
+  return cutTo(name, MAX_ROLL_PURPOSE_LENGTH);
+}
+
+/**
+ * The most a roll mode adds to a roll's name: applyRollMode puts the
+ * mode's name after it in brackets, " (Disadvantage)" the longest. A
+ * package's roll modes take the standard names.
+ */
+export const ROLL_MODE_ROOM = Math.max(
+  ` (${STANDARD_ROLL_MODE_LABELS.advantage})`.length,
+  ` (${STANDARD_ROLL_MODE_LABELS.disadvantage})`.length,
+);
+
+/**
+ * What the dice log calls a package roll: its name, then the number it is
+ * held against where it has one ("Climb — target: 45"). The name is cut to
+ * leave room for the target and for a roll mode's name, so the whole is
+ * never longer than the server takes, and the target is never cut.
+ */
+export function packageRollName(name: string, target: number | null): string {
+  const after = target === null ? '' : ` — target: ${numberText(target)}`;
+  return `${cutTo(name, MAX_ROLL_PURPOSE_LENGTH - ROLL_MODE_ROOM - after.length)}${after}`;
+}
+
+/** A roll a package's sheet offers. */
+export interface PackageSheetRoll {
+  /** The dice as the dice roller is asked them, every placeholder filled. */
+  readonly expression: string;
+  /** The roll's own name, within what the server takes: its label, or the field's or the row's. */
+  readonly name: string;
+  /** The number it is held against; null where it has none, or that comes to no number. */
+  readonly target: number | null;
+  /** What the dice log calls it: the name, then the target. */
+  readonly purpose: string;
+}
+
+function sheetRoll(dice: string, name: string, target: number | null, valueOf: (reference: string) => number | null): PackageSheetRoll | null {
+  const expression = rollExpression(dice, valueOf);
+  if (expression === null) return null;
+  return { expression, name: rollPurpose(name), target, purpose: packageRollName(name, target) };
+}
+
+/** A field's roll, named by its label or the field's; null where the field has none or the sheet cannot roll it. */
+export function fieldRoll(field: PackageNumberField | PackageComputedField, values: PackageSheetValues): PackageSheetRoll | null {
+  const roll = field.roll;
+  if (roll === undefined) return null;
+  return sheetRoll(roll.dice, roll.label ?? field.label, values.rollTarget(field.id), (reference) => values.placeholder(reference));
+}
+
+/**
+ * A table row's roll, which reads the number columns of that row, named by
+ * the roll's label and the row; null where the table has none, the row
+ * cannot be found or the sheet cannot roll it.
+ */
+export function rowRoll(section: PackageTableSection, row: TableRow, values: PackageSheetValues): PackageSheetRoll | null {
+  const roll = section.rowRoll;
+  const ref = row.ref;
+  if (roll === undefined || ref === null) return null;
+  const name = roll.label === undefined ? row.name : `${roll.label}: ${row.name}`;
+  return sheetRoll(roll.dice, name, values.rollTarget(section.id, ref.row), (reference) => values.placeholder(reference, ref));
 }

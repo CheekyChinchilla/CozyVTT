@@ -116,11 +116,11 @@ describe('the window a character on an installed package is read in', () => {
     expect(await screen.findByRole('region', { name: 'Makings' })).toBeInTheDocument();
   });
 
-  it('rolls at the table under the character\'s name, as a built-in sheet does', async () => {
+  it('rolls at the table under the character\'s name, as a built-in sheet does, with the target in the roll\'s name', async () => {
     definitionAnswers();
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Roll Grit' }));
-    await waitFor(() => expect(h.rollDice).toHaveBeenCalledWith(expect.objectContaining({ expression: '1d100', purpose: 'Grit', characterName: 'Wren Tallow' })));
+    await waitFor(() => expect(h.rollDice).toHaveBeenCalledWith(expect.objectContaining({ expression: '1d100', purpose: 'Grit — target: 41', characterName: 'Wren Tallow' })));
   });
 
   it('offers no Roll mode for a package, even one that rolls with advantage', async () => {
