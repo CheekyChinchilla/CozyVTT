@@ -13,9 +13,15 @@ import { BUILT_IN_ROWS, EXAMPLE_CHECKSUM, EXAMPLE_ID, exampleRow } from '@/test/
 import { SYSTEM_PACKAGE_UNREADABLE } from '@/utils/character-export';
 import ImportCharacterModal from '../ImportCharacterModal';
 
-const listGameSystems = vi.hoisted(() => vi.fn<() => Promise<ListedGameSystem[]>>());
+// A plain function, not a mock: a mock answering with a refusal fails the test that catches it (Vitest 5).
+const h = vi.hoisted(() => ({ calls: 0, reply: (): Promise<ListedGameSystem[]> => Promise.resolve([]) }));
 vi.mock('@/services/api', () => {
-  const api = { listGameSystems: () => listGameSystems() };
+  const api = {
+    listGameSystems: () => {
+      h.calls += 1;
+      return h.reply();
+    },
+  };
   return { api, default: api };
 });
 
@@ -28,18 +34,21 @@ function choose(character: Record<string, unknown>): void {
 
 const systemPackage = (change: Record<string, unknown> = {}) => ({ id: EXAMPLE_ID, version: '1.0.0', checksum: EXAMPLE_CHECKSUM, ...change });
 
-beforeEach(() => listGameSystems.mockReset());
+beforeEach(() => {
+  h.calls = 0;
+  h.reply = () => Promise.resolve([]);
+});
 afterEach(() => clearInstalledSystems());
 
 describe('a package character file in the import window', () => {
   it('asks the server which packages it has, then imports one installed here with no line', async () => {
-    listGameSystems.mockResolvedValue([...BUILT_IN_ROWS, exampleRow()]);
+    h.reply = () => Promise.resolve([...BUILT_IN_ROWS, exampleRow()]);
     const onImport = vi.fn().mockResolvedValue(undefined);
     render(<ImportCharacterModal onClose={vi.fn()} onImport={onImport} existingCharacterNames={[]} />);
     choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage() });
 
     expect(await screen.findByText('Character Loaded Successfully')).toBeInTheDocument();
-    expect(listGameSystems).toHaveBeenCalledTimes(1);
+    expect(h.calls).toBe(1);
     expect(screen.queryByRole('note')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /^Import/ }));
@@ -47,7 +56,7 @@ describe('a package character file in the import window', () => {
   });
 
   it('previews a file of another version with a line saying so', async () => {
-    listGameSystems.mockResolvedValue([...BUILT_IN_ROWS, exampleRow({ version: '1.1.0', checksum: 'b'.repeat(64) })]);
+    h.reply = () => Promise.resolve([...BUILT_IN_ROWS, exampleRow({ version: '1.1.0', checksum: 'b'.repeat(64) })]);
     render(<ImportCharacterModal onClose={vi.fn()} onImport={vi.fn()} existingCharacterNames={[]} />);
     choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage() });
 
@@ -58,7 +67,7 @@ describe('a package character file in the import window', () => {
   });
 
   it('stops for a package not installed here, naming its id and version', async () => {
-    listGameSystems.mockResolvedValue([...BUILT_IN_ROWS]);
+    h.reply = () => Promise.resolve([...BUILT_IN_ROWS]);
     render(<ImportCharacterModal onClose={vi.fn()} onImport={vi.fn()} existingCharacterNames={[]} />);
     choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage({ version: '2.0.0' }) });
 
@@ -70,7 +79,7 @@ describe('a package character file in the import window', () => {
   });
 
   it('refuses package details that are not as CozyVTT writes them, and draws none of their text', async () => {
-    listGameSystems.mockResolvedValue([...BUILT_IN_ROWS, exampleRow()]);
+    h.reply = () => Promise.resolve([...BUILT_IN_ROWS, exampleRow()]);
     render(<ImportCharacterModal onClose={vi.fn()} onImport={vi.fn()} existingCharacterNames={[]} />);
     choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage({ version: '<img src=x onerror=alert(1)>' }) });
 
@@ -84,6 +93,54 @@ describe('a package character file in the import window', () => {
     render(<ImportCharacterModal onClose={vi.fn()} onImport={vi.fn()} existingCharacterNames={[]} />);
     choose({ gameSystem: 'FIFTH_EDITION' });
     expect(await screen.findByText('Character Loaded Successfully')).toBeInTheDocument();
-    expect(listGameSystems).not.toHaveBeenCalled();
+    expect(h.calls).toBe(0);
+  });
+
+  // The list could not be fetched: whether the package is installed is not known, so nothing is said of it.
+  it('says the check failed when the list cannot be fetched, asking once', async () => {
+    h.reply = () => Promise.reject({ response: { status: 502, data: {} } });
+    render(<ImportCharacterModal onClose={vi.fn()} onImport={vi.fn()} existingCharacterNames={[]} />);
+    choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage() });
+
+    expect(await screen.findByText("Could not check this server's game systems. Try again.")).toBeInTheDocument();
+    expect(screen.queryByText(/is not installed on this server/)).toBeNull();
+    expect(screen.queryByText('Character Loaded Successfully')).toBeNull();
+    expect(h.calls).toBe(1);
+  });
+
+  // A slow server: the file chosen last is the one previewed and imported.
+  it('keeps the preview of a file chosen while an earlier one was being checked', async () => {
+    let answer: (rows: ListedGameSystem[]) => void = () => {};
+    const pending = new Promise<ListedGameSystem[]>((resolve) => { answer = resolve; });
+    h.reply = () => pending;
+    const onImport = vi.fn().mockResolvedValue(undefined);
+    render(<ImportCharacterModal onClose={vi.fn()} onImport={onImport} existingCharacterNames={[]} />);
+
+    choose({ name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, systemPackage: systemPackage() });
+    await waitFor(() => expect(h.calls).toBe(1));
+    choose({ name: 'Wren Alder', gameSystem: 'FIFTH_EDITION', data: { level: 3 } });
+    expect(await screen.findByText('Character Loaded Successfully')).toBeInTheDocument();
+    expect(screen.getByLabelText('Character Name')).toHaveValue('Wren Alder');
+
+    answer([...BUILT_IN_ROWS, exampleRow()]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByLabelText('Character Name')).toHaveValue('Wren Alder');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Import/ }));
+    await waitFor(() => expect(onImport).toHaveBeenCalledWith({ name: 'Wren Alder', gameSystem: 'FIFTH_EDITION', data: { level: 3 } }));
+  });
+
+  // Nothing is sent while a file is read, so the window may be closed during a slow check.
+  it('can be closed while a file is being checked', async () => {
+    h.reply = () => new Promise(() => {});
+    const onClose = vi.fn();
+    render(<ImportCharacterModal onClose={onClose} onImport={vi.fn()} existingCharacterNames={[]} />);
+    choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage() });
+    await waitFor(() => expect(h.calls).toBe(1));
+
+    const close = screen.getByRole('button', { name: 'Close dialog' });
+    expect(close).toBeEnabled();
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -407,7 +407,7 @@ One account can have up to 1,000 characters, copies included. Past that, creatin
 | Has another version, or another copy of the same version | The preview says so in a line above the character, such as *This file was exported with version 1.0.0 of its game system, and this server has version 1.1.0.* You can still import it. The sheet is checked against this server's version: anything that version does not keep is left out, and a value it does not accept stops the import with the message *Character data does not match game system schema*. |
 | Does not have the package, or has it disabled | Nothing is imported. The message names the package's id and the file's version, such as *This character is for the game system package "harbour-tales", version 1.2.0, which is not installed on this server or is disabled.* Ask your administrator to install or enable it, then import the file again. |
 
-A file you wrote yourself may name the package's id alone; it is imported if the server has that package installed and enabled. Files of the three game systems CozyVTT comes with, and of a character with no system, are written and read as before.
+A file you wrote yourself may name the package's id alone; it is imported if the server has that package installed and enabled. When you choose any file of an installed game system, the window first asks the server which game systems it has; if that fails, it says *Could not check this server's game systems. Try again.* and imports nothing. Files of the three game systems CozyVTT comes with, and of a character with no system, are written and read as before.
 
 ### Creating a Character
 

@@ -23,6 +23,9 @@ export const RETIRED_SYSTEM_FILE_NOTICE =
 export const SYSTEM_PACKAGE_UNREADABLE =
   "This file's details of its game system package are not as CozyVTT writes them, so it cannot be imported.";
 
+/** What the import window says when the list of game systems could not be fetched to check a package file against. */
+export const GAME_SYSTEMS_UNCHECKED = "Could not check this server's game systems. Try again.";
+
 /**
  * The installed game system package a character file names its game system
  * by: the package's id, and the version and checksum it was installed under

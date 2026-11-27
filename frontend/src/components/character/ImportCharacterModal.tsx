@@ -5,10 +5,10 @@
  * with validation, preview, and name conflict handling.
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { Upload, AlertCircle, CheckCircle, FileText } from 'lucide-react';
-import { fileNamesPackage, readJSONFile, validateImportedCharacter } from '@/utils/character-export';
-import { refetchGameSystems } from '@/hooks/queries';
+import { fileNamesPackage, GAME_SYSTEMS_UNCHECKED, readJSONFile, validateImportedCharacter } from '@/utils/character-export';
+import { fetchGameSystemsNow } from '@/hooks/queries';
 import { queryClient } from '@/lib/queryClient';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import type { SystemId } from '@/types';
@@ -59,9 +59,14 @@ export default function ImportCharacterModal({
   const [notice, setNotice] = useState<string | null>(null);
   const [importName, setImportName] = useState('');
   const [importDescription, setImportDescription] = useState('');
+  // Counts the files chosen, so a file still being read when another is
+  // chosen (a slow check of the server's game systems) changes nothing.
+  const readCount = useRef(0);
 
   // Handle file selection
   const handleFileSelect = async (selectedFile: File) => {
+    const read = ++readCount.current;
+    const current = () => read === readCount.current;
     setFile(selectedFile);
     setError(null);
     setPreviewData(null);
@@ -71,11 +76,20 @@ export default function ImportCharacterModal({
     try {
       setIsLoading(true);
       const jsonData = await readJSONFile(selectedFile);
+      if (!current()) return;
       // A file of an installed package is read against the packages the
       // server lists now, so one installed, updated or disabled since the
       // list was fetched is answered as the server would. The app's own
-      // client, as the list is held for the whole page.
-      if (fileNamesPackage(jsonData)) await refetchGameSystems(queryClient, null);
+      // client, as the list is held for the whole page. When the list
+      // cannot be fetched, nothing is said about the package.
+      if (fileNamesPackage(jsonData)) {
+        const listed = await fetchGameSystemsNow(queryClient);
+        if (!current()) return;
+        if (!listed) {
+          setError(GAME_SYSTEMS_UNCHECKED);
+          return;
+        }
+      }
       const validation = validateImportedCharacter(jsonData);
 
       if (!validation.valid) {
@@ -97,9 +111,9 @@ export default function ImportCharacterModal({
         }
       }
     } catch (err: unknown) {
-      setError(errorMessage(err) || 'Failed to read file');
+      if (current()) setError(errorMessage(err) || 'Failed to read file');
     } finally {
-      setIsLoading(false);
+      if (current()) setIsLoading(false);
     }
   };
 
@@ -169,7 +183,8 @@ export default function ImportCharacterModal({
       title={isTemplate ? 'Import Template' : 'Import Character'}
       icon={Upload}
       size="lg"
-      closeDisabled={isLoading}
+      // Held only while an import is being sent; reading a file sends nothing.
+      closeDisabled={isLoading && previewData !== null}
     >
         {isTemplate && !previewData && (
           <p className="text-sm text-ink-secondary mb-4">
