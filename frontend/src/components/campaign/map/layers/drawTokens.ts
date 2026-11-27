@@ -17,6 +17,9 @@ import type { SystemEntry } from '@/game-systems/registry';
 import { isTokenDowned, isTokenVisibleTo, visibleTokenHp } from '../tokenHitTest';
 import { facing } from '@/utils/tokenRotation';
 
+/** A badge code of one or two plain letters, digits or signs, drawn in the fixed width. */
+const PLAIN_CODE = /^[\x21-\x7e]{1,2}$/;
+
 /** How much of its opacity a token at zero hit points keeps. */
 export const DOWNED_TOKEN_ALPHA = 0.45;
 
@@ -573,23 +576,31 @@ export function drawTokens(
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      // A package's code may be up to four characters: its badge widens to
-      // hold it. Every code of two characters or fewer keeps the fixed width.
-      // Kept as the width each badge has past the fixed one, so a row of
-      // fixed badges is placed by the same sums as ever.
-      const extra = labels.map((label, ci) => (ci < shown.length && [...label].length > 2
-        ? Math.max(0, ctx.measureText(label).width + badgeH * 0.6 - badgeW)
-        : 0));
-      const before = extra.map((_, ci) => extra.slice(0, ci).reduce((sum, w) => sum + w, 0));
-      const totalW = labels.length * badgeW + (labels.length - 1) * gap + extra.reduce((sum, w) => sum + w, 0);
+      // A package's code may be up to four characters, and any code may be
+      // wider than two letters (two emoji): its badge widens to hold it, to
+      // at most twice the fixed width, and its text is squeezed to fit inside.
+      // A code of one or two plain letters, which every built-in code is,
+      // keeps the fixed width and is drawn as it always was. Each entry is
+      // the width a badge has past the fixed one, null where it is fixed, so
+      // a row of fixed badges is placed by the same sums as ever.
+      const padding = badgeH * 0.6;
+      const extra: (number | null)[] = labels.map((label, ci) => (ci >= shown.length || PLAIN_CODE.test(label)
+        ? null
+        : Math.min(badgeW, Math.max(0, ctx.measureText(label).width + padding - badgeW))));
+      let totalExtra = 0;
+      for (const width of extra) totalExtra += width ?? 0;
+      const totalW = labels.length * badgeW + (labels.length - 1) * gap + totalExtra;
       const startX = centerX - totalW / 2;
       const badgeY = (displayMode === 'full-art'
         ? tokenY
         : centerY - radius) - badgeH - Math.max(3, 3 / zoom);
 
+      let before = 0;
       labels.forEach((label, ci) => {
-        const bx = startX + ci * (badgeW + gap) + before[ci];
-        const width = badgeW + extra[ci];
+        const bx = startX + ci * (badgeW + gap) + before;
+        const past = extra[ci];
+        const width = badgeW + (past ?? 0);
+        before += past ?? 0;
 
         ctx.beginPath();
         if (ctx.roundRect) {
@@ -610,7 +621,10 @@ export function drawTokens(
         // Dark ink on amber rather than white: at this size white on amber is
         // the low-contrast pairing that made the old badges hard to read.
         ctx.fillStyle = label.startsWith('+') ? '#f5f5f4' : '#2b2115';
-        ctx.fillText(label, bx + width / 2, badgeY + badgeH / 2 + fontSize * 0.04);
+        const textX = bx + width / 2;
+        const textY = badgeY + badgeH / 2 + fontSize * 0.04;
+        if (past === null) ctx.fillText(label, textX, textY);
+        else ctx.fillText(label, textX, textY, Math.max(1, width - padding / 2));
       });
     }
   }

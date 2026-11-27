@@ -17,13 +17,16 @@ import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage } from '@/test/examplePack
 
 interface Call { method: string; args: unknown[] }
 
-/** A context that records each call, and measures text at 6 pixels a character. */
+/** How wide the recording context measures a character: a W 14 pixels, an emoji 12, any other 6. */
+const charWidth = (char: string) => (char === 'W' ? 14 : /\p{Extended_Pictographic}/u.test(char) ? 12 : 6);
+
+/** A context that records each call, and measures text by charWidth. */
 function recordingContext() {
   const calls: Call[] = [];
   const ctx = new Proxy({} as Record<string, unknown>, {
     get(target, prop: string) {
       if (prop in target) return target[prop];
-      if (prop === 'measureText') return (text: string) => ({ width: [...text].length * 6 });
+      if (prop === 'measureText') return (text: string) => ({ width: [...text].reduce((sum, char) => sum + charWidth(char), 0) });
       return (...args: unknown[]) => { calls.push({ method: prop, args }); };
     },
     set(target, prop: string, value) { target[prop] = value; return true; },
@@ -52,6 +55,21 @@ function badges(t: Token, conditionSystem?: SystemEntry): unknown[] {
   const { ctx, calls } = recordingContext();
   drawTokens(ctx, state(t, conditionSystem), viewport);
   return calls.filter((c) => c.method === 'fillText').slice(1).map((c) => c.args[0]);
+}
+
+/** The badges' fillText calls, after the token's own letter. */
+function badgeTextCalls(t: Token, conditionSystem?: SystemEntry): unknown[][] {
+  const { ctx, calls } = recordingContext();
+  drawTokens(ctx, state(t, conditionSystem), viewport);
+  return calls.filter((c) => c.method === 'fillText').slice(1).map((c) => c.args);
+}
+
+/** The example package with its conditions replaced, held. */
+function holdConditions(conditions: { name: string; abbreviation: string }[]): SystemEntry {
+  const definition = examplePackage();
+  definition.table = { ...definition.table, conditions };
+  holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+  return systemEntry(EXAMPLE_ID);
 }
 
 /** The widths of the badges' pills, in order. */
@@ -86,12 +104,41 @@ describe("a package campaign's condition badges", () => {
     expect(narrow).toBe(19);
   });
 
+  it('widen a badge at most to twice the fixed width, and squeeze its text inside', () => {
+    const entry = holdConditions([{ name: 'Wavewrecked', abbreviation: 'WWWW' }]);
+    const t = token(['Wavewrecked']);
+    const [width] = badgeWidths(t, entry);
+    expect(width).toBeGreaterThan(19);
+    expect(width).toBeLessThanOrEqual(2 * 19);
+    const [[text, , , maxWidth]] = badgeTextCalls(t, entry);
+    expect(text).toBe('WWWW');
+    expect(typeof maxWidth).toBe('number');
+    expect(Number(maxWidth)).toBeLessThan(width);
+  });
+
+  it('widen a code of two characters that does not fit, such as two emoji', () => {
+    const entry = holdConditions([{ name: 'Ablaze', abbreviation: '\u{1f525}\u{1f525}' }]);
+    const [width] = badgeWidths(token(['Ablaze']), entry);
+    expect(width).toBeGreaterThanOrEqual(2 * 12);
+    expect(width).toBeLessThanOrEqual(2 * 19);
+  });
+
+  it('place each badge after the one before it, wide or not', () => {
+    const entry = holdConditions([{ name: 'Storm-tossed', abbreviation: 'STRM' }, { name: 'Soaked', abbreviation: 'SK' }]);
+    const { ctx, calls } = recordingContext();
+    drawTokens(ctx, state(token(['Storm-tossed', 'Soaked', 'Storm-tossed', 'Soaked']), entry), viewport);
+    const pills = calls.filter((c) => c.method === 'roundRect').map((c) => [Number(c.args[0]), Number(c.args[2])]);
+    for (let i = 1; i < pills.length; i += 1) expect(pills[i][0]).toBeCloseTo(pills[i - 1][0] + pills[i - 1][1] + 2.5);
+  });
+
   it('leave the built-in systems\' badges, and their widths, as they were', () => {
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
     const t = token(['Prone', 'Hunter’s Mark', 'Major Wound', 'Soaked', 'Cursed']);
     for (const system of ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100', null]) {
       expect(badges(t, systemEntry(system))).toEqual(['PR', 'HM', 'MW', 'SO', '+1']);
       expect(badgeWidths(t, systemEntry(system))).toEqual([19, 19, 19, 19, 19]);
+      // Drawn with no maximum width, as they always were.
+      expect(badgeTextCalls(t, systemEntry(system)).map((args) => args.length)).toEqual([3, 3, 3, 3, 3]);
     }
     expect(badges(t)).toEqual(['PR', 'HM', 'MW', 'SO', '+1']);
   });
