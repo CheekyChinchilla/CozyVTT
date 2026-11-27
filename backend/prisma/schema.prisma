@@ -792,12 +792,12 @@ model DiceRoll {
   characterName String?
   purpose       String? // e.g., "Attack roll", "Perception check"
 
-  // The check, for a roll made against a target. Both null for any other roll.
+  // The check, for a roll made against a target. Nothing writes either yet:
+  // both are null on every roll (docs/FUTURE_FEATURES.md has judging rolls).
   /// The number the total is compared with.
   target  Int?
   /// How the server judged the total against the target: `success` or
-  /// `failure`, checked by the validator so the list can grow. Null when the
-  /// system's check leaves the comparing to the table.
+  /// `failure`, kept as text so the list can grow.
   outcome String?
 
   // Visibility
