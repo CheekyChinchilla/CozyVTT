@@ -154,7 +154,7 @@ export default function CharactersPage() {
   // The sheet is fetched for the export, since the list carries none.
   const handleExport = async (character: CharacterSummary) => {
     try {
-      characterService.exportCharacterJSON(await characterService.getCharacter(character.id));
+      await characterService.exportCharacterJSON(await characterService.getCharacter(character.id));
       showSuccess(`Exported ${character.name}`);
     } catch (err) {
       showToast(apiErrorMessage(err) || 'Failed to export the character', 'error');

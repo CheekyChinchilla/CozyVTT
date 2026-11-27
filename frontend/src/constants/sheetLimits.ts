@@ -150,6 +150,9 @@ export const PACKAGE_FIELD_ID_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
 /** A package's version: three numbers of up to five digits, such as 1.0.0. */
 export const PACKAGE_VERSION_PATTERN = /^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$/;
 
+/** A package's checksum: the SHA-256 of its canonical text, in lowercase hex. */
+export const PACKAGE_CHECKSUM_PATTERN = /^[0-9a-f]{64}$/;
+
 /** A name, title, label, option, author or licence name. */
 export const PACKAGE_LABEL_MAX = 200;
 

@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { canonicalJson, canonicalWithChecksum, definitionChecksum, packageChecksum, type JsonValue } from '../canonical';
+import { PACKAGE_CHECKSUM_PATTERN } from '../../game-systems/sheetLimits';
 
 describe('canonicalJson', () => {
   it('sorts the keys of every object and writes no whitespace', () => {
@@ -123,5 +124,10 @@ describe('packageChecksum', () => {
   it('is the SHA-256 of the canonical text as UTF-8, in hex', () => {
     expect(packageChecksum('{}')).toBe('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a');
     expect(packageChecksum('"\u00e9"')).toBe(createHash('sha256').update(Buffer.from('"\u00e9"', 'utf8')).digest('hex'));
+  });
+
+  // A character file names the checksum it was exported under, and the page refuses one that is not of this form.
+  it('is what a character file is held to', () => {
+    for (const text of ['{}', '"\u00e9"', '{"id":"harbour-tales"}']) expect(packageChecksum(text)).toMatch(PACKAGE_CHECKSUM_PATTERN);
   });
 });

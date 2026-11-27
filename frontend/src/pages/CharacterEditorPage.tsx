@@ -441,7 +441,11 @@ export default function CharacterEditorPage() {
 
             {/* Export Button */}
             <Button
-              onClick={() => characterService.exportCharacterJSON(character)}
+              onClick={() => {
+                characterService.exportCharacterJSON(character).catch((err: unknown) => {
+                  showToast(apiErrorMessage(err) || errorMessage(err) || 'Failed to export the character', 'error');
+                });
+              }}
               variant="secondary" className="flex items-center gap-2"
               title="Export character as JSON"
             >

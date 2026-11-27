@@ -7,9 +7,11 @@
 
 import { useState, useCallback } from 'react';
 import { Upload, AlertCircle, CheckCircle, FileText } from 'lucide-react';
-import { readJSONFile, validateImportedCharacter } from '@/utils/character-export';
+import { fileNamesPackage, readJSONFile, validateImportedCharacter } from '@/utils/character-export';
+import { refetchGameSystems } from '@/hooks/queries';
+import { queryClient } from '@/lib/queryClient';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
-import type { GameSystem } from '@/types';
+import type { SystemId } from '@/types';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorMessage } from '@/utils/errors';
 import type { CharacterData } from '@/types';
@@ -50,7 +52,7 @@ export default function ImportCharacterModal({
   const [error, setError] = useState<string | null>(null);
   const [previewData, setPreviewData] = useState<{
     name: string;
-    gameSystem: GameSystem | null;
+    gameSystem: SystemId | null;
     data: CharacterData;
   } | null>(null);
   const [nameConflict, setNameConflict] = useState(false);
@@ -69,6 +71,11 @@ export default function ImportCharacterModal({
     try {
       setIsLoading(true);
       const jsonData = await readJSONFile(selectedFile);
+      // A file of an installed package is read against the packages the
+      // server lists now, so one installed, updated or disabled since the
+      // list was fetched is answered as the server would. The app's own
+      // client, as the list is held for the whole page.
+      if (fileNamesPackage(jsonData)) await refetchGameSystems(queryClient, null);
       const validation = validateImportedCharacter(jsonData);
 
       if (!validation.valid) {

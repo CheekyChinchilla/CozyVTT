@@ -84,10 +84,11 @@ class CharacterService {
   }
 
   /**
-   * Export character as JSON
+   * Export character as JSON. Rejects, downloading nothing, when the
+   * installed package a character is on cannot be found out.
    */
-  exportCharacterJSON(character: Character): void {
-    downloadCharacterJSON(character);
+  exportCharacterJSON(character: Character): Promise<void> {
+    return downloadCharacterJSON(character);
   }
 }
 

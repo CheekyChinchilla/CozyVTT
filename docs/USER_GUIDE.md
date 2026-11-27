@@ -399,6 +399,16 @@ From here you can:
 
 One account can have up to 1,000 characters, copies included. Past that, creating, copying or importing another says so; deleting one you no longer need makes room. A copy's name is the original's with " (Copy)" added, shortened if needed so the whole name stays within 200 characters.
 
+**Character files of an installed game system.** The file of a character on a game system your administrator installed also names that game system's package: its id, and the version and copy installed on your server. Importing it works like this:
+
+| The server you import on | What happens |
+|---|---|
+| Has the same version and copy of the package | The character is imported as usual. |
+| Has another version, or another copy of the same version | The preview says so in a line above the character, such as *This file was exported with version 1.0.0 of its game system, and this server has version 1.1.0.* You can still import it. The sheet is checked against this server's version: anything that version does not keep is left out, and a value it does not accept stops the import with the message *Character data does not match game system schema*. |
+| Does not have the package, or has it disabled | Nothing is imported. The message names the package's id and the file's version, such as *This character is for the game system package "harbour-tales", version 1.2.0, which is not installed on this server or is disabled.* Ask your administrator to install or enable it, then import the file again. |
+
+A file you wrote yourself may name the package's id alone; it is imported if the server has that package installed and enabled. Files of the three game systems CozyVTT comes with, and of a character with no system, are written and read as before.
+
 ### Creating a Character
 
 Click **Create Character** to open the character creation dialog. Choose your **Game System** first — this determines which character sheet you'll fill out.
@@ -454,7 +464,7 @@ Templates you publish are visible to everyone on your instance, so a template ne
 
 If someone else saved the template while you had it open, such as a template editor tidying it, your save is refused so that it cannot put the older version back. For the sheet, a box headed **This template has changed** lists your changes, already put onto the newest version, and works as it does for a character (see [The Character Editor](#the-character-editor)): **Save my changes** saves them, **Keep editing** goes back without saving. For **Save Details**, if the other person changed the name or description too, a message under the name says what it is now called, and pressing **Save Details** again saves yours in its place; otherwise yours is saved straight away.
 
-**Importing from another instance.** The **Import** button accepts any character JSON — one you exported from this instance, one you wrote yourself, or one exported from a *different* CozyVTT server. That last case is the useful one: export a character from wherever you built it, bring the file to a new instance, and publish it there for that group to copy. Character exports and templates hold the same thing — a sheet plus a game system — so no conversion is involved. You'll see a preview before anything is published, and you can set the name and description at that point. A file made for a game system this instance doesn't have is refused when you choose it, with the message "This character is for a game system this CozyVTT does not have." A file of a game system your administrator installed is refused the same way, even on a server that has it.
+**Importing from another instance.** The **Import** button accepts any character JSON — one you exported from this instance, one you wrote yourself, or one exported from a *different* CozyVTT server. That last case is the useful one: export a character from wherever you built it, bring the file to a new instance, and publish it there for that group to copy. Character exports and templates hold the same thing — a sheet plus a game system — so no conversion is involved. You'll see a preview before anything is published, and you can set the name and description at that point. A file made for a game system this instance doesn't have is refused when you choose it, with the message "This character is for a game system this CozyVTT does not have." A file of a game system your administrator installed is read as on the Characters page (see [Character files of an installed game system](#your-character-library)), and published as a template only while that game system is installed and enabled.
 
 > **A note on template images.** A template's picture has to be a **global** asset, because everyone who can see the template needs to be able to load it — a personal asset would show as broken for everyone but you. If you don't have permission to upload global assets, pick an existing global one or leave the image blank.
 
