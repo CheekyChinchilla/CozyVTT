@@ -2,13 +2,15 @@
  * Nothing of a game system package's parts for the GM alone reaches anyone
  * but the GM through the table: the campaign roster with its hit points,
  * what the live table sends (a save, hit points, initiative, the dice log),
- * the character the roll pickers fetch, a template made from the character,
- * invitations, and a secret roll of such a part. Each is read as the GM,
+ * a template made from the character, invitations, and a secret roll of
+ * such a part. Each is read as the GM,
  * the character's owner, another player, a spectator and someone signed out.
  *
  * The package has three parts for the GM only (a text, a resource and a
- * table), loaded into the registry as the server loads it. Its hit points
- * and initiative are read from the sheet at the table.
+ * table), loaded into the registry as the server loads it, and each holds a
+ * value found nowhere else on the sheet or at the table, so what is sent is
+ * searched for the GM's values as well as for the parts' keys. Its hit
+ * points and initiative are read from the sheet at the table.
  *
  * The rest of the matrix is in characterGmOnlyKeys.e2e.test.ts (the
  * character the pickers and an export fetch, a player's save, templates
@@ -23,11 +25,11 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { io as ioc, type Socket as ClientSocket } from 'socket.io-client';
 import { createTestApp } from '../../__tests__/helpers/test-app';
-import { createWsTestServer, waitForEvent, expectNoEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { createWsTestServer, waitForEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import {
   prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
-import { GM_ONLY_KEYS, OPEN_VALUES, gmOnlyPackageEntry, gmOnlySheet } from '../../__tests__/helpers/gmOnlyPackage';
+import { GM_ONLY_KEYS, OPEN_VALUES, gmOnlyPackageEntry } from '../../__tests__/helpers/gmOnlyPackage';
 import { systemEntry } from '../../game-systems/registry';
 import { reloadInstalledSystem } from '../../services/loadedGameSystems';
 import { extractCharacterHp } from '../../utils/characterHp';
@@ -52,6 +54,22 @@ let other: Member;
 let spectator: Member;
 let campaignId: string;
 
+/**
+ * What the GM wrote in each part for the GM alone: a row of the tools table
+ * (a text and a number), the notes, and the favour owed. No other value on
+ * the sheet or at the table is this text or either number.
+ */
+const GM_WROTE = {
+  tools: [{ id: 'row-1', tool: 'Rusted through', condition: 'fine', edge: 17 }],
+  gm_notes: 'Owes the harbour master a season of pilotage',
+  favour: { current: 23 },
+};
+
+/** The character's sheet as stored, with what the GM wrote. */
+function tableSheet(): Sheet {
+  return JSON.parse(JSON.stringify({ ...OPEN_VALUES, ...GM_WROTE })) as Sheet;
+}
+
 /** The players and the spectator: everyone at the table who is not the GM. */
 const notTheGm = (): [string, Member][] => [['the owner', owner], ['another player', other], ['a spectator', spectator]];
 
@@ -64,7 +82,7 @@ async function signedIn(displayName: string): Promise<Member> {
 }
 
 /** The owner's character in the campaign, with the GM's three parts written, and a token bound to it on the campaign's map. */
-async function packageCharacter(data: Sheet = gmOnlySheet()) {
+async function packageCharacter(data: Sheet = tableSheet()) {
   const character = await prisma.character.create({
     data: { userId: owner.id, campaignId, name: 'Maren Tolk', gameSystem: SYSTEM, data: toJson(data) },
   });
@@ -87,13 +105,25 @@ async function packageCharacter(data: Sheet = gmOnlySheet()) {
   return { characterId: character.id, mapId: map.id, tokenId };
 }
 
+/** The GM's texts, a later note included. */
+const GM_TEXTS = ['Rusted through', 'harbour master', 'Debt settled'];
+
+/** The GM's numbers, each as a number of its own in JSON: after `:`, `[` or `,` and before `,`, `}` or `]`. */
+const GM_NUMBERS = [17, 23];
+
+/** What of the GM's is in what was sent: their texts, their numbers, and the keys of the parts. */
+function gmPartsIn(sent: unknown): string[] {
+  const text = JSON.stringify(sent) ?? '';
+  return [
+    ...GM_TEXTS.filter((words) => text.includes(words)),
+    ...GM_NUMBERS.filter((number) => new RegExp(`[:[,]${number}[,}\\]]`).test(text)).map(String),
+    ...GM_ONLY_KEYS.filter((key) => text.includes(`"${key}"`)),
+  ];
+}
+
 /** That nothing the GM wrote is anywhere in what was sent. */
 function expectNothingOfTheGms(sent: unknown): void {
-  const text = JSON.stringify(sent) ?? '';
-  expect(text).not.toContain('Skeleton key');
-  expect(text).not.toContain('harbour master');
-  expect(text).not.toContain('Debt settled');
-  for (const key of GM_ONLY_KEYS) expect(text).not.toContain(`"${key}"`);
+  expect(gmPartsIn(sent)).toEqual([]);
 }
 
 /** A socket at the table for `member`. */
@@ -157,10 +187,10 @@ afterAll(async () => {
 describe('what the table reads of the sheet', () => {
   it('comes to the same hit points and initiative with or without the GM\'s parts', () => {
     const { rules } = systemEntry(SYSTEM);
-    expect(extractCharacterHp(rules, gmOnlySheet())).toEqual({ current: 6, max: 9, temp: 0 });
-    expect(extractCharacterHp(rules, gmOnlySheet())).toEqual(extractCharacterHp(rules, { ...OPEN_VALUES }));
-    expect(rules.characterInitiative(gmOnlySheet())).toEqual({ kind: 'roll', expression: '1d10 + 6', label: '1d10 + 6' });
-    expect(rules.characterInitiative(gmOnlySheet())).toEqual(rules.characterInitiative({ ...OPEN_VALUES }));
+    expect(extractCharacterHp(rules, tableSheet())).toEqual({ current: 6, max: 9, temp: 0 });
+    expect(extractCharacterHp(rules, tableSheet())).toEqual(extractCharacterHp(rules, { ...OPEN_VALUES }));
+    expect(rules.characterInitiative(tableSheet())).toEqual({ kind: 'roll', expression: '1d10 + 6', label: '1d10 + 6' });
+    expect(rules.characterInitiative(tableSheet())).toEqual(rules.characterInitiative({ ...OPEN_VALUES }));
   });
 });
 
@@ -195,10 +225,13 @@ describe('the live table', () => {
     const toGm = waitForEvent<Update>(gmSocket, 'character.updated');
     const toOthers = others.map((socket) => waitForEvent<Update>(socket, 'character.updated'));
 
-    const changed = { ...gmOnlySheet(), gm_notes: 'Debt settled', favour: { current: 0 } };
+    const changed = { ...tableSheet(), gm_notes: 'Debt settled' };
     expect((await gm.agent.put(`/api/characters/${characterId}`).send({ data: changed })).status).toBe(200);
 
-    expect((await toGm).character?.data).toEqual(changed);
+    const gmUpdate = await toGm;
+    expect(gmUpdate.character?.data).toEqual(changed);
+    // Each of the GM's values is found where it was sent.
+    expect(gmPartsIn(gmUpdate).sort()).toEqual(['17', '23', 'Debt settled', 'Rusted through', ...GM_ONLY_KEYS].sort());
     for (const update of await Promise.all(toOthers)) {
       expect(update.characterId).toBe(characterId);
       expect(update.character?.data).toEqual(OPEN_VALUES);
@@ -232,16 +265,15 @@ describe('the live table', () => {
 
     // A save by the owner that changes hit points, then one by the GM of the GM's parts alone.
     hp = waitForEvent<unknown>(spectatorSocket, 'character.hp.updated');
-    let updated = waitForEvent<unknown>(spectatorSocket, 'character.updated');
+    const updated = waitForEvent<unknown>(spectatorSocket, 'character.updated');
     expect((await owner.agent.put(`/api/characters/${characterId}`).send({ data: { ...OPEN_VALUES, stamina: { current: 1 } } })).status).toBe(200);
     expect(await hp).toEqual({ characterId, hp: { current: 1, max: 9, temp: 0 } });
     await updated;
-    updated = waitForEvent<unknown>(spectatorSocket, 'character.updated');
-    const gmSave = { ...gmOnlySheet(), stamina: { current: 1 }, gm_notes: 'Debt settled' };
+    const gmSaveSeen = [ownerSocket, otherSocket, spectatorSocket].map((socket) => waitForEvent<unknown>(socket, 'character.updated'));
+    const gmSave = { ...tableSheet(), stamina: { current: 1 }, gm_notes: 'Debt settled' };
     expect((await gm.agent.put(`/api/characters/${characterId}`).send({ data: gmSave })).status).toBe(200);
-    await updated;
-    // Long enough for anything still on its way to the others.
-    await expectNoEvent(otherSocket, 'never-sent', 400);
+    // The last event of the run, heard by each of them.
+    await Promise.all(gmSaveSeen);
 
     for (const events of heard) {
       const names = events.map(([event]) => event);
@@ -272,13 +304,21 @@ describe('a secret roll of a part for the GM alone', () => {
     const heard = others.map(record);
 
     // A roll of the GM's tools table, as the roll picker names it: the row's tool.
-    const toGm = waitForEvent<{ secret: boolean; purpose: string }>(gmSocket, 'dice.rolled');
-    const id = await new Promise<string>((resolve) => {
-      gmSocket.emit('dice.roll', { expression: '1d6 + 3', purpose: 'Skeleton key', characterName: 'Maren Tolk', secret: true }, (answer: { id: string }) => resolve(answer.id));
+    const rolled = (roll: Record<string, unknown>) => new Promise<string>((resolve) => {
+      gmSocket.emit('dice.roll', roll, (answer: { id: string }) => resolve(answer.id));
     });
-    expect(await toGm).toMatchObject({ secret: true, purpose: 'Skeleton key' });
-    await expectNoEvent(others[0], 'dice.rolled', 400);
-    for (const events of heard) expect(events).toEqual([]);
+    const toGm = waitForEvent<{ secret: boolean; purpose: string }>(gmSocket, 'dice.rolled');
+    const id = await rolled({ expression: '1d6 + 3', purpose: 'Rusted through', characterName: 'Maren Tolk', secret: true });
+    expect(await toGm).toMatchObject({ secret: true, purpose: 'Rusted through' });
+
+    // Then an open roll, which every socket hears after the secret one would have arrived.
+    const openSeen = others.map((socket) => waitForEvent<{ id: string }>(socket, 'dice.rolled'));
+    const openId = await rolled({ expression: '1d4', purpose: 'Weather', characterName: 'Maren Tolk' });
+    for (const seen of await Promise.all(openSeen)) expect(seen.id).toBe(openId);
+    for (const events of heard) {
+      expect(events.map(([event]) => event)).toEqual(['dice.rolled']);
+      expect(events[0][1]).toEqual([expect.objectContaining({ id: openId, secret: false })]);
+    }
 
     const gmLog = await gm.agent.get(`/api/campaigns/${campaignId}/dice-rolls`);
     expect((gmLog.body.rolls as { id: string }[]).map((roll) => roll.id)).toContain(id);
@@ -299,7 +339,7 @@ describe('a template made from the character', () => {
   it('holds none of the GM\'s parts when the GM makes it from what the GM is sent, and nobody reads them', async () => {
     const { characterId } = await packageCharacter();
     const asGm = await gm.agent.get(`/api/characters/${characterId}`);
-    expect(asGm.body.character.data).toEqual(gmOnlySheet());
+    expect(asGm.body.character.data).toEqual(tableSheet());
 
     const made = await gm.agent.post('/api/character-templates').send({ name: `Pilot ${Date.now()}`, gameSystem: SYSTEM, data: asGm.body.character.data });
     expect(made.status).toBe(201);

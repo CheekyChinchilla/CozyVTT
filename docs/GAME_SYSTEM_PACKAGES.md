@@ -167,6 +167,8 @@ A file is not a valid package when one of these reads a part marked `gmOnly`:
 
 On a field, resource or table that is itself GM-only, the `dice` of a roll may have a placeholder for anything and a formula may name anything. A computed field that reads a GM-only part must therefore be GM-only too.
 
+A GM-only computed field is shown to the GM alone, but the server sends nothing of it: each reader's browser works it out from the package and the sheet. Every player has the package and the open parts of a sheet, so a GM-only computed field that reads only open parts can be worked out by any player who looks. A computed field whose value must stay with the GM should read a GM-only part.
+
 A number the package writes (`min`, `max`, `default`, a fixed `max`) can be at most 999,999,999 either side of zero.
 
 ## Tables
