@@ -230,7 +230,11 @@ A placeholder cannot name a `computed` field that can come to text (see [Text fr
 
 A placeholder stands for a whole number of its own: it has an operator or nothing on each side. `1d20 + {grit}` is right; `{grit}d6` and `1d{grit}` are not. The dice text must also be one the dice roller would take if every placeholder were 0, so `1d20 / {grit}` is not allowed, because it could divide by zero.
 
+A number below zero after a `+` or a `-` is written as a subtraction or an addition, which comes to the same total: with `grit` at -3, `1d20 + {grit}` rolls `1d20 - 3`, and `1d20 - {grit}` rolls `1d20 + 3`. The dice log shows the roll written that way.
+
 **`target`** is a [formula](#formulas) for the number the roll is held against. It is written without braces: `"target": "grit"`. In a `rowRoll`, the target names columns of the row being rolled: `"target": "value"`.
+
+At the table, the roll's name in the dice log carries the target after it, such as "Climb — target: 45", and the players compare the total with it. CozyVTT shows the target and does not judge the roll: no roll is marked a success or a failure. A roll whose target comes to no number on a character's sheet is named without one. A roll on a field or a table marked `gmOnly` is always a secret roll, which the dice log shows to the GM alone, since its name and dice carry that part's numbers. The roll's name is its `label`, or the field's label where it has none; a `rowRoll`'s is its `label` and the row, such as "Strike: Adze", or the row alone.
 
 The package's `dice` key says how a target is read:
 
@@ -239,7 +243,7 @@ The package's `dice` key says how a target is read:
 | `d20-high` | The game reads a roll as better the higher it is. |
 | `d100-under` | The game reads a roll as a success when its total is at or below the target. |
 
-`"advantage": true` says the game has rolls that are made twice, keeping the better or the worse result.
+`"advantage": true` says the game has rolls that are made twice, keeping the better or the worse result. At the table it offers **Roll mode** (**Normal**, **Advantage** and **Disadvantage**) on a character's sheet and in the roll picker. A mode changes only a roll whose dice start with one d20, `1d20` followed by nothing, a space or a sign: with `grit` at 41, `1d20 + {grit}` is rolled as `2d20kh1 + 41` with advantage and `2d20kl1 + 41` with disadvantage, and the dice log adds "(Advantage)" or "(Disadvantage)" to the roll's name. Any other roll, a `1d100` roll among them, is rolled as written whatever the mode.
 
 ## Formulas
 

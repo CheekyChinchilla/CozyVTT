@@ -23,6 +23,7 @@ import { InstalledSystemSheet } from '../character-sheets/InstalledSystemSheet';
 import { CharacterSheetErrorBoundary } from '../character-sheets/ErrorBoundary';
 import { RollModeControl } from '../character-sheets/RollModeControl';
 import { systemSupportsAdvantage, type RollMode } from '@/utils/rollModes';
+import { secretRoll } from '@/utils/secretRolls';
 
 // Import editor modal
 import CharacterSheetEditorModal from './CharacterSheetEditorModal';
@@ -182,10 +183,12 @@ export default function CharacterSheetViewerModal({
   // is, not with whoever happens to be reading it.
   // The stat pressed pulses, and the result is said where the Dice log
   // cannot be seen (hooks/useRollFeedback.ts).
-  const handleRoll = (expression: string, purpose: string) => {
+  // A roll of a part of a package's sheet for the GM alone is secret
+  // wherever the sheet was opened (secretRoll).
+  const handleRoll = (expression: string, purpose: string, secret?: boolean) => {
     rollFeedback.sent();
     return tableRoll(
-      { expression, purpose, characterName: publicName ?? character.name, ...(secretRolls ? { secret: true } : {}) },
+      { expression, purpose, characterName: publicName ?? character.name, ...secretRoll(secretRolls, secret) },
       (id) => rollFeedback.made(id, purpose || expression),
     );
   };
@@ -196,7 +199,8 @@ export default function CharacterSheetViewerModal({
   const rollHandler = canRoll && socket ? handleRoll : undefined;
 
   // Offered wherever the sheet rolls and its system rolls a d20 twice for
-  // advantage: 5E, and Fantasy d20's fortune and misfortune.
+  // advantage: 5E, Fantasy d20's fortune and misfortune, and an installed
+  // package whose definition says its game does.
   const offersRollMode = !!rollHandler && systemSupportsAdvantage(character.gameSystem);
 
   // Spending follows the same rule as rolling. The server checks it again

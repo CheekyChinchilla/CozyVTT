@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
     addToken: vi.fn(),
   },
   emitCharacterTemporaryHp: vi.fn(),
+  rollDice: vi.fn(),
 }));
 
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => undefined }) }));
@@ -34,7 +35,7 @@ vi.mock('@/contexts/CampaignContext', () => ({
   }),
 }));
 vi.mock('@/contexts/WebSocketContext', () => ({
-  useWebSocket: () => ({ socket: { on: vi.fn(), off: vi.fn(), emitCharacterTemporaryHp: h.emitCharacterTemporaryHp } }),
+  useWebSocket: () => ({ socket: { on: vi.fn(), off: vi.fn(), emitCharacterTemporaryHp: h.emitCharacterTemporaryHp, rollDice: h.rollDice } }),
 }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: h.seat.userId } }) }));
 vi.mock('@/services/api', () => ({ api: h.api, default: h.api }));
@@ -44,9 +45,19 @@ vi.mock('../../character/CharacterSheetViewerModal', () => ({
 vi.mock('../../character/CharacterSheetEditorModal', () => ({
   default: ({ character }: { character: { id: string } }) => <div role="dialog" aria-label={`Editor of ${character.id}`} />,
 }));
+// The picker says whose rolls it was given and where, and hands back a roll
+// as the real one does: an ordinary one, and one marked secret.
 vi.mock('../CharacterRollPicker', () => ({
-  default: ({ characterId, anchorX, anchorY }: { characterId: string; anchorX: number; anchorY: number }) =>
-    <div data-testid="character-rolls">{`${characterId} at ${anchorX}, ${anchorY}`}</div>,
+  default: ({ characterId, anchorX, anchorY, onRoll, readerIsGm }: {
+    characterId: string; anchorX: number; anchorY: number; readerIsGm?: boolean;
+    onRoll: (expression: string, purpose: string, characterName?: string, secret?: boolean) => unknown;
+  }) => (
+    <>
+      <div data-testid="character-rolls" data-reader-is-gm={String(readerIsGm === true)}>{`${characterId} at ${anchorX}, ${anchorY}`}</div>
+      <button type="button" onClick={() => onRoll('1d100', 'Grit — target: 41', 'Ash')}>Picked roll</button>
+      <button type="button" onClick={() => onRoll('1d100', 'Secret — target: 12', 'Ash', true)}>Picked secret roll</button>
+    </>
+  ),
 }));
 
 import CampaignRoster from '../CampaignRoster';
@@ -145,6 +156,22 @@ describe("what a roster character's menu items do", () => {
   it('Roll... opens the roll picker at the menu’s point and closes the menu', async () => {
     expect(await choose('Roll...')).toBe(true);
     expect(screen.getByTestId('character-rolls')).toHaveTextContent('p1-char at 40, 60');
+  });
+
+  it('Roll... sends a roll the picker marks secret as a secret roll, and any other to the table', async () => {
+    h.rollDice.mockReset().mockResolvedValue({ ok: true, id: 'r1' });
+    expect(await choose('Roll...')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Picked secret roll' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Picked roll' }));
+    expect(h.rollDice.mock.calls).toEqual([
+      [{ expression: '1d100', purpose: 'Secret — target: 12', characterName: 'Ash', secret: true }],
+      [{ expression: '1d100', purpose: 'Grit — target: 41', characterName: 'Ash' }],
+    ]);
+  });
+
+  it('Roll... tells the picker whether the reader is the GM', async () => {
+    expect(await choose('Roll...')).toBe(true);
+    expect(screen.getByTestId('character-rolls')).toHaveAttribute('data-reader-is-gm', 'true');
   });
 
   it('Edit Character Sheet opens the editor and closes the menu', async () => {

@@ -6,5 +6,5 @@ import { numberText, storedNumber, type SheetReading } from '../sheetValues';
 import { ValueWithRoll } from './ValueWithRoll';
 
 export const NumberFieldDisplay: React.FC<{ field: PackageNumberField; reading: SheetReading }> = ({ field, reading }) => (
-  <ValueWithRoll text={numberText(storedNumber(reading.stored.get(field.id)))} label={field.label} roll={field.roll} reading={reading} />
+  <ValueWithRoll text={numberText(storedNumber(reading.stored.get(field.id)))} field={field} reading={reading} />
 );

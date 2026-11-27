@@ -14,7 +14,7 @@ Game systems and the game master's role are called by their current names throug
 
 ### Added
 
-- **Administrators can add game systems from package files.** In the Admin Panel's **Game Systems** tab, **Preview** shows a package's sheet before **Import**, and **Disable**, **Update** and **Remove** manage it later. GMs choose it in **Create Campaign**; players make characters from its starting sheets and fill in its sheet, and the table tracks their hit points and initiative. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **Administrators can add game systems from package files.** In the Admin Panel's **Game Systems** tab, **Preview** shows a package's sheet before **Import**; **Disable**, **Update** and **Remove** manage it later. GMs choose it in **Create Campaign**; players make characters from its starting sheets, and the table offers each character's rolls and tracks their hit points and initiative. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
 - **Deleting a campaign can delete the files only it uses.** The last confirmation lists them, with a box to delete them along with the campaign; left unticked, every file moves to its uploader's personal library as before. See [Campaign Settings](docs/GM_GUIDE.md#campaign-settings).
 

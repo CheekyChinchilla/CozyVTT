@@ -402,6 +402,18 @@ describe('the package authors\' guide', () => {
       expect(entry().rules.characterInitiative({})).toMatchObject({ kind: 'roll', expression: '1d10 + 0' });
       expect(entry().rules.characterInitiative({ knack: 65 })).toMatchObject({ kind: 'roll', expression: '1d10 + 6' });
     });
+
+    it('says a number below zero after a sign is written as a subtraction or an addition, as it is', () => {
+      expect(section('## Rolls')).toContain('with `grit` at -3, `1d20 + {grit}` rolls `1d20 - 3`, and `1d20 - {grit}` rolls `1d20 + 3`');
+      const pkg = JSON.parse(exampleBytes.toString('utf8')) as JsonValue;
+      put(pkg, 'table.initiative.expression', '1d20 + {knack_tens} - {knack_tens}');
+      put(pkg, 'sheet.sections.1.fields.4.formula', 'floor(knack / 10) - 9');
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
+      if (!read.ok) throw new Error('refused');
+      const made = packageEntry(read.definition);
+      // The tens of knack 65, less 9, is -3.
+      expect(made.ok && made.entry.rules.characterInitiative({ knack: 65 })).toMatchObject({ kind: 'roll', expression: '1d20 - 3 + 3' });
+    });
   });
 
   it('gives the dice roller\'s own limits', () => {

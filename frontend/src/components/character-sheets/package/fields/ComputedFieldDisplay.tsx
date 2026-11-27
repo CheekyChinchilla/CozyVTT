@@ -10,5 +10,5 @@ import { formulaText, type SheetReading } from '../sheetValues';
 import { ValueWithRoll } from './ValueWithRoll';
 
 export const ComputedFieldDisplay: React.FC<{ field: PackageComputedField; reading: SheetReading }> = ({ field, reading }) => (
-  <ValueWithRoll text={formulaText(reading.values.computed.get(field.id) ?? null)} label={field.label} roll={field.roll} reading={reading} />
+  <ValueWithRoll text={formulaText(reading.values.computed.get(field.id) ?? null)} field={field} reading={reading} />
 );

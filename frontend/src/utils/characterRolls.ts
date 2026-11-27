@@ -48,10 +48,17 @@ export interface RollOption {
   /** Human-readable purpose shown in the dice roller history */
   purpose: string;
   /**
-   * true for d20-based systems (5E, Fantasy d20): the caller may substitute
-   * "2d20kh1" (advantage) or "2d20kl1" (disadvantage) in place of "1d20".
+   * true for d20-based systems (5E, Fantasy d20) and an installed package
+   * that allows advantage: the caller may substitute "2d20kh1" (advantage)
+   * or "2d20kl1" (disadvantage) in place of a leading "1d20".
    */
   supportsAdvantage: boolean;
+  /**
+   * Set, to true, for a roll that goes to the GM alone wherever it is made:
+   * a roll of a part of a package's sheet for the GM, whose name carries
+   * that part's numbers. The picker hands it to its host so.
+   */
+  secret?: boolean;
   /**
    * Set when rolling this spends a hit die: the position of the pool it comes
    * out of. The host tells the server, so the count is decremented once and
@@ -60,12 +67,20 @@ export interface RollOption {
   hitDiceIndex?: number;
 }
 
+/** Rolls under a heading the sheet names: an installed package's, under the title of the section they are in. */
+export interface RollGroup {
+  title: string;
+  rolls: RollOption[];
+}
+
 export interface CharacterRolls {
   abilities:     RollOption[];   // Ability score / characteristic checks
   skills:        RollOption[];   // Skill checks
   savingThrows:  RollOption[];   // Saving throws / resistance rolls
   combat:        RollOption[];   // Attack rolls and damage rolls
   hitDice:       RollOption[];   // Spending a hit die on a short rest (5E)
+  /** An installed package's rolls, a group for each section of its sheet with rolls; absent for every other system. */
+  groups?:       RollGroup[];
 }
 
 // ---------------------------------------------------------------------------
@@ -537,9 +552,11 @@ export function horrorD100CharacterRolls(data: CharacterData): CharacterRolls {
  *
  * @param gameSystem  The character's game system, as stored; null for none
  * @param data        The raw `character.data` JSON object
+ * @param readerIsGm  Whether the reader is the GM of the character's campaign, from the campaign role:
+ *                    an installed package's parts for the GM alone are listed for them as its sheet draws them
  * @returns           Structured roll options grouped by category
  */
-export function getCharacterRolls(gameSystem: string | null, data: CharacterData | null | undefined): CharacterRolls {
+export function getCharacterRolls(gameSystem: string | null, data: CharacterData | null | undefined, readerIsGm = false): CharacterRolls {
   if (!data) return noCharacterRolls();
-  return sheetRolls(gameSystem, data);
+  return sheetRolls(gameSystem, data, readerIsGm);
 }

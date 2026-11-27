@@ -5,6 +5,7 @@ import {
 import type { PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
 import type { PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
 import { FORMULA_LIMITS } from '../formula';
+import { rollDice } from '../dice-parser';
 
 /**
  * A package's formulas, read once into a sheet that works its values out.
@@ -1092,8 +1093,29 @@ describe('the placeholders of a roll\'s dice', () => {
   });
 
   it('are each written over with the number given for it', () => {
-    const numbers = new Map([['grit', 41], ['stamina.current', -4]]);
-    expect(diceWithValues('1d20 + {grit} - {stamina.current} + {grit}', (name) => numbers.get(name) ?? 0)).toBe('1d20 + 41 - -4 + 41');
+    const numbers = new Map([['grit', 41], ['stamina.current', 4]]);
+    expect(diceWithValues('1d20 + {grit} - {stamina.current} + {grit}', (name) => numbers.get(name) ?? 0)).toBe('1d20 + 41 - 4 + 41');
     expect(diceWithValues('1d6 + {missing}', () => 0)).toBe('1d6 + 0');
+  });
+
+  it('write a number below zero after a sign as the other sign and the number', () => {
+    const numbers = new Map([['low', -3], ['grit', 41]]);
+    const valueOf = (name: string) => numbers.get(name) ?? 0;
+    expect(diceWithValues('1d10 + {low}', valueOf)).toBe('1d10 - 3');
+    expect(diceWithValues('1d10 - {low}', valueOf)).toBe('1d10 + 3');
+    expect(diceWithValues('1d10+{low}', valueOf)).toBe('1d10-3');
+    expect(diceWithValues('1d20 + {grit} + {low} - {low}', valueOf)).toBe('1d20 + 41 - 3 + 3');
+    // With no sign before it, the number keeps its own.
+    expect(diceWithValues('{low} + 1d10', valueOf)).toBe('-3 + 1d10');
+    expect(diceWithValues('2 * {low} + 1d6', valueOf)).toBe('2 * -3 + 1d6');
+  });
+
+  it('roll the same total with a number below zero written either way', () => {
+    const valueOf = () => -3;
+    for (const source of ['10 + {low}', '10 - {low}', '10 + {low} * 2', '10 - {low} / 2', '7 + {low} / 2', '{low} + 10', '10 * - {low}', '10 * + {low}', '1 - {low} - {low}']) {
+      const tidied = diceWithValues(source, valueOf);
+      expect(tidied).not.toContain('{');
+      expect(rollDice(tidied).total).toBe(rollDice(source.replace(/\{low\}/g, '-3')).total);
+    }
   });
 });

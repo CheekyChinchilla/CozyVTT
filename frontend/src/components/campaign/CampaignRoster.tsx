@@ -12,6 +12,7 @@ import { useGameStore, useCharacterHp, useOnlineUserIds } from '@/stores/gameSto
 import { characterTokenDrag, characterTokenRequest } from '@/utils/characterTokenDrag';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
+import { secretRoll } from '@/utils/secretRolls';
 import { useCoarsePointer } from '@/hooks/useMediaQuery';
 import { useLongPress, type LongPressPoint } from '@/hooks/useLongPress';
 import { showRowWhileDraggedByGrip } from '@/utils/rowDrag';
@@ -440,7 +441,8 @@ export default function CampaignRoster() {
           }
           anchorX={rollPicker.x}
           anchorY={rollPicker.y}
-          onRoll={(expression, purpose, characterName) => tableRoll({ expression, purpose, characterName })}
+          readerIsGm={userRole === 'GM'}
+          onRoll={(expression, purpose, characterName, secret) => tableRoll({ expression, purpose, characterName, ...secretRoll(false, secret) })}
           onClose={() => setRollPicker(null)}
         />
       )}

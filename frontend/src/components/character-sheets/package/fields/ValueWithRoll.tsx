@@ -3,29 +3,28 @@
  * the field has a roll the sheet can make: one whose every placeholder
  * stands for a whole number on the sheet and that the dice roller takes.
  * The roll is named by its label, or by the field's where it has none,
- * within the length the server takes (rollPurpose).
+ * with its target after it, within the length the server takes (fieldRoll).
  */
 
 import React from 'react';
-import type { PackageRoll } from '@/utils/rules/packageDefinition';
+import type { PackageComputedField, PackageNumberField } from '@/utils/rules/packageDefinition';
 import { RollButton } from '../RollButton';
-import { rollExpression, rollPurpose } from '../rolls';
+import { fieldRoll } from '../rolls';
 import type { SheetReading } from '../sheetValues';
 
 interface ValueWithRollProps {
   text: string;
-  label: string;
-  roll: PackageRoll | undefined;
+  field: PackageNumberField | PackageComputedField;
   reading: SheetReading;
 }
 
-export const ValueWithRoll: React.FC<ValueWithRollProps> = ({ text, label, roll, reading }) => {
+export const ValueWithRoll: React.FC<ValueWithRollProps> = ({ text, field, reading }) => {
   const onRoll = reading.roll;
-  const expression = roll && onRoll ? rollExpression(roll.dice, (reference) => reading.values.placeholder(reference)) : null;
+  const roll = onRoll ? fieldRoll(field, reading.values) : null;
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="min-w-0 text-2xl font-bold text-brand-ink">{text}</span>
-      {expression !== null && onRoll && <RollButton expression={expression} purpose={rollPurpose(roll?.label ?? label)} onRoll={onRoll} />}
+      {roll !== null && onRoll && <RollButton roll={roll} onRoll={onRoll} />}
     </div>
   );
 };

@@ -4,59 +4,22 @@
  * column's type, and a roll button on each row the table's roll can roll.
  *
  * A row's roll reads the number columns of that row, and is named by the
- * roll's label and the row, within the length the server takes. A row a player added
- * is found by its id, so one whose id is missing, or is an earlier row's,
- * has no roll: it would roll the other row's numbers. A table wider than
- * the sheet scrolls inside its own box.
+ * roll's label and the row, within the length the server takes (rowRoll).
+ * A row a player added is found by its id, so one whose id is missing, or
+ * is an earlier row's, has no roll: it would roll the other row's numbers
+ * (tableRows). A table wider than the sheet scrolls inside its own box.
  */
 
 import React, { type ReactNode } from 'react';
 import type { PackageColumn, PackageTableSection } from '@/utils/rules/packageDefinition';
-import type { PackageRowRef } from '@/utils/rules/packageSheet';
-import { fixedRowName, freeRowName, numberText, optionLabel, ownKeys, storedNumber, storedText, type SheetReading } from '../sheetValues';
-import { rollExpression, rollPurpose } from '../rolls';
+import { numberText, optionLabel, storedNumber, storedText, tableRows, type SheetReading, type TableRow } from '../sheetValues';
+import { rowRoll } from '../rolls';
 import { RollButton } from '../RollButton';
 import { Ticked } from '../Ticked';
 import { SectionFrame } from './SectionFrame';
 import { PACKAGE_TABLE, PACKAGE_TABLE_LABEL } from './tableClasses';
 
-interface Row {
-  key: string;
-  /** The row's stored cells, by column id. */
-  cells: ReadonlyMap<string, unknown>;
-  /** A fixed row's labels, by column id. */
-  labels: ReadonlyMap<string, unknown>;
-  /** What the row is called in the dice log. */
-  name: string;
-  /** The row as the shared rules find it for a roll; null where it cannot be found. */
-  ref: PackageRowRef | null;
-}
-
-function fixedRows(section: PackageTableSection, reading: SheetReading): Row[] {
-  const stored = ownKeys(reading.stored.get(section.id));
-  return (section.fixedRows ?? []).map((row) => ({
-    key: row.id,
-    cells: ownKeys(stored.get(row.id)),
-    labels: ownKeys(row.labels),
-    name: fixedRowName(section, row),
-    ref: { table: section.id, row: row.id },
-  }));
-}
-
-function freeRows(section: PackageTableSection, reading: SheetReading): Row[] {
-  const stored = reading.stored.get(section.id);
-  if (!Array.isArray(stored)) return [];
-  const seen = new Set<string>();
-  return stored.map((entry: unknown, index) => {
-    const cells = ownKeys(entry);
-    const id = cells.get('id');
-    const ref = typeof id === 'string' && !seen.has(id) ? { table: section.id, row: id } : null;
-    if (typeof id === 'string') seen.add(id);
-    return { key: String(index), cells, labels: new Map(), name: freeRowName(section, cells, index), ref };
-  });
-}
-
-function cell(column: PackageColumn, row: Row): ReactNode {
+function cell(column: PackageColumn, row: TableRow): ReactNode {
   const value = row.cells.get(column.id);
   switch (column.type) {
     case 'number': return numberText(storedNumber(value));
@@ -68,17 +31,13 @@ function cell(column: PackageColumn, row: Row): ReactNode {
 }
 
 export const TableSection: React.FC<{ section: PackageTableSection; reading: SheetReading }> = ({ section, reading }) => {
-  const rows = section.rows === 'fixed' ? fixedRows(section, reading) : freeRows(section, reading);
+  const rows = tableRows(section, reading.stored);
   const onRoll = reading.roll;
-  const rowRoll = onRoll ? section.rowRoll : undefined;
+  const rolls = onRoll !== null && section.rowRoll !== undefined;
 
-  const rollFor = (row: Row): ReactNode => {
-    const ref = row.ref;
-    if (!rowRoll || !onRoll || ref === null) return null;
-    const expression = rollExpression(rowRoll.dice, (reference) => reading.values.placeholder(reference, ref));
-    if (expression === null) return null;
-    const purpose = rollPurpose(rowRoll.label === undefined ? row.name : `${rowRoll.label}: ${row.name}`);
-    return <RollButton expression={expression} purpose={purpose} onRoll={onRoll} />;
+  const rollFor = (row: TableRow): ReactNode => {
+    const roll = onRoll ? rowRoll(section, row, reading.values) : null;
+    return roll !== null && onRoll ? <RollButton roll={roll} onRoll={onRoll} /> : null;
   };
 
   return (
@@ -93,7 +52,7 @@ export const TableSection: React.FC<{ section: PackageTableSection; reading: She
                 {section.columns.map((column) => (
                   <th key={column.id} scope="col" className="px-3 py-2 text-left font-semibold text-brand-ink"><span className={PACKAGE_TABLE_LABEL}>{column.label}</span></th>
                 ))}
-                {rowRoll && <th scope="col" className="w-0 px-1"><span className="sr-only">Roll</span></th>}
+                {rolls && <th scope="col" className="w-0 px-1"><span className="sr-only">Roll</span></th>}
               </tr>
             </thead>
             <tbody>
@@ -104,7 +63,7 @@ export const TableSection: React.FC<{ section: PackageTableSection; reading: She
                   ) : (
                     <td key={column.id} className="px-3 py-2 text-ink">{cell(column, row)}</td>
                   )))}
-                  {rowRoll && <td className="px-1 py-1 text-right">{rollFor(row)}</td>}
+                  {rolls && <td className="px-1 py-1 text-right">{rollFor(row)}</td>}
                 </tr>
               ))}
             </tbody>

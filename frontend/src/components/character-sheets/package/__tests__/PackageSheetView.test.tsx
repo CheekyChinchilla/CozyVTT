@@ -239,7 +239,7 @@ describe('the sheet of an installed game system', () => {
 });
 
 describe('the rolls of an installed game system\'s sheet', () => {
-  it('roll their dice, with each placeholder filled from the sheet, named by the roll\'s label', async () => {
+  it('roll their dice, with each placeholder filled from the sheet, named by the roll\'s label with its target after it', async () => {
     const onRoll = vi.fn();
     show(FILLED, { onRoll });
     await userEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
@@ -248,12 +248,32 @@ describe('the rolls of an installed game system\'s sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Roll Caulk' }));
     await userEvent.click(screen.getByRole('button', { name: 'Roll Adze' }));
     expect(onRoll.mock.calls).toEqual([
-      ['1d100', 'Grit'],
-      ['1d100', 'Hard going'],
+      ['1d100', 'Grit — target: 41'],
+      // Half of grit 41, rounded down.
+      ['1d100', 'Hard going — target: 20'],
       ['1d6 + 2', 'Haul'],
-      ['1d100', 'Caulk'],
+      ['1d100', 'Caulk — target: 30'],
       ['1d6 + 3', 'Adze'],
     ]);
+  });
+
+  it('name a roll whose target comes to no number without one', async () => {
+    const onRoll = vi.fn();
+    show({ ...FILLED, nerve: undefined }, { onRoll });
+    // Nothing is written in Haggle's row, nor in Nerve.
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Haggle' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Nerve' }));
+    expect(onRoll.mock.calls).toEqual([['1d100', 'Haggle'], ['1d100', 'Nerve']]);
+  });
+
+  it('write a target as the sheet writes a number', async () => {
+    const onRoll = vi.fn();
+    show(FILLED, { onRoll }, changed((definition) => {
+      const grit = group(definition, 'makings').fields[0];
+      if (grit.type === 'number' && grit.roll) grit.roll.target = 'grit / 3';
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
+    expect(onRoll).toHaveBeenCalledWith('1d100', 'Grit — target: 13.67');
   });
 
   it('offer no roll whose placeholder the sheet has no whole number for', () => {
@@ -284,7 +304,7 @@ describe('the rolls of an installed game system\'s sheet', () => {
     expect(onRoll).toHaveBeenCalledWith('1d6 + 3', 'Strike: Adze');
   });
 
-  it('are named within what the dice log takes, a row\'s and a field\'s alike', async () => {
+  it('are named within what the dice log takes with room for a roll mode, a row\'s and a field\'s alike, and keep the target whole', async () => {
     const onRoll = vi.fn();
     const longRow = 'Adze '.repeat(200).trim();
     show({ ...FILLED, tools: [{ id: 'a', tool: longRow, edge: 3 }] }, { onRoll }, changed((definition) => {
@@ -296,9 +316,12 @@ describe('the rolls of an installed game system\'s sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Roll S+: Adze/ }));
     await userEvent.click(screen.getByRole('button', { name: /^Roll G+/ }));
     const [[, rowPurpose], [, fieldPurpose]] = onRoll.mock.calls;
-    expect(rowPurpose).toHaveLength(MAX_ROLL_PURPOSE_LENGTH);
-    expect(rowPurpose).toBe(`${'S'.repeat(200)}: ${longRow}`.slice(0, MAX_ROLL_PURPOSE_LENGTH - 1) + '…');
-    expect(fieldPurpose).toBe(`${'G'.repeat(MAX_ROLL_PURPOSE_LENGTH - 1)}…`);
+    // The longest a roll mode adds is " (Disadvantage)".
+    const room = MAX_ROLL_PURPOSE_LENGTH - ' (Disadvantage)'.length;
+    expect(rowPurpose).toHaveLength(room);
+    expect(rowPurpose).toBe(`${'S'.repeat(200)}: ${longRow}`.slice(0, room - 1) + '…');
+    expect(fieldPurpose).toHaveLength(room);
+    expect(fieldPurpose).toBe(`${'G'.repeat(room - ' — target: 41'.length - 1)}… — target: 41`);
   });
 
   it('are offered only where the sheet rolls, and carry the mark the roll\'s pulse looks for', () => {
@@ -308,8 +331,36 @@ describe('the rolls of an installed game system\'s sheet', () => {
     show(FILLED, { onRoll: vi.fn() });
     const roll = screen.getByRole('button', { name: 'Roll Grit' });
     expect(roll).toHaveAttribute('data-sheet-roll');
-    // No right-click menu of roll modes yet: the table rolls a package as no system.
+    // No right-click menu of roll modes: it would read the roll's name, the
+    // package's text, from an attribute. The window's Roll mode applies instead.
     expect(roll).not.toHaveAttribute('data-roll');
+  });
+
+  it('put nothing of the package in an attribute but the button\'s name', () => {
+    show(FILLED, { onRoll: vi.fn() });
+    for (const button of screen.getAllByRole('button', { name: /^Roll / })) {
+      const others = [...button.attributes].filter((attribute) => attribute.name !== 'aria-label');
+      for (const attribute of others) expect(attribute.value).not.toMatch(/Grit|Hard going|Haul|Caulk|Adze|— target/);
+    }
+  });
+
+  // A roll's name carries its part's numbers, and the dice log goes to the
+  // whole table, so a roll of a part for the GM alone is a secret roll.
+  it('roll a part for the GM alone as a secret roll, a field\'s and a table row\'s, and any other part as before', async () => {
+    const onRoll = vi.fn();
+    show({ ...FILLED, secret: 12 }, { onRoll, readerIsGm: true }, changed((definition) => {
+      group(definition, 'makings').fields.push({ id: 'secret', label: 'Secret', type: 'number', gmOnly: true, roll: { dice: '1d100', target: 'secret' } });
+      const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+      if (tools?.type === 'table') tools.gmOnly = true;
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Secret' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Adze' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
+    expect(onRoll.mock.calls).toEqual([
+      ['1d100', 'Secret — target: 12', true],
+      ['1d6 + 3', 'Adze', true],
+      ['1d100', 'Grit — target: 41'],
+    ]);
   });
 });
 

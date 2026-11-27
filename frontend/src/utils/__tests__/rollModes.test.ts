@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { applyRollMode, getModeLabels, systemSupportsAdvantage } from '../rollModes';
+import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
 describe('the roll-mode selector both roll pickers show', () => {
   it('names Fantasy d20 modes Fortune and Misfortune', () => {
@@ -83,5 +85,49 @@ describe('applyRollMode', () => {
       .toEqual({ expression: '1d8+3', purpose: 'Longsword Damage' });
     expect(applyRollMode('2d20kh1+5', 'Stealth Check', 'disadvantage', 'FIFTH_EDITION'))
       .toEqual({ expression: '2d20kh1+5', purpose: 'Stealth Check' });
+  });
+});
+
+/**
+ * An installed package's roll modes are its definition's: offered where it
+ * says the game rolls twice for advantage, with the standard names, and a
+ * roll changes only where it starts with one d20, so a d100 roll keeps its
+ * dice. None until the page holds the definition.
+ */
+describe('the roll modes of an installed package', () => {
+  afterEach(() => clearInstalledSystems());
+
+  function hold(advantage: boolean | undefined): void {
+    const definition = examplePackage();
+    definition.dice.advantage = advantage;
+    holdListedSystems([exampleRow()]);
+    expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
+  }
+
+  it('are offered, by the standard names, where the package rolls twice for advantage', () => {
+    hold(true);
+    expect(systemSupportsAdvantage(EXAMPLE_ID)).toBe(true);
+    expect(getModeLabels(EXAMPLE_ID)).toEqual({ normal: 'Normal', advantage: 'Advantage', disadvantage: 'Disadvantage' });
+    expect(applyRollMode('1d20 + 3', 'Strike: Adze — target: 12', 'advantage', EXAMPLE_ID))
+      .toEqual({ expression: '2d20kh1 + 3', purpose: 'Strike: Adze — target: 12 (Advantage)' });
+    expect(applyRollMode('1d20 - 1', 'Climb', 'disadvantage', EXAMPLE_ID)).toEqual({ expression: '2d20kl1 - 1', purpose: 'Climb (Disadvantage)' });
+  });
+
+  it('leave a roll that does not start with one d20 as written, a d100 roll among them', () => {
+    hold(true);
+    for (const mode of ['advantage', 'disadvantage'] as const) {
+      expect(applyRollMode('1d100', 'Grit — target: 41', mode, EXAMPLE_ID)).toEqual({ expression: '1d100', purpose: 'Grit — target: 41' });
+      expect(applyRollMode('1d6 + 2', 'Haul', mode, EXAMPLE_ID)).toEqual({ expression: '1d6 + 2', purpose: 'Haul' });
+    }
+  });
+
+  it('are not offered where the package does not roll twice, nor before its definition is held', () => {
+    holdListedSystems([exampleRow()]);
+    expect(systemSupportsAdvantage(EXAMPLE_ID)).toBe(false);
+    for (const advantage of [false, undefined]) {
+      hold(advantage);
+      expect(systemSupportsAdvantage(EXAMPLE_ID)).toBe(false);
+      expect(applyRollMode('1d20 + 3', 'Strike', 'advantage', EXAMPLE_ID)).toEqual({ expression: '1d20 + 3', purpose: 'Strike' });
+    }
   });
 });
