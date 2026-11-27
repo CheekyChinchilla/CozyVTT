@@ -165,6 +165,7 @@ import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
 import { playedBuiltInSystem } from '@/constants/game-systems';
 import { NO_SYSTEM, systemEntry } from '@/game-systems/registry';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 
 /** Returns the accent color for the spirit layer style string. Used for spirit token ring. */
 function getSpiritAccentColor(style: string | null | undefined): string {
@@ -241,6 +242,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
   // The token this page has selected, which the keyboard acts on.
   const selectedTokenId = useSelectedTokenId();
   const prefersReducedMotion = useReducedMotion();
+  // The campaign's game system, which condition badges are drawn by. Drawn
+  // again when the installed systems the page holds change, so an installed
+  // package's badges follow its definition as it arrives or an update drops
+  // it; the entry is the same object until then.
+  useInstalledSystems();
+  const conditionSystem = systemEntry(campaign?.gameSystem);
   // joinedEpoch is 0 until this connection has authenticated into the campaign,
   // and a new number after each rejoin. Anything that asks the server for map
   // state watches it, because a request sent before the campaign is joined is
@@ -1999,9 +2006,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
         pulsePhase: prefersReducedMotion ? 0.5 : pulsePhaseAt(Date.now()),
         peekTokenId,
         selectedTokenId,
+        conditionSystem,
       }, viewport);
     });
-  }, [currentMap, mapShown, mapControls.panOffset, mapControls.zoom, dpr, campaign?.spiritLayerStyle, tokens, tokenImages, animatingTokens, heldAt, draggedToken, dragOffset, carrierSquare, hoverToken, viewerRevealed, viewerOwn, previewing, previewedPlane, ruleFor, gmShowSpiritTokens, gmViewBothPlanes, characterHpCache, currentTurnTokenId, prefersReducedMotion, peekTokenId, selectedTokenId, isGM, previewControls]);
+  }, [currentMap, mapShown, mapControls.panOffset, mapControls.zoom, dpr, campaign?.spiritLayerStyle, conditionSystem, tokens, tokenImages, animatingTokens, heldAt, draggedToken, dragOffset, carrierSquare, hoverToken, viewerRevealed, viewerOwn, previewing, previewedPlane, ruleFor, gmShowSpiritTokens, gmViewBothPlanes, characterHpCache, currentTurnTokenId, prefersReducedMotion, peekTokenId, selectedTokenId, isGM, previewControls]);
 
   /**
    * Draw the OVERLAY layer (top canvas): dynamic-lighting darkness, GM light
@@ -2306,7 +2314,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
   useEffect(() => {
     markDirty('tokens');
     if (currentMap?.lightingEnabled) markDirty('overlay');
-  }, [markDirty, tokens, tokenImages, animatingTokens, hoverToken, characterHpCache, gmShowSpiritTokens, currentMap?.lightingEnabled, currentTurnTokenId, peekTokenId, selectedTokenId, previewing, previewViewer]);
+  }, [markDirty, tokens, tokenImages, animatingTokens, hoverToken, characterHpCache, conditionSystem, gmShowSpiritTokens, currentMap?.lightingEnabled, currentTurnTokenId, peekTokenId, selectedTokenId, previewing, previewViewer]);
 
   // Publish this map's own token hover so the initiative tracker can tint the
   // matching row — the other half of the cross-highlight.

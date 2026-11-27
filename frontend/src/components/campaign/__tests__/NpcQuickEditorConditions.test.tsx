@@ -86,9 +86,10 @@ it('offers Horror d100\'s four in a Horror d100 campaign', () => {
   expect(screen.queryByRole('button', { name: 'Grappled' })).not.toBeInTheDocument();
 });
 
-// An installed package's conditions come with its table rules; until then a
-// package campaign is offered what one with no system is.
-it.each(['FANTASY_D20', null, EXAMPLE_ID])('offers no list, and a box for any condition, in %s', async (system) => {
+// An installed package's conditions are pinned in
+// NpcQuickEditorPackageConditions.test.tsx; a package held here lends no
+// other system its list.
+it.each(['FANTASY_D20', null])('offers no list, and a box for any condition, in %s', async (system) => {
   clearInstalledSystems();
   holdListedSystems([exampleRow()]);
   holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());

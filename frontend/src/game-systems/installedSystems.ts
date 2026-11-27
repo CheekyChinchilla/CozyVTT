@@ -179,7 +179,7 @@ function entryFrom(id: string, row: ListedGameSystem | undefined, held: HeldDefi
     abilitiesTitle: 'Abilities',
     conditions: (definition?.table?.conditions ?? []).map((condition) => condition.name),
     effects: [],
-    // The map, the creatures and the token editor play a package as no system until they learn its rules.
+    // The map's cones and diagonals, the creatures and the token editor's stat block play a package as no system until they learn its rules.
     coneRule: noSystem.coneRule,
     diagonalRule: noSystem.diagonalRule,
     creatureModel: noSystem.creatureModel,
