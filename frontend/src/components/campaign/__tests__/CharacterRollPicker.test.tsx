@@ -327,13 +327,27 @@ describe('the rolls of a character of an installed game system', () => {
     expect(screen.queryByRole('button', { name: /^Knack, quietly/ })).toBeNull();
   });
 
-  it("lists them once the package's definition arrives, while it is open", () => {
+  it("says the game system is loading until its definition arrives, then lists the rolls, while it is open", () => {
     holdListedSystems([exampleRow()]);
     openFor(tamsin);
-    expect(screen.getByText(/No rollable stats found/)).toBeInTheDocument();
-    act(() => { holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage()); });
+    expect(screen.getByText('Loading game system…')).toBeInTheDocument();
     expect(screen.queryByText(/No rollable stats found/)).toBeNull();
+    act(() => { holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage()); });
+    expect(screen.queryByText('Loading game system…')).toBeNull();
     expect(screen.getByRole('button', { name: 'Grit (1d100, target: 41)' })).toBeInTheDocument();
+  });
+
+  it('says a character of a held package that gives no rolls has nothing to roll', () => {
+    const definition = examplePackage();
+    for (const section of definition.sheet.sections) {
+      if (section.type === 'group') for (const field of section.fields) if (field.type === 'number' || field.type === 'computed') delete field.roll;
+      if (section.type === 'table') delete section.rowRoll;
+    }
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    openFor(tamsin);
+    expect(screen.getByText(/No rollable stats found/)).toBeInTheDocument();
+    expect(screen.queryByText('Loading game system…')).toBeNull();
   });
 });
 

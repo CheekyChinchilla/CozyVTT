@@ -257,6 +257,11 @@ export default function CharacterRollPicker({
   const initiative = characterInitiative(gameSystem, character?.data);
 
   const characterName = character?.name ?? 'Character';
+  // An installed package's rolls wait for its definition, which the
+  // campaign page fetches (useCampaignSystem); the picker is drawn again
+  // when it comes.
+  const entry = systemEntry(gameSystem);
+  const awaitingDefinition = entry.kind === 'package' && entry.definition === null;
   const hasAnyRolls = rolls && (
     rolls.abilities.length > 0 ||
     rolls.skills.length > 0 ||
@@ -343,7 +348,13 @@ export default function CharacterRollPicker({
           </div>
         )}
 
-        {!loading && !error && !hasAnyRolls && (
+        {!loading && !error && !hasAnyRolls && awaitingDefinition && (
+          <div className="flex items-center justify-center py-8 text-warm-gray text-sm">
+            Loading game system…
+          </div>
+        )}
+
+        {!loading && !error && !hasAnyRolls && !awaitingDefinition && (
           <div className="px-3 py-6 text-sm text-warm-gray text-center">
             No rollable stats found for this character.
             <br />
@@ -354,7 +365,7 @@ export default function CharacterRollPicker({
         {!loading && !error && rolls && (
           <div className="divide-y divide-moss-green/10">
             {/* Headed as the sheet names them: a Horror d100 sheet has characteristics. */}
-            <Section title={systemEntry(gameSystem).abilitiesTitle} rolls={rolls.abilities} mode={mode} onRoll={handleRollOption} compact={compact} />
+            <Section title={entry.abilitiesTitle} rolls={rolls.abilities} mode={mode} onRoll={handleRollOption} compact={compact} />
             <Section title="Skills" rolls={rolls.skills} mode={mode} onRoll={handleRollOption} compact={compact} />
             {rolls.savingThrows.length > 0 && (
               <Section title="Saving Throws" rolls={rolls.savingThrows} mode={mode} onRoll={handleRollOption} compact={compact} />
