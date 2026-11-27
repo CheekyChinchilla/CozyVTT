@@ -148,6 +148,19 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
     expect(rolls.find((roll) => roll.label === 'Grit (1d100, target: 41)')).not.toHaveProperty('secret');
   });
 
+  it('list a worked-out field for the GM alone for the campaign\'s GM, and not for a player', () => {
+    hold(changed((definition) => {
+      const makings = definition.sheet.sections.find((each) => each.id === 'makings');
+      if (makings?.type === 'group') {
+        makings.fields.push({ id: 'knack_half', label: 'Knack, quietly', type: 'computed', formula: 'floor(knack / 2)', gmOnly: true, roll: { dice: '1d100', target: 'knack_half' } });
+      }
+    }));
+    // Nothing worked out is stored, so the sheet holds nothing of the GM's to tell a player from the GM.
+    const labels = (readerIsGm: boolean) => getCharacterRolls(EXAMPLE_ID, sheet as CharacterData, readerIsGm).groups?.[0].rolls.map((roll) => roll.label);
+    expect(labels(true)).toContain('Knack, quietly (1d100, target: 32)');
+    expect(labels(false)).not.toContain('Knack, quietly (1d100, target: 32)');
+  });
+
   it('may take a roll mode where the package allows advantage', () => {
     hold(changed((definition) => { definition.dice.advantage = true; }));
     expect(rollsOf(sheet).groups?.flatMap((group) => group.rolls).every((roll) => roll.supportsAdvantage)).toBe(true);

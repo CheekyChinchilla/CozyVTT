@@ -82,6 +82,13 @@ interface CharacterRollPickerProps {
    * decided by the server; this only controls what is shown.
    */
   onRollInitiative?: () => void;
+  /**
+   * Whether the reader is the GM of the character's campaign, from the
+   * campaign role: an installed package's parts for the GM alone are then
+   * listed as the sheet draws them for the GM, the worked-out ones too. It
+   * decides only what is listed; the server decides what the sheet holds.
+   */
+  readerIsGm?: boolean;
   onClose: () => void;
   /** Position (from mouse event) — picker will flip if it would overflow viewport */
   anchorX: number;
@@ -138,6 +145,7 @@ export default function CharacterRollPicker({
   publicName,
   onSpendHitDie,
   onRollInitiative,
+  readerIsGm = false,
   onClose,
   anchorX,
   anchorY,
@@ -173,9 +181,9 @@ export default function CharacterRollPicker({
   // The rolls of the character passed in, or of the one fetched.
   const rolled = initialCharacter ?? character;
   const rolls = useMemo<CharacterRolls | null>(
-    () => (rolled ? getCharacterRolls(rolled.gameSystem, rolled.data) : null),
+    () => (rolled ? getCharacterRolls(rolled.gameSystem, rolled.data, readerIsGm) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- installed is the version of the installed game systems the registry answers from: the rolls are read again when the page comes to hold the character's package
-    [rolled, installed],
+    [rolled, readerIsGm, installed],
   );
 
   // Position picker, flipping if needed

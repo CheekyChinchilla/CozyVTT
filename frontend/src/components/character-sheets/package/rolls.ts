@@ -137,16 +137,17 @@ function pickerLabel(roll: PackageSheetRoll): string {
  * Every roll the sheet of a character of an installed package offers, for
  * the roll picker: a group for each section with rolls, under the
  * section's title, in the order the package lists them, each roll named
- * as the sheet's button names it. A part for the GM alone is listed only
- * where the server sent it, as the sheet draws it for a reader who is not
- * the GM. A roll of such a part is marked secret, for the host to send to
+ * as the sheet's button names it. A part for the GM alone is listed as
+ * the sheet draws it (partsShown): every one for the campaign's GM
+ * (`readerIsGm`), and for anyone else only where the server sent it. A
+ * roll of such a part is marked secret, for the host to send to
  * the GM alone. Where the package allows advantage a roll may take a roll
  * mode, which changes only a roll that starts with one d20 (applyRollMode).
  */
-export function packageCharacterRolls(definition: SystemPackage, sheet: PackageSheet, data: unknown): CharacterRolls {
+export function packageCharacterRolls(definition: SystemPackage, sheet: PackageSheet, data: unknown, readerIsGm: boolean): CharacterRolls {
   const stored = ownKeys(data);
   const values = sheet.over(isSheetObject(data) ? data : {});
-  const shown = partsShown(definition, stored, false);
+  const shown = partsShown(definition, stored, readerIsGm);
   const supportsAdvantage = definition.dice.advantage === true;
   const groups: RollGroup[] = [];
   for (const section of definition.sheet.sections) {

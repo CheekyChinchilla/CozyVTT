@@ -63,12 +63,12 @@ vi.mock('@/components/character/CharacterSheetViewerModal', () => ({
 // and a creature's by which system's rules. The character's picker hands
 // back a roll as the real one does: an ordinary one, and one marked secret.
 vi.mock('@/components/campaign/CharacterRollPicker', () => ({
-  default: ({ characterId, anchorX, anchorY, onRoll }: {
-    characterId: string; anchorX: number; anchorY: number;
+  default: ({ characterId, anchorX, anchorY, onRoll, readerIsGm }: {
+    characterId: string; anchorX: number; anchorY: number; readerIsGm?: boolean;
     onRoll: (expression: string, purpose: string, characterName?: string, secret?: boolean) => unknown;
   }) => (
     <>
-      <div data-testid="character-rolls">{`${characterId} at ${anchorX}, ${anchorY}`}</div>
+      <div data-testid="character-rolls" data-reader-is-gm={String(readerIsGm === true)}>{`${characterId} at ${anchorX}, ${anchorY}`}</div>
       <button type="button" onClick={() => onRoll('1d100', 'Grit — target: 41', 'Alice')}>Picked roll</button>
       <button type="button" onClick={() => onRoll('1d100', 'Secret — target: 12', 'Alice', true)}>Picked secret roll</button>
     </>
@@ -134,6 +134,20 @@ describe("a combatant's right-click menu", () => {
       ['Secret — target: 12', true],
       ['Grit — target: 41', undefined],
     ]);
+  });
+
+  it('tells the picker whether the reader is the GM', () => {
+    const { unmount } = render(<InitiativeTracker />);
+    fireEvent.contextMenu(screen.getByText('Alice'));
+    fireEvent.click(menuItem('Roll...')!);
+    expect(screen.getByTestId('character-rolls')).toHaveAttribute('data-reader-is-gm', 'false');
+    unmount();
+
+    seat.role = 'GM';
+    render(<InitiativeTracker />);
+    fireEvent.contextMenu(screen.getByText('Alice'));
+    fireEvent.click(menuItem('Roll...')!);
+    expect(screen.getByTestId('character-rolls')).toHaveAttribute('data-reader-is-gm', 'true');
   });
 
   it("opens the sheet of another player's character, with no rolls", async () => {

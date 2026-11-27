@@ -48,12 +48,12 @@ vi.mock('../../character/CharacterSheetEditorModal', () => ({
 // The picker says whose rolls it was given and where, and hands back a roll
 // as the real one does: an ordinary one, and one marked secret.
 vi.mock('../CharacterRollPicker', () => ({
-  default: ({ characterId, anchorX, anchorY, onRoll }: {
-    characterId: string; anchorX: number; anchorY: number;
+  default: ({ characterId, anchorX, anchorY, onRoll, readerIsGm }: {
+    characterId: string; anchorX: number; anchorY: number; readerIsGm?: boolean;
     onRoll: (expression: string, purpose: string, characterName?: string, secret?: boolean) => unknown;
   }) => (
     <>
-      <div data-testid="character-rolls">{`${characterId} at ${anchorX}, ${anchorY}`}</div>
+      <div data-testid="character-rolls" data-reader-is-gm={String(readerIsGm === true)}>{`${characterId} at ${anchorX}, ${anchorY}`}</div>
       <button type="button" onClick={() => onRoll('1d100', 'Grit — target: 41', 'Ash')}>Picked roll</button>
       <button type="button" onClick={() => onRoll('1d100', 'Secret — target: 12', 'Ash', true)}>Picked secret roll</button>
     </>
@@ -167,6 +167,11 @@ describe("what a roster character's menu items do", () => {
       [{ expression: '1d100', purpose: 'Secret — target: 12', characterName: 'Ash', secret: true }],
       [{ expression: '1d100', purpose: 'Grit — target: 41', characterName: 'Ash' }],
     ]);
+  });
+
+  it('Roll... tells the picker whether the reader is the GM', async () => {
+    expect(await choose('Roll...')).toBe(true);
+    expect(screen.getByTestId('character-rolls')).toHaveAttribute('data-reader-is-gm', 'true');
   });
 
   it('Edit Character Sheet opens the editor and closes the menu', async () => {

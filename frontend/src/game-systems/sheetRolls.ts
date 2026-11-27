@@ -29,12 +29,14 @@ const SHEET_ROLLS: Readonly<Record<GameSystem, (data: CharacterData) => Characte
  * system's own, an installed package's sheet's once the page holds its
  * definition (packageCharacterRolls, which names each roll as the sheet's
  * button does), and none for no system, a package whose definition is not
- * held, or a value CozyVTT does not know.
+ * held, or a value CozyVTT does not know. `readerIsGm`, from the campaign
+ * role, lists a package's parts for the GM alone as its sheet draws them
+ * for the GM; a built-in system's rolls do not depend on it.
  */
-export function sheetRolls(system: string | null | undefined, data: CharacterData): CharacterRolls {
+export function sheetRolls(system: string | null | undefined, data: CharacterData, readerIsGm = false): CharacterRolls {
   if (isBuiltInSystem(system)) return SHEET_ROLLS[system](data);
   const entry = systemEntry(system);
   return entry.kind === 'package' && entry.definition !== null && entry.sheet !== null
-    ? packageCharacterRolls(entry.definition, entry.sheet, data)
+    ? packageCharacterRolls(entry.definition, entry.sheet, data, readerIsGm)
     : noCharacterRolls();
 }

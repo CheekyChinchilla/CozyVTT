@@ -552,9 +552,11 @@ export function horrorD100CharacterRolls(data: CharacterData): CharacterRolls {
  *
  * @param gameSystem  The character's game system, as stored; null for none
  * @param data        The raw `character.data` JSON object
+ * @param readerIsGm  Whether the reader is the GM of the character's campaign, from the campaign role:
+ *                    an installed package's parts for the GM alone are listed for them as its sheet draws them
  * @returns           Structured roll options grouped by category
  */
-export function getCharacterRolls(gameSystem: string | null, data: CharacterData | null | undefined): CharacterRolls {
+export function getCharacterRolls(gameSystem: string | null, data: CharacterData | null | undefined, readerIsGm = false): CharacterRolls {
   if (!data) return noCharacterRolls();
-  return sheetRolls(gameSystem, data);
+  return sheetRolls(gameSystem, data, readerIsGm);
 }

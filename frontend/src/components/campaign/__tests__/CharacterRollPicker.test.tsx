@@ -312,6 +312,21 @@ describe('the rolls of a character of an installed game system', () => {
     ]);
   });
 
+  it('lists a worked-out field for the GM alone for the GM, and not for a player', () => {
+    const definition = examplePackage();
+    const makings = definition.sheet.sections.find((each) => each.id === 'makings');
+    if (makings?.type === 'group') {
+      makings.fields.push({ id: 'knack_half', label: 'Knack, quietly', type: 'computed', formula: 'floor(knack / 2)', gmOnly: true, roll: { dice: '1d100', target: 'knack_half' } });
+    }
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    const { unmount } = render(<CharacterRollPicker character={tamsin} readerIsGm onRoll={vi.fn()} onClose={() => undefined} anchorX={0} anchorY={0} />);
+    expect(screen.getByRole('button', { name: 'Knack, quietly (1d100, target: 32)' })).toBeInTheDocument();
+    unmount();
+    openFor(tamsin);
+    expect(screen.queryByRole('button', { name: /^Knack, quietly/ })).toBeNull();
+  });
+
   it("lists them once the package's definition arrives, while it is open", () => {
     holdListedSystems([exampleRow()]);
     openFor(tamsin);

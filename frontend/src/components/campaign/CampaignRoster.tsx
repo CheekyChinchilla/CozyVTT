@@ -441,6 +441,7 @@ export default function CampaignRoster() {
           }
           anchorX={rollPicker.x}
           anchorY={rollPicker.y}
+          readerIsGm={userRole === 'GM'}
           onRoll={(expression, purpose, characterName, secret) => tableRoll({ expression, purpose, characterName, ...secretRoll(false, secret) })}
           onClose={() => setRollPicker(null)}
         />
