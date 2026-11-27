@@ -68,6 +68,11 @@ function rulesOf(definition: SystemPackage, parts: readonly SheetPart[], sheet: 
 }
 
 function templatesOf(definition: SystemPackage, parts: readonly SheetPart[]): PackageStarterTemplates {
+  // TODO(packages): the defaults include those of GM-only number fields, so
+  // every starting sheet carries them; a player's create then drops them and
+  // the GM sees those parts empty. Right: leave GM-only parts out of a
+  // starting sheet sent to anyone but a GM, or have the server fill the
+  // defaults of GM-only parts when a character is created.
   // What a new sheet starts with before a preset says otherwise.
   const defaults: [string, number][] = [];
   for (const part of parts) if (part.type === 'number' && part.default !== undefined) defaults.push([part.id, part.default]);
