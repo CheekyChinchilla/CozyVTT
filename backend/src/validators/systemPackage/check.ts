@@ -105,6 +105,11 @@ function checkIds(definition: SystemPackage, issues: Issues): void {
     presets.add(preset.name);
   });
   // Two conditions that differ only in letter case would read as one on a token.
+  // TODO(packages): names are compared trimmed and in lower case only, while
+  // the page matches a condition by conditionKey (frontend/src/utils/conditions.ts),
+  // which also makes a curly or modifier-letter apostrophe straight, so
+  // "Tide's Grip" and "Tide’s Grip" both import and read as one condition in
+  // the token editor and on its badge. Compare by the same key as the page.
   const conditions = new Set<string>();
   (definition.table?.conditions ?? []).forEach((condition, index) => {
     const name = condition.name.trim().toLowerCase();
