@@ -167,3 +167,19 @@ it("shows a package's condition names as text, whatever they hold", () => {
   expect(offered()).toEqual([name]);
   expect(document.querySelector('img[src="x"]')).toBeNull();
 });
+
+// A name of up to 60 characters with no space in it would otherwise widen
+// the editor past the side of the screen.
+it("wraps a long condition name anywhere, in the list and on the token's own", () => {
+  const name = 'Saltcrustedbarnacleboundandbilgewaterlogged';
+  const definition: SystemPackage = examplePackage();
+  definition.table = { ...definition.table, conditions: [{ name, abbreviation: 'SB' }] };
+  holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+  open({ ...cultist, conditions: ['Anotherverylongnamewithnospacesinitatall'] });
+  const listed = within(screen.getByRole('group', { name: 'Conditions' })).getByRole('button', { name });
+  const carried = screen.getByRole('button', { name: /^Anotherverylongname/ });
+  for (const button of [listed, carried]) {
+    expect(button.className).toContain('wrap-anywhere');
+    expect(button.className).toContain('min-w-0');
+  }
+});

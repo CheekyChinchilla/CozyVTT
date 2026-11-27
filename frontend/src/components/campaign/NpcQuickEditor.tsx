@@ -113,7 +113,7 @@ function OfferedCondition({ name, active, onToggle, full }: {
       disabled={off}
       aria-describedby={off ? full : undefined}
       onClick={() => onToggle(name)}
-      className={`px-2 py-1 text-xs rounded-cozy border transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+      className={`min-w-0 wrap-anywhere px-2 py-1 text-xs rounded-cozy border transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
         active
           ? 'border-warning/50 bg-warning/15 text-warning-ink'
           : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
@@ -1089,9 +1089,9 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 <button
                   key={c}
                   onClick={() => toggleCondition(c)}
-                  className="flex items-center gap-1 px-2 py-1 text-xs rounded-full bg-warning/15 border border-warning/30 text-warning-ink hover:bg-danger/10 hover:border-danger/30 hover:text-danger-ink transition-colors"
+                  className="flex min-w-0 wrap-anywhere items-center gap-1 px-2 py-1 text-xs rounded-full bg-warning/15 border border-warning/30 text-warning-ink hover:bg-danger/10 hover:border-danger/30 hover:text-danger-ink transition-colors"
                 >
-                  {c} <X className="w-3 h-3" />
+                  {c} <X className="w-3 h-3 shrink-0" />
                 </button>
               ))}
             </div>
