@@ -349,6 +349,14 @@ describe('the rolls of a character of an installed game system', () => {
     expect(screen.getByText(/No rollable stats found/)).toBeInTheDocument();
     expect(screen.queryByText('Loading game system…')).toBeNull();
   });
+
+  it('lets a long name or section title wrap in its row', () => {
+    hold();
+    openFor(tamsin);
+    const label = screen.getByText('Grit (1d100, target: 41)');
+    expect(label.className.split(/\s+/)).toEqual(expect.arrayContaining(['min-w-0', 'wrap-break-word']));
+    expect(screen.getByText('Makings').className.split(/\s+/)).toEqual(expect.arrayContaining(['wrap-break-word']));
+  });
 });
 
 // The panel library takes a press in a divider's strip whenever the pressed

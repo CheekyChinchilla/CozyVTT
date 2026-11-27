@@ -117,7 +117,8 @@ const Section: React.FC<SectionProps> = ({ title, rolls, mode: _mode, onRoll, co
 
   return (
     <div>
-      <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-warm-gray bg-parchment/40">
+      {/* A package's section title or roll name can be one long word: it wraps in the row. */}
+      <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-warm-gray bg-parchment/40 wrap-break-word">
         {title}
       </div>
       {rolls.map((opt, i) => (
@@ -127,7 +128,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, mode: _mode, onRoll, co
           className={rollRow(compact)}
         >
           <Dices className="w-3 h-3 text-brand-ink shrink-0" />
-          <span className="flex-1">{opt.label}</span>
+          <span className="flex-1 min-w-0 wrap-break-word">{opt.label}</span>
         </button>
       ))}
     </div>
