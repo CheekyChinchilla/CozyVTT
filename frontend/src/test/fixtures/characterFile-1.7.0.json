@@ -1,0 +1,25 @@
+{
+  "cozyVttVersion": "1.0",
+  "exportedAt": "2026-11-12T18:30:00.000Z",
+  "character": {
+    "name": "Wren Alder",
+    "gameSystem": "FIFTH_EDITION",
+    "data": {
+      "characterName": "Wren Alder",
+      "playerName": "Sam",
+      "level": 3,
+      "abilityScores": {
+        "strength": 10,
+        "dexterity": 15,
+        "constitution": 13,
+        "intelligence": 12,
+        "wisdom": 14,
+        "charisma": 8
+      },
+      "hitPoints": { "current": 21, "maximum": 24, "temporary": 0 },
+      "notes": "Keeps a pressed flower from every town."
+    },
+    "createdAt": "2026-10-01T09:00:00.000Z",
+    "updatedAt": "2026-11-12T18:29:00.000Z"
+  }
+}

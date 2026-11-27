@@ -111,6 +111,21 @@ export async function refetchGameSystems(client: QueryClient, systemId: string |
 }
 
 /**
+ * Fetches the list of systems now and holds it, for a caller that acts on
+ * whether a package is listed: true once the list is held, false when it
+ * could not be fetched, so the caller says nothing about a package it does
+ * not know. Asked once, with no retry, so the wait is one request.
+ */
+export async function fetchGameSystemsNow(client: QueryClient): Promise<boolean> {
+  try {
+    await client.fetchQuery({ queryKey: queryKeys.gameSystems, queryFn: fetchListedSystems, staleTime: 0, retry: false });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * After the server refused a create, copy or template on `systemId`,
  * fetches the systems again (`refetchGameSystems`) when the system is a
  * package, which may have been disabled meanwhile (answered as a system the

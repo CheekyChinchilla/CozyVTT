@@ -5,9 +5,13 @@
  * and importing characters from JSON files.
  */
 
-import type { Character, CharacterData, GameSystem } from '@/types';
+import type { Character, CharacterData, SystemId } from '@/types';
+import api from '@/services/api';
 import { downloadTextFile } from '@/utils/download';
-import { isGameSystem } from '@/constants/game-systems';
+import { apiErrorStatus } from '@/utils/errors';
+import { canNamePackage, isGameSystem } from '@/constants/game-systems';
+import { PACKAGE_CHECKSUM_PATTERN, PACKAGE_ID_PATTERN, PACKAGE_VERSION_PATTERN } from '@/constants/sheetLimits';
+import { heldDefinition, listedSystem } from '@/game-systems/installedSystems';
 import { normaliseGameSystem } from '@/legacy/gameSystemAliases';
 import { RETIRED_GAME_SYSTEM } from '@/legacy/retiredGameSystem';
 
@@ -15,12 +19,32 @@ import { RETIRED_GAME_SYSTEM } from '@/legacy/retiredGameSystem';
 export const RETIRED_SYSTEM_FILE_NOTICE =
   "This file's game system is no longer supported, so the character is imported with none, as a Flexible sheet.";
 
+/** What the import window says of a file whose `systemPackage` is not one an export writes. */
+export const SYSTEM_PACKAGE_UNREADABLE =
+  "This file's details of its game system package are not as CozyVTT writes them, so it cannot be imported.";
+
+/** What the import window says when the list of game systems could not be fetched to check a package file against. */
+export const GAME_SYSTEMS_UNCHECKED = "Could not check this server's game systems. Try again.";
+
+/**
+ * The installed game system package a character file names its game system
+ * by: the package's id, and the version and checksum it was installed under
+ * where the file was exported.
+ */
+export interface SystemPackageStamp {
+  id: string;
+  version: string;
+  checksum: string;
+}
+
 export interface ExportMetadata {
   cozyVttVersion: string;
   exportedAt: string;
   character: {
     name: string;
     gameSystem: string | null;
+    /** Only for a character of an installed package. */
+    systemPackage?: SystemPackageStamp;
     data: CharacterData;
     createdAt?: string;
     updatedAt?: string;
@@ -28,15 +52,55 @@ export interface ExportMetadata {
 }
 
 /**
- * Export a character to JSON format with metadata
+ * The stamp of package `id`, when `version` and `checksum` are a version and
+ * a checksum a package can have; null for anything else, so nothing that is
+ * not one is written into a file or taken from one.
  */
-export function exportCharacterToJSON(character: Character): ExportMetadata {
+function stampOf(id: unknown, version: unknown, checksum: unknown): SystemPackageStamp | null {
+  if (typeof id !== 'string' || !PACKAGE_ID_PATTERN.test(id)) return null;
+  if (typeof version !== 'string' || !PACKAGE_VERSION_PATTERN.test(version)) return null;
+  if (typeof checksum !== 'string' || !PACKAGE_CHECKSUM_PATTERN.test(checksum)) return null;
+  return { id, version, checksum };
+}
+
+/**
+ * The installed package a character of `gameSystem` is exported with: its
+ * version and checksum as the server lists it, or as the page holds its
+ * definition (a disabled package is not listed), or else as the server
+ * sends its definition now. Null for a built-in system or none, and for a
+ * package the server has no definition of for this reader (404), whose file
+ * then names the id alone. Any other failure to fetch it is thrown.
+ */
+export async function installedPackageStamp(gameSystem: SystemId | null | undefined): Promise<SystemPackageStamp | null> {
+  if (!canNamePackage(gameSystem)) return null;
+  const row = listedSystem(gameSystem);
+  const listed = row ? stampOf(gameSystem, row.version, row.checksum) : null;
+  if (listed) return listed;
+  const held = heldDefinition(gameSystem);
+  const fromHeld = held ? stampOf(gameSystem, held.definition.version, held.checksum) : null;
+  if (fromHeld) return fromHeld;
+  try {
+    const reply = await api.getGameSystemDefinition(gameSystem);
+    return reply.id === gameSystem ? stampOf(gameSystem, reply.definition?.version, reply.checksum) : null;
+  } catch (err: unknown) {
+    if (apiErrorStatus(err) === 404) return null;
+    throw err;
+  }
+}
+
+/**
+ * Export a character to JSON format with metadata. `systemPackage` is
+ * written for a character of an installed package only; a built-in
+ * system's file, and one with none, are as they always were.
+ */
+export function exportCharacterToJSON(character: Character, systemPackage: SystemPackageStamp | null = null): ExportMetadata {
   return {
     cozyVttVersion: '1.0',
     exportedAt: new Date().toISOString(),
     character: {
       name: character.name,
       gameSystem: character.gameSystem,
+      ...(systemPackage ? { systemPackage } : {}),
       data: character.data,
       createdAt: character.createdAt,
       updatedAt: character.updatedAt,
@@ -45,10 +109,12 @@ export function exportCharacterToJSON(character: Character): ExportMetadata {
 }
 
 /**
- * Download a character as a JSON file
+ * Download a character as a JSON file, naming the installed package it is
+ * on (installedPackageStamp). Rejects, writing nothing, when that cannot be
+ * found out.
  */
-export function downloadCharacterJSON(character: Character): void {
-  const exportData = exportCharacterToJSON(character);
+export async function downloadCharacterJSON(character: Character): Promise<void> {
+  const exportData = exportCharacterToJSON(character, await installedPackageStamp(character.gameSystem));
   const jsonString = JSON.stringify(exportData, null, 2);
 
   // Generate filename: character_name_YYYYMMDD.json
@@ -61,6 +127,32 @@ export function downloadCharacterJSON(character: Character): void {
 }
 
 /**
+ * Whether a parsed character file names a value that can be an installed
+ * package's id, so the import window fetches the list of packages before
+ * reading it. A file of a built-in system or of none asks for nothing.
+ */
+export function fileNamesPackage(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  const character = (data as { character?: unknown }).character;
+  if (!character || typeof character !== 'object') return false;
+  return canNamePackage((character as { gameSystem?: unknown }).gameSystem);
+}
+
+/** The refusal of a file of package `id` this server does not list, naming its version where the file gives one. */
+function packageNotOffered(id: string, version: string | null): string {
+  const named = version === null ? `"${id}"` : `"${id}", version ${version}`;
+  return `This character is for the game system package ${named}, which is not installed on this server or is disabled.`;
+}
+
+/** The line over the preview of a file exported with another copy of an installed package. */
+function otherCopyNotice(fileVersion: string, installedVersion: string | null): string {
+  if (installedVersion !== null && PACKAGE_VERSION_PATTERN.test(installedVersion) && installedVersion !== fileVersion) {
+    return `This file was exported with version ${fileVersion} of its game system, and this server has version ${installedVersion}. The sheet is checked against this server's version when it is imported, so it may not match exactly.`;
+  }
+  return `This file was exported with a different copy of version ${fileVersion} of its game system than this server has. The sheet is checked against this server's copy when it is imported, so it may not match exactly.`;
+}
+
+/**
  * Validate imported character JSON structure
  */
 export function validateImportedCharacter(data: unknown): {
@@ -68,7 +160,7 @@ export function validateImportedCharacter(data: unknown): {
   error?: string;
   character?: {
     name: string;
-    gameSystem: GameSystem | null;
+    gameSystem: SystemId | null;
     data: CharacterData;
   };
   /** Something the person importing should know about how the file was read. */
@@ -84,7 +176,7 @@ export function validateImportedCharacter(data: unknown): {
   // checked for, and leaves the values `unknown` so each one still has to be.
   const candidate = data as {
     cozyVttVersion?: unknown;
-    character?: { name?: unknown; gameSystem?: unknown; data?: unknown };
+    character?: { name?: unknown; gameSystem?: unknown; systemPackage?: unknown; data?: unknown };
   };
 
   // Check for cozyVttVersion
@@ -125,6 +217,38 @@ export function validateImportedCharacter(data: unknown): {
   const named = candidate.character.gameSystem || null;
   const retired = named === RETIRED_GAME_SYSTEM;
   const gameSystem = retired ? null : normaliseGameSystem(named) ?? named;
+  const character = {
+    name: candidate.character.name,
+    data: candidate.character.data as CharacterData,
+  };
+
+  // A file of an installed package names it by its id, and an export also
+  // writes the version and checksum it was installed under there. Every
+  // value read here is held to what a package's can be before it is shown,
+  // and shown as text. The server checks the sheet against the package it
+  // has whatever the file says, and refuses a package it does not offer.
+  const rawStamp = candidate.character.systemPackage;
+  if (canNamePackage(gameSystem)) {
+    let stamp: SystemPackageStamp | null = null;
+    if (rawStamp !== undefined) {
+      const { id, version, checksum } = typeof rawStamp === 'object' && rawStamp !== null && !Array.isArray(rawStamp)
+        ? rawStamp as { id?: unknown; version?: unknown; checksum?: unknown }
+        : {};
+      stamp = stampOf(id, version, checksum);
+      if (stamp === null || stamp.id !== gameSystem) return { valid: false, error: SYSTEM_PACKAGE_UNREADABLE };
+    }
+    // Only a listed package is offered: a disabled one is not, and the
+    // server takes no new character or template on it outside its campaign.
+    const row = listedSystem(gameSystem);
+    if (row === undefined) return { valid: false, error: packageNotOffered(gameSystem, stamp?.version ?? null) };
+    return {
+      valid: true,
+      character: { ...character, gameSystem },
+      ...(stamp !== null && stamp.checksum !== row.checksum ? { notice: otherCopyNotice(stamp.version, row.version) } : {}),
+    };
+  }
+
+  if (rawStamp !== undefined) return { valid: false, error: SYSTEM_PACKAGE_UNREADABLE };
   if (gameSystem !== null && !isGameSystem(gameSystem)) {
     return { valid: false, error: 'This character is for a game system this CozyVTT does not have.' };
   }
@@ -132,11 +256,7 @@ export function validateImportedCharacter(data: unknown): {
   // Return validated character data
   return {
     valid: true,
-    character: {
-      name: candidate.character.name as string,
-      gameSystem,
-      data: candidate.character.data as CharacterData,
-    },
+    character: { ...character, gameSystem },
     ...(retired ? { notice: RETIRED_SYSTEM_FILE_NOTICE } : {}),
   };
 }
