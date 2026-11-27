@@ -171,7 +171,23 @@ describe('importing a package character file', () => {
   // A disabled package is not listed, and the server takes no new character on one outside its campaign.
   it('stops for a package the page holds only by its definition', () => {
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
-    expect(validateImportedCharacter(packageFile(stamp()))).toMatchObject({ valid: false });
+    expect(validateImportedCharacter(packageFile(stamp()))).toEqual({
+      valid: false,
+      error: `This character is for the game system package "${EXAMPLE_ID}", version 1.0.0, which is not installed on this server or is disabled.`,
+    });
+  });
+
+  // An id every object has a member of finds only a package of that id.
+  it.each(['constructor', 'prototype', 'hasownproperty'])('stops for a file naming the package id %s, as one not installed', (id) => {
+    holdListedSystems([...BUILT_IN_ROWS, exampleRow()]);
+    expect(validateImportedCharacter(packageFile(undefined, id))).toEqual({
+      valid: false,
+      error: `This character is for the game system package "${id}", which is not installed on this server or is disabled.`,
+    });
+    expect(validateImportedCharacter(packageFile(stamp({ id }), id))).toEqual({
+      valid: false,
+      error: `This character is for the game system package "${id}", version 1.0.0, which is not installed on this server or is disabled.`,
+    });
   });
 
   it('proceeds with no line when the installed package has the same checksum', () => {
