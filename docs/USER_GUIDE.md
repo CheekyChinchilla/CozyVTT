@@ -365,7 +365,7 @@ Each token has:
 - **Size** — How many grid squares the token occupies (default 1×1)
 - **Display Mode** — **Pog** (circular), **Top-Down** (overhead art), or **Full-Art** (full rectangular image)
 - **Disposition** — Hostile (red), Friendly (teal), or Neutral (amber) — affects a creature's placeholder color and ring
-- **Conditions** — Two-letter amber badges above the token for status effects (**PO**isoned, **ST**unned, and so on). Hover any token, or tap it on a touch screen, to read its conditions in full
+- **Conditions** — Two-letter amber badges above the token for status effects (**PO**isoned, **ST**unned, and so on; a game system your administrator installed gives codes of its own, up to four characters). Hover any token, or tap it on a touch screen, to read its conditions in full
 - **Layer** — The material plane or the spirit layer; a spirit-layer token is seen only by players in the spirit realm
 - **Darkvision** — How far it sees without light, in grid squares
 - **Hidden** or **Obscured** — Hidden tokens are not sent to players at all; an obscured one shows only as a grey shape with a question mark

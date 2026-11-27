@@ -13,6 +13,7 @@ import type { CharacterHpInfo } from '@/utils/characterHp';
 import type { TokenAnimation, Viewport } from './types';
 import { gridYToTopPx } from '../coords';
 import { conditionAbbreviation, MAX_CONDITION_BADGES } from '@/utils/conditions';
+import type { SystemEntry } from '@/game-systems/registry';
 import { isTokenDowned, isTokenVisibleTo, visibleTokenHp } from '../tokenHitTest';
 import { facing } from '@/utils/tokenRotation';
 
@@ -74,6 +75,12 @@ export interface TokenDrawState {
    * this viewer cannot see shows nothing.
    */
   selectedTokenId: string | null;
+  /**
+   * The registry's entry for the campaign's game system, which a condition's
+   * badge is drawn by (conditionAbbreviation): an installed package's code
+   * once the page holds its definition. Left out, the built-in systems' codes.
+   */
+  conditionSystem?: SystemEntry;
 }
 
 // ── Turn highlight ──────────────────────────────────────────────────────────
@@ -546,7 +553,11 @@ export function drawTokens(
     if (token.conditions && token.conditions.length > 0) {
       const shown = token.conditions.slice(0, MAX_CONDITION_BADGES);
       const overflow = token.conditions.length - shown.length;
-      const labels: string[] = shown.map((c) => conditionAbbreviation(String(c)));
+      const conditionSystem = state.conditionSystem;
+      const labels: string[] = shown.map((c) => (conditionSystem ? conditionAbbreviation(String(c), conditionSystem) : conditionAbbreviation(String(c))));
+      // TODO(play): a condition's code that starts with "+" (a typed "+2 AC")
+      // is drawn grey like the overflow count; the count is the last badge, so
+      // tell them apart by their place in the row.
       if (overflow > 0) labels.push(`+${overflow}`);
 
       // Sized in screen pixels above 1x zoom and held constant below it, the
@@ -558,24 +569,33 @@ export function drawTokens(
       const fontSize = badgeH * 0.62;
       const radiusPx = badgeH / 2;
 
-      const totalW = labels.length * badgeW + (labels.length - 1) * gap;
+      ctx.font = `bold ${fontSize}px 'Inter', system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      // A package's code may be up to four characters: its badge widens to
+      // hold it. Every code of two characters or fewer keeps the fixed width.
+      // Kept as the width each badge has past the fixed one, so a row of
+      // fixed badges is placed by the same sums as ever.
+      const extra = labels.map((label, ci) => (ci < shown.length && [...label].length > 2
+        ? Math.max(0, ctx.measureText(label).width + badgeH * 0.6 - badgeW)
+        : 0));
+      const before = extra.map((_, ci) => extra.slice(0, ci).reduce((sum, w) => sum + w, 0));
+      const totalW = labels.length * badgeW + (labels.length - 1) * gap + extra.reduce((sum, w) => sum + w, 0);
       const startX = centerX - totalW / 2;
       const badgeY = (displayMode === 'full-art'
         ? tokenY
         : centerY - radius) - badgeH - Math.max(3, 3 / zoom);
 
-      ctx.font = `bold ${fontSize}px 'Inter', system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-
       labels.forEach((label, ci) => {
-        const bx = startX + ci * (badgeW + gap);
+        const bx = startX + ci * (badgeW + gap) + before[ci];
+        const width = badgeW + extra[ci];
 
         ctx.beginPath();
         if (ctx.roundRect) {
-          ctx.roundRect(bx, badgeY, badgeW, badgeH, radiusPx);
+          ctx.roundRect(bx, badgeY, width, badgeH, radiusPx);
         } else {
-          ctx.rect(bx, badgeY, badgeW, badgeH);
+          ctx.rect(bx, badgeY, width, badgeH);
         }
         // The overflow marker is deliberately quieter than a real condition —
         // it is a count, not something happening to the creature.
@@ -590,7 +610,7 @@ export function drawTokens(
         // Dark ink on amber rather than white: at this size white on amber is
         // the low-contrast pairing that made the old badges hard to read.
         ctx.fillStyle = label.startsWith('+') ? '#f5f5f4' : '#2b2115';
-        ctx.fillText(label, bx + badgeW / 2, badgeY + badgeH / 2 + fontSize * 0.04);
+        ctx.fillText(label, bx + width / 2, badgeY + badgeH / 2 + fontSize * 0.04);
       });
     }
   }

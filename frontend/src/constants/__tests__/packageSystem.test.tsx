@@ -97,8 +97,10 @@ describe('a character on an installed package', () => {
 // later: each asks for the system as the table plays it, a built-in one or
 // none. Their behaviour for a package is pinned beside each where it can be
 // rendered (the turn order's and the map's Roll pickers, the token editor's
-// conditions, the Creature Library, a creature's temporary hit points, the token
-// template editor's stat block). This check keeps each on that answer.
+// stat block, the Creature Library, a creature's temporary hit points, the token
+// template editor's stat block). This check keeps each on that answer. The
+// token editor's conditions and the map's badges follow the package
+// (NpcQuickEditorPackageConditions.test.tsx, MapCanvasPackageConditions.test.tsx).
 describe('the places that play a package as no system', () => {
   const SOURCES = import.meta.glob<string>(
     [

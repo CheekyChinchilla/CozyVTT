@@ -29,6 +29,7 @@ import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { conditionKey, conditionsOffered, effectsOffered } from '@/utils/conditions';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import { playedBuiltInSystem } from '@/constants/game-systems';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
 import api from '@/services/api';
 import { useGameStore } from '@/stores/gameStore';
@@ -140,6 +141,10 @@ function getEffectiveType(token: Token): TokenType {
 export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTokenUpdate }: NpcQuickEditorProps) {
   const { campaign, viewedMap } = useCampaign();
   const { showToast } = useToast();
+  // Drawn again when the installed game systems the page holds change: a
+  // package's conditions come with its definition, which can arrive, or be
+  // dropped by an update, while the editor is open.
+  useInstalledSystems();
 
   // The token as the table holds it (the game store), which a change made
   // anywhere else reaches: another tab, a script, a player on a token they
@@ -171,11 +176,14 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
   // A condition of the GM's own, as typed.
   const [customCondition, setCustomCondition] = useState('');
-  // A campaign of a system CozyVTT no longer supports, or of an installed
-  // package, is played as one with none: a package's conditions come later.
+  // The stat block plays a campaign of a system CozyVTT no longer supports,
+  // or of an installed package, as one with none.
   const campaignSystem = playedBuiltInSystem(campaign?.gameSystem);
-  const offeredConditions = conditionsOffered(campaignSystem);
-  const offeredEffects = effectsOffered(campaignSystem);
+  // The conditions are the campaign's system's, an installed package's among
+  // them once the page holds its definition (useCampaignSystem fetches it);
+  // until then, none are listed, as with no system.
+  const offeredConditions = conditionsOffered(campaign?.gameSystem);
+  const offeredEffects = effectsOffered(campaign?.gameSystem);
   const effectsHeadingId = useId();
   const conditionsFullId = useId();
   // Hidden and obscured are shown from the table alone, never ahead of it: a
