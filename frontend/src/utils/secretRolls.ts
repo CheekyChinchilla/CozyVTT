@@ -54,3 +54,15 @@ export function visibleRolls<T extends RollVisibility>(
     (roll) => mayDisplayRoll(roll, viewerId, isGM) && (showSecret || !roll.secret)
   );
 }
+
+/**
+ * Whether a roll from a sheet or a roll picker goes to the GM alone: where
+ * the place it is made says so (a map being prepared, a token on a map the
+ * table is not on), and always where the roll says so itself. A roll of a
+ * part of a game system package's sheet for the GM alone does, since its
+ * name carries that part's numbers and the dice log goes to the whole
+ * table. The server sends a secret roll to its roller and the GM only.
+ */
+export function secretRoll(placeSecret: boolean, rollSecret: boolean | undefined): { secret?: true } {
+  return placeSecret || rollSecret === true ? { secret: true } : {};
+}

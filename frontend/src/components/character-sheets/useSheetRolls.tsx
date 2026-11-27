@@ -22,8 +22,12 @@ import { useLongPress } from '@/hooks/useLongPress';
 import { applyRollMode, getModeLabels, type RollMode } from '@/utils/rollModes';
 import { SheetRollPopup, type RollPoint } from './SheetRollPopup';
 
-/** Roll at the table; resolves whether the roll was made, when the host can tell. */
-export type SheetRollHandler = (expression: string, purpose: string) => void | Promise<boolean>;
+/**
+ * Roll at the table; resolves whether the roll was made, when the host can
+ * tell. `secret` is given, as true, for a roll that must go to the GM alone
+ * wherever it is made: a roll of a part of a package's sheet for the GM.
+ */
+export type SheetRollHandler = (expression: string, purpose: string, secret?: boolean) => void | Promise<boolean>;
 
 /** What marks an element as a d20 test the roll menu offers. */
 const ROLL_TARGET = '[data-roll]';
@@ -78,10 +82,10 @@ export interface SheetRollRootProps {
 }
 
 export interface SheetRolls {
-  /** Rolls as written: a damage roll, a hit die. Closes the menu. */
-  roll: (expression: string, purpose: string) => void | Promise<boolean>;
+  /** Rolls as written: a damage roll, a hit die. Closes the menu. A secret roll goes to the GM alone. */
+  roll: (expression: string, purpose: string, secret?: boolean) => void | Promise<boolean>;
   /** Rolls a d20 test, given as a Normal roll, in the sheet's Roll mode. Closes the menu. */
-  rollTest: (expression: string, purpose: string) => void | Promise<boolean>;
+  rollTest: (expression: string, purpose: string, secret?: boolean) => void | Promise<boolean>;
   /** Spread on the sheet's root: the right-click and the press and hold, for every test in it. None where the sheet cannot roll. */
   rootProps: SheetRollRootProps;
   /** The open menu, for the sheet to render; null while none is. */
@@ -95,14 +99,14 @@ export function useSheetRolls(
 ): SheetRolls {
   const [open, setOpen] = useState<OpenMenu | null>(null);
 
-  const roll = (expression: string, purpose: string) => {
+  const roll = (expression: string, purpose: string, secret?: boolean) => {
     setOpen(null);
-    return onRoll?.(expression, purpose);
+    return secret === true ? onRoll?.(expression, purpose, true) : onRoll?.(expression, purpose);
   };
 
-  const rollTest = (expression: string, purpose: string) => {
+  const rollTest = (expression: string, purpose: string, secret?: boolean) => {
     const inMode = applyRollMode(expression, purpose, rollMode, gameSystem);
-    return roll(inMode.expression, inMode.purpose);
+    return roll(inMode.expression, inMode.purpose, secret);
   };
 
   const openFor = (target: Element, at: RollPoint) => {

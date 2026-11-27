@@ -55,8 +55,12 @@ interface CharacterRollPickerProps {
    *
    * Resolves whether the roll was made, when the host can tell, so a hit die
    * is spent only for a roll that was.
+   *
+   * `secret` is given, as true, for a roll that must go to the GM alone
+   * wherever the picker was opened: a roll of a part of a package's sheet
+   * for the GM. The host sends it so (secretRoll in utils/secretRolls.ts).
    */
-  onRoll: (expression: string, purpose: string, characterName?: string) => void | Promise<boolean>;
+  onRoll: (expression: string, purpose: string, characterName?: string, secret?: boolean) => void | Promise<boolean>;
   /**
    * The name to file rolls under in place of the character's. The dice log
    * goes to the whole table, so a picker opened from an obscured token passes
@@ -220,7 +224,8 @@ export default function CharacterRollPicker({
       ? applyRollMode(opt.expression, opt.purpose, mode, character?.gameSystem ?? null)
       : opt;
 
-    const made = onRoll(expression, purpose, publicName ?? character?.name);
+    const name = publicName ?? character?.name;
+    const made = opt.secret === true ? onRoll(expression, purpose, name, true) : onRoll(expression, purpose, name);
     // Spent once the roll is made: a refused roll used to take the die
     // anyway. After the roll, so a failure to decrement cannot swallow it.
     const hitDiceIndex = opt.hitDiceIndex;

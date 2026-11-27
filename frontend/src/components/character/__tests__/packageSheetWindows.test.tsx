@@ -152,6 +152,26 @@ describe('the window a character on an installed package is read in', () => {
     ]);
   });
 
+  it('sends the GM\'s roll of a part for the GM alone as a secret roll, a field\'s and a table row\'s, and any other roll to the table', async () => {
+    const definition = examplePackage();
+    const makings = definition.sheet.sections.find((each) => each.id === 'makings');
+    if (makings?.type === 'group') makings.fields.push({ id: 'secret', label: 'Secret', type: 'number', gmOnly: true, roll: { dice: '1d100', target: 'secret' } });
+    const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+    if (tools?.type === 'table') tools.gmOnly = true;
+    definitionAnswers(definition);
+    h.auth.user = { id: 'gm', platformRole: 'USER' };
+    open({ membership: GM, character: character({ name: 'Wren Tallow', grit: 41, secret: 12, tools: [{ id: 'a', tool: 'Adze', edge: 3 }] }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Roll Secret' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll Adze' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
+    await waitFor(() => expect(h.rollDice).toHaveBeenCalledTimes(3));
+    expect(h.rollDice.mock.calls.map(([roll]) => [roll.purpose, roll.secret])).toEqual([
+      ['Secret — target: 12', true],
+      ['Adze', true],
+      ['Grit — target: 41', undefined],
+    ]);
+  });
+
   it('draws the GM\'s parts for the campaign\'s GM', async () => {
     definitionAnswers();
     h.auth.user = { id: 'gm', platformRole: 'USER' };

@@ -136,6 +136,18 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
     expect(labels({ ...sheet, secret: 12 })).toContain('Secret (1d100, target: 12)');
   });
 
+  it('mark a roll of a part for the GM alone secret, a field\'s and a table row\'s', () => {
+    hold(changed((definition) => {
+      const makings = definition.sheet.sections.find((each) => each.id === 'makings');
+      if (makings?.type === 'group') makings.fields.push({ id: 'secret', label: 'Secret', type: 'number', gmOnly: true, roll: { dice: '1d100', target: 'secret' } });
+      const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+      if (tools?.type === 'table') tools.gmOnly = true;
+    }));
+    const rolls = rollsOf({ ...sheet, secret: 12 }).groups?.flatMap((group) => group.rolls) ?? [];
+    expect(rolls.filter((roll) => roll.secret === true).map((roll) => roll.label)).toEqual(['Secret (1d100, target: 12)', 'Adze (1d6 + 3)']);
+    expect(rolls.find((roll) => roll.label === 'Grit (1d100, target: 41)')).not.toHaveProperty('secret');
+  });
+
   it('may take a roll mode where the package allows advantage', () => {
     hold(changed((definition) => { definition.dice.advantage = true; }));
     expect(rollsOf(sheet).groups?.flatMap((group) => group.rolls).every((roll) => roll.supportsAdvantage)).toBe(true);

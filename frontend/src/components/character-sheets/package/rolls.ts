@@ -92,19 +92,27 @@ export interface PackageSheetRoll {
   readonly target: number | null;
   /** What the dice log calls it: the name, then the target. */
   readonly purpose: string;
+  /**
+   * Whether it is a roll of a part for the GM alone, sent as a secret roll
+   * wherever it is made: its name and dice carry that part's numbers, and
+   * the dice log goes to the whole table.
+   */
+  readonly secret: boolean;
 }
 
-function sheetRoll(dice: string, name: string, target: number | null, valueOf: (reference: string) => number | null): PackageSheetRoll | null {
+function sheetRoll(
+  dice: string, name: string, target: number | null, secret: boolean, valueOf: (reference: string) => number | null,
+): PackageSheetRoll | null {
   const expression = rollExpression(dice, valueOf);
   if (expression === null) return null;
-  return { expression, name: rollPurpose(name), target, purpose: packageRollName(name, target) };
+  return { expression, name: rollPurpose(name), target, purpose: packageRollName(name, target), secret };
 }
 
 /** A field's roll, named by its label or the field's; null where the field has none or the sheet cannot roll it. */
 export function fieldRoll(field: PackageNumberField | PackageComputedField, values: PackageSheetValues): PackageSheetRoll | null {
   const roll = field.roll;
   if (roll === undefined) return null;
-  return sheetRoll(roll.dice, roll.label ?? field.label, values.rollTarget(field.id), (reference) => values.placeholder(reference));
+  return sheetRoll(roll.dice, roll.label ?? field.label, values.rollTarget(field.id), field.gmOnly === true, (reference) => values.placeholder(reference));
 }
 
 /**
@@ -117,7 +125,7 @@ export function rowRoll(section: PackageTableSection, row: TableRow, values: Pac
   const ref = row.ref;
   if (roll === undefined || ref === null) return null;
   const name = roll.label === undefined ? row.name : `${roll.label}: ${row.name}`;
-  return sheetRoll(roll.dice, name, values.rollTarget(section.id, ref.row), (reference) => values.placeholder(reference, ref));
+  return sheetRoll(roll.dice, name, values.rollTarget(section.id, ref.row), section.gmOnly === true, (reference) => values.placeholder(reference, ref));
 }
 
 /** What the roll picker shows for a roll: its name, its dice and its target ("Climb (1d100, target: 45)"). */
@@ -131,8 +139,9 @@ function pickerLabel(roll: PackageSheetRoll): string {
  * section's title, in the order the package lists them, each roll named
  * as the sheet's button names it. A part for the GM alone is listed only
  * where the server sent it, as the sheet draws it for a reader who is not
- * the GM. Where the package allows advantage a roll may take a roll mode,
- * which changes only a roll that starts with one d20 (applyRollMode).
+ * the GM. A roll of such a part is marked secret, for the host to send to
+ * the GM alone. Where the package allows advantage a roll may take a roll
+ * mode, which changes only a roll that starts with one d20 (applyRollMode).
  */
 export function packageCharacterRolls(definition: SystemPackage, sheet: PackageSheet, data: unknown): CharacterRolls {
   const stored = ownKeys(data);
@@ -150,7 +159,9 @@ export function packageCharacterRolls(definition: SystemPackage, sheet: PackageS
     if (rolls.length === 0) continue;
     groups.push({
       title: section.title,
-      rolls: rolls.map((roll) => ({ label: pickerLabel(roll), expression: roll.expression, purpose: roll.purpose, supportsAdvantage })),
+      rolls: rolls.map((roll) => ({
+        label: pickerLabel(roll), expression: roll.expression, purpose: roll.purpose, supportsAdvantage, ...(roll.secret ? { secret: true } : {}),
+      })),
     });
   }
   return { abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [], groups };

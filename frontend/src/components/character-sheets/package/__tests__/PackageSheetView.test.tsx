@@ -343,6 +343,25 @@ describe('the rolls of an installed game system\'s sheet', () => {
       for (const attribute of others) expect(attribute.value).not.toMatch(/Grit|Hard going|Haul|Caulk|Adze|— target/);
     }
   });
+
+  // A roll's name carries its part's numbers, and the dice log goes to the
+  // whole table, so a roll of a part for the GM alone is a secret roll.
+  it('roll a part for the GM alone as a secret roll, a field\'s and a table row\'s, and any other part as before', async () => {
+    const onRoll = vi.fn();
+    show({ ...FILLED, secret: 12 }, { onRoll, readerIsGm: true }, changed((definition) => {
+      group(definition, 'makings').fields.push({ id: 'secret', label: 'Secret', type: 'number', gmOnly: true, roll: { dice: '1d100', target: 'secret' } });
+      const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+      if (tools?.type === 'table') tools.gmOnly = true;
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Secret' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Adze' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
+    expect(onRoll.mock.calls).toEqual([
+      ['1d100', 'Secret — target: 12', true],
+      ['1d6 + 3', 'Adze', true],
+      ['1d100', 'Grit — target: 41'],
+    ]);
+  });
 });
 
 describe('the parts of an installed game system\'s sheet for the GM alone', () => {

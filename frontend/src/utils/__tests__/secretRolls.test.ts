@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { mayDisplayRoll, visibleRolls, type RollVisibility } from '../secretRolls';
+import { mayDisplayRoll, secretRoll, visibleRolls, type RollVisibility } from '../secretRolls';
 
 const ME = 'user-me';
 const THEM = 'user-them';
@@ -102,5 +102,16 @@ describe('visibleRolls', () => {
 
   it('returns nothing for an empty list', () => {
     expect(visibleRolls([], ME, false, true)).toEqual([]);
+  });
+});
+
+
+describe('whether a roll from a sheet or a roll picker is sent secret', () => {
+  it('is where the place it is made says so, or the roll does: one of a part of a package\'s sheet for the GM alone', () => {
+    expect(secretRoll(false, undefined)).toEqual({});
+    expect(secretRoll(false, false)).toEqual({});
+    expect(secretRoll(true, undefined)).toEqual({ secret: true });
+    expect(secretRoll(false, true)).toEqual({ secret: true });
+    expect(secretRoll(true, true)).toEqual({ secret: true });
   });
 });

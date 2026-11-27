@@ -292,6 +292,26 @@ describe('the rolls of a character of an installed game system', () => {
     expect(purpose.length).toBeLessThanOrEqual(MAX_ROLL_PURPOSE_LENGTH);
   });
 
+  it('hands the host a roll of a part for the GM alone marked secret, and any other roll as before', () => {
+    const definition = examplePackage();
+    const makings = definition.sheet.sections.find((each) => each.id === 'makings');
+    if (makings?.type === 'group') makings.fields.push({ id: 'secret', label: 'Secret', type: 'number', gmOnly: true, roll: { dice: '1d100', target: 'secret' } });
+    const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+    if (tools?.type === 'table') tools.gmOnly = true;
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    // The server sends the parts for the GM alone to the GM.
+    const onRoll = openFor({ ...tamsin, data: { ...(tamsin.data as object), secret: 12 } as unknown as CharacterData });
+    fireEvent.click(screen.getByRole('button', { name: 'Secret (1d100, target: 12)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Adze (1d6 + 3)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Grit (1d100, target: 41)' }));
+    expect(onRoll.mock.calls).toEqual([
+      ['1d100', 'Secret — target: 12', 'Tamsin', true],
+      ['1d6 + 3', 'Adze', 'Tamsin', true],
+      ['1d100', 'Grit — target: 41', 'Tamsin'],
+    ]);
+  });
+
   it("lists them once the package's definition arrives, while it is open", () => {
     holdListedSystems([exampleRow()]);
     openFor(tamsin);

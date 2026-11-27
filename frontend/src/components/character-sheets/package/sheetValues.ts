@@ -165,6 +165,6 @@ export interface SheetReading {
   readonly values: PackageSheetValues;
   /** Whether a part is drawn for this reader. */
   readonly shown: (part: SheetPart) => boolean;
-  /** Rolls at the table; null where the sheet does not roll. */
-  readonly roll: ((expression: string, purpose: string) => void) | null;
+  /** Rolls at the table, as a secret roll where `secret` is true; null where the sheet does not roll. */
+  readonly roll: ((expression: string, purpose: string, secret?: boolean) => void) | null;
 }

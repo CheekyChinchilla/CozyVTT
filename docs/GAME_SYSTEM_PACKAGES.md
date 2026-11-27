@@ -234,7 +234,7 @@ A number below zero after a `+` or a `-` is written as a subtraction or an addit
 
 **`target`** is a [formula](#formulas) for the number the roll is held against. It is written without braces: `"target": "grit"`. In a `rowRoll`, the target names columns of the row being rolled: `"target": "value"`.
 
-At the table, the roll's name in the dice log carries the target after it, such as "Climb — target: 45", and the players compare the total with it. CozyVTT shows the target and does not judge the roll: no roll is marked a success or a failure. A roll whose target comes to no number on a character's sheet is named without one. The roll's name is its `label`, or the field's label where it has none; a `rowRoll`'s is its `label` and the row, such as "Strike: Adze", or the row alone.
+At the table, the roll's name in the dice log carries the target after it, such as "Climb — target: 45", and the players compare the total with it. CozyVTT shows the target and does not judge the roll: no roll is marked a success or a failure. A roll whose target comes to no number on a character's sheet is named without one. A roll on a field or a table marked `gmOnly` is always a secret roll, which the dice log shows to the GM alone, since its name and dice carry that part's numbers. The roll's name is its `label`, or the field's label where it has none; a `rowRoll`'s is its `label` and the row, such as "Strike: Adze", or the row alone.
 
 The package's `dice` key says how a target is read:
 

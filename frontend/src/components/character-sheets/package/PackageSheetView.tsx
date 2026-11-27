@@ -76,7 +76,7 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
     stored,
     values,
     shown: partsShown(definition, stored, readerIsGm),
-    roll: onRoll ? (expression, purpose) => { void rollTest(expression, purpose); } : null,
+    roll: onRoll ? (expression, purpose, secret) => { void rollTest(expression, purpose, secret); } : null,
   };
 
   return (

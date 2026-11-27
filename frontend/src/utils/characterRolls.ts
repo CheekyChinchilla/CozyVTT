@@ -54,6 +54,12 @@ export interface RollOption {
    */
   supportsAdvantage: boolean;
   /**
+   * Set, to true, for a roll that goes to the GM alone wherever it is made:
+   * a roll of a part of a package's sheet for the GM, whose name carries
+   * that part's numbers. The picker hands it to its host so.
+   */
+  secret?: boolean;
+  /**
    * Set when rolling this spends a hit die: the position of the pool it comes
    * out of. The host tells the server, so the count is decremented once and
    * server-side rather than trusted from whoever rolled.
