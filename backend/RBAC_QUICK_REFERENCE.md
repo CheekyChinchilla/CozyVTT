@@ -103,6 +103,17 @@ them. They are cleared when the character enters another campaign, by
 `POST /api/characters/:id/assign` or by accepting an invitation with it, and
 a copy has none. A template is stored and sent without them, whoever saves it.
 
+A game system package marks parts of its sheet `gmOnly`, and each stored one
+is such a key. What the table reads of a package character never reads one:
+the package reader refuses a package whose name field, hit points or
+initiative, or a roll or formula on a part everyone sees, reads a part for the
+GM only. So the roster's hit points, `character.hp.updated`,
+`initiative.state` and the dice log carry nothing of them, and the page sends
+a roll of such a part as a secret roll, which reaches the roller and the GM
+alone. A GM-only computed field is neither stored nor sent: the page works it
+out for the GM from the sheet and the package, which every reader holds, so
+one that reads only open parts is kept from players by the page alone.
+
 A character of an installed game system the registry does not hold
 (`systemIsHeld`) has no list of such keys, so its sheet is sent to the GM of
 its campaign alone and empty to anyone else, the owner included, and a
