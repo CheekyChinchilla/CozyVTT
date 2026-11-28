@@ -179,16 +179,16 @@ describe('buildNpcRolls — Fantasy d20', () => {
   });
 });
 
-describe('buildNpcRolls — systems without a d20 model', () => {
-  // The defect this fixes: a Horror d100 NPC was offered 1d20 + ability
-  // modifier rolls for a percentile system with no ability modifiers.
-  it('offers nothing for HORROR_D100', () => {
+describe('buildNpcRolls — Horror d100', () => {
+  // A percentile system with no ability modifiers: never a 1d20 roll.
+  it('offers 1d100 rolls and damage for HORROR_D100, and no d20 roll', () => {
     const rolls = buildNpcRolls(goblin, 'HORROR_D100');
 
-    expect(rolls.abilities).toHaveLength(0);
-    expect(rolls.skills).toHaveLength(0);
+    expect(rolls.abilities).toHaveLength(6);
+    expect(rolls.skills.map((roll) => roll.purpose)).toEqual(['Stealth — target: 6']);
     expect(rolls.savingThrows).toHaveLength(0);
-    expect(rolls.combat).toHaveLength(0);
+    expect([...rolls.abilities, ...rolls.skills, ...rolls.combat].some((roll) => roll.expression.startsWith('1d20'))).toBe(false);
+    expect([...rolls.abilities, ...rolls.skills].every((roll) => roll.expression === '1d100' && !roll.supportsAdvantage)).toBe(true);
   });
 
   // A campaign stored with a system CozyVTT no longer supports plays as one
@@ -201,7 +201,7 @@ describe('buildNpcRolls — systems without a d20 model', () => {
   it('reports which systems have a modelled structure', () => {
     expect(systemSupportsNpcRolls('FIFTH_EDITION')).toBe(true);
     expect(systemSupportsNpcRolls('FANTASY_D20')).toBe(true);
-    expect(systemSupportsNpcRolls('HORROR_D100')).toBe(false);
+    expect(systemSupportsNpcRolls('HORROR_D100')).toBe(true);
     expect(systemSupportsNpcRolls('SOMETHING_ELSE')).toBe(false);
     expect(systemSupportsNpcRolls(null)).toBe(false);
   });

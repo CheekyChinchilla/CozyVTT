@@ -129,8 +129,18 @@ export function rowRoll(section: PackageTableSection, row: TableRow, values: Pac
 }
 
 /** What the roll picker shows for a roll: its name, its dice and its target ("Climb (1d100, target: 45)"). */
-function pickerLabel(roll: PackageSheetRoll): string {
+function pickerLabel(roll: Pick<PackageSheetRoll, 'name' | 'expression' | 'target'>): string {
   return `${roll.name} (${roll.expression}${roll.target === null ? '' : `, target: ${numberText(roll.target)}`})`;
+}
+
+/**
+ * A roll held against a number, written as a package's rolls are: what the
+ * roll picker lists ("Climb (1d100, target: 45)") and what the dice log
+ * calls it ("Climb — target: 45"). A Horror d100 creature's rolls are
+ * written by it too (utils/npcRolls.ts).
+ */
+export function targetRollText(name: string, expression: string, target: number | null): { label: string; purpose: string } {
+  return { label: pickerLabel({ name: rollPurpose(name), expression, target }), purpose: packageRollName(name, target) };
 }
 
 /**

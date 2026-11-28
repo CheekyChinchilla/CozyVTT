@@ -13,21 +13,30 @@ import type { NpcStatBlock } from '@/types';
 import { GameSystem } from '@/types/gameSystem';
 import type { CharacterRolls } from '@/utils/characterRolls';
 import type { RollMode } from '@/utils/rollModes';
-import { fantasyD20NpcRolls, fifthEditionNpcRolls, noNpcRolls } from '@/utils/npcRolls';
-import { NO_SYSTEM, isBuiltInSystem, systemEntry } from './registry';
+import { fantasyD20NpcRolls, fifthEditionNpcRolls, horrorD100NpcRolls } from '@/utils/npcRolls';
+import { NO_SYSTEM, isBuiltInSystem, perSystem, systemEntry, type BuiltInSystemEntry } from './registry';
 
 // Called through: utils/npcRolls.ts asks this file, so its functions may
 // not be there yet when this one loads.
 const CREATURE_ROLLS: Readonly<Record<GameSystem, (statBlock: NpcStatBlock) => CharacterRolls>> = {
   [GameSystem.FIFTH_EDITION]: (statBlock) => fifthEditionNpcRolls(statBlock),
   [GameSystem.FANTASY_D20]: (statBlock) => fantasyD20NpcRolls(statBlock),
-  // d100 skills, with no modifier a d20 is added to: nothing a stat block holds gives a roll.
-  [GameSystem.HORROR_D100]: () => noNpcRolls(),
+  [GameSystem.HORROR_D100]: (statBlock) => horrorD100NpcRolls(statBlock, systemEntry(GameSystem.HORROR_D100).creatureScoreNames),
 };
+
+/**
+ * The entry of the system whose rolls a creature's stat block offers in a
+ * campaign of `system`: that system's where CozyVTT ships it, and the
+ * `creatureSystem`'s otherwise. The Roll picker heads the first group of
+ * rolls with its `abilitiesTitle`.
+ */
+export function creatureRollEntry(system: string | null | undefined): BuiltInSystemEntry {
+  return perSystem((entry) => entry)[isBuiltInSystem(system) ? system : NO_SYSTEM.creatureSystem];
+}
 
 /** Every roll the stat block of a creature offers in a campaign of `system`. */
 export function creatureRolls(system: string | null | undefined, statBlock: NpcStatBlock): CharacterRolls {
-  return CREATURE_ROLLS[isBuiltInSystem(system) ? system : NO_SYSTEM.creatureSystem](statBlock);
+  return CREATURE_ROLLS[creatureRollEntry(system).id](statBlock);
 }
 
 /**

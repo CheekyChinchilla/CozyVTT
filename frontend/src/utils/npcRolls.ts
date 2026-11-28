@@ -9,11 +9,11 @@
  * inside the description text — so attacks and damage are parsed out of that
  * prose. Abilities, saves and skills come from the structured fields.
  *
- * Each game system has its own (game-systems/creatureRolls.ts). This
- * previously applied 5E maths to every system, so a Horror d100 NPC was offered 1d20 + ability modifier rolls
- * for a game that has neither d20s nor ability modifiers. Systems without a
- * derived model now return no options and the caller falls back to the
- * free-form custom roll input, which is honest rather than confidently wrong.
+ * Each game system has its own (game-systems/creatureRolls.ts): 5E's work
+ * bonuses out from the scores, Fantasy d20's roll the printed modifiers, and
+ * Horror d100's roll 1d100 against the characteristics and skills the stat
+ * block holds. A system with nothing to roll from a stat block returns no
+ * options, and the picker offers its free-form custom roll input.
  */
 
 import {
@@ -25,13 +25,16 @@ import type { NpcStatBlock } from '@/types';
 import {
   ABILITY_KEYS,
   ABILITY_LABELS,
+  type AbilityKey,
   abilityModifier,
   findSkill,
   formatModifier,
   skillLabel,
 } from './rules/fifthEdition';
+import { HORROR_D100_CHARACTERISTIC_ROLLS, horrorD100CharacteristicRoll } from './rules/horrorD100';
 import { systemEntry } from '@/game-systems/registry';
 import { creatureRolls } from '@/game-systems/creatureRolls';
+import { targetRollText } from '@/components/character-sheets/package/rolls';
 
 // A creature's stat block carries a `hitDice` string for working out its hit
 // points, not a pool it spends on a short rest, so there is nothing to offer.
@@ -75,7 +78,11 @@ export function extractDiceExpressions(description: string): string[] {
 
 type ActionEntry = { name: string; description: string };
 
-function buildCombatRolls(statBlock: NpcStatBlock): RollOption[] {
+/**
+ * The rolls an action list offers: an attack roll for each "+N to hit"
+ * (d20 systems alone, `attacks`) and each dice expression as damage.
+ */
+function buildCombatRolls(statBlock: NpcStatBlock, attacks = true): RollOption[] {
   const combat: RollOption[] = [];
 
   const sources: Array<{ list: ActionEntry[] | undefined; label: string }> = [
@@ -93,7 +100,7 @@ function buildCombatRolls(statBlock: NpcStatBlock): RollOption[] {
       const description = entry.description ?? '';
 
       // Attack roll
-      const atkBonus = extractAttackBonus(description);
+      const atkBonus = attacks ? extractAttackBonus(description) : null;
       if (atkBonus !== null) {
         combat.push({
           label:             `${name} (Attack ${formatModifier(atkBonus)})`,
@@ -261,6 +268,53 @@ export function fantasyD20NpcRolls(statBlock: NpcStatBlock): CharacterRolls {
 }
 
 // ---------------------------------------------------------------------------
+// Horror d100
+// ---------------------------------------------------------------------------
+
+/** A Horror d100 roll: 1d100 against `target`, written as a package's target rolls are. */
+function percentileRoll(name: string, target: number): RollOption {
+  return { ...targetRollText(name, '1d100', target), expression: '1d100', supportsAdvantage: false };
+}
+
+/**
+ * A Horror d100 creature's rolls, as a Horror d100 character's sheet rolls
+ * them: each characteristic the stat block holds at five times its value,
+ * under the characteristic roll's name (Effort for STR, Luck for POW, and
+ * so on; `scoreNames` names the characteristic each of the stat block's
+ * slots holds, as the system's entry gives them), and each skill at the value typed, in the order the token
+ * editor lists them. Its actions give the damage they write as dice; a
+ * stat block's attack chance is not a "+N to hit", so no attack roll. A
+ * creature follows the same rules as a character in the open d100 rules.
+ */
+export function horrorD100NpcRolls(
+  statBlock: NpcStatBlock,
+  scoreNames: Readonly<Partial<Record<AbilityKey, string>>>
+): CharacterRolls {
+  const abilities: RollOption[] = [];
+  const skills: RollOption[] = [];
+  const rollNames: Readonly<Record<string, string>> = HORROR_D100_CHARACTERISTIC_ROLLS;
+
+  const scores: Partial<Record<string, unknown>> = { ...statBlock.abilities };
+  for (const slot of ABILITY_KEYS) {
+    const value = scores[slot];
+    const characteristic = scoreNames[slot] ?? slot.toUpperCase();
+    const name = Object.prototype.hasOwnProperty.call(rollNames, characteristic) ? rollNames[characteristic] : undefined;
+    if (typeof value !== 'number' || !Number.isFinite(value) || name === undefined) continue;
+    abilities.push(percentileRoll(name, horrorD100CharacteristicRoll(value)));
+  }
+
+  // Named as the stat block shows them, first letter raised.
+  const typed = Object.entries(statBlock.skills ?? {}).sort(([a], [b]) => a.localeCompare(b));
+  for (const [key, value] of typed) {
+    const name = key.trim();
+    if (typeof value !== 'number' || !Number.isFinite(value) || name === '') continue;
+    skills.push(percentileRoll(name.charAt(0).toUpperCase() + name.slice(1), value));
+  }
+
+  return { abilities, skills, savingThrows: [], combat: buildCombatRolls(statBlock, false), hitDice: [] };
+}
+
+// ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
@@ -278,10 +332,7 @@ export function systemSupportsNpcRolls(gameSystem: string | null | undefined): b
  *                   stat block structure was designed around and what the
  *                   only seeded content uses.
  *
- * Horror d100 returns no options: it uses d100 skills, with no ability-modifier
- * or proficiency concept, so there is nothing correct to offer from this data.
- * Callers fall back to the custom roll input. Which system is given which
- * rolls is in game-systems/creatureRolls.ts.
+ * Which system is given which rolls is in game-systems/creatureRolls.ts.
  */
 export function buildNpcRolls(
   statBlock: NpcStatBlock | null | undefined,

@@ -30,6 +30,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **Create Map in a Fantasy d20 campaign starts on the Alternating diagonal rule, the system's default.** It started on Flat in every campaign. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
+- **Roll... on a Horror d100 creature offers its rolls.** In a Horror d100 campaign it said "No stat block on this token" although the creature had one. It now lists each characteristic and skill as a 1d100 roll with its target, and the damage of its attacks. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
+
 - **Each entry box in a Flexible sheet's list is named for screen readers.** A screen reader read out only its placeholder, and now says the list's title and the entry's place, such as "Inventory, entry 2".
 
 ## [1.7.0] - 2026-11-12

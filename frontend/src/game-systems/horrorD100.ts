@@ -51,6 +51,6 @@ export const horrorD100: BuiltInSystemEntry = {
   // Wisdom's, and CHA in Charisma's, which the slot's own name gives.
   creatureScoreNames: { wis: 'POW' },
   // A stat block holds nothing a d100 roll is made from: the picker offers a custom roll.
-  creatureRollsModelled: false,
+  creatureRollsModelled: true,
   sheetForNewCharacter: withoutConversionRecord,
 };
