@@ -164,6 +164,7 @@ describe('a creature\'s initiative, by game system', () => {
   });
 
   // DEX is kept in Dexterity's slot, and a creature takes it as a character does: no dice.
+  const scoresWithDex = (dex: number) => ({ str: 50, dex, con: 50, int: 50, wis: 50, cha: 50 });
   const horrorD100Creature = { gameSystem: 'HORROR_D100', abilities: { str: 60, dex: 70, con: 50, int: 40, wis: 55, cha: 30 } };
 
   it('is the DEX of a Horror d100 stat block in Horror d100, with nothing rolled', () => {
@@ -174,12 +175,21 @@ describe('a creature\'s initiative, by game system', () => {
     expect(resolveStatBlockInitiative('HORROR_D100', { gameSystem: 'HORROR_D100', abilities: { dex: 0 } })).toEqual({ kind: 'fixed', value: 0, label: 'DEX 0' });
   });
 
+  // A stat block that names no system was made in its own campaign.
+  it.each([
+    ['no system', { abilities: scoresWithDex(14) }],
+    ['no system, as an empty label', { abilities: scoresWithDex(14), gameSystem: '' }],
+    ['no system, as null', { abilities: scoresWithDex(14), gameSystem: null }],
+    ['something that is not text', { abilities: scoresWithDex(14), gameSystem: 5 }],
+  ])('is the DEX of a Horror d100 campaign\'s stat block labelled with %s, read as the campaign\'s', (_label, block) => {
+    expect(resolveStatBlockInitiative('HORROR_D100', block)).toEqual({ kind: 'fixed', value: 14, label: 'DEX 14' });
+    expect(systemRules('HORROR_D100').statBlockInitiative(block)).toEqual({ kind: 'fixed', value: 14, label: 'DEX 14' });
+  });
+
   it.each([
     ['5E', { ...creature, gameSystem: 'FIFTH_EDITION' }],
     ['Fantasy d20', { ...creature, gameSystem: 'FANTASY_D20' }],
-    ['no system', creature],
-    ['no system, as an empty label', { ...creature, gameSystem: '' }],
-    ['something that is not text', { ...creature, gameSystem: 5 }],
+    ['5E by its value before 1.7.0', { ...creature, gameSystem: oldValueOf('FIFTH_EDITION') }],
     ['Horror d100 in lower case', { ...creature, gameSystem: 'horror_d100' }],
   ])('is null in Horror d100 for a stat block labelled with %s, whose scores are on another scale', (_label, block) => {
     expect(resolveStatBlockInitiative('HORROR_D100', block)).toBeNull();

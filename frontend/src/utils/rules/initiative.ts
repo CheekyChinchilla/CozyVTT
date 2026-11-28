@@ -335,14 +335,15 @@ export function scoredStatBlockInitiative(system: string, statBlock: unknown): I
  * block: its DEX, which it keeps in Dexterity's slot, with nothing rolled.
  * Horror d100 places its creatures so, as it does its characters.
  *
- * Null for a stat block not labelled with `system`, whose scores are on
- * another scale (one that names no system is on 5E's, as its bounds are),
- * and for one whose DEX is no finite number; callers roll those as a plain
- * d20.
+ * A stat block that names no system was made in its own campaign, and is
+ * read as `system`'s. Null for one labelled with another system, whose
+ * scores are on that system's scale, and for one whose DEX is no finite
+ * number; callers roll those as a plain d20.
  */
 export function statBlockDexInitiative(system: string, statBlock: unknown): InitiativeResolution | null {
   const block = rec(statBlock);
-  if (statBlockLabel(block) !== system) return null;
+  const label = statBlockLabel(block);
+  if (label !== null && label !== system) return null;
   const dex = rec(block?.abilities)?.dex;
   if (typeof dex !== 'number' || !Number.isFinite(dex)) return null;
   return { kind: 'fixed', value: dex, label: `DEX ${dex}` };

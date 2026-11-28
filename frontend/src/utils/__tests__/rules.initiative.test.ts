@@ -383,8 +383,12 @@ describe('NPC stat blocks', () => {
       .toEqual({ kind: 'fixed', value: 70, label: 'DEX 70' });
   });
 
-  it('places nothing for a Horror d100 campaign\'s stat block on another scale, or without a DEX', () => {
-    expect(resolveStatBlockInitiative('HORROR_D100', { abilities: { dex: 14 } })).toBeNull();
+  it('places a Horror d100 campaign\'s stat block that names no system at its DEX, as made in that campaign', () => {
+    expect(resolveStatBlockInitiative('HORROR_D100', { abilities: { dex: 14 } }))
+      .toEqual({ kind: 'fixed', value: 14, label: 'DEX 14' });
+  });
+
+  it('places nothing for a Horror d100 campaign\'s stat block of another system, or without a DEX', () => {
     expect(resolveStatBlockInitiative('HORROR_D100', { gameSystem: 'FIFTH_EDITION', abilities: { dex: 14 } })).toBeNull();
     expect(resolveStatBlockInitiative('HORROR_D100', { gameSystem: 'HORROR_D100', abilities: {} })).toBeNull();
     expect(resolveStatBlockInitiative('HORROR_D100', null)).toBeNull();

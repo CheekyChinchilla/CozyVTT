@@ -3,8 +3,9 @@
  * server holds, by the rules of the campaign's game system.
  *
  * A Horror d100 creature is placed at its DEX with no dice, as a Horror d100
- * character is; a stat block on another scale, or with no DEX, rolls a plain
- * d20 as before. 5E creatures roll from their Dexterity and Fantasy d20
+ * character is, and so is one whose stat block names no system, which was
+ * made in its campaign; a stat block of another system, or with no DEX,
+ * rolls a plain d20 as before. 5E creatures roll from their Dexterity and Fantasy d20
  * creatures a plain d20, as before.
  *
  * Requires PostgreSQL at DATABASE_URL.
@@ -114,15 +115,17 @@ async function rollFor(gameSystem: string, tokenId: string): Promise<{ initiativ
 }
 
 describe('initiative.roll for a creature in a Horror d100 campaign', () => {
-  it('places a creature with a Horror d100 stat block at its DEX, with no dice and nothing in the dice log', async () => {
-    const { initiative, rolled, stored } = await rollFor('HORROR_D100', 'd100-creature');
+  it.each([
+    ['a Horror d100 stat block', 'd100-creature'],
+    ['a stat block that names no system, made in this campaign', 'd100-no-label'],
+  ])('places a creature with %s at its DEX, with no dice and nothing in the dice log', async (_label, tokenId) => {
+    const { initiative, rolled, stored } = await rollFor('HORROR_D100', tokenId);
     expect(initiative).toBe(70);
     expect(rolled).toBeNull();
     expect(stored).toBe(0);
   });
 
   it.each([
-    ['a stat block that names no system', 'd100-no-label'],
     ['a 5E stat block', 'd100-fifth-edition-block'],
     ['a stat block with no DEX', 'd100-no-dex'],
     ['no stat block', 'd100-no-stat-block'],
