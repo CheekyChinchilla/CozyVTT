@@ -1,0 +1,30 @@
+/**
+ * The game system a creature's stat block is read as: the one its label
+ * names (`gameSystem`, which the token editor and the Creature Library
+ * write, and the SRD import writes as 5E), where the page holds that
+ * system; otherwise the campaign's; and where the campaign has none, or a
+ * value the page does not know, the system its stat blocks are shaped for
+ * (`creatureSystem`, 5E). A label an older version wrote names its system
+ * by its current value.
+ *
+ * What a creature rolls, in which roll modes, and the heading over its
+ * rolls are asked with this, so a 5E creature placed in a Horror d100
+ * campaign keeps its 5E rolls and modes, and a Horror d100 one rolls 1d100.
+ */
+
+import type { NpcStatBlock } from '@/types';
+import { normaliseGameSystem } from '@/legacy/gameSystemAliases';
+import { NO_SYSTEM, isKnownSystem } from './registry';
+
+export function statBlockSystem(
+  campaignSystem: string | null | undefined,
+  statBlock: Pick<NpcStatBlock, 'gameSystem'> | null | undefined
+): string {
+  const label = statBlock?.gameSystem;
+  if (typeof label === 'string' && label !== '') {
+    const named = normaliseGameSystem(label) ?? label;
+    if (named !== null && isKnownSystem(named)) return named;
+  }
+  if (typeof campaignSystem === 'string' && isKnownSystem(campaignSystem)) return campaignSystem;
+  return NO_SYSTEM.creatureSystem;
+}

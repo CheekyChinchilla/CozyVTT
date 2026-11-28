@@ -493,11 +493,13 @@ Right-click an NPC token on the map (GM only), or its row in the initiative trac
 - **Skills** — the skills the stat block records a bonus for, each labelled with the ability it uses. Anything else is covered by the ability checks above
 - **Combat** — attack rolls (`+N to hit` parsed from action descriptions) and damage rolls (every `XdY+Z` expression extracted from each action)
 
+**The creature's game system** is the one its stat block was made for, and it decides the rolls and the roll mode the picker offers. A stat block you make or edit in a campaign is that campaign's game system's; a creature from **Import 5E SRD** is a 5E one in every campaign, so in a Horror d100 or Fantasy d20 campaign it still offers its 5E rolls with **Advantage** and **Disadvantage**. A stat block that names no game system is the campaign's, and 5E in a campaign with no game system.
+
 The picker also has a **Roll mode** list of **Normal**, **Advantage** and **Disadvantage** where the creature's game system has them, which rewrites the dice expression before rolling (`2d20kh1` / `2d20kl1`). A mode changes only a roll whose dice start with one d20, so never a damage roll. The list is the same from the map and from the initiative tracker:
 
-| Campaign | **Roll mode** |
+| The creature's game system | **Roll mode** |
 |---|---|
-| 5E, and a campaign with no game system, whose stat blocks are 5E's | **Normal**, **Advantage**, **Disadvantage** |
+| 5E | **Normal**, **Advantage**, **Disadvantage** |
 | Fantasy d20 | **Normal**, **Fortune**, **Misfortune** |
 | Horror d100 | None |
 | A game system your administrator installed | **Normal**, **Advantage**, **Disadvantage** where the game system allows advantage, once the table has loaded it; none otherwise |
@@ -510,14 +512,14 @@ The picker also has a **Roll mode** list of **Normal**, **Advantage** and **Disa
 
 > **Changing a character someone has open.** Hit points you change from the roster, and hit dice you spend, reach a sheet that player has open to read straight away. If they have it open in the editor, their next save is refused rather than putting the old values back. Their editor stays open, puts their own changes onto the new version, which keeps the hit points you set, and asks them to confirm before saving; where you both changed the same thing, they choose which to keep. The same goes the other way when you are editing a sheet the player changes, including one opened with **Edit Character Sheet** from the roster's right-click menu.
 
-**What each system offers.** The rolls on the menu depend on your campaign's game system, because not every system has something meaningful to compute from a stat block:
+**What each system offers.** The rolls on the menu depend on the creature's game system, because not every system has something meaningful to compute from a stat block:
 
 | System | Stat-block rolls |
 |---|---|
 | 5E | Full — abilities, saves, skills and combat, with bonuses derived from ability scores and Challenge Rating |
 | Fantasy d20 | Full — using the modifiers printed on the stat block, with Fortitude/Reflex/Will saves |
 | Horror d100 | Custom Roll only — a percentile system has no d20 rolls to offer |
-| No game system, or one your administrator installed | As 5E: the stat block is a 5E one |
+| A game system your administrator installed | As 5E: the stat block is a 5E one |
 
 If a token doesn't have a stat block, or you're running one of the systems above that offers none, there's a custom roll box at the bottom of the picker — type any valid dice expression (e.g. `3d8+2`) and an optional label, then click **Roll**. The result appears in the **Dice** panel for everyone, with the token's name as context (e.g. *"Goblin: Scimitar Damage = 5"*); an obscured or hidden token, or one on the spirit layer, is named *Unknown creature* there, since the Dice panel reaches players who are not sent it.
 

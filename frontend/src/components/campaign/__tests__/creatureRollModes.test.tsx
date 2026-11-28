@@ -2,9 +2,11 @@
  * The roll modes a creature's Roll... offers, the same on every path to it:
  * the picker handed the campaign's game system, the map's token menu and
  * the initiative tracker's. They are those of the system the creature's
- * stat block belongs to: 5E's and Fantasy d20's own, none in Horror d100,
- * an installed package's where it allows advantage, and 5E's in a campaign
- * with no system or one CozyVTT does not know, whose stat blocks are 5E's.
+ * stat block belongs to: the one its label names, where the page holds it,
+ * and the campaign's otherwise. 5E's and Fantasy d20's own, none in Horror
+ * d100, an installed package's where it allows advantage, and 5E's for an
+ * unlabelled block in a campaign with no system or one CozyVTT does not
+ * know, whose stat blocks are 5E's.
  *
  * The map's stand-ins are those of MapCanvasPreparing.test.tsx, the
  * tracker's those of InitiativeTrackerMenu.test.tsx, sharing one campaign.
@@ -171,23 +173,23 @@ async function rollAttack(modes: string[] | null, sent: () => unknown[]): Promis
   return (sent()[0] as { expression: string }).expression;
 }
 
-const PATHS: ReadonlyArray<[string, (system: string | null) => Promise<() => unknown[]>]> = [
-  ['the picker handed the campaign\'s system', async (system) => {
+const PATHS: ReadonlyArray<[string, (system: string | null, creature?: Token) => Promise<() => unknown[]>]> = [
+  ['the picker handed the campaign\'s system', async (system, creature = sprite) => {
     const onRoll = vi.fn();
-    render(<NpcRollPicker token={sprite} gameSystem={system} onRoll={onRoll} onClose={() => undefined} anchorX={0} anchorY={0} />);
+    render(<NpcRollPicker token={creature} gameSystem={system} onRoll={onRoll} onClose={() => undefined} anchorX={0} anchorY={0} />);
     return () => onRoll.mock.calls.map(([expression]) => ({ expression }));
   }],
-  ['the map\'s Roll...', async () => {
+  ['the map\'s Roll...', async (_system, creature = sprite) => {
     render(<MapCanvas />);
-    act(() => { useGameStore.getState().setTokens([sprite], 'map-1'); });
+    act(() => { useGameStore.getState().setTokens([creature], 'map-1'); });
     const surface = document.querySelector<HTMLCanvasElement>('canvas[class*="cursor-"]')!;
     fireEvent.contextMenu(surface, { clientX: 25, clientY: 25 });
     fireEvent.click(screen.getByText('Roll...'));
     return () => h.rolled;
   }],
-  ['the initiative tracker\'s Roll...', async () => {
+  ['the initiative tracker\'s Roll...', async (_system, creature = sprite) => {
     act(() => {
-      useGameStore.getState().setTokens([sprite], 'map-1');
+      useGameStore.getState().setTokens([creature], 'map-1');
       const entry: CombatantEntry = {
         tokenId: sprite.id, mapId: 'map-1', name: sprite.name, imageUrl: '', initiative: 10, hp: null, type: 'npc', disposition: null, characterId: null,
       };
@@ -220,6 +222,32 @@ describe.each(PATHS)('a creature\'s roll modes from %s', (_path, open) => {
     const system = campaignSystem(given);
     h.set({ gameSystem: system });
     const sent = await open(system);
+    const offered = offeredModes();
+    expect(offered).toEqual(modes);
+    expect(await rollAttack(offered, sent)).toBe(attack);
+  });
+});
+
+/**
+ * A stat block labelled with a game system, in a campaign of another: the
+ * label it carries, the campaign's system, the modes offered and the
+ * attack as rolled in the second of them (null where there is none).
+ */
+const LABELLED: ReadonlyArray<[string, string, string | null, string[] | null, string | null]> = [
+  ['a 5E creature in a Horror d100 campaign', 'FIFTH_EDITION', 'HORROR_D100', STANDARD, '2d20kh1+3'],
+  ['a 5E creature in a Fantasy d20 campaign', 'FIFTH_EDITION', 'FANTASY_D20', STANDARD, '2d20kh1+3'],
+  ['a 5E creature in a campaign of a package that does not allow advantage', 'FIFTH_EDITION', PLAIN_PACKAGE, STANDARD, '2d20kh1+3'],
+  ['a Fantasy d20 creature in a campaign with no system', 'FANTASY_D20', null, ['Normal', 'Fortune', 'Misfortune'], '2d20kh1+3'],
+  ['a Horror d100 creature in a 5E campaign', 'HORROR_D100', 'FIFTH_EDITION', null, null],
+  ['a creature labelled with a system CozyVTT does not know, in a Fantasy d20 campaign', 'SOMETHING_ELSE', 'FANTASY_D20', ['Normal', 'Fortune', 'Misfortune'], '2d20kh1+3'],
+];
+
+describe.each(PATHS)('a labelled creature\'s roll modes from %s', (_path, open) => {
+  it.each(LABELLED)('for %s', async (_case, label, given, modes, attack) => {
+    const system = campaignSystem(given);
+    h.set({ gameSystem: system });
+    const labelled: Token = { ...sprite, statBlock: { ...marshSprite, gameSystem: label } };
+    const sent = await open(system, labelled);
     const offered = offeredModes();
     expect(offered).toEqual(modes);
     expect(await rollAttack(offered, sent)).toBe(attack);

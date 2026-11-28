@@ -15,6 +15,7 @@ import type { Token } from '@/types';
 import type { RollOption, CharacterRolls } from '@/utils/characterRolls';
 import { buildNpcRolls } from '@/utils/npcRolls';
 import { creatureRollModes } from '@/game-systems/creatureRolls';
+import { statBlockSystem } from '@/game-systems/statBlockSystem';
 import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import CustomRollFooter from './CustomRollFooter';
@@ -33,11 +34,10 @@ import { applyRollModeWith, ROLL_MODES, type RollMode } from '@/utils/rollModes'
 interface NpcRollPickerProps {
   token: Token;
   /**
-   * The campaign's game system as the campaign holds it. What a stat block
-   * offers to roll, and in which roll modes, is asked of
-   * game-systems/creatureRolls.ts with it, which answers a campaign with no
-   * system, or with a value CozyVTT does not know, by the system its stat
-   * blocks are shaped for.
+   * The campaign's game system as the campaign holds it. The stat block is
+   * read as the system its label names, and as this one where it has none
+   * (game-systems/statBlockSystem.ts); what it offers to roll, and in which
+   * roll modes, is asked of game-systems/creatureRolls.ts with that.
    */
   gameSystem: string | null;
   /**
@@ -111,16 +111,17 @@ export default function NpcRollPicker({
   // definition, which its roll modes wait for.
   useInstalledSystems();
 
-  // The campaign's system decides what can be rolled from a stat block, not
-  // just how the buttons are labelled. Horror d100 returns nothing and falls
+  // The stat block's system decides what can be rolled from it, not just
+  // how the buttons are labelled. Horror d100 returns nothing and falls
   // through to the custom roll input below, rather than being offered 5E dice
   // for a game that has none.
+  const rolledAs = statBlockSystem(gameSystem, token.statBlock);
   const rolls: CharacterRolls = useMemo(
-    () => buildNpcRolls(token.statBlock ?? null, gameSystem),
-    [token.statBlock, gameSystem]
+    () => buildNpcRolls(token.statBlock ?? null, rolledAs),
+    [token.statBlock, rolledAs]
   );
 
-  const modes = creatureRollModes(gameSystem);
+  const modes = creatureRollModes(rolledAs);
   const modeLabels = modes ?? STANDARD_ROLL_MODE_LABELS;
 
   const hasAnyRolls =
