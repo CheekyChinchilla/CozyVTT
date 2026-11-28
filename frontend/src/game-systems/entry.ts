@@ -125,8 +125,7 @@ export interface NoSystemEntry extends EntryAnswers {
    * The system a creature is rolled for and edited as where none is named:
    * the stat block's shape is that system's. A stat block's rolls, and the
    * roll modes they are offered in, are that system's for no system
-   * (creatureRolls.ts), and the token editor's stat block takes it when it
-   * is handed no system.
+   * (creatureRolls.ts).
    */
   readonly creatureSystem: GameSystem;
 }

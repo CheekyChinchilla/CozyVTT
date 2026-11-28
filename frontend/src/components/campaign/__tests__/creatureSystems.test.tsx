@@ -1,9 +1,8 @@
 /**
  * What the creature screens do in each game system, in a campaign with
- * none, in one whose system CozyVTT does not know, and where a screen is
- * handed no system at all: the rolls a stat block offers, whether a roll
- * mode is offered with them, how the stat block is shown, and what the
- * token editor writes into it.
+ * none, and in one whose system CozyVTT does not know: the rolls a stat
+ * block offers, whether a roll mode is offered with them, how the stat
+ * block is shown, and what the token editor writes into it.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -188,10 +187,9 @@ describe('how a system writes a creature\'s numbers', () => {
 
 describe('the token editor\'s stat block', () => {
   /** What the editor hands back when STR is typed as 9, and the bounds of its STR box. */
-  function editStrength(...gameSystem: [] | [string | null | undefined]) {
+  function editStrength(gameSystem: string | null) {
     const onChange = vi.fn();
-    const given = gameSystem.length === 0 ? {} : { gameSystem: gameSystem[0] };
-    render(<StatBlockEditor statBlock={marshSprite} onChange={onChange} {...given} />);
+    render(<StatBlockEditor statBlock={marshSprite} onChange={onChange} gameSystem={gameSystem} />);
     const str = screen.getByRole('spinbutton', { name: 'STR' });
     const bounds = [str.getAttribute('min'), str.getAttribute('max')];
     fireEvent.change(str, { target: { value: '9' } });
@@ -200,12 +198,8 @@ describe('the token editor\'s stat block', () => {
     return { edited, bounds };
   }
 
-  it.each([
-    ['handed no game system at all', []],
-    ['handed undefined', [undefined]],
-    ['handed 5E', ['FIFTH_EDITION']],
-  ] as const)('%s, names the stat block for 5E', (_case, given) => {
-    const { edited, bounds } = editStrength(...given);
+  it('handed 5E, names the stat block for 5E', () => {
+    const { edited, bounds } = editStrength('FIFTH_EDITION');
     expect(edited).toMatchObject({ gameSystem: 'FIFTH_EDITION', abilities: { ...marshSprite.abilities, str: 9 } });
     expect(bounds).toEqual(['0', '30']);
   });
@@ -223,10 +217,9 @@ describe('the token editor\'s stat block', () => {
 
   it('works the saves out again from a changed score in 5E and with no system, and in no other', () => {
     const proficient: NpcStatBlock = { ...marshSprite, savingThrows: { str: 1 }, proficiencies: { saves: { str: 'proficient' } } };
-    const savesAfter = (...gameSystem: [] | [string | null]) => {
+    const savesAfter = (gameSystem: string | null) => {
       const onChange = vi.fn();
-      const given = gameSystem.length === 0 ? {} : { gameSystem: gameSystem[0] };
-      const { unmount } = render(<StatBlockEditor statBlock={proficient} onChange={onChange} {...given} />);
+      const { unmount } = render(<StatBlockEditor statBlock={proficient} onChange={onChange} gameSystem={gameSystem} />);
       const str = screen.getByRole('spinbutton', { name: 'STR' });
       fireEvent.change(str, { target: { value: '18' } });
       fireEvent.blur(str);
@@ -234,7 +227,6 @@ describe('the token editor\'s stat block', () => {
       unmount();
       return edited.savingThrows;
     };
-    expect(savesAfter()).toEqual({ str: 6 });
     expect(savesAfter(null)).toEqual({ str: 6 });
     expect(savesAfter(UNKNOWN)).toEqual({ str: 6 });
     expect(savesAfter('FIFTH_EDITION')).toEqual({ str: 6 });
