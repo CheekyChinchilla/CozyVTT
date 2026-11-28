@@ -156,10 +156,53 @@ describe('a creature\'s initiative, by game system', () => {
     expect(resolveStatBlockInitiative('FIFTH_EDITION', statBlock)).toBeNull();
   });
 
-  it.each(['FANTASY_D20', 'HORROR_D100'])('is null in %s, whatever the stat block is labelled with', (system) => {
-    for (const block of [creature, { ...creature, gameSystem: system }, { ...creature, gameSystem: 'FIFTH_EDITION' }, null]) {
-      expect(resolveStatBlockInitiative(system, block)).toBeNull();
-      expect(systemRules(system).statBlockInitiative(block)).toBeNull();
+  it('is null in Fantasy d20, whatever the stat block is labelled with', () => {
+    for (const block of [creature, { ...creature, gameSystem: 'FANTASY_D20' }, { ...creature, gameSystem: 'FIFTH_EDITION' }, null]) {
+      expect(resolveStatBlockInitiative('FANTASY_D20', block)).toBeNull();
+      expect(systemRules('FANTASY_D20').statBlockInitiative(block)).toBeNull();
+    }
+  });
+
+  // DEX is kept in Dexterity's slot, and a creature takes it as a character does: no dice.
+  const horrorD100Creature = { gameSystem: 'HORROR_D100', abilities: { str: 60, dex: 70, con: 50, int: 40, wis: 55, cha: 30 } };
+
+  it('is the DEX of a Horror d100 stat block in Horror d100, with nothing rolled', () => {
+    const placed = { kind: 'fixed', value: 70, label: 'DEX 70' };
+    expect(resolveStatBlockInitiative('HORROR_D100', horrorD100Creature)).toEqual(placed);
+    expect(systemRules('HORROR_D100').statBlockInitiative(horrorD100Creature)).toEqual(placed);
+    expect(resolveStatBlockInitiative('HORROR_D100', { ...horrorD100Creature, gameSystem: oldValueOf('HORROR_D100') })).toEqual(placed);
+    expect(resolveStatBlockInitiative('HORROR_D100', { gameSystem: 'HORROR_D100', abilities: { dex: 0 } })).toEqual({ kind: 'fixed', value: 0, label: 'DEX 0' });
+  });
+
+  it.each([
+    ['5E', { ...creature, gameSystem: 'FIFTH_EDITION' }],
+    ['Fantasy d20', { ...creature, gameSystem: 'FANTASY_D20' }],
+    ['no system', creature],
+    ['no system, as an empty label', { ...creature, gameSystem: '' }],
+    ['something that is not text', { ...creature, gameSystem: 5 }],
+    ['Horror d100 in lower case', { ...creature, gameSystem: 'horror_d100' }],
+  ])('is null in Horror d100 for a stat block labelled with %s, whose scores are on another scale', (_label, block) => {
+    expect(resolveStatBlockInitiative('HORROR_D100', block)).toBeNull();
+    expect(systemRules('HORROR_D100').statBlockInitiative(block)).toBeNull();
+  });
+
+  it.each([
+    ['no stat block', null],
+    ['no stat block, as undefined', undefined],
+    ['a stat block that is not an object', 'creature'],
+    ['no scores', { gameSystem: 'HORROR_D100' }],
+    ['scores that are not an object', { gameSystem: 'HORROR_D100', abilities: 70 }],
+    ['no DEX', { gameSystem: 'HORROR_D100', abilities: { str: 60 } }],
+    ['a DEX that is not a number', { gameSystem: 'HORROR_D100', abilities: { dex: '70' } }],
+    ['a DEX that is not finite', { gameSystem: 'HORROR_D100', abilities: { dex: Number.POSITIVE_INFINITY } }],
+    ['a DEX that is no number at all', { gameSystem: 'HORROR_D100', abilities: { dex: Number.NaN } }],
+  ])('is null in Horror d100 for %s', (_label, statBlock) => {
+    expect(resolveStatBlockInitiative('HORROR_D100', statBlock)).toBeNull();
+  });
+
+  it('is null for a Horror d100 stat block in any other campaign', () => {
+    for (const system of ['FIFTH_EDITION', 'FANTASY_D20', null, 'SOMETHING_ELSE']) {
+      expect(resolveStatBlockInitiative(system, horrorD100Creature)).toBeNull();
     }
   });
 

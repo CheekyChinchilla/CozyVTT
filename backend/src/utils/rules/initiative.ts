@@ -26,9 +26,9 @@
  *                 disadvantage together cancel to one d20.
  *   Fantasy d20 — initiative is a Perception check, or another skill the GM
  *                 calls for (Stealth when sneaking up on someone, and so on).
- *   Horror d100 — combatants act in DEX order, highest first.
- *                 There is NO initiative roll. See the note on
- *                 horrorD100CharacterInitiative.
+ *   Horror d100 — combatants act in DEX order, highest first, creatures
+ *                 as characters. There is NO initiative roll. See the
+ *                 note on horrorD100CharacterInitiative.
  */
 
 import { abilityModifier, exhaustionLevel, formatModifier } from './fifthEdition';
@@ -303,24 +303,49 @@ export function horrorD100CharacterInitiative(data: unknown): InitiativeResoluti
 }
 
 /**
+ * The game system a stat block is labelled with, as it is named now; null
+ * for a stat block that names none. A label an older version wrote names its
+ * system as the new one does (legacy/gameSystemAliases.ts).
+ */
+function statBlockLabel(block: Record<string, unknown> | null): string | null {
+  const label = block?.gameSystem;
+  return typeof label === 'string' && label !== '' ? (normaliseGameSystem(label) ?? label) : null;
+}
+
+/**
  * A creature's initiative in the game system `system`, from a stat block that
  * keeps its abilities as raw scores keyed by `dex`: a d20 plus the Dexterity
  * modifier. Null without a Dexterity score, which callers roll as a plain d20.
  *
  * So is a stat block labelled with a game system other than `system`: its
  * scores are on that system's scale, and a Horror d100 DEX of 80 read as a
- * 5E score would be +35. A label an older version wrote names its system as
- * the new one does (legacy/gameSystemAliases.ts).
+ * 5E score would be +35.
  */
 export function scoredStatBlockInitiative(system: string, statBlock: unknown): InitiativeResolution | null {
   const block = rec(statBlock);
-  const label = block?.gameSystem;
-  if (typeof label === 'string' && label !== '' && (normaliseGameSystem(label) ?? label) !== system) {
-    return null;
-  }
+  const label = statBlockLabel(block);
+  if (label !== null && label !== system) return null;
   const abilities = rec(block?.abilities);
   if (!abilities || typeof abilities.dex !== 'number') return null;
   return d20With(abilityModifier(abilities.dex));
+}
+
+/**
+ * A creature's place in the order in the game system `system`, from its stat
+ * block: its DEX, which it keeps in Dexterity's slot, with nothing rolled.
+ * Horror d100 places its creatures so, as it does its characters.
+ *
+ * Null for a stat block not labelled with `system`, whose scores are on
+ * another scale (one that names no system is on 5E's, as its bounds are),
+ * and for one whose DEX is no finite number; callers roll those as a plain
+ * d20.
+ */
+export function statBlockDexInitiative(system: string, statBlock: unknown): InitiativeResolution | null {
+  const block = rec(statBlock);
+  if (statBlockLabel(block) !== system) return null;
+  const dex = rec(block?.abilities)?.dex;
+  if (typeof dex !== 'number' || !Number.isFinite(dex)) return null;
+  return { kind: 'fixed', value: dex, label: `DEX ${dex}` };
 }
 
 // ---------------------------------------------------------------------------
@@ -346,10 +371,10 @@ export function resolveCharacterInitiative(
  * How initiative should be determined for an NPC token, from its stat block,
  * by the rules of the campaign's game system (rules/systemRules.ts).
  *
- * Only 5E stat blocks carry enough structure to derive this (see
- * scoredStatBlockInitiative). Everything else returns null and rolls a plain
- * d20, which is what a stat block without recorded ability scores can
- * honestly support.
+ * A 5E stat block rolls from its Dexterity (scoredStatBlockInitiative), and
+ * a Horror d100 one is placed at its DEX (statBlockDexInitiative).
+ * Everything else returns null and rolls a plain d20, which is what a stat
+ * block without recorded ability scores can honestly support.
  */
 export function resolveStatBlockInitiative(
   gameSystem: string | null | undefined,

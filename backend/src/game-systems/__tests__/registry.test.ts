@@ -140,6 +140,7 @@ describe('the game system registry', () => {
       }
     }
     expect(systemEntry('FIFTH_EDITION').rules.statBlockInitiative(blocks[0])).toEqual({ kind: 'roll', expression: '1d20+3', label: '1d20+3' });
+    expect(systemEntry('HORROR_D100').rules.statBlockInitiative(blocks[2])).toEqual({ kind: 'fixed', value: 80, label: 'DEX 80' });
     for (const block of blocks) expect(NO_SYSTEM.rules.statBlockInitiative(block)).toBeNull();
   });
 
