@@ -345,7 +345,7 @@ creature's token. Checked against the SRD 5.1 and the Fantasy d20 rules.
 |---|---|---|---|
 | **5E** | Off temporary hit points first, the rest off current | Current only, up to the maximum | Never added together: the creature keeps the ones it has or takes the new ones (`grantTemporaryHitPoints`), so **Temporary HP...** offers **Keep N** and **Take M** |
 | **Fantasy d20** | As 5E | As 5E | As 5E: temporary hit points come from one source at a time |
-| **Horror d100** | Off current | Current only | None to grant: the open d100 rules give a character no temporary hit points, so the sheet keeps no pool and **Temporary HP...** is not offered. Damage takes current hit points below 0, which the rules keep track of; healing stops at the maximum |
+| **Horror d100** | Off current | Current only | None to grant: the open d100 rules give a character no temporary hit points, so the sheet keeps no pool, **Temporary HP...** is not offered, and Edit Token shows a creature no **Temp HP** box unless its token already holds some (`creatureTemporaryHpShown` in `frontend/src/utils/temporaryHp.ts`). Damage takes current hit points below 0, which the rules keep track of; healing stops at the maximum |
 | Installed package | As 5E, on the resource `table.hitPoints` names | As 5E, up to the maximum the package gives, works out or the sheet stores | As 5E where the resource has temporary points; otherwise none to grant, and **Temporary HP...** is not offered |
 | Flexible / unknown | As 5E on a token | As 5E on a token | No rule to follow: **Temporary HP...** is not offered |
 

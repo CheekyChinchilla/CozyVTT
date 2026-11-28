@@ -31,6 +31,7 @@ import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import { playedBuiltInSystem } from '@/constants/game-systems';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
+import { creatureTemporaryHpShown } from '@/utils/temporaryHp';
 import api from '@/services/api';
 import { useGameStore } from '@/stores/gameStore';
 import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset } from '@/types';
@@ -863,17 +864,19 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   ))}
                 </div>
 
-                {/* Temp HP */}
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="text-xs text-stone-gray w-16 shrink-0">Temp HP:</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={hp.temp}
-                    onChange={(e) => setTempHp(parseInt(e.target.value, 10) || 0)}
-                    className="input-cozy input-cozy-number w-20 text-sm text-center"
-                  />
-                </div>
+                {/* Temp HP, where the campaign's system has temporary hit points */}
+                {creatureTemporaryHpShown(campaign?.gameSystem, hp) && (
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="text-xs text-stone-gray w-16 shrink-0">Temp HP:</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={hp.temp}
+                      onChange={(e) => setTempHp(parseInt(e.target.value, 10) || 0)}
+                      className="input-cozy input-cozy-number w-20 text-sm text-center"
+                    />
+                  </div>
+                )}
 
                 {/* Show HP to players toggle */}
                 <label className="flex items-center gap-2 cursor-pointer">

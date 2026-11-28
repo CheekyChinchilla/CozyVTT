@@ -69,3 +69,18 @@ export function tokenTemporaryHp(
   if (viewer.role !== CampaignRole.GM || !token.hp || !hasTemporaryHp(system)) return null;
   return { kind: 'token', tokenId: token.id, hp: token.hp, system };
 }
+
+/**
+ * Whether Edit Token shows a creature's Temp HP box, in a campaign of
+ * `system`, for a token with hit points `hp`. Not where the system's hit
+ * points have no temporary part: Horror d100, and an installed package whose
+ * hit points have none once the page holds its definition (hitPointRules).
+ * A system that keeps no hit points of its own says nothing against a
+ * token's, so a campaign with none, and a package whose definition is not
+ * held yet, show it. A token that holds temporary hit points shows it in any
+ * system, so they can be taken off.
+ */
+export function creatureTemporaryHpShown(system: SystemId | null | undefined, hp: TokenHp): boolean {
+  const rule = hitPointRules(system).hitPoints;
+  return rule === null || rule.temporary || hp.temp > 0;
+}

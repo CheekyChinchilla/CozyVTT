@@ -1804,6 +1804,13 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       ...(shapes.value.conditions && { conditions: shapes.value.conditions }),
       ...(updates.type !== undefined && { type: updates.type }),
       ...(updates.disposition !== undefined && { disposition: updates.disposition }),
+      // TODO(play): `hp.temp` is stored whatever the campaign's game system,
+      // so a request can give a creature temporary hit points in Horror d100,
+      // whose hit points have none; the token's bar and Edit Token then show
+      // them, and damage takes them first. Right: refuse a temp above 0 where
+      // the campaign's rules have no temporary hit points, in every route that
+      // writes a token's hit points (create, placing a template or creature,
+      // import), not in this one alone.
       ...(updates.hp !== undefined && { hp: shapes.value.hp ?? null }),
       ...(shapes.value.showHpBar !== undefined && { showHpBar: shapes.value.showHpBar }),
       ...(updates.notes !== undefined && { notes: shapes.value.notes ?? '' }),
