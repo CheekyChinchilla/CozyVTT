@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyRollMode, getModeLabels, systemSupportsAdvantage } from '../rollModes';
+import { applyRollMode, applyRollModeWith, getModeLabels, systemSupportsAdvantage } from '../rollModes';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
@@ -78,6 +78,16 @@ describe('applyRollMode', () => {
       expect(applyRollMode('1d20kh1+3', 'Kept', mode, 'FIFTH_EDITION')).toEqual({ expression: '1d20kh1+3', purpose: 'Kept' });
       expect(applyRollMode('1d20dl1', 'Dropped', mode, 'FANTASY_D20')).toEqual({ expression: '1d20dl1', purpose: 'Dropped' });
     }
+  });
+
+  it('rolls in the modes it is handed, as a creature\'s roll is, and leaves a roll handed none as it is', () => {
+    const fortune = { normal: 'Normal', advantage: 'Fortune', disadvantage: 'Misfortune' };
+    expect(applyRollModeWith('1d20+3', 'Reed Dart Attack', 'advantage', fortune))
+      .toEqual({ expression: '2d20kh1+3', purpose: 'Reed Dart Attack (Fortune)' });
+    expect(applyRollModeWith('1d20+3', 'Reed Dart Attack', 'disadvantage', null))
+      .toEqual({ expression: '1d20+3', purpose: 'Reed Dart Attack' });
+    expect(applyRollModeWith('1d6+1', 'Reed Dart Damage', 'advantage', fortune))
+      .toEqual({ expression: '1d6+1', purpose: 'Reed Dart Damage' });
   });
 
   it('leaves alone, unlabelled, a roll that does not begin with one d20', () => {

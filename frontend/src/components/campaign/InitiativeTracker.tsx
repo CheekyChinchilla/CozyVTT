@@ -58,8 +58,6 @@ import { tokenDisplayName, tokenPublicName, characterRollPublicName } from '@/ut
 import { controlsToken } from '@/utils/tokenOwnership';
 import { campaignHasCharacter, canRollTokenCharacter } from '@/utils/tokenCharacter';
 import { useCompactLayout } from '@/contexts/LayoutContext';
-import { playedBuiltInSystem } from '@/constants/game-systems';
-import { NO_SYSTEM } from '@/game-systems/registry';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1054,7 +1052,7 @@ export default function InitiativeTracker() {
         return (
           <NpcRollPicker
             token={token}
-            gameSystem={playedBuiltInSystem(campaign?.gameSystem) ?? NO_SYSTEM.creatureSystem}
+            gameSystem={campaign?.gameSystem ?? null}
             anchorX={creatureRolls.x}
             anchorY={creatureRolls.y}
             onRoll={rollFor(creatureRolls.tokenId)}

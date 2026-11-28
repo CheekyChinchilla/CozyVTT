@@ -486,14 +486,21 @@ After setting a token's image, you can save it back to the creature template so 
 
 ### Rolling for NPC Tokens
 
-Right-click an NPC token on the map (GM only) and choose **Roll...** to open the NPC roll picker. It surfaces every rollable option from the token's stat block:
+Right-click an NPC token on the map (GM only), or its row in the initiative tracker, and choose **Roll...** to open the NPC roll picker. It surfaces every rollable option from the token's stat block:
 
 - **Ability checks** — STR, DEX, CON, INT, WIS, CHA (1d20 + ability modifier)
 - **Saving throws** — all six saves. A proficient save is marked ●, an expert one ◆
 - **Skills** — the skills the stat block records a bonus for, each labelled with the ability it uses. Anything else is covered by the ability checks above
 - **Combat** — attack rolls (`+N to hit` parsed from action descriptions) and damage rolls (every `XdY+Z` expression extracted from each action)
 
-For d20 systems (5E, Fantasy d20) the picker also has a **Roll mode** list of **Normal**, **Advantage** and **Disadvantage**, which rewrites the dice expression before rolling (`2d20kh1` / `2d20kl1`). In Fantasy d20 it reads **Normal**, **Fortune** and **Misfortune**.
+The picker also has a **Roll mode** list of **Normal**, **Advantage** and **Disadvantage** where the creature's game system has them, which rewrites the dice expression before rolling (`2d20kh1` / `2d20kl1`). A mode changes only a roll whose dice start with one d20, so never a damage roll. The list is the same from the map and from the initiative tracker:
+
+| Campaign | **Roll mode** |
+|---|---|
+| 5E, and a campaign with no game system, whose stat blocks are 5E's | **Normal**, **Advantage**, **Disadvantage** |
+| Fantasy d20 | **Normal**, **Fortune**, **Misfortune** |
+| Horror d100 | None |
+| A game system your administrator installed | **Normal**, **Advantage**, **Disadvantage** where the game system allows advantage, once the table has loaded it; none otherwise |
 
 > **Rolling from a player's sheet.** You can roll from any player character's sheet, opened from the **Campaign Roster**, as its player can: a click rolls a stat, a right-click on an ability, a save, a skill or an attack (on a touch screen, press and hold it) offers **Normal**, **Advantage** and **Disadvantage** for that roll, and **Roll mode** in the sheet's header sets one of them for every such roll until you change it or close the sheet. It starts at **Normal** each time the sheet opens and is not saved. A Fantasy d20 sheet names them **Fortune** and **Misfortune**; a Horror d100 sheet has neither. The sheet of a game system your administrator installed has **Roll mode**, and no right-click menu, where the game system allows advantage, and a mode there changes only a roll whose dice start with one d20. The roll goes to the dice log under the character's name. See [Rolling from your sheet](PLAYER_GUIDE.md#rolling-from-your-sheet).
 
@@ -510,6 +517,7 @@ For d20 systems (5E, Fantasy d20) the picker also has a **Roll mode** list of **
 | 5E | Full — abilities, saves, skills and combat, with bonuses derived from ability scores and Challenge Rating |
 | Fantasy d20 | Full — using the modifiers printed on the stat block, with Fortitude/Reflex/Will saves |
 | Horror d100 | Custom Roll only — a percentile system has no d20 rolls to offer |
+| No game system, or one your administrator installed | As 5E: the stat block is a 5E one |
 
 If a token doesn't have a stat block, or you're running one of the systems above that offers none, there's a custom roll box at the bottom of the picker — type any valid dice expression (e.g. `3d8+2`) and an optional label, then click **Roll**. The result appears in the **Dice** panel for everyone, with the token's name as context (e.g. *"Goblin: Scimitar Damage = 5"*); an obscured or hidden token, or one on the spirit layer, is named *Unknown creature* there, since the Dice panel reaches players who are not sent it.
 

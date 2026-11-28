@@ -104,7 +104,6 @@ describe('a character on an installed package', () => {
 describe('the places that play a package as no system', () => {
   const SOURCES = import.meta.glob<string>(
     [
-      '/src/components/campaign/InitiativeTracker.tsx', '/src/components/campaign/MapCanvas.tsx',
       '/src/components/campaign/NpcQuickEditor.tsx', '/src/components/campaign/TokenTemplateLibrary.tsx',
       '/src/components/campaign/CreatureLibrary.tsx', '/src/utils/temporaryHp.ts',
     ],
@@ -118,6 +117,26 @@ describe('the places that play a package as no system', () => {
   });
 
   it('are all read', () => {
-    expect(Object.keys(SOURCES)).toHaveLength(6);
+    expect(Object.keys(SOURCES)).toHaveLength(4);
+  });
+});
+
+// A creature's Roll... asks game-systems/creatureRolls.ts with the
+// campaign's own value, which answers a package by its entry
+// (creatureRollModes.test.tsx).
+describe('the places that open a creature\'s Roll...', () => {
+  const SOURCES = import.meta.glob<string>(
+    ['/src/components/campaign/InitiativeTracker.tsx', '/src/components/campaign/MapCanvas.tsx'],
+    { query: '?raw', import: 'default', eager: true },
+  );
+
+  it.each(Object.keys(SOURCES))('%s hands the picker the campaign\'s own system', (file) => {
+    const source = SOURCES[file];
+    expect(source).toMatch(/<NpcRollPicker[^>]*gameSystem=\{campaign\?\.gameSystem \?\? null\}/);
+    expect(source).not.toMatch(/playedBuiltInSystem\(|playedGameSystem\(/);
+  });
+
+  it('are all read', () => {
+    expect(Object.keys(SOURCES)).toHaveLength(2);
   });
 });

@@ -767,14 +767,15 @@ describe('where a roll picker from the token menu opens', () => {
   });
 
   // A stat block is read as 5E's when the campaign's system gives no other
-  // rules, so the picker offers 5E's Roll mode: in a campaign with no system,
-  // one CozyVTT no longer supports, or an installed package, until the map
-  // learns a package's rules.
+  // rules: in a campaign with no system, one CozyVTT no longer supports, or
+  // an installed package, until the map learns a package's rules. Its roll
+  // modes are 5E's in the first two; a package's are its own, none until
+  // the page holds its definition (creatureRollModes.test.tsx).
   it.each([
-    ['no system', null],
-    ['a system CozyVTT no longer supports', 'SOMETHING_ELSE'],
-    ['an installed package', EXAMPLE_ID],
-  ])("gives a creature's picker the 5E rules in a campaign with %s", async (_case, gameSystem) => {
+    ['no system', null, true],
+    ['a system CozyVTT no longer supports', 'SOMETHING_ELSE', true],
+    ['an installed package', EXAMPLE_ID, false],
+  ])("gives a creature's picker the 5E rolls in a campaign with %s", async (_case, gameSystem, rollMode) => {
     clearInstalledSystems();
     holdListedSystems([exampleRow()]);
     h.set({ gameSystem });
@@ -783,7 +784,7 @@ describe('where a roll picker from the token menu opens', () => {
     rightClick(0, 19);
     await choose('Roll...');
 
-    expect(screen.getByText('Roll mode')).toBeInTheDocument();
+    expect(screen.queryByText('Roll mode') !== null).toBe(rollMode);
     expect(screen.getByRole('button', { name: 'DEX +2' })).toBeInTheDocument();
     clearInstalledSystems();
   });

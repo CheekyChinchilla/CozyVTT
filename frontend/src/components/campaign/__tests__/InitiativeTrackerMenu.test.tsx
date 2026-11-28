@@ -360,14 +360,14 @@ describe("a combatant's menu, as each viewer is shown it", () => {
     expect(screen.getByTestId(picker)).toHaveTextContent(new RegExp(`^${given}$`));
   });
 
-  // A stat block is read as 5E's when the campaign's system gives no other
-  // rules: one with no system, one CozyVTT no longer supports, or an
-  // installed package, until the turn order learns a package's rules.
+  // The picker is handed the campaign's system as the campaign holds it,
+  // and asks the registry what its creatures roll and in which roll modes
+  // (creatureRollModes.test.tsx).
   it.each([
     ['no system', null],
     ['a system CozyVTT no longer supports', 'SOMETHING_ELSE'],
     ['an installed package', EXAMPLE_ID],
-  ])("gives a creature's Roll... picker the 5E rules in a campaign with %s", (_case, gameSystem) => {
+  ])("gives a creature's Roll... picker the campaign's own system in a campaign with %s", (_case, gameSystem) => {
     clearInstalledSystems();
     holdListedSystems([exampleRow()]);
     seat.role = 'GM';
@@ -376,7 +376,7 @@ describe("a combatant's menu, as each viewer is shown it", () => {
     fireEvent.contextMenu(screen.getByText('Goblin'), { clientX: 40, clientY: 60 });
     fireEvent.click(menuItem('Roll...')!);
 
-    expect(screen.getByTestId('creature-rolls')).toHaveAttribute('data-game-system', 'FIFTH_EDITION');
+    expect(screen.getByTestId('creature-rolls')).toHaveAttribute('data-game-system', String(gameSystem));
     clearInstalledSystems();
   });
 

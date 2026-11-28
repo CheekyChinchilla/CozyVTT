@@ -37,11 +37,10 @@ const token: Token = {
 
 const UNKNOWN = 'SOMETHING_ELSE';
 
-/** The picker as a screen mounts it; with no argument, handed no game system at all. */
-function openPicker(...gameSystem: [] | [string | null | undefined]) {
+/** The picker as a screen mounts it, handed the campaign's game system. */
+function openPicker(gameSystem: string | null) {
   const onRoll = vi.fn();
-  const given = gameSystem.length === 0 ? {} : { gameSystem: gameSystem[0] };
-  render(<NpcRollPicker token={token} {...given} onRoll={onRoll} onClose={() => undefined} anchorX={0} anchorY={0} />);
+  render(<NpcRollPicker token={token} gameSystem={gameSystem} onRoll={onRoll} onClose={() => undefined} anchorX={0} anchorY={0} />);
   return onRoll;
 }
 
@@ -63,14 +62,15 @@ function rollAttackInSecondMode(onRoll: ReturnType<typeof vi.fn>, mode: string):
 }
 
 describe('a creature\'s Roll... picker', () => {
-  // The map and the turn order hand the picker 5E for a campaign with no
-  // system and for one whose system CozyVTT does not know.
+  // A campaign with no system, or one whose system CozyVTT does not know,
+  // rolls its creatures as 5E's, roll mode included: its stat blocks are 5E's.
   it.each([
-    ['given 5E, as the map and the turn order give it in a campaign with no system', ['FIFTH_EDITION']],
-    ['given undefined', [undefined]],
-    ['given no game system at all', []],
-  ] as const)('%s, offers the 5E rolls and Advantage', (_case, given) => {
-    const onRoll = openPicker(...given);
+    ['5E', 'FIFTH_EDITION'],
+    ['no system', null],
+    ['a system CozyVTT does not know', UNKNOWN],
+    ['an empty system', ''],
+  ])('given %s, offers the 5E rolls and Advantage', (_case, given) => {
+    const onRoll = openPicker(given);
     expect(offered('DEX +2')).toBe(true);
     expect(offered('Dexterity Save +2')).toBe(true);
     expect(offered('Stealth +6 (DEX)')).toBe(true);
@@ -78,22 +78,6 @@ describe('a creature\'s Roll... picker', () => {
     expect(rollModeShown()).toBe(true);
     expect(rollModeNames()).toEqual(['Normal', 'Normal', 'Advantage', 'Disadvantage']);
     expect(rollAttackInSecondMode(onRoll, 'Advantage')).toEqual(['2d20kh1+3', 'Reed Dart Attack (Advantage)']);
-  });
-
-  it.each([
-    ['null', null],
-    ['a system CozyVTT does not know', UNKNOWN],
-    ['an empty system', ''],
-  ])('given %s itself, offers the 5E rolls and no roll mode', (_case, given) => {
-    const onRoll = openPicker(given);
-    expect(offered('DEX +2')).toBe(true);
-    expect(offered('Dexterity Save +2')).toBe(true);
-    expect(offered('Stealth +6 (DEX)')).toBe(true);
-    expect(offered('Fortitude +5')).toBe(false);
-    expect(rollModeShown()).toBe(false);
-    expect(offered('Normal')).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Reed Dart (Attack +3)' }));
-    expect((onRoll.mock.calls[0] as unknown[]).slice(0, 2)).toEqual(['1d20+3', 'Reed Dart Attack']);
   });
 
   it('given Fantasy d20, offers its rolls with Fortune and Misfortune', () => {
