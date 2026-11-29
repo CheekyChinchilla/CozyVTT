@@ -12,7 +12,7 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { CampaignRole, GameSystem, TokenLayer, TokenType, type Token } from '@/types';
-import { characterTemporaryHp, tokenTemporaryHp } from '../temporaryHp';
+import { characterTemporaryHp, creatureTemporaryHpShown, tokenTemporaryHp } from '../temporaryHp';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
@@ -119,5 +119,39 @@ describe('on an installed package', () => {
     hold(true);
     expect(tokenTemporaryHp(token(), { gameSystem: EXAMPLE_ID, characters: [] }, {}, gm)).toBeNull();
     expect(tokenTemporaryHp(token(), { gameSystem: null, characters: [] }, {}, gm)).toBeNull();
+  });
+});
+
+// Edit Token's Temp HP box on a creature: hidden only where the campaign's
+// system has hit points without temporary ones, unless the token holds some.
+describe("Edit Token's Temp HP box on a creature", () => {
+  afterEach(() => clearInstalledSystems());
+
+  it('is shown in 5E, Fantasy d20 and with no system, and not in Horror d100', () => {
+    expect(creatureTemporaryHpShown(GameSystem.FIFTH_EDITION, hp(0))).toBe(true);
+    expect(creatureTemporaryHpShown(GameSystem.FANTASY_D20, hp(0))).toBe(true);
+    expect(creatureTemporaryHpShown(null, hp(0))).toBe(true);
+    expect(creatureTemporaryHpShown('SOMETHING_ELSE', hp(0))).toBe(true);
+    expect(creatureTemporaryHpShown(GameSystem.HORROR_D100, hp(0))).toBe(false);
+  });
+
+  it('is shown in Horror d100 while the token holds temporary hit points, so they can come off', () => {
+    expect(creatureTemporaryHpShown(GameSystem.HORROR_D100, hp(2))).toBe(true);
+  });
+
+  it("follows an installed package's hit points once its definition is held", () => {
+    const hold = (temporary: boolean) => {
+      const definition = examplePackage();
+      definition.sheet.sections[3] = { id: 'stamina', type: 'resource', title: 'Stamina', max: 12, temporary };
+      holdListedSystems([exampleRow()]);
+      holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    };
+    holdListedSystems([exampleRow()]);
+    expect(creatureTemporaryHpShown(EXAMPLE_ID, hp(0))).toBe(true);
+    hold(true);
+    expect(creatureTemporaryHpShown(EXAMPLE_ID, hp(0))).toBe(true);
+    clearInstalledSystems();
+    hold(false);
+    expect(creatureTemporaryHpShown(EXAMPLE_ID, hp(0))).toBe(false);
   });
 });

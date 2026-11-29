@@ -30,6 +30,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **A Horror d100 creature takes its DEX as its initiative, as a character does.** Its token rolled a d20; now nothing is rolled and nothing appears in the dice log. A creature carrying another game system's stat block still rolls a d20. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
 
+- **Edit Token shows no Temp HP box in a Horror d100 campaign.** Horror d100 has no temporary hit points, and the menus never offered them. A creature that already has some still shows the box, so you can take them off. See [Editing Tokens During Play](docs/GM_GUIDE.md#editing-tokens-during-play).
+
 - **Each entry box in a Flexible sheet's list is named for screen readers.** A screen reader read out only its placeholder, and now says the list's title and the entry's place, such as "Inventory, entry 2".
 
 ## [1.7.0] - 2026-11-12

@@ -31,6 +31,7 @@ import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import { playedBuiltInSystem } from '@/constants/game-systems';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
+import { creatureTemporaryHpShown } from '@/utils/temporaryHp';
 import api from '@/services/api';
 import { useGameStore } from '@/stores/gameStore';
 import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset } from '@/types';
@@ -195,6 +196,11 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const [isRemoving, setIsRemoving] = useState(false);
   // Set while the Remove confirmation is open.
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  // Whether the token has held temporary hit points since the editor opened:
+  // the Temp HP box then stays, in a system without them too, so clearing
+  // the value does not take the box away while it is being typed in.
+  const [heldTemporaryHp, setHeldTemporaryHp] = useState(false);
+  if (!heldTemporaryHp && hp !== null && hp.temp > 0) setHeldTemporaryHp(true);
   const [enableHpPrompt, setEnableHpPrompt] = useState(false);
   const [newHpMax, setNewHpMax] = useState('');
   // The stat block as typed, while it is the GM's (see the stat block saves
@@ -863,17 +869,19 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   ))}
                 </div>
 
-                {/* Temp HP */}
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="text-xs text-stone-gray w-16 shrink-0">Temp HP:</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={hp.temp}
-                    onChange={(e) => setTempHp(parseInt(e.target.value, 10) || 0)}
-                    className="input-cozy input-cozy-number w-20 text-sm text-center"
-                  />
-                </div>
+                {/* Temp HP, where the campaign's system has temporary hit points */}
+                {(heldTemporaryHp || creatureTemporaryHpShown(campaign?.gameSystem, hp)) && (
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="text-xs text-stone-gray w-16 shrink-0">Temp HP:</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={hp.temp}
+                      onChange={(e) => setTempHp(parseInt(e.target.value, 10) || 0)}
+                      className="input-cozy input-cozy-number w-20 text-sm text-center"
+                    />
+                  </div>
+                )}
 
                 {/* Show HP to players toggle */}
                 <label className="flex items-center gap-2 cursor-pointer">
