@@ -25,6 +25,7 @@ import {
   fifthEditionCharacterInitiative,
   horrorD100CharacterInitiative,
   scoredStatBlockInitiative,
+  statBlockDexInitiative,
 } from './initiative';
 import type { InitiativeResolution } from './initiative';
 
@@ -135,7 +136,8 @@ const BUILT_IN_RULES: Readonly<Record<BuiltInSystemId, SystemRules>> = {
     hitDice: false,
     statBlockScale: 'percentile',
     characterInitiative: (data) => horrorD100CharacterInitiative(data),
-    statBlockInitiative: () => null,
+    // A creature is placed at its DEX, as a character is.
+    statBlockInitiative: (statBlock) => statBlockDexInitiative('HORROR_D100', statBlock),
   },
 };
 

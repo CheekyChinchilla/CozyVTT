@@ -226,6 +226,8 @@ describe('the registry entry of a package', () => {
 
     it('a creature\'s stat block settles nothing', () => {
       expect(entry.rules.statBlockInitiative({ abilities: { dex: 16 } })).toBeNull();
+      expect(entry.rules.statBlockInitiative({ gameSystem: 'HORROR_D100', abilities: { dex: 70 } })).toBeNull();
+      expect(entry.rules.statBlockInitiative({ gameSystem: entry.id, abilities: { dex: 70 } })).toBeNull();
       expect(entry.rules.statBlockInitiative(null)).toBeNull();
     });
   });

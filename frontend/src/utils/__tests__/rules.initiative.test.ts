@@ -376,4 +376,21 @@ describe('NPC stat blocks', () => {
     expect(resolveStatBlockInitiative('FIFTH_EDITION', { gameSystem: '', abilities: { dex: 14 } }))
       .toMatchObject({ expression: '1d20+2' });
   });
+
+  // A Horror d100 creature is placed by its DEX, as a character is: no dice.
+  it('places a Horror d100 creature at its DEX in a Horror d100 campaign', () => {
+    expect(resolveStatBlockInitiative('HORROR_D100', { gameSystem: 'HORROR_D100', abilities: { dex: 70 } }))
+      .toEqual({ kind: 'fixed', value: 70, label: 'DEX 70' });
+  });
+
+  it('places a Horror d100 campaign\'s stat block that names no system at its DEX, as made in that campaign', () => {
+    expect(resolveStatBlockInitiative('HORROR_D100', { abilities: { dex: 14 } }))
+      .toEqual({ kind: 'fixed', value: 14, label: 'DEX 14' });
+  });
+
+  it('places nothing for a Horror d100 campaign\'s stat block of another system, or without a DEX', () => {
+    expect(resolveStatBlockInitiative('HORROR_D100', { gameSystem: 'FIFTH_EDITION', abilities: { dex: 14 } })).toBeNull();
+    expect(resolveStatBlockInitiative('HORROR_D100', { gameSystem: 'HORROR_D100', abilities: {} })).toBeNull();
+    expect(resolveStatBlockInitiative('HORROR_D100', null)).toBeNull();
+  });
 });
