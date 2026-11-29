@@ -1129,6 +1129,7 @@ every write — see [Stat block validation](#stat-block-validation).
 | `skills` | object | Optional. Same shape as `savingThrows`, but up to 999 when `gameSystem` is `HORROR_D100` (its skills are percentages) |
 | `proficiencies` | object | Optional. Why each total is what it is — see below |
 | `gameSystem` | string | Optional. The system the stat block was written for; it sets the bounds on `abilities` and `skills` |
+| `values` | object | Optional. A creature of an installed game system package: its parts by the ids of the package's `creatures` block. Taken only when `gameSystem` names a package the server holds that has the block, each value held to its part and anything else dropped; on any other stat block it answers `400` |
 
 `savingThrows` and `skills` keys are **not enumerated**, because the stat block is
 shared across systems: 5E uses the six ability keys (`str`…`cha`), Fantasy

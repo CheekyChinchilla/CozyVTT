@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { MAX_PROFICIENCY_BONUS } from '../utils/rules/fifthEdition';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from './statBlockLimits';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
+import { heldPackage } from '../game-systems/registry';
 
 /**
  * Storage bounds for any save or skill bonus. A Horror d100 creature's
@@ -63,6 +64,27 @@ const MAX_KEY_LENGTH = STAT_BLOCK_LIMITS.maxBonusKeyLength;
  */
 export const MAX_STAT_BLOCK_LENGTH = 64 * 1024;
 export const MAX_EXTRA_STAT_BLOCK_KEYS = 20;
+
+/** What a stat block holding `values` is refused with when nothing reads them. */
+export const STAT_BLOCK_VALUES_REFUSED =
+  'A stat block holds values only when it names an installed game system that describes creatures.';
+
+/** Whether `value` is an object made as JSON makes one: no list, and no prototype but an object's own. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * The schema of the values a creature of the package `gameSystem` keeps:
+ * that of a package the registry holds with a `creatures` block, enabled
+ * or not; null for a built-in system, no system, and any other package.
+ */
+function creatureValuesSchema(gameSystem: string | undefined): z.ZodType | null {
+  const held = heldPackage(gameSystem);
+  return held?.entry.creatures?.valuesSchema ?? null;
+}
 
 export interface StatBlockSchemaOptions {
   /** Max entries in each of traits/actions/bonusActions/reactions/legendaryActions. */
@@ -173,7 +195,7 @@ export function createNpcStatBlockSchema(options: StatBlockSchemaOptions) {
   const shape = {
     ac: z.number().int().min(0).max(99),
     // Optional: stat blocks created before HP tracking have neither field
-    hpMax: z.number().int().min(1).max(99999).optional(),
+    hpMax: z.number().int().min(1).max(STAT_BLOCK_LIMITS.maxHitPoints).optional(),
     hitDice: z.string().max(STAT_BLOCK_LIMITS.maxHitDiceLength).optional(),
     speed: z.string().max(options.maxSpeedLength),
     // TODO(creatures): a Horror d100 creature has eight characteristics
@@ -224,6 +246,11 @@ export function createNpcStatBlockSchema(options: StatBlockSchemaOptions) {
       .optional()
       .transform((named) => normaliseGameSystem(named) ?? named),
     notes: z.string().max(STAT_BLOCK_LIMITS.maxNotesLength).optional(),
+    // A creature of a game system package keeps its numbers and texts here,
+    // by the ids of the package's creature parts. Taken as an object here and
+    // held to the package after (below): never read as a record, which would
+    // copy every key the request sent into a new object.
+    values: z.custom<Record<string, unknown>>(isPlainObject, { message: 'Values must be an object.' }).optional(),
   };
   const named = new Set(Object.keys(shape));
 
@@ -251,6 +278,23 @@ export function createNpcStatBlockSchema(options: StatBlockSchemaOptions) {
           message: `Stat block is too large (${Math.round(options.maxStoredLength / 1024)} KB maximum)`,
         });
       }
+    })
+    // A creature's values are held to the package the stat block names, which
+    // keeps only its creature parts: a computed field, any other key and a
+    // key named for what every object has are left out of what is stored.
+    .transform((block, ctx) => {
+      if (block.values === undefined) return block;
+      const schema = creatureValuesSchema(block.gameSystem);
+      if (schema === null) {
+        ctx.issues.push({ code: 'custom', message: STAT_BLOCK_VALUES_REFUSED, path: ['values'], input: block.values });
+        return z.NEVER;
+      }
+      const values = schema.safeParse(block.values);
+      if (!values.success) {
+        for (const issue of values.error.issues) ctx.issues.push({ code: 'custom', message: issue.message, path: ['values', ...issue.path], input: block.values });
+        return z.NEVER;
+      }
+      return { ...block, values: values.data as Record<string, unknown> };
     });
 }
 

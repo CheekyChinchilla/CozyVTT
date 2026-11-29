@@ -1449,6 +1449,23 @@ describe('a game system package, as both projects describe it', () => {
   });
 });
 
+describe('a creature\'s stat block, as the server checks it and the page types it', () => {
+  it('has, in the page\'s NpcStatBlock, every key the stat block schema names and no other', () => {
+    const mismatches = sheetTypeMismatches([{
+      label: 'stat block',
+      schemaModule: 'backend/src/validators/statBlock',
+      schemaExport: 'NpcStatBlockSchema',
+      typeModule: 'frontend/src/types/index',
+      typeExport: 'NpcStatBlock',
+    }]);
+    // The schema lets keys it does not name through (MAX_EXTRA_STAT_BLOCK_KEYS), so its input is also a
+    // record; the page types only the keys the schema names.
+    const passedThrough = '(the sheet): one side is a record, the other is not';
+    expect(mismatches['stat block']).toContain(passedThrough);
+    expect(mismatches['stat block'].filter((mismatch) => mismatch !== passedThrough)).toEqual([]);
+  });
+});
+
 describe('what the administrator\'s game system routes answer, as the server writes it and the Admin Panel reads it', () => {
   const client = read('frontend/src/types/adminGameSystems.ts');
   const changes = read('backend/src/game-systems/packageChanges.ts');

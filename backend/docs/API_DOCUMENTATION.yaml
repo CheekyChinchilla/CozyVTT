@@ -9228,6 +9228,13 @@ paths:
                     stat block, as stored JSON, may be at most 64 KB
                     (65,536 characters); a larger one answers 400 (`Stat
                     block is too large`).
+                    `values`, an object of an installed package's creature parts by
+                    id, is kept only when the stat block's `gameSystem` names a
+                    package the server holds with a `creatures` block, each value
+                    held to its part and anything the package does not name dropped;
+                    otherwise it answers 400 (`statBlock.values: A stat block holds
+                    values only when it names an installed game system that
+                    describes creatures.`).
                 gameSystem:
                   type: string
                   enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
@@ -9377,6 +9384,13 @@ paths:
                     stat block, as stored JSON, may be at most 64 KB
                     (65,536 characters); a larger one answers 400 (`Stat
                     block is too large`).
+                    `values`, an object of an installed package's creature parts by
+                    id, is kept only when the stat block's `gameSystem` names a
+                    package the server holds with a `creatures` block, each value
+                    held to its part and anything the package does not name dropped;
+                    otherwise it answers 400 (`statBlock.values: A stat block holds
+                    values only when it names an installed game system that
+                    describes creatures.`).
                 gameSystem:
                   type: string
                   enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
@@ -14737,6 +14751,13 @@ components:
             unknown keys are kept, and more answer 400. The whole stat block,
             as stored JSON, may be at most 64 KB (65,536 characters); a larger
             one answers 400 (`Stat block is too large`).
+            `values`, an object of an installed package's creature parts by
+            id, is kept only when the stat block's `gameSystem` names a
+            package the server holds with a `creatures` block, each value
+            held to its part and anything the package does not name dropped;
+            otherwise it answers 400 (`statBlock.values: A stat block holds
+            values only when it names an installed game system that
+            describes creatures.`).
         creatureTemplateId:
           type: string
           format: uuid
@@ -14830,6 +14851,8 @@ components:
             `speed`, `abilities`, `traits`, `actions`. `hpMax` seeds the hit points
             of tokens placed from this creature (defaults to 10 when absent, as on
             stat blocks saved before hit points were tracked).
+            A package creature's stat block also carries `values`, its parts by
+            the ids of the package's `creatures` block.
         size:
           type: object
           properties:
