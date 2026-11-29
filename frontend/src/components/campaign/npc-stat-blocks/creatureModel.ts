@@ -21,17 +21,13 @@
 
 import type { NpcStatBlock } from '@/types';
 import { isGameSystem } from '@/constants/game-systems';
-import { PACKAGE_ID_PATTERN } from '@/constants/sheetLimits';
-import { isBuiltInSystem, systemEntry, type CreatureModel, type PackageSystemEntry } from '@/game-systems/registry';
+import { systemEntry, type CreatureModel } from '@/game-systems/registry';
 import { installedEntry } from '@/game-systems/installedSystems';
-import { namedStatBlockSystem } from '@/game-systems/statBlockSystem';
-import { normaliseGameSystem } from '@/legacy/gameSystemAliases';
+import { holdsCreatures, statBlockReading, type PackageCreatureEntry } from '@/game-systems/statBlockSystem';
 import type { AbilityKey } from '@/utils/rules/fifthEdition';
-import type { PackageCreatures, SystemPackage } from '@/utils/rules/packageDefinition';
-import type { PackageSheet } from '@/utils/rules/packageSheet';
 import { creatureHitPointMaximum } from '@/utils/rules/packageCreatures';
 
-export type { CreatureModel };
+export type { CreatureModel, PackageCreatureEntry };
 
 /** The model for a campaign's game system; 5E's for an unknown or unset one, as `buildNpcRolls` treats it. */
 export function creatureModel(gameSystem: string | null | undefined): CreatureModel {
@@ -61,35 +57,13 @@ export function withGameSystem<T extends Partial<NpcStatBlock>>(statBlock: T, ga
   return isGameSystem(gameSystem) ? { ...statBlock, gameSystem } : statBlock;
 }
 
-/** A package's entry whose definition, with a `creatures` block, and the creatures' formulas the page holds. */
-export type PackageCreatureEntry = PackageSystemEntry & {
-  readonly definition: SystemPackage & { readonly creatures: PackageCreatures };
-  readonly creatureSheet: PackageSheet;
-};
-
-/** Whether the entry is a package's whose creatures the page holds. */
-export function holdsCreatures(entry: PackageSystemEntry | undefined): entry is PackageCreatureEntry {
-  return entry !== undefined && entry.creatureModel === 'package' && entry.definition?.creatures !== undefined && entry.creatureSheet !== null;
-}
-
 /**
- * The package a stat block's label names: a label that is no game system
- * CozyVTT ships, nor the value one had before 1.7.0, and is written as a
- * package's id is. Null for any other label, and for none.
- */
-function namedPackage(statBlock: Pick<NpcStatBlock, 'gameSystem'> | null | undefined): string | null {
-  const label = statBlock?.gameSystem;
-  if (typeof label !== 'string' || isBuiltInSystem(label) || normaliseGameSystem(label) !== undefined) return null;
-  return PACKAGE_ID_PATTERN.test(label) ? label : null;
-}
-
-/**
- * How the creature editors edit a stat block, asked by the system it is read
- * as (its label, else the campaign's; statBlockSystem):
+ * How the creature editors edit a stat block, as it is read
+ * (statBlockReading in game-systems/statBlockSystem.ts):
  * - `system`: by the editors of a system CozyVTT ships, as `system`, which
- *   is null where neither the label nor the campaign names one the page
- *   knows (edited as 5E, named for none). A package without a `creatures`
- *   block, or before its definition is held, is edited as no system's.
+ *   is null where nothing the page reads names one (edited as 5E, named
+ *   for none): an unlabelled block in a campaign with no system or of a
+ *   package, and one labelled with a package held without creatures.
  * - `package`: by the package's own editor.
  * - `notHeld`: not at all. The label names a package whose definition the
  *   page does not hold, whatever the campaign, or one held without a
@@ -106,16 +80,8 @@ export function statBlockEditing(
   campaignSystem: string | null | undefined,
   statBlock: Pick<NpcStatBlock, 'gameSystem' | 'values'> | null | undefined
 ): StatBlockEditing {
-  const named = namedPackage(statBlock);
-  if (named !== null) {
-    const entry = installedEntry(named);
-    if (holdsCreatures(entry)) return { kind: 'package', entry };
-    if (entry?.definition != null && statBlock?.values === undefined) return { kind: 'system', system: named };
-    return { kind: 'notHeld', id: named };
-  }
-  const system = namedStatBlockSystem(campaignSystem, statBlock);
-  const entry = installedEntry(system);
-  return holdsCreatures(entry) ? { kind: 'package', entry } : { kind: 'system', system };
+  const reading = statBlockReading(campaignSystem, statBlock);
+  return reading.kind === 'builtIn' ? { kind: 'system', system: reading.named ? reading.system : null } : reading;
 }
 
 /** The six scores every stat block holds, at 10. */

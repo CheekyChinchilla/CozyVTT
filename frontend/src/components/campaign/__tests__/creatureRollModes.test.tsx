@@ -4,9 +4,10 @@
  * the initiative tracker's. They are those of the system the creature's
  * stat block belongs to: the one its label names, where the page holds it,
  * and the campaign's otherwise. 5E's and Fantasy d20's own, none in Horror
- * d100, an installed package's where it allows advantage, and 5E's for an
- * unlabelled block in a campaign with no system or one CozyVTT does not
- * know, whose stat blocks are 5E's.
+ * d100, an installed package's creature's where it allows advantage, and
+ * 5E's for an unlabelled block in a campaign with no system, one CozyVTT
+ * does not know, or an installed package, whose unlabelled stat blocks are
+ * 5E's.
  *
  * The map's stand-ins are those of MapCanvasPreparing.test.tsx, the
  * tracker's those of InitiativeTrackerMenu.test.tsx, sharing one campaign.
@@ -141,10 +142,15 @@ const CAMPAIGNS: ReadonlyArray<[string, string | null, string[] | null, string |
   ['no system', null, STANDARD, '2d20kh1+3'],
   ['a system CozyVTT does not know', 'SOMETHING_ELSE', STANDARD, '2d20kh1+3'],
   ['an installed package that allows advantage', ADVANTAGE_PACKAGE, STANDARD, '2d20kh1+3'],
-  ['an installed package that does not', PLAIN_PACKAGE, null, '1d20+3'],
+  ['an installed package that does not', PLAIN_PACKAGE, STANDARD, '2d20kh1+3'],
 ];
 
-/** The value the campaign holds, with the package held as the page holds it once its definition has come. */
+/**
+ * The value the campaign holds, with the package held as the page holds it
+ * once its definition has come. An unlabelled stat block there is a 5E
+ * one, made before the package had creatures, and has 5E's roll modes; a
+ * package creature's are in packageCreatureRolls.test.tsx.
+ */
 function campaignSystem(given: string | null): string | null {
   if (given !== ADVANTAGE_PACKAGE && given !== PLAIN_PACKAGE) return given;
   const definition = examplePackage();
@@ -254,10 +260,11 @@ describe.each(PATHS)('a labelled creature\'s roll modes from %s', (_path, open) 
   });
 });
 
-describe('a creature\'s Roll... in a campaign of an installed package', () => {
+describe('a package creature\'s Roll... in its campaign', () => {
   it('offers the roll modes once the page holds the definition, where the package allows advantage', () => {
     holdListedSystems([exampleRow()]);
-    render(<NpcRollPicker token={sprite} gameSystem={EXAMPLE_ID} onRoll={vi.fn()} onClose={() => undefined} anchorX={0} anchorY={0} />);
+    const creature: Token = { ...sprite, statBlock: { ...marshSprite, gameSystem: EXAMPLE_ID, values: { grit: 60 } } };
+    render(<NpcRollPicker token={creature} gameSystem={EXAMPLE_ID} onRoll={vi.fn()} onClose={() => undefined} anchorX={0} anchorY={0} />);
     expect(offeredModes()).toBeNull();
 
     const definition = examplePackage();

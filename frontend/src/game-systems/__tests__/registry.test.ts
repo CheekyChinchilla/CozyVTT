@@ -3,6 +3,7 @@
  * system, with the answers the page shows and plays by, and the rolls of
  * each system's sheet beside it.
  */
+import type { NpcStatBlock } from '@/types';
 import { describe, it, expect, expectTypeOf, vi } from 'vitest';
 import type { CharacterData } from '@/types';
 import { GameSystem } from '@/types/gameSystem';
@@ -276,11 +277,12 @@ describe('whichever file is loaded first', () => {
       expect(getCharacterRolls(id, { sections: [] }).hitDice).toEqual([]);
     }
     const { creatureRolls } = await import('../creatureRolls');
+    const { statBlockReading } = await import('../statBlockSystem');
     const { buildNpcRolls } = await import('@/utils/npcRolls');
-    const block = { ac: 10, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } };
+    const block: NpcStatBlock = { ac: 10, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } };
     for (const id of ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100', null]) {
-      expect(creatureRolls(id, block).abilities).toHaveLength(6);
-      expect(buildNpcRolls(block, id)).toEqual(creatureRolls(id, block));
+      expect(creatureRolls(statBlockReading(id, block), block).abilities).toHaveLength(6);
+      expect(buildNpcRolls(block, id)).toEqual(creatureRolls(statBlockReading(id, block), block));
     }
     expect(constants.diagonalRuleNote('flat')).toBe('5E default');
   });
@@ -302,13 +304,15 @@ describe('the rolls of a sheet', () => {
 describe('the rolls of a creature\'s stat block', () => {
   it('are each system\'s own, and 5E\'s for no system or a value that is no system', async () => {
     const { creatureRolls } = await import('../creatureRolls');
-    const block = { ac: 12, speed: '30 ft.', abilities: { str: 16, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, savingThrows: { will: 4 } };
-    const saves = (system: string | null | undefined) => creatureRolls(system, block).savingThrows.map((roll) => roll.label);
+    const { statBlockReading } = await import('../statBlockSystem');
+    const block: NpcStatBlock = { ac: 12, speed: '30 ft.', abilities: { str: 16, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, savingThrows: { will: 4 } };
+    const rollsIn = (system: string | null | undefined) => creatureRolls(statBlockReading(system, block), block);
+    const saves = (system: string | null | undefined) => rollsIn(system).savingThrows.map((roll) => roll.label);
     const fifthEdition = ['Strength Save +3', 'Dexterity Save +0', 'Constitution Save +0', 'Intelligence Save +0', 'Wisdom Save +0', 'Charisma Save +0'];
     expect(saves('FIFTH_EDITION')).toEqual(fifthEdition);
     expect(saves('FANTASY_D20')).toEqual(['Will +4']);
-    expect(creatureRolls('HORROR_D100', block).savingThrows).toEqual([]);
-    expect(creatureRolls('HORROR_D100', block).abilities[0]).toEqual({
+    expect(rollsIn('HORROR_D100').savingThrows).toEqual([]);
+    expect(rollsIn('HORROR_D100').abilities[0]).toEqual({
       label: 'Effort (STR×5, target: 80%)', expression: '1d100', purpose: 'Effort (STR×5) — target: 80%', supportsAdvantage: false,
     });
     for (const value of NOT_SYSTEMS) expect(saves(value)).toEqual(fifthEdition);
@@ -316,26 +320,29 @@ describe('the rolls of a creature\'s stat block', () => {
 
   it('are offered in the roll modes of the system the stat block belongs to: 5E\'s for no system or a value that is no system', async () => {
     const { creatureRollModes } = await import('../creatureRolls');
+    const { statBlockReading } = await import('../statBlockSystem');
+    const modesIn = (system: string | null | undefined) => creatureRollModes(statBlockReading(system, {}));
     const standard = { normal: 'Normal', advantage: 'Advantage', disadvantage: 'Disadvantage' };
-    expect(creatureRollModes('FIFTH_EDITION')).toEqual(standard);
-    expect(creatureRollModes('FANTASY_D20')).toEqual({ normal: 'Normal', advantage: 'Fortune', disadvantage: 'Misfortune' });
-    expect(creatureRollModes('HORROR_D100')).toBeNull();
-    for (const value of NOT_SYSTEMS) expect(creatureRollModes(value)).toEqual(standard);
+    expect(modesIn('FIFTH_EDITION')).toEqual(standard);
+    expect(modesIn('FANTASY_D20')).toEqual({ normal: 'Normal', advantage: 'Fortune', disadvantage: 'Misfortune' });
+    expect(modesIn('HORROR_D100')).toBeNull();
+    for (const value of NOT_SYSTEMS) expect(modesIn(value)).toEqual(standard);
   });
 
-  it('are offered in an installed package\'s roll modes, which wait for its definition', async () => {
+  it('are offered, for a package\'s creature, in the package\'s roll modes, which wait for its definition', async () => {
     const { creatureRollModes } = await import('../creatureRolls');
+    const { statBlockReading } = await import('../statBlockSystem');
     // The module the dynamic import above loaded, which a reset earlier in the file made anew.
     const { clearInstalledSystems, holdDefinition, holdListedSystems } = await import('../installedSystems');
     const { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage } = await import('@/test/examplePackage');
     for (const advantage of [true, false]) {
       clearInstalledSystems();
       holdListedSystems([exampleRow()]);
-      expect(creatureRollModes(EXAMPLE_ID)).toBeNull();
+      expect(creatureRollModes(statBlockReading(EXAMPLE_ID, { gameSystem: EXAMPLE_ID }))).toBeNull();
       const definition = examplePackage();
       definition.dice.advantage = advantage;
       expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
-      expect(creatureRollModes(EXAMPLE_ID)).toEqual(advantage ? { normal: 'Normal', advantage: 'Advantage', disadvantage: 'Disadvantage' } : null);
+      expect(creatureRollModes(statBlockReading(EXAMPLE_ID, { gameSystem: EXAMPLE_ID }))).toEqual(advantage ? { normal: 'Normal', advantage: 'Advantage', disadvantage: 'Disadvantage' } : null);
     }
     clearInstalledSystems();
   });

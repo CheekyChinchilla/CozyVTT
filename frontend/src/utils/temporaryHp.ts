@@ -6,22 +6,21 @@
  * sheet, and its owner while a player and the GM change them
  * (character.hp.temporary), as the roster's damage buttons do. A creature's
  * are its token's, and only the GM changes a token's hit points (the token
- * update route). Only in a system whose sheet keeps temporary hit points
- * (utils/rules/hitPoints), an installed package among them where its hit
- * points have a temporary part and the page holds its definition, and only
- * where there are hit points to add them to.
+ * update route), in its campaign's system. Only in a system whose sheet
+ * keeps temporary hit points (utils/rules/hitPoints), an installed package
+ * among them where its hit points have a temporary part and the page holds
+ * its definition, and only where there are hit points to add them to.
  */
 
-import { CampaignRole, type GameSystem, type SystemId, type Token, type TokenHp } from '@/types';
+import { CampaignRole, type SystemId, type Token, type TokenHp } from '@/types';
 import type { CharacterHpInfo } from './characterHp';
 import { grantTemporaryHitPoints } from './rules/hitPoints';
 import { hitPointRules } from '@/game-systems/hitPointRules';
-import { playedBuiltInSystem } from '@/constants/game-systems';
 
 /** What Temporary HP... grants to: a character's sheet, or a creature's token. */
 export type TemporaryHpTarget =
   | { kind: 'character'; characterId: string; current: number; system: SystemId | null }
-  | { kind: 'token'; tokenId: string; hp: TokenHp; system: GameSystem | null };
+  | { kind: 'token'; tokenId: string; hp: TokenHp; system: SystemId | null };
 
 interface Viewer {
   userId: string | undefined;
@@ -63,12 +62,11 @@ export function tokenTemporaryHp(
     const character = campaign?.characters?.find((c) => c.id === token.characterId);
     return character ? characterTemporaryHp(character, characterHp[character.id], viewer) : null;
   }
-  // A campaign of a system CozyVTT no longer supports, or of an installed
-  // package, is played as one with none: a package says nothing of creatures.
-  // TODO(play): a package campaign's creature should be offered Temporary
-  // HP... by the package's hit points (hitPointRules), as Edit Token's Temp HP
-  // box is (creatureTemporaryHpShown); wave 4b's package creatures align them.
-  const system = playedBuiltInSystem(campaign?.gameSystem);
+  // By the campaign's system, as Edit Token's Temp HP box is
+  // (creatureTemporaryHpShown): an installed package's hit points once the
+  // page holds its definition, and none for a system CozyVTT no longer
+  // supports, as for no system.
+  const system = campaign?.gameSystem ?? null;
   if (viewer.role !== CampaignRole.GM || !token.hp || !hasTemporaryHp(system)) return null;
   return { kind: 'token', tokenId: token.id, hp: token.hp, system };
 }

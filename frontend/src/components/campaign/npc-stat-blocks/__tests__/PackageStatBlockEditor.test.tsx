@@ -3,9 +3,10 @@
  * `creatures` block: the creature's own parts, its hit points, the lists the
  * package names under its titles, and notes, and nothing of the 5E envelope.
  *
- * A stat block is edited as the system its label names, and as the
- * campaign's where it names none (statBlockSystem), so a 5E creature
- * borrowed into a package campaign keeps the 5E editor and its label. A
+ * A stat block is edited as it is read (statBlockReading), so a 5E creature
+ * borrowed into a package campaign keeps the 5E editor and its label, and an
+ * unlabelled one, made there before the package had creatures, is edited as
+ * a 5E one and stays unlabelled. A
  * stat block naming a package whose definition the page does not hold is
  * shown read-only: the 5E editor would write a 5E stat block over its values.
  */
@@ -140,12 +141,14 @@ describe('a package creature\'s stat block, opened in a campaign on the package'
     expect(lastEdit(onChange).reactions).toEqual(stored.reactions);
   });
 
-  it('names a stat block that named nothing for the package as it is edited', () => {
+  it('edits a stat block that names nothing as a 5E one, and leaves it unnamed: a creature made before the package had creatures', () => {
     holdExample();
-    const { gameSystem: _label, ...unnamed } = storedBlock();
+    const unnamed: NpcStatBlock = { ac: 13, speed: '30 ft.', abilities: { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 10 } };
     const { onChange } = edit(unnamed);
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Nerve' }), { target: { value: '65' } });
-    expect(lastEdit(onChange).gameSystem).toBe(EXAMPLE_ID);
+    expect(screen.queryByRole('spinbutton', { name: 'Nerve' })).toBeNull();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'STR' }), { target: { value: '12' } });
+    expect(lastEdit(onChange).gameSystem).toBeUndefined();
+    expect(lastEdit(onChange).abilities.str).toBe(12);
   });
 
   it('shows a stored value outside its part\'s bounds and keeps it while another part is edited', () => {

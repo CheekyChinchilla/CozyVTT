@@ -1018,12 +1018,13 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
   const sb = editingCreature?.statBlock;
   // Drawn again when a package's definition arrives or is dropped.
   useInstalledSystems();
-  // The system the stat block is edited as: its label's, else the
-  // campaign's (statBlockEditing). A creature of a package whose creatures
-  // the page holds is edited by the package's own editor, kept whole here;
-  // the stat block of one naming a package the page does not hold cannot be
-  // edited, and is saved exactly as stored with the creature's own fields.
-  const editing = statBlockEditing(campaignSystem, sb);
+  // How the stat block is edited, as it is read (statBlockEditing): a new
+  // creature's is the campaign's blank one, named for a package whose
+  // creatures the page holds. A creature of such a package is edited by the
+  // package's own editor, kept whole here; the stat block of one naming a
+  // package the page does not hold cannot be edited, and is saved exactly
+  // as stored with the creature's own fields.
+  const editing = statBlockEditing(campaignSystem, sb ?? blankStatBlock(campaignSystem));
   const gameSystem = editing.kind === 'system' ? editing.system : null;
   const [packageBlock, setPackageBlock] = useState<NpcStatBlock | null>(sb ?? null);
 

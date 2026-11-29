@@ -33,6 +33,7 @@ import {
 import { HORROR_D100_CHARACTERISTIC_ROLLS, horrorD100CharacteristicRoll } from './rules/horrorD100';
 import { systemEntry } from '@/game-systems/registry';
 import { creatureRolls } from '@/game-systems/creatureRolls';
+import { statBlockReading } from '@/game-systems/statBlockSystem';
 import { scoreLabel } from '@/components/campaign/npc-stat-blocks/creatureModel';
 import { horrorD100CharacteristicRollText, horrorD100SkillRollText, type RollText } from './horrorD100RollText';
 
@@ -340,8 +341,9 @@ export function systemSupportsNpcRolls(gameSystem: string | null | undefined): b
  * Build the rollable options for an NPC stat block.
  *
  * @param statBlock  The token's stat block, if it has one.
- * @param gameSystem The campaign's game system. With none, or one CozyVTT
- *                   does not know, the rolls are 5E's, which is what the
+ * @param gameSystem The campaign's game system. The stat block is read as
+ *                   game-systems/statBlockSystem.ts says (statBlockReading),
+ *                   as 5E's where nothing names a system, which is what the
  *                   stat block structure was designed around and what the
  *                   only seeded content uses.
  *
@@ -352,5 +354,5 @@ export function buildNpcRolls(
   gameSystem?: string | null
 ): CharacterRolls {
   if (!statBlock) return EMPTY_ROLLS;
-  return creatureRolls(gameSystem, statBlock);
+  return creatureRolls(statBlockReading(gameSystem, statBlock), statBlock);
 }

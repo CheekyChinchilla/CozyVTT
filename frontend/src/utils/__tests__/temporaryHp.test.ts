@@ -80,10 +80,9 @@ describe('a token', () => {
   });
 });
 
-// An installed package's character has temporary hit points where the
-// package gives its hit points' resource a temporary part, once the page
-// holds the package's definition. A creature on its campaign's map is played
-// as one with no system.
+// An installed package's character, and a creature's token in its campaign,
+// have temporary hit points where the package gives its hit points'
+// resource a temporary part, once the page holds the package's definition.
 describe('on an installed package', () => {
   afterEach(() => clearInstalledSystems());
 
@@ -115,10 +114,21 @@ describe('on an installed package', () => {
     expect(characterTemporaryHp(pc, hp(4), gm)).toBeNull();
   });
 
-  it("is not offered on a creature's token, as with no system", () => {
+  it("is offered on a creature's token where the package's hit points have temporary points, as Edit Token's box is", () => {
     hold(true);
-    expect(tokenTemporaryHp(token(), { gameSystem: EXAMPLE_ID, characters: [] }, {}, gm)).toBeNull();
+    expect(tokenTemporaryHp(token(), { gameSystem: EXAMPLE_ID, characters: [] }, {}, gm))
+      .toEqual({ kind: 'token', tokenId: 'tok-1', hp: hp(3), system: EXAMPLE_ID });
+    expect(tokenTemporaryHp(token(), { gameSystem: EXAMPLE_ID, characters: [] }, {}, { userId: 'alice', role: CampaignRole.PLAYER })).toBeNull();
     expect(tokenTemporaryHp(token(), { gameSystem: null, characters: [] }, {}, gm)).toBeNull();
+  });
+
+  it("is not offered on a creature's token where they have none, nor while the definition is not held", () => {
+    hold(false);
+    expect(tokenTemporaryHp(token(), { gameSystem: EXAMPLE_ID, characters: [] }, {}, gm)).toBeNull();
+    expect(creatureTemporaryHpShown(EXAMPLE_ID, hp(0))).toBe(false);
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
+    expect(tokenTemporaryHp(token(), { gameSystem: EXAMPLE_ID, characters: [] }, {}, gm)).toBeNull();
   });
 });
 
