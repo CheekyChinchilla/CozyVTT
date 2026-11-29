@@ -69,11 +69,15 @@ export const MAX_EXTRA_STAT_BLOCK_KEYS = 20;
 export const STAT_BLOCK_VALUES_REFUSED =
   'A stat block holds values only when it names an installed game system that describes creatures.';
 
-/** Whether `value` is an object made as JSON makes one: no list, and no prototype but an object's own. */
+/**
+ * Whether `value` is an object made as JSON makes one: no list, and no
+ * prototype but a plain object's own, of whichever realm made it (a copy
+ * made by structuredClone may come from another), or none.
+ */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
+  return prototype === null || (typeof prototype === 'object' && Object.getPrototypeOf(prototype) === null);
 }
 
 /**
@@ -291,7 +295,14 @@ export function createNpcStatBlockSchema(options: StatBlockSchemaOptions) {
       }
       const values = schema.safeParse(block.values);
       if (!values.success) {
-        for (const issue of values.error.issues) ctx.issues.push({ code: 'custom', message: issue.message, path: ['values', ...issue.path], input: block.values });
+        // Each issue as the values' schema gave it (its code, origin and
+        // limit), under `values`, so a caller that cuts what is too long (the
+        // campaign importer) can cut it here too. A parsed issue no longer
+        // carries the type of its input, which a raw one is typed by.
+        for (const issue of values.error.issues) {
+          const raw: z.core.$ZodRawIssue = { ...issue, path: ['values', ...issue.path] } as z.core.$ZodRawIssue;
+          ctx.issues.push(raw);
+        }
         return z.NEVER;
       }
       return { ...block, values: values.data as Record<string, unknown> };

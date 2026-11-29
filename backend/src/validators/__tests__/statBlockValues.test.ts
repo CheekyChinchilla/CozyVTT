@@ -100,10 +100,13 @@ describe('a package creature\'s values in its stat block', () => {
   });
 
   it('refuses values that are no object, and an empty object is kept', () => {
-    for (const odd of [[], 'grit', 7, null, true]) {
+    for (const odd of [[], 'grit', 7, null, true, new Date(0), new Map([['grit', 60]])]) {
       expect(refused(block({ values: odd })).map((issue) => issue.path)).toEqual(['values']);
     }
     expect(stored(block({ values: {} })).values).toEqual({});
+    // An object with no prototype, and a copy from another realm (structuredClone's), are plain objects too.
+    expect(stored(block({ values: Object.assign(Object.create(null) as object, { grit: 60 }) })).values).toEqual({ grit: 60 });
+    expect(stored(block({ values: structuredClone({ grit: 60 }) })).values).toEqual({ grit: 60 });
   });
 
   it('counts the values towards the most a stat block may hold', () => {
