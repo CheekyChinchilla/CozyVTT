@@ -38,6 +38,11 @@ class Namespace {
     if (!this.refuse(id, path)) this.first.set(id, pathText(path));
   }
 
+  /** Takes `id` at `path` when the namespace has it not, refusing nothing. */
+  hold(id: string, path: PackagePath): void {
+    if (!this.first.has(id)) this.first.set(id, pathText(path));
+  }
+
   /** Refuses `id` at `path` when the namespace has it, without taking it; whether it did. */
   refuse(id: string, path: PackagePath): boolean {
     const earlier = this.first.get(id);
@@ -149,11 +154,16 @@ function checkCreatureIds(definition: SystemPackage, issues: Issues): void {
     ids.take(section.id, [...path, 'id']);
     if (section.type === 'group') section.fields.forEach((field, index) => ids.take(field.id, [...path, 'fields', index, 'id']));
   });
-  // A lookup that is no id, or that has the id of a part of the sheet, is refused among the sheet's already.
+  // Each lookup is in the creature's namespace too, as in the sheet's: a
+  // creature's part or column has none of their ids. A lookup that is
+  // no id, or that has the id of a part of the sheet, is refused among the
+  // sheet's already, so it is held here without a second refusal.
   const sheetIds = new Set(packageParts(definition).map(({ part }) => part.id));
   for (const section of definition.sheet.sections) sheetIds.add(section.id);
   for (const id of Object.keys(definition.lookups ?? {})) {
-    if (packageIdProblem(id) === null && !sheetIds.has(id)) ids.refuse(id, ['lookups', id]);
+    if (packageIdProblem(id) !== null) continue;
+    if (sheetIds.has(id)) ids.hold(id, ['lookups', id]);
+    else ids.take(id, ['lookups', id]);
   }
   sections.forEach((section, at) => {
     if (section.type !== 'table') return;

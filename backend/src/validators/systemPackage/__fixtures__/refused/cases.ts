@@ -928,6 +928,10 @@ export const REFUSED: RefusedCase[] = [
     put(pkg, `${CREATURE_TABLE}.columns.1.id`, 'grit');
     put(pkg, `${CREATURE_TABLE}.rowRoll.target`, 'grit');
   }, [[`${CREATURE_TABLE}.columns.1.id`, `The id "grit" is already used at ${CREATURE_FIELDS}.0.id.`]]),
+  changed('a creature column with the id of a lookup', (pkg) => {
+    put(pkg, `${CREATURE_TABLE}.columns.1.id`, 'strain_table');
+    put(pkg, `${CREATURE_TABLE}.rowRoll.target`, 'strain_table');
+  }, [[`${CREATURE_TABLE}.columns.1.id`, 'The id "strain_table" is already used at lookups.strain_table.']]),
   changed('bad id: a creature field', (pkg) => put(pkg, `${CREATURE_FIELDS}.2.id`, 'Nerve'), [[`${CREATURE_FIELDS}.2.id`, BAD_ID]]),
   changed('reserved id: a creature section', (pkg) => put(pkg, `${CREATURE_TABLE}.id`, 'retired'), [[`${CREATURE_TABLE}.id`, RESERVED_ID]]),
   changed('a creature section with the id or', (pkg) => put(pkg, `${CREATURE_TABLE}.id`, 'or'), [[`${CREATURE_TABLE}.id`, WORD_ID]]),
