@@ -449,6 +449,14 @@
       ]
     },
     {
+      "method": "GET",
+      "path": "/api/admin/game-systems/:id/removal",
+      "handlers": [
+        "installedPackage",
+        "<anonymous>"
+      ]
+    },
+    {
       "method": "DELETE",
       "path": "/api/admin/game-systems/:id",
       "handlers": [

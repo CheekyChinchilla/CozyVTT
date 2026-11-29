@@ -14788,7 +14788,7 @@ components:
             gameSystem: { type: string, minLength: 1, maxLength: 100, description: The removed package's id. }
             name: { type: string, maxLength: 200 }
             version: { type: string, maxLength: 100 }
-            convertedAt: { type: string, format: date-time }
+            convertedAt: { type: string, maxLength: 100, description: When it was converted, as an ISO timestamp the server writes. }
         sections:
           type: array
           maxItems: 100

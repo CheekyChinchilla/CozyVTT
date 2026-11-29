@@ -119,7 +119,8 @@ export const flexibleConversionRecordSchema = z.object({
   gameSystem: z.string().min(1).max(SHEET_ID_MAX),
   name: z.string().max(SHEET_NAME_MAX),
   version: z.string().max(SHEET_ID_MAX),
-  convertedAt: z.iso.datetime(),
+  /** When, as the server writes it (an ISO timestamp). Not checked further: a save keeps the stored record whatever it sends. */
+  convertedAt: z.string().max(SHEET_ID_MAX),
 });
 
 export type FlexibleConversionRecord = z.infer<typeof flexibleConversionRecordSchema>;
