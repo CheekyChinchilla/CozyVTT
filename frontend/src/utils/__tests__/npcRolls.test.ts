@@ -130,6 +130,20 @@ describe('buildNpcRolls — dice the parser refuses', () => {
     const damage = buildNpcRolls(titan, 'FIFTH_EDITION').combat.filter((o) => o.purpose.startsWith('Crush Damage'));
     expect(damage.map((o) => o.expression)).toEqual(['1d6']);
   });
+
+  it('numbers the damage rolls it offers in order, leaving out the ones it refuses', () => {
+    const drake: NpcStatBlock = {
+      ...goblin,
+      actions: [{ name: 'Rend', description: 'Melee Weapon Attack: +5 to hit. Hit: 7 (2d6) slashing, plus 700 (200d6) fire, plus 3 (1d6) cold.' }],
+    };
+    const damage = buildNpcRolls(drake, 'FIFTH_EDITION').combat.filter((o) => o.purpose.startsWith('Rend Damage'));
+    expect(damage.map((o) => [o.label, o.purpose, o.expression])).toEqual([
+      ['Rend (Damage 1 2d6)', 'Rend Damage 1', '2d6'],
+      ['Rend (Damage 2 1d6)', 'Rend Damage 2', '1d6'],
+    ]);
+    const single = buildNpcRolls({ ...drake, actions: [{ name: 'Rend', description: 'Hit: 700 (200d6) fire, plus 3 (1d6) cold.' }] }, 'FIFTH_EDITION');
+    expect(single.combat.map((o) => [o.label, o.purpose])).toEqual([['Rend (Damage 1d6)', 'Rend Damage']]);
+  });
 });
 
 describe('buildNpcRolls — Fantasy d20', () => {

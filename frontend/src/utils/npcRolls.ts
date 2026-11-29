@@ -110,14 +110,13 @@ function buildCombatRolls(statBlock: NpcStatBlock, attacks = true): RollOption[]
         });
       }
 
-      // Damage rolls — every dice expression in the description, in order.
-      const dice = extractDiceExpressions(description);
-      if (dice.length === 0) continue;
+      // Damage rolls: every dice expression in the description the parser
+      // rolls, in order, numbered among themselves.
+      const dice = extractDiceExpressions(description).filter(isValidDiceExpression);
 
       // If there's an attack, the first die is typically primary damage.
       // If there's no attack (e.g. a save-for-half AoE), all dice are damage.
       dice.forEach((expr, idx) => {
-        if (!isValidDiceExpression(expr)) return;
         const suffix = dice.length > 1 ? ` ${idx + 1}` : '';
         combat.push({
           label:             `${name} (${label === 'Action' ? 'Damage' : `${label} Damage`}${suffix} ${expr})`,
