@@ -9122,11 +9122,14 @@ paths:
           in: query
           schema:
             type: string
-            enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
           description: >-
-            Filter by game system. A creature with no system recorded is
-            system-agnostic and is always included, regardless of this filter.
-            A value outside the enum answers 400.
+            Filter by game system: `FIFTH_EDITION`, `FANTASY_D20`,
+            `HORROR_D100`, or the id of the installed game system package
+            the campaign is on, enabled or disabled, while the server holds
+            it. A creature with no system recorded is system-agnostic and is
+            always included, regardless of this filter. Any other value,
+            another package's id among them, answers 400 "CozyVTT does not
+            support that game system."
         - name: limit
           in: query
           description: Clamped into 1-100; 0 or a non-number gives the default.
@@ -12165,7 +12168,7 @@ paths:
                             nullable: true
                             description: Null when no package of this id is installed.
                             type: object
-                            required: [version, checksum, enabled, changes, characters, characterTemplates, updateRefused]
+                            required: [version, checksum, enabled, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, updateRefused, refusal]
                             properties:
                               version:
                                 type: string
@@ -12183,9 +12186,30 @@ paths:
                               characterTemplates:
                                 type: integer
                                 description: Character templates on the installed system.
+                              creatures:
+                                type: integer
+                                nullable: true
+                                description: >-
+                                  Creature templates whose `gameSystem`, or whose stat block's
+                                  `gameSystem`, is the installed system. Counted, as are the
+                                  two below, only when the file removes or changes a creature
+                                  part or the installed package cannot be read; null otherwise.
+                              tokenTemplates:
+                                type: integer
+                                nullable: true
+                                description: Token templates whose stat block's `gameSystem` is the installed system.
+                              creatureTokens:
+                                type: integer
+                                nullable: true
+                                description: Tokens, on any map, whose stat block's `gameSystem` is the installed system.
                               updateRefused:
                                 type: boolean
                                 description: Whether `PUT /api/admin/game-systems/{id}` with this file would answer 409 now.
+                              refusal:
+                                type: string
+                                nullable: true
+                                enum: [unreadable, sheets, gmOnly, creatures, null]
+                                description: Why it would, the message it would answer with; null when it would not.
         '400':
           description: >-
             The request holds no file in a part named `file` (`error:
@@ -12268,8 +12292,17 @@ paths:
         through. An
         update that only adds parts, choices, columns or rows, widens
         bounds, or changes labels, order, formulas, rolls, lookups,
-        conditions or starting sheets goes through. Campaigns and creatures
-        hold no sheet and do not hold an update back. The file already
+        conditions or starting sheets goes through. The parts of a creature
+        are held the same way, in `changes.creatures`, while a stat block
+        labelled with the system is kept anywhere: a creature template whose
+        row or stat block names it (`creatures`), a token template
+        (`tokenTemplates`) or a token on any map (`creatureTokens`), counted
+        only when the file removes or changes a creature part (null
+        otherwise): 409 "This update takes away or changes parts of a
+        creature that creatures, token templates or tokens with this game
+        system's stat blocks may hold values for. Nothing was changed."
+        Campaigns hold no sheet and no creature, and do not hold an update
+        back. The file already
         installed is answered 200 with "This is the package already
         installed. Nothing was changed." A system CozyVTT ships is answered
         409. Logged to SystemLog with the id, both versions and both
@@ -12295,7 +12328,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [message, system, changes, characters, characterTemplates]
+                required: [message, system, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens]
                 properties:
                   message:
                     type: string
@@ -12308,6 +12341,15 @@ paths:
                     type: integer
                   characterTemplates:
                     type: integer
+                  creatures:
+                    type: integer
+                    nullable: true
+                  tokenTemplates:
+                    type: integer
+                    nullable: true
+                  creatureTokens:
+                    type: integer
+                    nullable: true
         '400':
           description: >-
             The file is not a package CozyVTT can read (`error: Invalid
@@ -12337,12 +12379,16 @@ paths:
         '409':
           description: >-
             Sheets are on the system and the update would alter what they
-            hold, or let everyone read a part only the GM reads now (with
-            `changes`, `characters` and `characterTemplates`); or
+            hold, or let everyone read a part only the GM reads now;
+            creatures are on it and the update would alter what they hold
+            (each with `changes`, `characters`, `characterTemplates`,
+            `creatures`, `tokenTemplates` and `creatureTokens`, the last
+            three null unless the file changes what a creature stores); or
             the installed package cannot be read, so the two cannot be
             compared (`changes: null`, "The installed package cannot be
-            read, so what this update would change for the sheets on this
-            game system cannot be worked out. Nothing was changed."); or the
+            read, so what this update would change for the characters,
+            templates and creatures on this game system cannot be worked
+            out. Nothing was changed."); or the
             system is one CozyVTT ships ("This game system is part of
             CozyVTT and cannot be changed or removed.", with no other
             field); or something that names the system is still being saved
@@ -12363,6 +12409,15 @@ paths:
                     type: integer
                   characterTemplates:
                     type: integer
+                  creatures:
+                    type: integer
+                    nullable: true
+                  tokenTemplates:
+                    type: integer
+                    nullable: true
+                  creatureTokens:
+                    type: integer
+                    nullable: true
               example:
                 error: Conflict
                 message: This update takes away or changes parts of the sheet that characters or character templates on this game system may hold values for. Nothing was changed.
@@ -12378,8 +12433,15 @@ paths:
                       changes:
                         - kind: bounds
                   gmOnlyChanged: []
+                  creatures:
+                    added: []
+                    removed: []
+                    changed: []
                 characters: 3
                 characterTemplates: 0
+                creatures: null
+                tokenTemplates: null
+                creatureTokens: null
         '429':
           $ref: '#/components/responses/GameSystemPackageBusy'
         '500':
@@ -15602,7 +15664,7 @@ components:
         that is a table, a list, a long text or a resource; each has an id
         of its own on a sheet. Null when the installed package cannot be
         read.
-      required: [added, removed, changed, gmOnlyChanged]
+      required: [added, removed, changed, gmOnlyChanged, creatures]
       properties:
         added:
           type: array
@@ -15708,6 +15770,30 @@ components:
                 type: string
               gmOnly:
                 type: boolean
+        creatures:
+          type: object
+          description: >-
+            The same for the parts of a creature (the package's `creatures`
+            block, whose values a stat block keeps), each entry shaped as in
+            the list of the same name above. A block the file adds gives
+            each of its parts as added; one it takes away, each as removed.
+            A removed or changed part here holds an update back while a
+            creature template, token template or token carries a stat block
+            labelled with the system, or a creature template's row names it.
+          required: [added, removed, changed]
+          properties:
+            added:
+              type: array
+              items:
+                type: object
+            removed:
+              type: array
+              items:
+                type: object
+            changed:
+              type: array
+              items:
+                type: object
 
     GameSystemPackagePartType:
       type: string

@@ -15,10 +15,16 @@
  * anything, formulas, rolls, lookups, conditions, starting sheets, defaults,
  * a bound made wider, and an option, column, row, field or section added.
  *
+ * The parts of a creature (the package's `creatures` block, whose values a
+ * stat block keeps) are compared the same way, apart from the sheet's,
+ * since a creature's ids may repeat the sheet's: a block added gives parts
+ * added, and a block taken away takes every part of it away.
+ *
  * Ids are compared in Maps and Sets, never as the keys of an object.
  */
 
 import { packageNumberBounds, packageResourceStores } from '../utils/rules/packageSheet';
+import { creatureSheetDefinition } from '../utils/rules/packageCreatures';
 import type {
   PackageColumn, PackageField, PackageOption, PackageSection, PackageTableSection, SystemPackage,
 } from '../utils/rules/packageDefinition';
@@ -65,6 +71,13 @@ export interface PackagePartChanged extends PackagePartRef {
   changes: StoredShapeChange[];
 }
 
+/** The parts of a creature added, taken away and changed, each list as the sheet's is. A creature has no part only the GM reads. */
+export interface CreaturePartsReport {
+  added: PackagePartRef[];
+  removed: PackagePartRemoved[];
+  changed: PackagePartChanged[];
+}
+
 export interface PackageChangeReport {
   /** Parts the new package has and the old did not, in the new package's order. */
   added: PackagePartRef[];
@@ -74,6 +87,8 @@ export interface PackageChangeReport {
   changed: PackagePartChanged[];
   /** Parts of both that only the GM reads now (`true`), or that everyone now reads (`false`). Nothing stored changes; the second shows players what a GM wrote. */
   gmOnlyChanged: { id: string; gmOnly: boolean }[];
+  /** The same for the parts of a creature, whose values a stat block keeps. */
+  creatures: CreaturePartsReport;
 }
 
 /** Every part of the sheet with an id of its own, by that id, in the package's order. The first of an id is the one a sheet holds. */
@@ -171,11 +186,22 @@ function shapeChanges(before: SheetPart, after: SheetPart, becomesName: boolean)
   }
 }
 
-/** What replacing `before` with `after` changes for the sheets `before` stored. Both are packages the reader accepted. */
+/** What replacing `before` with `after` changes for the sheets, and the creatures, `before` stored. Both are packages the reader accepted. */
 export function packageChanges(before: SystemPackage, after: SystemPackage): PackageChangeReport {
+  const { gmOnlyChanged: _none, ...creatures } = sheetChanges(creaturesOf(before), creaturesOf(after));
+  return { ...sheetChanges(before, after), creatures };
+}
+
+/** A package's creature as a sheet of its own (rules/packageCreatures.ts); one with no parts for a package without creatures. */
+function creaturesOf(definition: SystemPackage): SystemPackage {
+  return creatureSheetDefinition(definition) ?? { ...definition, sheet: { nameField: '', sections: [] } };
+}
+
+/** What replacing `before` with `after` changes for the sheets `before` stored. */
+function sheetChanges(before: SystemPackage, after: SystemPackage): Omit<PackageChangeReport, 'creatures'> {
   const was = partsOf(before);
   const is = partsOf(after);
-  const report: PackageChangeReport = { added: [], removed: [], changed: [], gmOnlyChanged: [] };
+  const report: Omit<PackageChangeReport, 'creatures'> = { added: [], removed: [], changed: [], gmOnlyChanged: [] };
 
   for (const [id, part] of is) if (!was.has(id)) report.added.push({ id, type: part.type });
 
@@ -199,6 +225,15 @@ export function packageChanges(before: SystemPackage, after: SystemPackage): Pac
  */
 export function changesStoredSheets(report: PackageChangeReport): boolean {
   return report.changed.length > 0 || report.removed.some((part) => part.stored);
+}
+
+/**
+ * Whether the update would drop or refuse a value some stored creature may
+ * hold in its stat block: a creature part that stored one is gone, or a
+ * creature part's stored shape differs.
+ */
+export function changesStoredCreatures(report: PackageChangeReport): boolean {
+  return report.creatures.changed.length > 0 || report.creatures.removed.some((part) => part.stored);
 }
 
 /**

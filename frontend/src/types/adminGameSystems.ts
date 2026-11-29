@@ -2,7 +2,7 @@
  * What the administrator's game system routes answer (/api/admin/game-systems,
  * backend/src/routes/adminGameSystems.ts): the systems this instance holds,
  * a package file read for a preview, and what an update changes for the
- * sheets already stored.
+ * sheets and creatures already stored.
  *
  * The change report's shapes are the server's
  * (backend/src/game-systems/packageChanges.ts), written again here because
@@ -79,11 +79,18 @@ export interface PackagePartChanged extends PackagePartRef {
   changes: StoredShapeChange[];
 }
 
+export interface CreaturePartsReport {
+  added: PackagePartRef[];
+  removed: PackagePartRemoved[];
+  changed: PackagePartChanged[];
+}
+
 export interface PackageChangeReport {
   added: PackagePartRef[];
   removed: PackagePartRemoved[];
   changed: PackagePartChanged[];
   gmOnlyChanged: { id: string; gmOnly: boolean }[];
+  creatures: CreaturePartsReport;
 }
 
 /** A starting sheet of a package, as the preview answers it. */
@@ -94,6 +101,9 @@ export interface PackageStartingSheet {
   data: Record<string, unknown>;
 }
 
+/** Why an update is refused (the server's heldBack): the installed package cannot be read, or it would alter what a sheet stores, show players what only the GM reads, or alter what a creature stores. */
+export type UpdateRefusal = 'unreadable' | 'sheets' | 'gmOnly' | 'creatures';
+
 /** What a file would change for the installed package of its id. `changes` is null when the installed package cannot be read. */
 export interface InstalledComparison {
   version: string | null;
@@ -102,7 +112,11 @@ export interface InstalledComparison {
   changes: PackageChangeReport | null;
   characters: number;
   characterTemplates: number;
+  creatures: number | null;
+  tokenTemplates: number | null;
+  creatureTokens: number | null;
   updateRefused: boolean;
+  refusal: UpdateRefusal | null;
 }
 
 /** What a file the server accepted holds. */
@@ -129,4 +143,7 @@ export interface PackageUpdated {
   changes: PackageChangeReport | null;
   characters: number;
   characterTemplates: number;
+  creatures: number | null;
+  tokenTemplates: number | null;
+  creatureTokens: number | null;
 }

@@ -22,7 +22,7 @@ beforeAll(() => {
 });
 afterAll(() => holdPackages([]));
 
-const context = (report: ImportReport) => ({ remapAsset: () => null, isTokenPicture: () => false, report });
+const context = (report: ImportReport) => ({ campaignSystem: null, remapAsset: () => null, isTokenPicture: () => false, report });
 
 /** A package creature's stat block, its values over their limits. */
 const statBlock = () => ({
@@ -59,14 +59,12 @@ describe('a package creature\'s values in an archive', () => {
     expect(values?.knacks).toHaveLength(PACKAGE_MAX_CREATURE_ROWS);
   });
 
-  it('leave a creature out, with the reason, when they name a package the server does not hold', () => {
+  it('are written into a creature\'s notes, which is imported naming no game system, when they name a package the server does not hold', () => {
     const report = new ImportReport();
     const row = prepareCreature({ name: 'Harbour eel', statBlock: { ...statBlock(), gameSystem: 'not-installed' } }, context(report));
-    expect(row).toBeNull();
-    expect(report.result().skipped).toEqual([{
-      kind: 'creature',
-      name: 'Harbour eel',
-      reason: 'A stat block holds values only when it names an installed game system that describes creatures. (statBlock.values)',
-    }]);
+    expect(report.result().skipped).toEqual([]);
+    expect(row?.statBlock).not.toHaveProperty('values');
+    expect(row?.statBlock).not.toHaveProperty('gameSystem');
+    expect((row?.statBlock as { notes: string }).notes).toMatch(/^grit: 60\nknacks: knack_name x/);
   });
 });

@@ -1,7 +1,8 @@
 /**
  * A creature of a campaign on an installed game system package: it may name
  * the campaign's own package, a disabled one included, and no other; and
- * its stat block keeps values for the package's creatures, held to them.
+ * its stat block keeps values for the package's creatures, held to them;
+ * and the Creature Library's list filters by the campaign's own package.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -138,6 +139,76 @@ describe('a creature of a package campaign', () => {
     const res = await gm.post(`/api/campaigns/${campaignId}/creatures`).send(creatureOf(gameSystem, statBlockOf('FIFTH_EDITION')));
     expect(res.status).toBe(400);
     expect(res.body).toEqual(NOT_SUPPORTED);
+  });
+});
+
+describe('the Creature Library\'s list in a package campaign', () => {
+  const listed = (campaignId: string, gameSystem: string) =>
+    gm.get(`/api/campaigns/${campaignId}/creatures`).query({ gameSystem });
+  const REFUSED = { error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED };
+
+  it('filters by the campaign\'s own package: its creatures and those of no system, none of another', async () => {
+    const campaignId = await campaignOn(OWN);
+    for (const [name, gameSystem] of [['Harbour eel', OWN], ['Drift moth', null], ['Grey wolf', 'FIFTH_EDITION']] as const) {
+      await prisma.creatureTemplate.create({
+        data: { name, gameSystem, source: 'custom', statBlock: toJson(statBlockOf(gameSystem ?? 'FIFTH_EDITION')), campaignId, createdById: gmId },
+      });
+    }
+    const res = await listed(campaignId, OWN);
+    expect(res.status).toBe(200);
+    expect((res.body.creatures as { name: string }[]).map((c) => c.name)).toEqual(['Drift moth', 'Harbour eel']);
+    expect(res.body.total).toBe(2);
+  });
+
+  it('filters by the campaign\'s own package when an administrator has disabled it', async () => {
+    const campaignId = await campaignOn(DISABLED);
+    expect((await listed(campaignId, DISABLED)).status).toBe(200);
+  });
+
+  it.each([
+    ['another package the server holds', OTHER],
+    ['a package that is not installed', 'not-installed-here'],
+    ['a member of every object', 'constructor'],
+  ])('refuses %s with 400, as before', async (_name, gameSystem) => {
+    const campaignId = await campaignOn(OWN);
+    const res = await listed(campaignId, gameSystem);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual(REFUSED);
+  });
+
+  it('refuses the campaign\'s own package when the server could not load it', async () => {
+    const campaignId = await campaignOn(NOT_LOADED);
+    const res = await listed(campaignId, NOT_LOADED);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual(REFUSED);
+  });
+
+  it('refuses a package in a campaign of a built-in system or of none', async () => {
+    for (const system of ['FIFTH_EDITION', null]) {
+      const res = await listed(await campaignOn(system), OWN);
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(REFUSED);
+    }
+  });
+});
+
+describe('a token placed in a package campaign', () => {
+  it('keeps the values of the package stat block it is placed with', async () => {
+    const campaignId = await campaignOn(OWN);
+    const map = await prisma.map.create({
+      data: {
+        campaignId, name: 'Quay', imageUrl: '/api/assets/maps/placeholder', baseLayerUrl: '/api/assets/maps/placeholder',
+        width: 30, height: 30, gridSize: 50, annotations: toJson([]), wallSegments: toJson([]), tokens: toJson([]),
+      },
+    });
+    const res = await gm.post(`/api/campaigns/${campaignId}/maps/${map.id}/tokens`).send({
+      name: 'Harbour eel', imageUrl: '', position: { x: 2, y: 2 }, size: { width: 1, height: 1 }, type: 'npc',
+      hp: { current: 10, max: 10, temp: 0 }, statBlock: statBlockOf(OWN, { values: { grit: 60, knack_tens: 6 } }),
+    });
+    expect(res.status).toBe(201);
+    const stored = await prisma.map.findUniqueOrThrow({ where: { id: map.id } });
+    expect((stored.tokens as { statBlock: { gameSystem: string; values: unknown } }[]).map((token) => token.statBlock))
+      .toEqual([expect.objectContaining({ gameSystem: OWN, values: { grit: 60 } })]);
   });
 });
 

@@ -10,8 +10,10 @@ import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures_
 import { readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
-import { sheetSchemaOf } from '../packageSchema';
-import { changesStoredSheets, packageChanges, showsGmOnlyValues, type PackageChangeReport, type StoredShapeChange } from '../packageChanges';
+import { sheetSchemaOf, buildCreatureValuesSchema } from '../packageSchema';
+import {
+  changesStoredCreatures, changesStoredSheets, packageChanges, showsGmOnlyValues, type PackageChangeReport, type StoredShapeChange,
+} from '../packageChanges';
 
 type Json = { [key: string]: JsonValue };
 
@@ -99,8 +101,9 @@ const changesOf = (report: PackageChangeReport, id: string): StoredShapeChange[]
 describe('an update that changes nothing a sheet stores', () => {
   it('reports nothing for the same package', () => {
     const report = packageChanges(before, packageWith());
-    expect(report).toEqual({ added: [], removed: [], changed: [], gmOnlyChanged: [] });
+    expect(report).toEqual({ added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } });
     expect(changesStoredSheets(report)).toBe(false);
+    expect(changesStoredCreatures(report)).toBe(false);
   });
 
   it.each<[string, (pkg: Json) => void]>([
@@ -472,5 +475,130 @@ describe('a part whose stored shape changes', () => {
     expect(report.removed.map((entry) => entry.id)).toEqual(['constructor', '__proto__']);
     expect(changesOf(report, 'calling')).toEqual([{ kind: 'optionsRemoved', options: ['valueOf', 'hasOwnProperty'] }]);
     expect(packageChanges(before, odd).added.map((entry) => entry.id)).toEqual(['constructor', '__proto__']);
+  });
+});
+
+describe('the parts of a creature', () => {
+  /** The creatures block of a package file. */
+  const creatures = (pkg: Json): Json => pkg.creatures as Json;
+  const creatureSections = (pkg: Json): Json[] => creatures(pkg).sections as Json[];
+  const creaturePart = (pkg: Json, id: string): Json => {
+    for (const section of creatureSections(pkg)) {
+      if (section.id === id && section.type !== 'group') return section;
+      const found = ((section.fields as Json[] | undefined) ?? []).find((field) => field.id === id);
+      if (found) return found;
+    }
+    throw new Error(`no creature part ${id}`);
+  };
+  const creatureColumn = (pkg: Json, id: string): Json => {
+    const found = (creaturePart(pkg, 'knacks').columns as Json[]).find((entry) => entry.id === id);
+    if (!found) throw new Error(`no column ${id}`);
+    return found;
+  };
+  /** A creature select, so options can be taken away. */
+  const withTemper = (pkg: Json) => {
+    (creatureSections(pkg)[0].fields as Json[]).push({
+      id: 'temper', label: 'Temper', type: 'select', options: [{ id: 'calm', label: 'Calm' }, { id: 'wild', label: 'Wild' }],
+    });
+  };
+  const tempered = packageWith(withTemper);
+
+  /** Values every stored part of the example's creature holds. */
+  const values = { grit: 60, knack: 40, nerve: 55, temper: 'wild', knacks: [{ id: 'row-a', knack_name: 'Climb rigging', value: 70 }] };
+
+  /** Whether `stored`, which the old package keeps as it is, is kept differently or refused under the new one. */
+  function creatureAltered(from: SystemPackage, to: SystemPackage, stored: Record<string, unknown>): boolean {
+    const old = buildCreatureValuesSchema(from)?.safeParse(stored);
+    if (!old?.success || !isDeepStrictEqual(old.data, stored)) throw new Error('the old package does not keep the values as they are');
+    const next = buildCreatureValuesSchema(to)?.safeParse(old.data);
+    return next === undefined || !next.success || !isDeepStrictEqual(next.data, old.data);
+  }
+
+  it.each<[string, (pkg: Json) => void]>([
+    ['labels, titles, formulas, rolls, hit points, initiative and the lists', (pkg) => {
+      creaturePart(pkg, 'grit').label = 'Sinew';
+      creaturePart(pkg, 'knacks').title = 'Tricks';
+      creaturePart(pkg, 'knack_tens').formula = 'ceil(knack / 10)';
+      delete creaturePart(pkg, 'grit').roll;
+      creatures(pkg).hitPoints = { label: 'Stamina', max: 12 };
+      creatures(pkg).initiative = { kind: 'roll', expression: '1d6 + {knack_tens}' };
+      creatures(pkg).texts = [{ list: 'traits', title: 'Ways' }];
+    }],
+    ['wider bounds and more options', (pkg) => {
+      creaturePart(pkg, 'grit').max = 400;
+      creatureColumn(pkg, 'value').min = -10;
+      (creaturePart(pkg, 'temper').options as Json[]).push({ id: 'sly', label: 'Sly' });
+    }],
+    ['a part and a column added', (pkg) => {
+      (creatureSections(pkg)[0].fields as Json[]).push({ id: 'heft', label: 'Heft', type: 'number' });
+      (creaturePart(pkg, 'knacks').columns as Json[]).push({ id: 'taught', label: 'Taught', type: 'boolean' });
+    }],
+  ])('%s: every stored creature is kept as it is, and nothing is held back', (_name, change) => {
+    const after = packageWith((pkg) => { withTemper(pkg); change(pkg); });
+    const report = packageChanges(tempered, after);
+    expect(report.creatures.removed).toEqual([]);
+    expect(report.creatures.changed).toEqual([]);
+    expect(changesStoredCreatures(report)).toBe(false);
+    expect(creatureAltered(tempered, after, values)).toBe(false);
+  });
+
+  it('lists a creature part added, apart from the sheet\'s, though its id is the sheet\'s', () => {
+    const report = packageChanges(before, packageWith((pkg) => {
+      (creatureSections(pkg)[0].fields as Json[]).push({ id: 'motto', label: 'Motto', type: 'text' });
+    }));
+    expect(report.creatures.added).toEqual([{ id: 'motto', type: 'text' }]);
+    expect(report.added).toEqual([]);
+    expect(changesStoredCreatures(report)).toBe(false);
+  });
+
+  it.each<[string, (pkg: Json) => void, string, StoredShapeChange[] | 'removed']>([
+    ['a table taken away', (pkg) => { creatures(pkg).sections = [creatureSections(pkg)[0]]; }, 'knacks', 'removed'],
+    ['a number whose highest is lower', (pkg) => { creaturePart(pkg, 'grit').max = 50; }, 'grit', [{ kind: 'bounds' }]],
+    ['a choice taken away', (pkg) => { creaturePart(pkg, 'temper').options = [{ id: 'calm', label: 'Calm' }]; }, 'temper', [{ kind: 'optionsRemoved', options: ['wild'] }]],
+    ['a part of another kind', (pkg) => { creaturePart(pkg, 'temper').type = 'number'; delete creaturePart(pkg, 'temper').options; }, 'temper', [{ kind: 'type', from: 'select', to: 'number' }]],
+    ['a column taken away', (pkg) => { creaturePart(pkg, 'knacks').columns = [creatureColumn(pkg, 'value')]; }, 'knacks', [{ kind: 'columnsRemoved', columns: ['knack_name'] }]],
+    ['a column of another kind', (pkg) => { Object.assign(creatureColumn(pkg, 'knack_name'), { type: 'number' }); }, 'knacks', [{ kind: 'columnType', column: 'knack_name', from: 'text', to: 'number' }]],
+    ['rows that become the package\'s', (pkg) => {
+      (creaturePart(pkg, 'knacks').columns as Json[]).unshift({ id: 'kind', label: 'Kind', type: 'label' });
+      Object.assign(creaturePart(pkg, 'knacks'), { rows: 'fixed', fixedRows: [{ id: 'climb', labels: { kind: 'Climb' } }] });
+    }, 'knacks', [{ kind: 'tableRows', from: 'free', to: 'fixed' }]],
+  ])('%s: a stored creature would be kept differently, and the report names it', (_name, change, id, expected) => {
+    const after = packageWith((pkg) => { withTemper(pkg); change(pkg); });
+    const report = packageChanges(tempered, after);
+    if (expected === 'removed') expect(report.creatures.removed).toEqual([{ id, type: 'table', stored: true }]);
+    else expect(report.creatures.changed).toEqual([{ id, type: creaturePart(exampleCopyWithTemper(), id).type, changes: expected }]);
+    expect(changesStoredCreatures(report)).toBe(true);
+    expect(changesStoredSheets(report)).toBe(false);
+    expect(creatureAltered(tempered, after, values)).toBe(true);
+  });
+
+  function exampleCopyWithTemper(): Json {
+    const pkg = exampleCopy();
+    withTemper(pkg);
+    return pkg;
+  }
+
+  it('a creatures block taken away takes every part of it away', () => {
+    const report = packageChanges(before, packageWith((pkg) => { delete pkg.creatures; }));
+    expect(report.creatures.removed).toEqual([
+      { id: 'grit', type: 'number', stored: true },
+      { id: 'knack', type: 'number', stored: true },
+      { id: 'nerve', type: 'number', stored: true },
+      { id: 'knack_tens', type: 'computed', stored: false },
+      { id: 'knacks', type: 'table', stored: true },
+    ]);
+    expect(changesStoredCreatures(report)).toBe(true);
+  });
+
+  it('a creatures block added adds its parts and holds nothing back', () => {
+    const report = packageChanges(packageWith((pkg) => { delete pkg.creatures; }), before);
+    expect(report.creatures.added.map((entry) => entry.id)).toEqual(['grit', 'knack', 'nerve', 'knack_tens', 'knacks']);
+    expect(changesStoredCreatures(report)).toBe(false);
+  });
+
+  it('a change to the sheet alone holds no creature back', () => {
+    const report = packageChanges(before, packageWith((pkg) => remove(pkg, 'motto')));
+    expect(changesStoredSheets(report)).toBe(true);
+    expect(changesStoredCreatures(report)).toBe(false);
   });
 });

@@ -24,6 +24,7 @@ import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
 import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
+import { heldPackage } from '../game-systems/registry';
 import { escapeLikePattern } from '../utils/likePattern';
 
 const router = Router({ mergeParams: true });
@@ -125,8 +126,11 @@ router.get('/', campaignGM, async (req: AuthenticatedRequest, res: Response) => 
       return res.status(400).json({ error: 'Validation Error', message: text.message });
     }
     const { search, source, cr, limit = '50', offset = '0' } = text.values;
-    // A system's value from an older version is read as its new one.
-    const system = readEnumQuery(normaliseGameSystem(req.query.gameSystem) ?? req.query.gameSystem, 'gameSystem', SUPPORTED_GAME_SYSTEMS);
+    // A system's value from an older version is read as its new one. A
+    // package is taken only when it is the campaign's own and the server
+    // holds it, enabled or not: the only package a creature here may name.
+    const asked = normaliseGameSystem(req.query.gameSystem) ?? req.query.gameSystem;
+    const system = readEnumQuery(asked, 'gameSystem', [...SUPPORTED_GAME_SYSTEMS, ...(await campaignsOwnPackage(campaignId, asked))]);
     if (!system.ok) {
       return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
     }
@@ -211,6 +215,17 @@ async function creatureSystemAllowed(gameSystem: string | null | undefined, camp
   if (gameSystem === null || gameSystem === undefined || isSupportedGameSystem(gameSystem)) return true;
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { gameSystem: true } });
   return campaign?.gameSystem === gameSystem;
+}
+
+/**
+ * The campaign's own package, as a list of one, when `asked` names it and
+ * the server holds it, enabled or not; empty for anything else. The
+ * campaign is read only for a package the server holds.
+ */
+async function campaignsOwnPackage(campaignId: string, asked: unknown): Promise<string[]> {
+  if (heldPackage(asked) === undefined) return [];
+  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { gameSystem: true } });
+  return typeof asked === 'string' && campaign?.gameSystem === asked ? [asked] : [];
 }
 
 const SYSTEM_NOT_CAMPAIGNS = { error: 'Validation Error', message: CREATURE_SYSTEM_NOT_CAMPAIGNS };
