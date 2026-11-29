@@ -78,10 +78,24 @@ export interface TableSection {
 export type FlexibleSection = StatsSection | ListSection | TextSection | TableSection;
 
 /**
+ * What the server records on a sheet it converted from a game system
+ * package that an administrator removed: the package's id, its name and
+ * version, and when. The server writes it and keeps it on every save,
+ * whatever a save sends there.
+ */
+export interface FlexibleConversionRecord {
+  gameSystem: string;
+  name: string;
+  version: string;
+  convertedAt: string;
+}
+
+/**
  * Complete flexible character data structure
  */
 export interface FlexibleCharacterData {
   sections?: FlexibleSection[];
+  converted?: FlexibleConversionRecord;
   /** Anything else a Flexible sheet holds is kept as it was stored. */
   [key: string]: unknown;
 }

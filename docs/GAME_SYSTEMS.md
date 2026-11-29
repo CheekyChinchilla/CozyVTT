@@ -119,7 +119,7 @@ A character or template with no game system has a **Flexible** sheet: a list of 
 | `text` | `value` | up to 100,000 characters |
 | `table` | `columns`: `{ id, name, width? }`; `rows`: `{ id, cells }` | at most 50 columns and 1,000 rows; `cells` maps a column id to text of up to 1,000 characters |
 
-Every section also has an `id` (1 to 100 characters), a `title` (up to 200) and an optional `collapsed`; a sheet holds at most 100 sections. Keys beside `sections` are stored as sent, since an import or a program may keep its own there and the editor sends them back. A sheet stored before these checks still loads, and its next save is checked. On the page, `initializeFlexibleData` (`frontend/src/components/character-sheets/flexible/utils/section-helpers.ts`) puts each stored section into the shape its type reads before the view or the editor sees it: a section of an unknown type is left out, a missing list is empty, and a value that is not text is shown as text or as nothing, so an old malformed sheet opens and can be saved in the checked shape.
+Every section also has an `id` (1 to 100 characters), a `title` (up to 200) and an optional `collapsed`; a sheet holds at most 100 sections. Keys beside `sections` are stored as sent, since an import or a program may keep its own there and the editor sends them back, except `converted`: the record the server writes on a sheet it converted from a removed package ([below](#when-a-package-is-removed)), which a new character or template never takes from a request and a save keeps as stored (`flexibleWithoutRecord`, `flexibleKeepingRecord` in `backend/src/game-systems/packageConversion.ts`). A sheet stored before these checks still loads, and its next save is checked. On the page, `initializeFlexibleData` (`frontend/src/components/character-sheets/flexible/utils/section-helpers.ts`) puts each stored section into the shape its type reads before the view or the editor sees it: a section of an unknown type is left out, a missing list is empty, and a value that is not text is shown as text or as nothing, so an old malformed sheet opens and can be saved in the checked shape.
 
 ---
 
@@ -1195,6 +1195,21 @@ Every caller that asks the registry for an entry handles a package's by its `kin
 **What a request may name** is decided in two steps. `GameSystemSchema` (`validators/gameSystem.ts`) lets through a system CozyVTT ships, the value an older version gave one, and the id of a package the registry holds; anything else, of any type, is refused with the one sentence that names no id. The route then asks `systemIsOffered`: a new campaign and a new template take only an enabled package, and a new character takes a disabled one only in a campaign already on it. A campaign's system is never changed to or from a package.
 
 **A sheet saved beside an update.** An update brings every sheet on the package to the new definition in its transaction, holding each row's lock while it does. A save of a package sheet (`PUT` of a character or a template with `data`) is therefore written under the row's lock and reads the stored record at that moment, and a write of a package sheet (a create, a copy, a save) reads the row's checksum inside its transaction and is undone with `409` `GAME_SYSTEM_CHANGED` when it is not the one the sheet was checked by (`holdToLoadedPackage` in `services/gameSystemAccess.ts`): a sheet checked by the definition an update has just replaced is never stored. A save that names the version it loaded is answered `409` `CHARACTER_CHANGED` before its sheet is checked, so a page opened before an update carries its edits onto the newest sheet, and nothing the update moved comes back.
+
+### When a package is removed
+
+An administrator may remove a package that campaigns, sheets and creatures are on, once they confirm with its id (`DELETE /api/admin/game-systems/:id` with `confirmId`; `GET .../removal` counts first). [GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md#when-a-package-is-removed) says what each part becomes; this is where it is done.
+
+| Piece | Where |
+|---|---|
+| A sheet as a Flexible sheet, every value kept, within the Flexible limits, and its GM-only parts as text | `sheetToFlexible` in `backend/src/game-systems/packageConversion.ts`. It never throws and never cuts: a sheet that does not fit is answered `{ ok: false }`, which only one written to the database by other means can be (`src/__tests__/helpers/largestPackageSheet.ts` is the largest a request can store) |
+| The GM's notes for a character's GM-only parts | `gmNotesFor`, the same file: one note, or several of at most `MAX_NOTE_CONTENT_LENGTH`, titled with the character's and the package's names within `MAX_NOTE_TITLE_LENGTH` |
+| A labelled stat block as one of no system | `creatureAsNoSystem`, the same file, through the shared `creatureValuesAsText`; `notesWithText` joins and cuts the notes for it and for a campaign archive's import |
+| The walk over everything on the package, counting or converting | `services/gameSystemRemoval.ts`, in the removal's transaction (`removeGameSystem` in `services/installedGameSystems.ts`), each row read once its lock is taken |
+| The record on a converted sheet | `converted` in `flexible.schema.ts`, `FlexibleConversionRecord` in `frontend/src/types/flexible-character-sheet.ts`, held together by `keepInStep.test.ts` |
+| A save of a sheet checked against a system the row has since left | Refused with `409` (`stillOnSystem` in the `PUT` of `routes/characters.ts` and `routes/characterTemplates.ts`), so the old sheet is never written over the converted one |
+
+A removal ends as every change an administrator makes does: the registry drops the entry (`reloadAfterChange`), and the campaigns it took off the package are told at the table (`tellTables` in `routes/adminGameSystems.ts`).
 
 ## Game content sources
 

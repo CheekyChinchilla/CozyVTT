@@ -11,6 +11,11 @@
  * Keys beside `sections` are kept as they are: an import or a program using
  * the API may store its own there, and the editor sends them back with every
  * save. Nothing on the page reads them.
+ *
+ * `converted` is the server's: the game system package a sheet was
+ * converted from when an administrator removed it, the package's version,
+ * and when (game-systems/packageConversion.ts). A save stores the record the
+ * stored sheet holds, whatever the request sent there, and a new sheet none.
  */
 
 import { z } from 'zod';
@@ -108,8 +113,22 @@ export const flexibleSectionSchema = z.discriminatedUnion('type', [
   tableSectionSchema,
 ]);
 
+/** The record of a sheet's conversion from a game system package that was removed. */
+export const flexibleConversionRecordSchema = z.object({
+  /** The package's id. */
+  gameSystem: z.string().min(1).max(SHEET_ID_MAX),
+  name: z.string().max(SHEET_NAME_MAX),
+  version: z.string().max(SHEET_ID_MAX),
+  convertedAt: z.iso.datetime(),
+});
+
+export type FlexibleConversionRecord = z.infer<typeof flexibleConversionRecordSchema>;
+
 export const flexibleCharacterDataSchema = z.looseObject({
   sections: z.array(flexibleSectionSchema).max(FLEXIBLE_MAX_SECTIONS).optional(),
+  converted: flexibleConversionRecordSchema.optional(),
 });
+
+export type FlexibleSection = z.infer<typeof flexibleSectionSchema>;
 
 export type FlexibleCharacterData = z.infer<typeof flexibleCharacterDataSchema>;

@@ -19,7 +19,11 @@
  * stored creature may hold in its stat block is refused while a creature
  * template, a token template or a token carries a stat block labelled with
  * the system, or a creature template's row names it (storedOnSystem).
- * A system is removed only when nothing names it. Each decision is made
+ * A system something is on is removed only once the administrator confirms
+ * with its id, and what is on it is converted first, in the removal's
+ * transaction (services/gameSystemRemoval.ts): its sheets become Flexible
+ * ones, its campaigns have no system and its creatures name none. Each
+ * decision is made
  * holding the row's lock, which a row that starts to name the system waits
  * for, so no row comes to name it between the count and the write. A stat
  * block's label is no reference and takes no lock: a creature, template or
@@ -49,6 +53,9 @@ import { definitionChecksum } from '../validators/systemPackage/canonical';
 import { NO_VALUES_MOVED, retireStoredSheets, type RetiredValueCounts } from './retiredSheetValues';
 import { PACKAGE_DESCRIPTION_MAX, PACKAGE_LABEL_MAX, PACKAGE_MAX_AUTHORS } from '../validators/game-systems/sheetLimits';
 import { reloadAfterChange } from './loadedGameSystems';
+import {
+  SheetTooLarge, convertForRemoval, countRemoval, somethingOn, type ConvertedCampaign, type RemovalCounts, type RemovalSource,
+} from './gameSystemRemoval';
 
 /** How many rows of each kind name a system. */
 export interface GameSystemCounts {
@@ -391,15 +398,6 @@ async function creatureTokenCount(db: Db, id: string): Promise<number> {
   return Number(rows[0]?.count ?? 0);
 }
 
-async function referenceCounts(db: Db, id: string): Promise<GameSystemCounts> {
-  return {
-    campaigns: await db.campaign.count({ where: { gameSystem: id } }),
-    characters: await db.character.count({ where: { gameSystem: id } }),
-    characterTemplates: await db.characterTemplate.count({ where: { gameSystem: id } }),
-    creatures: await db.creatureTemplate.count({ where: { gameSystem: id } }),
-  };
-}
-
 /** What a file would change for an installed system of its id. `changes` is null when the installed package cannot be read. */
 export interface InstalledComparison {
   version: string | null;
@@ -706,33 +704,108 @@ export async function setGameSystemEnabled(id: string, enabled: boolean): Promis
   return outcome;
 }
 
+/**
+ * How long a removal that converts what is on the package may take, in all.
+ * The bundled nginx gives a request under /api/ 60 seconds
+ * (nginx/locations.conf), and a removal may first wait up to 10 seconds for
+ * a database connection, so the answer comes before the proxy gives up and
+ * says what happened. A removal of 5,000 characters, with maps of tokens
+ * labelled with the package, takes a few seconds (gameSystemRemovalTiming.e2e.test.ts).
+ */
+export const REMOVAL_TIMEOUT_MS = 40_000;
+
+const REMOVING_TRANSACTION = { maxWait: 10_000, timeout: REMOVAL_TIMEOUT_MS } as const;
+
+/** What is on a package and what removing it would do, or null for a package that is not installed or that CozyVTT ships. */
+export interface RemovalPreview {
+  counts: RemovalCounts;
+  /** The stored package cannot be read, so what is on it cannot be converted: the GM-only values and creatures cut are not counted. */
+  unreadable: boolean;
+}
+
+/** A stored definition as what a removal converts by: the package and its formulas, read; null when it cannot be read. */
+function removalSource(definition: Prisma.JsonValue | null): RemovalSource | null {
+  const stored = storedPackage(definition);
+  if (stored === null) return null;
+  const built = packageEntry(stored);
+  return built.ok ? { definition: built.entry.definition, sheet: built.entry.sheet } : null;
+}
+
+/**
+ * What is on the package and what removing it would do, counted in one
+ * reading of the database, as the removal would convert it now. Writes
+ * nothing and takes no lock.
+ */
+export async function previewRemoval(id: string): Promise<RemovalPreview | null> {
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.installedGameSystem.findUnique({ where: { id }, select: { builtIn: true, definition: true } });
+    if (row === null || row.builtIn) return null;
+    const source = removalSource(row.definition);
+    return { counts: await countRemoval(tx, id, source), unreadable: source === null };
+  }, { ...REMOVING_TRANSACTION, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
 export type RemoveOutcome =
   | { kind: 'notFound' }
   | { kind: 'builtIn' }
   | { kind: 'busy' }
-  | { kind: 'inUse'; counts: GameSystemCounts }
-  | { kind: 'removed'; removed: PackageVersion };
+  /** Something is on the package, and no conversion was asked for. */
+  | { kind: 'inUse'; counts: RemovalCounts }
+  /** Something is on the package, and its stored definition cannot be read to convert it by. */
+  | { kind: 'unreadable' }
+  /** A sheet on it holds more than a Flexible sheet can: nothing was changed. */
+  | { kind: 'tooLarge'; counts: RemovalCounts }
+  /** The conversion ran past REMOVAL_TIMEOUT_MS: nothing was changed. */
+  | { kind: 'timedOut' }
+  /** Nothing was on it. */
+  | { kind: 'removed'; removed: PackageVersion }
+  | { kind: 'converted'; removed: PackageVersion; counts: RemovalCounts; campaigns: ConvertedCampaign[] };
 
-/** Removes a package nothing names. */
-export async function removeGameSystem(id: string): Promise<RemoveOutcome> {
+/**
+ * Removes a package. One nothing is on goes as it always has. One that
+ * something is on is converted first when `convert` (the administrator has
+ * confirmed with its id, which the route checks), in the same transaction
+ * under the row's lock (services/gameSystemRemoval.ts); without it, the
+ * answer is what is on it. A failure or a timeout part-way undoes
+ * everything.
+ */
+export async function removeGameSystem(id: string, convert: boolean): Promise<RemoveOutcome> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
   try {
-    const outcome = await changeHoldingLock(async (tx): Promise<RemoveOutcome> => {
+    const outcome = await prisma.$transaction(async (tx): Promise<RemoveOutcome> => {
       const lock = await lockSystem(tx, id);
       if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
-      const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, version: true, checksum: true } });
+      const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, version: true, checksum: true, definition: true } });
       if (row.builtIn) return { kind: 'builtIn' };
-      const counts = await referenceCounts(tx, id);
-      if (Object.values(counts).some((count) => count > 0)) return { kind: 'inUse', counts };
+      const removed = { version: row.version, checksum: row.checksum };
+      if (!(await somethingOn(tx, id))) {
+        await tx.installedGameSystem.delete({ where: { id } });
+        return { kind: 'removed', removed };
+      }
+      const source = removalSource(row.definition);
+      if (!convert) return { kind: 'inUse', counts: await countRemoval(tx, id, source) };
+      if (source === null) return { kind: 'unreadable' };
+      const { definition } = source;
+      const record = { gameSystem: id, name: definition.name, version: definition.version, convertedAt: new Date().toISOString() };
+      const { counts, campaigns } = await convertForRemoval(tx, id, source, record);
       await tx.installedGameSystem.delete({ where: { id } });
-      return { kind: 'removed', removed: { version: row.version, checksum: row.checksum } };
-    });
-    if (outcome.kind === 'removed') await reloadAfterChange(id);
+      return { kind: 'converted', removed, counts, campaigns };
+    }, REMOVING_TRANSACTION);
+    if (outcome.kind === 'removed' || outcome.kind === 'converted') await reloadAfterChange(id);
     return outcome;
   } catch (error) {
+    if (error instanceof SheetTooLarge) {
+      const preview = await previewRemoval(id);
+      return preview === null ? { kind: 'notFound' } : { kind: 'tooLarge', counts: preview.counts };
+    }
+    // The database ended the transaction for running past its time: nothing it wrote stays (changeHoldingLock).
+    if (errorCode(error) === 'P2028') return { kind: convert ? 'timedOut' : 'busy' };
     // The database's own refusal, should a row have come to name the system all the same.
-    if (errorCode(error) === 'P2003') return { kind: 'inUse', counts: await referenceCounts(prisma, id) };
+    if (errorCode(error) === 'P2003') {
+      const preview = await previewRemoval(id);
+      return preview === null ? { kind: 'notFound' } : { kind: 'inUse', counts: preview.counts };
+    }
     throw error;
   }
 }

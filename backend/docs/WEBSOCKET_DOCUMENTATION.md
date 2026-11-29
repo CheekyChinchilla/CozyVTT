@@ -79,6 +79,17 @@ Five things people expect on the socket are not there:
   `playersMayDraw` as stored. `gameSystem` is the id the campaign stores:
   one of the three systems CozyVTT ships, the id of an installed game
   system package, or `null`. A refused save sends nothing.
+- **Removing a game system package** a campaign is on is a REST call
+  (`DELETE /api/admin/game-systems/{id}` with `confirmId`, platform
+  administrators only), which converts the campaign, its characters and its
+  creatures to no game system. Once it is committed, each such campaign's
+  connected members are sent `campaign.settings.updated` with `gameSystem:
+  null` and the campaign's other settings as stored, then `roster.updated`
+  with `{ action: "gameSystem.removed", campaignId }`, which a page answers
+  by reading the roster and the campaign's characters again, and, when a
+  token on the table's map was converted, `map.changed` with that map as
+  each member may see it. A page holding a character's sheet reads it again
+  when it hears `campaign.settings.updated` with another `gameSystem`.
 - **Handing the GM's seat to another member** is a REST call
   (`PUT /api/campaigns/{campaignId}/gm`, also answered at `.../dm`, the path
   versions before 1.7.0 gave it). The campaign is then sent
@@ -1386,7 +1397,7 @@ _Sent to: map readers are every member while the map is the one the campaign is 
 | `campaign.dm.transferred` | The campaign | `campaigns.ts` |
 | `campaign.gm.transferred` | The campaign | `campaigns.ts` |
 | `campaign.role.changed` | The campaign | `campaigns.ts` |
-| `campaign.settings.updated` | The campaign | `campaigns.ts` |
+| `campaign.settings.updated` | The campaign | `adminGameSystems.ts` |
 | `character.hp.updated` | The campaign | `characters.ts` |
 | `character.updated` | Members the handler picks; the campaign | `utils.ts` |
 | `chat.message` | Members the handler picks | `chat.ts` |

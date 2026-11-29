@@ -783,9 +783,9 @@ Two things to get right when adding a check of this kind:
   out. The delete looks each name up in a fresh scan, so a name outside the
   asset folders reaches nothing, and writes what it deleted to the activity
   log.
-- **Game system packages.** The eight routes under `/api/admin/game-systems`
+- **Game system packages.** The nine routes under `/api/admin/game-systems`
   (list, `POST /preview`, import, `PUT /:id`, `GET /:id/restore`,
-  `POST /:id/restore`, `PATCH /:id`, `DELETE /:id`) sit
+  `POST /:id/restore`, `PATCH /:id`, `DELETE /:id`, `GET /:id/removal`) sit
   in `routes/adminGameSystems.ts`, mounted under `/api/admin` and guarded by
   `requireAuth` and `requireAdmin` ahead of everything else, the upload
   included, as every `/api/admin` route is; the two-factor gate covers them
@@ -796,13 +796,17 @@ Two things to get right when adding a check of this kind:
   update replaced, bring every character and character template on the
   system to the new definition in their transaction, and are refused while a
   sheet is on the system and the new definition would let everyone read a
-  part only the GM reads now; a removal is refused while anything names the
-  system (`services/installedGameSystems.ts`). Each decides holding the
-  row's lock, so nothing comes to name the system in between. A value of a
-  part only the GM read that leaves a sheet stays the GM's alone
-  (`utils/gmNotes.ts`). Each import, update, restore, enable, disable and
-  removal is written to the activity log, and is loaded into the registry
-  before the route answers (`services/loadedGameSystems.ts`).
+  part only the GM reads now; a removal is refused while anything is on the
+  system, unless the administrator sends the system's id as `confirmId`:
+  then what is on it is converted first (`services/gameSystemRemoval.ts`).
+  The removal writes the GM-only parts of a character in a campaign to a
+  personal note of that campaign's GM, which only that GM reads, and never
+  to the Flexible sheet the owner reads (`services/installedGameSystems.ts`).
+  Each decides holding the row's lock, so nothing comes to name the system
+  in between. A value of a part only the GM read that leaves a sheet stays
+  the GM's alone (`utils/gmNotes.ts`). Each import, update, restore, enable,
+  disable and removal is written to the activity log, and is loaded into the
+  registry before the route answers (`services/loadedGameSystems.ts`).
 - **An account's sign-in lock.** `GET /api/users` (admins only) gives each
   user `signInLockedUntil`, when the account's lock for wrong passwords
   (`accountLoginLimiter`) or wrong sign-in codes (`mfaAccountLimiter`, both in

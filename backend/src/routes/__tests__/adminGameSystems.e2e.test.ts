@@ -1020,8 +1020,16 @@ describe('PATCH /api/admin/game-systems/:id', () => {
   });
 });
 
+/** What a removal refused for something on the system says, without the id to confirm. */
+const IN_USE = 'This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.';
+
+/** The counts of a removal with nothing on the system (packageRemoval.e2e.test.ts has the conversion). */
+const none = {
+  campaigns: 0, characters: 0, characterTemplates: 0, creatureTemplates: 0, tokenTemplates: 0, tokens: 0,
+  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, tooLarge: 0,
+};
+
 describe('DELETE /api/admin/game-systems/:id', () => {
-  const none = { campaigns: 0, characters: 0, characterTemplates: 0, creatures: 0 };
   const references: [keyof typeof none, (id: string) => Promise<() => Promise<unknown>>][] = [
     ['campaigns', async (id) => {
       const made = await prisma.campaign.create({ data: { name: 'On the package', ownerId: adminId, vibeSettings: {}, gameSystem: id } });
@@ -1035,23 +1043,19 @@ describe('DELETE /api/admin/game-systems/:id', () => {
       const made = await prisma.characterTemplate.create({ data: { name: 'Start', gameSystem: id, data: {} } });
       return () => prisma.characterTemplate.delete({ where: { id: made.id } });
     }],
-    ['creatures', async (id) => {
+    ['creatureTemplates', async (id) => {
       const made = await prisma.creatureTemplate.create({ data: { name: 'Gull', gameSystem: id, statBlock: {}, campaignId } });
       return () => prisma.creatureTemplate.delete({ where: { id: made.id } });
     }],
   ];
 
-  it.each(references)('is refused with the counts while one of the %s names the system, then removes it', async (kind, make) => {
+  it.each(references)('is refused with the counts while one of the %s names the system and no id confirms it, then removes it', async (kind, make) => {
     const id = await imported();
     const unmake = await make(id);
 
     const refused = await admin.delete(`${ROOT}/${id}`);
     expect(refused.status).toBe(409);
-    expect(refused.body).toEqual({
-      error: 'Conflict',
-      message: 'This game system is still in use. Nothing was removed.',
-      counts: { ...none, [kind]: 1 },
-    });
+    expect(refused.body).toEqual({ error: 'Conflict', message: IN_USE, counts: { ...none, [kind]: 1 } });
     expect(await stored(id)).not.toBeNull();
 
     await unmake();
@@ -1312,13 +1316,10 @@ describe('what stands in front of the routes', () => {
     const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(refusal);
     try {
       const res = await admin.delete(`${ROOT}/${id}`);
-      expect(transaction).toHaveBeenCalledTimes(1);
+      // The removal's transaction, then the reading of what is on the system for the answer.
+      expect(transaction).toHaveBeenCalledTimes(2);
       expect(res.status).toBe(409);
-      expect(res.body).toEqual({
-        error: 'Conflict',
-        message: 'This game system is still in use. Nothing was removed.',
-        counts: { campaigns: 0, characters: 0, characterTemplates: 0, creatures: 0 },
-      });
+      expect(res.body).toEqual({ error: 'Conflict', message: IN_USE, counts: none });
       expect(await stored(id)).not.toBeNull();
     } finally {
       transaction.mockRestore();

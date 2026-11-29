@@ -27,6 +27,7 @@ import {
 import { resendInitiative } from '../websocket/handlers/initiative';
 import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
+import { flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { cutText } from '../utils/cutText';
 import { readTokens, toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
@@ -297,7 +298,8 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
           validationErrors: sheetIssues(flexible.errors),
         });
       }
-      sheetData = flexible.data;
+      // A record of a conversion is written by the server alone.
+      sheetData = flexibleWithoutRecord(flexible.data);
     }
 
     // Normalize tokenImageUrl to full path if provided
@@ -761,11 +763,15 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     // A save by anyone but the GM keeps the GM's Notes as stored,
     // whatever it sent for them.
     const keepsGmNotes = data !== undefined && !isGm && hasGmNotes(character.gameSystem);
-    // Every save keeps the stored conversion record, and a package sheet's
-    // record of values no longer on the sheet, whoever saves and whatever the
-    // request sent for it, and writes none the stored sheet does not have.
+    // Every save keeps the stored conversion record (an older version's,
+    // legacy/sheetConversion.ts, or a Flexible sheet's from a removed game
+    // system package, game-systems/packageConversion.ts), and a package
+    // sheet's record of values no longer on the sheet, whoever saves and
+    // whatever the request sent for it, and writes none the stored sheet does
+    // not have.
     const sheetToStore = (storedData: Prisma.JsonValue) => {
-      const withRecord = conversion?.keepingRecord(sheetData, storedData) ?? sheetData;
+      const withRecord = conversion?.keepingRecord(sheetData, storedData)
+        ?? (sheetSystem === null ? flexibleKeepingRecord(sheetData, storedData) : sheetData);
       const withNotes = keepsGmNotes ? sheetKeepingGmNotes(character.gameSystem, withRecord, storedData) : withRecord;
       return isPackageSheet ? sheetKeepingRetired(withNotes, storedData) : withNotes;
     };

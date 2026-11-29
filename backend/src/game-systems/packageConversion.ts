@@ -1,0 +1,643 @@
+/**
+ * What a character's or template's sheet of a game system package becomes
+ * when an administrator removes the package while it is in use
+ * (services/gameSystemRemoval.ts): a Flexible sheet, the sheet of no game
+ * system, holding every value the sheet held. Its owner reads and edits it
+ * as any other Flexible sheet.
+ *
+ *   number                  a stat
+ *   resource                a stat for its current value, one for its
+ *                           maximum (the package's number, what its formula
+ *                           comes to, or the sheet's own) and one for its
+ *                           temporary points
+ *   text, longtext,         a line of text, "Label: value": a choice by its
+ *   select, boolean         option's label, a checkbox as Yes or No
+ *   a group                 a stats section of its numbers and resources,
+ *                           then a text section of the rest, each under the
+ *                           group's title
+ *   table                   a table, each column under its label, each cell
+ *                           as text; where the package fixes the rows, every
+ *                           row with its labels written in
+ *   list                    a list
+ *   longtext section        a text section
+ *   resource section        a stats section: Current, Maximum, Temporary
+ *   computed                nothing: worked out, never stored; its formula
+ *                           goes with the package, as rolls do
+ *
+ * What the sheet holds nothing for is left out, and so is a section with
+ * nothing in it. A value of a kind its part does not store, and a key the
+ * package has no part for, is kept as text. The values of the `retired`
+ * record a package update writes are a text section of their own.
+ *
+ * Parts for the GM alone are never written to the Flexible sheet, which
+ * its owner reads: they are answered as text for the campaign GM's notes
+ * (gmNotesFor), and so are the retired values that were the GM's.
+ *
+ * A Flexible sheet has limits of its own (validators/game-systems/
+ * sheetLimits.ts), and the conversion keeps within every one without
+ * dropping anything. A section holding more than one may is written as
+ * several. Past FLEXIBLE_MAX_SECTIONS sections, the text sections are
+ * written together, each part under its title; then the stats are written
+ * into that text as lines; then the lists are written together. A sheet
+ * that does not fit even then is answered as not fitting, and nothing is
+ * cut. Only a sheet written into the database by other means can be one: a
+ * request stores at most 1 MB, and the largest sheet that fits in one
+ * converts (src/__tests__/helpers/largestPackageSheet.ts).
+ *
+ * A stored sheet is a stranger's: each object is read through its own keys,
+ * and nothing here throws.
+ */
+
+import { cutText } from '../utils/cutText';
+import { creatureValuesAsText } from '../utils/rules/packageCreatures';
+import type { PackageSheetValues } from '../utils/rules/packageSheet';
+import type {
+  PackageColumn, PackageField, PackageListSection, PackageResourceMax, PackageSection, PackageTableSection, SystemPackage,
+} from '../utils/rules/packageDefinition';
+import {
+  FLEXIBLE_MAX_FIELDS, FLEXIBLE_MAX_ROWS, FLEXIBLE_MAX_SECTIONS, SHEET_ID_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX,
+} from '../validators/game-systems/sheetLimits';
+import { themeColorSchema } from '../validators/game-systems/sheetChrome';
+import {
+  flexibleConversionRecordSchema, type FlexibleCharacterData, type FlexibleConversionRecord, type FlexibleSection,
+} from '../validators/game-systems/flexible.schema';
+import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '../validators/personalNotes';
+import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
+import type { PackageSystemEntry } from './registry';
+
+/** What a converted sheet records of its conversion: the package, its name and version, and when. */
+export type ConvertedRecord = FlexibleConversionRecord;
+
+/** The key of a Flexible sheet that holds the record. */
+const RECORD_KEY = 'converted';
+
+/** The values of the parts for the GM alone, as text, and how many parts held one. */
+export interface GmOnlyValues {
+  text: string;
+  values: number;
+}
+
+export type FlexibleConversion =
+  | { ok: true; sheet: FlexibleCharacterData; gmOnly: GmOnlyValues }
+  /** More than a Flexible sheet can hold. */
+  | { ok: false };
+
+type StatsSection = Extract<FlexibleSection, { type: 'stats' }>;
+type ListSection = Extract<FlexibleSection, { type: 'list' }>;
+type TextSection = Extract<FlexibleSection, { type: 'text' }>;
+type TableSection = Extract<FlexibleSection, { type: 'table' }>;
+type Stat = StatsSection['fields'][number];
+type ListItem = ListSection['items'][number];
+type TableRow = TableSection['rows'][number];
+
+/** A section before it is held to the limits: one may become several. */
+type Block =
+  | { kind: 'stats'; id: string; title: string; fields: Stat[] }
+  | { kind: 'text'; id: string; title: string; text: string }
+  | { kind: 'list'; id: string; title: string; items: ListItem[] }
+  | { kind: 'table'; id: string; title: string; columns: TableSection['columns']; rows: TableRow[] };
+
+/** How deep a value is followed when it is written as text: deeper than any sheet a schema stores. */
+const TEXT_DEPTH = 32;
+
+/** The keys every sheet keeps beside a package's parts (validators/game-systems/sheetChrome.ts), and the record of retired values. */
+const THEME_COLOR = 'themeColor';
+const PLAYER_NAME = 'playerName';
+const RETIRED = 'retired';
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The value under one of an object's own keys; undefined for any other. */
+function own(value: unknown, key: string): unknown {
+  return isRecord(value) && Object.prototype.hasOwnProperty.call(value, key) ? value[key] : undefined;
+}
+
+/** An object's own keys and values; none for what is no object. */
+function entriesOf(value: unknown): [string, unknown][] {
+  if (!isRecord(value)) return [];
+  try {
+    return Object.entries(value);
+  } catch {
+    return [];
+  }
+}
+
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * Any stored value as text: a text as it is, a number, Yes or No, a list
+ * one entry a line, an object as "key value" pairs. A row's own id is left
+ * out of a list's entries, as it says nothing. Empty for what holds nothing.
+ */
+export function valueAsText(value: unknown, depth = 0, inList = false): string {
+  if (typeof value === 'string') return value;
+  if (finite(value)) return String(value);
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (depth >= TEXT_DEPTH) return '';
+  if (Array.isArray(value)) return value.map((entry) => valueAsText(entry, depth + 1, true)).filter((text) => text !== '').join('\n');
+  return entriesOf(value)
+    .filter(([key]) => !(inList && key === 'id'))
+    .flatMap(([key, inner]) => {
+      const text = valueAsText(inner, depth + 1);
+      return text === '' ? [] : [`${key} ${text}`];
+    })
+    .join(', ');
+}
+
+/** A value under its label, as a line, or as a label over the lines of a value that has several. */
+const entry = (label: string, text: string): string => (text.includes('\n') ? `${label}:\n${text}` : `${label}: ${text}`);
+
+/** Entries one after another: a line between two of one line each, a blank line where either has several. */
+function joinEntries(entries: readonly string[]): string {
+  let joined = '';
+  entries.forEach((each, at) => {
+    if (at > 0) joined += entries[at - 1].includes('\n') || each.includes('\n') ? '\n\n' : '\n';
+    joined += each;
+  });
+  return joined;
+}
+
+/** A choice by its option's label; one no option has, as stored. */
+function optionText(options: readonly { id: string; label: string }[], value: unknown): string {
+  if (typeof value !== 'string') return valueAsText(value);
+  return options.find((option) => option.id === value)?.label ?? value;
+}
+
+/** A value of a field or a column as its part shows it; empty for what holds nothing. */
+function partText(part: PackageField | PackageColumn, value: unknown): string {
+  switch (part.type) {
+    case 'boolean': return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : valueAsText(value);
+    case 'select': return optionText(part.options, value);
+    case 'computed': case 'label': return '';
+    default: return valueAsText(value);
+  }
+}
+
+/** A resource's numbers: what it holds now, its maximum, its temporary points; null for each it has none of. */
+interface ResourceNumbers {
+  current: number | null;
+  maximum: number | null;
+  temporary: number | null;
+}
+
+/** The numbers of the resource `id` on the sheet, or null when the sheet keeps none of them. */
+function resourceNumbers(id: string, part: { max?: PackageResourceMax }, value: unknown, worked: PackageSheetValues): ResourceNumbers | null {
+  const current = own(value, 'current');
+  const temporary = own(value, 'temporary');
+  const storedMaximum = own(value, 'maximum');
+  if (!finite(current) && !finite(temporary) && !finite(storedMaximum)) return null;
+  // The package's number or what its formula comes to; the sheet's own where the package gives none.
+  const maximum = part.max === undefined ? (finite(storedMaximum) ? storedMaximum : null) : worked.maximum(id);
+  return { current: finite(current) ? current : null, maximum, temporary: finite(temporary) ? temporary : null };
+}
+
+function resourceText({ current, maximum, temporary }: ResourceNumbers): string {
+  const held = current === null ? (maximum === null ? '' : `maximum ${maximum}`) : maximum === null ? String(current) : `${current} of ${maximum}`;
+  return temporary === null ? held : `${held}${held === '' ? '' : ', '}temporary ${temporary}`;
+}
+
+/** A name with a few words after it, the name cut so the whole stays within a stat's or a section's name. */
+const named = (name: string, after: string): string => `${cutText(name, SHEET_NAME_MAX - after.length)}${after}`;
+
+/** An id with a few characters after it, within an id's limit. */
+const idWith = (id: string, after: string): string => `${cutText(id, SHEET_ID_MAX - after.length)}${after}`;
+
+/** A resource's numbers as stats, under its id and label, or under Current, Maximum and Temporary when it is a section of its own. */
+function resourceStats(id: string | null, label: string | null, numbers: ResourceNumbers): Stat[] {
+  const stats: Stat[] = [];
+  const stat = (part: 'current' | 'maximum' | 'temporary', value: number | null, alone: string, after: string): void => {
+    if (value === null) return;
+    stats.push({
+      id: id === null ? part : part === 'current' ? id : idWith(id, `-${part}`),
+      name: label === null ? alone : part === 'current' ? cutText(label, SHEET_NAME_MAX) : named(label, after),
+      value,
+    });
+  };
+  stat('current', numbers.current, 'Current', '');
+  stat('maximum', numbers.maximum, 'Maximum', ', maximum');
+  stat('temporary', numbers.temporary, 'Temporary', ', temporary');
+  return stats;
+}
+
+/** A row or entry's id: its own where it is one a Flexible sheet takes and no earlier one has, else one made from its place. */
+function uniqueId(value: unknown, made: string, seen: Set<string>): string {
+  const id = typeof value === 'string' && value.length > 0 && value.length <= SHEET_ID_MAX && !seen.has(value) ? value : made;
+  seen.add(id);
+  return id;
+}
+
+/** What a sheet's parts become: the open sections, the GM's text, and the lines with no part of their own. */
+interface Converting {
+  blocks: Block[];
+  gmOnly: string[];
+  other: string[];
+}
+
+function convertTable(part: PackageTableSection, stored: unknown, into: Converting): void {
+  const valueColumns = part.columns.filter((column) => column.type !== 'label');
+  const labelColumns = part.columns.filter((column) => column.type === 'label');
+  /** A row's cells as the Flexible table keeps them; a text too long for a cell goes to the other values. */
+  const cellsOf = (row: unknown, rowName: string): Record<string, string> => {
+    const cells: Record<string, string> = {};
+    for (const column of valueColumns) {
+      const text = partText(column, own(row, column.id));
+      if (text === '') continue;
+      if (text.length <= SHEET_SHORT_TEXT_MAX) cells[column.id] = text;
+      else into.other.push(entry(`${part.title}, ${rowName}, ${column.label}`, text));
+    }
+    return cells;
+  };
+  const cellLine = (row: unknown): string => valueColumns.flatMap((column) => {
+    const text = partText(column, own(row, column.id));
+    return text === '' ? [] : [`${column.label} ${text}`];
+  }).join(', ');
+
+  if (part.rows === 'fixed') {
+    const fixedRows = part.fixedRows ?? [];
+    const labelsOf = (labels: Record<string, string>): string[] =>
+      labelColumns.flatMap((column) => {
+        const label = own(labels, column.id);
+        return typeof label === 'string' ? [label] : [];
+      });
+    if (part.gmOnly === true) {
+      const lines = fixedRows.flatMap((fixed) => {
+        const line = cellLine(own(stored, fixed.id));
+        return line === '' ? [] : [`${labelsOf(fixed.labels).join(' ') || fixed.id}: ${line}`];
+      });
+      if (lines.length > 0) into.gmOnly.push(entry(part.title, lines.join('\n')));
+      return;
+    }
+    const rows: TableRow[] = fixedRows.map((fixed) => {
+      const labels: Record<string, string> = {};
+      for (const column of labelColumns) {
+        const label = own(fixed.labels, column.id);
+        if (typeof label === 'string') labels[column.id] = label;
+      }
+      return { id: fixed.id, cells: { ...labels, ...cellsOf(own(stored, fixed.id), labelsOf(fixed.labels).join(' ') || fixed.id) } };
+    });
+    const holds = fixedRows.some((fixed) => cellLine(own(stored, fixed.id)) !== '');
+    if (holds) into.blocks.push({ kind: 'table', id: part.id, title: part.title, columns: part.columns.map((column) => ({ id: column.id, name: column.label })), rows });
+    return;
+  }
+
+  const storedRows = Array.isArray(stored) ? stored : [];
+  if (part.gmOnly === true) {
+    const lines = storedRows.map(cellLine).filter((line) => line !== '');
+    if (lines.length > 0) into.gmOnly.push(entry(part.title, lines.join('\n')));
+    return;
+  }
+  const seen = new Set<string>();
+  const rows: TableRow[] = [];
+  storedRows.forEach((row, at) => {
+    if (cellLine(row) === '') return;
+    const id = uniqueId(own(row, 'id'), `row-${at + 1}`, seen);
+    rows.push({ id, cells: cellsOf(row, `row ${at + 1}`) });
+  });
+  if (rows.length > 0) into.blocks.push({ kind: 'table', id: part.id, title: part.title, columns: valueColumns.map((column) => ({ id: column.id, name: column.label })), rows });
+}
+
+function convertList(part: PackageListSection, stored: unknown, into: Converting): void {
+  const entries = Array.isArray(stored) ? stored : [];
+  const textOf = (item: unknown): string => {
+    const text = own(item, 'text');
+    return typeof text === 'string' ? text : valueAsText(item, 1, true);
+  };
+  if (part.gmOnly === true) {
+    const lines = entries.flatMap((item) => {
+      const text = textOf(item);
+      if (text === '') return [];
+      const checked = own(item, 'checked');
+      return [typeof checked === 'boolean' ? `[${checked ? 'x' : ' '}] ${text}` : text];
+    });
+    if (lines.length > 0) into.gmOnly.push(entry(part.title, lines.join('\n')));
+    return;
+  }
+  const seen = new Set<string>();
+  const items: ListItem[] = [];
+  entries.forEach((item, at) => {
+    const text = textOf(item);
+    if (text === '') return;
+    if (text.length > SHEET_SHORT_TEXT_MAX) {
+      into.other.push(entry(part.title, text));
+      return;
+    }
+    const checked = own(item, 'checked');
+    items.push({ id: uniqueId(own(item, 'id'), `item-${at + 1}`, seen), text, ...(typeof checked === 'boolean' ? { checked } : {}) });
+  });
+  if (items.length > 0) into.blocks.push({ kind: 'list', id: part.id, title: part.title, items });
+}
+
+/** The parts of a group: its numbers and resources as stats, the rest as lines, the GM's to the GM's text. */
+function convertGroup(section: Extract<PackageSection, { type: 'group' }>, values: unknown, worked: PackageSheetValues, into: Converting): void {
+  const stats: Stat[] = [];
+  const lines: string[] = [];
+  for (const field of section.fields) {
+    if (field.type === 'computed') continue;
+    const value = own(values, field.id);
+    if (value === undefined) continue;
+    if (field.type === 'resource') {
+      const numbers = resourceNumbers(field.id, field, value, worked);
+      if (numbers !== null) {
+        if (field.gmOnly === true) into.gmOnly.push(entry(field.label, resourceText(numbers)));
+        else stats.push(...resourceStats(field.id, field.label, numbers));
+        continue;
+      }
+    } else if (field.type === 'number' && finite(value) && field.gmOnly !== true) {
+      stats.push({ id: field.id, name: field.label, value });
+      continue;
+    }
+    const text = partText(field, value);
+    if (text === '') continue;
+    (field.gmOnly === true ? into.gmOnly : lines).push(entry(field.label, text));
+  }
+  if (stats.length > 0) into.blocks.push({ kind: 'stats', id: `${section.id}-stats`, title: section.title, fields: stats });
+  if (lines.length > 0) into.blocks.push({ kind: 'text', id: `${section.id}-text`, title: section.title, text: joinEntries(lines) });
+}
+
+function convertPart(part: Exclude<PackageSection, { type: 'group' }>, values: unknown, worked: PackageSheetValues, into: Converting): void {
+  const value = own(values, part.id);
+  if (value === undefined) return;
+  switch (part.type) {
+    case 'table': convertTable(part, value, into); return;
+    case 'list': convertList(part, value, into); return;
+    case 'longtext': {
+      const text = valueAsText(value);
+      if (text === '') return;
+      if (part.gmOnly === true) into.gmOnly.push(entry(part.title, text));
+      else into.blocks.push({ kind: 'text', id: part.id, title: part.title, text });
+      return;
+    }
+    case 'resource': {
+      const numbers = resourceNumbers(part.id, part, value, worked);
+      if (numbers === null) {
+        const text = valueAsText(value);
+        if (text !== '') (part.gmOnly === true ? into.gmOnly : into.other).push(entry(part.title, text));
+      } else if (part.gmOnly === true) {
+        into.gmOnly.push(entry(part.title, resourceText(numbers)));
+      } else {
+        into.blocks.push({ kind: 'stats', id: part.id, title: part.title, fields: resourceStats(null, null, numbers) });
+      }
+    }
+  }
+}
+
+/** The values L1's `retired` record keeps: the open ones as lines of their own section, the GM's to the GM's text. */
+function convertRetired(retired: unknown, into: Converting): void {
+  const lines: string[] = [];
+  for (const [key, kept] of entriesOf(retired)) {
+    const label = own(kept, 'label');
+    const text = isRecord(kept) ? valueAsText(own(kept, 'value')) : valueAsText(kept);
+    if (text === '') continue;
+    const line = entry(typeof label === 'string' && label.trim() !== '' ? label : key, text);
+    (own(kept, 'gmOnly') === true ? into.gmOnly : lines).push(line);
+  }
+  if (lines.length > 0) into.blocks.push({ kind: 'text', id: 'retired-values', title: 'Values no longer on the sheet', text: joinEntries(lines) });
+}
+
+// ── Holding the sections to the Flexible sheet's limits ─────────────────────
+
+/** A title with its place among the sections it was split into, from the second. */
+const numberedTitle = (title: string, place: number): string => (place === 1 ? title : named(title, ` (${place})`));
+const numberedId = (id: string, place: number): string => (place === 1 ? id : idWith(id, `-${place}`));
+
+function chunks<T>(list: readonly T[], size: number): T[][] {
+  const made: T[][] = [];
+  for (let at = 0; at < list.length; at += size) made.push(list.slice(at, at + size));
+  return made;
+}
+
+/**
+ * A text in pieces of at most `max` characters, each with where it starts:
+ * cut at a line break in a piece's second half where there is one, never
+ * inside a character that takes two. The line break a piece is cut at is
+ * not kept.
+ */
+function textPieces(text: string, max: number): { value: string; from: number }[] {
+  const pieces: { value: string; from: number }[] = [];
+  let from = 0;
+  while (text.length - from > max) {
+    const head = cutText(text.slice(from, from + max), max);
+    const at = head.lastIndexOf('\n');
+    if (at >= max / 2) {
+      pieces.push({ value: head.slice(0, at), from });
+      from += at + 1;
+    } else {
+      pieces.push({ value: head, from });
+      from += head.length;
+    }
+  }
+  pieces.push({ value: text.slice(from), from });
+  return pieces;
+}
+
+/** A block as sections within the limits of each kind. */
+function sectionsOf(block: Block): FlexibleSection[] {
+  const each = <T>(list: T[][], make: (part: T[], id: string, title: string) => FlexibleSection): FlexibleSection[] =>
+    list.map((part, at) => make(part, numberedId(block.id, at + 1), numberedTitle(block.title, at + 1)));
+  switch (block.kind) {
+    case 'stats': return each(chunks(block.fields, FLEXIBLE_MAX_FIELDS), (fields, id, title) => ({ id, title, type: 'stats', fields }));
+    case 'list': return each(chunks(block.items, FLEXIBLE_MAX_ROWS), (items, id, title) => ({ id, title, type: 'list', items }));
+    case 'table': return each(chunks(block.rows, FLEXIBLE_MAX_ROWS), (rows, id, title) => ({ id, title, type: 'table', columns: block.columns, rows }));
+    case 'text': return textPieces(block.text, SHEET_LONG_TEXT_MAX).map(({ value }, at): TextSection => ({
+      id: numberedId(block.id, at + 1), title: numberedTitle(block.title, at + 1), type: 'text', value,
+    }));
+  }
+}
+
+/** Titles one after another, within a section title's limit. */
+const joinedTitles = (titles: readonly string[]): string => cutText([...new Set(titles)].join(', '), SHEET_NAME_MAX);
+
+/** Blocks as text: each under its title, a stats block's stats as lines. */
+function asText(block: Extract<Block, { kind: 'text' | 'stats' }>): string {
+  const text = block.kind === 'text' ? block.text : block.fields.map((stat) => `${stat.name}: ${stat.value}`).join('\n');
+  return `${block.title}\n${text}`;
+}
+
+/**
+ * Blocks written together as text sections: each under its title, as many
+ * to a section as fit, a long one carried on into the next. Each section is
+ * titled with the titles of the blocks it holds.
+ */
+function packedText(blocks: readonly Extract<Block, { kind: 'text' | 'stats' }>[]): TextSection[] {
+  let whole = '';
+  const starts: { title: string; from: number; to: number }[] = [];
+  for (const block of blocks) {
+    if (whole !== '') whole += '\n\n';
+    const from = whole.length;
+    whole += asText(block);
+    starts.push({ title: block.title, from, to: whole.length });
+  }
+  const sections: TextSection[] = [];
+  for (const { value, from } of whole === '' ? [] : textPieces(whole, SHEET_LONG_TEXT_MAX)) {
+    const to = from + value.length;
+    const titles = starts.filter((each) => each.from < to && each.to > from).map((each) => each.title);
+    sections.push({ id: `more-text-${sections.length + 1}`, title: joinedTitles(titles), type: 'text', value });
+  }
+  return sections;
+}
+
+/** List blocks written together: each list's entries after an entry holding its title, as many to a section as fit. */
+function packedLists(blocks: readonly Extract<Block, { kind: 'list' }>[]): ListSection[] {
+  const items: { item: ListItem; title: string }[] = [];
+  for (const block of blocks) {
+    items.push({ item: { id: '', text: cutText(block.title, SHEET_SHORT_TEXT_MAX) }, title: block.title });
+    for (const item of block.items) items.push({ item, title: block.title });
+  }
+  return chunks(items, FLEXIBLE_MAX_ROWS).map((part, at) => ({
+    id: `more-list-${at + 1}`,
+    title: joinedTitles(part.map((each) => each.title)),
+    type: 'list',
+    items: part.map((each, place) => ({ ...each.item, id: `item-${place + 1}` })),
+  }));
+}
+
+const isTextOrStats = (block: Block): block is Extract<Block, { kind: 'text' | 'stats' }> => block.kind === 'text' || block.kind === 'stats';
+const isList = (block: Block): block is Extract<Block, { kind: 'list' }> => block.kind === 'list';
+
+/** The blocks as sections within every limit of a Flexible sheet, or null when they cannot be. */
+function heldToLimits(blocks: readonly Block[]): FlexibleSection[] | null {
+  const plain = blocks.flatMap(sectionsOf);
+  if (plain.length <= FLEXIBLE_MAX_SECTIONS) return plain;
+
+  const texts = blocks.filter((block): block is Extract<Block, { kind: 'text' }> => block.kind === 'text');
+  const textsTogether = [...blocks.filter((block) => block.kind !== 'text').flatMap(sectionsOf), ...packedText(texts)];
+  if (textsTogether.length <= FLEXIBLE_MAX_SECTIONS) return textsTogether;
+
+  const asLines = packedText(blocks.filter(isTextOrStats));
+  const statsAsText = [...blocks.filter((block) => !isTextOrStats(block)).flatMap(sectionsOf), ...asLines];
+  if (statsAsText.length <= FLEXIBLE_MAX_SECTIONS) return statsAsText;
+
+  const listsTogether = [...blocks.filter((block) => block.kind === 'table').flatMap(sectionsOf), ...packedLists(blocks.filter(isList)), ...asLines];
+  return listsTogether.length <= FLEXIBLE_MAX_SECTIONS ? listsTogether : null;
+}
+
+/**
+ * A sheet of the package `source` as a Flexible sheet, with `record` in it,
+ * and the values of its parts for the GM alone as text. The player's name
+ * the server writes on a character is kept for a character
+ * (`keepPlayerName`); a template keeps none. Never throws.
+ */
+export function sheetToFlexible(
+  source: Pick<PackageSystemEntry, 'definition' | 'sheet'>,
+  data: unknown,
+  record: ConvertedRecord,
+  options: { keepPlayerName: boolean },
+): FlexibleConversion {
+  try {
+    const { definition } = source;
+    const values: Readonly<Record<string, unknown>> = isRecord(data) ? data : {};
+    const worked = source.sheet.over(values);
+    const into: Converting = { blocks: [], gmOnly: [], other: [] };
+    const parts = new Set<string>();
+    for (const section of definition.sheet.sections) {
+      if (section.type === 'group') {
+        for (const field of section.fields) parts.add(field.id);
+        convertGroup(section, values, worked, into);
+      } else {
+        parts.add(section.id);
+        convertPart(section, values, worked, into);
+      }
+    }
+    convertRetired(own(values, RETIRED), into);
+
+    const sheet: FlexibleCharacterData = { sections: [] };
+    const themeColor = own(values, THEME_COLOR);
+    if (themeColor !== undefined) {
+      if (typeof themeColor === 'string' && themeColorSchema.safeParse(themeColor).success) sheet.themeColor = themeColor;
+      else into.other.push(entry(THEME_COLOR, valueAsText(themeColor)));
+    }
+    const playerName = own(values, PLAYER_NAME);
+    if (options.keepPlayerName && typeof playerName === 'string' && playerName !== '' && playerName.length <= SHEET_SHORT_TEXT_MAX) sheet.playerName = playerName;
+
+    for (const [key, value] of entriesOf(values)) {
+      if (parts.has(key) || key === THEME_COLOR || key === PLAYER_NAME || key === RETIRED) continue;
+      const text = valueAsText(value);
+      if (text !== '') into.other.push(entry(key, text));
+    }
+    if (into.other.length > 0) into.blocks.push({ kind: 'text', id: 'other-values', title: 'Other values', text: joinEntries(into.other) });
+
+    const sections = heldToLimits(into.blocks);
+    if (sections === null) return { ok: false };
+    sheet.sections = sections;
+    sheet[RECORD_KEY] = record;
+    return { ok: true, sheet, gmOnly: { text: joinEntries(into.gmOnly), values: into.gmOnly.length } };
+  } catch {
+    return { ok: false };
+  }
+}
+
+// ── The record on a Flexible sheet ──────────────────────────────────────────
+
+/** The record a stored sheet holds, when it holds one that is a record. */
+function storedRecord(stored: unknown): ConvertedRecord | undefined {
+  const parsed = flexibleConversionRecordSchema.safeParse(own(stored, RECORD_KEY));
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** A Flexible sheet as a new character or template takes it from a request: with no record, which only a conversion writes. */
+export function flexibleWithoutRecord<T>(sheet: T): T {
+  if (!isRecord(sheet) || !Object.prototype.hasOwnProperty.call(sheet, RECORD_KEY)) return sheet;
+  return Object.fromEntries(Object.entries(sheet).filter(([key]) => key !== RECORD_KEY)) as T;
+}
+
+/** A Flexible sheet as a save stores it: with the record the stored sheet holds, whatever the request sent, or none. */
+export function flexibleKeepingRecord<T>(sheet: T, stored: unknown): T {
+  const kept = storedRecord(stored);
+  const without = flexibleWithoutRecord(sheet);
+  if (kept === undefined || !isRecord(without)) return without;
+  return { ...without, [RECORD_KEY]: kept } as T;
+}
+
+// ── The GM's notes ──────────────────────────────────────────────────────────
+
+/** A note of the GM's: its title and what it holds. */
+export interface GmNote {
+  title: string;
+  content: string;
+}
+
+/**
+ * The notes the GM's values of a character's sheet are kept in: titled
+ * with the character's name and the package's, each within a note's limits,
+ * from the second on numbered as parts. The first says what they are. None
+ * for no text.
+ */
+export function gmNotesFor(args: { characterName: string; packageName: string; version: string; date: Date; text: string }): GmNote[] {
+  const { characterName, packageName, version, date, text } = args;
+  if (text === '') return [];
+  const day = date.toISOString().slice(0, 10);
+  const content = `GM-only values of ${characterName}'s sheet, kept when the game system ${packageName} ${version} was removed from this server on ${day}.\n\n${text}`;
+  const title = (part: number): string => {
+    const after = part === 1 ? '' : `, part ${part}`;
+    const room = MAX_NOTE_TITLE_LENGTH - after.length - ' ()'.length;
+    const name = cutText(characterName, Math.max(room - packageName.length, Math.floor(room / 2)));
+    return `${name} (${cutText(packageName, room - name.length)})${after}`;
+  };
+  return textPieces(content, MAX_NOTE_CONTENT_LENGTH).map(({ value }, at) => ({ title: title(at + 1), content: value }));
+}
+
+// ── Creatures ───────────────────────────────────────────────────────────────
+
+/**
+ * Notes with `text` written after what they held, a blank line between,
+ * cut to `max` characters; `cut` says whether anything was cut away.
+ */
+export function notesWithText(before: unknown, text: string, max: number = STAT_BLOCK_LIMITS.maxNotesLength): { notes: string; cut: boolean } {
+  const whole = [typeof before === 'string' ? before : '', text].filter((part) => part !== '').join('\n\n');
+  const notes = cutText(whole, max);
+  return { notes, cut: notes.length < whole.length };
+}
+
+/**
+ * A stat block labelled with the package as one of no game system: its
+ * values written as lines into its notes (creatureValuesAsText), after
+ * what they held and within the notes limit, and its values and label
+ * taken away. `cut` says whether the notes could not hold them all.
+ */
+export function creatureAsNoSystem(definition: SystemPackage, statBlock: Readonly<Record<string, unknown>>): { statBlock: Record<string, unknown>; cut: boolean } {
+  const { notes, cut } = notesWithText(own(statBlock, 'notes'), creatureValuesAsText(definition, statBlock));
+  const rest = Object.fromEntries(Object.entries(statBlock).filter(([key]) => key !== 'values' && key !== 'gameSystem' && key !== 'notes'));
+  return { statBlock: notes === '' ? rest : { ...rest, notes }, cut };
+}
+

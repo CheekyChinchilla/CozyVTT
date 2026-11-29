@@ -1,0 +1,292 @@
+/**
+ * What a sheet of a game system package becomes when the package is
+ * removed: a Flexible sheet that holds every value the sheet held, within
+ * the Flexible sheet's limits, with the GM's parts kept apart for the GM's
+ * notes; and what a creature's stat block becomes.
+ */
+
+import { readSystemPackage, type SystemPackage } from '../../validators/systemPackage';
+import { bytesOf, drop, exampleCopy, push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import type { JsonValue } from '../../validators/systemPackage/canonical';
+import { packageEntry } from '../packageEntry';
+import type { PackageSystemEntry } from '../registry';
+import { buildSheetSchema } from '../packageSchema';
+import { flexibleCharacterDataSchema, type FlexibleCharacterData } from '../../validators/game-systems/flexible.schema';
+import {
+  FLEXIBLE_MAX_COLUMNS, FLEXIBLE_MAX_FIELDS, FLEXIBLE_MAX_ROWS, FLEXIBLE_MAX_SECTIONS, SHEET_LONG_TEXT_MAX,
+} from '../../validators/game-systems/sheetLimits';
+import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '../../validators/personalNotes';
+import { STAT_BLOCK_LIMITS } from '../../validators/statBlockLimits';
+import { MAX_REQUEST_BODY } from '../../middleware/bodyParsers';
+import { gmOnlyPackageEntry, GM_ONLY_VALUES, gmOnlySheet } from '../../__tests__/helpers/gmOnlyPackage';
+import { largestPackage, largestSheet } from '../../__tests__/helpers/largestPackageSheet';
+import {
+  creatureAsNoSystem, gmNotesFor, sheetToFlexible, type ConvertedRecord, type FlexibleConversion,
+} from '../packageConversion';
+
+type Json = { [key: string]: JsonValue };
+
+function entryOf(change: (pkg: Json) => void = () => {}): PackageSystemEntry {
+  const pkg = exampleCopy();
+  change(pkg);
+  const read = readSystemPackage(bytesOf(pkg));
+  if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+  const made = packageEntry(read.definition);
+  if (!made.ok) throw new Error(`refused: ${JSON.stringify(made.issues)}`);
+  return made.entry;
+}
+
+const example = entryOf();
+
+const record = (entry: PackageSystemEntry = example): ConvertedRecord => ({
+  gameSystem: entry.definition.id,
+  name: entry.definition.name,
+  version: entry.definition.version,
+  convertedAt: '2026-11-29T12:00:00.000Z',
+});
+
+const asCharacter = { keepPlayerName: true } as const;
+
+/** The conversion, which the test expects to fit. */
+function converted(entry: PackageSystemEntry, data: unknown, options: { keepPlayerName: boolean } = asCharacter): Extract<FlexibleConversion, { ok: true }> {
+  const result = sheetToFlexible(entry, data, record(entry), options);
+  if (!result.ok) throw new Error('the sheet did not fit a Flexible sheet');
+  return result;
+}
+
+/** A sheet of the example with every part filled in. */
+const filled: Json = {
+  themeColor: '#336699',
+  playerName: 'Ines',
+  name: 'Maren Tolk',
+  calling: 'pilot',
+  motto: 'Read the water first.',
+  veteran: true,
+  grit: 40,
+  knack: 65,
+  nerve: 55,
+  strain: { current: 3 },
+  luck: 7,
+  debts: 'Owes the chandler\nfor rope',
+  stamina: { current: 6 },
+  trades: { caulk: { value: 30, practised: true }, rig: { value: 45 } },
+  tools: [{ id: 'row-1', tool: 'Mallet', condition: 'worn', edge: 2 }],
+  cargo: [{ id: 'c1', text: 'Rope', checked: true }, { id: 'c2', text: 'Tar' }],
+  story: 'Born on the tide flats',
+  gm_notes: 'Secretly a smuggler',
+};
+
+describe('a sheet of a package, as a Flexible sheet', () => {
+  it('takes each kind of part to the Flexible section that holds it, and drops computed fields, formulas and rolls', () => {
+    // The sheet is one the package's schema stores.
+    expect(buildSheetSchema(example.definition).safeParse(filled).success).toBe(true);
+    const { sheet, gmOnly } = converted(example, filled);
+    expect(sheet).toEqual({
+      sections: [
+        { id: 'identity-text', title: 'Identity', type: 'text', value: 'Name: Maren Tolk\nCalling: Pilot\nMotto: Read the water first.\nSailed through a great storm: Yes' },
+        {
+          id: 'makings-stats', title: 'Makings', type: 'stats',
+          fields: [{ id: 'grit', name: 'Grit', value: 40 }, { id: 'knack', name: 'Knack', value: 65 }, { id: 'nerve', name: 'Nerve', value: 55 }],
+        },
+        {
+          id: 'wear-stats', title: 'Wear', type: 'stats',
+          fields: [{ id: 'strain', name: 'Strain', value: 3 }, { id: 'strain-maximum', name: 'Strain, maximum', value: 10 }, { id: 'luck', name: 'Luck', value: 7 }],
+        },
+        { id: 'wear-text', title: 'Wear', type: 'text', value: 'Debts:\nOwes the chandler\nfor rope' },
+        // The maximum the package's formula gives: floor((40 + 55) / 10).
+        { id: 'stamina', title: 'Stamina', type: 'stats', fields: [{ id: 'current', name: 'Current', value: 6 }, { id: 'maximum', name: 'Maximum', value: 9 }] },
+        {
+          id: 'trades', title: 'Trades', type: 'table',
+          columns: [{ id: 'trade', name: 'Trade' }, { id: 'value', name: 'Value' }, { id: 'practised', name: 'Practised' }],
+          rows: [
+            { id: 'caulk', cells: { trade: 'Caulk', value: '30', practised: 'Yes' } },
+            { id: 'rig', cells: { trade: 'Rig', value: '45' } },
+            { id: 'haggle', cells: { trade: 'Haggle' } },
+            { id: 'forecast', cells: { trade: 'Forecast' } },
+            { id: 'swim', cells: { trade: 'Swim' } },
+          ],
+        },
+        {
+          id: 'tools', title: 'Tools', type: 'table',
+          columns: [{ id: 'tool', name: 'Tool' }, { id: 'condition', name: 'Condition' }, { id: 'edge', name: 'Edge' }],
+          rows: [{ id: 'row-1', cells: { tool: 'Mallet', condition: 'Worn', edge: '2' } }],
+        },
+        { id: 'cargo', title: 'Cargo', type: 'list', items: [{ id: 'c1', text: 'Rope', checked: true }, { id: 'c2', text: 'Tar' }] },
+        { id: 'story', title: 'Story so far', type: 'text', value: 'Born on the tide flats' },
+      ],
+      themeColor: '#336699',
+      playerName: 'Ines',
+      converted: record(),
+    });
+    expect(gmOnly).toEqual({ text: "GM's notes: Secretly a smuggler", values: 1 });
+  });
+
+  it('is a sheet the Flexible schema stores as it is', () => {
+    const { sheet } = converted(example, filled);
+    const parsed = flexibleCharacterDataSchema.safeParse(sheet);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).toEqual(sheet);
+  });
+
+  it('leaves out what the sheet holds nothing for, and a section with nothing in it', () => {
+    const { sheet, gmOnly } = converted(example, { name: 'Quiet', motto: '', cargo: [], trades: {}, tools: [], strain: {} });
+    expect(sheet).toEqual({ sections: [{ id: 'identity-text', title: 'Identity', type: 'text', value: 'Name: Quiet' }], converted: record() });
+    expect(gmOnly).toEqual({ text: '', values: 0 });
+    expect(converted(example, {}).sheet).toEqual({ sections: [], converted: record() });
+  });
+
+  it('keeps the player\'s name for a character and leaves it out for a template', () => {
+    expect(converted(example, filled, { keepPlayerName: false }).sheet).not.toHaveProperty('playerName');
+    expect(converted(example, filled).sheet.playerName).toBe('Ines');
+  });
+
+  it('keeps a value of the wrong kind as text, and every key the package has no part for', () => {
+    const { sheet } = converted(example, { name: 'Odd', calling: 'sailor', grit: 'forty', story: 12, mystery: { a: 1 } });
+    expect(sheet.sections).toEqual([
+      { id: 'identity-text', title: 'Identity', type: 'text', value: 'Name: Odd\nCalling: sailor' },
+      { id: 'makings-text', title: 'Makings', type: 'text', value: 'Grit: forty' },
+      { id: 'story', title: 'Story so far', type: 'text', value: '12' },
+      { id: 'other-values', title: 'Other values', type: 'text', value: 'mystery: a 1' },
+    ]);
+  });
+
+  it('never throws, for a sheet that is no sheet or holds keys every object has', () => {
+    for (const data of [null, undefined, 'a sheet', 42, [], [{ name: 'x' }], JSON.parse('{"__proto__": {"name": "x"}, "constructor": 1, "name": "Proto"}') as unknown]) {
+      const result = sheetToFlexible(example, data, record(), asCharacter);
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(flexibleCharacterDataSchema.safeParse(result.sheet).success).toBe(true);
+    }
+  });
+});
+
+describe('the parts for the GM alone', () => {
+  const entry = gmOnlyPackageEntry();
+
+  it('never reach the Flexible sheet, which its owner reads, and are the GM\'s text, each counted', () => {
+    const { sheet, gmOnly } = converted(entry, gmOnlySheet());
+    const open = JSON.stringify(sheet);
+    expect(open).not.toContain(GM_ONLY_VALUES.gm_notes);
+    expect(open).not.toContain('Skeleton key');
+    expect(open).not.toContain('Favour');
+    expect(gmOnly).toEqual({
+      text: 'Tools: Tool Skeleton key, Condition Fine, Edge 3\nGM\'s notes: Owes the harbour master a season of pilotage\nFavour owed: 2 of 5',
+      values: 3,
+    });
+  });
+
+  it('are the GM\'s when they were retired, and an open retired value has a section of its own', () => {
+    // The record L1 writes on a package sheet: each value a new version had no place for, under its part's id.
+    const data = {
+      ...gmOnlySheet(),
+      retired: {
+        old_skill: { label: 'Old skill', value: 45, version: '1.0.0', retiredAt: '2026-11-28T10:00:00.000Z' },
+        old_gear: { label: 'Old gear', value: [{ id: 'g1', text: 'Lantern' }], version: '1.0.0', retiredAt: '2026-11-28T10:00:00.000Z' },
+        old_secret: { label: 'Old secret', value: 'Knows the cove', version: '1.0.0', retiredAt: '2026-11-28T10:00:00.000Z', gmOnly: true },
+      },
+    };
+    const { sheet, gmOnly } = converted(entry, data);
+    expect(sheet.sections).toContainEqual({ id: 'retired-values', title: 'Values no longer on the sheet', type: 'text', value: 'Old skill: 45\nOld gear: text Lantern' });
+    expect(JSON.stringify(sheet)).not.toContain('Knows the cove');
+    expect(gmOnly.text).toContain('Old secret: Knows the cove');
+    expect(gmOnly.values).toBe(4);
+  });
+
+  it('go to notes titled with the character\'s name and the package\'s, each within a note\'s limits', () => {
+    const date = new Date('2026-11-29T12:00:00.000Z');
+    const one = gmNotesFor({ characterName: 'Maren Tolk', packageName: 'Brine & Bellows', version: '1.0.0', date, text: "GM's notes: Secretly a smuggler" });
+    expect(one).toEqual([{
+      title: 'Maren Tolk (Brine & Bellows)',
+      content: "GM-only values of Maren Tolk's sheet, kept when the game system Brine & Bellows 1.0.0 was removed from this server on 2026-11-29.\n\nGM's notes: Secretly a smuggler",
+    }]);
+
+    const long = gmNotesFor({ characterName: 'N'.repeat(200), packageName: 'P'.repeat(200), version: '1.0.0', date, text: `Notes:\n${'z'.repeat(250_000)}` });
+    expect(long.length).toBe(3);
+    for (const note of long) {
+      expect(note.title.length).toBeLessThanOrEqual(MAX_NOTE_TITLE_LENGTH);
+      expect(note.content.length).toBeLessThanOrEqual(MAX_NOTE_CONTENT_LENGTH);
+    }
+    expect(long.map((note) => note.title.endsWith(', part 2'))).toEqual([false, true, false]);
+    expect(long.map((note) => note.content).join('').replace(/[^z]/g, '').length).toBe(250_000);
+  });
+});
+
+describe('the largest sheet a request can store', () => {
+  const definition: SystemPackage = largestPackage('largest-sheet');
+  const made = packageEntry(definition);
+  if (!made.ok) throw new Error('the largest package has no entry');
+  const entry = made.entry;
+  const { data, markers } = largestSheet();
+
+  it('is a sheet the package stores, within a request\'s body', () => {
+    expect(Buffer.byteLength(JSON.stringify({ data }))).toBeLessThanOrEqual(1024 * 1024);
+    expect(MAX_REQUEST_BODY).toBe('1mb');
+    expect(buildSheetSchema(definition).safeParse(data).success).toBe(true);
+  });
+
+  it('converts within the Flexible sheet\'s limits, every open value in it and every value of the GM\'s in the GM\'s text', () => {
+    const started = Date.now();
+    const { sheet, gmOnly } = converted(entry, data);
+    expect(Date.now() - started).toBeLessThan(5000);
+
+    const parsed = flexibleCharacterDataSchema.safeParse(sheet);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).toEqual(sheet);
+    const sections = (sheet as FlexibleCharacterData).sections ?? [];
+    expect(sections.length).toBeLessThanOrEqual(FLEXIBLE_MAX_SECTIONS);
+    for (const section of sections) {
+      if (section.type === 'stats') expect(section.fields.length).toBeLessThanOrEqual(FLEXIBLE_MAX_FIELDS);
+      if (section.type === 'list') expect(section.items.length).toBeLessThanOrEqual(FLEXIBLE_MAX_ROWS);
+      if (section.type === 'table') {
+        expect(section.rows.length).toBeLessThanOrEqual(FLEXIBLE_MAX_ROWS);
+        expect(section.columns.length).toBeLessThanOrEqual(FLEXIBLE_MAX_COLUMNS);
+      }
+      if (section.type === 'text') expect(section.value.length).toBeLessThanOrEqual(SHEET_LONG_TEXT_MAX);
+    }
+    expect(new Set(sections.map((section) => section.id)).size).toBe(sections.length);
+
+    const open = JSON.stringify(sheet);
+    expect(markers.open.filter((marker) => !open.includes(marker))).toEqual([]);
+    expect(markers.gmOnly.filter((marker) => open.includes(marker))).toEqual([]);
+    expect(markers.gmOnly.filter((marker) => !gmOnly.text.includes(marker))).toEqual([]);
+    // Both long texts of 100,000 characters are there whole.
+    expect(open.split(' x').length - 1 + open.split(' y').length - 1).toBeGreaterThan(99_000);
+  });
+});
+
+describe('a sheet larger than a Flexible sheet can hold', () => {
+  it('is answered as one that does not fit, never cut', () => {
+    const entry = entryOf((pkg) => {
+      put(pkg, 'sheet.sections', [{ id: 'identity', type: 'group', title: 'Identity', fields: [{ id: 'name', label: 'Name', type: 'text' }, { id: 'aside', label: 'Aside', type: 'longtext' }] }]);
+      for (let index = 0; index < 99; index++) push(pkg, 'sheet.sections', { id: `x${index}`, type: 'longtext', title: `Text ${index}` });
+      for (const key of ['table', 'presets']) drop(pkg, key);
+    });
+    const data: Json = { name: 'Big', aside: 'a'.repeat(SHEET_LONG_TEXT_MAX) };
+    for (let index = 0; index < 99; index++) data[`x${index}`] = 'b'.repeat(SHEET_LONG_TEXT_MAX);
+    expect(sheetToFlexible(entry, data, record(entry), asCharacter)).toEqual({ ok: false });
+  });
+});
+
+describe('a creature of the package, as one of no game system', () => {
+  const values = { grit: 60, knack: 70, nerve: 40, knacks: [{ id: 'k1', knack_name: 'Climb', value: 70 }] };
+
+  it('keeps its values as lines in its notes after what they held, and names no game system', () => {
+    const statBlock = { gameSystem: example.definition.id, values, notes: 'Lurks under the pier.', hpMax: 10, ac: 0 };
+    expect(creatureAsNoSystem(example.definition, statBlock)).toEqual({
+      statBlock: { notes: 'Lurks under the pier.\n\nGrit: 60\nKnack: 70\nNerve: 40\nKnacks: Knack Climb, Value 70', hpMax: 10, ac: 0 },
+      cut: false,
+    });
+  });
+
+  it('says so when its notes cannot hold all of them, cut to the notes limit', () => {
+    const statBlock = { gameSystem: example.definition.id, values, notes: 'n'.repeat(STAT_BLOCK_LIMITS.maxNotesLength) };
+    const { statBlock: after, cut } = creatureAsNoSystem(example.definition, statBlock);
+    expect(cut).toBe(true);
+    expect(after.notes).toBe('n'.repeat(STAT_BLOCK_LIMITS.maxNotesLength));
+    expect(after).not.toHaveProperty('values');
+    expect(after).not.toHaveProperty('gameSystem');
+  });
+
+  it('with no values keeps its notes as they were', () => {
+    expect(creatureAsNoSystem(example.definition, { gameSystem: example.definition.id, hpMax: 4 })).toEqual({ statBlock: { hpMax: 4 }, cut: false });
+  });
+});

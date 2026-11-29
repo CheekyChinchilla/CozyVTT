@@ -177,7 +177,7 @@ A restore is an update back to that version: values that left the sheets in the 
 | *This game system has no earlier version to restore. Nothing was changed.* | The package has not been updated since it was imported. You meet this only from a script: the row offers no **Restore version** then |
 | *The earlier version kept for this game system cannot be read, so it cannot be restored. Nothing was changed.* | The version the last update replaced was written for a version of CozyVTT whose package format this one does not read. Update with its file instead |
 | *Something on this game system is being saved right now. Nothing was changed. Try again in a moment.* | Something on the package was being saved, or the server had no time for the change. Try again in a moment |
-| *This game system is still in use. Nothing was removed.* | Something was put on the package after the list was read. Under the message is what is on it now |
+| *This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.* | Something was put on the package after the list was read. Under the message is what is on it now |
 
 Each import, update, restore, enable, disable and removal is written to the [activity log](#the-activity-log-admins).
 

@@ -28,8 +28,9 @@ Three things to know before you start:
 12. [Presets](#presets)
 13. [Creatures](#creatures)
 14. [A new version of a package](#a-new-version-of-a-package)
-15. [Limits](#limits)
-16. [The whole example](#the-whole-example)
+15. [When a package is removed](#when-a-package-is-removed)
+16. [Limits](#limits)
+17. [The whole example](#the-whole-example)
 
 ---
 
@@ -514,6 +515,30 @@ A value that moves is listed under **Values no longer on the sheet** at the foot
 **A value comes back.** When a later version gives its part back with the same id and type, the value fits the part, and the field is still empty, the value goes back into the field. So does an administrator's **Restore version** on the package's row, which puts back the version the last update replaced, as an update to it held to the same rules; the version it replaced is then the one a restore puts back.
 
 **What is still refused** while characters or character templates are on your package: a part marked `gmOnly` that the new version makes open to everyone, since a GM may have written in it. A sheet keeps at most 1 MB of values no longer on the sheet, and a new version that would take one past that is refused too; only a sheet given many versions that each took away large texts comes near it, and discarding values makes room. Creatures are held to the rules under [A new version of a package with creatures](#a-new-version-of-a-package-with-creatures).
+
+## When a package is removed
+
+An administrator can remove your package while campaigns, characters and creatures are on it (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide). Nothing is deleted: everything on it is converted to what CozyVTT keeps without a game system, in one step that either finishes or changes nothing.
+
+Each character and character template becomes a **Flexible** sheet, the sheet a player lays out themselves, holding every value it held:
+
+| On your sheet | On the Flexible sheet |
+|---|---|
+| A `group` | A stats section of its `number` fields and resources, then a text section of the rest, both under the group's title |
+| A `number` field | A stat |
+| A `resource` | A stat for what it holds now, one for its maximum (your number, what your formula comes to, or the one the player typed) and one for its temporary points |
+| A `text`, `longtext`, `select` or `boolean` field | A line of the group's text section, "Label: value": a choice by its option's label, a checkbox as Yes or No |
+| A `table` | A table with your columns, every cell as text; a table with `fixed` rows keeps every row, with its labels |
+| A `list` | A list |
+| A `longtext` section | A text section |
+| A `resource` section | A stats section: Current, Maximum and Temporary |
+| A `computed` field, a formula, a roll | Nothing: these are worked out from your package, which is gone |
+
+A part the sheet holds nothing for is left out. A Flexible sheet has limits of its own (100 sections, 200 stats a section); when a sheet would pass them, its text sections are written together, each part under its title, and then its stats as lines of that text. Nothing is cut.
+
+A part marked `gmOnly` is never written to the Flexible sheet, which its owner reads. For a character in a campaign it becomes a personal note of that campaign's GM, titled with the character's name and your package's name. A character in no campaign has no GM, so its GM-only values are deleted, and the administrator is told how many before removing anything.
+
+Campaigns on your package become campaigns with no game system. A creature, token template or token labelled with your package names no game system afterwards: its values are written into its notes as "Label: value" lines, as far as the notes' 5,000 characters allow, and its stat block is read as a creature of a campaign with no game system is.
 
 ## Limits
 

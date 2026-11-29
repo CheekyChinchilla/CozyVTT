@@ -29,6 +29,7 @@ import {
   sheetWithoutPlayerName,
 } from '../validators/game-systems';
 import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
+import { flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
@@ -212,7 +213,8 @@ function validateSheet(
 ): { ok: true; data: unknown } | { ok: false; message: string; issues?: unknown[] } {
   if (gameSystem === null || gameSystem === undefined) {
     const flexible = validateFlexibleSheet(data === undefined ? {} : data);
-    if (flexible.success) return { ok: true, data: flexible.data };
+    // A record of a conversion is written by the server alone; an update puts back the stored one.
+    if (flexible.success) return { ok: true, data: flexibleWithoutRecord(flexible.data) };
     return {
       ok: false,
       message: 'Template data does not match the Flexible sheet layout',
@@ -456,7 +458,8 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
           validationErrors: sheet.issues,
         });
       }
-      sheetData = entry.sheetConversion?.keepingRecord(sheet.data, existing.data) ?? sheet.data;
+      sheetData = entry.sheetConversion?.keepingRecord(sheet.data, existing.data)
+        ?? (existing.gameSystem === null ? flexibleKeepingRecord(sheet.data, existing.data) : sheet.data);
     }
     /** The sheet stored with the record of the row as it is at the write. */
     const sheetToStore = (stored: Prisma.JsonValue): unknown => (isPackageSheet ? sheetKeepingRetired(sheetData, stored) : sheetData);
