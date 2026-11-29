@@ -93,24 +93,23 @@ describe('a character on an installed package', () => {
   });
 });
 
-// The places whose answer for a package needs its table rules, which come
-// later: each asks for the system as the table plays it, a built-in one or
-// none. Their behaviour for a package is pinned beside each where it can be
-// rendered (the Creature Library's list). This check keeps each on that
-// answer. The token editor's conditions and the map's badges follow the
-// package (NpcQuickEditorPackageConditions.test.tsx,
-// MapCanvasPackageConditions.test.tsx), and so does a creature's Temporary
-// HP... (temporaryHp.test.ts).
-describe('the places that play a package as no system', () => {
+// Nothing at the table plays a package as no system any more. The token
+// editor's conditions and the map's badges follow the package
+// (NpcQuickEditorPackageConditions.test.tsx, MapCanvasPackageConditions.test.tsx),
+// and so does a creature's Temporary HP... (temporaryHp.test.ts). The
+// Creature Library's list is limited to the campaign's system as the table
+// plays it, a built-in one or a package the page holds
+// (CreatureLibraryPackageFilter.test.tsx); this check keeps it on that answer.
+describe('the Creature Library\'s list', () => {
   const SOURCES = import.meta.glob<string>(
     ['/src/components/campaign/CreatureLibrary.tsx'],
     { query: '?raw', import: 'default', eager: true },
   );
 
-  it.each(Object.keys(SOURCES))('%s asks for the system as the table plays it', (file) => {
+  it.each(Object.keys(SOURCES))('%s asks for the system as the table plays it, a package included', (file) => {
     const source = SOURCES[file];
-    expect(source).toMatch(/playedBuiltInSystem\(campaign\?\.gameSystem\)/);
-    expect(source).not.toMatch(/playedGameSystem\(/);
+    expect(source).toMatch(/const campaignSystem = playedGameSystem\(campaign\?\.gameSystem\)/);
+    expect(source).not.toMatch(/playedBuiltInSystem\(/);
   });
 
   it('are all read', () => {
@@ -136,7 +135,13 @@ describe('the places that hand the stat block screens the campaign\'s own system
 
   it.each(Object.keys(SOURCES))('%s hands them the campaign\'s system as stored', (file) => {
     expect(SOURCES[file]).toMatch(/campaign\?\.gameSystem \?\? null/);
-    expect(SOURCES[file]).not.toMatch(/playedGameSystem\(/);
+    expect(SOURCES[file]).not.toMatch(/gameSystem=\{playedGameSystem\(/);
+  });
+
+  it('the Creature Library hands them the stored system, never the one its list is limited by', () => {
+    const source = SOURCES['/src/components/campaign/CreatureLibrary.tsx'];
+    expect(source).toMatch(/const creatureSystem = campaign\?\.gameSystem \?\? null;/);
+    expect(source).not.toMatch(/gameSystem=\{campaignSystem\}/);
   });
 
   it('are all read', () => {
