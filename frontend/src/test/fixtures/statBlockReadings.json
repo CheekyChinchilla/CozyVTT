@@ -18,6 +18,9 @@
     { "case": "a creature of an installed, disabled package", "label": "brine-and-bellows", "values": true, "campaign": "FIFTH_EDITION", "state": "disabled", "server": "package", "page": "notHeld", "differs": "The page is not told of a disabled package until it fetches the definition by its id." },
     { "case": "a creature of a package that is not installed", "label": "brine-and-bellows", "values": true, "campaign": "FIFTH_EDITION", "state": "absent", "server": "none", "page": "notHeld" },
     { "case": "a creature labelled with a package without creatures, keeping no values", "label": "brine-and-bellows", "values": false, "campaign": "brine-and-bellows", "state": "noCreatures", "server": "FIFTH_EDITION", "page": "fallback:FIFTH_EDITION" },
-    { "case": "a creature keeping values for a package that no longer has creatures", "label": "brine-and-bellows", "values": true, "campaign": "brine-and-bellows", "state": "noCreatures", "server": "none", "page": "notHeld" }
+    { "case": "a creature keeping values for a package that no longer has creatures", "label": "brine-and-bellows", "values": true, "campaign": "brine-and-bellows", "state": "noCreatures", "server": "none", "page": "notHeld" },
+    { "case": "a package creature keeping no values while the page waits for the definition", "label": "brine-and-bellows", "values": false, "campaign": "brine-and-bellows", "state": "listed", "server": "package", "page": "notHeld", "differs": "The server holds every installed package; the page holds a definition only once it has fetched it." },
+    { "case": "a creature of an installed, disabled package, keeping no values", "label": "brine-and-bellows", "values": false, "campaign": "FIFTH_EDITION", "state": "disabled", "server": "package", "page": "notHeld", "differs": "The page is not told of a disabled package until it fetches the definition by its id." },
+    { "case": "an unlabelled creature in a campaign of a package no longer installed", "label": null, "values": false, "campaign": "brine-and-bellows", "state": "absent", "server": "none", "page": "fallback:FIFTH_EDITION", "differs": "As for a campaign with no system." }
   ]
 }

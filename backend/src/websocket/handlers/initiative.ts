@@ -511,9 +511,10 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
           where: { id: socket.campaignId },
           select: { gameSystem: true },
         });
-        // Read as the system its label names, where the server holds it, and
-        // otherwise as the campaign's: a 5E creature keeps its 5E rule in a
-        // campaign of another system.
+        // Read as statBlockEntry decides: the system its label names, where
+        // the server holds it; an unlabelled block as its built-in campaign's
+        // system, and as 5E in a package campaign. A 5E creature keeps its 5E
+        // rule in a campaign of another system.
         resolution = statBlockEntry(campaign?.gameSystem, token.statBlock).rules.statBlockInitiative(token.statBlock);
       }
 
