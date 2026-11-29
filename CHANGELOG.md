@@ -22,6 +22,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **Changes for scripts and integrations.** See [API changes in Unreleased](docs/api-changes/unreleased.md).
 
+- **A creature's Roll... follows the game system its stat block was made for.** A creature from **Import 5E SRD** keeps its 5E rolls, **Advantage** and **Disadvantage** in a Fantasy d20 or Horror d100 campaign; one made in the campaign rolls by the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
+
 ### Fixed
 
 - **A token no longer keeps its initiative number once it leaves the initiative tracker.** Removing it, or ending the fight, clears the number its **Initiative** box in the quick editor showed long after. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).

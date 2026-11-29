@@ -14,7 +14,10 @@ import { Dices, X, ChevronDown } from 'lucide-react';
 import type { Token } from '@/types';
 import type { RollOption, CharacterRolls } from '@/utils/characterRolls';
 import { buildNpcRolls } from '@/utils/npcRolls';
-import { NO_SYSTEM } from '@/game-systems/registry';
+import { creatureRollModes } from '@/game-systems/creatureRolls';
+import { statBlockSystem } from '@/game-systems/statBlockSystem';
+import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import CustomRollFooter from './CustomRollFooter';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { flipOntoScreen } from '@/components/ui/menu';
@@ -22,7 +25,7 @@ import { menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus'
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { BottomSheet } from '@/components/campaign/compact/BottomSheet';
 import { tokenPublicName } from '@/utils/tokenDisplayName';
-import { applyRollMode, getModeLabels, ROLL_MODES, systemSupportsAdvantage, type RollMode } from '@/utils/rollModes';
+import { applyRollModeWith, ROLL_MODES, type RollMode } from '@/utils/rollModes';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -31,17 +34,12 @@ import { applyRollMode, getModeLabels, ROLL_MODES, systemSupportsAdvantage, type
 interface NpcRollPickerProps {
   token: Token;
   /**
-   * The campaign's game system. Left out, it is the system a creature is
-   * rolled for where none is named (the `creatureSystem` of the registry's
-   * entry for no system), so its roll mode is offered.
+   * The campaign's game system as the campaign holds it. The stat block is
+   * read as the system its label names, and as this one where it has none
+   * (game-systems/statBlockSystem.ts); what it offers to roll, and in which
+   * roll modes, is asked of game-systems/creatureRolls.ts with that.
    */
-  // TODO(play): a campaign with no system is not answered the same way on
-  // every path. Left out, or as the map and the turn order hand it over
-  // (they put `creatureSystem` in place of none), the picker offers that
-  // system's rolls with its Roll mode. Handed null or a value CozyVTT does
-  // not know, it offers the same rolls with no Roll mode. One answer should
-  // serve both: decide whether such a campaign's creatures have a roll mode.
-  gameSystem?: string | null;
+  gameSystem: string | null;
   /**
    * Called with the expression, purpose, and the token's name. The name used to
    * be prefixed onto the purpose because the roll had nowhere else to carry it;
@@ -97,7 +95,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
 
 export default function NpcRollPicker({
   token,
-  gameSystem = NO_SYSTEM.creatureSystem,
+  gameSystem,
   onRoll,
   onClose,
   anchorX,
@@ -109,18 +107,22 @@ export default function NpcRollPicker({
 
   const [mode, setMode] = useState<RollMode>('normal');
   const [modeOpen, setModeOpen] = useState(false);
+  // Drawn again when the page comes to hold an installed package's
+  // definition, which its roll modes wait for.
+  useInstalledSystems();
 
-  // The campaign's system decides what can be rolled from a stat block, not
-  // just how the buttons are labelled. Horror d100 returns nothing and falls
+  // The stat block's system decides what can be rolled from it, not just
+  // how the buttons are labelled. Horror d100 returns nothing and falls
   // through to the custom roll input below, rather than being offered 5E dice
   // for a game that has none.
+  const rolledAs = statBlockSystem(gameSystem, token.statBlock);
   const rolls: CharacterRolls = useMemo(
-    () => buildNpcRolls(token.statBlock ?? null, gameSystem ?? null),
-    [token.statBlock, gameSystem]
+    () => buildNpcRolls(token.statBlock ?? null, rolledAs),
+    [token.statBlock, rolledAs]
   );
 
-  const hasAdvantage = systemSupportsAdvantage(gameSystem ?? null);
-  const modeLabels = getModeLabels(gameSystem ?? null);
+  const modes = creatureRollModes(rolledAs);
+  const modeLabels = modes ?? STANDARD_ROLL_MODE_LABELS;
 
   const hasAnyRolls =
     rolls.abilities.length > 0 ||
@@ -171,7 +173,7 @@ export default function NpcRollPicker({
 
   const handleRollOption = (opt: RollOption) => {
     const { expression, purpose } = opt.supportsAdvantage
-      ? applyRollMode(opt.expression, opt.purpose, mode, gameSystem ?? null)
+      ? applyRollModeWith(opt.expression, opt.purpose, mode, modes)
       : opt;
     onRoll(expression, purpose, tokenPublicName(token));
     onClose();
@@ -182,8 +184,8 @@ export default function NpcRollPicker({
   // draws the same under its own.
   const body = (
     <>
-      {/* Roll Mode Selector (d20 systems only) */}
-      {hasAdvantage && hasAnyRolls && (
+      {/* Roll Mode Selector, where the system the stat block belongs to has modes */}
+      {modes !== null && hasAnyRolls && (
         <div className="shrink-0 px-3 py-2 border-b border-moss-green/10 bg-parchment/30">
           <div className="text-xs text-warm-gray mb-1">Roll mode</div>
           <div className="relative">

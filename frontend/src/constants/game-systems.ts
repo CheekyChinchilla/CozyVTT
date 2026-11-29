@@ -173,14 +173,14 @@ export function campaignCharacterSystem(campaignSystem: SystemId | null | undefi
 
 /**
  * A campaign's game system as the table plays it: a built-in system, and
- * none for anything else. The turn order's and the map's Roll pickers for a
- * creature, the token editor's stat block, the token menu's Temporary HP...
- * on a creature and the creatures play an installed package as no system
- * until they learn a package's rules. A package character's temporary hit
- * points, and Edit Token's Temp HP box on a creature, follow the package's
- * hit points (game-systems/hitPointRules.ts, utils/temporaryHp.ts), and the
- * token editor's conditions and the map's condition badges its entry
- * (utils/conditions.ts).
+ * none for anything else. The token editor's stat block, the token menu's
+ * Temporary HP... on a creature and the creatures play an installed package
+ * as no system until they learn a package's rules. A creature's Roll... asks
+ * game-systems/creatureRolls.ts with the campaign's own value. A package
+ * character's temporary hit points, and Edit Token's Temp HP box on a
+ * creature, follow the package's hit points (game-systems/hitPointRules.ts,
+ * utils/temporaryHp.ts), and the token editor's conditions and the map's
+ * condition badges its entry (utils/conditions.ts).
  */
 export function playedBuiltInSystem(gameSystem: SystemId | null | undefined): GameSystem | null {
   return isGameSystem(gameSystem) ? gameSystem : null;

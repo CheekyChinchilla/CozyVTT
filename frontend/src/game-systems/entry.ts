@@ -123,10 +123,9 @@ export interface NoSystemEntry extends EntryAnswers {
   readonly notice: null;
   /**
    * The system a creature is rolled for and edited as where none is named:
-   * the stat block's shape is that system's. The Roll picker and the token
-   * editor's stat block take it when they are handed no system, the map and
-   * the turn order hand it to the picker in a campaign with no system, and a
-   * stat block's rolls are built by it for no system.
+   * the stat block's shape is that system's. A stat block's rolls, and the
+   * roll modes they are offered in, are that system's for no system
+   * (creatureRolls.ts).
    */
   readonly creatureSystem: GameSystem;
 }

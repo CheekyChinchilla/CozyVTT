@@ -306,6 +306,32 @@ describe('the rolls of a creature\'s stat block', () => {
     expect(creatureRolls('HORROR_D100', block)).toEqual({ abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] });
     for (const value of NOT_SYSTEMS) expect(saves(value)).toEqual(fifthEdition);
   });
+
+  it('are offered in the roll modes of the system the stat block belongs to: 5E\'s for no system or a value that is no system', async () => {
+    const { creatureRollModes } = await import('../creatureRolls');
+    const standard = { normal: 'Normal', advantage: 'Advantage', disadvantage: 'Disadvantage' };
+    expect(creatureRollModes('FIFTH_EDITION')).toEqual(standard);
+    expect(creatureRollModes('FANTASY_D20')).toEqual({ normal: 'Normal', advantage: 'Fortune', disadvantage: 'Misfortune' });
+    expect(creatureRollModes('HORROR_D100')).toBeNull();
+    for (const value of NOT_SYSTEMS) expect(creatureRollModes(value)).toEqual(standard);
+  });
+
+  it('are offered in an installed package\'s roll modes, which wait for its definition', async () => {
+    const { creatureRollModes } = await import('../creatureRolls');
+    // The module the dynamic import above loaded, which a reset earlier in the file made anew.
+    const { clearInstalledSystems, holdDefinition, holdListedSystems } = await import('../installedSystems');
+    const { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage } = await import('@/test/examplePackage');
+    for (const advantage of [true, false]) {
+      clearInstalledSystems();
+      holdListedSystems([exampleRow()]);
+      expect(creatureRollModes(EXAMPLE_ID)).toBeNull();
+      const definition = examplePackage();
+      definition.dice.advantage = advantage;
+      expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
+      expect(creatureRollModes(EXAMPLE_ID)).toEqual(advantage ? { normal: 'Normal', advantage: 'Advantage', disadvantage: 'Disadvantage' } : null);
+    }
+    clearInstalledSystems();
+  });
 });
 
 describe('the note under a diagonal rule', () => {

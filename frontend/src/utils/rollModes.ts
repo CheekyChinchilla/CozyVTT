@@ -56,8 +56,24 @@ export function applyRollMode(
   mode: RollMode,
   gameSystem: string | null
 ): { expression: string; purpose: string } {
-  if (mode === 'normal' || !systemSupportsAdvantage(gameSystem)) return { expression, purpose };
+  return applyRollModeWith(expression, purpose, mode, rollModesAtTheTable(gameSystem));
+}
+
+/**
+ * A d20 test as `applyRollMode` rolls it, in a mode of `modes`, the names
+ * the roll's modes go by (null where it has none, so it comes back as it
+ * was). A creature's roll is rolled by the modes of the system its stat
+ * block belongs to (game-systems/creatureRolls.ts), which in a campaign
+ * with no system are not the campaign's.
+ */
+export function applyRollModeWith(
+  expression: string,
+  purpose: string,
+  mode: RollMode,
+  modes: Record<RollMode, string> | null
+): { expression: string; purpose: string } {
+  if (mode === 'normal' || modes === null) return { expression, purpose };
   const rolled = mode === 'advantage' ? withAdvantage(expression) : withDisadvantage(expression);
   if (rolled === expression) return { expression, purpose };
-  return { expression: rolled, purpose: `${purpose} (${getModeLabels(gameSystem)[mode]})` };
+  return { expression: rolled, purpose: `${purpose} (${modes[mode]})` };
 }
