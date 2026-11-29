@@ -54,6 +54,7 @@ import { convertHorrorD100Sheet } from '../legacy/horrorD100Sheet';
 import { fantasyD20Likeness, fifthEditionLikeness, horrorD100Likeness, type SheetLikeness } from './sheetShapes';
 import type { PackageSheet } from '../utils/rules/packageSheet';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
+import { PACKAGE_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 import type { SystemPackage } from '../utils/rules/packageDefinition';
 import {
   fantasyD20HasOldFields, fifthEditionHasOldFields, horrorD100HasOldFields,
@@ -352,23 +353,51 @@ export function systemEntry(system: string | null | undefined): SystemEntry {
 }
 
 /**
- * The entry a creature's stat block is read by: that of the system its
- * label (`gameSystem`) names, where the registry holds that system, and
- * the campaign's (`campaignSystem`) where it names none or one the
- * registry does not hold. A label an older version wrote names its system
- * by its current value. So a 5E creature placed in a Horror d100 campaign
- * keeps its 5E rules, as the page's Roll picker reads it
- * (frontend/src/game-systems/statBlockSystem.ts).
+ * The system a creature's stat block is shaped for where nothing it is read
+ * by names another: the page's no-system entry's `creatureSystem`
+ * (frontend/src/game-systems/noSystem.ts). The table in
+ * __tests__/fixtures/statBlockReadings.json holds the two together.
+ */
+const CREATURE_SYSTEM: BuiltInSystemId = 'FIFTH_EDITION';
+
+/** What a stat block holds under a key of its own; undefined for anything else. */
+function ownKey(statBlock: unknown, key: string): unknown {
+  return typeof statBlock === 'object' && statBlock !== null && Object.prototype.hasOwnProperty.call(statBlock, key)
+    ? (statBlock as Record<string, unknown>)[key]
+    : undefined;
+}
+
+/**
+ * The entry a creature's stat block is read by, the rule the page reads it
+ * by too (statBlockReading in frontend/src/game-systems/statBlockSystem.ts;
+ * the table in __tests__/fixtures/statBlockReadings.json holds the two
+ * together):
+ *
+ * - A label naming a system CozyVTT ships (an older version's value read
+ *   as its new one) is read as that system, in any campaign: a 5E creature
+ *   placed in a Horror d100 campaign keeps its 5E rules.
+ * - A label written as a package's id is read as that package where it is
+ *   held with a `creatures` block; as a 5E stat block where it is held
+ *   without one and the stat block keeps no `values`; and as no system's
+ *   otherwise, since nothing here can read its values.
+ * - A stat block naming neither is read as the campaign's system where
+ *   CozyVTT ships it, as a 5E one in a package campaign (every creature
+ *   made there before the package had creatures is a 5E stat block with no
+ *   label), and as no system's otherwise.
  */
 export function statBlockEntry(campaignSystem: string | null | undefined, statBlock: unknown): SystemEntry {
-  const label = typeof statBlock === 'object' && statBlock !== null && Object.prototype.hasOwnProperty.call(statBlock, 'gameSystem')
-    ? (statBlock as { gameSystem?: unknown }).gameSystem
-    : undefined;
+  const label = ownKey(statBlock, 'gameSystem');
   if (typeof label === 'string' && label !== '') {
     const named = normaliseGameSystem(label) ?? label;
-    if (isBuiltInSystemId(named) || heldPackage(named) !== undefined) return systemEntry(named);
+    if (isBuiltInSystemId(named)) return BUILT_IN[named];
+    if (PACKAGE_ID_PATTERN.test(named)) {
+      const held = heldPackage(named)?.entry;
+      if (held?.creatures != null) return held;
+      return held !== undefined && ownKey(statBlock, 'values') === undefined ? BUILT_IN[CREATURE_SYSTEM] : NO_SYSTEM;
+    }
   }
-  return systemEntry(campaignSystem);
+  if (isBuiltInSystemId(campaignSystem)) return BUILT_IN[campaignSystem];
+  return heldPackage(campaignSystem) !== undefined ? BUILT_IN[CREATURE_SYSTEM] : NO_SYSTEM;
 }
 
 /**

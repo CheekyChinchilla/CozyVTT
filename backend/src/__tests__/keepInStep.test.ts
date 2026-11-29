@@ -1437,6 +1437,11 @@ describe('a game system package, as both projects describe it', () => {
       .toBe(read('backend/src/validators/systemPackage/__fixtures__/examplePackage.json'));
   });
 
+  it('reads a creature\'s stat block by the same table on the page and on the server', () => {
+    expect(read('frontend/src/test/fixtures/statBlockReadings.json'))
+      .toBe(read('backend/src/game-systems/__tests__/fixtures/statBlockReadings.json'));
+  });
+
   it('has, in that type, every key the format\'s schema takes and no other', () => {
     const mismatches = sheetTypeMismatches([{
       label: 'package',

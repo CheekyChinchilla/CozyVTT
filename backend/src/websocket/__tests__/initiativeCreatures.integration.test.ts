@@ -2,7 +2,8 @@
  * What `initiative.roll` gives a creature's token, from the stat block the
  * server holds, by the rules of the game system the stat block is read as:
  * the one its label names, where the server holds it, and the campaign's
- * where it names none or one the server does not hold.
+ * where it names none (a 5E stat block in a package campaign, where every
+ * creature made before the package had creatures has no label).
  *
  * A Horror d100 creature is placed at its DEX with no dice, as a Horror d100
  * character is, and so is one whose stat block names no system, which was
@@ -80,6 +81,7 @@ const TOKENS: Record<string, { id: string; statBlock?: Record<string, unknown> }
     { id: 'package-no-values', statBlock: { ac: 0, speed: '', abilities: scores(10), gameSystem: PACKAGE_ROLL } },
     { id: 'package-values-not-an-object', statBlock: packageBlock(PACKAGE_ROLL, ['knack', 65] as unknown as Record<string, unknown>) },
     { id: 'package-fifth-edition-block', statBlock: statBlock({ gameSystem: 'FIFTH_EDITION', abilities: fifthEditionScores }) },
+    { id: 'package-unlabelled-block', statBlock: statBlock({ abilities: fifthEditionScores }) },
     { id: 'package-other-package-block', statBlock: packageBlock(PACKAGE_FIELD, { knack: 65 }) },
   ],
   [PACKAGE_FIELD]: [
@@ -265,6 +267,12 @@ describe("initiative.roll for a creature of an installed package", () => {
     const { initiative, rolled } = await rollFor(PACKAGE_ROLL, 'package-other-package-block');
     expect(rolled).toBeNull();
     expect(initiative).toBe(65);
+  });
+
+  it('rolls an unlabelled stat block in a package campaign as a 5E one, from its Dexterity', async () => {
+    const { initiative, rolled } = await rollFor(PACKAGE_ROLL, 'package-unlabelled-block');
+    expect(rolled).toMatchObject({ expression: '1d20+2', result: 7 });
+    expect(initiative).toBe(7);
   });
 
   it('rolls a 5E creature in a package campaign from its Dexterity', async () => {
