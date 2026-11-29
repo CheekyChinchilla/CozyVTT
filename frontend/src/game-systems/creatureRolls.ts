@@ -21,7 +21,7 @@ import { NO_SYSTEM, isBuiltInSystem, perSystem, systemEntry, type BuiltInSystemE
 const CREATURE_ROLLS: Readonly<Record<GameSystem, (statBlock: NpcStatBlock) => CharacterRolls>> = {
   [GameSystem.FIFTH_EDITION]: (statBlock) => fifthEditionNpcRolls(statBlock),
   [GameSystem.FANTASY_D20]: (statBlock) => fantasyD20NpcRolls(statBlock),
-  [GameSystem.HORROR_D100]: (statBlock) => horrorD100NpcRolls(statBlock, systemEntry(GameSystem.HORROR_D100).creatureScoreNames),
+  [GameSystem.HORROR_D100]: (statBlock) => horrorD100NpcRolls(statBlock, GameSystem.HORROR_D100),
 };
 
 /**

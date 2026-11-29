@@ -25,7 +25,6 @@ import type { NpcStatBlock } from '@/types';
 import {
   ABILITY_KEYS,
   ABILITY_LABELS,
-  type AbilityKey,
   abilityModifier,
   findSkill,
   formatModifier,
@@ -34,7 +33,8 @@ import {
 import { HORROR_D100_CHARACTERISTIC_ROLLS, horrorD100CharacteristicRoll } from './rules/horrorD100';
 import { systemEntry } from '@/game-systems/registry';
 import { creatureRolls } from '@/game-systems/creatureRolls';
-import { targetRollText } from '@/components/character-sheets/package/rolls';
+import { scoreLabel } from '@/components/campaign/npc-stat-blocks/creatureModel';
+import { horrorD100CharacteristicRollText, horrorD100SkillRollText, type RollText } from './horrorD100RollText';
 
 // A creature's stat block carries a `hitDice` string for working out its hit
 // points, not a pool it spends on a short rest, so there is nothing to offer.
@@ -270,25 +270,23 @@ export function fantasyD20NpcRolls(statBlock: NpcStatBlock): CharacterRolls {
 // Horror d100
 // ---------------------------------------------------------------------------
 
-/** A Horror d100 roll: 1d100 against `target`, written as a package's target rolls are. */
-function percentileRoll(name: string, target: number): RollOption {
-  return { ...targetRollText(name, '1d100', target), expression: '1d100', supportsAdvantage: false };
+/** A Horror d100 roll: 1d100, written as a Horror d100 character's roll is (horrorD100RollText.ts). */
+function percentileRoll(text: RollText): RollOption {
+  return { label: text.label, purpose: text.purpose, expression: '1d100', supportsAdvantage: false };
 }
 
 /**
  * A Horror d100 creature's rolls, as a Horror d100 character's sheet rolls
  * them: each characteristic the stat block holds at five times its value,
  * under the characteristic roll's name (Effort for STR, Luck for POW, and
- * so on; `scoreNames` names the characteristic each of the stat block's
- * slots holds, as the system's entry gives them), and each skill at the value typed, in the order the token
- * editor lists them. Its actions give the damage they write as dice; a
+ * so on; `scoreLabel` names the characteristic each of the stat block's
+ * slots holds in `gameSystem`), and each skill at the value typed, in the
+ * order the token editor lists them. Each roll reads as the same roll on a
+ * character's sheet. Its actions give the damage they write as dice; a
  * stat block's attack chance is not a "+N to hit", so no attack roll. A
  * creature follows the same rules as a character in the open d100 rules.
  */
-export function horrorD100NpcRolls(
-  statBlock: NpcStatBlock,
-  scoreNames: Readonly<Partial<Record<AbilityKey, string>>>
-): CharacterRolls {
+export function horrorD100NpcRolls(statBlock: NpcStatBlock, gameSystem: string): CharacterRolls {
   const abilities: RollOption[] = [];
   const skills: RollOption[] = [];
   const rollNames: Readonly<Record<string, string>> = HORROR_D100_CHARACTERISTIC_ROLLS;
@@ -296,10 +294,10 @@ export function horrorD100NpcRolls(
   const scores: Partial<Record<string, unknown>> = { ...statBlock.abilities };
   for (const slot of ABILITY_KEYS) {
     const value = scores[slot];
-    const characteristic = scoreNames[slot] ?? slot.toUpperCase();
+    const characteristic = scoreLabel(gameSystem, slot);
     const name = Object.prototype.hasOwnProperty.call(rollNames, characteristic) ? rollNames[characteristic] : undefined;
     if (typeof value !== 'number' || !Number.isFinite(value) || name === undefined) continue;
-    abilities.push(percentileRoll(name, horrorD100CharacteristicRoll(value)));
+    abilities.push(percentileRoll(horrorD100CharacteristicRollText(name, characteristic, horrorD100CharacteristicRoll(value))));
   }
 
   // Named as the stat block shows them, first letter raised.
@@ -307,7 +305,7 @@ export function horrorD100NpcRolls(
   for (const [key, value] of typed) {
     const name = key.trim();
     if (typeof value !== 'number' || !Number.isFinite(value) || name === '') continue;
-    skills.push(percentileRoll(name.charAt(0).toUpperCase() + name.slice(1), value));
+    skills.push(percentileRoll(horrorD100SkillRollText(name.charAt(0).toUpperCase() + name.slice(1), value)));
   }
 
   return { abilities, skills, savingThrows: [], combat: buildCombatRolls(statBlock, false), hitDice: [] };

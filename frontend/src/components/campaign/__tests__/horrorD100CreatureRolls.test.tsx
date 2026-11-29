@@ -1,8 +1,8 @@
 /**
- * Roll... on a creature in a Horror d100 campaign offers the rolls its stat
- * block holds, as a Horror d100 character's sheet does: each characteristic
- * at five times its value, each skill at its value, all on 1d100 with the
- * target in the name, and the damage its attacks write as dice. There is no
+ * Roll... on a Horror d100 creature offers the rolls its stat block holds,
+ * written as a Horror d100 character's are: each characteristic at five
+ * times its value, each skill at its value, all on 1d100 with the target in
+ * the name, and the damage its attacks write as dice. There is no
  * roll mode. A token with no stat block says so; a stat block with nothing
  * to roll says that instead.
  */
@@ -10,7 +10,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import NpcRollPicker from '../NpcRollPicker';
-import type { NpcStatBlock, Token } from '@/types';
+import { buildNpcRolls } from '@/utils/npcRolls';
+import type { CharacterData, NpcStatBlock, Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 
 const graveHound: NpcStatBlock = {
@@ -49,14 +50,14 @@ describe("a Horror d100 creature's Roll...", () => {
     openPicker(graveHound);
     expect(screen.queryByText(/No stat block on this token/)).not.toBeInTheDocument();
     expect(rollsUnder('Characteristics')).toEqual([
-      'Effort (1d100, target: 60)',
-      'Agility (1d100, target: 70)',
-      'Stamina (1d100, target: 50)',
-      'Idea (1d100, target: 20)',
-      'Luck (1d100, target: 45)',
-      'Charm (1d100, target: 25)',
+      'Effort (STR×5, target: 60%)',
+      'Agility (DEX×5, target: 70%)',
+      'Stamina (CON×5, target: 50%)',
+      'Idea (INT×5, target: 20%)',
+      'Luck (POW×5, target: 45%)',
+      'Charm (CHA×5, target: 25%)',
     ]);
-    expect(rollsUnder('Skills')).toEqual(['Climb (1d100, target: 30)', 'Spot (1d100, target: 45)']);
+    expect(rollsUnder('Skills')).toEqual(['Climb — target: 30%', 'Spot — target: 45%']);
   });
 
   it("lists its attacks' damage where the stat block writes it as dice, and no d20 attack roll", () => {
@@ -71,11 +72,11 @@ describe("a Horror d100 creature's Roll...", () => {
 
   it('rolls 1d100 with the target in the name the dice log shows, under the creature', () => {
     const onRoll = openPicker(graveHound);
-    fireEvent.click(screen.getByRole('button', { name: 'Spot (1d100, target: 45)' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Luck (1d100, target: 45)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Spot — target: 45%' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Luck (POW×5, target: 45%)' }));
     expect(onRoll.mock.calls).toEqual([
-      ['1d100', 'Spot — target: 45', 'Grave Hound'],
-      ['1d100', 'Luck — target: 45', 'Grave Hound'],
+      ['1d100', 'Spot — target: 45%', 'Grave Hound'],
+      ['1d100', 'Luck (POW×5) — target: 45%', 'Grave Hound'],
     ]);
   });
 
@@ -87,7 +88,7 @@ describe("a Horror d100 creature's Roll...", () => {
     ['unlabelled, in a Horror d100 campaign', { ...graveHound, gameSystem: undefined }, 'HORROR_D100'],
   ])('rolls a stat block %s as Horror d100', (_case, statBlock, campaign) => {
     openPicker(statBlock, campaign);
-    expect(rollsUnder('Characteristics')[0]).toBe('Effort (1d100, target: 60)');
+    expect(rollsUnder('Characteristics')[0]).toBe('Effort (STR×5, target: 60%)');
     expect(screen.queryByText('Roll mode')).not.toBeInTheDocument();
   });
 
@@ -96,6 +97,17 @@ describe("a Horror d100 creature's Roll...", () => {
     expect(rollsUnder('Abilities')[0]).toBe('STR +1');
     expect(screen.queryByText('Characteristics')).not.toBeInTheDocument();
     expect(screen.getByText('Roll mode')).toBeInTheDocument();
+  });
+
+  it('writes each roll as a Horror d100 character\'s roll picker writes the same roll', async () => {
+    const { getCharacterRolls } = await import('@/utils/characterRolls');
+    const character = getCharacterRolls('HORROR_D100', { characteristics: { STR: 12, POW: 9 }, skills: { spot: { value: 45 } } } as unknown as CharacterData);
+    const creature = buildNpcRolls(graveHound, 'HORROR_D100');
+    const text = (roll: { label: string; purpose: string; expression: string }) => [roll.label, roll.purpose, roll.expression];
+    for (const name of ['Effort', 'Luck']) {
+      expect(text(creature.abilities.find((roll) => roll.purpose.startsWith(name))!)).toEqual(text(character.abilities.find((roll) => roll.purpose.startsWith(name))!));
+    }
+    expect(text(creature.skills.find((roll) => roll.purpose.startsWith('Spot'))!)).toEqual(text(character.skills.find((roll) => roll.purpose.startsWith('Spot'))!));
   });
 
   it('says there is no stat block only where the token has none', () => {

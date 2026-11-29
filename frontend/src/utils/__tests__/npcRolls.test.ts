@@ -199,7 +199,7 @@ describe('buildNpcRolls — Horror d100', () => {
     const rolls = buildNpcRolls(goblin, 'HORROR_D100');
 
     expect(rolls.abilities).toHaveLength(6);
-    expect(rolls.skills.map((roll) => roll.purpose)).toEqual(['Stealth — target: 6']);
+    expect(rolls.skills.map((roll) => roll.purpose)).toEqual(['Stealth — target: 6%']);
     expect(rolls.savingThrows).toHaveLength(0);
     expect([...rolls.abilities, ...rolls.skills, ...rolls.combat].some((roll) => roll.expression.startsWith('1d20'))).toBe(false);
     expect([...rolls.abilities, ...rolls.skills].every((roll) => roll.expression === '1d100' && !roll.supportsAdvantage)).toBe(true);

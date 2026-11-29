@@ -211,16 +211,16 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
   #33 covers the cases reported so far (handing off, stepping back, an agent GM
   narrating while the owner plays).
 
-- **Horror d100 creature stat blocks.** Creature rolls are
-  dispatched per game system (`buildNpcRolls` in `frontend/src/utils/npcRolls.ts`),
-  and this one offers no rolls at all, since a d100 game has no d20 rolls,
-  ability modifiers or proficiency bonus to compute from.
-  Its NPC tokens fall back to the free-form custom roll input, which works but
-  leaves the GM doing the arithmetic. Doing this properly means a creature
-  shape of its own, with characteristics and percentile skill values, plus its
-  own stat block editor and viewer. It has no SRD seed data to test against. See the "Creature and
-  NPC stat blocks" section of `docs/GAME_SYSTEMS.md` for where the branch points
-  are.
+- **Horror d100 creature stat blocks.** A Horror d100 creature's **Roll...**
+  offers 1d100 rolls against the characteristics and skills its stat block
+  holds, and the damage its actions write as dice (`horrorD100NpcRolls` in
+  `frontend/src/utils/npcRolls.ts`). What is left: the stat block keeps its
+  characteristics in the six shared score slots, so it has no SIZ or EDU, and
+  with no SIZ it cannot work out a damage bonus, which a damage roll never
+  adds. Doing this fully means a creature shape of its own, with SIZ, EDU and
+  the damage bonus, plus its own stat block editor and viewer. It has no SRD
+  seed data to test against. See the "Creature and NPC stat blocks" section
+  of `docs/GAME_SYSTEMS.md` for where the branch points are.
 
 - **A shared character-sheet header / action bar.** Each system editor (5E,
   Fantasy d20, Horror d100) draws its own header: the Save and Cancel

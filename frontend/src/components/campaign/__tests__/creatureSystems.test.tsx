@@ -95,8 +95,8 @@ describe('a creature\'s Roll... picker', () => {
     openPicker('HORROR_D100');
     expect(offered('DEX +2')).toBe(false);
     expect(offered('Reed Dart (Attack +3)')).toBe(false);
-    expect(offered('Agility (1d100, target: 70)')).toBe(true);
-    expect(offered('Stealth (1d100, target: 6)')).toBe(true);
+    expect(offered('Agility (DEX×5, target: 70%)')).toBe(true);
+    expect(offered('Stealth — target: 6%')).toBe(true);
     expect(offered('Reed Dart (Damage 1d6+1)')).toBe(true);
     expect(rollModeShown()).toBe(false);
     expect(screen.queryByText(/No stat block on this token\./)).not.toBeInTheDocument();
@@ -147,11 +147,11 @@ describe('the rolls of a stat block', () => {
   it('are 1d100 rolls against the characteristics and skills for Horror d100, and the damage', () => {
     expect(labels(['HORROR_D100'])).toEqual({
       abilities: [
-        'Effort (1d100, target: 40)', 'Agility (1d100, target: 70)', 'Stamina (1d100, target: 50)',
-        'Idea (1d100, target: 50)', 'Luck (1d100, target: 40)', 'Charm (1d100, target: 40)',
+        'Effort (STR×5, target: 40%)', 'Agility (DEX×5, target: 70%)', 'Stamina (CON×5, target: 50%)',
+        'Idea (INT×5, target: 50%)', 'Luck (POW×5, target: 40%)', 'Charm (CHA×5, target: 40%)',
       ],
       savingThrows: [],
-      skills: ['Stealth (1d100, target: 6)'],
+      skills: ['Stealth — target: 6%'],
       combat: ['Reed Dart (Damage 1d6+1)'],
       hitDice: [],
     });
