@@ -12,7 +12,7 @@ import { useTableRoll } from '@/hooks/useTableRoll';
 import { useRollFeedback } from '@/hooks/useRollFeedback';
 import { canEditCharacter, canEditCharacterIn, canRollAsCharacter } from '@/services/permissions';
 import { api } from '@/services/api';
-import type { Campaign, Character, CampaignMembership } from '@/types';
+import type { Campaign, Character, CampaignMembership, CampaignSettingsUpdatedBroadcast } from '@/types';
 import { gameSystemName, isBuiltInOrNoSystem } from '@/constants/game-systems';
 import { systemEntry } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -134,6 +134,26 @@ export default function CharacterSheetViewerModal({
       socket.off('character.hp.updated', handleHpUpdate);
     };
   }, [socket, character.id]);
+
+  // The game system of the character's campaign changed while the sheet is
+  // open: an administrator removed the package it was on, which converts
+  // the character to a Flexible sheet. It is loaded again, so the sheet shown
+  // is the one stored and an edit starts from it.
+  const { campaignId, gameSystem } = character;
+  useEffect(() => {
+    if (!socket || campaignId === null) return;
+    const handleSettings = (data: CampaignSettingsUpdatedBroadcast) => {
+      if (data?.campaignId !== campaignId || data.gameSystem === gameSystem) return;
+      api
+        .getCharacter(character.id)
+        .then(({ character: fresh }) => setCharacter((previous) => ({ ...fresh, user: fresh.user ?? previous.user })))
+        .catch((error: unknown) => console.error('Error refreshing character after its game system changed:', errorSummary(error)));
+    };
+    socket.on('campaign.settings.updated', handleSettings);
+    return () => {
+      socket.off('campaign.settings.updated', handleSettings);
+    };
+  }, [socket, character.id, campaignId, gameSystem]);
 
   // Check if user can edit
   const canEdit = user

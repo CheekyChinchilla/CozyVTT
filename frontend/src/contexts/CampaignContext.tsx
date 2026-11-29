@@ -8,6 +8,7 @@ import {
   useContext,
   useState,
   useEffect,
+  useEffectEvent,
   useCallback,
   useMemo,
   useRef,
@@ -681,18 +682,30 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     };
   }, [updateVibeSettings]);
 
+  // The campaign's game system changed under the page: an administrator
+  // removed the package it was on, which converts its characters to
+  // Flexible sheets and takes its creatures off the package. The map on
+  // screen is read again, a map being prepared as well as the table's, so
+  // no token keeps the stat block it had; the server sends the table's map
+  // and the roster itself.
+  const followSystemChange = useEffectEvent(() => {
+    void refreshCurrentMap();
+  });
+
   // The GM saved Campaign Settings. A player at the table takes them without a
   // reload: the chat box's cooldown, the campaign's name and description, and
   // whether they may draw on the map.
   useEffect(() => {
     const handleSettings = (data: CampaignSettingsUpdatedBroadcast) => {
       if (shownCampaignId.current !== data?.campaignId) return;
+      const systemChanged = campaignRef.current?.id === data.campaignId && (campaignRef.current.gameSystem ?? null) !== data.gameSystem;
       const { name, description, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } = data;
       // Kept as sent, as the campaign's own answer is: an id this build does
       // not know, an installed package's among them, is shown as an
       // unsupported system wherever the campaign's system is read.
       const gameSystem = data.gameSystem as Campaign['gameSystem'];
       setCampaign((prev) => (prev ? { ...prev, name, description, gameSystem, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } : null));
+      if (systemChanged) followSystemChange();
     };
     socketClient.on('campaign.settings.updated', handleSettings);
     return () => {

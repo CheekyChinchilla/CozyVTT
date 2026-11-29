@@ -14,9 +14,10 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 const getCampaign = vi.fn();
 vi.mock('@/services/campaign.service', () => ({ default: { getCampaign: (...a: unknown[]) => getCampaign(...a) } }));
+const getMap = vi.fn();
 vi.mock('@/services/api', () => ({
-  default: { getMap: vi.fn().mockResolvedValue({ map: { id: 'm1', tokens: [] }, spiritVisible: false }), pingSession: vi.fn() },
-  api: { getMap: vi.fn().mockResolvedValue({ map: { id: 'm1', tokens: [] }, spiritVisible: false }), pingSession: vi.fn() },
+  default: { getMap: (...a: unknown[]) => getMap(...a), pingSession: vi.fn() },
+  api: { getMap: (...a: unknown[]) => getMap(...a), pingSession: vi.fn() },
 }));
 const socketOn = vi.fn();
 vi.mock('@/services/socket', () => ({
@@ -35,10 +36,10 @@ function Probe() {
   return null;
 }
 
-async function open() {
+async function open(change: Record<string, unknown> = {}) {
   getCampaign.mockResolvedValueOnce({
     id: 'c1', name: 'The Sunken Crown', description: 'A crown', gameSystem: 'FIFTH_EDITION', status: 'ACTIVE', currentMapId: null, maps: [],
-    memberships: [{ userId: 'me', role: 'PLAYER' }], chatCooldownEnabled: false, chatCooldownSeconds: 5,
+    memberships: [{ userId: 'me', role: 'PLAYER' }], chatCooldownEnabled: false, chatCooldownSeconds: 5, ...change,
   });
   render(
     <MemoryRouter initialEntries={['/campaigns/c1']}>
@@ -60,6 +61,8 @@ beforeEach(() => {
   latest = null;
   getCampaign.mockReset();
   socketOn.mockReset();
+  getMap.mockReset();
+  getMap.mockResolvedValue({ map: { id: 'm1', tokens: [] }, spiritVisible: false });
 });
 
 it('takes the chat cooldown, name and description the GM saved', async () => {
@@ -86,4 +89,22 @@ it('takes whether players may draw', async () => {
 
   saved({ ...settings, playersMayDraw: true });
   expect(latest!.campaign?.playersMayDraw).toBe(true);
+});
+
+// An administrator removed the game system the campaign was on: the server
+// converted its creatures, so the map on screen is read again and no token
+// keeps the stat block the page loaded.
+it('reads the map on screen again when the campaign\'s game system changes, and not otherwise', async () => {
+  await open({ gameSystem: 'brine-and-bellows', currentMapId: 'm1', maps: [{ id: 'm1', name: 'Quay' }] });
+  await waitFor(() => expect(getMap).toHaveBeenCalled());
+  const before = getMap.mock.calls.length;
+
+  saved({ ...settings, gameSystem: 'brine-and-bellows' });
+  await act(async () => { await Promise.resolve(); });
+  expect(getMap.mock.calls.length).toBe(before);
+
+  saved({ ...settings, gameSystem: null });
+  expect(latest!.campaign?.gameSystem).toBeNull();
+  await waitFor(() => expect(getMap.mock.calls.length).toBe(before + 1));
+  expect(getMap).toHaveBeenLastCalledWith('c1', 'm1');
 });
