@@ -1195,7 +1195,7 @@ Delete a custom creature template (GM only). Cannot delete SRD creatures — ret
 
 ### `POST /api/campaigns/:id/creatures/:creatureId/duplicate`
 
-Duplicate a creature of this campaign, or an SRD creature, as a new custom creature in this campaign (GM only); a creature of another campaign answers `404`. The duplicate gets `source: 'custom'` and ` (Custom)` appended to the name.
+Duplicate a creature of this campaign, or an SRD creature, as a new custom creature in this campaign (GM only); a creature of another campaign answers `404`. The duplicate gets `source: 'custom'` and ` (Custom)` appended to the name. Its stat block is checked as one sent to the create route; one the check refuses, such as one stored before a check existed, answers `400` and nothing is copied.
 
 A creature that had the value of an unreleased game system before 1.7.0 now has no game system and is copied like any other.
 

@@ -17,6 +17,7 @@ import { canReferenceAsset, isTokenPicture } from '../services/permissions';
 import { CREATURE_SYSTEM_NOT_CAMPAIGNS, CreateCreatureSchema, UpdateCreatureSchema } from '../validators/creatures';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
+import { storedStatBlockCopy } from '../validators/statBlock';
 import { toJson } from '../utils/prisma-json';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
@@ -437,6 +438,10 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
+    // Checked again as any stat block a request sends: one stored before a check existed may hold what it refuses.
+    const statBlock = storedStatBlockCopy(source.statBlock);
+    if (!statBlock.ok) return res.status(400).json({ error: 'Validation Error', message: statBlock.message });
+
     const duplicate = await prisma.creatureTemplate.create({
       data: {
         id: randomUUID(),
@@ -447,7 +452,7 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
         creatureType: source.creatureType,
         alignment: source.alignment,
         imageUrl,
-        statBlock: source.statBlock as object,
+        statBlock: toJson(statBlock.statBlock),
         size: source.size as object,
         disposition: source.disposition,
         displayMode: source.displayMode,

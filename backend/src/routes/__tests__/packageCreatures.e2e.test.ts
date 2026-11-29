@@ -13,6 +13,7 @@ import { installPackage, storePackageRow, uninstallPackage } from '../../__tests
 import { GAME_SYSTEM_NOT_SUPPORTED } from '../../game-systems';
 import { CREATURE_SYSTEM_NOT_CAMPAIGNS } from '../../validators/creatures';
 import { STAT_BLOCK_VALUES_REFUSED } from '../../validators/statBlock';
+import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(30000);
 
@@ -64,6 +65,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await prisma.creatureTemplate.deleteMany({ where: { createdById: gmId } });
+  await prisma.tokenTemplate.deleteMany({ where: { createdById: gmId } });
   await prisma.campaign.deleteMany({ where: { ownerId: gmId } });
   for (const id of SYSTEMS) await uninstallPackage(id);
   await cleanupUsers([gmId]);
@@ -157,5 +159,61 @@ describe('a creature\'s values', () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: 'Validation Error', message: `statBlock.values: ${STAT_BLOCK_VALUES_REFUSED}` });
     expect(await creaturesIn(campaignId)).toBe(0);
+  });
+});
+
+describe('a copy of a stored stat block', () => {
+  // A stat block stored before values were checked kept them as a key the schema did not name.
+  const unchecked = statBlockOf('FIFTH_EDITION', { values: { grit: 60 } });
+  const refused = { error: 'Validation Error', message: `statBlock.values: ${STAT_BLOCK_VALUES_REFUSED}` };
+
+  async function creatureStored(campaignId: string, statBlock: Record<string, unknown>, gameSystem: string | null = null): Promise<string> {
+    const row = await prisma.creatureTemplate.create({
+      data: { name: 'Harbour eel', gameSystem, source: 'custom', statBlock: toJson(statBlock), campaignId, createdById: gmId },
+    });
+    return row.id;
+  }
+
+  async function templateStored(campaignId: string, statBlock: Record<string, unknown>): Promise<string> {
+    const row = await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(statBlock), campaignId, createdById: gmId } });
+    return row.id;
+  }
+
+  it('is checked when a creature is duplicated: unchecked values refused, and nothing made', async () => {
+    const campaignId = await campaignOn(OWN);
+    const id = await creatureStored(campaignId, unchecked);
+    const res = await gm.post(`/api/campaigns/${campaignId}/creatures/${id}/duplicate`);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual(refused);
+    expect(await creaturesIn(campaignId)).toBe(1);
+  });
+
+  it('is stored as the schema keeps it when a creature is duplicated: what the package does not name is dropped', async () => {
+    const campaignId = await campaignOn(OWN);
+    const id = await creatureStored(campaignId, statBlockOf(OWN, { values: { grit: 60, heft: 4 } }), OWN);
+    const res = await gm.post(`/api/campaigns/${campaignId}/creatures/${id}/duplicate`);
+    expect(res.status).toBe(201);
+    const copy = await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: res.body.id as string } });
+    expect((copy.statBlock as { values: unknown }).values).toEqual({ grit: 60 });
+  });
+
+  it('is checked when a token template is copied to another campaign: unchecked values refused, and nothing made', async () => {
+    const from = await campaignOn(OWN);
+    const to = await campaignOn(OWN);
+    const id = await templateStored(from, unchecked);
+    const res = await gm.post(`/api/campaigns/${from}/token-templates/${id}/copy-to/${to}`);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual(refused);
+    expect(await prisma.tokenTemplate.count({ where: { campaignId: to } })).toBe(0);
+  });
+
+  it('is stored as the schema keeps it when a token template is copied', async () => {
+    const from = await campaignOn(OWN);
+    const to = await campaignOn(OWN);
+    const id = await templateStored(from, statBlockOf(OWN, { values: { grit: 60, heft: 4 } }));
+    const res = await gm.post(`/api/campaigns/${from}/token-templates/${id}/copy-to/${to}`);
+    expect(res.status).toBe(201);
+    const copy = await prisma.tokenTemplate.findUniqueOrThrow({ where: { id: res.body.id as string } });
+    expect((copy.statBlock as { values: unknown }).values).toEqual({ grit: 60 });
   });
 });

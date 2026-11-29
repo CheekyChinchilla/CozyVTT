@@ -9538,7 +9538,11 @@ paths:
         belonging to another campaign answers 404. A creature stored before
         the token-picture rule whose `imageUrl` names an asset that is not a
         token picture (type TOKEN) is not copied: 400 (`The token image must
-        be a token picture from the asset library.`).
+        be a token picture from the asset library.`). The stat block is
+        checked as one sent to the create route, and the copy holds it as
+        that check keeps it; one the check refuses (such as one stored before
+        a check existed) is not copied: 400, the message starting with its
+        field, such as `statBlock.values: ...`.
       operationId: duplicateCreature
       security:
         - cookieAuth: []
@@ -10101,8 +10105,11 @@ paths:
                 $ref: '#/components/schemas/TokenTemplate'
         '400':
           description: >-
-            Cannot copy a template to the same campaign, or the template's
-            picture is not a token picture.
+            Cannot copy a template to the same campaign, the template's
+            picture is not a token picture, or its stat block fails the check
+            a stat block sent to the template routes is held to (the message
+            starts with its field, such as `statBlock.values: ...`). The copy
+            holds the stat block as that check keeps it.
           content:
             application/json:
               schema:
