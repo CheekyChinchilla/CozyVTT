@@ -12168,7 +12168,7 @@ paths:
                             nullable: true
                             description: Null when no package of this id is installed.
                             type: object
-                            required: [version, checksum, enabled, changes, characters, characterTemplates, updateRefused]
+                            required: [version, checksum, enabled, changes, characters, characterTemplates, creatures, creatureTokens, updateRefused]
                             properties:
                               version:
                                 type: string
@@ -12186,6 +12186,12 @@ paths:
                               characterTemplates:
                                 type: integer
                                 description: Character templates on the installed system.
+                              creatures:
+                                type: integer
+                                description: Creature templates on the installed system.
+                              creatureTokens:
+                                type: integer
+                                description: Tokens, on the maps of campaigns on the installed system, whose stat block names it.
                               updateRefused:
                                 type: boolean
                                 description: Whether `PUT /api/admin/game-systems/{id}` with this file would answer 409 now.
@@ -12271,8 +12277,15 @@ paths:
         through. An
         update that only adds parts, choices, columns or rows, widens
         bounds, or changes labels, order, formulas, rolls, lookups,
-        conditions or starting sheets goes through. Campaigns and creatures
-        hold no sheet and do not hold an update back. The file already
+        conditions or starting sheets goes through. The parts of a creature
+        are held the same way, in `changes.creatures`, while a creature
+        template names the system (`creatures`) or a token on a map of a
+        campaign on it carries a stat block labelled with it
+        (`creatureTokens`): 409 "This update takes away or changes parts
+        of the creatures that creature templates, or tokens in campaigns on
+        this game system, may hold values for. Nothing was changed."
+        Campaigns hold no sheet and no creature, and do not hold an update
+        back. The file already
         installed is answered 200 with "This is the package already
         installed. Nothing was changed." A system CozyVTT ships is answered
         409. Logged to SystemLog with the id, both versions and both
@@ -12298,7 +12311,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [message, system, changes, characters, characterTemplates]
+                required: [message, system, changes, characters, characterTemplates, creatures, creatureTokens]
                 properties:
                   message:
                     type: string
@@ -12310,6 +12323,10 @@ paths:
                   characters:
                     type: integer
                   characterTemplates:
+                    type: integer
+                  creatures:
+                    type: integer
+                  creatureTokens:
                     type: integer
         '400':
           description: >-
@@ -12340,8 +12357,10 @@ paths:
         '409':
           description: >-
             Sheets are on the system and the update would alter what they
-            hold, or let everyone read a part only the GM reads now (with
-            `changes`, `characters` and `characterTemplates`); or
+            hold, or let everyone read a part only the GM reads now;
+            creatures are on it and the update would alter what they hold
+            (each with `changes`, `characters`, `characterTemplates`,
+            `creatures` and `creatureTokens`); or
             the installed package cannot be read, so the two cannot be
             compared (`changes: null`, "The installed package cannot be
             read, so what this update would change for the sheets on this
@@ -12366,6 +12385,10 @@ paths:
                     type: integer
                   characterTemplates:
                     type: integer
+                  creatures:
+                    type: integer
+                  creatureTokens:
+                    type: integer
               example:
                 error: Conflict
                 message: This update takes away or changes parts of the sheet that characters or character templates on this game system may hold values for. Nothing was changed.
@@ -12381,8 +12404,14 @@ paths:
                       changes:
                         - kind: bounds
                   gmOnlyChanged: []
+                  creatures:
+                    added: []
+                    removed: []
+                    changed: []
                 characters: 3
                 characterTemplates: 0
+                creatures: 0
+                creatureTokens: 0
         '429':
           $ref: '#/components/responses/GameSystemPackageBusy'
         '500':
@@ -15605,7 +15634,7 @@ components:
         that is a table, a list, a long text or a resource; each has an id
         of its own on a sheet. Null when the installed package cannot be
         read.
-      required: [added, removed, changed, gmOnlyChanged]
+      required: [added, removed, changed, gmOnlyChanged, creatures]
       properties:
         added:
           type: array
@@ -15711,6 +15740,30 @@ components:
                 type: string
               gmOnly:
                 type: boolean
+        creatures:
+          type: object
+          description: >-
+            The same for the parts of a creature (the package's `creatures`
+            block, whose values a stat block keeps), each entry shaped as in
+            the list of the same name above. A block the file adds gives
+            each of its parts as added; one it takes away, each as removed.
+            A removed or changed part here holds an update back while a
+            creature template names the system or a token in a campaign on
+            it carries a stat block labelled with it.
+          required: [added, removed, changed]
+          properties:
+            added:
+              type: array
+              items:
+                type: object
+            removed:
+              type: array
+              items:
+                type: object
+            changed:
+              type: array
+              items:
+                type: object
 
     GameSystemPackagePartType:
       type: string

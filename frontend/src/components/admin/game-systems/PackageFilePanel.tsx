@@ -23,7 +23,7 @@ import { readChangeReport, readIssues, readRefusal, type GameSystemRefusal } fro
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
 import { PackagePreview } from './PackagePreview';
-import { RefusalNotice, sheetsSentence } from './RefusalNotice';
+import { RefusalNotice, creaturesSentence, sheetsSentence } from './RefusalNotice';
 
 export type PackageFileMode = { kind: 'import' } | { kind: 'update'; system: AdminGameSystem; name: string };
 
@@ -103,7 +103,7 @@ function Comparison({ summary, mode }: { summary: PackageSummary; mode: PackageF
         : <ChangeReport report={changes} />}
       {installed.updateRefused && (
         <p className="text-warning-ink">
-          {`As things stand, the server would refuse this update: ${sheetsSentence(installed)}`}
+          {`As things stand, the server would refuse this update: ${sheetsSentence(installed)} ${creaturesSentence(installed)}`}
         </p>
       )}
     </section>

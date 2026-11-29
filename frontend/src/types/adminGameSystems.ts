@@ -2,7 +2,7 @@
  * What the administrator's game system routes answer (/api/admin/game-systems,
  * backend/src/routes/adminGameSystems.ts): the systems this instance holds,
  * a package file read for a preview, and what an update changes for the
- * sheets already stored.
+ * sheets and creatures already stored.
  *
  * The change report's shapes are the server's
  * (backend/src/game-systems/packageChanges.ts), written again here because
@@ -79,11 +79,18 @@ export interface PackagePartChanged extends PackagePartRef {
   changes: StoredShapeChange[];
 }
 
+export interface CreaturePartsReport {
+  added: PackagePartRef[];
+  removed: PackagePartRemoved[];
+  changed: PackagePartChanged[];
+}
+
 export interface PackageChangeReport {
   added: PackagePartRef[];
   removed: PackagePartRemoved[];
   changed: PackagePartChanged[];
   gmOnlyChanged: { id: string; gmOnly: boolean }[];
+  creatures: CreaturePartsReport;
 }
 
 /** A starting sheet of a package, as the preview answers it. */
@@ -102,6 +109,8 @@ export interface InstalledComparison {
   changes: PackageChangeReport | null;
   characters: number;
   characterTemplates: number;
+  creatures: number;
+  creatureTokens: number;
   updateRefused: boolean;
 }
 
@@ -129,4 +138,6 @@ export interface PackageUpdated {
   changes: PackageChangeReport | null;
   characters: number;
   characterTemplates: number;
+  creatures: number;
+  creatureTokens: number;
 }

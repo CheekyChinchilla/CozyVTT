@@ -1,8 +1,8 @@
 /**
  * What the administrator's game system routes send with a refusal, read off
  * a caught error without trusting its shape: the message, a refused file's
- * issues, an update's change report and the sheets on the system, and what
- * is on a system that cannot be removed.
+ * issues, an update's change report and the sheets and creatures on the
+ * system, and what is on a system that cannot be removed.
  *
  * Anything not shaped as the server writes it is left out, so a malformed
  * answer shows less and never breaks the tab.
@@ -10,7 +10,7 @@
 
 import { apiErrorMessage } from '@/utils/errors';
 import type {
-  GameSystemCounts, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved, StoredShapeChange,
+  CreaturePartsReport, GameSystemCounts, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved, StoredShapeChange,
 } from '@/types/adminGameSystems';
 
 /** The most issues a refusal lists (the server's PACKAGE_ISSUES_LISTED). */
@@ -21,7 +21,14 @@ export interface GameSystemRefusal {
   issues: PackageIssue[] | null;
   changes: PackageChangeReport | null;
   sheets: { characters: number; characterTemplates: number } | null;
+  creatures: CreaturesOnSystem | null;
   counts: GameSystemCounts | null;
+}
+
+/** The creature templates on a system and the tokens in its campaigns labelled with it, which an update that changes a creature's stored shape is held back by. */
+export interface CreaturesOnSystem {
+  creatures: number;
+  creatureTokens: number;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -94,10 +101,10 @@ function shapeChange(value: unknown): StoredShapeChange | null {
   }
 }
 
-/** An update's change report as sent, or null where there is none or it is not shaped as one. */
-export function readChangeReport(value: unknown): PackageChangeReport | null {
-  if (!isRecord(value)) return null;
-  const list = (entries: unknown) => (Array.isArray(entries) ? entries : []);
+const list = (entries: unknown): unknown[] => (Array.isArray(entries) ? entries : []);
+
+/** The parts added, taken away and changed, as sent; a list not shaped as one is empty. */
+function readParts(value: Record<string, unknown>): CreaturePartsReport {
   const added = list(value.added).flatMap((entry) => partRef(entry) ?? []);
   const removed = list(value.removed).flatMap((entry): PackagePartRemoved[] => {
     const ref = partRef(entry);
@@ -108,10 +115,23 @@ export function readChangeReport(value: unknown): PackageChangeReport | null {
     if (!ref || !isRecord(entry)) return [];
     return [{ ...ref, changes: list(entry.changes).flatMap((change) => shapeChange(change) ?? []) }];
   });
+  return { added, removed, changed };
+}
+
+/** An update's change report as sent, or null where there is none or it is not shaped as one. A report without the creatures' parts reads as changing none. */
+export function readChangeReport(value: unknown): PackageChangeReport | null {
+  if (!isRecord(value)) return null;
   const gmOnlyChanged = list(value.gmOnlyChanged).flatMap((entry) =>
     isRecord(entry) && isText(entry.id) && typeof entry.gmOnly === 'boolean' ? [{ id: entry.id, gmOnly: entry.gmOnly }] : []
   );
-  return { added, removed, changed, gmOnlyChanged };
+  const creatures = readParts(isRecord(value.creatures) ? value.creatures : {});
+  return { ...readParts(value), gmOnlyChanged, creatures };
+}
+
+/** The creature counts an answer carries, or null where it carries none. */
+export function readCreaturesOnSystem(value: Record<string, unknown>): CreaturesOnSystem | null {
+  const { creatures, creatureTokens } = value;
+  return isCount(creatures) && isCount(creatureTokens) ? { creatures, creatureTokens } : null;
 }
 
 function readCounts(value: unknown): GameSystemCounts | null {
@@ -131,6 +151,7 @@ export function readRefusal(err: unknown, fallback: string): GameSystemRefusal {
     issues: readIssues(data.issues),
     changes: readChangeReport(data.changes),
     sheets: isCount(characters) && isCount(characterTemplates) ? { characters, characterTemplates } : null,
+    creatures: readCreaturesOnSystem(data),
     counts: readCounts(data.counts),
   };
 }

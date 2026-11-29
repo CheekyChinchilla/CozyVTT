@@ -472,6 +472,20 @@ A package without `creatures` is never refused for lacking it: the creatures of 
 
 CozyVTT checks the block when the package is installed and keeps a creature's values when they are sent. The GM's creature editors (the Creature Library's form, **Edit Token** and a token template's stat block) lay a creature out as the block does: its sections, its hit points under their `label` (shown and not typed where `max` is given), the lists `texts` names under their titles, and notes. A new creature starts from the `default` of each `number` field of its groups. A creature counts as your game's only when its stat block names your package, as every creature made in that editor does. One labelled with another game system, such as a 5E one, keeps that system's editor, stat block and rolls, and one that names no game system, made in the campaign before the package had a `creatures` block, stays a 5E one. A creature's initiative is settled from its values as `initiative` says, as a character's is from its sheet: in a roll, a placeholder with no whole number counts as 0, and a field that holds none rolls a plain d20. A value an update of the package no longer accepts counts as none. A creature that keeps no values rolls a plain d20. A creature's **Roll...** lists its roll buttons' rolls as a character's **Roll...** lists the sheet's, under the titles of its sections, with its values in the placeholders and its target in the roll's name; a roll that needs a value it does not hold is left out, and a roll mode changes only a roll that starts with `1d20`, where `dice.advantage` is true. A creature's stat block shows its sections as the sheet shows a character's, with a roll button on each roll, its hit points under `hitPoints.label`, the lists `texts` names under their titles, and its notes; the AC, speed and six scores every stat block keeps are not shown.
 
+### A new version of a package with creatures
+
+An administrator installs a new version of your file with **Update** (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide). While any creature template names your package, or any token in a campaign on it carries a stat block labelled with it, an update is refused if it changes what a creature keeps:
+
+| Refused while creatures are kept | Always taken |
+|---|---|
+| A creature's section or field taken away, or the whole `creatures` block | A section, field, column, row or option added, or a `creatures` block added |
+| A field or column of another type | Labels, titles and the order of anything |
+| A `number` whose lowest value is higher, whose highest is lower, or which must now be whole | Wider bounds, defaults, formulas, rolls, hit points, `initiative` and `texts` |
+| A `select` that loses an option | |
+| A table's columns taken away, its fixed rows taken away, or its rows changed between fixed and free | |
+
+A change on the left needs a package with an id of its own, imported as a new game system. The character sheet is held to the same rules while characters or character templates are on the package.
+
 ## Limits
 
 | What | The most |

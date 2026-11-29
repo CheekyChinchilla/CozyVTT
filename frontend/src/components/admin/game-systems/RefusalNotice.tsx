@@ -1,13 +1,13 @@
 /**
  * A refusal from the administrator's game system routes, as the server sent
  * it, with what it carries: a refused file's issues, an update's change
- * report and the sheets on the system, and what is on a system that cannot
- * be removed.
+ * report and the sheets and creatures on the system, and what is on a
+ * system that cannot be removed.
  */
 
 import { AlertCircle } from 'lucide-react';
 import type { GameSystemCounts } from '@/types/adminGameSystems';
-import type { GameSystemRefusal } from './answers';
+import type { CreaturesOnSystem, GameSystemRefusal } from './answers';
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
 
@@ -25,6 +25,11 @@ export function sheetsSentence({ characters, characterTemplates }: { characters:
   return `${count(characters, 'character', 'characters')} and ${count(characterTemplates, 'character template', 'character templates')} are on this game system.`;
 }
 
+/** How many creature templates, and tokens labelled with a system, are on it, as a sentence. */
+export function creaturesSentence({ creatures, creatureTokens }: CreaturesOnSystem): string {
+  return `${count(creatures, 'creature template', 'creature templates')} and ${count(creatureTokens, 'token', 'tokens')} carrying its stat blocks are on this game system.`;
+}
+
 export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {
   return (
     <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-xs space-y-2 wrap-anywhere">
@@ -35,6 +40,7 @@ export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {
       {refusal.issues !== null && refusal.issues.length > 0 && <PackageIssues issues={refusal.issues} />}
       {refusal.changes !== null && <ChangeReport report={refusal.changes} />}
       {refusal.sheets !== null && <p>{sheetsSentence(refusal.sheets)}</p>}
+      {refusal.creatures !== null && <p>{creaturesSentence(refusal.creatures)}</p>}
       {refusal.counts !== null && (
         <p>{COUNT_LABELS.map(([key, label]) => `${label}: ${(refusal.counts?.[key] ?? 0).toLocaleString()}`).join(' · ')}</p>
       )}
