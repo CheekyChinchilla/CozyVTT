@@ -1,0 +1,87 @@
+/**
+ * Edit Token's stat block for a creature of an installed game system
+ * package rolls from its buttons as the map's Roll... does: under the name
+ * the table may see, with the target in the roll's name, and to the GM
+ * alone while the GM prepares a map the table is not on.
+ */
+
+import { it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { Token } from '@/types';
+import { TokenLayer, TokenType } from '@/types';
+import { useGameStore } from '@/stores/gameStore';
+
+const h = vi.hoisted(() => ({ preparing: false, rolled: [] as unknown[] }));
+
+vi.mock('framer-motion', () => {
+  const MotionDiv = (props: Record<string, unknown>) => {
+    const { children, ...rest } = props as { children?: unknown } & Record<string, unknown>;
+    const plain = Object.fromEntries(Object.entries(rest).filter(([k]) => !/^(initial|animate|exit|transition|layout|whileHover|whileTap)$/.test(k)));
+    return <div {...(plain as Record<string, unknown>)}>{children as never}</div>;
+  };
+  return {
+    useReducedMotionConfig: () => false,
+    useIsPresent: () => true,
+    motion: new Proxy({}, { get: () => MotionDiv }),
+    AnimatePresence: ({ children }: { children?: unknown }) => <>{children as never}</>,
+  };
+});
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('@/contexts/WebSocketContext', () => ({
+  useWebSocket: () => ({ socket: { rollDice: (roll: unknown) => { h.rolled.push(roll); return Promise.resolve({ ok: true, id: 'roll-1' }); } } }),
+}));
+vi.mock('@/contexts/CampaignContext', () => ({
+  useCampaign: () => ({
+    campaign: { id: 'campaign-1', memberships: [], gameSystem: 'brine-and-bellows' },
+    currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 }, isPreparing: h.preparing,
+  }),
+}));
+vi.mock('@/services/api', () => {
+  const client = { updateToken: vi.fn(), listAssets: vi.fn().mockResolvedValue({ assets: [], pagination: {} }) };
+  return { api: client, default: client };
+});
+vi.mock('@/components/assets/AssetGrid', () => ({ default: () => null }));
+
+import NpcQuickEditor from '../NpcQuickEditor';
+import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
+
+const crab = (extra: Partial<Token> = {}): Token => ({
+  id: 'crab', name: 'Dock Crab', characterId: null, imageUrl: '', position: { x: 0, y: 0 }, size: { width: 1, height: 1 },
+  layer: TokenLayer.TOKEN, visible: true, controlledBy: null, rotation: 0, conditions: [], metadata: {},
+  type: TokenType.NPC, disposition: null, hp: { current: 7, max: 7, temp: 0 }, showHpBar: false, notes: '', initiative: null, obscured: false,
+  statBlock: {
+    ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+    gameSystem: EXAMPLE_ID, values: { grit: 60, knack: 45, nerve: 50 },
+  },
+  ...extra,
+});
+
+function open(token: Token) {
+  useGameStore.getState().setTokens([token]);
+  render(<NpcQuickEditor token={token} campaignId="campaign-1" mapId="map-1" onClose={() => {}} onTokenUpdate={() => {}} />);
+}
+
+beforeEach(() => {
+  h.preparing = false;
+  h.rolled.length = 0;
+  clearInstalledSystems();
+  holdListedSystems([exampleRow()]);
+  holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
+  useGameStore.getState().clearGameState();
+});
+
+afterEach(() => clearInstalledSystems());
+
+it("rolls a package creature's roll from its stat block under the token's name, with the target in the roll's name", async () => {
+  open(crab());
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll Grit' })); });
+  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Grit — target: 60', characterName: 'Dock Crab' }]);
+});
+
+it('names an obscured creature as the table sees it, and rolls to the GM alone on a map being prepared', async () => {
+  h.preparing = true;
+  open(crab({ obscured: true }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll Knack' })); });
+  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Knack — target: 45', characterName: 'Unknown creature', secret: true }]);
+});

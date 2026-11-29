@@ -1,0 +1,167 @@
+/**
+ * The stat block of a creature of an installed game system package, as the
+ * package's `creatures` block describes it: its sections, drawn as a
+ * package character's sheet draws them, with a roll button on each roll
+ * the values can make where the host can roll; its hit points under the
+ * package's name for them; the lists the package names, under its titles;
+ * and its notes. The envelope every stat block keeps (AC, speed, a rating
+ * and six scores) holds neutral values for such a creature and is not
+ * shown.
+ *
+ * The values are a stranger's, and may be from before the package was last
+ * updated: a value out of its part's bounds, or of the wrong kind, reads as
+ * none, as on a sheet (utils/rules/packageSheet.ts), and nothing here
+ * throws for one. Everything the package names is drawn as text.
+ *
+ * `PackageStatBlockNotice` is the stat block of a creature whose package
+ * the page does not hold: a plain notice, the lists and the notes, and
+ * never the envelope's neutral values as numbers.
+ */
+
+import { useMemo } from 'react';
+import type { NpcStatBlock } from '@/types';
+import type { PackageSystemEntry } from '@/game-systems/entry';
+import type { PackageCreatureList, SystemPackage } from '@/utils/rules/packageDefinition';
+import type { PackageSheet } from '@/utils/rules/packageSheet';
+import { creatureHitPointMaximum, creatureSheetDefinition } from '@/utils/rules/packageCreatures';
+import { isSheetObject, numberText, ownKeys, type SheetReading } from '@/components/character-sheets/package/sheetValues';
+import { GroupSection } from '@/components/character-sheets/package/sections/GroupSection';
+import { TableSection } from '@/components/character-sheets/package/sections/TableSection';
+
+/** Rolls at the table: the dice, every placeholder filled, and what the dice log calls the roll. */
+export type StatBlockRollHandler = (expression: string, purpose: string) => void;
+
+/** The five lists of names and descriptions, under the titles a stat block gives them where no package names its own. */
+const LIST_TITLES: ReadonlyArray<[PackageCreatureList, string]> = [
+  ['traits', 'Traits'],
+  ['actions', 'Actions'],
+  ['bonusActions', 'Bonus Actions'],
+  ['reactions', 'Reactions'],
+  ['legendaryActions', 'Legendary Actions'],
+];
+
+/** A list as stored: its entries that have a name or a description as text. */
+function listOf(statBlock: NpcStatBlock, list: PackageCreatureList): Array<{ name: string; description: string }> {
+  const entries: unknown = statBlock[list];
+  if (!Array.isArray(entries)) return [];
+  return entries.flatMap((entry: unknown) => {
+    const cells = ownKeys(entry);
+    const name = cells.get('name');
+    const description = cells.get('description');
+    return typeof name === 'string' || typeof description === 'string'
+      ? [{ name: typeof name === 'string' ? name : '', description: typeof description === 'string' ? description : '' }]
+      : [];
+  });
+}
+
+function TextList({ title, items }: { title: string; items: Array<{ name: string; description: string }> }) {
+  if (items.length === 0) return null;
+  return (
+    <section aria-label={title}>
+      <div className="text-[10px] font-bold text-brand-ink uppercase tracking-wide border-b border-moss-green/20 pb-0.5 mb-1 wrap-anywhere">
+        {title}
+      </div>
+      <div className="space-y-1.5">
+        {items.map((item, i) => (
+          <div key={i} className="leading-snug wrap-anywhere">
+            {item.name !== '' && <span className="font-semibold italic text-ink">{item.name}.</span>}{' '}
+            <span className="text-ink-secondary">{item.description}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Notes({ notes }: { notes: unknown }) {
+  if (typeof notes !== 'string' || notes === '') return null;
+  return <div className="text-[10px] text-ink-muted italic border-t border-moss-green/20 pt-1.5 whitespace-pre-wrap wrap-anywhere">{notes}</div>;
+}
+
+function Header({ tokenName, line }: { tokenName: string; line: string }) {
+  return (
+    <div className="border-b-2 border-moss-green/40 pb-1.5">
+      <h3 className="text-sm font-bold text-brand-ink wrap-anywhere">{tokenName}</h3>
+      <div className="italic text-ink-muted wrap-anywhere">{line}</div>
+    </div>
+  );
+}
+
+interface PackageStatBlockViewProps {
+  statBlock: NpcStatBlock;
+  tokenName: string;
+  /** The entry of the package the stat block is read as, with its definition and its creatures' formulas held. */
+  entry: PackageSystemEntry & { definition: SystemPackage; creatureSheet: PackageSheet };
+  /** Rolls at the table; absent where the host has no table to roll on, and the stat block then has no roll buttons. */
+  onRoll?: StatBlockRollHandler;
+}
+
+export default function PackageStatBlockView({ statBlock, tokenName, entry, onRoll }: PackageStatBlockViewProps) {
+  const { definition, creatureSheet } = entry;
+  const creatures = definition.creatures;
+  const creature = useMemo(() => creatureSheetDefinition(definition), [definition]);
+  const stored = statBlock.values;
+  const values = useMemo(() => (isSheetObject(stored) ? stored : {}), [stored]);
+  const reading = useMemo<SheetReading>(() => ({
+    stored: ownKeys(values),
+    values: creatureSheet.over(values),
+    // A stat block is the GM's already, and a creature marks no part for the GM.
+    shown: () => true,
+    roll: onRoll ? (expression, purpose) => onRoll(expression, purpose) : null,
+  }), [values, creatureSheet, onRoll]);
+  const maximum = creatureHitPointMaximum(definition, creatureSheet, values) ?? (typeof statBlock.hpMax === 'number' ? statBlock.hpMax : null);
+
+  return (
+    <div className="space-y-2 text-xs text-ink">
+      <Header tokenName={tokenName} line={entry.label} />
+
+      <div>
+        <span className="font-semibold text-brand-ink wrap-anywhere">{creatures?.hitPoints?.label ?? 'Hit points'}</span> {numberText(maximum)}
+      </div>
+
+      {creature !== null && (
+        <div className="space-y-2">
+          {creature.sheet.sections.map((section) => {
+            if (section.type === 'group') return <GroupSection key={section.id} section={section} reading={reading} />;
+            if (section.type === 'table') return <TableSection key={section.id} section={section} reading={reading} />;
+            return null;
+          })}
+        </div>
+      )}
+
+      {(creatures?.texts ?? []).map((text) => <TextList key={text.list} title={text.title} items={listOf(statBlock, text.list)} />)}
+
+      <Notes notes={statBlock.notes} />
+    </div>
+  );
+}
+
+interface PackageStatBlockNoticeProps {
+  statBlock: NpcStatBlock;
+  tokenName: string;
+  /** The name the game system is shown by, where the page knows it; its id otherwise. */
+  systemName: string;
+  /** Whether the page lists the game system and is waiting for its definition. */
+  loading: boolean;
+}
+
+/**
+ * The stat block of a creature whose package the page does not hold, or
+ * not yet: a notice saying so, the lists under their stat block titles and
+ * the notes. Its values are kept as they are: what they are called is in
+ * the definition the page does not have.
+ */
+export function PackageStatBlockNotice({ statBlock, tokenName, systemName, loading }: PackageStatBlockNoticeProps) {
+  return (
+    <div className="space-y-2 text-xs text-ink">
+      <Header tokenName={tokenName} line={systemName} />
+      <p role="status" className="text-ink-muted wrap-anywhere">
+        {loading
+          ? 'Loading game system…'
+          : `This creature was made for ${systemName}, which is not installed here. Its numbers are kept, and show again once that game system is installed.`}
+      </p>
+      {LIST_TITLES.map(([list, title]) => <TextList key={list} title={title} items={listOf(statBlock, list)} />)}
+      <Notes notes={statBlock.notes} />
+    </div>
+  );
+}

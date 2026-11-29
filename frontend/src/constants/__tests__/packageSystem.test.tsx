@@ -120,10 +120,11 @@ describe('the places that play a package as no system', () => {
 
 // The stat block screens (the token editor's editor and viewer, the token
 // template editor's, the Creature Library's form and rows) are handed the
-// campaign's own system, an installed package's id among them; they play a
-// package as none, as its entry answers for its creatures, and never write
-// its id into a stat block (creatureEditorSystems.test.tsx,
-// TokenTemplateLibraryPackageSystem.test.tsx).
+// campaign's own system, an installed package's id among them. The editors
+// play a package as none and never write its id into a stat block
+// (creatureEditorSystems.test.tsx, TokenTemplateLibraryPackageSystem.test.tsx);
+// the viewer shows a package's creature as its `creatures` block describes it
+// (PackageStatBlockView.test.tsx).
 describe('the places that hand the stat block screens the campaign\'s own system', () => {
   const SOURCES = import.meta.glob<string>(
     [

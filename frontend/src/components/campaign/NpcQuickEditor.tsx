@@ -29,6 +29,9 @@ import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { conditionKey, conditionsOffered, effectsOffered } from '@/utils/conditions';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { useWebSocket } from '@/contexts/WebSocketContext';
+import { useTableRoll } from '@/hooks/useTableRoll';
+import { tokenPublicName } from '@/utils/tokenDisplayName';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
 import { creatureTemporaryHpShown } from '@/utils/temporaryHp';
 import api from '@/services/api';
@@ -140,8 +143,10 @@ function getEffectiveType(token: Token): TokenType {
 // ============================================
 
 export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTokenUpdate }: NpcQuickEditorProps) {
-  const { campaign, viewedMap } = useCampaign();
+  const { campaign, viewedMap, isPreparing } = useCampaign();
   const { showToast } = useToast();
+  const { socket } = useWebSocket();
+  const tableRoll = useTableRoll(socket);
   // Drawn again when the installed game systems the page holds change: a
   // package's conditions come with its definition, which can arrive, or be
   // dropped by an update, while the editor is open.
@@ -175,11 +180,17 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const [notesDraft, setNotesDraft] = useState<string | null>(null);
   const notes = notesDraft ?? (current.notes ?? '');
 
+  // A roll from the stat block's buttons (a package creature's), as the
+  // map's Roll... makes one: under the name the table may see, and to the
+  // GM alone on a map the table is not on.
+  const rollFromStatBlock = (expression: string, purpose: string) => {
+    void tableRoll({ expression, purpose, characterName: tokenPublicName(current), ...(isPreparing ? { secret: true } : {}) });
+  };
+
   // A condition of the GM's own, as typed.
   const [customCondition, setCustomCondition] = useState('');
-  // The stat block screens are handed the campaign's own system. They play
-  // a system CozyVTT no longer supports as one with none, and an installed
-  // package as one with none until the page holds its creatures.
+  // The stat block screens are handed the campaign's own system, and read a
+  // stat block as game-systems/statBlockSystem.ts says.
   const campaignSystem = campaign?.gameSystem ?? null;
   // The conditions are the campaign's system's, an installed package's among
   // them once the page holds its definition (useCampaignSystem fetches it);
@@ -980,6 +991,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     statBlock={statBlock}
                     tokenName={current.name}
                     gameSystem={campaignSystem}
+                    onRoll={rollFromStatBlock}
                   />
                 </div>
               )

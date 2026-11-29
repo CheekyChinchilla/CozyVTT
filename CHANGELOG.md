@@ -14,7 +14,7 @@ Game systems and the game master's role are called by their current names throug
 
 ### Added
 
-- **Administrators can add game systems from package files.** In the Admin Panel's **Game Systems** tab, **Preview** shows a package's sheet before **Import**; **Disable**, **Update** and **Remove** manage it later. GMs choose it in **Create Campaign** and edit its creatures as the package lays them out; players make characters from its starting sheets. The table offers the rolls, hit points, initiative and conditions of its characters and of the creatures it describes. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **Administrators can add game systems from package files.** In the Admin Panel's **Game Systems** tab, **Preview** shows a package's sheet before **Import**; **Disable**, **Update** and **Remove** manage it later. GMs choose it in **Create Campaign**, and edit and view its creatures as the package lays them out; players make characters from its starting sheets. The table offers the rolls, hit points, initiative and conditions of its characters and creatures. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
 - **Deleting a campaign can delete the files only it uses.** The last confirmation lists them, with a box to delete them along with the campaign; left unticked, every file moves to its uploader's personal library as before. See [Campaign Settings](docs/GM_GUIDE.md#campaign-settings).
 
@@ -22,7 +22,7 @@ Game systems and the game master's role are called by their current names throug
 
 - **Changes for scripts and integrations.** See [API changes in Unreleased](docs/api-changes/unreleased.md).
 
-- **A creature keeps the game system its stat block was made for, in Roll..., in initiative and when edited.** A creature from **Import 5E SRD** keeps its 5E rolls, **Advantage** and **Disadvantage**, and rolls initiative from its Dexterity, in a Fantasy d20 or Horror d100 campaign, and stays 5E when you edit it there; one made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
+- **A creature keeps the game system its stat block was made for: in its stat block, Roll..., initiative and editor.** A creature from **Import 5E SRD** keeps its 5E stat block, rolls, **Advantage** and **Disadvantage**, and rolls initiative from its Dexterity, in a Fantasy d20 or Horror d100 campaign, and stays 5E when you edit it there; one made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
 
 ### Fixed
 
