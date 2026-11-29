@@ -65,6 +65,23 @@ describe("a Horror d100 creature's Roll...", () => {
     expect(rollsUnder('Combat')).toEqual(['Bite (Damage 1D8)']);
   });
 
+  it('offers a damage the dice roller takes whole as one roll, the dice of one with words in it, and numbers only what it offers', () => {
+    openPicker({
+      ...graveHound,
+      actions: [
+        { name: 'Claw', description: 'Claw 45%, 1D6 + 1D4 damage.' },
+        { name: 'Gore', description: 'Gore 30%, 1d6+DB damage.' },
+        { name: 'Trample', description: 'Trample 50%, 1d6, or 200d6 against a wall, or 1d8.' },
+      ],
+    });
+    expect(rollsUnder('Combat')).toEqual([
+      'Claw (Damage 1D6+1D4)',
+      'Gore (Damage 1d6)',
+      'Trample (Damage 1 1d6)',
+      'Trample (Damage 2 1d8)',
+    ]);
+  });
+
   it('offers no roll mode', () => {
     openPicker(graveHound);
     expect(screen.queryByText('Roll mode')).not.toBeInTheDocument();

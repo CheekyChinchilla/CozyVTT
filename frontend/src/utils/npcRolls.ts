@@ -72,8 +72,21 @@ export function extractDiceExpressions(description: string): string[] {
   return matches.map((m) => m.replace(/\s+/g, ''));
 }
 
+/**
+ * Every damage expression in a description, each as far as its dice and
+ * numbers run: "1D6 + 1D4" stays one expression, and of "1d6+DB" the dice
+ * are kept, a damage bonus written in words being left for the GM to add.
+ * The spaces are taken out.
+ */
+export function extractDamageExpressions(description: string): string[] {
+  if (!description) return [];
+  const matches = description.match(/\b\d+d\d+(?:\s*[+-]\s*(?:\d+d\d+|\d+)(?![a-z0-9]))*/gi);
+  if (!matches) return [];
+  return matches.map((m) => m.replace(/\s+/g, ''));
+}
+
 // ---------------------------------------------------------------------------
-// Combat extraction — shared by the d20 systems
+// Combat extraction, shared by the systems
 // ---------------------------------------------------------------------------
 
 type ActionEntry = { name: string; description: string };
@@ -82,7 +95,10 @@ type ActionEntry = { name: string; description: string };
  * The rolls an action list offers: an attack roll for each "+N to hit"
  * (d20 systems alone, `attacks`) and each dice expression as damage.
  */
-function buildCombatRolls(statBlock: NpcStatBlock, attacks = true): RollOption[] {
+function buildCombatRolls(
+  statBlock: NpcStatBlock,
+  { attacks, damage }: { attacks: boolean; damage: (description: string) => string[] } = { attacks: true, damage: extractDiceExpressions }
+): RollOption[] {
   const combat: RollOption[] = [];
 
   const sources: Array<{ list: ActionEntry[] | undefined; label: string }> = [
@@ -112,7 +128,7 @@ function buildCombatRolls(statBlock: NpcStatBlock, attacks = true): RollOption[]
 
       // Damage rolls: every dice expression in the description the parser
       // rolls, in order, numbered among themselves.
-      const dice = extractDiceExpressions(description).filter(isValidDiceExpression);
+      const dice = damage(description).filter(isValidDiceExpression);
 
       // If there's an attack, the first die is typically primary damage.
       // If there's no attack (e.g. a save-for-half AoE), all dice are damage.
@@ -308,7 +324,7 @@ export function horrorD100NpcRolls(statBlock: NpcStatBlock, gameSystem: string):
     skills.push(percentileRoll(horrorD100SkillRollText(name.charAt(0).toUpperCase() + name.slice(1), value)));
   }
 
-  return { abilities, skills, savingThrows: [], combat: buildCombatRolls(statBlock, false), hitDice: [] };
+  return { abilities, skills, savingThrows: [], combat: buildCombatRolls(statBlock, { attacks: false, damage: extractDamageExpressions }), hitDice: [] };
 }
 
 // ---------------------------------------------------------------------------

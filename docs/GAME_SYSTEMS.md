@@ -192,7 +192,9 @@ question, and getting it wrong invents numbers the designers never intended.
   modifiers nor a proficiency bonus, so there is nothing to derive. A creature
   rolls as a character does: 1d100 against each characteristic at five times
   its value and against each skill at its value (`horrorD100NpcRolls`), each
-  written as a character's roll is (`utils/horrorD100RollText.ts`).
+  written as a character's roll is (`utils/horrorD100RollText.ts`). Its
+  damage is each expression its actions write, kept whole where the dice
+  roller takes it (`extractDamageExpressions`), with no damage bonus added.
   The creature editors give its creatures no rating and store their scores
   and skills as typed (`creatureModel` in `npc-stat-blocks/creatureModel.ts`).
   A rating stored before is kept and shown nowhere: the Creature Library's
