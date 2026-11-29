@@ -14,7 +14,7 @@
 
 import { z } from 'zod';
 import { TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES } from './tokens';
-import { BuiltInGameSystemSchema } from './gameSystem';
+import { GameSystemSchema } from './gameSystem';
 import { NpcStatBlockSchema } from './statBlock';
 import { STAT_BLOCK_LIMITS } from './statBlockLimits';
 
@@ -26,13 +26,18 @@ const SizeSchema = z.object({
 const DispositionSchema = z.enum(TOKEN_DISPOSITIONS);
 const DisplayModeSchema = z.enum(TOKEN_DISPLAY_MODES);
 
+/** What a creature naming another campaign's game system package is refused with. */
+export const CREATURE_SYSTEM_NOT_CAMPAIGNS = 'A creature can name a game system an administrator installed only when it is its campaign\'s own.';
+
 /**
  * Fields shared by create and update. Kept separate so update can make every
  * field optional without repeating the constraints.
  */
 const creatureFields = {
-  // A system CozyVTT ships, or none: a package describes no stat block.
-  gameSystem: BuiltInGameSystemSchema.nullable().optional(),
+  // A system CozyVTT ships, a package the registry holds, or none. A
+  // package is taken only when it is the campaign's own, which the route
+  // checks (creatureSystemAllowed).
+  gameSystem: GameSystemSchema.nullable().optional(),
   challengeRating: z.string().max(STAT_BLOCK_LIMITS.maxChallengeRatingLength).nullable().optional(),
   creatureType: z.string().max(STAT_BLOCK_LIMITS.maxCreatureTypeLength).nullable().optional(),
   alignment: z.string().max(STAT_BLOCK_LIMITS.maxAlignmentLength).nullable().optional(),

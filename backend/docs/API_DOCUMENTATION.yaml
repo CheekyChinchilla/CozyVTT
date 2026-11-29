@@ -9237,8 +9237,14 @@ paths:
                     describes creatures.`).
                 gameSystem:
                   type: string
-                  enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                   nullable: true
+                  description: >
+                    `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, null, or the
+                    id of the installed package the campaign is on, enabled or
+                    disabled. Another installed package answers 400 (`A
+                    creature can name a game system an administrator installed
+                    only when it is its campaign's own.`); any other value 400
+                    (`gameSystem: CozyVTT does not support that game system.`).
                 challengeRating:
                   type: string
                   maxLength: 10
@@ -9393,8 +9399,14 @@ paths:
                     describes creatures.`).
                 gameSystem:
                   type: string
-                  enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                   nullable: true
+                  description: >
+                    `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, null, or the
+                    id of the installed package the campaign is on, enabled or
+                    disabled. Another installed package answers 400 (`A
+                    creature can name a game system an administrator installed
+                    only when it is its campaign's own.`); any other value 400
+                    (`gameSystem: CozyVTT does not support that game system.`).
                 challengeRating:
                   type: string
                   maxLength: 10
@@ -14825,9 +14837,8 @@ components:
           type: string
         gameSystem:
           type: string
-          enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
           nullable: true
-          description: "null means system-agnostic: the creature is included regardless of which gameSystem a listing filters by. A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration."
+          description: "`FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, or the id of the installed package the creature's campaign is on. null means system-agnostic: the creature is included regardless of which gameSystem a listing filters by. A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration."
         source:
           type: string
           enum: [srd, custom]
