@@ -895,7 +895,7 @@ export async function importCampaign(
               { max: IMPORT_LIMITS.MAX_CREATURES, one: 'creature', many: 'creatures' });
             if (Array.isArray(creaturesRaw)) {
               creatureCount = await inBatches(creaturesRaw, (raw) => {
-                const row = prepareCreature(raw, { remapAsset, isTokenPicture, report });
+                const row = prepareCreature(raw, { campaignSystem: gameSystem ?? null, remapAsset, isTokenPicture, report });
                 return row ? { ...row, id: randomUUID(), createdById: importingUserId, campaignId: newCampaignId } : null;
               }, (data: Prisma.CreatureTemplateCreateManyInput[]) => tx.creatureTemplate.createMany({ data }));
             }
@@ -909,7 +909,7 @@ export async function importCampaign(
               { max: IMPORT_LIMITS.MAX_TOKEN_TEMPLATES, one: 'token template', many: 'token templates' });
             if (Array.isArray(templatesRaw)) {
               tokenTemplateCount = await inBatches(templatesRaw, (raw) => {
-                const row = prepareTokenTemplate(raw, { remapAsset, isTokenPicture, report });
+                const row = prepareTokenTemplate(raw, { campaignSystem: gameSystem ?? null, remapAsset, isTokenPicture, report });
                 return row ? { ...row, id: randomUUID(), createdById: importingUserId, campaignId: newCampaignId } : null;
               }, (data: Prisma.TokenTemplateCreateManyInput[]) => tx.tokenTemplate.createMany({ data }));
             }
