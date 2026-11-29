@@ -42,7 +42,7 @@ import { isSupportedGameSystem } from '../game-systems';
 import { heldPackage, statBlockEntry } from '../game-systems/registry';
 import { creatureValuesAsText } from '../utils/rules/packageCreatures';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
-import { PACKAGE_MAX_CREATURE_ROWS } from '../validators/game-systems/sheetLimits';
+import { PACKAGE_ID_PATTERN, PACKAGE_MAX_CREATURE_ROWS } from '../validators/game-systems/sheetLimits';
 
 // ── The report ──────────────────────────────────────────────────────────────
 
@@ -259,14 +259,19 @@ function valuesAsTextSentence(why: ValuesAsText): string {
 
 /**
  * `raw` held to `schema`, as fitToSchema holds it; when its stat block's
- * values are what it fails on, again with them written into its notes
- * (statBlockWithValuesAsText). `why` says why, when they were.
+ * values are what it fails on (the first issue is under `statBlock.values`,
+ * or the stat block names a package not installed here), again with them
+ * written into its notes (statBlockWithValuesAsText). Any other failure is
+ * answered as it is. `why` says why the values were written, when they were.
  */
 function fitWithValues<T>(schema: z.ZodType<T>, raw: unknown): { fitted: Fitted<T>; why: ValuesAsText | null } {
   const fitted = fitToSchema(schema, raw);
   if (fitted.ok || fitted.issue.path[0] !== 'statBlock' || !isRecord(raw)) return { fitted, why: null };
   const statBlock = raw.statBlock;
   if (!isRecord(statBlock) || !own(statBlock, 'values')) return { fitted, why: null };
+  const label = statBlock.gameSystem;
+  const packageNotHere = typeof label === 'string' && PACKAGE_ID_PATTERN.test(label) && heldPackage(label) === undefined;
+  if (fitted.issue.path[1] !== 'values' && !packageNotHere) return { fitted, why: null };
   const asText = statBlockWithValuesAsText(statBlock);
   const again = fitToSchema(schema, { ...raw, statBlock: asText.statBlock });
   return again.ok ? { fitted: again, why: asText.why } : { fitted, why: null };
@@ -416,12 +421,13 @@ function prepareTokens(
     );
   }
 
-  const tally = { names: 0, notes: 0, statBlocks: 0, statBlocksDropped: 0, valuesAsText: 0, moved: 0, pictures: 0 };
+  const tally = { names: 0, notes: 0, statBlocks: 0, statBlocksDropped: 0, valuesAsText: 0, valuesNoPlace: 0, moved: 0, pictures: 0 };
   const tokens: PlacedToken[] = [];
   for (const entry of listed) {
     const fit = fitWithValues(ImportTokenSchema, entry);
     let fitted = fit.fitted;
-    if (fit.why !== null) tally.valuesAsText++;
+    if (fit.why?.kind === 'noPlace') tally.valuesNoPlace++;
+    else if (fit.why !== null) tally.valuesAsText++;
     // A stat block that cannot be made to fit costs the token only it.
     if (!fitted.ok && fitted.issue.path[0] === 'statBlock' && entry !== null && typeof entry === 'object') {
       fitted = fitToSchema(ImportTokenSchema, { ...entry, statBlock: null });
@@ -472,6 +478,10 @@ function prepareTokens(
   if (tally.valuesAsText) {
     const one = tally.valuesAsText === 1;
     say(`wrote the values of ${count(tally.valuesAsText, 'token')} into ${one ? 'its stat block\'s' : 'their stat blocks\''} notes, as ${one ? 'its' : 'their'} game system is not installed here or the values do not fit it; ${one ? 'that stat block names' : 'those stat blocks name'} no game system.`);
+  }
+  if (tally.valuesNoPlace) {
+    const one = tally.valuesNoPlace === 1;
+    say(`wrote the values of ${count(tally.valuesNoPlace, 'token')} into ${one ? 'its stat block\'s' : 'their stat blocks\''} notes, as ${one ? 'its' : 'their'} game system has no place for them.`);
   }
   if (tally.moved) say(`moved ${count(tally.moved, 'token')} onto whole squares inside the map.`);
   if (tally.pictures) {
@@ -682,16 +692,16 @@ type CreatureRow = Omit<Prisma.CreatureTemplateCreateManyInput, 'id' | 'createdB
 /**
  * The game system a creature from the archive is stored under: a system
  * CozyVTT ships as importedGameSystem reads it, or a package installed
- * here only when the campaign is imported on it and the creature's stat
- * block still names it. A creature names no other package (a creature row
+ * here only when the campaign is imported on it, its stat block's values
+ * kept or written into its notes. A creature names no other package (a creature row
  * holds its package against removal), and is imported with none, said in
  * the report.
  */
-function creatureRowSystem(value: unknown, statBlockSystem: string | undefined, whose: string, ctx: LibraryContext): string | null {
+function creatureRowSystem(value: unknown, whose: string, ctx: LibraryContext): string | null {
   if (typeof value !== 'string' || heldPackage(value) === undefined) {
     return importedGameSystem(value, `${whose}: its`, `${whose}: its game system is no longer supported, so it was imported with none.`, ctx.report) ?? null;
   }
-  if (value === ctx.campaignSystem && value === statBlockSystem) return value;
+  if (value === ctx.campaignSystem) return value;
   ctx.report.warn(`${whose}: its game system "${label(value, '')}" is a creature's only in a campaign on it, so it was imported with none.`);
   return null;
 }
@@ -715,7 +725,7 @@ export function prepareCreature(raw: unknown, ctx: LibraryContext): CreatureRow 
   if (why !== null) ctx.report.warn(`${whose}: ${valuesAsTextSentence(why)}`);
   return {
     name: c.name,
-    gameSystem: creatureRowSystem(c.gameSystem, c.statBlock.gameSystem, whose, ctx),
+    gameSystem: creatureRowSystem(c.gameSystem, whose, ctx),
     source: 'custom',
     challengeRating: c.challengeRating || null,
     creatureType: c.creatureType || null,

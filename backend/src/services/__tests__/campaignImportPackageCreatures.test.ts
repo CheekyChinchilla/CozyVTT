@@ -176,6 +176,58 @@ describe('values written into notes', () => {
   });
 });
 
+describe('what the report says, and what is converted', () => {
+  const context = (report: ImportReport, campaignSystem: string | null = null) => ({ remapAsset: () => null, isTokenPicture: () => false, report, campaignSystem });
+  const mapOf = (statBlock: unknown, report: ImportReport) => prepareMap(
+    { name: 'Den', width: 10, height: 10, gridSize: 50, feetPerSquare: 5, tokens: [token(statBlock)] },
+    { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report },
+  );
+
+  it('a token whose 5E stat block holds values keeps its label, and the report says the values had no place', () => {
+    const report = new ImportReport();
+    const map = mapOf(eelBlock({ gameSystem: 'FIFTH_EDITION', ac: 12, speed: '30 ft.' }), report);
+    expect((map?.data.tokens as { statBlock: { gameSystem?: string; notes: string } }[])[0].statBlock)
+      .toMatchObject({ gameSystem: 'FIFTH_EDITION', notes: expect.stringContaining('grit: 60') });
+    expect(report.result().warnings).toEqual([
+      'Map "Den": wrote the values of 1 token into its stat block\'s notes, as its game system has no place for them.',
+    ]);
+  });
+
+  it('a creature of the campaign\'s own package keeps it as its game system when its values do not fit, with one line', async () => {
+    await installPackage(PACKAGE, {
+      change: (pkg) => {
+        const creatures = pkg.creatures as { sections: { fields?: { id: string; max?: number }[] }[] };
+        const grit = creatures.sections[0].fields?.find((field) => field.id === 'grit');
+        if (grit) grit.max = 50;
+      },
+    });
+    try {
+      const report = new ImportReport();
+      const row = prepareCreature({ name: 'Harbour eel', gameSystem: PACKAGE, statBlock: eelBlock() }, context(report, PACKAGE));
+      expect(row?.gameSystem).toBe(PACKAGE);
+      expect(row?.statBlock).not.toHaveProperty('gameSystem');
+      expect(report.result().warnings).toEqual([
+        `Creature "Harbour eel": its values do not fit "${PACKAGE}" as it is installed here, so its stat block names no game system and its values were written into its notes.`,
+      ]);
+    } finally {
+      await installPackage(PACKAGE);
+    }
+  });
+
+  it('a stat block that fails for anything but its values is left off as before, its values kept out of its notes', () => {
+    // Values that fit, and a stat block over 64 KB with them and under it without.
+    const knacks = Array.from({ length: 50 }, (_, n) => ({ id: `row-${n}`, knack_name: 'k'.repeat(1000), value: 70 }));
+    const actions = Array.from({ length: 3 }, () => ({ name: 'Hook', description: 'h'.repeat(5000) }));
+    const statBlock = eelBlock({ values: { grit: 40, knacks }, actions });
+    expect(JSON.stringify(statBlock).length).toBeGreaterThan(64 * 1024);
+    const report = new ImportReport();
+    expect(prepareCreature({ name: 'Harbour eel', statBlock }, context(report))).toBeNull();
+    expect(report.result().skipped).toEqual([{ kind: 'creature', name: 'Harbour eel', reason: expect.stringMatching(/^Stat block is too large/) }]);
+    const tokens = mapOf(statBlock, report)?.data.tokens as { statBlock: unknown }[];
+    expect(tokens[0].statBlock).toBeNull();
+  });
+});
+
 describe('a stat block from before values were kept', () => {
   const report = () => new ImportReport();
   const old = {
