@@ -328,10 +328,11 @@ export const REFUSED: RefusedCase[] = [
     [`${TOOLS}.columns`, 'This list can hold at most 50 entries.'],
   ]),
   changed('2,001 formulas', (pkg) => {
-    // The example has 14 fields in its groups and 10 formulas, and its creatures 5 more. 986 fields with a formula
-    // and a target each fill the fields and bring the formulas to 1,987; 14 tables with a target for their rows make 2,001.
+    // The example has 14 fields in its groups and 10 formulas, and its creatures, taken away here, 5 more. 986 fields
+    // with a formula and a target each fill the fields and bring the formulas to 1,982; 19 tables with a target for their rows make 2,001.
+    drop(pkg, 'creatures');
     push(pkg, FIELDS, ...times(986, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
-    push(pkg, 'sheet.sections', ...times(14, (i) => ({
+    push(pkg, 'sheet.sections', ...times(19, (i) => ({
       id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
       columns: [{ id: 'value', label: 'Value', type: 'number' }],
       rowRoll: { dice: '1d6', target: 'value' },
@@ -906,7 +907,7 @@ export const REFUSED: RefusedCase[] = [
       columns: [{ id: 'cell', label: 'Cell', type: 'number' }],
       rowRoll: { dice: '1d6', target: 'cell' },
     })));
-  }, [['sheet', 'A package can have 2,000 formulas; this one has 2,001.']]),
+  }, [['creatures', 'A package can have 2,000 formulas; this one has 2,001.']]),
   changed('a creature\'s maximum hit points of 0', (pkg) => put(pkg, 'creatures.hitPoints.max', 0), [['creatures.hitPoints.max', 'This can be no less than 1.']]),
   changed('a creature\'s maximum hit points past what a stat block holds', (pkg) => put(pkg, 'creatures.hitPoints.max', 100_000), [
     ['creatures.hitPoints.max', 'This can be at most 99,999.'],

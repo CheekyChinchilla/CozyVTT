@@ -65,10 +65,13 @@ function checkCounts(definition: SystemPackage, issues: Issues): void {
   if (creatureFields > PACKAGE_MAX_CREATURE_FIELDS) {
     issues.add(['creatures', 'sections'], `A package's creatures can have ${count(PACKAGE_MAX_CREATURE_FIELDS)} fields; this one's have ${count(creatureFields)}.`);
   }
-  // A creature's formulas and options count towards the package's.
-  const formulas = packageFormulas(definition).length + creatureFormulas(definition).length;
+  // A creature's formulas and options count towards the package's. The
+  // total is refused where it passes the limit: at the sheet when the sheet's
+  // own do, and otherwise at the creatures, whose formulas tipped it.
+  const sheetFormulas = packageFormulas(definition).length;
+  const formulas = sheetFormulas + creatureFormulas(definition).length;
   if (formulas > PACKAGE_MAX_FORMULAS) {
-    issues.add(['sheet'], `A package can have ${count(PACKAGE_MAX_FORMULAS)} formulas; this one has ${count(formulas)}.`);
+    issues.add([sheetFormulas > PACKAGE_MAX_FORMULAS ? 'sheet' : 'creatures'], `A package can have ${count(PACKAGE_MAX_FORMULAS)} formulas; this one has ${count(formulas)}.`);
   }
   const options = [...packageParts(definition), ...creatureParts(definition)].reduce((sum, { part }) => {
     if (part.type === 'select') return sum + part.options.length;
