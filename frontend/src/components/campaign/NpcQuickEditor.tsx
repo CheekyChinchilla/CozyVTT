@@ -196,6 +196,11 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const [isRemoving, setIsRemoving] = useState(false);
   // Set while the Remove confirmation is open.
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  // Whether the token has held temporary hit points since the editor opened:
+  // the Temp HP box then stays, in a system without them too, so clearing
+  // the value does not take the box away while it is being typed in.
+  const [heldTemporaryHp, setHeldTemporaryHp] = useState(false);
+  if (!heldTemporaryHp && hp !== null && hp.temp > 0) setHeldTemporaryHp(true);
   const [enableHpPrompt, setEnableHpPrompt] = useState(false);
   const [newHpMax, setNewHpMax] = useState('');
   // The stat block as typed, while it is the GM's (see the stat block saves
@@ -865,7 +870,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 </div>
 
                 {/* Temp HP, where the campaign's system has temporary hit points */}
-                {creatureTemporaryHpShown(campaign?.gameSystem, hp) && (
+                {(heldTemporaryHp || creatureTemporaryHpShown(campaign?.gameSystem, hp)) && (
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-xs text-stone-gray w-16 shrink-0">Temp HP:</span>
                     <input

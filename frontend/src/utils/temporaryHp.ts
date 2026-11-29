@@ -65,6 +65,9 @@ export function tokenTemporaryHp(
   }
   // A campaign of a system CozyVTT no longer supports, or of an installed
   // package, is played as one with none: a package says nothing of creatures.
+  // TODO(play): a package campaign's creature should be offered Temporary
+  // HP... by the package's hit points (hitPointRules), as Edit Token's Temp HP
+  // box is (creatureTemporaryHpShown); wave 4b's package creatures align them.
   const system = playedBuiltInSystem(campaign?.gameSystem);
   if (viewer.role !== CampaignRole.GM || !token.hp || !hasTemporaryHp(system)) return null;
   return { kind: 'token', tokenId: token.id, hp: token.hp, system };

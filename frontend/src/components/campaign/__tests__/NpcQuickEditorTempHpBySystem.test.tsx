@@ -13,12 +13,15 @@
  */
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { waitForDialogFocus } from '@/test/dialogFocus';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
 
 const campaign = vi.hoisted(() => ({ gameSystem: 'HORROR_D100' as string | null }));
+const updateToken = vi.hoisted(() => vi.fn());
 
 vi.mock('framer-motion', () => {
   const MotionDiv = (props: Record<string, unknown>) => {
@@ -39,7 +42,7 @@ vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: campaign.gameSystem }, currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 } }),
 }));
 vi.mock('@/services/api', () => {
-  const client = { updateToken: vi.fn(), listAssets: vi.fn().mockResolvedValue({ assets: [], pagination: {} }) };
+  const client = { updateToken: (...args: unknown[]) => updateToken(...args), listAssets: vi.fn().mockResolvedValue({ assets: [], pagination: {} }) };
   return { api: client, default: client };
 });
 vi.mock('@/components/assets/AssetGrid', () => ({ default: () => null }));
@@ -71,6 +74,11 @@ function packageWith(temporary: boolean): SystemPackage {
 
 beforeEach(() => {
   clearInstalledSystems();
+  // The server answers with the token as changed, which the editor takes.
+  updateToken.mockReset().mockImplementation((_c: string, _m: string, _id: string, changes: Partial<Token>) => {
+    const stored = { ...(useGameStore.getState().tokens.ghoul ?? ghoul), ...changes };
+    return Promise.resolve({ token: stored });
+  });
   useGameStore.getState().clearGameState();
 });
 
@@ -87,6 +95,22 @@ it('shows the box in a Horror d100 campaign for a token that already carries tem
   campaign.gameSystem = 'HORROR_D100';
   open({ ...ghoul, hp: { current: 12, max: 12, temp: 4 } });
   expect(tempHpBox()).toBeInTheDocument();
+});
+
+it('keeps the box while the GM clears those temporary hit points in a Horror d100 campaign', async () => {
+  campaign.gameSystem = 'HORROR_D100';
+  open({ ...ghoul, hp: { current: 12, max: 12, temp: 4 } });
+  // The editor puts focus in itself as it opens; type once it has.
+  await waitForDialogFocus();
+  const box = screen.getByDisplayValue('4');
+  await userEvent.clear(box);
+  await waitFor(() => expect(updateToken).toHaveBeenCalled());
+  await waitFor(() => expect(useGameStore.getState().tokens.ghoul?.hp?.temp).toBe(0));
+  expect(tempHpBox()).toBeInTheDocument();
+  // The same box, still being typed in.
+  expect(box).toBeInTheDocument();
+  expect(box).toHaveValue(0);
+  expect(box).toHaveFocus();
 });
 
 it.each(['FIFTH_EDITION', 'FANTASY_D20', null])('shows the box in a campaign of %s', (system) => {
