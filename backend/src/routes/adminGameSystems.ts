@@ -43,10 +43,10 @@ const ALREADY_INSTALLED = { error: 'Conflict', message: 'A game system with this
 const BUSY = { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' } as const;
 /** What a refused update answers, by why it was refused (heldBack in services/installedGameSystems.ts). */
 const UPDATE_REFUSED: Record<UpdateRefusal, string> = {
-  unreadable: 'The installed package cannot be read, so what this update would change for the sheets on this game system cannot be worked out. Nothing was changed.',
+  unreadable: 'The installed package cannot be read, so what this update would change for the characters, templates and creatures on this game system cannot be worked out. Nothing was changed.',
   sheets: 'This update takes away or changes parts of the sheet that characters or character templates on this game system may hold values for. Nothing was changed.',
   gmOnly: 'This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.',
-  creatures: 'This update takes away or changes parts of the creatures that creature templates, or tokens in campaigns on this game system, may hold values for. Nothing was changed.',
+  creatures: "This update takes away or changes parts of a creature that creatures, token templates or tokens with this game system's stat blocks may hold values for. Nothing was changed.",
 };
 const NO_FILE = { error: 'Validation Error', message: 'Send the package as one file, in a form field called "file".' } as const;
 const NOT_A_PACKAGE = 'This file is not a game system package CozyVTT can read.';
@@ -267,15 +267,15 @@ router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, r
       case 'busy':
         return res.status(409).json(BUSY);
       case 'refused': {
-        const { reason, changes, characters, characterTemplates, creatures, creatureTokens } = outcome;
-        return res.status(409).json({ error: 'Conflict', message: UPDATE_REFUSED[reason], changes, characters, characterTemplates, creatures, creatureTokens });
+        const { reason, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens } = outcome;
+        return res.status(409).json({ error: 'Conflict', message: UPDATE_REFUSED[reason], changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens });
       }
       case 'unchanged': {
-        const { row, changes, characters, characterTemplates, creatures, creatureTokens } = outcome;
-        return res.status(200).json({ message: 'This is the package already installed. Nothing was changed.', system: row, changes, characters, characterTemplates, creatures, creatureTokens });
+        const { row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens } = outcome;
+        return res.status(200).json({ message: 'This is the package already installed. Nothing was changed.', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens });
       }
       case 'updated': {
-        const { row, previous, changes, characters, characterTemplates, creatures, creatureTokens } = outcome;
+        const { row, previous, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens } = outcome;
         await writeAdminLog(
           req.session.userId!,
           `Updated the game system package ${id} from version ${previous.version} to ${row.version}`,
@@ -287,7 +287,7 @@ router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, r
             ...(changes === null ? {} : { added: changes.added.length, removed: changes.removed.length, changed: changes.changed.length }),
           }
         );
-        return res.status(200).json({ message: 'Game system updated', system: row, changes, characters, characterTemplates, creatures, creatureTokens });
+        return res.status(200).json({ message: 'Game system updated', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens });
       }
     }
   } catch (error) {

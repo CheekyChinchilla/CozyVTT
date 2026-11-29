@@ -25,9 +25,10 @@ export interface GameSystemRefusal {
   counts: GameSystemCounts | null;
 }
 
-/** The creature templates on a system and the tokens in its campaigns labelled with it, which an update that changes a creature's stored shape is held back by. */
+/** The creatures, token templates and tokens whose stat block names a system, which an update that changes a creature's stored shape is held back by. */
 export interface CreaturesOnSystem {
   creatures: number;
+  tokenTemplates: number;
   creatureTokens: number;
 }
 
@@ -128,10 +129,10 @@ export function readChangeReport(value: unknown): PackageChangeReport | null {
   return { ...readParts(value), gmOnlyChanged, creatures };
 }
 
-/** The creature counts an answer carries, or null where it carries none. */
+/** The creature counts an answer carries, or null where it carries none: the server counts them only for an update that changes what a creature stores. */
 export function readCreaturesOnSystem(value: Record<string, unknown>): CreaturesOnSystem | null {
-  const { creatures, creatureTokens } = value;
-  return isCount(creatures) && isCount(creatureTokens) ? { creatures, creatureTokens } : null;
+  const { creatures, tokenTemplates, creatureTokens } = value;
+  return isCount(creatures) && isCount(tokenTemplates) && isCount(creatureTokens) ? { creatures, tokenTemplates, creatureTokens } : null;
 }
 
 function readCounts(value: unknown): GameSystemCounts | null {

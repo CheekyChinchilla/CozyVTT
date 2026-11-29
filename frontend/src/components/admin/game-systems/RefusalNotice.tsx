@@ -25,9 +25,9 @@ export function sheetsSentence({ characters, characterTemplates }: { characters:
   return `${count(characters, 'character', 'characters')} and ${count(characterTemplates, 'character template', 'character templates')} are on this game system.`;
 }
 
-/** How many creature templates, and tokens labelled with a system, are on it, as a sentence. */
-export function creaturesSentence({ creatures, creatureTokens }: CreaturesOnSystem): string {
-  return `${count(creatures, 'creature template', 'creature templates')} and ${count(creatureTokens, 'token', 'tokens')} carrying its stat blocks are on this game system.`;
+/** How many creatures, token templates and tokens carry a system's stat blocks, as a sentence. */
+export function creaturesSentence({ creatures, tokenTemplates, creatureTokens }: CreaturesOnSystem): string {
+  return `${count(creatures, 'creature', 'creatures')}, ${count(tokenTemplates, 'token template', 'token templates')} and ${count(creatureTokens, 'token', 'tokens')} with its stat blocks are on this game system.`;
 }
 
 export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {

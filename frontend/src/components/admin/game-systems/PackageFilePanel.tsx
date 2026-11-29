@@ -18,8 +18,8 @@ import { Eye, Loader2, Upload } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { useToast } from '@/contexts/ToastContext';
 import { adminService } from '@/services/admin.service';
-import type { AdminGameSystem, PackageChangeReport, PackagePreview as Preview, PackageSummary } from '@/types/adminGameSystems';
-import { readChangeReport, readIssues, readRefusal, type GameSystemRefusal } from './answers';
+import type { AdminGameSystem, InstalledComparison, PackageChangeReport, PackagePreview as Preview, PackageSummary } from '@/types/adminGameSystems';
+import { readChangeReport, readCreaturesOnSystem, readIssues, readRefusal, type GameSystemRefusal } from './answers';
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
 import { PackagePreview } from './PackagePreview';
@@ -103,11 +103,21 @@ function Comparison({ summary, mode }: { summary: PackageSummary; mode: PackageF
         : <ChangeReport report={changes} />}
       {installed.updateRefused && (
         <p className="text-warning-ink">
-          {`As things stand, the server would refuse this update: ${sheetsSentence(installed)} ${creaturesSentence(installed)}`}
+          {`As things stand, the server would refuse this update: ${heldBackBy(installed)}`}
         </p>
       )}
     </section>
   );
+}
+
+/** What the server would refuse an update for, by its reason: the sheets, the creatures, or both where the installed package cannot be read. */
+function heldBackBy(installed: InstalledComparison): string {
+  const creatures = readCreaturesOnSystem({ ...installed });
+  const sheets = sheetsSentence(installed);
+  const counted = creatures === null ? '' : creaturesSentence(creatures);
+  if (installed.refusal === 'creatures') return counted;
+  if (installed.refusal === 'unreadable') return [sheets, counted].filter((part) => part !== '').join(' ');
+  return sheets;
 }
 
 export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; onChanged: (id: string) => void }) {

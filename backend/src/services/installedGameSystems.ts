@@ -13,14 +13,15 @@
  * refused while a character or a character template is on the system, as
  * is one that would let everyone read a part only the GM reads now. One
  * that would drop or refuse a value a stored creature may hold in its stat
- * block is refused while a creature template names the system, or a token
- * in a campaign on it carries a stat block labelled with it (creatureTokens).
+ * block is refused while a creature template, a token template or a token
+ * carries a stat block labelled with the system, or a creature template's
+ * row names it (storedOnSystem).
  * A system is removed only when nothing names it. Each decision is made
  * holding the row's lock, which a row that starts to name the system waits
- * for, so nothing comes to name it between the count and the write. A
- * token's stat block is inside its map's JSON and takes no lock: one
- * placed during an update is checked by the package it was placed under,
- * and a value the new one refuses is read as no answer. The
+ * for, so no row comes to name it between the count and the write. A stat
+ * block's label is no reference and takes no lock: a creature, template or
+ * token saved during an update is checked by the package it was saved
+ * under, and a value the new one refuses is read as no answer. The
  * lock is waited for a few seconds at most (lockSystem), and never taken on
  * a system CozyVTT ships. A change the database gives no more time is
  * answered as one whose lock could not be taken (changeHoldingLock).
@@ -299,36 +300,48 @@ async function changeHoldingLock<T>(change: (tx: Db) => Promise<T>): Promise<T |
 
 /**
  * What an update is held back by: the characters and character templates on
- * a system, the rows that hold a sheet of it; and the creature templates on
- * it and the tokens in its campaigns whose stat block it labels, which hold
- * a creature of it.
+ * a system, the rows that hold a sheet of it; and the creatures kept with a
+ * stat block labelled with it, wherever they are kept (creature templates,
+ * those whose row names it among them, token templates and tokens), which
+ * the table reads as its creatures (statBlockEntry in game-systems/registry.ts).
+ * The creatures are counted only for an update that would change what one
+ * stores, or whose changes cannot be worked out; null otherwise.
  */
 export interface StoredOnSystem {
   characters: number;
   characterTemplates: number;
-  creatures: number;
-  creatureTokens: number;
+  creatures: number | null;
+  tokenTemplates: number | null;
+  creatureTokens: number | null;
 }
 
-async function storedOnSystem(db: Db, id: string): Promise<StoredOnSystem> {
-  const [characters, characterTemplates, creatures, creatureTokens] = [
-    await db.character.count({ where: { gameSystem: id } }),
-    await db.characterTemplate.count({ where: { gameSystem: id } }),
-    await db.creatureTemplate.count({ where: { gameSystem: id } }),
-    await creatureTokenCount(db, id),
-  ];
-  return { characters, characterTemplates, creatures, creatureTokens };
+const NOT_COUNTED = { creatures: null, tokenTemplates: null, creatureTokens: null } as const;
+
+/** What is on the system, the creatures counted only when `changes` would alter what one stores (or is null). */
+async function storedOnSystem(db: Db, id: string, changes: PackageChangeReport | null): Promise<StoredOnSystem> {
+  const characters = await db.character.count({ where: { gameSystem: id } });
+  const characterTemplates = await db.characterTemplate.count({ where: { gameSystem: id } });
+  if (changes !== null && !changesStoredCreatures(changes)) return { characters, characterTemplates, ...NOT_COUNTED };
+  const labelled = { statBlock: { path: ['gameSystem'], equals: id } };
+  return {
+    characters,
+    characterTemplates,
+    creatures: await db.creatureTemplate.count({ where: { OR: [{ gameSystem: id }, labelled] } }),
+    tokenTemplates: await db.tokenTemplate.count({ where: labelled }),
+    creatureTokens: await creatureTokenCount(db, id),
+  };
 }
 
 /**
- * How many tokens, on the maps of campaigns on the system, carry a stat
- * block labelled with it. A map's tokens are one JSONB list, so they are
- * counted by the database and never read into the server: only the maps
- * of those campaigns are looked at, a map whose list holds no such token
- * is passed over by a containment test, and only the lists that do are
- * walked, each of at most MAP_LIMITS.maxTokens tokens. A token labelled
- * with the system in a campaign on another holds nothing back: a campaign
- * cannot be moved to or from a package, so it is never read as one.
+ * How many tokens, on any map, carry a stat block labelled with the system.
+ * A map's tokens are one JSONB list, so they are counted by the database and
+ * never read into the server: a map whose list holds no such token is passed
+ * over by a containment test, and only the lists that do are walked, each of
+ * at most MAP_LIMITS.maxTokens tokens. Every map is looked at, since an
+ * archive keeps a package's creatures in a campaign on another system: the
+ * administrator's update pays for one pass over the maps' tokens, and only
+ * when the update would change what a creature stores. An update holding
+ * the system's lock gives up after its transaction's time (changeHoldingLock).
  */
 async function creatureTokenCount(db: Db, id: string): Promise<number> {
   const labelled = JSON.stringify([{ statBlock: { gameSystem: id } }]);
@@ -336,9 +349,8 @@ async function creatureTokenCount(db: Db, id: string): Promise<number> {
     SELECT COALESCE(SUM(
       (SELECT COUNT(*) FROM jsonb_array_elements(m."tokens") AS token WHERE token -> 'statBlock' ->> 'gameSystem' = ${id})
     ), 0)::bigint AS count
-    FROM "Map" m JOIN "Campaign" c ON c."id" = m."campaignId"
-    WHERE c."gameSystem" = ${id}
-      AND jsonb_typeof(m."tokens") = 'array'
+    FROM "Map" m
+    WHERE jsonb_typeof(m."tokens") = 'array'
       AND m."tokens" @> ${labelled}::jsonb`;
   return Number(rows[0]?.count ?? 0);
 }
@@ -360,10 +372,13 @@ export interface InstalledComparison {
   changes: PackageChangeReport | null;
   characters: number;
   characterTemplates: number;
-  creatures: number;
-  creatureTokens: number;
+  creatures: number | null;
+  tokenTemplates: number | null;
+  creatureTokens: number | null;
   /** Whether an update with this file would be refused as things stand. */
   updateRefused: boolean;
+  /** Why it would be, as the refusal's message says; null when it would not. */
+  refusal: UpdateRefusal | null;
 }
 
 const NO_CHANGES = (): PackageChangeReport => ({
@@ -380,7 +395,7 @@ export type UpdateRefusal = 'unreadable' | 'sheets' | 'gmOnly' | 'creatures';
 /** Why an update with that report is held back while that much is on the system; null when it is not. */
 function heldBack(changes: PackageChangeReport | null, stored: StoredOnSystem): UpdateRefusal | null {
   const sheets = stored.characters + stored.characterTemplates > 0;
-  const creatures = stored.creatures + stored.creatureTokens > 0;
+  const creatures = (stored.creatures ?? 0) + (stored.tokenTemplates ?? 0) + (stored.creatureTokens ?? 0) > 0;
   if (changes === null) return sheets || creatures ? 'unreadable' : null;
   if (sheets && changesStoredSheets(changes)) return 'sheets';
   if (sheets && showsGmOnlyValues(changes)) return 'gmOnly';
@@ -403,8 +418,9 @@ export async function compareWithInstalled(accepted: AcceptedPackage): Promise<I
   if (row.builtIn) return 'builtIn';
   const stored = row.checksum === accepted.checksum ? null : storedPackage(row.definition);
   const changes = row.checksum === accepted.checksum ? NO_CHANGES() : stored === null ? null : packageChanges(stored, accepted.definition);
-  const onSystem = await storedOnSystem(prisma, id);
-  return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes, ...onSystem, updateRefused: heldBack(changes, onSystem) !== null };
+  const onSystem = await storedOnSystem(prisma, id, changes);
+  const refusal = heldBack(changes, onSystem);
+  return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes, ...onSystem, updateRefused: refusal !== null, refusal };
 }
 
 export type ImportOutcome =
@@ -467,14 +483,14 @@ export async function updateGameSystem(id: string, accepted: AcceptedPackage): P
     });
     if (row.builtIn) return { kind: 'builtIn' };
 
-    const onSystem = await storedOnSystem(tx, id);
     // The file already installed, by its checksum: nothing of the stored definition is needed to say so.
     if (row.checksum === checksum) {
       const unchanged = await rowOf(tx, id, describedBy(definition));
-      if (unchanged !== null) return { kind: 'unchanged', row: unchanged, changes: NO_CHANGES(), ...onSystem };
+      if (unchanged !== null) return { kind: 'unchanged', row: unchanged, changes: NO_CHANGES(), ...(await storedOnSystem(tx, id, NO_CHANGES())) };
     }
     const stored = storedPackage(row.definition);
     const changes = stored === null ? null : packageChanges(stored, definition);
+    const onSystem = await storedOnSystem(tx, id, changes);
     const reason = heldBack(changes, onSystem);
     if (reason !== null) return { kind: 'refused', reason, changes, ...onSystem };
 

@@ -101,6 +101,9 @@ export interface PackageStartingSheet {
   data: Record<string, unknown>;
 }
 
+/** Why an update is refused (the server's heldBack): the installed package cannot be read, or it would alter what a sheet stores, show players what only the GM reads, or alter what a creature stores. */
+export type UpdateRefusal = 'unreadable' | 'sheets' | 'gmOnly' | 'creatures';
+
 /** What a file would change for the installed package of its id. `changes` is null when the installed package cannot be read. */
 export interface InstalledComparison {
   version: string | null;
@@ -109,9 +112,11 @@ export interface InstalledComparison {
   changes: PackageChangeReport | null;
   characters: number;
   characterTemplates: number;
-  creatures: number;
-  creatureTokens: number;
+  creatures: number | null;
+  tokenTemplates: number | null;
+  creatureTokens: number | null;
   updateRefused: boolean;
+  refusal: UpdateRefusal | null;
 }
 
 /** What a file the server accepted holds. */
@@ -138,6 +143,7 @@ export interface PackageUpdated {
   changes: PackageChangeReport | null;
   characters: number;
   characterTemplates: number;
-  creatures: number;
-  creatureTokens: number;
+  creatures: number | null;
+  tokenTemplates: number | null;
+  creatureTokens: number | null;
 }

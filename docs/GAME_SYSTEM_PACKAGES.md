@@ -474,7 +474,7 @@ CozyVTT checks the block when the package is installed and keeps a creature's va
 
 ### A new version of a package with creatures
 
-An administrator installs a new version of your file with **Update** (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide). While any creature template names your package, or any token in a campaign on it carries a stat block labelled with it, an update is refused if it changes what a creature keeps:
+An administrator installs a new version of your file with **Update** (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide). While any stat block labelled with your package is kept anywhere (a creature in a Creature Library, a token template or a token on a map, in any campaign), or a creature names your package as its game system, an update is refused if it changes what a creature keeps:
 
 | Refused while creatures are kept | Always taken |
 |---|---|

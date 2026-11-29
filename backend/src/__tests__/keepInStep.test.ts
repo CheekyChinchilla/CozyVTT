@@ -1498,6 +1498,11 @@ describe('what the administrator\'s game system routes answer, as the server wri
     expect(interfaceFields(client, 'AdminGameSystem')).toEqual(sent);
   });
 
+  it('names the same reasons an update is refused for on both sides', () => {
+    const line = (source: string) => /export type UpdateRefusal = .*;/.exec(source)?.[0] ?? 'missing';
+    expect(line(client)).toBe(line(service));
+  });
+
   it('has a starting sheet with the same fields on both sides', () => {
     expect(interfaceFields(client, 'PackageStartingSheet')).toEqual(interfaceFields(service, 'StartingSheet'));
   });
