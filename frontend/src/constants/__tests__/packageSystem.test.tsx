@@ -9,7 +9,7 @@ import { render, screen } from '@testing-library/react';
 import { CampaignRole, type RosterMember } from '@/types';
 import {
   FLEXIBLE_SYSTEM_LABEL, UNSUPPORTED_SYSTEM_LABEL, gameSystemName, isBuiltInOrNoSystem, isGameSystem, isSupportedOrNoSystem,
-  playedBuiltInSystem, playedGameSystem,
+  playedGameSystem,
 } from '@/constants/game-systems';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { BUILT_IN_ROWS, EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
@@ -68,8 +68,6 @@ describe('the four guards, for an installed package', () => {
   it('leave a package out of what CozyVTT ships, so the table plays it as none and a file of it stays refused', () => {
     holdListedSystems([exampleRow()]);
     expect(isGameSystem(EXAMPLE_ID)).toBe(false);
-    expect(playedBuiltInSystem(EXAMPLE_ID)).toBeNull();
-    expect(playedBuiltInSystem('HORROR_D100')).toBe('HORROR_D100');
     expect(isBuiltInOrNoSystem(EXAMPLE_ID)).toBe(false);
     expect(isBuiltInOrNoSystem(null)).toBe(true);
     expect(isBuiltInOrNoSystem('FANTASY_D20')).toBe(true);
@@ -109,7 +107,6 @@ describe('the Creature Library\'s list', () => {
   it.each(Object.keys(SOURCES))('%s asks for the system as the table plays it, a package included', (file) => {
     const source = SOURCES[file];
     expect(source).toMatch(/const campaignSystem = playedGameSystem\(campaign\?\.gameSystem\)/);
-    expect(source).not.toMatch(/playedBuiltInSystem\(/);
   });
 
   it('are all read', () => {
@@ -161,7 +158,7 @@ describe('the places that open a creature\'s Roll...', () => {
   it.each(Object.keys(SOURCES))('%s hands the picker the campaign\'s own system', (file) => {
     const source = SOURCES[file];
     expect(source).toMatch(/<NpcRollPicker[^>]*gameSystem=\{campaign\?\.gameSystem \?\? null\}/);
-    expect(source).not.toMatch(/playedBuiltInSystem\(|playedGameSystem\(/);
+    expect(source).not.toMatch(/playedGameSystem\(/);
   });
 
   it('are all read', () => {

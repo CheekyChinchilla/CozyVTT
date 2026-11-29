@@ -172,23 +172,6 @@ export function campaignCharacterSystem(campaignSystem: SystemId | null | undefi
 }
 
 /**
- * A campaign's game system as the table plays it: a built-in system, and
- * none for anything else. The Creature Library's list is limited to the
- * campaign's package (playedGameSystem); the stat block screens are handed
- * the campaign's own system: the creature
- * editors play a package as none, and a creature's stat block is shown, and
- * its Roll... offered, as game-systems/statBlockSystem.ts reads it. A package
- * character's temporary hit points, and a creature token's (Edit Token's
- * Temp HP box and the token menu's Temporary HP...), follow the package's
- * hit points (game-systems/hitPointRules.ts, utils/temporaryHp.ts), and the
- * token editor's conditions and the map's condition badges its entry
- * (utils/conditions.ts).
- */
-export function playedBuiltInSystem(gameSystem: SystemId | null | undefined): GameSystem | null {
-  return isGameSystem(gameSystem) ? gameSystem : null;
-}
-
-/**
  * The line under a diagonal rule in a map's settings: the systems whose
  * default the rule is, by their short labels. Null for a rule that is no
  * system's default.
