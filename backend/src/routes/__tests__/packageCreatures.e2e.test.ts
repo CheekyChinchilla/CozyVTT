@@ -192,6 +192,26 @@ describe('the Creature Library\'s list in a package campaign', () => {
   });
 });
 
+describe('a token placed in a package campaign', () => {
+  it('keeps the values of the package stat block it is placed with', async () => {
+    const campaignId = await campaignOn(OWN);
+    const map = await prisma.map.create({
+      data: {
+        campaignId, name: 'Quay', imageUrl: '/api/assets/maps/placeholder', baseLayerUrl: '/api/assets/maps/placeholder',
+        width: 30, height: 30, gridSize: 50, annotations: toJson([]), wallSegments: toJson([]), tokens: toJson([]),
+      },
+    });
+    const res = await gm.post(`/api/campaigns/${campaignId}/maps/${map.id}/tokens`).send({
+      name: 'Harbour eel', imageUrl: '', position: { x: 2, y: 2 }, size: { width: 1, height: 1 }, type: 'npc',
+      hp: { current: 10, max: 10, temp: 0 }, statBlock: statBlockOf(OWN, { values: { grit: 60, knack_tens: 6 } }),
+    });
+    expect(res.status).toBe(201);
+    const stored = await prisma.map.findUniqueOrThrow({ where: { id: map.id } });
+    expect((stored.tokens as { statBlock: { gameSystem: string; values: unknown } }[]).map((token) => token.statBlock))
+      .toEqual([expect.objectContaining({ gameSystem: OWN, values: { grit: 60 } })]);
+  });
+});
+
 describe('a creature\'s values', () => {
   it('are refused past their part\'s bounds, at their place in the stat block', async () => {
     const campaignId = await campaignOn(OWN);
