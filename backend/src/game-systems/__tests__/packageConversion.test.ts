@@ -5,6 +5,8 @@
  * notes; and what a creature's stat block becomes.
  */
 
+import fs from 'fs';
+import path from 'path';
 import { readSystemPackage, type SystemPackage } from '../../validators/systemPackage';
 import { bytesOf, drop, exampleCopy, push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
@@ -119,6 +121,11 @@ describe('a sheet of a package, as a Flexible sheet', () => {
       converted: record(),
     });
     expect(gmOnly).toEqual({ text: "GM's notes: Secretly a smuggler", values: 1 });
+  });
+
+  it('is the sheet the page\'s Flexible editor is tested with (frontend/src/test/fixtures/convertedExampleSheet.json)', () => {
+    const fixture: unknown = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../../frontend/src/test/fixtures/convertedExampleSheet.json'), 'utf8'));
+    expect(converted(example, filled).sheet).toEqual(fixture);
   });
 
   it('is a sheet the Flexible schema stores as it is', () => {
