@@ -5212,7 +5212,9 @@ paths:
           `name` is written into the field the package names as its name
           field, and the caller's display name into `playerName`. Parts the
           package marks for the GM only are stored only when the caller is
-          the GM of the campaign the character is created in.
+          the GM of the campaign the character is created in. A `retired`
+          key in `data` is never stored: only the server writes a sheet's
+          record of values no longer on the sheet (see `Character.data`).
         - For a typed game system, `name` is written into the sheet's own name
           field (`characterName`) and the caller's display name into
           `playerName`, overwriting whatever `data` held there, before the
@@ -5422,6 +5424,11 @@ paths:
           that system's sheet schema (after moving sheet fields from before
           version 1.3.0 to their current names) and stored as the schema's
           parsed output. `data` replaces the whole sheet; it is not merged.
+        - A package character's save keeps the stored `retired` record,
+          whatever `data` holds under that key, and stores none where the
+          stored sheet has none. It is answered 409 `GAME_SYSTEM_CHANGED`,
+          with nothing saved, when an administrator replaced the package
+          while the save was being made.
         - If the character has no `gameSystem` (a Flexible character), `data`
           must be an object matching `FlexibleCharacterData`, and is stored as
           parsed; null, a string, a number or an array answers 400.
@@ -5434,10 +5441,12 @@ paths:
           be sent back unchanged, whatever it names.
         - Send `updatedAt` exactly as the character was loaded with, as a UTC
           ISO timestamp ending in `Z`, to have the save refused with 409 if the
-          character has changed since, by another save or by a hit point or
-          hit dice change made over the socket. Without it the save is made
-          whatever changed in between. A 200 response carries the new
-          `updatedAt` for the next save.
+          character has changed since, by another save, by a hit point or
+          hit dice change made over the socket, or by an update of its game
+          system package. The version is checked before the sheet, so such a
+          save is answered 409 even when its sheet would be refused. Without
+          it the save is made whatever changed in between. A 200 response
+          carries the new `updatedAt` for the next save.
         - When the saved `tokenImageUrl` actually changes, every map token
           bound to this character (found by its `characterId`, in any
           campaign, not only this character's own) has its picture set to the
@@ -5557,7 +5566,13 @@ paths:
                 error: Not Found
                 message: Character not found
         '409':
-          description: The character changed after the `updatedAt` sent. Nothing was saved; load the character again and reapply the change.
+          description: >-
+            The character changed after the `updatedAt` sent (`code:
+            CHARACTER_CHANGED`), or an administrator replaced its game system
+            package while the save was being made (`code:
+            GAME_SYSTEM_CHANGED`, "This game system was updated while your
+            change was being saved. Nothing was saved. Try again."). Nothing
+            was saved; load the character again and reapply the change.
           content:
             application/json:
               schema:
@@ -5568,6 +5583,7 @@ paths:
                     example: Conflict
                   code:
                     type: string
+                    enum: [CHARACTER_CHANGED, GAME_SYSTEM_CHANGED]
                     example: CHARACTER_CHANGED
                   message:
                     type: string
@@ -12168,7 +12184,7 @@ paths:
                             nullable: true
                             description: Null when no package of this id is installed.
                             type: object
-                            required: [version, checksum, enabled, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, updateRefused, refusal]
+                            required: [version, checksum, enabled, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues, updateRefused, refusal]
                             properties:
                               version:
                                 type: string
@@ -12202,13 +12218,18 @@ paths:
                                 type: integer
                                 nullable: true
                                 description: Tokens, on any map, whose stat block's `gameSystem` is the installed system.
+                              retiredValues:
+                                allOf:
+                                  - $ref: '#/components/schemas/GameSystemRetiredValueCounts'
+                                nullable: true
+                                description: What the update would do to the values of the characters and character templates on the system; null when the installed package cannot be read.
                               updateRefused:
                                 type: boolean
                                 description: Whether `PUT /api/admin/game-systems/{id}` with this file would answer 409 now.
                               refusal:
                                 type: string
                                 nullable: true
-                                enum: [unreadable, sheets, gmOnly, creatures, null]
+                                enum: [unreadable, gmOnly, creatures, retiredFull, null]
                                 description: Why it would, the message it would answer with; null when it would not.
         '400':
           description: >-
@@ -12258,8 +12279,11 @@ paths:
           still being saved that names the system; if it has not finished
           they answer 409 "Something on this game system is being saved
           right now. Nothing was changed. Try again in a moment." and
-          change nothing. A change the database does not finish in 33
-          seconds is answered the same way.
+          change nothing. An enable, a disable or a removal the database
+          does not finish in 33 seconds is answered the same way; an update
+          not finished in 123 seconds is answered 409 "Bringing the
+          characters and character templates on this game system to this
+          version took longer than the server allows. Nothing was changed."
         schema:
           type: string
           example: brine-and-bellows
@@ -12274,25 +12298,32 @@ paths:
         `GET /api/game-systems/{id}/definition` sends it. The file is
         held to the same 1 MB and the same reader as an import. `changes`
         lists the parts of the sheet added, taken away and stored
-        differently. While any character or character template is on the
-        system, an update that takes away a part a sheet stores, or changes
-        what a part stores, is refused with 409 and the same report, and
-        nothing is written: a part of another type, a number whose bounds
-        are narrower or which must now be whole, choices taken from a
-        select, columns or fixed rows taken from a table, a table whose rows
-        change between fixed and free, a resource that stores its maximum or
-        temporary points where it did not or no longer does, a list that
-        loses its ticks, and a text that becomes the character's name. So is
+        differently. In the same transaction every character and character
+        template on the system, enabled or not, is brought to the new
+        version: each value it has no place for moves into the sheet's
+        `retired` record (see `Character.data`), and its field, or the piece
+        of it, is left empty: a part taken away or of another type, a number
+        outside its new bounds or no longer whole, a choice no longer
+        offered, a table's cell or row in a column or fixed row taken away
+        or a column of another type, a resource's maximum or temporary
+        points it no longer stores, a list's tick it no longer keeps. Each
+        value the record keeps whose part is back with the same type, that
+        fits it and whose place is empty comes back. Every other value stays
+        as stored, and a sheet with nothing to move is not written.
+        `retiredValues` counts the sheets with values moved and brought
+        back. One sheet that cannot be written leaves everything as it was
+        (500). While any character or character template is on the system,
         an update that lets everyone read a part only the GM reads now
         (`gmOnlyChanged` with `gmOnly: false`), which would show players
-        what a GM wrote there: 409 "This update lets everyone read parts of
-        the sheet that only the GM reads now, and characters or character
-        templates on this game system may hold text there. Nothing was
-        changed." A part that becomes the GM's alone is reported and goes
-        through. An
-        update that only adds parts, choices, columns or rows, widens
-        bounds, or changes labels, order, formulas, rolls, lookups,
-        conditions or starting sheets goes through. The parts of a creature
+        what a GM wrote there, is refused: 409 "This update lets everyone
+        read parts of the sheet that only the GM reads now, and characters
+        or character templates on this game system may hold text there.
+        Nothing was changed." A part that becomes the GM's alone is reported
+        and goes through. So is an update that would grow a sheet's record
+        past 1 MB of JSON text: 409 "This update would move values from
+        characters or character templates on this game system into their
+        values no longer on the sheet, and some of them already keep as many
+        there as a sheet can. Nothing was changed." The parts of a creature
         are held the same way, in `changes.creatures`, while a stat block
         labelled with the system is kept anywhere: a creature template whose
         row or stat block names it (`creatures`), a token template
@@ -12305,8 +12336,9 @@ paths:
         back. The file already
         installed is answered 200 with "This is the package already
         installed. Nothing was changed." A system CozyVTT ships is answered
-        409. Logged to SystemLog with the id, both versions and both
-        checksums.
+        409. Logged to SystemLog with the id, both versions, both
+        checksums and the counts of `retiredValues` (`charactersMoved`,
+        `charactersBack`, `templatesMoved`, `templatesBack`).
       security:
         - cookieAuth: []
       requestBody:
@@ -12327,29 +12359,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [message, system, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens]
-                properties:
-                  message:
-                    type: string
-                    example: Game system updated
-                  system:
-                    $ref: '#/components/schemas/InstalledGameSystem'
-                  changes:
-                    $ref: '#/components/schemas/GameSystemPackageChanges'
-                  characters:
-                    type: integer
-                  characterTemplates:
-                    type: integer
-                  creatures:
-                    type: integer
-                    nullable: true
-                  tokenTemplates:
-                    type: integer
-                    nullable: true
-                  creatureTokens:
-                    type: integer
-                    nullable: true
+                $ref: '#/components/schemas/GameSystemReplaced'
         '400':
           description: >-
             The file is not a package CozyVTT can read (`error: Invalid
@@ -12377,75 +12387,11 @@ paths:
                 error: Not Found
                 message: Game system not found
         '409':
-          description: >-
-            Sheets are on the system and the update would alter what they
-            hold, or let everyone read a part only the GM reads now;
-            creatures are on it and the update would alter what they hold
-            (each with `changes`, `characters`, `characterTemplates`,
-            `creatures`, `tokenTemplates` and `creatureTokens`, the last
-            three null unless the file changes what a creature stores); or
-            the installed package cannot be read, so the two cannot be
-            compared (`changes: null`, "The installed package cannot be
-            read, so what this update would change for the characters,
-            templates and creatures on this game system cannot be worked
-            out. Nothing was changed."); or the
-            system is one CozyVTT ships ("This game system is part of
-            CozyVTT and cannot be changed or removed.", with no other
-            field); or something that names the system is still being saved
-            (see the `id` parameter, with no other field).
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [error, message]
-                properties:
-                  error:
-                    type: string
-                  message:
-                    type: string
-                  changes:
-                    $ref: '#/components/schemas/GameSystemPackageChanges'
-                  characters:
-                    type: integer
-                  characterTemplates:
-                    type: integer
-                  creatures:
-                    type: integer
-                    nullable: true
-                  tokenTemplates:
-                    type: integer
-                    nullable: true
-                  creatureTokens:
-                    type: integer
-                    nullable: true
-              example:
-                error: Conflict
-                message: This update takes away or changes parts of the sheet that characters or character templates on this game system may hold values for. Nothing was changed.
-                changes:
-                  added: []
-                  removed:
-                    - id: motto
-                      type: text
-                      stored: true
-                  changed:
-                    - id: luck
-                      type: number
-                      changes:
-                        - kind: bounds
-                  gmOnlyChanged: []
-                  creatures:
-                    added: []
-                    removed: []
-                    changed: []
-                characters: 3
-                characterTemplates: 0
-                creatures: null
-                tokenTemplates: null
-                creatureTokens: null
+          $ref: '#/components/responses/GameSystemReplacementRefused'
         '429':
           $ref: '#/components/responses/GameSystemPackageBusy'
         '500':
-          description: Unexpected server error.
+          description: Unexpected server error, or a sheet on the system that could not be written; nothing was changed.
           content:
             application/json:
               schema:
@@ -12599,6 +12545,130 @@ paths:
               example:
                 error: Internal Server Error
                 message: Failed to remove the game system
+
+  /api/admin/game-systems/{id}/restore:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: >-
+          The package's id. An id that is not installed (404) and a system
+          CozyVTT ships (409) are answered before anything else, as for an
+          update.
+        schema:
+          type: string
+          example: brine-and-bellows
+    get:
+      tags: [Admin]
+      summary: Preview restoring the version a package's last update replaced
+      operationId: adminPreviewGameSystemRestore
+      description: >-
+        What restoring the definition the package's last update replaced
+        (its `previousDefinition`) would install and change, as the preview
+        of a file answers it: that definition's `id`, `name`, `version`,
+        `authors`, `licenceName`, `description`, `checksum` and
+        `startingSheets`, and in `installed` the comparison with the
+        package installed now, with the counts of `retiredValues` and
+        whether the restore would be refused. Writes nothing.
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: What the restore would install and change
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [summary]
+                properties:
+                  summary:
+                    type: object
+                    description: As `summary` in the answer of `POST /api/admin/game-systems/preview` for a file that was read, `installed` never null.
+                    additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No game system of that id is installed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Not Found
+                message: Game system not found
+        '409':
+          description: >-
+            The package has no earlier version ("This game system has no
+            earlier version to restore. Nothing was changed."), the one kept
+            cannot be read ("The earlier version kept for this game system
+            cannot be read, so it cannot be restored. Nothing was changed."),
+            or the system is one CozyVTT ships ("This game system is part of
+            CozyVTT and cannot be changed or removed.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                message: This game system has no earlier version to restore. Nothing was changed.
+        '500':
+          description: Unexpected server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Internal Server Error
+                message: Failed to read the earlier version
+    post:
+      tags: [Admin]
+      summary: Restore the version a package's last update replaced
+      operationId: adminRestoreGameSystem
+      description: >-
+        Installs the definition the package's last update replaced, as an
+        update to it (`PUT /api/admin/game-systems/{id}`): the same rules,
+        refusals and answers, every character and character template on the
+        system brought to it in the same transaction, values its parts give
+        a place to again brought back from each sheet's `retired` record. The
+        definition it replaces becomes the previous one, so a second restore
+        goes forward again. Takes no body. Logged to SystemLog as "Restored
+        the game system package `<id>` to version `<version>`, from version
+        `<version>`", with the same context as an update.
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Restored, or the earlier version is the package installed now
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameSystemReplaced'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No game system of that id is installed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Not Found
+                message: Game system not found
+        '409':
+          $ref: '#/components/responses/GameSystemReplacementRefused'
+        '500':
+          description: Unexpected server error, or a sheet on the system that could not be written; nothing was changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Internal Server Error
+                message: Failed to restore the game system
 
   # ---------------------------------------------------------------------------
   # Shared character sheets ("character templates")
@@ -12879,15 +12949,19 @@ paths:
         or against `FlexibleCharacterData` if it has none, and stored as
         parsed, without `playerName` or a `HORROR_D100` sheet's
         top-level `notes`, as on create; a refused sheet answers 400 with
-        `validationErrors` and the message the create route gives.
+        `validationErrors` and the message the create route gives. A
+        package template's save keeps the stored `retired` record (see
+        `Character.data`), whatever `data` holds under that key, and is
+        answered 409 `GAME_SYSTEM_CHANGED` when an administrator replaced
+        the package while the save was being made.
         `tokenImageUrl` follows the
         rule on create, except that the address already stored may be sent
         back unchanged whatever kind of asset it names, and null or an empty
         string removes the image. Send
         `updatedAt` exactly as the template was loaded with, as a UTC ISO
         timestamp ending in `Z`, to have the save refused with 409 if the
-        template has changed since; of two saves sent with the same
-        `updatedAt`, only one goes through. Without it the save is made
+        template has changed since, checked before the sheet is; of two
+        saves sent with the same `updatedAt`, only one goes through. Without it the save is made
         whatever changed in between. `updatedAt` alone does not count as a
         field to change. A 200 response carries the new `updatedAt` for the
         next save.
@@ -12964,7 +13038,12 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The template changed after the `updatedAt` sent. Nothing was saved; load the template again and reapply the change.
+          description: >-
+            The template changed after the `updatedAt` sent (`code:
+            TEMPLATE_CHANGED`), or an administrator replaced its game system
+            package while the save was being made (`code:
+            GAME_SYSTEM_CHANGED`). Nothing was saved; load the template again
+            and reapply the change.
           content:
             application/json:
               schema:
@@ -12975,6 +13054,7 @@ paths:
                     example: Conflict
                   code:
                     type: string
+                    enum: [TEMPLATE_CHANGED, GAME_SYSTEM_CHANGED]
                     example: TEMPLATE_CHANGED
                   message:
                     type: string
@@ -14305,7 +14385,19 @@ components:
             package holds one key for each stored part of the package's
             sheet, and every part the package marks for the GM only is kept
             from everyone else in the same ways; the GM is sent those parts
-            as stored. A character of an installed game system the
+            as stored. It may also hold `retired`, which only the server
+            writes, when an administrator updates or restores the package:
+            `{ <part id>: { label, value, version, retiredAt, gmOnly?, type?,
+            options?, columns?, rows?, earlier? } }`, each value the new
+            version had no place for as the sheet stored it (for a resource,
+            a list or a table the numbers, ticks, cells or rows without a
+            place, each row with its `id`), with the part's label, type,
+            choices, columns and fixed rows as the version `version` named
+            them, when it left (`retiredAt`), and in `earlier` the values of
+            the part that left at earlier updates, the latest first. A value
+            with `gmOnly: true` was in a part only the GM reads and is kept
+            from everyone else as such a part is. A request's `retired` is
+            never stored. A character of an installed game system the
             server cannot read at the moment is sent with its sheet to the GM
             of its campaign alone and with an empty object to anyone else,
             the owner included, and no request changes its sheet
@@ -15799,7 +15891,143 @@ components:
       type: string
       enum: [text, longtext, number, boolean, select, computed, resource, table, list]
 
+    GameSystemSheetValueMoves:
+      type: object
+      required: [moved, back]
+      properties:
+        moved:
+          type: integer
+          description: Sheets with values moved to their `retired` record.
+        back:
+          type: integer
+          description: Sheets with values brought back from their `retired` record.
+
+    GameSystemRetiredValueCounts:
+      type: object
+      description: >-
+        What a new version of a package does to the values of the characters
+        and character templates on it.
+      required: [characters, characterTemplates, overLimit]
+      properties:
+        characters:
+          $ref: '#/components/schemas/GameSystemSheetValueMoves'
+        characterTemplates:
+          $ref: '#/components/schemas/GameSystemSheetValueMoves'
+        overLimit:
+          type: integer
+          description: Characters and character templates whose `retired` record would grow past 1 MB of JSON text; one is enough to hold the change back.
+
+    GameSystemReplaced:
+      type: object
+      description: What an update or a restore answers once it is made, or for the package already installed.
+      required: [message, system, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues]
+      properties:
+        message:
+          type: string
+          enum: [Game system updated, Game system restored, This is the package already installed. Nothing was changed.]
+        system:
+          $ref: '#/components/schemas/InstalledGameSystem'
+        changes:
+          $ref: '#/components/schemas/GameSystemPackageChanges'
+        characters:
+          type: integer
+        characterTemplates:
+          type: integer
+        creatures:
+          type: integer
+          nullable: true
+        tokenTemplates:
+          type: integer
+          nullable: true
+        creatureTokens:
+          type: integer
+          nullable: true
+        retiredValues:
+          $ref: '#/components/schemas/GameSystemRetiredValueCounts'
+
   responses:
+    GameSystemReplacementRefused:
+      description: >-
+        An update or a restore was not made. Something on the system holds
+        it back, each with `changes`, `characters`, `characterTemplates`,
+        `creatures`, `tokenTemplates`, `creatureTokens` and `retiredValues`
+        (`retiredValues` null unless the record's limit holds it back; the
+        three creature counts null unless the new version changes what a
+        creature stores): sheets are on the system and it would let
+        everyone read a part only the GM reads now ("This update lets
+        everyone read parts of the sheet that only the GM reads now, and
+        characters or character templates on this game system may hold text
+        there. Nothing was changed."), or would grow a sheet's `retired`
+        record past its limit ("This update would move values from
+        characters or character templates on this game system into their
+        values no longer on the sheet, and some of them already keep as many
+        there as a sheet can. Nothing was changed."); creatures are on it
+        and it would alter what they hold ("This update takes away or
+        changes parts of a creature that creatures, token templates or
+        tokens with this game system's stat blocks may hold values for.
+        Nothing was changed."); or the installed package cannot be read, so
+        the two cannot be compared (`changes: null`, "The installed package
+        cannot be read, so what this update would change for the characters,
+        templates and creatures on this game system cannot be worked out.
+        Nothing was changed."). Or, with no other field: the system is one
+        CozyVTT ships ("This game system is part of CozyVTT and cannot be
+        changed or removed."); something that names the system is still
+        being saved, or the change took longer than the server allows (see
+        the `id` parameter); or, for a restore, there is no earlier version
+        ("This game system has no earlier version to restore. Nothing was
+        changed.") or the one kept cannot be read ("The earlier version kept
+        for this game system cannot be read, so it cannot be restored.
+        Nothing was changed.").
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, message]
+            properties:
+              error:
+                type: string
+              message:
+                type: string
+              changes:
+                $ref: '#/components/schemas/GameSystemPackageChanges'
+              characters:
+                type: integer
+              characterTemplates:
+                type: integer
+              creatures:
+                type: integer
+                nullable: true
+              tokenTemplates:
+                type: integer
+                nullable: true
+              creatureTokens:
+                type: integer
+                nullable: true
+              retiredValues:
+                allOf:
+                  - $ref: '#/components/schemas/GameSystemRetiredValueCounts'
+                nullable: true
+          example:
+            error: Conflict
+            message: This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.
+            changes:
+              added: []
+              removed: []
+              changed: []
+              gmOnlyChanged:
+                - id: gm_notes
+                  gmOnly: false
+              creatures:
+                added: []
+                removed: []
+                changed: []
+            characters: 3
+            characterTemplates: 0
+            creatures: null
+            tokenTemplates: null
+            creatureTokens: null
+            retiredValues: null
+
     GameSystemPackageBusy:
       description: Another game system package of the same administrator is still being read.
       content:

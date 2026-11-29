@@ -8,14 +8,17 @@
  * its canonical text, its name and its version. An update keeps the
  * definition it replaces in `previousDefinition`.
  *
- * Sheets are never rewritten here. An update that would drop or refuse a
- * value some stored sheet may hold (game-systems/packageChanges.ts) is
- * refused while a character or a character template is on the system, as
- * is one that would let everyone read a part only the GM reads now. One
- * that would drop or refuse a value a stored creature may hold in its stat
- * block is refused while a creature template, a token template or a token
- * carries a stat block labelled with the system, or a creature template's
- * row names it (storedOnSystem).
+ * An update, and a restore of the definition an update replaced, bring
+ * every character and character template on the system to the new
+ * definition in their transaction: each value it has no place for moves to
+ * the sheet's record of values no longer on the sheet, and each the record
+ * keeps that fits again comes back (services/retiredSheetValues.ts). One
+ * is refused while a character or a character template is on the system if
+ * it would let everyone read a part only the GM reads now, or if a sheet's
+ * record would grow past its limit. One that would drop or refuse a value a
+ * stored creature may hold in its stat block is refused while a creature
+ * template, a token template or a token carries a stat block labelled with
+ * the system, or a creature template's row names it (storedOnSystem).
  * A system is removed only when nothing names it. Each decision is made
  * holding the row's lock, which a row that starts to name the system waits
  * for, so no row comes to name it between the count and the write. A stat
@@ -38,10 +41,12 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { errorCode } from '../utils/errors';
 import { toJson } from '../utils/prisma-json';
-import { packageChanges, changesStoredCreatures, changesStoredSheets, showsGmOnlyValues, type PackageChangeReport } from '../game-systems/packageChanges';
+import { packageChanges, changesStoredCreatures, showsGmOnlyValues, type PackageChangeReport } from '../game-systems/packageChanges';
 import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
+import { definitionChecksum } from '../validators/systemPackage/canonical';
+import { NO_VALUES_MOVED, retireStoredSheets, type RetiredValueCounts } from './retiredSheetValues';
 import { PACKAGE_DESCRIPTION_MAX, PACKAGE_LABEL_MAX, PACKAGE_MAX_AUTHORS } from '../validators/game-systems/sheetLimits';
 import { reloadAfterChange } from './loadedGameSystems';
 
@@ -89,6 +94,14 @@ export interface AcceptedPackage {
 
 export type PackageFileResult = { ok: true; accepted: AcceptedPackage } | { ok: false; issues: PackageIssue[] };
 
+/** A package the reader accepted, with its registry entry built and its starting sheets taken from it. */
+function acceptedWith(definition: SystemPackage, checksum: string): PackageFileResult {
+  const built = packageEntry(definition);
+  if (!built.ok) return { ok: false, issues: built.issues };
+  const startingSheets = built.entry.templates.all().map(({ key, name, description, data }) => ({ key, name, description, data }));
+  return { ok: true, accepted: { definition, checksum, startingSheets } };
+}
+
 /**
  * A package file's bytes read (validators/systemPackage), and its registry
  * entry built, so that whatever is stored is a package the registry can
@@ -97,10 +110,23 @@ export type PackageFileResult = { ok: true; accepted: AcceptedPackage } | { ok: 
 export function readPackageFile(bytes: Buffer): PackageFileResult {
   const read = readSystemPackage(bytes);
   if (!read.ok) return { ok: false, issues: read.issues };
-  const built = packageEntry(read.definition);
-  if (!built.ok) return { ok: false, issues: built.issues };
-  const startingSheets = built.entry.templates.all().map(({ key, name, description, data }) => ({ key, name, description, data }));
-  return { ok: true, accepted: { definition: read.definition, checksum: read.checksum, startingSheets } };
+  return acceptedWith(read.definition, read.checksum);
+}
+
+/**
+ * A definition a row keeps (its previous one), read as a stored package is
+ * and built into an entry as a file is; null when either refuses it.
+ */
+function acceptedStored(definition: Prisma.JsonValue | null): AcceptedPackage | null {
+  if (definition === null) return null;
+  const read = readStoredPackage(definition);
+  if (!read.ok) return null;
+  try {
+    const result = acceptedWith(read.definition, definitionChecksum(read.definition));
+    return result.ok ? result.accepted : null;
+  } catch {
+    return null;
+  }
 }
 
 const ROW_SELECT = {
@@ -375,6 +401,8 @@ export interface InstalledComparison {
   creatures: number | null;
   tokenTemplates: number | null;
   creatureTokens: number | null;
+  /** What the update would do to the values the characters and character templates on the system hold; null when the installed package cannot be read. */
+  retiredValues: RetiredValueCounts | null;
   /** Whether an update with this file would be refused as things stand. */
   updateRefused: boolean;
   /** Why it would be, as the refusal's message says; null when it would not. */
@@ -387,20 +415,35 @@ const NO_CHANGES = (): PackageChangeReport => ({
 
 /**
  * Why an update is refused: the installed package cannot be read, it would
- * alter what a sheet stores, let everyone read a part only the GM reads
- * now, or alter what a creature stores.
+ * let everyone read a part only the GM reads now, alter what a creature
+ * stores, or move values into a sheet's record past its limit.
  */
-export type UpdateRefusal = 'unreadable' | 'sheets' | 'gmOnly' | 'creatures';
+export type UpdateRefusal = 'unreadable' | 'gmOnly' | 'creatures' | 'retiredFull';
 
-/** Why an update with that report is held back while that much is on the system; null when it is not. */
-function heldBack(changes: PackageChangeReport | null, stored: StoredOnSystem): UpdateRefusal | null {
+/**
+ * Why an update with that report is held back while that much is on the
+ * system; null when it is not. `retired` is what it does to the sheets'
+ * values, once worked out.
+ */
+function heldBack(changes: PackageChangeReport | null, stored: StoredOnSystem, retired: RetiredValueCounts | null = null): UpdateRefusal | null {
   const sheets = stored.characters + stored.characterTemplates > 0;
   const creatures = (stored.creatures ?? 0) + (stored.tokenTemplates ?? 0) + (stored.creatureTokens ?? 0) > 0;
   if (changes === null) return sheets || creatures ? 'unreadable' : null;
-  if (sheets && changesStoredSheets(changes)) return 'sheets';
   if (sheets && showsGmOnlyValues(changes)) return 'gmOnly';
   if (creatures && changesStoredCreatures(changes)) return 'creatures';
+  if (retired !== null && retired.overLimit > 0) return 'retiredFull';
   return null;
+}
+
+/**
+ * What a change from `stored` to `next` does to the sheets on the system,
+ * read only; none where nothing on the system holds a sheet or nothing
+ * stored changes, and null where the installed package cannot be read.
+ */
+async function retiredValuesOf(db: Db, id: string, stored: SystemPackage | null, next: SystemPackage, onSystem: StoredOnSystem, changes: PackageChangeReport | null): Promise<RetiredValueCounts | null> {
+  if (stored === null || changes === null) return null;
+  if (onSystem.characters + onSystem.characterTemplates === 0) return NO_VALUES_MOVED();
+  return retireStoredSheets(db, id, { before: stored, after: next, retiredAt: new Date().toISOString() }, false);
 }
 
 /**
@@ -416,11 +459,34 @@ export async function compareWithInstalled(accepted: AcceptedPackage): Promise<I
   });
   if (row === null) return null;
   if (row.builtIn) return 'builtIn';
-  const stored = row.checksum === accepted.checksum ? null : storedPackage(row.definition);
-  const changes = row.checksum === accepted.checksum ? NO_CHANGES() : stored === null ? null : packageChanges(stored, accepted.definition);
+  const same = row.checksum === accepted.checksum;
+  const stored = same ? null : storedPackage(row.definition);
+  const changes = same ? NO_CHANGES() : stored === null ? null : packageChanges(stored, accepted.definition);
   const onSystem = await storedOnSystem(prisma, id, changes);
-  const refusal = heldBack(changes, onSystem);
-  return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes, ...onSystem, updateRefused: refusal !== null, refusal };
+  const retiredValues = same ? NO_VALUES_MOVED() : await retiredValuesOf(prisma, id, stored, accepted.definition, onSystem, changes);
+  const refusal = heldBack(changes, onSystem, retiredValues);
+  return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes, ...onSystem, retiredValues, updateRefused: refusal !== null, refusal };
+}
+
+/** Why the previous definition of a package cannot be restored: it has none, or the one it keeps cannot be read. */
+export type RestoreRefusal = { kind: 'noPrevious' } | { kind: 'previousUnreadable' };
+
+/**
+ * The definition an installed package's last update replaced, as a file
+ * read for an update: what restoring it would install. `builtIn` for a
+ * system CozyVTT ships, null for an id not installed.
+ */
+export async function previousOf(id: string): Promise<AcceptedPackage | RestoreRefusal | { kind: 'builtIn' } | null> {
+  const row = await prisma.installedGameSystem.findUnique({ where: { id }, select: { builtIn: true, previousDefinition: true } });
+  if (row === null) return null;
+  if (row.builtIn) return { kind: 'builtIn' };
+  return previousIn(id, row.previousDefinition);
+}
+
+function previousIn(id: string, previous: Prisma.JsonValue | null): AcceptedPackage | RestoreRefusal {
+  if (previous === null) return { kind: 'noPrevious' };
+  const accepted = acceptedStored(previous);
+  return accepted === null || accepted.definition.id !== id ? { kind: 'previousUnreadable' } : accepted;
 }
 
 export type ImportOutcome =
@@ -459,11 +525,103 @@ export type UpdateOutcome =
   | { kind: 'notFound' }
   | { kind: 'builtIn' }
   | { kind: 'busy' }
+  /** The transaction ran past its time (REPLACING_TRANSACTION); nothing it wrote was kept. */
+  | { kind: 'timedOut' }
   /** The file is the package already installed; nothing was written. */
-  | ({ kind: 'unchanged'; row: GameSystemRow; changes: PackageChangeReport } & StoredOnSystem)
-  /** Sheets or creatures are on the system and the update would alter what they hold, or the installed package cannot be compared. */
-  | ({ kind: 'refused'; reason: UpdateRefusal; changes: PackageChangeReport | null } & StoredOnSystem)
-  | ({ kind: 'updated'; row: GameSystemRow; previous: PackageVersion; changes: PackageChangeReport | null } & StoredOnSystem);
+  | ({ kind: 'unchanged'; row: GameSystemRow; changes: PackageChangeReport; retiredValues: RetiredValueCounts } & StoredOnSystem)
+  /** Something on the system holds the update back (heldBack), or the installed package cannot be compared. */
+  | ({ kind: 'refused'; reason: UpdateRefusal; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts | null } & StoredOnSystem)
+  | ({ kind: 'updated'; row: GameSystemRow; previous: PackageVersion; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts } & StoredOnSystem);
+
+/**
+ * The transaction of an update or a restore: room for the lock's wait, the
+ * reading of the installed package and bringing every sheet on the system
+ * to the new definition. 5,000 characters, every one with values moved,
+ * took about 4.5 s on a developer's machine, and the test holds it under a
+ * third of this (packageUpdateManySheets.e2e.test.ts). A sheet made on the
+ * package waits for it only as long as it runs.
+ */
+export const REPLACING_TRANSACTION = { maxWait: 10_000, timeout: SYSTEM_LOCK_WAIT_MS + 120_000 } as const;
+
+/** Thrown inside the transaction to undo what it wrote when a sheet's record would grow past its limit. */
+class RetiredFull extends Error {
+  constructor(readonly refused: Extract<UpdateOutcome, { kind: 'refused' }>) {
+    super('A sheet on the game system keeps as many values no longer on the sheet as it can');
+  }
+}
+
+/** The row an update or a restore replaces, as `choose` sees it. */
+interface ReplacedRow {
+  definition: Prisma.JsonValue | null;
+  previousDefinition: Prisma.JsonValue | null;
+}
+
+/**
+ * Replaces the installed package of `id` with what `choose` takes from its
+ * row, read under the row's lock, and keeps the replaced definition as the
+ * previous one. Every character and character template on the system is
+ * brought to the new definition in the same transaction, so either all of
+ * it is kept or none.
+ */
+async function replaceDefinition(id: string, choose: (row: ReplacedRow) => AcceptedPackage | RestoreRefusal): Promise<UpdateOutcome | RestoreRefusal> {
+  const refused = await unlockable(id);
+  if (refused !== null) return refused;
+  const retiredAt = new Date().toISOString();
+  try {
+    const outcome = await prisma.$transaction(async (tx): Promise<UpdateOutcome | RestoreRefusal> => {
+      const lock = await lockSystem(tx, id);
+      if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
+      const row = await tx.installedGameSystem.findUniqueOrThrow({
+        where: { id },
+        select: { builtIn: true, version: true, checksum: true, definition: true, previousDefinition: true },
+      });
+      if (row.builtIn) return { kind: 'builtIn' };
+      const chosen = choose(row);
+      if ('kind' in chosen) return chosen;
+      const { definition, checksum } = chosen;
+
+      // The file already installed, by its checksum: nothing of the stored definition is needed to say so.
+      if (row.checksum === checksum) {
+        const unchanged = await rowOf(tx, id, describedBy(definition));
+        if (unchanged !== null) {
+          return { kind: 'unchanged', row: unchanged, changes: NO_CHANGES(), ...(await storedOnSystem(tx, id, NO_CHANGES())), retiredValues: NO_VALUES_MOVED() };
+        }
+      }
+      const stored = storedPackage(row.definition);
+      const changes = stored === null ? null : packageChanges(stored, definition);
+      const onSystem = await storedOnSystem(tx, id, changes);
+      const reason = heldBack(changes, onSystem);
+      if (reason !== null) return { kind: 'refused', reason, changes, ...onSystem, retiredValues: null };
+
+      // An installed package that cannot be read is replaced only with nothing on the system to bring to the new one.
+      const retiredValues = stored === null ? NO_VALUES_MOVED() : await retireStoredSheets(tx, id, { before: stored, after: definition, retiredAt }, true);
+      if (heldBack(changes, onSystem, retiredValues) === 'retiredFull') {
+        throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...onSystem, retiredValues });
+      }
+
+      await tx.installedGameSystem.update({
+        where: { id },
+        data: {
+          name: definition.name,
+          version: definition.version,
+          definition: toJson(definition),
+          checksum,
+          previousDefinition: row.definition === null ? Prisma.JsonNull : toJson(row.definition),
+        },
+      });
+      const updated = await rowOf(tx, id, describedBy(definition));
+      if (updated === null) throw new Error('The updated game system has no row');
+      return { kind: 'updated', row: updated, previous: { version: row.version, checksum: row.checksum }, changes, ...onSystem, retiredValues };
+    }, REPLACING_TRANSACTION);
+    if (outcome.kind === 'updated') await reloadAfterChange(id);
+    return outcome;
+  } catch (error) {
+    if (error instanceof RetiredFull) return error.refused;
+    // Ended by the database client for running past its time (P2028): nothing it wrote was kept.
+    if (errorCode(error) === 'P2028') return { kind: 'timedOut' };
+    throw error;
+  }
+}
 
 /**
  * Replaces the installed package of `id` with `accepted`, which the caller
@@ -471,45 +629,19 @@ export type UpdateOutcome =
  * previous one.
  */
 export async function updateGameSystem(id: string, accepted: AcceptedPackage): Promise<UpdateOutcome> {
-  const { definition, checksum } = accepted;
-  const refused = await unlockable(id);
-  if (refused !== null) return refused;
-  const outcome = await changeHoldingLock(async (tx): Promise<UpdateOutcome> => {
-    const lock = await lockSystem(tx, id);
-    if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
-    const row = await tx.installedGameSystem.findUniqueOrThrow({
-      where: { id },
-      select: { builtIn: true, version: true, checksum: true, definition: true },
-    });
-    if (row.builtIn) return { kind: 'builtIn' };
-
-    // The file already installed, by its checksum: nothing of the stored definition is needed to say so.
-    if (row.checksum === checksum) {
-      const unchanged = await rowOf(tx, id, describedBy(definition));
-      if (unchanged !== null) return { kind: 'unchanged', row: unchanged, changes: NO_CHANGES(), ...(await storedOnSystem(tx, id, NO_CHANGES())) };
-    }
-    const stored = storedPackage(row.definition);
-    const changes = stored === null ? null : packageChanges(stored, definition);
-    const onSystem = await storedOnSystem(tx, id, changes);
-    const reason = heldBack(changes, onSystem);
-    if (reason !== null) return { kind: 'refused', reason, changes, ...onSystem };
-
-    await tx.installedGameSystem.update({
-      where: { id },
-      data: {
-        name: definition.name,
-        version: definition.version,
-        definition: toJson(definition),
-        checksum,
-        previousDefinition: row.definition === null ? Prisma.JsonNull : toJson(row.definition),
-      },
-    });
-    const updated = await rowOf(tx, id, describedBy(definition));
-    if (updated === null) throw new Error('The updated game system has no row');
-    return { kind: 'updated', row: updated, previous: { version: row.version, checksum: row.checksum }, changes, ...onSystem };
-  });
-  if (outcome.kind === 'updated') await reloadAfterChange(id);
+  const outcome = await replaceDefinition(id, () => accepted);
+  // Taking the file given, an update meets no refusal of a restore's.
+  if (outcome.kind === 'noPrevious' || outcome.kind === 'previousUnreadable') throw new Error('An update has its file');
   return outcome;
+}
+
+/**
+ * Puts back the definition the last update of `id` replaced, as an update
+ * to it, and keeps the one it replaces as the previous one: a second
+ * restore goes forward again.
+ */
+export async function restoreGameSystem(id: string): Promise<UpdateOutcome | RestoreRefusal> {
+  return replaceDefinition(id, (row) => previousIn(id, row.previousDefinition));
 }
 
 export type EnableOutcome =

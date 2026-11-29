@@ -425,6 +425,22 @@
       ]
     },
     {
+      "method": "GET",
+      "path": "/api/admin/game-systems/:id/restore",
+      "handlers": [
+        "installedPackage",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/game-systems/:id/restore",
+      "handlers": [
+        "installedPackage",
+        "<anonymous>"
+      ]
+    },
+    {
       "method": "PATCH",
       "path": "/api/admin/game-systems/:id",
       "handlers": [

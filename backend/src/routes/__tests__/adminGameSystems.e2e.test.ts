@@ -5,10 +5,11 @@
  * Only a platform administrator reaches any of them. A package file is
  * hostile whoever uploads it: it is held to its size before it is read
  * whole, and a refused one is answered with where and why. An update that
- * would drop or refuse a value some stored sheet may hold is refused while
- * a character or a character template is on the system, and one that would
- * do so for a creature while a creature template or a token labelled with
- * the system is. A system that
+ * would show everyone a part only the GM reads is refused while a character
+ * or a character template is on the system, and one that would drop or
+ * refuse a value a creature may hold while a creature template or a token
+ * labelled with the system is; one that changes what a sheet holds goes
+ * through (packageUpdateRetired.e2e.test.ts). A system that
  * CozyVTT ships is never changed or removed.
  *
  * Requires PostgreSQL at DATABASE_URL.
@@ -120,6 +121,9 @@ const logged = (id: string) => prisma.systemLog.findMany({
 });
 
 const exampleChecksum = (id: string): string => packageChecksum(canonicalJson(JSON.parse(fileOf(id).toString('utf8')) as JsonValue));
+
+/** What an update answers for the sheets' values when it moves and brings back none. */
+const NONE_MOVED = { characters: { moved: 0, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0 };
 
 beforeAll(async () => {
   // The two-factor policy started long ago here, so an administrator made
@@ -410,8 +414,9 @@ describe('POST /api/admin/game-systems/preview', () => {
       creatures: null,
       tokenTemplates: null,
       creatureTokens: null,
-      updateRefused: true,
-      refusal: 'sheets',
+      retiredValues: NONE_MOVED,
+      updateRefused: false,
+      refusal: null,
     });
     expect(await stored(id)).toMatchObject({ version: '1.0.0', previousDefinition: null });
   });
@@ -567,6 +572,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
       creatures: null,
       tokenTemplates: null,
       creatureTokens: null,
+      retiredValues: NONE_MOVED,
     });
 
     const after = await stored(id);
@@ -599,7 +605,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
     expect((await prisma.character.findUnique({ where: { id: character.id } }))?.data).toEqual(sheet);
   });
 
-  describe('is refused while a character is on the system, with what it would change', () => {
+  describe('goes through while a character is on the system, with what it changes', () => {
     const cases: [string, (pkg: Json) => void, object][] = [
       ['a part taken away', (pkg) => removePart(pkg, 'motto'), { removed: [{ id: 'motto', type: 'text', stored: true }], changed: [] }],
       [
@@ -621,40 +627,33 @@ describe('PUT /api/admin/game-systems/:id', () => {
 
     it.each(cases)('%s', async (_name, change, changes) => {
       const id = await imported();
-      const character = await prisma.character.create({ data: { userId: playerId, name: 'On it', gameSystem: id, data: {} } });
+      await prisma.character.create({ data: { userId: playerId, name: 'On it', gameSystem: id, data: {} } });
       const before = await stored(id);
       const file = fileOf(id, (pkg) => { NEXT(pkg); change(pkg); });
 
       const res = await send(admin, 'put', `${ROOT}/${id}`, file);
-      expect(res.status).toBe(409);
+      expect(res.status).toBe(200);
       expect(res.body).toEqual({
-        error: 'Conflict',
-        message: 'This update takes away or changes parts of the sheet that characters or character templates on this game system may hold values for. Nothing was changed.',
+        message: 'Game system updated',
+        system: expect.objectContaining({ id, version: '1.1.0' }),
         changes: { added: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] }, ...changes },
         characters: 1,
         characterTemplates: 0,
         creatures: null,
         tokenTemplates: null,
         creatureTokens: null,
+        retiredValues: NONE_MOVED,
       });
-      expect(await stored(id)).toEqual(before);
-      expect((await logged(id)).map((entry) => entry.message)).toEqual([expect.stringContaining('Imported')]);
-
-      // With no character on it, the same file goes through, and says the same.
-      await prisma.character.delete({ where: { id: character.id } });
-      const allowed = await send(admin, 'put', `${ROOT}/${id}`, file);
-      expect(allowed.status).toBe(200);
-      expect(allowed.body.changes).toEqual({ added: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] }, ...changes });
-      expect(await stored(id)).toMatchObject({ version: '1.1.0' });
+      expect(await stored(id)).toMatchObject({ version: '1.1.0', previousDefinition: before?.definition });
     });
 
     it('and while only a character template is', async () => {
       const id = await imported();
       await prisma.characterTemplate.create({ data: { name: 'Start', gameSystem: id, data: {} } });
       const res = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { NEXT(pkg); removePart(pkg, 'motto'); }));
-      expect(res.status).toBe(409);
+      expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ characters: 0, characterTemplates: 1 });
-      expect(await stored(id)).toMatchObject({ version: '1.0.0', previousDefinition: null });
+      expect(await stored(id)).toMatchObject({ version: '1.1.0' });
     });
 
     it('a part of the GM\'s that everyone would read; a part made the GM\'s goes through', async () => {
@@ -676,6 +675,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
         creatures: null,
         tokenTemplates: null,
         creatureTokens: null,
+        retiredValues: null,
       });
       expect(await stored(id)).toMatchObject({ version: '1.0.0', previousDefinition: null });
 
@@ -749,6 +749,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
         creatures: 1,
         tokenTemplates: 0,
         creatureTokens: 0,
+        retiredValues: null,
       });
       expect(await stored(id)).toEqual(before);
 
@@ -928,6 +929,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
       creatures: 0,
       tokenTemplates: 0,
       creatureTokens: 0,
+      retiredValues: null,
     });
 
     await prisma.character.delete({ where: { id: character.id } });
@@ -1338,28 +1340,31 @@ describe('a change the database gives no more time', () => {
     expect((await stored(id))?.enabled).toBe(true);
   });
 
-  // The real one needs a database slower than the 33 seconds a change is given, so the client's error is stood in for.
-  it('an update, a disable and a removal are answered as busy, never 500, and change nothing', async () => {
+  // The real one needs a database slower than the time a change is given, so the client's error is stood in for.
+  it('an update, a restore, a disable and a removal are answered 409, never 500, and change nothing: an update and a restore say they took too long', async () => {
     const id = await imported();
+    await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; }));
     const before = await stored(id);
     const timedOut = () => Object.assign(new Error('Transaction API error: Transaction already closed'), { code: 'P2028', meta: {} });
-    const calls: [string, () => request.Test][] = [
-      ['update', () => send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; }))],
-      ['disable', () => admin.patch(`${ROOT}/${id}`).send({ enabled: false })],
-      ['removal', () => admin.delete(`${ROOT}/${id}`)],
+    const tooLong = { error: 'Conflict', message: 'Bringing the characters and character templates on this game system to this version took longer than the server allows. Nothing was changed.' };
+    const calls: [string, () => request.Test, object][] = [
+      ['update', () => send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.2.0'; })), tooLong],
+      ['restore', () => admin.post(`${ROOT}/${id}/restore`), tooLong],
+      ['disable', () => admin.patch(`${ROOT}/${id}`).send({ enabled: false }), busy],
+      ['removal', () => admin.delete(`${ROOT}/${id}`), busy],
     ];
-    for (const [name, call] of calls) {
+    for (const [name, call, answer] of calls) {
       const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(timedOut());
       try {
         const res = await call();
         expect(transaction).toHaveBeenCalledTimes(1);
-        expect({ name, status: res.status, body: res.body }).toEqual({ name, status: 409, body: busy });
+        expect({ name, status: res.status, body: res.body }).toEqual({ name, status: 409, body: answer });
       } finally {
         transaction.mockRestore();
       }
     }
     expect(await stored(id)).toEqual(before);
-    expect((await logged(id)).length).toBe(1);
+    expect((await logged(id)).length).toBe(2);
   });
 
   it('any other failure of the database is still an error', async () => {
@@ -1392,7 +1397,10 @@ describe('the activity log', () => {
         level: 'INFO',
         userId: adminId,
         message: `Updated the game system package ${id} from version 1.0.0 to 1.1.0`,
-        context: { packageId: id, version: '1.1.0', checksum: second, previousVersion: '1.0.0', previousChecksum: first, added: 0, removed: 0, changed: 0 },
+        context: {
+          packageId: id, version: '1.1.0', checksum: second, previousVersion: '1.0.0', previousChecksum: first, added: 0, removed: 0, changed: 0,
+          charactersMoved: 0, charactersBack: 0, templatesMoved: 0, templatesBack: 0,
+        },
       },
       { level: 'INFO', userId: adminId, message: `Disabled the game system package ${id}, version 1.1.0`, context: { packageId: id, version: '1.1.0', checksum: second } },
       { level: 'INFO', userId: adminId, message: `Enabled the game system package ${id}, version 1.1.0`, context: { packageId: id, version: '1.1.0', checksum: second } },

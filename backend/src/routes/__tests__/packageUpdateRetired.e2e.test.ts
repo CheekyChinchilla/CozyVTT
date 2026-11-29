@@ -1,0 +1,586 @@
+/**
+ * An update of a game system package that takes away or changes parts the
+ * stored sheets hold values in, and restoring the version it replaced.
+ *
+ * The update goes through, and in its transaction every character and
+ * character template on the package has each value the new version has no
+ * place for moved into its sheet's `retired` record; everything else stays
+ * as stored. The preview and the answer count them. Restoring the previous
+ * version is an update back to it, which brings the values back, and keeps
+ * the definition it replaced so that a second restore goes forward again.
+ * The record is the server's: a request's is never stored, and a value of a
+ * part only the GM reads reaches nobody else. Still refused: a part only
+ * the GM reads that everyone would read, and a record that would grow past
+ * its limit. One sheet that cannot be written leaves everything as it was.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { randomBytes } from 'crypto';
+import request from 'supertest';
+import type { Socket as ClientSocket } from 'socket.io-client';
+import { createTestApp } from '../../__tests__/helpers/test-app';
+import { createWsTestServer, waitForEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import type { JsonValue } from '../../validators/systemPackage/canonical';
+import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
+import { PACKAGE_RETIRED_MAX_BYTES } from '../../game-systems/retiredValues';
+import { toJson } from '../../utils/prisma-json';
+import logger from '../../utils/logger';
+
+jest.setTimeout(120_000);
+
+type Json = { [key: string]: JsonValue };
+type Sheet = Record<string, unknown>;
+type Agent = ReturnType<typeof request.agent>;
+type Member = { id: string; agent: Agent };
+
+const app = createTestApp();
+const DAY = 24 * 60 * 60 * 1000;
+const ROOT = '/api/admin/game-systems';
+
+const users: string[] = [];
+const campaigns: string[] = [];
+const systems: string[] = [];
+
+let admin: Member;
+let gm: Member;
+let owner: Member;
+let other: Member;
+let spectator: Member;
+let campaignId: string;
+let server: WsTestServer;
+
+async function signedIn(opts: Parameters<typeof createTestUser>[0]): Promise<Member> {
+  const user = await createTestUser(opts);
+  users.push(user.id);
+  const agent = request.agent(app);
+  expect((await agent.post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD })).status).toBe(200);
+  return { id: user.id, agent };
+}
+
+const sections = (pkg: Json): Json[] => (pkg.sheet as Json).sections as Json[];
+
+function part(pkg: Json, id: string): Json {
+  for (const section of sections(pkg)) {
+    if (section.id === id && section.type !== 'group') return section;
+    for (const field of (section.fields as Json[] | undefined) ?? []) if (field.id === id) return field;
+  }
+  throw new Error(`no part ${id}`);
+}
+
+function removePart(pkg: Json, id: string): void {
+  for (const section of sections(pkg)) {
+    const fields = (section.fields as Json[] | undefined) ?? [];
+    const at = fields.findIndex((field) => field.id === id);
+    if (at >= 0) fields.splice(at, 1);
+  }
+  (pkg.sheet as Json).sections = sections(pkg).filter((section) => section.id !== id || section.type === 'group');
+}
+
+/** The example under `id`, with `change` made to it, as a file's bytes. */
+function fileOf(id: string, change: (pkg: Json) => void = () => {}): Buffer {
+  const pkg = exampleCopy();
+  pkg.id = id;
+  change(pkg);
+  return bytesOf(pkg);
+}
+
+/**
+ * Version 2.0.0 of the example: the motto, the GM's notes and the Swim row
+ * taken away, Grit no higher than 30, the Practised column taken away, and
+ * Cargo no longer ticked.
+ */
+const V2 = (pkg: Json): void => {
+  pkg.version = '2.0.0';
+  removePart(pkg, 'motto');
+  removePart(pkg, 'gm_notes');
+  part(pkg, 'grit').max = 30;
+  delete part(pkg, 'grit').default;
+  for (const preset of pkg.presets as Json[]) delete (preset.data as Json).grit;
+  const trades = part(pkg, 'trades');
+  trades.fixedRows = (trades.fixedRows as Json[]).filter((row) => row.id !== 'swim');
+  trades.columns = (trades.columns as Json[]).filter((column) => column.id !== 'practised');
+  delete part(pkg, 'cargo').checkable;
+};
+
+const send = (agent: Agent, method: 'post' | 'put', url: string, bytes: Buffer): request.Test =>
+  agent[method](url).attach('file', bytes, { filename: 'package.json', contentType: 'application/json' });
+
+function newId(): string {
+  const id = `pkg-${randomBytes(8).toString('hex')}`;
+  systems.push(id);
+  return id;
+}
+
+async function imported(): Promise<string> {
+  const id = newId();
+  expect((await send(admin.agent, 'post', ROOT, fileOf(id))).status).toBe(201);
+  return id;
+}
+
+/** What the GM wrote in the GM's notes; found nowhere else on the sheet. */
+const GM_WROTE = 'Owes the lighthouse keeper a favour';
+
+/** A sheet of the example with every part filled in. */
+const FILLED: Sheet = {
+  themeColor: '#336699',
+  playerName: 'Ines',
+  name: 'Maren Tolk',
+  calling: 'pilot',
+  motto: 'Read the water first.',
+  veteran: true,
+  grit: 40,
+  knack: 65,
+  nerve: 55,
+  strain: { current: 3 },
+  luck: 12,
+  debts: 'Owes the harbourmaster a barrel.',
+  stamina: { current: 6 },
+  trades: { caulk: { value: 40, practised: true }, swim: { value: 25 } },
+  tools: [{ id: 'row-1', tool: 'Adze', condition: 'sound', edge: 3 }],
+  cargo: [{ id: 'entry-1', text: 'Rope', checked: true }, { id: 'entry-2', text: 'Tar' }],
+  story: 'Came ashore in the spring.',
+  gm_notes: GM_WROTE,
+};
+
+/** The keys V2 changes, and so the only ones whose stored value may differ afterwards. */
+const CHANGED_BY_V2 = ['motto', 'gm_notes', 'grit', 'trades', 'cargo', 'retired'];
+
+/** The owner's character in the campaign, as stored. */
+async function characterOn(id: string, data: Sheet = FILLED, userId = owner.id) {
+  const character = await prisma.character.create({ data: { userId, campaignId, name: 'Maren Tolk', gameSystem: id, data: toJson(data) } });
+  await prisma.campaignMembership.update({ where: { userId_campaignId: { userId, campaignId } }, data: { characterIds: { push: character.id } } });
+  return character;
+}
+
+const storedSheet = async (characterId: string): Promise<Sheet> =>
+  (await prisma.character.findUniqueOrThrow({ where: { id: characterId } })).data as Sheet;
+
+/** Each top-level value of a stored sheet as the database writes it out. */
+async function storedText(table: 'Character' | 'CharacterTemplate', id: string): Promise<Map<string, string>> {
+  const rows = table === 'Character'
+    ? await prisma.$queryRaw<{ key: string; value: string }[]>`SELECT key, value::text AS value FROM "Character", jsonb_each(data) WHERE id = ${id}`
+    : await prisma.$queryRaw<{ key: string; value: string }[]>`SELECT key, value::text AS value FROM "CharacterTemplate", jsonb_each(data) WHERE id = ${id}`;
+  return new Map(rows.map((row) => [row.key, row.value]));
+}
+
+const RETIRED_V2 = {
+  motto: { label: 'Motto', value: 'Read the water first.', version: '1.0.0', retiredAt: expect.any(String), type: 'text' },
+  gm_notes: { label: "GM's notes", value: GM_WROTE, version: '1.0.0', retiredAt: expect.any(String), gmOnly: true, type: 'longtext' },
+  grit: { label: 'Grit', value: 40, version: '1.0.0', retiredAt: expect.any(String), type: 'number' },
+  trades: {
+    label: 'Trades', value: { caulk: { practised: true }, swim: { value: 25 } }, version: '1.0.0', retiredAt: expect.any(String), type: 'table',
+    columns: [{ id: 'value', label: 'Value', type: 'number' }, { id: 'practised', label: 'Practised', type: 'boolean' }],
+    rows: [{ id: 'caulk', label: 'Caulk' }, { id: 'swim', label: 'Swim' }],
+  },
+  cargo: { label: 'Cargo', value: [{ id: 'entry-1', checked: true }], version: '1.0.0', retiredAt: expect.any(String), type: 'list' },
+};
+
+const logged = (id: string) => prisma.systemLog.findMany({
+  where: { context: { path: ['packageId'], equals: id } },
+  orderBy: { createdAt: 'asc' },
+  select: { level: true, message: true, context: true },
+});
+
+beforeAll(async () => {
+  await prisma.systemLog.updateMany({ where: { message: ADMIN_MFA_POLICY_MESSAGE }, data: { createdAt: new Date(Date.now() - 30 * DAY) } });
+  if ((await prisma.systemLog.count({ where: { message: ADMIN_MFA_POLICY_MESSAGE } })) === 0) {
+    await prisma.systemLog.create({ data: { level: 'INFO', message: ADMIN_MFA_POLICY_MESSAGE, createdAt: new Date(Date.now() - 30 * DAY) } });
+  }
+  resetAdminMfaPolicyCache();
+  // One after another: sign-ins at once are refused as too many password checks.
+  admin = await signedIn({ role: 'ADMIN', displayName: 'Retirement admin' });
+  gm = await signedIn({ displayName: 'Retirement GM' });
+  owner = await signedIn({ displayName: 'Retirement owner' });
+  other = await signedIn({ displayName: 'Retirement player' });
+  spectator = await signedIn({ displayName: 'Retirement spectator' });
+  const campaign = await createTestCampaign(gm.id, { name: 'Retirement table' });
+  campaignId = campaign.id;
+  campaigns.push(campaignId);
+  await prisma.campaignMembership.createMany({
+    data: [
+      { userId: gm.id, campaignId, role: 'GM', characterIds: [] },
+      { userId: owner.id, campaignId, role: 'PLAYER', characterIds: [] },
+      { userId: other.id, campaignId, role: 'PLAYER', characterIds: [] },
+      { userId: spectator.id, campaignId, role: 'SPECTATOR', characterIds: [] },
+    ],
+  });
+  server = await createWsTestServer();
+});
+
+afterAll(async () => {
+  try {
+    await server?.close();
+    await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS retirement_test_refuses ON "Character"');
+    await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS retirement_test_refuses()');
+    await prisma.character.deleteMany({ where: { gameSystem: { in: systems } } });
+    await prisma.characterTemplate.deleteMany({ where: { gameSystem: { in: systems } } });
+    await cleanupCampaigns(campaigns);
+    await prisma.installedGameSystem.deleteMany({ where: { id: { in: systems }, builtIn: false } });
+    await prisma.systemLog.deleteMany({ where: { userId: { in: users } } });
+    await cleanupUsers(users);
+  } finally {
+    await prisma.$disconnect();
+  }
+});
+
+describe('an update that takes away or changes parts a sheet holds values in', () => {
+  it('goes through, and moves each value the new version has no place for into the record, in every character and template', async () => {
+    const id = await imported();
+    const character = await characterOn(id);
+    const template = await prisma.characterTemplate.create({ data: { name: 'Start', gameSystem: id, data: toJson({ ...FILLED, gm_notes: undefined, playerName: undefined }) } });
+    const untouched = await characterOn(id, { name: 'Tam Wick', knack: 30, story: 'Never left the harbour.' });
+    const before = await storedText('Character', character.id);
+    const untouchedBefore = await prisma.character.findUniqueOrThrow({ where: { id: untouched.id } });
+
+    const res = await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      message: 'Game system updated',
+      characters: 2,
+      characterTemplates: 1,
+      retiredValues: { characters: { moved: 1, back: 0 }, characterTemplates: { moved: 1, back: 0 }, overLimit: 0 },
+    });
+
+    const sheet = await storedSheet(character.id);
+    for (const key of ['motto', 'gm_notes', 'grit']) expect(sheet).not.toHaveProperty(key);
+    expect(sheet.trades).toEqual({ caulk: { value: 40 } });
+    expect(sheet.cargo).toEqual([{ id: 'entry-1', text: 'Rope' }, { id: 'entry-2', text: 'Tar' }]);
+    expect(sheet.retired).toEqual(RETIRED_V2);
+
+    // Every other part as the database held it before, byte for byte.
+    const after = await storedText('Character', character.id);
+    for (const [key, text] of before) if (!CHANGED_BY_V2.includes(key)) expect({ key, text: after.get(key) }).toEqual({ key, text });
+
+    const templateSheet = (await prisma.characterTemplate.findUniqueOrThrow({ where: { id: template.id } })).data as Sheet;
+    expect(templateSheet).not.toHaveProperty('motto');
+    expect(Object.keys(templateSheet.retired as Sheet).sort()).toEqual(['cargo', 'grit', 'motto', 'trades']);
+
+    // A sheet with nothing to move is not written at all.
+    expect(await prisma.character.findUniqueOrThrow({ where: { id: untouched.id } })).toEqual(untouchedBefore);
+    expect((await prisma.character.findUniqueOrThrow({ where: { id: character.id } })).updatedAt.getTime()).toBeGreaterThan(character.updatedAt.getTime());
+  });
+
+  it('the preview says how many characters and templates will have values moved, and nothing is written', async () => {
+    const id = await imported();
+    const character = await characterOn(id);
+    await characterOn(id, { name: 'Tam Wick' });
+    await prisma.characterTemplate.create({ data: { name: 'Start', gameSystem: id, data: toJson({ name: 'Start', motto: 'Steady' }) } });
+
+    const preview = await send(admin.agent, 'post', `${ROOT}/preview`, fileOf(id, V2));
+    expect(preview.status).toBe(200);
+    expect(preview.body.summary.installed).toMatchObject({
+      characters: 2,
+      characterTemplates: 1,
+      updateRefused: false,
+      refusal: null,
+      retiredValues: { characters: { moved: 1, back: 0 }, characterTemplates: { moved: 1, back: 0 }, overLimit: 0 },
+    });
+    expect(await storedSheet(character.id)).toEqual(FILLED);
+  });
+
+  it('a GM-only part that everyone would read is still refused, with nothing changed', async () => {
+    const id = await imported();
+    const character = await characterOn(id);
+    const res = await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; delete part(pkg, 'gm_notes').gmOnly; }));
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe('This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.');
+    expect(await storedSheet(character.id)).toEqual(FILLED);
+    expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).version).toBe('1.0.0');
+  });
+
+  it('is refused while a sheet\'s record would grow past its limit, and nothing is changed', async () => {
+    const id = await imported();
+    const full = { label: 'Old', value: 'x'.repeat(PACKAGE_RETIRED_MAX_BYTES - 500), version: '0.9.0', retiredAt: '2026-01-01T00:00:00.000Z' };
+    const character = await characterOn(id, { ...FILLED, retired: { old: full } });
+    const kept = await characterOn(id);
+    const res = await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2));
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({
+      error: 'Conflict',
+      message: 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.',
+      retiredValues: { overLimit: 1 },
+    });
+    expect((await storedSheet(character.id)).retired).toEqual({ old: full });
+    expect(await storedSheet(kept.id)).toEqual(FILLED);
+    expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).version).toBe('1.0.0');
+  });
+
+  it('changes nothing when one sheet cannot be written', async () => {
+    const id = await imported();
+    const first = await characterOn(id);
+    const failing = await characterOn(id);
+    const row = await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } });
+    await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION retirement_test_refuses() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'refused for the test'; END; $$ LANGUAGE plpgsql`);
+    await prisma.$executeRawUnsafe(`CREATE TRIGGER retirement_test_refuses BEFORE UPDATE ON "Character" FOR EACH ROW WHEN (OLD.id = '${failing.id}') EXECUTE FUNCTION retirement_test_refuses()`);
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger);
+    try {
+      const res = await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2));
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'Failed to update the game system' });
+    } finally {
+      error.mockRestore();
+      await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS retirement_test_refuses ON "Character"');
+    }
+    expect(await storedSheet(first.id)).toEqual(FILLED);
+    expect(await storedSheet(failing.id)).toEqual(FILLED);
+    expect(await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).toEqual(row);
+    expect((await logged(id)).map((entry) => entry.message)).toEqual([expect.stringContaining('Imported')]);
+  });
+
+  it('writes the counts to the activity log', async () => {
+    const id = await imported();
+    await characterOn(id);
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2))).status).toBe(200);
+    expect((await logged(id)).at(-1)).toEqual({
+      level: 'INFO',
+      message: `Updated the game system package ${id} from version 1.0.0 to 2.0.0`,
+      context: expect.objectContaining({ charactersMoved: 1, charactersBack: 0, templatesMoved: 0, templatesBack: 0 }),
+    });
+  });
+});
+
+describe('restoring the previous version', () => {
+  it('previews the update back, then makes it: the values come back, and a second restore goes forward again', async () => {
+    const id = await imported();
+    const character = await characterOn(id);
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2))).status).toBe(200);
+    const v2 = await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } });
+
+    const preview = await admin.agent.get(`${ROOT}/${id}/restore`);
+    expect(preview.status).toBe(200);
+    expect(preview.body.summary).toMatchObject({ id, version: '1.0.0' });
+    expect(preview.body.summary.installed).toMatchObject({
+      version: '2.0.0', updateRefused: false,
+      retiredValues: { characters: { moved: 0, back: 1 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0 },
+    });
+    expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).version).toBe('2.0.0');
+
+    const restored = await admin.agent.post(`${ROOT}/${id}/restore`);
+    expect(restored.status).toBe(200);
+    expect(restored.body).toMatchObject({
+      message: 'Game system restored',
+      system: { id, version: '1.0.0' },
+      retiredValues: { characters: { moved: 0, back: 1 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0 },
+    });
+    expect(await storedSheet(character.id)).toEqual(FILLED);
+    const row = await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } });
+    expect(row.previousDefinition).toEqual(v2.definition);
+
+    // The second restore is the update to 2.0.0 again.
+    const forward = await admin.agent.post(`${ROOT}/${id}/restore`);
+    expect(forward.status).toBe(200);
+    expect(forward.body.system.version).toBe('2.0.0');
+    expect((await storedSheet(character.id)).retired).toEqual(RETIRED_V2);
+    expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).checksum).toBe(v2.checksum);
+
+    expect((await logged(id)).map((entry) => entry.message)).toEqual([
+      `Imported the game system package ${id}, version 1.0.0`,
+      `Updated the game system package ${id} from version 1.0.0 to 2.0.0`,
+      `Restored the game system package ${id} to version 1.0.0, from version 2.0.0`,
+      `Restored the game system package ${id} to version 2.0.0, from version 1.0.0`,
+    ]);
+  });
+
+  it('is held to the same rules as an update: one that would show everyone a part only the GM reads is refused', async () => {
+    const id = await imported();
+    // 1.1.0 makes the debts the GM's; going back would show them to everyone.
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; part(pkg, 'debts').gmOnly = true; }))).status).toBe(200);
+    const character = await characterOn(id);
+    const preview = await admin.agent.get(`${ROOT}/${id}/restore`);
+    expect(preview.body.summary.installed).toMatchObject({ updateRefused: true, refusal: 'gmOnly' });
+    const res = await admin.agent.post(`${ROOT}/${id}/restore`);
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/^This update lets everyone read parts of the sheet that only the GM reads now/);
+    expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).version).toBe('1.1.0');
+    expect(await storedSheet(character.id)).toEqual(FILLED);
+  });
+
+  it('is refused for a package with no earlier version, a system CozyVTT ships and an id not installed, by an administrator alone', async () => {
+    const id = await imported();
+    const none = { error: 'Conflict', message: 'This game system has no earlier version to restore. Nothing was changed.' };
+    expect((await admin.agent.get(`${ROOT}/${id}/restore`)).body).toEqual(none);
+    const post = await admin.agent.post(`${ROOT}/${id}/restore`);
+    expect({ status: post.status, body: post.body }).toEqual({ status: 409, body: none });
+    expect((await admin.agent.post(`${ROOT}/FIFTH_EDITION/restore`)).status).toBe(409);
+    expect((await admin.agent.get(`${ROOT}/${newId()}/restore`)).status).toBe(404);
+    for (const member of [gm, owner]) {
+      expect((await member.agent.get(`${ROOT}/${id}/restore`)).status).toBe(403);
+      expect((await member.agent.post(`${ROOT}/${id}/restore`)).status).toBe(403);
+    }
+    expect((await request(app).post(`${ROOT}/${id}/restore`)).status).toBe(401);
+  });
+});
+
+describe('the record is the server\'s', () => {
+  /** A package updated to V2 with the owner's character on it, and the character. */
+  async function updatedCharacter(): Promise<{ id: string; characterId: string }> {
+    const id = await imported();
+    const character = await characterOn(id);
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2))).status).toBe(200);
+    return { id, characterId: character.id };
+  }
+
+  const FORGED = { motto: { label: 'Motto', value: 'Forged', version: '1.0.0', retiredAt: '2026-01-01T00:00:00.000Z' } };
+
+  it('a value only the GM read never reaches the owner, another player, a spectator or someone signed out', async () => {
+    const { characterId } = await updatedCharacter();
+    const asGm = await gm.agent.get(`/api/characters/${characterId}`);
+    expect(JSON.stringify(asGm.body)).toContain(GM_WROTE);
+    for (const member of [owner, other, spectator]) {
+      const res = await member.agent.get(`/api/characters/${characterId}`);
+      expect(res.status).toBe(200);
+      expect(JSON.stringify(res.body)).not.toContain(GM_WROTE);
+      expect(res.body.character.data.retired).toEqual({ ...RETIRED_V2, gm_notes: undefined });
+    }
+    expect(JSON.stringify((await request(app).get(`/api/characters/${characterId}`)).body)).not.toContain(GM_WROTE);
+    expect(JSON.stringify((await owner.agent.get('/api/characters')).body)).not.toContain(GM_WROTE);
+  });
+
+  it('nor anyone but the GM at the table, when the sheet is saved', async () => {
+    const { characterId } = await updatedCharacter();
+    const sockets: [string, ClientSocket][] = [];
+    try {
+      for (const [name, member] of [['gm', gm], ['owner', owner], ['other', other], ['spectator', spectator]] as [string, Member][]) {
+        sockets.push([name, await server.connectAndAuth(await server.loginAs(member.id), campaignId)]);
+      }
+      const heard = sockets.map(([name, socket]) => [name, waitForEvent<{ character: { data: Sheet } }>(socket, 'character.updated')] as const);
+      const saved = await owner.agent.put(`/api/characters/${characterId}`).send({ data: { ...(await storedSheet(characterId)), retired: undefined, knack: 70 } });
+      expect(saved.status).toBe(200);
+      expect(JSON.stringify(saved.body)).not.toContain(GM_WROTE);
+      for (const [name, event] of heard) {
+        const payload = await event;
+        expect({ name, gm: JSON.stringify(payload).includes(GM_WROTE) }).toEqual({ name, gm: name === 'gm' });
+      }
+    } finally {
+      for (const [, socket] of sockets) socket.disconnect();
+    }
+  });
+
+  it('a change of hit points at the table keeps the record, and sends nothing of it', async () => {
+    const { characterId } = await updatedCharacter();
+    // Stamina's maximum is worked out from Grit, which the update emptied: a Grit the new version takes gives it one.
+    await prisma.character.update({ where: { id: characterId }, data: { data: toJson({ ...(await storedSheet(characterId)), grit: 20 }) } });
+    const socket = await server.connectAndAuth(await server.loginAs(gm.id), campaignId);
+    try {
+      const heard = waitForEvent<{ hp: { current: number } }>(socket, 'character.hp.updated');
+      socket.emit('character.hp.update', { characterId, delta: -1 });
+      expect((await heard).hp.current).toBe(5);
+    } finally {
+      socket.disconnect();
+    }
+    const sheet = await storedSheet(characterId);
+    expect(sheet.stamina).toEqual({ current: 5 });
+    expect(sheet.retired).toEqual(RETIRED_V2);
+  });
+
+  it('a character that enters another campaign leaves the GM\'s values behind, as it leaves the GM-only parts; a copy takes the rest of the record', async () => {
+    const { id, characterId } = await updatedCharacter();
+    const copy = await owner.agent.post(`/api/characters/${characterId}/copy`);
+    expect(copy.status).toBe(201);
+    const copied = await storedSheet(copy.body.character.id as string);
+    expect(copied.retired).toEqual({ ...RETIRED_V2, gm_notes: undefined });
+    expect(JSON.stringify(copy.body)).not.toContain(GM_WROTE);
+
+    const elsewhere = await createTestCampaign(owner.id, { name: 'Elsewhere', gameSystem: id });
+    campaigns.push(elsewhere.id);
+    await prisma.campaignMembership.create({ data: { userId: owner.id, campaignId: elsewhere.id, role: 'GM', characterIds: [] } });
+    const moved = await owner.agent.post(`/api/characters/${characterId}/assign`).send({ campaignId: elsewhere.id });
+    expect(moved.status).toBe(200);
+    expect(JSON.stringify(moved.body)).not.toContain(GM_WROTE);
+    expect((await storedSheet(characterId)).retired).toEqual({ ...RETIRED_V2, gm_notes: undefined });
+  });
+
+  it('a player\'s save keeps the GM\'s values and the whole record, whatever it sent for it', async () => {
+    const { characterId } = await updatedCharacter();
+    const sent = (await owner.agent.get(`/api/characters/${characterId}`)).body.character.data as Sheet;
+    const res = await owner.agent.put(`/api/characters/${characterId}`).send({ data: { ...sent, knack: 70, retired: FORGED } });
+    expect(res.status).toBe(200);
+    const sheet = await storedSheet(characterId);
+    expect(sheet.knack).toBe(70);
+    expect(sheet.retired).toEqual(RETIRED_V2);
+  });
+
+  it('the GM\'s save keeps the record too, whatever it sent for it', async () => {
+    const { characterId } = await updatedCharacter();
+    const res = await gm.agent.put(`/api/characters/${characterId}`).send({ data: { name: 'Maren Tolk', knack: 70, retired: FORGED } });
+    expect(res.status).toBe(200);
+    expect((await storedSheet(characterId)).retired).toEqual(RETIRED_V2);
+  });
+
+  it('a new character, a copy of a file and a template take no record from a request', async () => {
+    const id = await imported();
+    const created = await owner.agent.post('/api/characters').send({ name: 'Maren Tolk', gameSystem: id, data: { name: 'Maren Tolk', retired: FORGED } });
+    expect(created.status).toBe(201);
+    expect(await storedSheet(created.body.character.id as string)).not.toHaveProperty('retired');
+
+    const template = await owner.agent.post('/api/character-templates').send({ name: 'Start', gameSystem: id, data: { name: 'Start', retired: FORGED } });
+    expect(template.status).toBe(201);
+    expect((await prisma.characterTemplate.findUniqueOrThrow({ where: { id: template.body.id as string } })).data).not.toHaveProperty('retired');
+
+    const updatedTemplate = await owner.agent.put(`/api/character-templates/${template.body.id as string}`).send({ data: { name: 'Start', retired: FORGED } });
+    expect(updatedTemplate.status).toBe(200);
+    expect((await prisma.characterTemplate.findUniqueOrThrow({ where: { id: template.body.id as string } })).data).not.toHaveProperty('retired');
+  });
+
+  it('a template\'s save keeps the record it holds', async () => {
+    const id = await imported();
+    const template = await prisma.characterTemplate.create({ data: { name: 'Start', gameSystem: id, data: toJson({ name: 'Start', motto: 'Steady' }), createdById: owner.id } });
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2))).status).toBe(200);
+    const record = ((await prisma.characterTemplate.findUniqueOrThrow({ where: { id: template.id } })).data as Sheet).retired;
+    expect(record).toMatchObject({ motto: { value: 'Steady' } });
+    const res = await owner.agent.put(`/api/character-templates/${template.id}`).send({ data: { name: 'Start', knack: 20, retired: FORGED } });
+    expect(res.status).toBe(200);
+    expect(((await prisma.characterTemplate.findUniqueOrThrow({ where: { id: template.id } })).data as Sheet).retired).toEqual(record);
+    expect(res.body.data.retired).toEqual(record);
+  });
+});
+
+describe('a page opened before the update saves the sheet it holds', () => {
+  it('a save of the version it loaded is refused as stale, and nothing is put back', async () => {
+    const id = await imported();
+    const character = await characterOn(id);
+    const loaded = (await owner.agent.get(`/api/characters/${character.id}`)).body.character as { data: Sheet; updatedAt: string };
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2))).status).toBe(200);
+
+    const stale = await owner.agent.put(`/api/characters/${character.id}`).send({ data: { ...loaded.data, knack: 70 }, updatedAt: loaded.updatedAt });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe('CHARACTER_CHANGED');
+    expect((await storedSheet(character.id)).retired).toEqual(RETIRED_V2);
+  });
+
+  it('a save of the old sheet with no version to check brings back no value that left, and keeps the record', async () => {
+    const id = await imported();
+    const character = await characterOn(id);
+    const loaded = (await owner.agent.get(`/api/characters/${character.id}`)).body.character as { data: Sheet };
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2))).status).toBe(200);
+
+    // Grit 40 no longer fits: the save is refused, with nothing stored.
+    const refused = await owner.agent.put(`/api/characters/${character.id}`).send({ data: loaded.data });
+    expect(refused.status).toBe(400);
+    expect((await storedSheet(character.id)).retired).toEqual(RETIRED_V2);
+
+    // The motto's part is gone: the value sent for it is not stored, and the record is kept.
+    const { grit: _grit, trades: _trades, ...rest } = loaded.data;
+    const saved = await owner.agent.put(`/api/characters/${character.id}`).send({ data: rest });
+    expect(saved.status).toBe(200);
+    const sheet = await storedSheet(character.id);
+    expect(sheet).not.toHaveProperty('motto');
+    expect(sheet).not.toHaveProperty('grit');
+    expect(sheet.retired).toEqual(RETIRED_V2);
+  });
+
+  it('a save checked against the definition an update has just replaced is not stored', async () => {
+    const id = await imported();
+    const character = await characterOn(id);
+    // The row is replaced and the registry not told yet, as between an update's commit and its reload.
+    const next = JSON.parse(fileOf(id, V2).toString('utf8')) as Json;
+    await prisma.installedGameSystem.update({ where: { id }, data: { definition: toJson(next), version: '2.0.0', checksum: 'f'.repeat(64) } });
+    const res = await owner.agent.put(`/api/characters/${character.id}`).send({ data: { ...FILLED, gm_notes: undefined } });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('GAME_SYSTEM_CHANGED');
+    expect(await storedSheet(character.id)).toEqual(FILLED);
+  });
+});

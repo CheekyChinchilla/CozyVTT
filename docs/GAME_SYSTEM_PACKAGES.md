@@ -27,8 +27,9 @@ Three things to know before you start:
 11. [Lookups](#lookups)
 12. [Presets](#presets)
 13. [Creatures](#creatures)
-14. [Limits](#limits)
-15. [The whole example](#the-whole-example)
+14. [A new version of a package](#a-new-version-of-a-package)
+15. [Limits](#limits)
+16. [The whole example](#the-whole-example)
 
 ---
 
@@ -484,7 +485,32 @@ An administrator installs a new version of your file with **Update** (see [Game 
 | A `select` that loses an option | |
 | A table's columns taken away, its fixed rows taken away, or its rows changed between fixed and free | |
 
-A change on the left needs a package with an id of its own, imported as a new game system. The character sheet is held to the same rules while characters or character templates are on the package.
+A change on the left needs a package with an id of its own, imported as a new game system. The character sheet is not held to these rules: see [A new version of a package](#a-new-version-of-a-package).
+
+## A new version of a package
+
+An administrator installs a new version of your file with **Update** (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide). Keep the package's `id`, and give the new file a higher `version`. Every character and character template already on your package is brought to the new version as it is installed, whether the package is enabled or not:
+
+| What the new version changes | What happens to a value a sheet holds there |
+|---|---|
+| A part taken away, or made a `computed` field | It moves to the sheet's values no longer on the sheet |
+| A part of another type, such as a `text` made a `longtext` | It moves there, even where it would fit the new type |
+| A `number` whose lowest value is higher, whose highest is lower, or which must now be whole | A number outside the new bounds, or not whole, moves there |
+| A `select` that loses an option | A sheet holding that choice has it moved there |
+| A table's fixed row taken away | The row's cells move there |
+| A table's column taken away, or made a column of another type | That column's cells move there, from every row |
+| A table whose `rows` change between `fixed` and `free` | The whole table moves there |
+| A `resource` given a `max` where it had none, or no longer `temporary` | The maximum, or the temporary points, the sheet stored move there; the current value stays |
+| A `list` that is no longer `checkable` | Each entry's tick moves there; the entries stay |
+| A `text` field made the `nameField` | A text that cannot be a name, such as one longer than 200 characters, moves there |
+
+The field, or the piece of it, then starts empty, and the sheet can be saved at once. Every other value stays exactly as it was. Labels, titles, the order of anything, formulas, rolls, lookups, conditions, presets, defaults, wider bounds and anything added change no value.
+
+A value that moves keeps the label your version gave its part, the choice's label for a `select`, the column and row labels for a table, and the version it was stored under. A value of a part marked `gmOnly` stays the GM's alone.
+
+**A value comes back.** When a later version gives its part back with the same id and type, the value fits the part, and the field is still empty, the value goes back into the field.
+
+**What is still refused** while characters or character templates are on your package: a part marked `gmOnly` that the new version makes open to everyone, since a GM may have written in it. A sheet keeps at most 1 MB of values no longer on the sheet, and a new version that would take one past that is refused too; only a sheet given many versions that each took away large texts comes near it. Creatures are held to the rules under [A new version of a package with creatures](#a-new-version-of-a-package-with-creatures).
 
 ## Limits
 

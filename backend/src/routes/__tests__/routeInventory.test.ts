@@ -190,6 +190,8 @@ const TESTED: Record<string, string> = {
   'POST /api/admin/game-systems/preview': 'routes/__tests__/adminGameSystems.e2e.test.ts',
   'POST /api/admin/game-systems': 'routes/__tests__/adminGameSystems.e2e.test.ts',
   'PUT /api/admin/game-systems/:id': 'routes/__tests__/adminGameSystems.e2e.test.ts',
+  'GET /api/admin/game-systems/:id/restore': 'routes/__tests__/packageUpdateRetired.e2e.test.ts',
+  'POST /api/admin/game-systems/:id/restore': 'routes/__tests__/packageUpdateRetired.e2e.test.ts',
   'PATCH /api/admin/game-systems/:id': 'routes/__tests__/adminGameSystems.e2e.test.ts',
   'DELETE /api/admin/game-systems/:id': 'routes/__tests__/adminGameSystems.e2e.test.ts',
   'GET /api/game-systems': 'routes/__tests__/gameSystems.e2e.test.ts',

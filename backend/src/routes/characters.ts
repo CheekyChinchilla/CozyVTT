@@ -39,6 +39,7 @@ import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templa
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { heldPackage, systemEntry, systemIsOffered } from '../game-systems/registry';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
+import { sheetKeepingRetired } from '../game-systems/retiredValues';
 
 const router = Router();
 
@@ -68,6 +69,15 @@ function announceCharacter(
  */
 function systemNotAvailable(res: Response): Response {
   return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
+}
+
+/** What a save of a version of a character that has changed since it was loaded answers. */
+function characterChanged(res: Response): Response {
+  return res.status(409).json({
+    error: 'Conflict',
+    code: 'CHARACTER_CHANGED',
+    message: 'This character was changed after you loaded it. Load it again and make your change on the new version.',
+  });
 }
 
 /** What a refused Flexible sheet answers, beside the list of its problems. */
@@ -703,8 +713,20 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     // name and the picture are the row's own and may still change.
     if (data !== undefined && sheetUnavailable(character.gameSystem)) return systemNotAvailable(res);
 
+    // A save of a version that has changed since it was loaded is answered
+    // as one before its sheet is checked: an update of its package may have
+    // moved a value it still holds, and the page carries its own changes
+    // onto the newest version. The write checks the version again.
+    if (loadedAt !== undefined && character.updatedAt.getTime() !== new Date(loadedAt).getTime()) return characterChanged(res);
+
     const sheetSystem = character.gameSystem;
-    const conversion = systemEntry(sheetSystem).sheetConversion;
+    const entry = systemEntry(sheetSystem);
+    const conversion = entry.sheetConversion;
+    // A package's sheet keeps the record of values no longer on the sheet as
+    // stored when the write is made, and is written only under the package it
+    // was checked by: an update brings every sheet to its new version in its
+    // transaction, and a sheet checked by the one it replaced is not stored.
+    const isPackageSheet = data !== undefined && entry.kind === 'package';
 
     // Validate the sheet against its game system's schema, or the Flexible
     // layout when it has none. What gets stored is the schema's parsed output,
@@ -738,12 +760,13 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     // A save by anyone but the GM keeps the GM's Notes as stored,
     // whatever it sent for them.
     const keepsGmNotes = data !== undefined && !isGm && hasGmNotes(character.gameSystem);
-    // Every save keeps the stored conversion record, whoever saves and
-    // whatever the request sent for it, and writes none the stored sheet
-    // does not have.
+    // Every save keeps the stored conversion record, and a package sheet's
+    // record of values no longer on the sheet, whoever saves and whatever the
+    // request sent for it, and writes none the stored sheet does not have.
     const sheetToStore = (storedData: Prisma.JsonValue) => {
       const withRecord = conversion?.keepingRecord(sheetData, storedData) ?? sheetData;
-      return keepsGmNotes ? sheetKeepingGmNotes(character.gameSystem, withRecord, storedData) : withRecord;
+      const withNotes = keepsGmNotes ? sheetKeepingGmNotes(character.gameSystem, withRecord, storedData) : withRecord;
+      return isPackageSheet ? sheetKeepingRetired(withNotes, storedData) : withNotes;
     };
     if (data !== undefined) {
       updateData.data = toJson(sheetToStore(character.data));
@@ -783,31 +806,31 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       // Checked in the write itself, so a change landing after the read above
       // is caught too. Without it, a sheet open while the GM took hit points
       // put the old number back on its next save.
-      const { count } = await prisma.character.updateMany({
-        where: { id, updatedAt: new Date(loadedAt) },
-        data: updateData,
-      });
-      if (count === 0) {
-        return res.status(409).json({
-          error: 'Conflict',
-          code: 'CHARACTER_CHANGED',
-          message: 'This character was changed after you loaded it. Load it again and make your change on the new version.',
+      const count = await prisma.$transaction(async (tx) => {
+        const written = await tx.character.updateMany({
+          where: { id, updatedAt: new Date(loadedAt) },
+          data: updateData,
         });
-      }
+        if (written.count > 0 && isPackageSheet) await holdToLoadedPackage(tx, entry);
+        return written.count;
+      });
+      if (count === 0) return characterChanged(res);
       updatedCharacter = await prisma.character.findUniqueOrThrow({ where: { id }, include: withCampaign });
-    } else if (keepsGmNotes || (data !== undefined && conversion !== null)) {
-      // Saved whatever changed in between, so the GM's notes and the
-      // conversion record kept are the ones stored at the moment of the
-      // write, under the row's lock: a GM's edit or the conversion of the
-      // stored sheet landing after the read above is not put back.
+    } else if (keepsGmNotes || isPackageSheet || (data !== undefined && conversion !== null)) {
+      // Saved whatever changed in between, so the GM's notes and the records
+      // kept are the ones stored at the moment of the write, under the row's
+      // lock: a GM's edit, the conversion of the stored sheet or an update of
+      // its package landing after the read above is not put back.
       updatedCharacter = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
         const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true } });
-        return tx.character.update({
+        const written = await tx.character.update({
           where: { id },
           data: data === undefined ? updateData : { ...updateData, data: toJson(sheetToStore(fresh.data)) },
           include: withCampaign,
         });
+        if (isPackageSheet) await holdToLoadedPackage(tx, entry);
+        return written;
       });
     } else {
       updatedCharacter = await prisma.character.update({
@@ -980,6 +1003,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       character: characterForReader(updatedCharacter, isGm),
     });
   } catch (error) {
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     logger.error('Error updating character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

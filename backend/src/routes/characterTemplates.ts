@@ -31,6 +31,7 @@ import {
 import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
 import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
+import { sheetKeepingRetired } from '../game-systems/retiredValues';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import {
   CreateCharacterTemplateSchema,
@@ -79,6 +80,13 @@ const TEMPLATE_LIMIT_REACHED =
 
 /** Refused inside the create's transaction when the author is at the ceiling. */
 class TemplateLimitReached extends Error {}
+
+/** What a save of a version of a template that has changed since it was loaded answers. */
+const TEMPLATE_CHANGED = {
+  error: 'Conflict',
+  code: 'TEMPLATE_CHANGED',
+  message: 'This template was changed after you loaded it. Load it again and make your change on the new version.',
+} as const;
 
 /**
  * May this user modify this template?
@@ -418,8 +426,20 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       });
     }
 
+    // A save of a version that has changed since it was loaded is answered
+    // as one before its sheet is checked, as a character's is. The write
+    // checks the version again.
+    if (data.updatedAt !== undefined && existing.updatedAt.getTime() !== new Date(data.updatedAt).getTime()) {
+      return res.status(409).json(TEMPLATE_CHANGED);
+    }
+
     // The game system is fixed at creation, exactly as it is for a character —
     // the sheet data is only meaningful against the system it was built for.
+    const entry = systemEntry(existing.gameSystem);
+    // A package's sheet keeps the record of values no longer on the sheet as
+    // stored when the write is made, under the package it was checked by, as
+    // a character's does (routes/characters.ts).
+    const isPackageSheet = data.data !== undefined && entry.kind === 'package';
     let sheetData: unknown;
     if (data.data !== undefined) {
       // A sheet the server cannot read is not replaced.
@@ -434,8 +454,10 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
           validationErrors: sheet.issues,
         });
       }
-      sheetData = systemEntry(existing.gameSystem).sheetConversion?.keepingRecord(sheet.data, existing.data) ?? sheet.data;
+      sheetData = entry.sheetConversion?.keepingRecord(sheet.data, existing.data) ?? sheet.data;
     }
+    /** The sheet stored with the record of the row as it is at the write. */
+    const sheetToStore = (stored: Prisma.JsonValue): unknown => (isPackageSheet ? sheetKeepingRetired(sheetData, stored) : sheetData);
 
     let imageUrl: string | null | undefined;
     if (data.tokenImageUrl !== undefined) {
@@ -449,33 +471,46 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     const changes = {
       ...(data.name !== undefined && { name: data.name }),
       ...(data.description !== undefined && { description: data.description ?? null }),
-      ...(sheetData !== undefined && { data: toJson(sheetData) }),
+      ...(sheetData !== undefined && { data: toJson(sheetToStore(existing.data)) }),
       ...(imageUrl !== undefined && { tokenImageUrl: imageUrl }),
     };
     const include = { createdBy: { select: AUTHOR_SELECT } } as const;
 
-    if (data.updatedAt !== undefined) {
+    const loadedAt = data.updatedAt;
+    if (loadedAt !== undefined) {
       // Saved only if the template is still the version the caller loaded,
       // checked in the write itself so that of two saves made from one
       // version only the first goes through. Without it, the later of two
       // people editing a template put back everything the earlier one saved.
-      const { count } = await prisma.characterTemplate.updateMany({
-        where: { id: req.params.id, updatedAt: new Date(data.updatedAt) },
-        data: changes,
-      });
-      if (count === 0) {
-        return res.status(409).json({
-          error: 'Conflict',
-          code: 'TEMPLATE_CHANGED',
-          message: 'This template was changed after you loaded it. Load it again and make your change on the new version.',
+      const count = await prisma.$transaction(async (tx) => {
+        const written = await tx.characterTemplate.updateMany({
+          where: { id: req.params.id, updatedAt: new Date(loadedAt) },
+          data: changes,
         });
-      }
+        if (written.count > 0 && isPackageSheet) await holdToLoadedPackage(tx, entry);
+        return written.count;
+      });
+      if (count === 0) return res.status(409).json(TEMPLATE_CHANGED);
       return res.json(servedTemplate(await prisma.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, include })));
+    }
+
+    if (isPackageSheet) {
+      // The record as the row holds it at the write, under the row's lock:
+      // an update of the package landing after the read above is not put back.
+      const updated = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${req.params.id} FOR UPDATE`;
+        const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, select: { data: true } });
+        const written = await tx.characterTemplate.update({ where: { id: req.params.id }, data: { ...changes, data: toJson(sheetToStore(fresh.data)) }, include });
+        await holdToLoadedPackage(tx, entry);
+        return written;
+      });
+      return res.json(servedTemplate(updated));
     }
 
     const updated = await prisma.characterTemplate.update({ where: { id: req.params.id }, data: changes, include });
     return res.json(servedTemplate(updated));
   } catch (error) {
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     logger.error('Error updating character template', { err: error });
     return res
       .status(500)

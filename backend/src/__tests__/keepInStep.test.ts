@@ -247,6 +247,8 @@ import { HORROR_D100_FIXED_SKILLS, HORROR_D100_SPECIALISED_SKILLS } from '../uti
 import { HorrorD100SheetSchema } from '../validators/game-systems/horrorD100Sheet.schema';
 import { PACKAGE_FIELD_ID_PATTERN, PACKAGE_NUMBER_MAX } from '../validators/game-systems/sheetLimits';
 import { PACKAGE_ISSUES_LISTED } from '../validators/systemPackage';
+import { PACKAGE_RESERVED_IDS } from '../validators/systemPackage/schema';
+import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX } from '../utils/rules/packageSheet';
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
@@ -1407,6 +1409,22 @@ describe('a game system package, as both projects describe it', () => {
       .toBe(`import { describe, it, expect } from 'vitest';\n${read('backend/src/utils/__tests__/packageSheet.test.ts')}`);
   });
 
+  it('has a sheet\'s record of values no longer on the sheet read by the same file in the browser and on the server', () => {
+    expect(read('frontend/src/utils/rules/packageRetired.ts')).toBe(read('backend/src/utils/rules/packageRetired.ts'));
+  });
+
+  it('has that file import the package\'s type alone, by a path both projects have', () => {
+    const source = read('backend/src/utils/rules/packageRetired.ts');
+    const imports = [...source.matchAll(/^import\b[^;]*?from '([^']+)';/gms)].map((match) => match[1]);
+    expect([...new Set(imports)]).toEqual(['./packageDefinition']);
+    expect(source).toMatch(/^import type \{[^}]*\} from '\.\/packageDefinition';$/m);
+    expect(source).not.toMatch(/\brequire\(|\bimport\(/);
+  });
+
+  it('keeps that record under the id a package may not take', () => {
+    expect(PACKAGE_RESERVED_IDS).toContain(PACKAGE_RETIRED_KEY);
+  });
+
   it('has its creatures read by the same file in the browser and on the server', () => {
     expect(read('frontend/src/utils/rules/packageCreatures.ts')).toBe(read('backend/src/utils/rules/packageCreatures.ts'));
   });
@@ -1484,6 +1502,10 @@ describe('what the administrator\'s game system routes answer, as the server wri
     expect(interfaceFields(client, name)).toEqual(interfaceFields(service, name));
   });
 
+  it.each(['SheetValueMoves', 'RetiredValueCounts'])('%s has the same fields on both sides', (name) => {
+    expect(interfaceFields(client, name)).toEqual(interfaceFields(read('backend/src/services/retiredSheetValues.ts'), name));
+  });
+
   it('has the same kinds of change to a part, each with the same fields', () => {
     const members = (source: string) => {
       const m = /export type StoredShapeChange =([\s\S]*?\});\n/.exec(source);
@@ -1525,10 +1547,10 @@ describe('what the administrator\'s game system routes answer, as the server wri
     expect(names(interfaceFields(client, 'PackageSummary'))).toEqual([...keysOf(summary[1]), answered[1]]);
   });
 
-  it('has an update\'s answer with the fields the route answers, for an update made and for the file already installed', () => {
+  it('has an update\'s answer with the fields the route answers, for an update or a restore made and for the package already installed', () => {
     const answers = [...routes.matchAll(/res\.status\(200\)\.json\(\{ message: '[^']*', system: row, ([^}]*) \}\)/g)]
       .map((m) => ['message', 'system', ...keysOf(m[1])]);
-    expect(answers).toHaveLength(2);
+    expect(answers).toHaveLength(3);
     for (const keys of answers) expect(names(interfaceFields(client, 'PackageUpdated'))).toEqual(keys);
   });
 
