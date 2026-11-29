@@ -178,3 +178,36 @@ export interface PackageUpdated {
   creatureTokens: number | null;
   retiredValues: RetiredValueCounts;
 }
+
+/**
+ * What is on a package and what removing it does with it (the server's
+ * RemovalCounts in services/gameSystemRemoval.ts): the campaigns, sheets
+ * and creatures the removal converts, the values for the GM alone it moves
+ * to the GM's notes or deletes, the creatures whose notes cannot hold all
+ * their values, and the sheets too large for a Flexible sheet, which hold
+ * the removal back.
+ */
+export interface RemovalCounts {
+  campaigns: number;
+  characters: number;
+  characterTemplates: number;
+  creatureTemplates: number;
+  tokenTemplates: number;
+  tokens: number;
+  gmOnlyToNotes: number;
+  gmOnlyDropped: number;
+  creatureValuesCut: number;
+  tooLarge: number;
+}
+
+/** What GET /api/admin/game-systems/:id/removal answers. `unreadable`: the installed package cannot be read, so nothing on it can be converted. */
+export interface RemovalPreview {
+  counts: RemovalCounts;
+  unreadable: boolean;
+}
+
+/** What DELETE /api/admin/game-systems/:id answers when something on the package was converted. */
+export interface PackageRemoved {
+  message: string;
+  counts: RemovalCounts;
+}

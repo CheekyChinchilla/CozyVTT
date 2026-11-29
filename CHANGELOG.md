@@ -18,6 +18,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **An update of a game system package keeps every value its new version has no place for.** Each is listed under **Values no longer on the sheet** at the foot of the character's sheet, for its owner and the GM, who can discard one they no longer need, and goes back into its field if a later version gives the field back. **Restore version** in the **Game Systems** tab puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
+- **A game system in use can be removed without losing what is on it.** **Remove** lists every count and asks for the package's id; download a backup first. Its characters become Flexible sheets, what only the GM read becomes GM notes, and its campaigns and creatures carry on with no game system. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+
 - **Deleting a campaign can delete the files only it uses.** The last confirmation lists them, with a box to delete them along with the campaign; left unticked, every file moves to its uploader's personal library as before. See [Campaign Settings](docs/GM_GUIDE.md#campaign-settings).
 
 ### Changed

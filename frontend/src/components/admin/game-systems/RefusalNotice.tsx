@@ -2,7 +2,7 @@
  * A refusal from the administrator's game system routes, as the server sent
  * it, with what it carries: a refused file's issues, an update's change
  * report and the sheets and creatures on the system, and what is on a
- * system that cannot be removed.
+ * system whose removal was refused.
  */
 
 import { AlertCircle } from 'lucide-react';
@@ -10,6 +10,7 @@ import type { GameSystemCounts, OverLimitSheet, RetiredValueCounts } from '@/typ
 import type { CreaturesOnSystem, GameSystemRefusal } from './answers';
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
+import { removalSentences } from './RemovalDialog';
 
 export const COUNT_LABELS: readonly [keyof GameSystemCounts, string][] = [
   ['campaigns', 'Campaigns'],
@@ -92,8 +93,10 @@ export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {
           <OverLimitSheets counts={refusal.retiredValues} />
         </>
       )}
-      {refusal.counts !== null && (
-        <p>{COUNT_LABELS.map(([key, label]) => `${label}: ${(refusal.counts?.[key] ?? 0).toLocaleString()}`).join(' · ')}</p>
+      {refusal.removal !== null && (
+        <ul className="list-disc pl-5 space-y-0.5">
+          {removalSentences(refusal.removal).map((sentence) => <li key={sentence}>{sentence}</li>)}
+        </ul>
       )}
     </div>
   );

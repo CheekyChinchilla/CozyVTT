@@ -2388,7 +2388,7 @@ export default function AdminPage() {
         {activeTab === 'gameSystems' && (
           <div role="tabpanel" id="tabpanel-gameSystems" aria-labelledby="tab-gameSystems">
             <Suspense fallback={<div className="flex items-center justify-center py-12"><Loader2 className="w-6 h-6 text-brand-ink animate-spin" aria-label="Loading" /></div>}>
-              <GameSystemsTab />
+              <GameSystemsTab onOpenBackups={() => setActiveTab('backups')} />
             </Suspense>
           </div>
         )}

@@ -159,7 +159,19 @@ The **Game Systems** tab of the Admin Panel lists every game system on the insta
 
 A restore is an update back to that version: values that left the sheets in the update come back into their fields where they are still empty. The version you restored from becomes the one the row offers, so pressing **Restore version** again goes forward again. Only the version the last update replaced is kept, so you can go back one step at a time.
 
-**Removing a package.** **Remove** is offered only while no campaign, character, template or creature is on the package; otherwise the row says so, and its numbers show what is on it. **Remove** asks first, then deletes the package from the server. Its file can be imported again later. To stop a package being chosen without removing it, disable it.
+**Removing a package.** **Remove** first asks the server what is on the package. To stop a package being chosen without removing it, disable it instead.
+
+- **Nothing on it:** **Remove** asks once, then deletes the package from the server. Its file can be imported again later.
+- **Something on it:** nothing is deleted. Everything on the package is converted to what CozyVTT keeps without a game system, in one step that either finishes or changes nothing: its campaigns go on with no game system, its characters and character templates become Flexible sheets holding every value, and its creatures, token templates and tokens keep their values in their notes. What a sheet kept for the GM alone goes to a note of the GM of the character's campaign, which only that GM reads; on a character in no campaign, or on a template, there is no GM to keep it, and it is deleted. [When a package is removed](GAME_SYSTEM_PACKAGES.md#when-a-package-is-removed) says what each part of a sheet becomes, and [A game system your administrator removed](GM_GUIDE.md#creating-a-campaign) what GMs see.
+
+To remove a package something is on:
+
+1. Click **Remove** on its row. A window opens listing every count: how many campaigns, characters, character templates, creatures, token templates and tokens will be converted, how many values only the GM reads will go to GM notes and how many will be deleted, and how many creatures' notes will be cut at 5,000 characters.
+2. Download a backup first: the window says so, and **Open Backups** takes you to the Admin Panel's **Backups** tab, where **Create Backup** makes one to download (see [Database Backups](DEPLOYMENT.md#via-the-admin-panel)). A removal cannot be undone, and a backup is the only way back.
+3. Back on **Game Systems**, click **Remove** again, and type the package's id, as the window shows it, in the box. **Remove** in the window is offered only once the id matches.
+4. Click **Remove**. You should see "Game system removed, and what was on it converted", and the package leaves the list. Tables open on its campaigns follow at once.
+
+The window offers no **Remove**, and says why, when the server would refuse: the installed package cannot be read, so nothing on it can be converted; or a character or template on it holds more than a Flexible sheet can (only a sheet put into the database by other means can).
 
 **Messages you may see.** Each one is the server's, and in every case nothing was changed:
 
@@ -177,7 +189,9 @@ A restore is an update back to that version: values that left the sheets in the 
 | *This game system has no earlier version to restore. Nothing was changed.* | The package has not been updated since it was imported. You meet this only from a script: the row offers no **Restore version** then |
 | *The earlier version kept for this game system cannot be read, so it cannot be restored. Nothing was changed.* | The version the last update replaced was written for a version of CozyVTT whose package format this one does not read. Update with its file instead |
 | *Something on this game system is being saved right now. Nothing was changed. Try again in a moment.* | Something on the package was being saved, or the server had no time for the change. Try again in a moment |
-| *This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.* | Something was put on the package after the list was read. Under the message is what is on it now |
+| *This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.* | Something was put on the package after you clicked **Remove** on a package nothing was on. Under the message is what is on it now; click **Remove** again |
+| *Converting what is on this game system took longer than the server allows. Nothing was changed.* | The conversion is given 40 seconds. Try again when the server is less busy |
+| *Failed to remove the game system. Nothing was changed.* | Something went wrong on the server; its log says what. The removal is one step, so nothing on the package was converted |
 
 Each import, update, restore, enable, disable and removal is written to the [activity log](#the-activity-log-admins).
 

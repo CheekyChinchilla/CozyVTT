@@ -75,7 +75,17 @@ describe('the administrator game system requests', () => {
     const remove = vi.spyOn(client, 'delete').mockResolvedValue({ data: '' });
     await api.setGameSystemEnabled(EXAMPLE_ID, false);
     expect(patch).toHaveBeenCalledWith(`/api/admin/game-systems/${EXAMPLE_ID}`, { enabled: false });
-    await api.removeGameSystem('a?b');
-    expect(remove).toHaveBeenCalledWith('/api/admin/game-systems/a%3Fb');
+    // As long as the bundled nginx waits for a request under /api/, since a removal converts what is on the package first.
+    expect(await api.removeGameSystem('a?b')).toBeNull();
+    expect(remove).toHaveBeenCalledWith('/api/admin/game-systems/a%3Fb', { timeout: 60_000 });
+    remove.mockResolvedValueOnce({ status: 200, data: { message: 'Game system removed', counts: {} } });
+    expect(await api.removeGameSystem(EXAMPLE_ID, EXAMPLE_ID)).toEqual({ message: 'Game system removed', counts: {} });
+    expect(remove).toHaveBeenLastCalledWith(`/api/admin/game-systems/${EXAMPLE_ID}`, { data: { confirmId: EXAMPLE_ID }, timeout: 60_000 });
+  });
+
+  it('asks what is on a package by its id, written into the path as a part of it', async () => {
+    const get = vi.spyOn(client, 'get').mockResolvedValue({ data: { counts: {}, unreadable: false } });
+    await api.gameSystemRemoval('a/b');
+    expect(get).toHaveBeenCalledWith('/api/admin/game-systems/a%2Fb/removal', { timeout: 60_000 });
   });
 });

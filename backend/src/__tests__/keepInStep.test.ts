@@ -1507,6 +1507,11 @@ describe('what the administrator\'s game system routes answer, as the server wri
     expect(interfaceFields(client, name)).toEqual(interfaceFields(read('backend/src/services/retiredSheetValues.ts'), name));
   });
 
+  it.each(['RemovalCounts', 'RemovalPreview'])('%s, what a removal counts, has the same fields on both sides', (name) => {
+    const removal = read('backend/src/services/gameSystemRemoval.ts');
+    expect(interfaceFields(client, name)).toEqual(interfaceFields(name === 'RemovalCounts' ? removal : service, name));
+  });
+
   it('has the same kinds of change to a part, each with the same fields', () => {
     const members = (source: string) => {
       const m = /export type StoredShapeChange =([\s\S]*?\});\n/.exec(source);

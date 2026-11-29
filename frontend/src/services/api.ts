@@ -72,7 +72,7 @@ import type {
   AssignableCampaignRole,
   CampaignDeletionFiles,
 } from '@/types';
-import type { AdminGameSystem, PackagePreview, PackageSummary, PackageUpdated } from '@/types/adminGameSystems';
+import type { AdminGameSystem, PackagePreview, PackageRemoved, PackageSummary, PackageUpdated, RemovalPreview } from '@/types/adminGameSystems';
 import { withKnownCreatureChoices, withKnownTemplateChoices } from '@/utils/knownChoices';
 import { saveBlob } from '@/utils/download';
 
@@ -598,8 +598,23 @@ class ApiClient {
     return response.data;
   }
 
-  async removeGameSystem(id: string): Promise<void> {
-    await this.client.delete(`/api/admin/game-systems/${encodeURIComponent(id)}`);
+  /** What is on a package, and what removing it would do with it. Writes nothing. */
+  async gameSystemRemoval(id: string): Promise<RemovalPreview> {
+    const response = await this.client.get<RemovalPreview>(`/api/admin/game-systems/${encodeURIComponent(id)}/removal`, { timeout: REMOVAL_REQUEST_MS });
+    return response.data;
+  }
+
+  /**
+   * Removes a package. `confirmId`, the package's id, converts what is on
+   * it first; a package nothing is on needs none. Answers what was
+   * converted, or null when nothing was on it.
+   */
+  async removeGameSystem(id: string, confirmId?: string): Promise<PackageRemoved | null> {
+    const response = await this.client.delete<PackageRemoved | ''>(`/api/admin/game-systems/${encodeURIComponent(id)}`, {
+      ...(confirmId === undefined ? {} : { data: { confirmId } }),
+      timeout: REMOVAL_REQUEST_MS,
+    });
+    return response.status === 200 && typeof response.data === 'object' ? response.data : null;
   }
 
   // ============================================
@@ -1604,6 +1619,13 @@ async function refusalFrom(response: Response): Promise<Error> {
 // Export singleton instance
 /** The bundled nginx's proxy_read_timeout for the backup routes (nginx/locations.conf). */
 const LONG_ADMIN_REQUEST_MS = 600_000;
+
+/**
+ * The bundled nginx's proxy_read_timeout for every other route under /api/
+ * (nginx/locations.conf). Removing a game system package converts what is
+ * on it in one go, and the server answers within this time.
+ */
+const REMOVAL_REQUEST_MS = 60_000;
 
 export const api = new ApiClient();
 export default api;

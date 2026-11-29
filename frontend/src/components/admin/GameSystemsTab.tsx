@@ -24,7 +24,12 @@ import { PackageFilePanel } from './game-systems/PackageFilePanel';
 /** The guide for writing a package, on the project's repository. */
 const PACKAGE_GUIDE = 'https://github.com/CheekyChinchilla/CozyVTT/blob/main/docs/GAME_SYSTEM_PACKAGES.md';
 
-export default function GameSystemsTab() {
+interface GameSystemsTabProps {
+  /** Opens the Admin Panel's Backups tab, which a removal's confirmation offers before anything is converted. */
+  onOpenBackups?: () => void;
+}
+
+export default function GameSystemsTab({ onOpenBackups }: GameSystemsTabProps = {}) {
   const client = useQueryClient();
   const { data: systems, isLoading, isFetching, error, refetch } = useAdminGameSystemsQuery();
   const onChanged = (id: string) => { void refetchAfterGameSystemChange(client, id); };
@@ -70,7 +75,7 @@ export default function GameSystemsTab() {
           </div>
         ) : (
           <ul aria-label="Game systems">
-            {systems.map((system) => <GameSystemRow key={system.id} system={system} onChanged={onChanged} />)}
+            {systems.map((system) => <GameSystemRow key={system.id} system={system} onChanged={onChanged} onOpenBackups={onOpenBackups} />)}
           </ul>
         )}
       </section>
