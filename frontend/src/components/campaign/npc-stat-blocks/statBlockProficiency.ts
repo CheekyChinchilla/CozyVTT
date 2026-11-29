@@ -338,6 +338,8 @@ export function formatSaveList(saves: Record<string, number>): string {
     .join(', ');
 }
 
+// TODO(sheets): a Horror d100 stat block's skills are percentages but are shown with a sign, "Spot +45";
+// they should read "Spot 45%".
 /**
  * Render a skill record the way a stat block prints it:
  * "Perception +4, Sleight of Hand +6".

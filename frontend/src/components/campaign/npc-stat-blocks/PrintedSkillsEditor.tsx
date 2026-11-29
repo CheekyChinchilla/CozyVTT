@@ -29,6 +29,8 @@ export default function PrintedSkillsEditor({ statBlock, onChange, gameSystem }:
 
   const add = () => {
     const name = newSkill.trim();
+    // TODO(sheets): this duplicate check is case-sensitive, so "Spot" and "spot" become two skills, and two rolls;
+    // it should compare names ignoring case.
     if (!name || full || Object.prototype.hasOwnProperty.call(skills, name)) return;
     setSkills({ ...skills, [name]: 0 });
     setNewSkill('');
