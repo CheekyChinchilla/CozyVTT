@@ -22,7 +22,7 @@ Game systems and the game master's role are called by their current names throug
 
 - **Changes for scripts and integrations.** See [API changes in Unreleased](docs/api-changes/unreleased.md).
 
-- **A creature keeps the game system its stat block was made for, in Roll... and when edited.** A creature from **Import 5E SRD** keeps its 5E rolls, **Advantage** and **Disadvantage** in a Fantasy d20 or Horror d100 campaign, and stays 5E when you edit it there; one made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
+- **A creature keeps the game system its stat block was made for, in Roll..., in initiative and when edited.** A creature from **Import 5E SRD** keeps its 5E rolls, **Advantage** and **Disadvantage**, and rolls initiative from its Dexterity, in a Fantasy d20 or Horror d100 campaign, and stays 5E when you edit it there; one made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
 
 ### Fixed
 
@@ -30,7 +30,7 @@ Game systems and the game master's role are called by their current names throug
 
 - **Create Map in a Fantasy d20 campaign starts on the Alternating diagonal rule, the system's default.** It started on Flat in every campaign. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
-- **A Horror d100 creature takes its DEX as its initiative, as a character does.** Its token rolled a d20; now nothing is rolled and nothing appears in the dice log. A creature carrying another game system's stat block still rolls a d20. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
+- **A Horror d100 creature takes its DEX as its initiative, as a character does.** Its token rolled a d20; now nothing is rolled and nothing appears in the dice log. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
 
 - **Edit Token shows no Temp HP box in a Horror d100 campaign.** Horror d100 has no temporary hit points, and the menus never offered them. A creature that already has some still shows the box, so you can take them off. See [Editing Tokens During Play](docs/GM_GUIDE.md#editing-tokens-during-play).
 

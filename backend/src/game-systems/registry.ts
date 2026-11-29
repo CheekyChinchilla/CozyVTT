@@ -53,6 +53,7 @@ import {
 import { convertHorrorD100Sheet } from '../legacy/horrorD100Sheet';
 import { fantasyD20Likeness, fifthEditionLikeness, horrorD100Likeness, type SheetLikeness } from './sheetShapes';
 import type { PackageSheet } from '../utils/rules/packageSheet';
+import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import type { SystemPackage } from '../utils/rules/packageDefinition';
 import {
   fantasyD20HasOldFields, fifthEditionHasOldFields, horrorD100HasOldFields,
@@ -348,6 +349,26 @@ export function heldPackage(id: unknown): HeldPackage | undefined {
 export function systemEntry(system: string | null | undefined): SystemEntry {
   if (isBuiltInSystemId(system)) return BUILT_IN[system];
   return heldPackage(system)?.entry ?? NO_SYSTEM;
+}
+
+/**
+ * The entry a creature's stat block is read by: that of the system its
+ * label (`gameSystem`) names, where the registry holds that system, and
+ * the campaign's (`campaignSystem`) where it names none or one the
+ * registry does not hold. A label an older version wrote names its system
+ * by its current value. So a 5E creature placed in a Horror d100 campaign
+ * keeps its 5E rules, as the page's Roll picker reads it
+ * (frontend/src/game-systems/statBlockSystem.ts).
+ */
+export function statBlockEntry(campaignSystem: string | null | undefined, statBlock: unknown): SystemEntry {
+  const label = typeof statBlock === 'object' && statBlock !== null && Object.prototype.hasOwnProperty.call(statBlock, 'gameSystem')
+    ? (statBlock as { gameSystem?: unknown }).gameSystem
+    : undefined;
+  if (typeof label === 'string' && label !== '') {
+    const named = normaliseGameSystem(label) ?? label;
+    if (isBuiltInSystemId(named) || heldPackage(named) !== undefined) return systemEntry(named);
+  }
+  return systemEntry(campaignSystem);
 }
 
 /**

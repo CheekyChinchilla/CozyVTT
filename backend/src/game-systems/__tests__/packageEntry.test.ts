@@ -225,8 +225,14 @@ describe('the registry entry of a package', () => {
       for (const builtIn of builtInEntries()) expect(builtIn.rules.characterInitiative(null)).toBeNull();
     });
 
-    it('a creature\'s stat block settles nothing', () => {
+    it('a creature\'s stat block labelled with the package settles it from its values, as creatures.initiative says', () => {
+      expect(entry.rules.statBlockInitiative({ gameSystem: entry.id, values: { knack: 65 } }))
+        .toEqual({ kind: 'roll', expression: '1d10 + 6', label: '1d10 + 6' });
+    });
+
+    it('any other stat block, and one keeping no values, settles nothing', () => {
       expect(entry.rules.statBlockInitiative({ abilities: { dex: 16 } })).toBeNull();
+      expect(entry.rules.statBlockInitiative({ values: { knack: 65 } })).toBeNull();
       expect(entry.rules.statBlockInitiative({ gameSystem: 'HORROR_D100', abilities: { dex: 70 } })).toBeNull();
       expect(entry.rules.statBlockInitiative({ gameSystem: entry.id, abilities: { dex: 70 } })).toBeNull();
       expect(entry.rules.statBlockInitiative(null)).toBeNull();

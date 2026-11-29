@@ -13,8 +13,10 @@
  *                         (utils/rules/packageCreatures.ts), and the schema
  *                         of the values a stat block keeps for one
  *
- * A package has no hit dice, nothing an older version stored to convert,
- * and, for now, no rule for a creature's stat block.
+ *   a creature's initiative creatures.initiative, from the values a stat
+ *                         block labelled with the package keeps
+ *
+ * A package has no hit dice and nothing an older version stored to convert.
  *
  * The package's formulas are read here and held in the entry (`sheet`). The
  * package keeps each as the text its file gave, so an entry is built again
@@ -24,7 +26,7 @@
 import type { SystemRules } from '../utils/rules/systemRules';
 import { buildPackageSheet, packageHitPoints, type PackageSheet } from '../utils/rules/packageSheet';
 import { packageInitiative } from '../utils/rules/packageInitiative';
-import { buildCreatureSheet, creatureSheetDefinition } from '../utils/rules/packageCreatures';
+import { buildCreatureSheet, creatureInitiative, creatureSheetDefinition } from '../utils/rules/packageCreatures';
 import type { PackageField, PackageSection, SystemPackage } from '../utils/rules/packageDefinition';
 import { PACKAGE_ISSUES_LISTED, packageIssue, type PackageIssue } from '../validators/systemPackage/issues';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
@@ -57,7 +59,7 @@ function frozen<T>(value: T): T {
   return value;
 }
 
-function rulesOf(definition: SystemPackage, parts: readonly SheetPart[], sheet: PackageSheet): SystemRules {
+function rulesOf(definition: SystemPackage, parts: readonly SheetPart[], sheet: PackageSheet, creatureSheet: PackageSheet | null): SystemRules {
   return {
     nameField: definition.sheet.nameField,
     // A computed field is worked out and is no key of a stored sheet.
@@ -68,7 +70,8 @@ function rulesOf(definition: SystemPackage, parts: readonly SheetPart[], sheet: 
     statBlockScale: 'standard',
     // The same reading as the page's roll picker (utils/rules/packageInitiative.ts).
     characterInitiative: packageInitiative(definition, sheet),
-    statBlockInitiative: () => null,
+    // From the values a stat block labelled with the package keeps (utils/rules/packageCreatures.ts).
+    statBlockInitiative: creatureInitiative(definition, creatureSheet),
   };
 }
 
@@ -142,7 +145,7 @@ export function packageEntry(definition: SystemPackage): PackageEntryResult {
         definition,
         sheet: built.sheet,
         creatures,
-        rules: rulesOf(definition, parts, built.sheet),
+        rules: rulesOf(definition, parts, built.sheet, creatures?.sheet ?? null),
         sheetSchema: buildSheetSchema(definition),
         templates: templatesOf(definition, parts),
         sheetConversion: null,

@@ -37,7 +37,7 @@ import {
 } from '../initiativeState';
 import { bestEffort, campaignSockets, getSocketInstance, stillInCampaign } from '../utils';
 import { stateRequestAllowed, withinCeiling } from '../shared';
-import { systemEntry } from '../../game-systems/registry';
+import { statBlockEntry, systemEntry } from '../../game-systems/registry';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
 type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
@@ -511,7 +511,10 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
           where: { id: socket.campaignId },
           select: { gameSystem: true },
         });
-        resolution = systemEntry(campaign?.gameSystem).rules.statBlockInitiative(token.statBlock);
+        // Read as the system its label names, where the server holds it, and
+        // otherwise as the campaign's: a 5E creature keeps its 5E rule in a
+        // campaign of another system.
+        resolution = statBlockEntry(campaign?.gameSystem, token.statBlock).rules.statBlockInitiative(token.statBlock);
       }
 
       // Nothing system-specific applies (a flexible sheet, a bare NPC token).
