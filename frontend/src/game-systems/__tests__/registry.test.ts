@@ -155,7 +155,7 @@ describe('each entry', () => {
   });
 
   it('says whether a stat block\'s rolls have a structure of its own', () => {
-    expect([...IDS, null, 'SOMETHING_ELSE'].map((id) => systemEntry(id).creatureRollsModelled)).toEqual([true, true, false, false, false]);
+    expect([...IDS, null, 'SOMETHING_ELSE'].map((id) => systemEntry(id).creatureRollsModelled)).toEqual([true, true, true, false, false]);
   });
 
   it('gives no system the creatures of 5E, which the bundled ones are written for', () => {
@@ -275,7 +275,7 @@ describe('whichever file is loaded first', () => {
     const { buildNpcRolls } = await import('@/utils/npcRolls');
     const block = { ac: 10, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } };
     for (const id of ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100', null]) {
-      expect(creatureRolls(id, block).abilities).toHaveLength(id === 'HORROR_D100' ? 0 : 6);
+      expect(creatureRolls(id, block).abilities).toHaveLength(6);
       expect(buildNpcRolls(block, id)).toEqual(creatureRolls(id, block));
     }
     expect(constants.diagonalRuleNote('flat')).toBe('5E default');
@@ -303,7 +303,10 @@ describe('the rolls of a creature\'s stat block', () => {
     const fifthEdition = ['Strength Save +3', 'Dexterity Save +0', 'Constitution Save +0', 'Intelligence Save +0', 'Wisdom Save +0', 'Charisma Save +0'];
     expect(saves('FIFTH_EDITION')).toEqual(fifthEdition);
     expect(saves('FANTASY_D20')).toEqual(['Will +4']);
-    expect(creatureRolls('HORROR_D100', block)).toEqual({ abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] });
+    expect(creatureRolls('HORROR_D100', block).savingThrows).toEqual([]);
+    expect(creatureRolls('HORROR_D100', block).abilities[0]).toEqual({
+      label: 'Effort (STR×5, target: 80%)', expression: '1d100', purpose: 'Effort (STR×5) — target: 80%', supportsAdvantage: false,
+    });
     for (const value of NOT_SYSTEMS) expect(saves(value)).toEqual(fifthEdition);
   });
 

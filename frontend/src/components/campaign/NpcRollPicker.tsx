@@ -14,7 +14,7 @@ import { Dices, X, ChevronDown } from 'lucide-react';
 import type { Token } from '@/types';
 import type { RollOption, CharacterRolls } from '@/utils/characterRolls';
 import { buildNpcRolls } from '@/utils/npcRolls';
-import { creatureRollModes } from '@/game-systems/creatureRolls';
+import { creatureRollEntry, creatureRollModes } from '@/game-systems/creatureRolls';
 import { statBlockSystem } from '@/game-systems/statBlockSystem';
 import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -112,9 +112,8 @@ export default function NpcRollPicker({
   useInstalledSystems();
 
   // The stat block's system decides what can be rolled from it, not just
-  // how the buttons are labelled. Horror d100 returns nothing and falls
-  // through to the custom roll input below, rather than being offered 5E dice
-  // for a game that has none.
+  // how the buttons are labelled: a Horror d100 creature rolls 1d100
+  // against its characteristics and skills.
   const rolledAs = statBlockSystem(gameSystem, token.statBlock);
   const rolls: CharacterRolls = useMemo(
     () => buildNpcRolls(token.statBlock ?? null, rolledAs),
@@ -221,15 +220,25 @@ export default function NpcRollPicker({
       <div className={`flex-1 min-h-0 overflow-y-auto${compact ? ' overscroll-contain' : ''}`}>
         {!hasAnyRolls && (
           <div className="px-3 py-4 text-sm text-warm-gray text-center">
-            No stat block on this token.
-            <br />
-            <span className="text-xs">Add one via Edit Token, or use a custom roll below.</span>
+            {token.statBlock ? (
+              <>
+                Nothing on this stat block can be rolled.
+                <br />
+                <span className="text-xs">Add to it via Edit Token, or use a custom roll below.</span>
+              </>
+            ) : (
+              <>
+                No stat block on this token.
+                <br />
+                <span className="text-xs">Add one via Edit Token, or use a custom roll below.</span>
+              </>
+            )}
           </div>
         )}
 
         {hasAnyRolls && (
           <div className="divide-y divide-moss-green/10">
-            <Section title="Abilities"     rolls={rolls.abilities}    onRoll={handleRollOption} compact={compact} />
+            <Section title={creatureRollEntry(rolledAs).abilitiesTitle} rolls={rolls.abilities} onRoll={handleRollOption} compact={compact} />
             <Section title="Saving Throws" rolls={rolls.savingThrows} onRoll={handleRollOption} compact={compact} />
             <Section title="Skills"        rolls={rolls.skills}       onRoll={handleRollOption} compact={compact} />
             <Section title="Combat"        rolls={rolls.combat}       onRoll={handleRollOption} compact={compact} />

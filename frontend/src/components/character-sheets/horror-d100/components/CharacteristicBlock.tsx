@@ -15,6 +15,7 @@ import { Dices } from 'lucide-react';
 import { sheetRoll } from '../../useSheetRolls';
 import { HORROR_D100_VALUE_MAX } from '@/constants/sheetLimits';
 import { horrorD100CharacteristicRoll } from '@/utils/rules/horrorD100';
+import { horrorD100CharacteristicRollText } from '@/utils/horrorD100RollText';
 
 interface CharacteristicBlockProps {
   /** Characteristic label (e.g., "STR", "CON") */
@@ -57,7 +58,7 @@ export const CharacteristicBlock: React.FC<CharacteristicBlockProps> = ({
 }) => {
   const chance = roll !== undefined && typeof value === 'number' ? horrorD100CharacteristicRoll(value) : null;
   const isClickable = !!onRoll && !editable && chance !== null;
-  const purpose = `${roll} (${label}×5) — target: ${chance}%`;
+  const purpose = roll !== undefined && chance !== null ? horrorD100CharacteristicRollText(roll, label, chance).purpose : '';
 
   return (
     <div

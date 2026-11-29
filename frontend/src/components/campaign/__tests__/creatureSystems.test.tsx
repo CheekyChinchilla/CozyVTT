@@ -91,12 +91,15 @@ describe('a creature\'s Roll... picker', () => {
     expect(rollAttackInSecondMode(onRoll, 'Fortune')).toEqual(['2d20kh1+3', 'Reed Dart Attack (Fortune)']);
   });
 
-  it('given Horror d100, offers a custom roll alone', () => {
+  it('given Horror d100, offers its 1d100 rolls and the damage, with no roll mode', () => {
     openPicker('HORROR_D100');
     expect(offered('DEX +2')).toBe(false);
     expect(offered('Reed Dart (Attack +3)')).toBe(false);
+    expect(offered('Agility (DEX×5, target: 70%)')).toBe(true);
+    expect(offered('Stealth — target: 6%')).toBe(true);
+    expect(offered('Reed Dart (Damage 1d6+1)')).toBe(true);
     expect(rollModeShown()).toBe(false);
-    expect(screen.getByText(/No stat block on this token\./)).toBeInTheDocument();
+    expect(screen.queryByText(/No stat block on this token\./)).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('e.g. 2d6+3')).toBeInTheDocument();
   });
 });
@@ -141,8 +144,17 @@ describe('the rolls of a stat block', () => {
     });
   });
 
-  it('are none for Horror d100', () => {
-    expect(labels(['HORROR_D100'])).toEqual({ abilities: [], savingThrows: [], skills: [], combat: [], hitDice: [] });
+  it('are 1d100 rolls against the characteristics and skills for Horror d100, and the damage', () => {
+    expect(labels(['HORROR_D100'])).toEqual({
+      abilities: [
+        'Effort (STR×5, target: 40%)', 'Agility (DEX×5, target: 70%)', 'Stamina (CON×5, target: 50%)',
+        'Idea (INT×5, target: 50%)', 'Luck (POW×5, target: 40%)', 'Charm (CHA×5, target: 40%)',
+      ],
+      savingThrows: [],
+      skills: ['Stealth — target: 6%'],
+      combat: ['Reed Dart (Damage 1d6+1)'],
+      hitDice: [],
+    });
   });
 
   it('are none without a stat block, whatever the system', () => {
@@ -152,9 +164,9 @@ describe('the rolls of a stat block', () => {
     }
   });
 
-  it('have a structure of their own in 5E and Fantasy d20 alone', () => {
+  it('have a structure of their own in each game system CozyVTT ships', () => {
     expect(['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100', UNKNOWN, '', null, undefined].map(systemSupportsNpcRolls))
-      .toEqual([true, true, false, false, false, false, false]);
+      .toEqual([true, true, true, false, false, false, false]);
   });
 });
 

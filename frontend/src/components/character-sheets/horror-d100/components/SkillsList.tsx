@@ -41,6 +41,7 @@ import {
 } from '@/utils/rules/horrorD100';
 import { HORROR_D100_SPECIALTIES_OFFERED, horrorD100SpecialtyBase, type HorrorD100Specialisation } from '../specialisations';
 import { shouldUseWhiteText } from '@/utils/themeColor';
+import { horrorD100SkillRollText } from '@/utils/horrorD100RollText';
 import { sheetRoll } from '../../useSheetRolls';
 import type {
   HorrorD100SheetOwnSkill,
@@ -149,7 +150,7 @@ const SkillRow: React.FC<{
   const tickClass = tickColour && !shouldUseWhiteText(tickColour) ? 'text-black' : 'text-white';
 
   const isClickable = !!onRoll && !editable;
-  const purpose = `${displayName} — target: ${skill.value}%`;
+  const purpose = horrorD100SkillRollText(displayName, skill.value).purpose;
 
   return (
     <div className={`rounded-sm group ${isClickable ? 'cursor-pointer hover:bg-ink/5 select-none' : 'hover:bg-ink/5'}`}>

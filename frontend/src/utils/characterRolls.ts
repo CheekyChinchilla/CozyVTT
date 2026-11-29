@@ -19,6 +19,7 @@ import {
   horrorD100WeaponSkillRating,
 } from '@/utils/rules/horrorD100';
 import { horrorD100NamedSkills } from '@/constants/horrorD100SkillNames';
+import { horrorD100CharacteristicRollText, horrorD100SkillRollText } from './horrorD100RollText';
 import type {
   FifthEditionCharacterData,
   FifthEditionStats,
@@ -458,22 +459,14 @@ function extractHorrorD100Rolls(data: HorrorD100Sheet): CharacterRolls {
     if (typeof value !== 'number' || !Number.isFinite(value)) continue;
     const name = HORROR_D100_CHARACTERISTIC_ROLLS[key];
     const target = horrorD100CharacteristicRoll(value);
-    abilities.push({
-      label:             `${name} (${key}×5, target: ${target}%)`,
-      expression:        '1d100',
-      purpose:           `${name} (${key}×5) — target: ${target}%`,
-      supportsAdvantage: false,
-    });
+    const text = horrorD100CharacteristicRollText(name, key, target);
+    abilities.push({ label: text.label, expression: '1d100', purpose: text.purpose, supportsAdvantage: false });
   }
 
   // Skills, named and ordered as the sheet lists them.
   for (const { name, value } of horrorD100NamedSkills(data.skills)) {
-    skills.push({
-      label:             `${name} — target: ${value}%`,
-      expression:        '1d100',
-      purpose:           `${name} — target: ${value}%`,
-      supportsAdvantage: false,
-    });
+    const text = horrorD100SkillRollText(name, value);
+    skills.push({ label: text.label, expression: '1d100', purpose: text.purpose, supportsAdvantage: false });
   }
 
   // Weapons
@@ -488,6 +481,8 @@ function extractHorrorD100Rolls(data: HorrorD100Sheet): CharacterRolls {
       // the weapon's own where the sheet has no such skill. A weapon with
       // neither has nothing to roll at, on the sheet as here.
       const target = horrorD100WeaponSkillRating(data.skills, w.skill ?? '', typeof w.skillValue === 'number' ? w.skillValue : Number.NaN);
+      // TODO(sheets): the sheet's weapon button names this roll "Knife (Fighting) — target: 50%" (WeaponsList.tsx)
+      // and this picker "Knife Attack — Fighting target: 50%"; one horrorD100RollText function should write both.
       if (!Number.isNaN(target)) {
         combat.push({
           label:             `${w.name} (${w.skill || 'Skill'}, target: ${target}%)`,

@@ -34,6 +34,10 @@ Game systems and the game master's role are called by their current names throug
 
 - **Edit Token shows no Temp HP box in a Horror d100 campaign.** Horror d100 has no temporary hit points, and the menus never offered them. A creature that already has some still shows the box, so you can take them off. See [Editing Tokens During Play](docs/GM_GUIDE.md#editing-tokens-during-play).
 
+- **Roll... on a Horror d100 creature offers its rolls.** In a Horror d100 campaign it said "No stat block on this token" although the creature had one. It now lists each characteristic and skill as a 1d100 roll with its target, and the damage of its attacks. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
+
+- **A creature's damage rolls are numbered in order.** Where an action's text held dice CozyVTT cannot roll, the next roll's number skipped one, such as **Damage 3** straight after **Damage 1**.
+
 - **Each entry box in a Flexible sheet's list is named for screen readers.** A screen reader read out only its placeholder, and now says the list's title and the entry's place, such as "Inventory, entry 2".
 
 ## [1.7.0] - 2026-11-12
