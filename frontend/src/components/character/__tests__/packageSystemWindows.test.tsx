@@ -78,3 +78,35 @@ it('the template editor window draws the package\'s editor, with Save', async ()
   expect(await screen.findByRole('button', { name: 'Save' })).toBeTruthy();
   expect(screen.queryByRole('note')).toBeNull();
 });
+
+/** The character with a value an update of its package moved off the sheet. */
+const withRetired: Character = {
+  ...character,
+  data: {
+    ...character.data,
+    retired: { motto: { label: 'Motto', value: 'Read the water first.', version: '1.0.0', retiredAt: '2026-11-29T12:00:00.000Z', type: 'text' } },
+  },
+};
+
+it('the sheet window shows the values no longer on the sheet to the character\'s owner and the GM, and to no other player', () => {
+  const { unmount } = render(<CharacterSheetViewerModal character={withRetired} campaignId="camp-1" membership={membership} onClose={() => {}} />);
+  expect(screen.getByRole('region', { name: 'Values no longer on the sheet' })).toHaveTextContent('Read the water first.');
+  unmount();
+
+  const other = { ...withRetired, userId: 'someone-else' };
+  const asPlayer = render(<CharacterSheetViewerModal character={other} campaignId="camp-1" membership={membership} onClose={() => {}} />);
+  expect(screen.queryByRole('region', { name: 'Values no longer on the sheet' })).toBeNull();
+  asPlayer.unmount();
+
+  render(<CharacterSheetViewerModal character={other} campaignId="camp-1" membership={{ ...membership, role: CampaignRole.GM }} onClose={() => {}} />);
+  expect(screen.getByRole('region', { name: 'Values no longer on the sheet' })).toHaveTextContent('Read the water first.');
+});
+
+it('the template editor window shows a template\'s values no longer on the sheet', async () => {
+  const template: CharacterTemplate = {
+    id: 'tpl-1', name: 'Harbour pilot', description: null, gameSystem: EXAMPLE_ID, tokenImageUrl: null, createdById: 'owner',
+    createdBy: null, data: withRetired.data, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+  render(<CharacterTemplateEditorModal template={template} onClose={() => {}} onSaved={() => {}} />);
+  expect(await screen.findByRole('region', { name: 'Values no longer on the sheet' })).toHaveTextContent('Read the water first.');
+});

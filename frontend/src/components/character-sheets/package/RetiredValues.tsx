@@ -1,0 +1,156 @@
+/**
+ * "Values no longer on the sheet": what a package character's or template's
+ * sheet keeps in its `retired` record (utils/rules/packageRetired.ts), the
+ * values an update of its game system gave no place, read-only, in the look
+ * of the Horror d100 sheet's original values (KeptValuesPanel).
+ *
+ * Each part's values are listed under the label they were stored under,
+ * the latest first, with the version and the day they left; a value is
+ * written as text, a resource's numbers by name, a list's entries and a
+ * table's rows a line each. A choice, a column and a fixed row are named
+ * as the record names them, and a row a player added by the text the sheet
+ * still holds for it. The server sends a value of a part only the GM read
+ * to the GM alone, and it is marked so; the panel draws what it was sent.
+ * Nothing here is markup: every text is the package's or the player's.
+ */
+
+import React from 'react';
+import type { SystemPackage } from '@/utils/rules/packageDefinition';
+import {
+  packageRetiredEntries, packageRetiredValues, type PackageRetiredColumn, type PackageRetiredName, type PackageRetiredValue,
+} from '@/utils/rules/packageRetired';
+import { formatDate } from '@/utils/format';
+import { KeptValuesPanel } from '../KeptValuesPanel';
+import { GmOnlyTag } from './GmOnlyTag';
+import { numberText, ownKeys, storedText } from './sheetValues';
+
+interface RetiredValuesProps {
+  /** The sheet as the server sent it. */
+  sheet: unknown;
+  /** The definition the sheet is drawn by, which names the rows a player added that are still on it. */
+  definition: SystemPackage;
+}
+
+/** What the record names an id: a choice's, a column's or a row's label, or the id. */
+const nameOf = (names: readonly PackageRetiredName[] | undefined, id: string): string => names?.find((name) => name.id === id)?.label ?? id;
+
+/** The longest a value written as JSON is shown: one the server would not write. */
+const RAW_SHOWN = 500;
+
+/** A single value as text: a choice by its label where `options` names it. */
+function valueText(value: unknown, options?: readonly PackageRetiredName[]): string {
+  if (typeof value === 'string') return options === undefined ? value : nameOf(options, value);
+  if (typeof value === 'number' && Number.isFinite(value)) return numberText(value);
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  try {
+    return (JSON.stringify(value) ?? '').slice(0, RAW_SHOWN);
+  } catch {
+    return '';
+  }
+}
+
+const RESOURCE_PARTS: readonly [string, string][] = [['current', 'Current'], ['maximum', 'Maximum'], ['temporary', 'Temporary']];
+
+/** A resource's numbers, each by its name. */
+function resourceText(value: unknown): string {
+  const parts = ownKeys(value);
+  return RESOURCE_PARTS.filter(([key]) => parts.has(key)).map(([key, name]) => `${name} ${valueText(parts.get(key))}`).join(', ');
+}
+
+/** The text a list or table on the sheet still holds for the row of `id`: a list entry's, or a table row's first text column's. */
+function textOnSheet(sheet: unknown, definition: SystemPackage, partId: string, id: string): string {
+  const rows: unknown = ownKeys(sheet).get(partId);
+  if (!Array.isArray(rows)) return '';
+  const row = rows.map((each: unknown) => ownKeys(each)).find((cells) => cells.get('id') === id);
+  if (row === undefined) return '';
+  if (row.has('text')) return storedText(row.get('text'));
+  const table = definition.sheet.sections.find((section) => section.type === 'table' && section.id === partId);
+  const firstText = table?.type === 'table' ? table.columns.find((column) => column.type === 'text') : undefined;
+  return firstText === undefined ? '' : storedText(row.get(firstText.id));
+}
+
+/** A row's cells, each as its column's label and the cell's value. */
+function cellsText(cells: ReadonlyMap<string, unknown>, columns: readonly PackageRetiredColumn[] | undefined): string {
+  return [...cells]
+    .filter(([key]) => key !== 'id')
+    .map(([key, cell]) => {
+      const column = columns?.find((each) => each.id === key);
+      return `${column?.label ?? key}: ${valueText(cell, column?.options)}`;
+    })
+    .join(', ');
+}
+
+/** A list's entries or a table's rows, a line each. */
+function rowLines(kept: PackageRetiredValue, partId: string, sheet: unknown, definition: SystemPackage): string[] {
+  const { value } = kept;
+  if (kept.type === 'list' && Array.isArray(value)) {
+    return value.map((entry: unknown) => {
+      const cells = ownKeys(entry);
+      const id = storedText(cells.get('id'));
+      const text = storedText(cells.get('text')) || textOnSheet(sheet, definition, partId, id) || id;
+      const ticked = cells.get('checked');
+      const rest = [...cells].filter(([key]) => !['id', 'text', 'checked'].includes(key)).map(([key, cell]) => `${key}: ${valueText(cell)}`);
+      return [text, ...(typeof ticked === 'boolean' ? [ticked ? 'ticked' : 'not ticked'] : []), ...rest].join(', ');
+    });
+  }
+  if (Array.isArray(value)) {
+    return value.map((row: unknown, index) => {
+      const cells = ownKeys(row);
+      const name = textOnSheet(sheet, definition, partId, storedText(cells.get('id'))) || `Row ${index + 1}`;
+      return `${name}: ${cellsText(cells, kept.columns)}`;
+    });
+  }
+  return [...ownKeys(value)].map(([rowId, row]) => `${nameOf(kept.rows, rowId)}: ${cellsText(ownKeys(row), kept.columns)}`);
+}
+
+/** When a value left the sheet, as the day it gives, or its own text where that is no date. */
+function leftOn(at: string): string {
+  return Number.isNaN(new Date(at).getTime()) ? at : formatDate(at);
+}
+
+function KeptValue({ kept, partId, sheet, definition }: { kept: PackageRetiredValue; partId: string; sheet: unknown; definition: SystemPackage }) {
+  const lines = kept.type === 'list' || kept.type === 'table' ? rowLines(kept, partId, sheet, definition) : null;
+  const text = kept.type === 'resource' ? resourceText(kept.value) : valueText(kept.value, kept.type === 'select' ? kept.options : undefined);
+  return (
+    <div className="space-y-1">
+      {kept.gmOnly === true && <GmOnlyTag />}
+      <p className="text-xs text-ink-secondary">{`Version ${kept.version}, kept here since ${leftOn(kept.retiredAt)}`}</p>
+      {lines === null ? (
+        <p className="text-sm text-ink whitespace-pre-wrap break-words">{text}</p>
+      ) : (
+        <ul className="list-disc pl-5 space-y-0.5 text-sm text-ink">
+          {lines.map((line, index) => <li key={index} className="whitespace-pre-wrap break-words">{line}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export const RetiredValues: React.FC<RetiredValuesProps> = ({ sheet, definition }) => {
+  const entries = packageRetiredEntries(sheet);
+  if (entries.length === 0) return null;
+  return (
+    <KeptValuesPanel
+      title="Values no longer on the sheet"
+      description="The game system was updated, and its new version has no place for these values, so they are kept here as they were. Nothing on the sheet uses them, and they cannot be changed. One goes back into its field if a later version gives the field back."
+    >
+      <dl className="space-y-3">
+        {entries.map(([id, entry]) => {
+          const values = packageRetiredValues(entry);
+          return (
+            <div key={id} className="space-y-1">
+              <dt className="text-xs font-semibold text-ink-secondary uppercase">{entry.label}</dt>
+              {values.map((value, index) => (
+                <dd key={index}>
+                  <KeptValue kept={value} partId={id} sheet={sheet} definition={definition} />
+                </dd>
+              ))}
+            </div>
+          );
+        })}
+      </dl>
+    </KeptValuesPanel>
+  );
+};
+
+export default RetiredValues;

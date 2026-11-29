@@ -140,10 +140,12 @@ export default function CharacterSheetViewerModal({
   // Reading someone else's sheet is deliberate — the server lets any campaign
   // member do it. Rolling from it is not: those are their modifiers.
   const canRoll = user ? canRollAsCharacter(user, character, membership) : false;
-  // The values a Horror d100 character held before its sheet was rebuilt are
-  // shown to its owner and to the campaign's GM. The server sends them to
-  // every reader, as it sent the old sheet's, so this decides only what is
-  // shown. The role is read as canEditCharacterIn reads it.
+  // The values a Horror d100 character held before its sheet was rebuilt,
+  // and a package character's values no longer on the sheet, are shown to
+  // its owner and to the campaign's GM. The server sends them to every
+  // reader (a package's values of parts only the GM read to the GM alone),
+  // so this decides only what is shown. The role is read as
+  // canEditCharacterIn reads it.
   const viewerRole = membership?.role ?? campaign?.userRole ?? campaign?.memberships?.find((m) => m.userId === user?.id)?.role;
   const showOriginalValues = character.userId === user?.id || viewerRole === 'GM';
   // An installed package's sheet draws the parts for the GM alone to the

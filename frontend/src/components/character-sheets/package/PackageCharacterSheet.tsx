@@ -63,7 +63,8 @@ export const PackageCharacterSheet: React.FC<PackageCharacterSheetProps> = ({
     );
   }
 
-  return <PackageSheetView character={character} entry={entry} onEdit={() => setCurrentMode('edit')} readerIsGm={readerIsGm} />;
+  // The page is opened by those who may edit the character or template: its owner, its campaign's GM or a template's editor.
+  return <PackageSheetView character={character} entry={entry} onEdit={() => setCurrentMode('edit')} readerIsGm={readerIsGm} showRetiredValues />;
 };
 
 export default PackageCharacterSheet;

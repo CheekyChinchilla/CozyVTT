@@ -14,6 +14,10 @@
  * - A roll button rolls the package's dice with each placeholder filled
  *   from the sheet, through the sheet's rolls (useSheetRolls), so the
  *   window's Roll mode applies where the package allows advantage.
+ * - The values an update of the package gave no place, which the sheet
+ *   keeps in its record, are listed under the sections as "Values no
+ *   longer on the sheet" (RetiredValues) where the host says the reader is
+ *   shown them: the character's owner and the campaign's GM.
  * - Everything the package names is drawn as text, or read out as a
  *   button's name; none of it is markup, a class, a style or a link.
  */
@@ -33,6 +37,7 @@ import { TableSection } from './sections/TableSection';
 import { ListSection } from './sections/ListSection';
 import { LongTextSection } from './sections/LongTextSection';
 import { ResourceSection } from './sections/ResourceSection';
+import { RetiredValues } from './RetiredValues';
 
 interface PackageSheetViewProps {
   character: Character;
@@ -51,6 +56,12 @@ interface PackageSheetViewProps {
    * server decides what the sheet holds.
    */
   readerIsGm?: boolean;
+  /**
+   * Whether the reader is shown the sheet's values no longer on the sheet:
+   * its owner and the campaign's GM. The server sends a value of a part
+   * only the GM read to the GM alone; this decides only what is drawn.
+   */
+  showRetiredValues?: boolean;
 }
 
 function sectionOf(section: PackageSection, reading: SheetReading) {
@@ -65,7 +76,7 @@ function sectionOf(section: PackageSection, reading: SheetReading) {
   }
 }
 
-export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, onRoll, rollMode, readerIsGm = false }) => {
+export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, onRoll, rollMode, readerIsGm = false, showRetiredValues = false }) => {
   const { definition, sheet } = entry;
   const data = character.data;
   const { rollTest, rootProps, menu } = useSheetRolls(onRoll, entry.id, rollMode);
@@ -113,6 +124,7 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
         <>
           <div className="space-y-4">
             {definition.sheet.sections.map((section) => sectionOf(section, reading))}
+            {showRetiredValues && <RetiredValues sheet={data} definition={definition} />}
           </div>
           <footer className="mt-6 pt-4 border-t border-moss-green/20 space-y-1 text-xs text-stone-gray">
             <p>{`${definition.name} ${definition.version} · Licence: ${definition.licence.name}`}</p>

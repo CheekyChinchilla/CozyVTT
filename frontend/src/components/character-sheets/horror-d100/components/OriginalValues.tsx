@@ -14,8 +14,9 @@
  */
 
 import React from 'react';
-import { Archive, Check } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { formatDate } from '@/utils/format';
+import { KeptValuesPanel } from '../../KeptValuesPanel';
 import type { HorrorD100ConversionRecord } from '@/types/game-systems/horrorD100Sheet';
 import { HORROR_D100_CHARACTERISTIC_ORDER } from '../sheetForm';
 
@@ -57,17 +58,15 @@ export const OriginalValues: React.FC<OriginalValuesProps> = ({ record }) => {
   const kept = Array.isArray(record.kept) ? record.kept : [];
 
   return (
-    <section aria-label="Original values" className="bg-ink/5 border border-ink/20 rounded-lg p-4 space-y-4">
-      <div>
-        <h3 className="text-lg font-bold text-ink flex items-center space-x-2">
-          <Archive className="w-5 h-5 text-ink-secondary" />
-          <span>Original values</span>
-        </h3>
-        <p className="text-sm text-ink-secondary mt-1">
+    <KeptValuesPanel
+      title="Original values"
+      description={(
+        <>
           This sheet was rebuilt on {convertedOn(record.at)}. These are the values it held before, kept for reference. Nothing on the
           sheet uses them, and they cannot be changed.
-        </p>
-      </div>
+        </>
+      )}
+    >
 
       {characteristics.length > 0 && (
         <div>
@@ -126,7 +125,7 @@ export const OriginalValues: React.FC<OriginalValuesProps> = ({ record }) => {
           </ul>
         </div>
       )}
-    </section>
+    </KeptValuesPanel>
   );
 };
 

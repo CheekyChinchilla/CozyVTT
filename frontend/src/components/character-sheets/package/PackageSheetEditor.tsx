@@ -20,6 +20,10 @@
  *   once a save went through with nothing typed meanwhile. The host asks
  *   before discarding changes, and handles a save refused because the
  *   character changed.
+ * - The sheet's values no longer on the sheet are listed under the boxes
+ *   (RetiredValues), read-only, so one can be copied back into its box.
+ *   The record is sent back as it was handed in; the server keeps the
+ *   stored one whatever a save sends.
  * - Everything the package names is drawn as text, or read out as a box's
  *   or a button's name; none of it is markup, a class, a style or a link.
  */
@@ -43,6 +47,7 @@ import { TableEditor } from './sections/TableEditor';
 import { ListSectionEditor } from './sections/ListSectionEditor';
 import { LongTextSectionEditor } from './sections/LongTextSectionEditor';
 import { ResourceSectionEditor } from './sections/ResourceSectionEditor';
+import { RetiredValues } from './RetiredValues';
 
 interface PackageSheetEditorProps {
   character: Character;
@@ -252,6 +257,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
 
       <div className="space-y-4">
         {definition.sheet.sections.map((section) => sectionEditor(section, editing))}
+        <RetiredValues sheet={character.data} definition={definition} />
       </div>
     </div>
   );

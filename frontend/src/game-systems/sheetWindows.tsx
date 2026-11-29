@@ -35,7 +35,11 @@ export interface SheetViewProps {
   rollMode: FifthEditionViewProps['rollMode'];
   /** Spends a hit die; absent as onRoll is. */
   onSpendHitDie: FifthEditionViewProps['onSpendHitDie'];
-  /** Whether this reader is shown the values a converted sheet held before. */
+  /**
+   * Whether this reader is shown the values a sheet keeps for reference: a
+   * converted Horror d100 sheet's original values, and a package sheet's
+   * values no longer on the sheet.
+   */
   showOriginalValues: ComponentProps<typeof HorrorD100CharacterView>['showOriginalValues'];
   /** Whether the reader is the GM of the character's campaign, from the campaign role; a package's sheet reads it. */
   readerIsGm: boolean;
@@ -86,8 +90,12 @@ export function renderSheetView(entry: SystemEntry, props: SheetViewProps): Reac
     case 'builtIn':
       return VIEWS[entry.id](props);
     case 'package': {
-      const { character, onEdit, onRoll, rollMode, readerIsGm } = props;
-      return <PackageSheetView character={character} entry={entry} onEdit={onEdit} onRoll={onRoll} rollMode={rollMode} readerIsGm={readerIsGm} />;
+      const { character, onEdit, onRoll, rollMode, readerIsGm, showOriginalValues } = props;
+      return (
+        <PackageSheetView
+          character={character} entry={entry} onEdit={onEdit} onRoll={onRoll} rollMode={rollMode} readerIsGm={readerIsGm} showRetiredValues={showOriginalValues}
+        />
+      );
     }
     case 'none':
       return <FlexibleCharacterSheetView character={props.character} onEdit={props.onEdit} />;

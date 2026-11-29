@@ -506,7 +506,7 @@ An administrator installs a new version of your file with **Update** (see [Game 
 
 The field, or the piece of it, then starts empty, and the sheet can be saved at once. Every other value stays exactly as it was. Labels, titles, the order of anything, formulas, rolls, lookups, conditions, presets, defaults, wider bounds and anything added change no value.
 
-A value that moves keeps the label your version gave its part, the choice's label for a `select`, the column and row labels for a table, and the version it was stored under. A value of a part marked `gmOnly` stays the GM's alone.
+A value that moves is listed under **Values no longer on the sheet** at the foot of the character's sheet, read-only, for its owner and the GM (see [The sheet of an installed game system](PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system)). It keeps the label your version gave its part, the choice's label for a `select`, the column and row labels for a table, and the version it was stored under. A value of a part marked `gmOnly` stays the GM's alone.
 
 **A value comes back.** When a later version gives its part back with the same id and type, the value fits the part, and the field is still empty, the value goes back into the field.
 
