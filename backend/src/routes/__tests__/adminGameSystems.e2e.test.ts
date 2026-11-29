@@ -20,7 +20,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD
 import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
 import { REFUSED, bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { largePackageFile } from '../../validators/systemPackage/__fixtures__/largePackage';
-import { fixedTablesPackage, fullPresetsPackage } from '../../validators/systemPackage/__fixtures__/maximalPackages';
+import { fixedTablesPackage, fullCreaturesPackage, fullPresetsPackage } from '../../validators/systemPackage/__fixtures__/maximalPackages';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { canonicalJson, definitionChecksum, packageChecksum } from '../../validators/systemPackage/canonical';
 import * as reader from '../../validators/systemPackage/read';
@@ -792,6 +792,7 @@ describe('a file as large as a package can be', () => {
   const files: [string, (id: string, version?: string) => Buffer][] = [
     ['four tables of 500 fixed rows with 50 labels each', fixedTablesPackage],
     ['starting sheets that fill a table of 49 columns', fullPresetsPackage],
+    ['creatures as full as the format lets them be', fullCreaturesPackage],
   ];
 
   it.each(files)('%s: previewed, imported, previewed as an update and updated, each in bounded time and memory', async (_name, make) => {
