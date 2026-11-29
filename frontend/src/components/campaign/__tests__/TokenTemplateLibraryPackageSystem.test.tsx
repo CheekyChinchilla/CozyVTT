@@ -1,7 +1,8 @@
 /**
- * A token template's stat block in a campaign on an installed game system
- * package is edited as with no system: the editor is handed no system,
- * until the creatures learn a package's rules.
+ * A token template's stat block editor is handed the campaign's own system,
+ * an installed package's id among them. The editor plays a package as no
+ * system until the creatures learn its rules, and never writes its id into
+ * the stat block (creatureEditorSystems.test.tsx).
  */
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -53,9 +54,15 @@ async function openStatBlock() {
   await userEvent.click(screen.getByRole('button', { name: /Stat Block/ }));
 }
 
-it('hands the stat block editor no system in a campaign on an installed package the page holds', async () => {
+it('hands the stat block editor the package in a campaign on an installed package the page holds', async () => {
   holdListedSystems([exampleRow()]);
   campaign.gameSystem = 'brine-and-bellows';
+  await openStatBlock();
+  expect(screen.getByText('stat block for brine-and-bellows')).toBeInTheDocument();
+});
+
+it('hands it no system in a campaign with none', async () => {
+  campaign.gameSystem = null;
   await openStatBlock();
   expect(screen.getByText('stat block for null')).toBeInTheDocument();
 });

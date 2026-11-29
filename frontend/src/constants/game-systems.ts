@@ -173,9 +173,10 @@ export function campaignCharacterSystem(campaignSystem: SystemId | null | undefi
 
 /**
  * A campaign's game system as the table plays it: a built-in system, and
- * none for anything else. The token editor's stat block, the token menu's
- * Temporary HP... on a creature and the creatures play an installed package
- * as no system until they learn a package's rules. A creature's Roll... asks
+ * none for anything else. The Creature Library's list and the token menu's
+ * Temporary HP... on a creature play an installed package as no system until
+ * the creatures learn a package's rules; the stat block screens are handed
+ * the campaign's own system, which a package's entry answers as none. A creature's Roll... asks
  * game-systems/creatureRolls.ts with the campaign's own value. A package
  * character's temporary hit points, and Edit Token's Temp HP box on a
  * creature, follow the package's hit points (game-systems/hitPointRules.ts,
