@@ -173,9 +173,9 @@ export function campaignCharacterSystem(campaignSystem: SystemId | null | undefi
 
 /**
  * A campaign's game system as the table plays it: a built-in system, and
- * none for anything else. The Creature Library's list plays an installed
- * package as no system until the creatures learn a package's rules; the
- * stat block screens are handed the campaign's own system: the creature
+ * none for anything else. The Creature Library's list is limited to the
+ * campaign's package (playedGameSystem); the stat block screens are handed
+ * the campaign's own system: the creature
  * editors play a package as none, and a creature's stat block is shown, and
  * its Roll... offered, as game-systems/statBlockSystem.ts reads it. A package
  * character's temporary hit points, and a creature token's (Edit Token's

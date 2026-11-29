@@ -49,8 +49,8 @@ import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import NumberField from '@/components/ui/NumberField';
 import { SCORE_BOX_CLASS } from './npc-stat-blocks/scoreBox';
 import { ABILITY_KEYS, CHALLENGE_RATINGS, type AbilityKey } from '@/utils/rules/fifthEdition';
-import { GAME_SYSTEM_SHORT_LABELS, isGameSystem, playedBuiltInSystem } from '@/constants/game-systems';
-import { SRD_CREATURES_SYSTEM } from '@/game-systems/registry';
+import { isGameSystem, playedGameSystem } from '@/constants/game-systems';
+import { SRD_CREATURES_SYSTEM, systemEntry } from '@/game-systems/registry';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -110,9 +110,14 @@ interface CreatureLibraryProps {
 
 export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProps) {
   const { campaign, viewedMap } = useCampaign();
-  // A campaign stored with a system CozyVTT no longer supports, or on an
-  // installed package, is one with none here: a creature takes a built-in system or none.
-  const campaignSystem = playedBuiltInSystem(campaign?.gameSystem);
+  // Drawn again when the installed packages arrive, so a package campaign's
+  // filter is offered once the page holds its package.
+  useInstalledSystems();
+  // The system the list may be limited to: a built-in system, or the
+  // installed package the campaign is on once the page holds it. A campaign
+  // stored with a system CozyVTT no longer supports has none to match.
+  const campaignSystem = playedGameSystem(campaign?.gameSystem);
+  const campaignSystemLabel = systemEntry(campaignSystem).shortLabel;
   // The stat block screens are handed the campaign's own system, and play a
   // package as none until the page holds its creatures.
   const creatureSystem = campaign?.gameSystem ?? null;
@@ -231,9 +236,10 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       .finally(() => setIsLoadingFavorites(false));
     // matchGameSystem belongs here with the other filters: without it, toggling
     // between this campaign's system and all systems changed the dropdown but
-    // never refetched the list.
+    // never refetched the list. campaignSystem too: a package campaign's
+    // system is known once the page holds the package.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- fetches on opening and on a filter change; typing searches through the debounce below
-  }, [isOpen, campaign?.id, sourceFilter, crFilter, matchGameSystem]);
+  }, [isOpen, campaign?.id, sourceFilter, crFilter, matchGameSystem, campaignSystem]);
 
   // Debounced search
   useEffect(() => {
@@ -511,7 +517,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 className="input-cozy text-xs w-full"
               >
                 <option value="campaign">
-                  {GAME_SYSTEM_SHORT_LABELS[campaignSystem]} only (this campaign)
+                  {campaignSystemLabel} only (this campaign)
                 </option>
                 <option value="all">All game systems</option>
               </select>
@@ -632,7 +638,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 campaign's system. Say so rather than looking broken. */}
             {!searchQuery && matchGameSystem && campaignSystem && (srdCount ?? 0) > 0 && (
               <p className="mt-2 text-xs text-stone-gray/60">
-                Showing {GAME_SYSTEM_SHORT_LABELS[campaignSystem]} creatures only.{' '}
+                Showing {campaignSystemLabel} creatures only.{' '}
                 <button
                   type="button"
                   onClick={() => { setMatchGameSystem(false); setShowFilters(true); }}

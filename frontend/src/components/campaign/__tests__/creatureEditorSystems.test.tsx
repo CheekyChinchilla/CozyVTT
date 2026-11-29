@@ -110,9 +110,9 @@ describe('a campaign of a system this build does not have', () => {
   });
 });
 
-// A creature takes a built-in system or none, so a campaign on an installed
-// package is played as one with none here until the creatures learn a
-// package's rules.
+// A campaign on an installed package whose definition the page does not
+// hold edits its creatures as one with none; its Creature Library is
+// limited to the package (CreatureLibraryPackageFilter.test.tsx).
 describe('a campaign on an installed package', () => {
   it('never writes the package\'s id into a stat block', async () => {
     clearInstalledSystems();
@@ -124,15 +124,14 @@ describe('a campaign on an installed package', () => {
     clearInstalledSystems();
   });
 
-  it('shows the Creature Library unfiltered, asking for no system', async () => {
+  it('limits the Creature Library to the package, by its id', async () => {
     clearInstalledSystems();
     holdListedSystems([exampleRow()]);
     campaign.gameSystem = EXAMPLE_ID;
     api.listCreatures.mockClear();
     render(<CreatureLibrary isOpen onClose={() => {}} />);
     await waitFor(() => expect(api.listCreatures).toHaveBeenCalled());
-    expect(api.listCreatures.mock.lastCall?.[1]).toMatchObject({ gameSystem: undefined });
-    expect(screen.queryByRole('combobox', { name: 'Game system filter' })).toBeNull();
+    expect(api.listCreatures.mock.lastCall?.[1]).toMatchObject({ gameSystem: EXAMPLE_ID });
     clearInstalledSystems();
   });
 });

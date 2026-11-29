@@ -9122,11 +9122,14 @@ paths:
           in: query
           schema:
             type: string
-            enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
           description: >-
-            Filter by game system. A creature with no system recorded is
-            system-agnostic and is always included, regardless of this filter.
-            A value outside the enum answers 400.
+            Filter by game system: `FIFTH_EDITION`, `FANTASY_D20`,
+            `HORROR_D100`, or the id of the installed game system package
+            the campaign is on, enabled or disabled, while the server holds
+            it. A creature with no system recorded is system-agnostic and is
+            always included, regardless of this filter. Any other value,
+            another package's id among them, answers 400 "CozyVTT does not
+            support that game system."
         - name: limit
           in: query
           description: Clamped into 1-100; 0 or a non-number gives the default.
