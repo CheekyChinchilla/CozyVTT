@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { statBlockSystem } from '../statBlockSystem';
 import { clearInstalledSystems, holdListedSystems } from '../installedSystems';
 import { EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
+import { LEGACY_GAME_SYSTEMS } from '@/legacy/gameSystemAliases';
 
 afterEach(() => clearInstalledSystems());
 
@@ -29,6 +30,16 @@ describe('the system a stat block is read as', () => {
     expect(statBlockSystem('FANTASY_D20', { gameSystem: 'FIFTH_EDITION' })).toBe('FIFTH_EDITION');
     expect(statBlockSystem(null, { gameSystem: 'FANTASY_D20' })).toBe('FANTASY_D20');
     expect(statBlockSystem('FIFTH_EDITION', { gameSystem: 'HORROR_D100' })).toBe('HORROR_D100');
+  });
+
+  it('reads a label an older version wrote as the system it names now', () => {
+    const old = Object.keys(LEGACY_GAME_SYSTEMS);
+    expect(old.length).toBeGreaterThan(0);
+    for (const label of old) {
+      for (const campaign of ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100', null]) {
+        expect(statBlockSystem(campaign, { gameSystem: label })).toBe(LEGACY_GAME_SYSTEMS[label]);
+      }
+    }
   });
 
   it('is the campaign\'s where the label names a system the page does not hold', () => {
