@@ -31,7 +31,7 @@ import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from '@/constants/statBlockLimits';
-import type { CreatureTemplate, GameSystem, NpcStatBlock } from '@/types';
+import type { CreatureTemplate, NpcStatBlock } from '@/types';
 import { TokenType, AssetType, TokenDisposition } from '@/types';
 import {
   StatBlockViewer,
@@ -110,6 +110,9 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // A campaign stored with a system CozyVTT no longer supports, or on an
   // installed package, is one with none here: a creature takes a built-in system or none.
   const campaignSystem = playedBuiltInSystem(campaign?.gameSystem);
+  // The stat block screens are handed the campaign's own system, and play a
+  // package as none, as the package's entry answers for its creatures.
+  const creatureSystem = campaign?.gameSystem ?? null;
 
   // ── Search & filter state ──
   const [searchQuery, setSearchQuery] = useState('');
@@ -590,7 +593,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                     isExpanded={expandedId === creature.id}
                     isPlacing={placingId === creature.id}
                     isFavorite={true}
-                    gameSystem={campaignSystem}
+                    gameSystem={creatureSystem}
                     onToggle={() => setExpandedId(expandedId === creature.id ? null : creature.id)}
                     onPlace={() => handlePlace(creature)}
                     onDuplicate={() => handleDuplicate(creature.id)}
@@ -677,7 +680,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 isExpanded={expandedId === creature.id}
                 isPlacing={placingId === creature.id}
                 isFavorite={favoriteIds.has(creature.id)}
-                gameSystem={campaignSystem}
+                gameSystem={creatureSystem}
                 onToggle={() => setExpandedId(expandedId === creature.id ? null : creature.id)}
                 onPlace={() => handlePlace(creature)}
                 onDuplicate={() => handleDuplicate(creature.id)}
@@ -727,7 +730,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         <CreatureForm
           key={editingCreature?.id ?? 'new'}
           campaignId={campaign?.id || ''}
-          gameSystem={campaignSystem}
+          gameSystem={creatureSystem}
           editingCreature={editingCreature}
           asStep={formAsStep}
           headingRef={formHeadingRef}
@@ -763,7 +766,8 @@ interface CreatureRowProps {
   isExpanded: boolean;
   isPlacing: boolean;
   isFavorite: boolean;
-  gameSystem: GameSystem | null;
+  /** The campaign's own system. */
+  gameSystem: string | null;
   onToggle: () => void;
   onPlace: () => void;
   onDuplicate: () => void;
@@ -994,7 +998,8 @@ function NameDescriptionList({
 
 interface CreatureFormProps {
   campaignId: string;
-  gameSystem: GameSystem | null;
+  /** The campaign's own system. */
+  gameSystem: string | null;
   editingCreature: CreatureTemplate | null;
   /** The form is a step of its own, in the list's place: it fills the panel. */
   asStep: boolean;
@@ -1137,9 +1142,11 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
     // A creature stored with a system this build does not know keeps it. The
     // form plays it as none, and sending that would store none in its place.
     const keepStoredSystem = editingCreature?.gameSystem != null && !isGameSystem(editingCreature.gameSystem);
+    // The form edits a package's creature as one with no system, so it is saved as one.
+    const rowSystem = isGameSystem(gameSystem) ? gameSystem : null;
     const payload = {
       name: name.trim(),
-      ...(keepStoredSystem ? {} : { gameSystem }),
+      ...(keepStoredSystem ? {} : { gameSystem: rowSystem }),
       challengeRating: cr || null,
       creatureType: creatureType || null,
       alignment: alignment || null,

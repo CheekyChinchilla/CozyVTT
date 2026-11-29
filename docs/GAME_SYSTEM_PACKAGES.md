@@ -26,8 +26,9 @@ Three things to know before you start:
 10. [What the table needs: `table`](#what-the-table-needs-table)
 11. [Lookups](#lookups)
 12. [Presets](#presets)
-13. [Limits](#limits)
-14. [The whole example](#the-whole-example)
+13. [Creatures](#creatures)
+14. [Limits](#limits)
+15. [The whole example](#the-whole-example)
 
 ---
 
@@ -104,6 +105,7 @@ These are the keys at the top of the file. A key marked *required* must be there
 | `table` | | See [What the table needs](#what-the-table-needs-table). |
 | `lookups` | | See [Lookups](#lookups). |
 | `presets` | | See [Presets](#presets). |
+| `creatures` | | See [Creatures](#creatures). |
 
 ## Ids
 
@@ -417,6 +419,59 @@ Beside the parts, `data` may hold `themeColor`, the colour of the sheet's header
 
 A file is not a valid package when a preset holds anything else: a key that is no part of the sheet, a value of the wrong kind or outside what its part allows, a row a `fixed` table does not have, a cell for a column the table does not have or for a `label` column, or a part of a resource that the resource does not keep. A preset holds exactly what a character's sheet would keep. A preset cannot set a part marked `gmOnly`, whatever its kind (a field, a resource, a list, a table or a long text section): a starting sheet is shown to everyone who may read the package, and what is for the GM only is kept from everyone else.
 
+## Creatures
+
+The optional `creatures` key describes the creatures of your game: what a creature's stat block holds beside the hit points, notes and lists of traits and actions every stat block has. A creature is written as a small sheet of its own, with the same sections, fields, tables, rolls and formulas as the character sheet, and fewer of them.
+
+```json
+"creatures": {
+  "sections": [
+    {
+      "id": "makings",
+      "type": "group",
+      "title": "Makings",
+      "columns": 3,
+      "fields": [
+        { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true, "roll": { "dice": "1d100", "target": "grit" } },
+        { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true },
+        { "id": "nerve_tens", "label": "Steadiness", "type": "computed", "formula": "floor(nerve / 10)" }
+      ]
+    }
+  ],
+  "hitPoints": { "label": "Stamina", "max": { "formula": "floor((grit + nerve) / 10)" } },
+  "initiative": { "kind": "roll", "expression": "1d10 + {nerve_tens}" },
+  "texts": [{ "list": "actions", "title": "Attacks" }]
+}
+```
+
+| Key | | What it holds |
+|---|---|---|
+| `sections` | required | The creature's sections, 1 to 20 of them, shown in the order the file lists them. Each is a `group` or a `table`, written as on the sheet. |
+| `hitPoints` | | An object with `label`, what your game calls a creature's hit points (up to 200 characters), and `max`: a whole number from 1 to 99,999, or `{ "formula": "..." }` over the creature's parts. Without `label` they are called hit points; without `max` the GM types the maximum. |
+| `initiative` | | How a creature's turn order is settled, written as `table.initiative` is (see [What the table needs](#what-the-table-needs-table)), over the creature's parts. |
+| `texts` | | The lists of names and descriptions your creatures use, up to 5: each an object with `list`, one of `traits`, `actions`, `bonusActions`, `reactions` or `legendaryActions`, and `title`, the heading the list is shown under (up to 200 characters). Each list is named once. Left out, a creature uses none of them. |
+
+A file is not a valid package when its creatures break one of these:
+
+| Rule | Example |
+|---|---|
+| A creature's fields are `text`, `number`, `boolean`, `select` or `computed` fields | A `longtext` or `resource` field: a creature's wounds are its hit points |
+| Nothing in `creatures` has `gmOnly` | A stat block is the GM's already, and no player is sent one |
+| The ids of a creature's sections and fields are unique among the creature's, and none is the id of a lookup. They may be the ids of the sheet's parts: the two are kept apart | The example's creature has a `grit` of its own beside the character's |
+| A creature's columns, fixed rows and options follow the rules for the sheet's | A column's id is not the id of a section or field of the creature |
+| A creature's formulas, the `target` of its rolls and its hit points' `max` name only the creature's own parts and the package's lookups | A creature's formula cannot read the character's `luck` |
+| A placeholder in a creature's dice names only its own `number` and `computed` fields, or a `number` column of the row being rolled | `1d6 + {haul}` on a creature, where only the sheet has `haul` |
+| A creature has at most 200 fields over all its groups, and a creature's table at most 10 columns and 100 fixed rows | |
+| A creature's formulas count towards the package's 2,000, and its options towards the 5,000 | |
+
+Everything else is as on the sheet: the bounds of a number, the dice a roll may roll, no formula that reads itself, and no text where a target, a maximum, a placeholder or an initiative field needs a number.
+
+A creature's values are kept in its stat block, under the ids of its parts, as a character's sheet keeps them (see [What a preset's `data` holds](#what-a-presets-data-holds)), except that a table whose rows the GM adds keeps at most 50 rows. A computed field is worked out and never kept, and neither is a maximum the package gives the hit points.
+
+A package without `creatures` is never refused for lacking it: the creatures of a campaign of your game are written and rolled as those of a campaign with no game system are.
+
+CozyVTT checks the block when the package is installed and keeps a creature's values when they are sent. The GM's creature editor, the stat block a creature is shown in and a creature's rolls do not read the block yet: until they do, every creature of a package is edited and rolled as a campaign with no game system's.
+
 ## Limits
 
 | What | The most |
@@ -446,10 +501,17 @@ A file is not a valid package when a preset holds anything else: a key that is n
 | Lookup tables | 50 |
 | Rows of one lookup table | 200 |
 | Presets | 20 |
+| A creature's sections | 20 |
+| A creature's fields, over all its groups | 200 |
+| Columns of one table of a creature | 10 |
+| Fixed rows of one table of a creature | 100 |
+| Rows a creature keeps in a table whose rows the GM adds | 50 |
+| Lists of names and descriptions a creature uses | 5 |
+| A creature's maximum hit points | 99,999 |
 
 ## The whole example
 
-Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and one with free rows, a lookup, a resource whose maximum is a formula, a section for the GM alone, both kinds of roll button, conditions and presets.
+Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and one with free rows, a lookup, a resource whose maximum is a formula, a section for the GM alone, both kinds of roll button, conditions, presets and creatures.
 
 ```json
 {
@@ -591,6 +653,39 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
       "description": "Quick hands and a steady eye for weather.",
       "data": { "calling": "pilot", "grit": 40, "knack": 65, "nerve": 55 }
     }
-  ]
+  ],
+  "creatures": {
+    "sections": [
+      {
+        "id": "makings",
+        "type": "group",
+        "title": "Makings",
+        "columns": 3,
+        "fields": [
+          { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true, "roll": { "dice": "1d100", "target": "grit" } },
+          { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true, "roll": { "dice": "1d100", "target": "knack" } },
+          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true },
+          { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" }
+        ]
+      },
+      {
+        "id": "knacks",
+        "type": "table",
+        "title": "Knacks",
+        "rows": "free",
+        "columns": [
+          { "id": "knack_name", "label": "Knack", "type": "text" },
+          { "id": "value", "label": "Value", "type": "number", "min": 0, "max": 999, "integer": true }
+        ],
+        "rowRoll": { "dice": "1d100", "target": "value" }
+      }
+    ],
+    "hitPoints": { "label": "Stamina", "max": { "formula": "floor((grit + nerve) / 10)" } },
+    "initiative": { "kind": "roll", "expression": "1d10 + {knack_tens}" },
+    "texts": [
+      { "list": "traits", "title": "Habits" },
+      { "list": "actions", "title": "Attacks" }
+    ]
+  }
 }
 ```

@@ -1,6 +1,7 @@
 /**
  * The parts of a game system package, found once for everything that asks:
- * its fields with where each is written, its formulas and its dice texts.
+ * its fields with where each is written, its formulas and its dice texts;
+ * and the same of its creatures, a small sheet of their own.
  *
  * A path here is the place in the file, as the reader's issues give it:
  * keys and list positions with dots between them.
@@ -8,7 +9,9 @@
 
 import { pathText, type PackagePath } from './issues';
 import { dicePlaceholders } from '../../utils/rules/packageSheet';
-import type { PackageField, PackageRoll, PackageSection, PackageTableSection, SystemPackage } from './schema';
+import type {
+  PackageCreatureSection, PackageField, PackageInitiative, PackageRoll, PackageSection, PackageTableSection, SystemPackage,
+} from './schema';
 
 /**
  * A part of the sheet that has an id of its own on a character's sheet: a
@@ -20,13 +23,23 @@ export interface PackagePart {
   readonly part: PackageField | Exclude<PackageSection, { type: 'group' }>;
 }
 
-/** Every part of the sheet, in the order the file writes them. */
-export function packageParts(definition: SystemPackage): PackagePart[] {
-  return definition.sheet.sections.flatMap((section, at): PackagePart[] => {
-    const path = ['sheet', 'sections', at];
+/** The parts of a list of sections written at `base`, in the order the file writes them. */
+function partsOf(sections: readonly (PackageSection | PackageCreatureSection)[], base: PackagePath): PackagePart[] {
+  return sections.flatMap((section, at): PackagePart[] => {
+    const path = [...base, at];
     if (section.type !== 'group') return [{ path, part: section }];
     return section.fields.map((field, index) => ({ path: [...path, 'fields', index], part: field }));
   });
+}
+
+/** Every part of the sheet, in the order the file writes them. */
+export function packageParts(definition: SystemPackage): PackagePart[] {
+  return partsOf(definition.sheet.sections, ['sheet', 'sections']);
+}
+
+/** Every part of a creature, in the order the file writes them; none for a package without creatures. */
+export function creatureParts(definition: SystemPackage): PackagePart[] {
+  return definition.creatures === undefined ? [] : partsOf(definition.creatures.sections, ['creatures', 'sections']);
 }
 
 /**
@@ -57,7 +70,24 @@ function rollOf(part: PackagePart['part']): { key: 'roll' | 'rowRoll'; roll: Pac
  * what it may name are checked where formulas are read (formulas.ts).
  */
 export function packageFormulas(definition: SystemPackage): PackageFormula[] {
-  return packageParts(definition).flatMap(({ path, part }): PackageFormula[] => {
+  return formulasOf(packageParts(definition));
+}
+
+/**
+ * Every formula of a package's creatures, in the order the file writes
+ * them: those of their parts, and the maximum of their hit points.
+ */
+export function creatureFormulas(definition: SystemPackage): PackageFormula[] {
+  const found = formulasOf(creatureParts(definition));
+  const max = definition.creatures?.hitPoints?.max;
+  if (typeof max === 'object') {
+    found.push({ kind: 'maximum', id: 'hitPoints', path: pathText(['creatures', 'hitPoints', 'max', 'formula']), source: max.formula });
+  }
+  return found;
+}
+
+function formulasOf(parts: readonly PackagePart[]): PackageFormula[] {
+  return parts.flatMap(({ path, part }): PackageFormula[] => {
     const found: PackageFormula[] = [];
     if (part.type === 'computed') {
       found.push({ kind: 'computed', id: part.id, path: pathText([...path, 'formula']), source: part.formula });
@@ -97,7 +127,16 @@ export interface PackageDice {
 
 /** Each dice text of a package, in the order the file writes them: the initiative roll last. */
 export function packageDice(definition: SystemPackage): PackageDice[] {
-  const found = packageParts(definition).flatMap(({ path, part }): PackageDice[] => {
+  return diceOf(packageParts(definition), definition.table?.initiative, ['table', 'initiative', 'expression']);
+}
+
+/** Each dice text of a package's creatures, in the order the file writes them: their initiative roll last. */
+export function creatureDice(definition: SystemPackage): PackageDice[] {
+  return diceOf(creatureParts(definition), definition.creatures?.initiative, ['creatures', 'initiative', 'expression']);
+}
+
+function diceOf(parts: readonly PackagePart[], initiative: PackageInitiative | undefined, initiativePath: PackagePath): PackageDice[] {
+  const found = parts.flatMap(({ path, part }): PackageDice[] => {
     const button = rollOf(part);
     if (!button) return [];
     return [{
@@ -107,10 +146,7 @@ export function packageDice(definition: SystemPackage): PackageDice[] {
       gmOnly: part.gmOnly === true,
     }];
   });
-  const initiative = definition.table?.initiative;
-  if (initiative?.kind === 'roll') {
-    found.push({ path: ['table', 'initiative', 'expression'], source: initiative.expression, table: null, gmOnly: false });
-  }
+  if (initiative?.kind === 'roll') found.push({ path: initiativePath, source: initiative.expression, table: null, gmOnly: false });
   return found;
 }
 

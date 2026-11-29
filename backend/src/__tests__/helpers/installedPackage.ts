@@ -59,8 +59,9 @@ export async function installPackage(id: string, options: InstallOptions = {}): 
   return entry;
 }
 
-/** Removes the package's row, with every character, template and campaign on it, and its entry. */
+/** Removes the package's row, with every character, template, creature and campaign on it, and its entry. */
 export async function uninstallPackage(id: string): Promise<void> {
+  await prisma.creatureTemplate.deleteMany({ where: { gameSystem: id } });
   await prisma.character.deleteMany({ where: { gameSystem: id } });
   await prisma.characterTemplate.deleteMany({ where: { gameSystem: id } });
   await prisma.campaign.deleteMany({ where: { gameSystem: id } });

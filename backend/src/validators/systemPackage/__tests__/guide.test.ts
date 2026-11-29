@@ -2,18 +2,19 @@ import fs from 'fs';
 import path from 'path';
 import { PACKAGE_LONGEST_LIST, PACKAGE_WIDEST_OBJECT, readSystemPackage } from '../read';
 import {
-  PACKAGE_DICE_CHECKS, PACKAGE_PIECES, PACKAGE_RESERVED_IDS, PACKAGE_RESERVED_PACKAGE_IDS, PACKAGE_RESOURCE_PARTS, PACKAGE_SHAPES, PACKAGE_TINTS,
+  PACKAGE_CREATURE_LISTS, PACKAGE_DICE_CHECKS, PACKAGE_PIECES, PACKAGE_RESERVED_IDS, PACKAGE_RESERVED_PACKAGE_IDS, PACKAGE_RESOURCE_PARTS, PACKAGE_SHAPES, PACKAGE_TINTS,
   SystemPackageSchema,
 } from '../schema';
 import { parseDiceExpression } from '../../../utils/dice-parser';
 import * as limits from '../../game-systems/sheetLimits';
 import { JSON_DEPTH_MAX } from '../../../utils/jsonDepth';
 import { TOKEN_LIMITS } from '../../tokenLimits';
+import { STAT_BLOCK_LIMITS } from '../../statBlockLimits';
 import { FORMULA_LIMITS, FORMULA_WORDS, parseFormula, type FormulaValue } from '../../../utils/formula';
 import { checkFormulas } from '../formulas';
 import { sheetSchemaOf } from '../../../game-systems/packageSchema';
 import { packageEntry } from '../../../game-systems/packageEntry';
-import { put } from '../__fixtures__/refused/cases';
+import { bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
 import type { JsonValue } from '../canonical';
 
 const root = path.join(__dirname, '../../../../..');
@@ -92,6 +93,13 @@ describe('the package authors\' guide', () => {
       'Lookup tables': n(limits.PACKAGE_MAX_LOOKUPS),
       'Rows of one lookup table': n(limits.PACKAGE_MAX_LOOKUP_ROWS),
       'Presets': n(limits.PACKAGE_MAX_PRESETS),
+      'A creature\'s sections': n(limits.PACKAGE_MAX_CREATURE_SECTIONS),
+      'A creature\'s fields, over all its groups': n(limits.PACKAGE_MAX_CREATURE_FIELDS),
+      'Columns of one table of a creature': n(limits.PACKAGE_MAX_CREATURE_COLUMNS),
+      'Fixed rows of one table of a creature': n(limits.PACKAGE_MAX_CREATURE_FIXED_ROWS),
+      'Rows a creature keeps in a table whose rows the GM adds': n(limits.PACKAGE_MAX_CREATURE_ROWS),
+      'Lists of names and descriptions a creature uses': n(limits.PACKAGE_MAX_CREATURE_TEXTS),
+      'A creature\'s maximum hit points': n(STAT_BLOCK_LIMITS.maxHitPoints),
     });
   });
 
@@ -208,6 +216,37 @@ describe('the package authors\' guide', () => {
     expect([...rowsByName('## Presets').keys()].sort()).toEqual(Object.keys(PACKAGE_PIECES.preset.shape).sort());
     expect([...rowsByName('## Rolls').keys()].filter((name) => !(PACKAGE_DICE_CHECKS as readonly string[]).includes(name)).sort())
       .toEqual(Object.keys(PACKAGE_SHAPES.roll.shape).sort());
+  });
+
+  describe('on creatures', () => {
+    const heading = '## Creatures';
+
+    it('prints a creatures block the reader accepts in the example\'s place', () => {
+      const printed = /```json\n"creatures": ([\s\S]*?)\n```/.exec(section(heading));
+      if (!printed) throw new Error('the guide prints no creatures block');
+      const pkg = exampleCopy();
+      put(pkg, 'creatures', JSON.parse(printed[1]) as JsonValue);
+      expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+    });
+
+    it('names the keys of the block, of its hit points and of a list of names, and the lists there are', () => {
+      const named = rowsByName(heading);
+      expect([...named.keys()].sort()).toEqual(Object.keys(PACKAGE_PIECES.creatures.shape).sort());
+      expect(keysNamed(named.get('hitPoints')?.at(-1) ?? '').filter((key) => key !== 'formula')).toEqual(Object.keys(PACKAGE_SHAPES.creatureHitPoints.shape).sort());
+      const texts = named.get('texts')?.at(-1) ?? '';
+      for (const key of Object.keys(PACKAGE_PIECES.creatureText.shape)) expect(texts).toContain(`\`${key}\``);
+      for (const list of PACKAGE_CREATURE_LISTS) expect(texts).toContain(`\`${list}\``);
+    });
+
+    it('lists the field and section types a creature may have, as the schema has them', () => {
+      const rule = /^\| A creature's fields are (.+) fields \|/m.exec(section(heading));
+      if (!rule) throw new Error('the guide does not say which fields a creature may have');
+      expect(keysNamed(rule[1])).toEqual(PACKAGE_PIECES.creatureField.options.map((option) => option.shape.type.value).sort());
+      expect(section('## Creatures')).toContain('Each is a `group` or a `table`');
+      expect(PACKAGE_PIECES.creatureSection.options.map((option) => option.shape.type.value).sort()).toEqual(['group', 'table']);
+      // No part of a creature may be for the GM alone.
+      for (const option of [...PACKAGE_PIECES.creatureField.options, ...PACKAGE_PIECES.creatureSection.options]) expect('gmOnly' in option.shape).toBe(false);
+    });
   });
 
   describe('on formulas', () => {

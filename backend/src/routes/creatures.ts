@@ -14,13 +14,14 @@ import type { Prisma } from '@prisma/client';
 import { seedSrdCreatures, getSrdSeedStatus, SeedSourceError } from '../services/creatureSeed';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
-import { CreateCreatureSchema, UpdateCreatureSchema } from '../validators/creatures';
+import { CREATURE_SYSTEM_NOT_CAMPAIGNS, CreateCreatureSchema, UpdateCreatureSchema } from '../validators/creatures';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
+import { storedStatBlockCopy } from '../validators/statBlock';
 import { toJson } from '../utils/prisma-json';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
-import { GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS } from '../game-systems';
+import { GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
 import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { escapeLikePattern } from '../utils/likePattern';
@@ -200,6 +201,20 @@ function isVisibleFromCampaign(
   return template.campaignId === null || template.campaignId === campaignId;
 }
 
+/**
+ * Whether a creature of this campaign may name `gameSystem`: none, a system
+ * CozyVTT ships, or the package the campaign itself is on, enabled or not.
+ * Another package is refused: a creature row holds its package against
+ * removal, and a GM may not hold one that is no campaign of theirs.
+ */
+async function creatureSystemAllowed(gameSystem: string | null | undefined, campaignId: string): Promise<boolean> {
+  if (gameSystem === null || gameSystem === undefined || isSupportedGameSystem(gameSystem)) return true;
+  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { gameSystem: true } });
+  return campaign?.gameSystem === gameSystem;
+}
+
+const SYSTEM_NOT_CAMPAIGNS = { error: 'Validation Error', message: CREATURE_SYSTEM_NOT_CAMPAIGNS };
+
 // ============================================
 // GET ONE — GET /:creatureId
 // ============================================
@@ -243,6 +258,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
       });
     }
     const data = parsed.data;
+    if (!(await creatureSystemAllowed(data.gameSystem, campaignId))) return res.status(400).json(SYSTEM_NOT_CAMPAIGNS);
 
     // A picture the GM may read: a creature's picture counts as the campaign using it.
     const imageUrl = normalizeAssetUrl(data.imageUrl || null, 'tokens');
@@ -324,6 +340,7 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
     if (existing.campaignId !== campaignId) {
       return res.status(403).json({ error: 'Forbidden', message: 'Cannot edit creatures from another campaign' });
     }
+    if (!(await creatureSystemAllowed(data.gameSystem, campaignId))) return res.status(400).json(SYSTEM_NOT_CAMPAIGNS);
 
     // A new picture the GM may read; the one already stored may stay.
     const nextImageUrl = data.imageUrl === undefined ? undefined : data.imageUrl ? normalizeAssetUrl(data.imageUrl, 'tokens') : null;
@@ -421,6 +438,9 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
+    // Checked as a stat block a request sends; one stored before a check existed is copied without its values.
+    const statBlock = storedStatBlockCopy(source.statBlock);
+
     const duplicate = await prisma.creatureTemplate.create({
       data: {
         id: randomUUID(),
@@ -431,7 +451,7 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
         creatureType: source.creatureType,
         alignment: source.alignment,
         imageUrl,
-        statBlock: source.statBlock as object,
+        statBlock: toJson(statBlock),
         size: source.size as object,
         disposition: source.disposition,
         displayMode: source.displayMode,

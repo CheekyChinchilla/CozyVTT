@@ -96,17 +96,13 @@ describe('a character on an installed package', () => {
 // The places whose answer for a package needs its table rules, which come
 // later: each asks for the system as the table plays it, a built-in one or
 // none. Their behaviour for a package is pinned beside each where it can be
-// rendered (the turn order's and the map's Roll pickers, the token editor's
-// stat block, the Creature Library, a creature's temporary hit points, the token
-// template editor's stat block). This check keeps each on that answer. The
-// token editor's conditions and the map's badges follow the package
-// (NpcQuickEditorPackageConditions.test.tsx, MapCanvasPackageConditions.test.tsx).
+// rendered (the Creature Library's list, a creature's temporary hit points).
+// This check keeps each on that answer. The token editor's conditions and the
+// map's badges follow the package (NpcQuickEditorPackageConditions.test.tsx,
+// MapCanvasPackageConditions.test.tsx).
 describe('the places that play a package as no system', () => {
   const SOURCES = import.meta.glob<string>(
-    [
-      '/src/components/campaign/NpcQuickEditor.tsx', '/src/components/campaign/TokenTemplateLibrary.tsx',
-      '/src/components/campaign/CreatureLibrary.tsx', '/src/utils/temporaryHp.ts',
-    ],
+    ['/src/components/campaign/CreatureLibrary.tsx', '/src/utils/temporaryHp.ts'],
     { query: '?raw', import: 'default', eager: true },
   );
 
@@ -117,7 +113,32 @@ describe('the places that play a package as no system', () => {
   });
 
   it('are all read', () => {
-    expect(Object.keys(SOURCES)).toHaveLength(4);
+    expect(Object.keys(SOURCES)).toHaveLength(2);
+  });
+});
+
+// The stat block screens (the token editor's editor and viewer, the token
+// template editor's, the Creature Library's form and rows) are handed the
+// campaign's own system, an installed package's id among them; they play a
+// package as none, as its entry answers for its creatures, and never write
+// its id into a stat block (creatureEditorSystems.test.tsx,
+// TokenTemplateLibraryPackageSystem.test.tsx).
+describe('the places that hand the stat block screens the campaign\'s own system', () => {
+  const SOURCES = import.meta.glob<string>(
+    [
+      '/src/components/campaign/NpcQuickEditor.tsx', '/src/components/campaign/TokenTemplateLibrary.tsx',
+      '/src/components/campaign/CreatureLibrary.tsx',
+    ],
+    { query: '?raw', import: 'default', eager: true },
+  );
+
+  it.each(Object.keys(SOURCES))('%s hands them the campaign\'s system as stored', (file) => {
+    expect(SOURCES[file]).toMatch(/campaign\?\.gameSystem \?\? null/);
+    expect(SOURCES[file]).not.toMatch(/playedGameSystem\(/);
+  });
+
+  it('are all read', () => {
+    expect(Object.keys(SOURCES)).toHaveLength(3);
   });
 });
 

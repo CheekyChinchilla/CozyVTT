@@ -1100,6 +1100,8 @@ Create a new custom creature template (GM only).
 }
 ```
 
+`gameSystem` is optional: `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, `null`, or the id of the installed package the campaign is on, enabled or disabled. Another installed package answers `400` "A creature can name a game system an administrator installed only when it is its campaign's own."
+
 ---
 
 ### `PUT /api/campaigns/:id/creatures/:creatureId`
@@ -1129,6 +1131,7 @@ every write — see [Stat block validation](#stat-block-validation).
 | `skills` | object | Optional. Same shape as `savingThrows`, but up to 999 when `gameSystem` is `HORROR_D100` (its skills are percentages) |
 | `proficiencies` | object | Optional. Why each total is what it is — see below |
 | `gameSystem` | string | Optional. The system the stat block was written for; it sets the bounds on `abilities` and `skills` |
+| `values` | object | Optional. A creature of an installed game system package: its parts by the ids of the package's `creatures` block. Taken only when `gameSystem` names a package the server holds that has the block, each value held to its part and anything else dropped; on any other stat block it answers `400` |
 
 `savingThrows` and `skills` keys are **not enumerated**, because the stat block is
 shared across systems: 5E uses the six ability keys (`str`…`cha`), Fantasy
@@ -1192,7 +1195,7 @@ Delete a custom creature template (GM only). Cannot delete SRD creatures — ret
 
 ### `POST /api/campaigns/:id/creatures/:creatureId/duplicate`
 
-Duplicate a creature of this campaign, or an SRD creature, as a new custom creature in this campaign (GM only); a creature of another campaign answers `404`. The duplicate gets `source: 'custom'` and ` (Custom)` appended to the name.
+Duplicate a creature of this campaign, or an SRD creature, as a new custom creature in this campaign (GM only); a creature of another campaign answers `404`. The duplicate gets `source: 'custom'` and ` (Custom)` appended to the name. Its stat block is checked as one sent to the create route: the duplicate holds what that check keeps, and one the check refuses, such as one stored before a check existed, is copied as it is stored, without `values`.
 
 A creature that had the value of an unreleased game system before 1.7.0 now has no game system and is copied like any other.
 

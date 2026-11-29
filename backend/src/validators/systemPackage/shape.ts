@@ -93,5 +93,19 @@ export function shapeIssues(root: JsonValue, limit: number): ShapeIssue[] {
   }
 
   shape.each(PACKAGE_PIECES.preset, member(root, 'presets'), ['presets']);
+
+  const creatures = member(root, 'creatures');
+  if (creatures !== undefined) {
+    shape.check(PACKAGE_PIECES.creatures, creatures, ['creatures']);
+    shape.each(PACKAGE_PIECES.creatureSection, member(creatures, 'sections'), ['creatures', 'sections'], (section, at) => {
+      const type = member(section, 'type');
+      if (type === 'group') shape.each(PACKAGE_PIECES.creatureField, member(section, 'fields'), [...at, 'fields']);
+      if (type === 'table') {
+        shape.each(PACKAGE_PIECES.column, member(section, 'columns'), [...at, 'columns']);
+        shape.each(PACKAGE_PIECES.fixedRow, member(section, 'fixedRows'), [...at, 'fixedRows']);
+      }
+    });
+    shape.each(PACKAGE_PIECES.creatureText, member(creatures, 'texts'), ['creatures', 'texts']);
+  }
   return shape.found;
 }

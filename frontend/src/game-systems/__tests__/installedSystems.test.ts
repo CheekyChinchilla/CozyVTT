@@ -139,6 +139,30 @@ describe('the installed systems', () => {
     expect(heldDefinition(EXAMPLE_ID)).toBeUndefined();
   });
 
+  it('hold a package\'s creatures with their formulas read, none for a package without the block, and refuse creatures whose formulas cannot be read', () => {
+    holdListedSystems([exampleRow()]);
+    expect(systemEntry(EXAMPLE_ID)).toMatchObject({ kind: 'package', creatureSheet: null });
+    expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage())).toBe(true);
+    const entry = systemEntry(EXAMPLE_ID);
+    if (entry.kind !== 'package') throw new Error('not a package entry');
+    expect(entry.creatureSheet?.compute({ knack: 65 }).get('knack_tens')).toBe(6);
+    expect(heldDefinition(EXAMPLE_ID)?.creatureSheet).toBe(entry.creatureSheet);
+
+    clearInstalledSystems();
+    const without = examplePackage();
+    delete without.creatures;
+    expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, without)).toBe(true);
+    expect(systemEntry(EXAMPLE_ID)).toMatchObject({ kind: 'package', creatureSheet: null });
+
+    clearInstalledSystems();
+    const unreadable = examplePackage();
+    const group = unreadable.creatures?.sections.find((section) => section.type === 'group');
+    if (group?.type !== 'group') throw new Error('the example\'s creatures have no group');
+    group.fields.push({ id: 'broken', label: 'Broken', type: 'computed', formula: 'luck + 1' });
+    expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, unreadable)).toBe(false);
+    expect(previewEntry(unreadable, EXAMPLE_CHECKSUM)).toBeNull();
+  });
+
   // The Admin Panel draws a package file's blank sheet before it is imported, from the file itself.
   it('build an entry for a package file being previewed, as for a held one, and hold nothing', () => {
     let heard = 0;

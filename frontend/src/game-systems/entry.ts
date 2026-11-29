@@ -151,6 +151,11 @@ export interface PackageSystemEntry extends EntryAnswers {
   readonly definition: SystemPackage | null;
   /** The package's formulas, read; null until the definition is held. */
   readonly sheet: PackageSheet | null;
+  /**
+   * The formulas of the package's creatures, read (utils/rules/packageCreatures.ts);
+   * null until the definition is held, and for a package without a `creatures` block.
+   */
+  readonly creatureSheet: PackageSheet | null;
 }
 
 /** An entry of any kind; `kind` tells them apart. */

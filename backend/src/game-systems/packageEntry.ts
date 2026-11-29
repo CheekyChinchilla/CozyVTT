@@ -9,8 +9,12 @@
  *   the sheet's schema     built from the package (packageSchema.ts)
  *   starting sheets        the presets, each begun from the fields' defaults
  *
+ *   its creatures         the creatures block, a small sheet of its own
+ *                         (utils/rules/packageCreatures.ts), and the schema
+ *                         of the values a stat block keeps for one
+ *
  * A package has no hit dice, nothing an older version stored to convert,
- * and no rule for a creature's stat block.
+ * and, for now, no rule for a creature's stat block.
  *
  * The package's formulas are read here and held in the entry (`sheet`). The
  * package keeps each as the text its file gave, so an entry is built again
@@ -20,11 +24,12 @@
 import type { SystemRules } from '../utils/rules/systemRules';
 import { buildPackageSheet, packageHitPoints, type PackageSheet } from '../utils/rules/packageSheet';
 import { packageInitiative } from '../utils/rules/packageInitiative';
+import { buildCreatureSheet, creatureSheetDefinition } from '../utils/rules/packageCreatures';
 import type { PackageField, PackageSection, SystemPackage } from '../utils/rules/packageDefinition';
 import { PACKAGE_ISSUES_LISTED, packageIssue, type PackageIssue } from '../validators/systemPackage/issues';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
-import { buildSheetSchema } from './packageSchema';
-import type { PackageStarterTemplate, PackageStarterTemplates, PackageSystemEntry } from './registry';
+import { buildCreatureValuesSchema, buildSheetSchema } from './packageSchema';
+import type { PackageCreatureEntry, PackageStarterTemplate, PackageStarterTemplates, PackageSystemEntry } from './registry';
 
 export type PackageEntryResult =
   | { ok: true; entry: PackageSystemEntry }
@@ -104,6 +109,10 @@ function templatesOf(definition: SystemPackage, parts: readonly SheetPart[]): Pa
 export function packageEntry(definition: SystemPackage): PackageEntryResult {
   const built = buildPackageSheet(definition, { issues: PACKAGE_ISSUES_LISTED });
   if (!built.ok) return { ok: false, issues: built.issues.map(({ path, reason }) => packageIssue(path, reason)) };
+  const creatureSheet = buildCreatureSheet(definition, { issues: PACKAGE_ISSUES_LISTED });
+  if (creatureSheet !== null && !creatureSheet.ok) {
+    return { ok: false, issues: creatureSheet.issues.map(({ path, reason }) => packageIssue(path, reason)) };
+  }
   try {
     const parts = partsOf(definition);
     const byId = new Map(parts.map((part) => [part.id, part]));
@@ -119,6 +128,11 @@ export function packageEntry(definition: SystemPackage): PackageEntryResult {
       }
     }
     const checksum = definitionChecksum(definition);
+    const creatureDefinition = creatureSheetDefinition(definition);
+    const valuesSchema = buildCreatureValuesSchema(definition);
+    const creatures: PackageCreatureEntry | null = creatureSheet !== null && creatureDefinition !== null && valuesSchema !== null
+      ? { definition: creatureDefinition, sheet: creatureSheet.sheet, valuesSchema }
+      : null;
     return {
       ok: true,
       entry: {
@@ -127,6 +141,7 @@ export function packageEntry(definition: SystemPackage): PackageEntryResult {
         checksum,
         definition,
         sheet: built.sheet,
+        creatures,
         rules: rulesOf(definition, parts, built.sheet),
         sheetSchema: buildSheetSchema(definition),
         templates: templatesOf(definition, parts),

@@ -152,6 +152,7 @@ where the rules genuinely diverge.
 | `savingThrows`, `skills` | `Record<string, number>` of **final totals** — the value that gets rolled |
 | `proficiencies` | Optional metadata saying *why* each total is what it is |
 | `gameSystem` | Which system this block is written for; it sets the bounds on `abilities` and `skills` |
+| `values` | A package creature's parts by id, kept only on a block that names a package with a `creatures` block ([below](#what-a-package-creatures-stat-block-stores)) |
 
 **Totals are the storage format and are not changing.** They are what the roll
 picker, the viewer, campaign export and the SRD importer all read. Proficiency
@@ -1131,13 +1132,22 @@ A computed field, a resource's maximum given by a formula, a roll's target and t
 | `rules.hitPoints` | The resource `table.hitPoints` names: `field` is its id, `temporary` whether it has temporary points, and `stopsAtZero` is `true`. `null` when the package names none. Read with `rules.hitPointMaximum` by `packageHitPoints` in the shared `utils/rules/packageSheet.ts`, which the page's `hitPointRules` reads a held package by too |
 | `rules.hitPointMaximum` | That resource's maximum, however it is given: the package's number, what its formula comes to on the sheet rounded down, or the `maximum` the sheet stores when the package gives none. Always a whole number from 1 to `PACKAGE_NUMBER_MAX`, or `null`: a maximum of 0 leaves nothing to damage or heal, so the table answers it as no hit points |
 | `rules.characterInitiative` | `table.initiative`. A roll is the package's dice with the number of each placeholder in its place (`diceWithValues`, which writes a number below zero after `+` or `-` as the other sign and the number: `1d10 - 3`), 0 for one with no whole number, and `null` if the dice roller refuses the result. A field is `{ kind: 'fixed' }` with the field's number, labelled with the field's label, and `null` unless that is a whole number no further from zero than the largest total the dice roller gives (`PACKAGE_INITIATIVE_MAX`); zero is given without a sign. None, or no `table`, is `null` |
-| `rules.hitDice`, `rules.statBlockScale`, `rules.statBlockInitiative` | `false`, `'standard'` and `null`: a package has no hit dice and says nothing of creatures |
+| `rules.hitDice`, `rules.statBlockScale`, `rules.statBlockInitiative` | `false`, `'standard'` and `null`: a package has no hit dice, and its creatures' initiative is not read from `creatures.initiative` yet |
 | `sheetSchema` | `buildSheetSchema(definition)` |
 | `templates` | The presets, each begun from the `default` of every number field and frozen. `get()` gives the one named `blank`, which is added, holding the defaults alone, when the package has none of that name; `get` throws for a name the package has no preset of |
 | `sheetConversion`, `oldFields` | `null`, as for a built-in system with nothing to convert |
 | `sheet` | The package's formulas read (`PackageSheet`), held in memory alone |
+| `creatures` | For a package with a `creatures` block: the creature as a package of its own (`creatureSheetDefinition`), its formulas read (`buildCreatureSheet`, both in the shared `utils/rules/packageCreatures.ts`) and the schema of a creature's values (`buildCreatureValuesSchema`, kept by the package's checksum). `null` for a package without the block |
 
 Only `hitPointMaximum` was added to `SystemRules` for packages; every system answers it.
+
+### What a package creature's stat block stores
+
+A package's creatures are described by its `creatures` block ([GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md#creatures)). A creature keeps the shared stat block (above) with its required `ac`, `speed` and six `abilities`, and adds one key, `values`: an object of the package's creature parts by id, each stored as the same part of a package character's sheet is (the table above), except that a table whose rows the GM adds keeps at most `PACKAGE_MAX_CREATURE_ROWS` (50) rows. A computed field is never stored, and neither is a maximum the package gives the hit points; the creature's `hpMax` is the GM's, as for any creature.
+
+`NpcStatBlockSchema` (`backend/src/validators/statBlock.ts`) checks `values` for every writer (creatures, token templates, tokens, archives): an object, and then the schema of the package the stat block's `gameSystem` names, when the registry holds that package and it has a `creatures` block, enabled or not. What that schema does not name is dropped, a key named for what every object has among it. `values` on a stat block naming a built-in system, no system, a package the registry does not hold or one without the block is refused with `STAT_BLOCK_VALUES_REFUSED`. The `values` count towards the stat block's 64 KB.
+
+The creature editors, the stat block a creature is shown in and its rolls do not read the block yet: a package's creatures are edited, shown and rolled as no system's.
 
 ### How installed packages are loaded
 
@@ -1171,7 +1181,8 @@ Every caller that asks the registry for an entry handles a package's by its `kin
 | Hit points and temporary hit points at the table (`websocket/handlers/characters.ts`), the roster's hit points and a save's `character.hp.updated` (`extractCharacterHp`) | Read through the entry's `rules`: the resource `table.hitPoints` names, against `rules.hitPointMaximum`. Damage, healing and a grant write `current` and, where the resource has them, `temporary`; a maximum the package gives is never written. A package naming no hit points answers as no system does |
 | Hit dice at the table | None: a package has no hit dice |
 | Initiative (`websocket/handlers/initiative.ts`) | Read through the entry's `rules.characterInitiative`, as `table.initiative` says: a roll with the sheet's numbers in its placeholders, rolled and logged as a built-in system's roll is; a field's whole number, placed with no dice and no dice log entry, as Horror d100's DEX is; `none`, a roll past the dice roller's limits, or a field with no whole number roll the default, as no system does |
-| A creature, and a campaign archive | Take no package: a creature's system is one CozyVTT ships or none, and an archive naming a package imports with none |
+| A creature | Its row may name a system CozyVTT ships, none, or the package its own campaign is on, enabled or not; any other package is refused (`creatureSystemAllowed` in `routes/creatures.ts`), since a row holds its package against removal. Its stat block may keep values for the package (below) |
+| A campaign archive | Takes no package: an archive naming a package imports with none |
 
 **What a request may name** is decided in two steps. `GameSystemSchema` (`validators/gameSystem.ts`) lets through a system CozyVTT ships, the value an older version gave one, and the id of a package the registry holds; anything else, of any type, is refused with the one sentence that names no id. The route then asks `systemIsOffered`: a new campaign and a new template take only an enabled package, and a new character takes a disabled one only in a campaign already on it. A campaign's system is never changed to or from a package.
 

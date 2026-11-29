@@ -28,7 +28,6 @@ import { useToast } from '@/contexts/ToastContext';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { conditionKey, conditionsOffered, effectsOffered } from '@/utils/conditions';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
-import { playedBuiltInSystem } from '@/constants/game-systems';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
 import { creatureTemporaryHpShown } from '@/utils/temporaryHp';
@@ -177,9 +176,10 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
   // A condition of the GM's own, as typed.
   const [customCondition, setCustomCondition] = useState('');
-  // The stat block plays a campaign of a system CozyVTT no longer supports,
-  // or of an installed package, as one with none.
-  const campaignSystem = playedBuiltInSystem(campaign?.gameSystem);
+  // The stat block screens are handed the campaign's own system. They play
+  // a system CozyVTT no longer supports, or an installed package, as one with
+  // none, as the package's entry answers for its creatures.
+  const campaignSystem = campaign?.gameSystem ?? null;
   // The conditions are the campaign's system's, an installed package's among
   // them once the page holds its definition (useCampaignSystem fetches it);
   // until then, none are listed, as with no system.

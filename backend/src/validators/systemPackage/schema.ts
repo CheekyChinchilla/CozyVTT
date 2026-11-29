@@ -27,6 +27,11 @@ import {
   PACKAGE_MAX_AUTHORS,
   PACKAGE_MAX_COLUMNS,
   PACKAGE_MAX_CONDITIONS,
+  PACKAGE_MAX_CREATURE_COLUMNS,
+  PACKAGE_MAX_CREATURE_FIELDS,
+  PACKAGE_MAX_CREATURE_FIXED_ROWS,
+  PACKAGE_MAX_CREATURE_SECTIONS,
+  PACKAGE_MAX_CREATURE_TEXTS,
   PACKAGE_MAX_FIXED_ROWS,
   PACKAGE_MAX_FIELDS,
   PACKAGE_MAX_LOOKUPS,
@@ -39,6 +44,7 @@ import {
   PACKAGE_VERSION_PATTERN,
 } from '../game-systems/sheetLimits';
 import { TOKEN_LIMITS } from '../tokenLimits';
+import { STAT_BLOCK_LIMITS } from '../statBlockLimits';
 import { BuiltInGameSystemSchema } from '../gameSystem';
 import { RETIRED_GAME_SYSTEM } from '../../legacy/retiredGameSystem';
 import { LEGACY_GAME_SYSTEMS } from '../../legacy/gameSystemAliases';
@@ -78,6 +84,9 @@ export const SCHEMA_REASONS = {
   version: 'A version is three numbers of up to five digits with dots between them, such as 1.0.0.',
   sectionType: 'This must be one of: group, table, list, longtext, resource.',
   fieldType: 'This must be one of: text, longtext, number, boolean, select, computed, resource.',
+  creatureSectionType: 'A creature\'s section must be one of: group, table.',
+  creatureFieldType: 'A creature\'s field must be one of: text, number, boolean, select, computed.',
+  creatureHitPoints: `A creature's maximum hit points are a whole number from 1 to ${STAT_BLOCK_LIMITS.maxHitPoints.toLocaleString('en-US')}, or an object holding a formula.`,
   columnType: 'This must be one of: label, text, number, boolean, select.',
   initiativeKind: 'This must be one of: roll, field, none.',
   resourceMax: 'A maximum is a whole number from 0 up, or an object holding a formula.',
@@ -239,6 +248,19 @@ const field = z.discriminatedUnion(
   unionReason(SCHEMA_REASONS.fieldType),
 );
 
+/** A creature's field: never a long text or a resource, and never for the GM only (a stat block is the GM's already). */
+const creatureField = z.discriminatedUnion(
+  'type',
+  [
+    textField.omit({ gmOnly: true }),
+    numberField.omit({ gmOnly: true }),
+    booleanField.omit({ gmOnly: true }),
+    selectField.omit({ gmOnly: true }),
+    computedField.omit({ gmOnly: true }),
+  ],
+  unionReason(SCHEMA_REASONS.creatureFieldType),
+);
+
 const column = z.discriminatedUnion(
   'type',
   [
@@ -272,24 +294,30 @@ const list = <T extends z.ZodType>(item: T, least: number, most: number) => z.ar
  * which is how the reader checks a file a part at a time (shape.ts).
  */
 
-const groupOf = <F extends z.ZodType>(fieldItem: F) =>
+const groupOf = <F extends z.ZodType>(fieldItem: F, most = PACKAGE_MAX_FIELDS) =>
   z.strictObject({
     ...sectionBase,
     type: z.literal('group'),
     columns: z.int().min(1).max(PACKAGE_GROUP_COLUMNS_MAX).optional(),
-    fields: list(fieldItem, 1, PACKAGE_MAX_FIELDS),
+    fields: list(fieldItem, 1, most),
   });
 
+/** What a table has, a sheet's and a creature's alike, within the most columns and fixed rows it may have. */
+const tableShape = <C extends z.ZodType, R extends z.ZodType>(columnItem: C, rowItem: R, columns: number, rows: number) => ({
+  ...sectionBase,
+  type: z.literal('table'),
+  rows: z.enum(['fixed', 'free']),
+  columns: list(columnItem, 1, columns),
+  fixedRows: list(rowItem, 0, rows).optional(),
+  rowRoll: roll.optional(),
+});
+
 const tableOf = <C extends z.ZodType, R extends z.ZodType>(columnItem: C, rowItem: R) =>
-  z.strictObject({
-    ...sectionBase,
-    ...stored,
-    type: z.literal('table'),
-    rows: z.enum(['fixed', 'free']),
-    columns: list(columnItem, 1, PACKAGE_MAX_COLUMNS),
-    fixedRows: list(rowItem, 0, PACKAGE_MAX_FIXED_ROWS).optional(),
-    rowRoll: roll.optional(),
-  });
+  z.strictObject({ ...tableShape(columnItem, rowItem, PACKAGE_MAX_COLUMNS, PACKAGE_MAX_FIXED_ROWS), ...stored });
+
+/** A creature's table: smaller than a sheet's, and never for the GM only. */
+const creatureTableOf = <C extends z.ZodType, R extends z.ZodType>(columnItem: C, rowItem: R) =>
+  z.strictObject(tableShape(columnItem, rowItem, PACKAGE_MAX_CREATURE_COLUMNS, PACKAGE_MAX_CREATURE_FIXED_ROWS));
 
 const listSection = z.strictObject({ ...sectionBase, ...stored, type: z.literal('list'), checkable: z.boolean().optional() });
 const longTextSection = z.strictObject({ ...sectionBase, ...stored, type: z.literal('longtext') });
@@ -307,6 +335,11 @@ const sectionOf = <G extends z.core.$ZodTypeDiscriminable, T extends z.core.$Zod
 const groupSection = groupOf(field);
 const tableSection = tableOf(column, fixedRow);
 const section = sectionOf(groupSection, tableSection);
+
+const creatureSectionOf = <G extends z.core.$ZodTypeDiscriminable, T extends z.core.$ZodTypeDiscriminable>(group: G, table: T) =>
+  z.discriminatedUnion('type', [group, table], unionReason(SCHEMA_REASONS.creatureSectionType));
+
+const creatureSection = creatureSectionOf(groupOf(creatureField, PACKAGE_MAX_CREATURE_FIELDS), creatureTableOf(column, fixedRow));
 
 const initiative = z.discriminatedUnion(
   'kind',
@@ -338,6 +371,31 @@ const lookupRow = z.tuple(
 
 const lookupOf = <R extends z.ZodType>(rowItem: R) => list(rowItem, 1, PACKAGE_MAX_LOOKUP_ROWS);
 
+/** The lists of names and descriptions a stat block keeps, which a package's creatures may use. */
+export const PACKAGE_CREATURE_LISTS = ['traits', 'actions', 'bonusActions', 'reactions', 'legendaryActions'] as const;
+
+/** One of those lists, and the title a package's creatures show it under. */
+const creatureText = z.strictObject({
+  list: z.enum(PACKAGE_CREATURE_LISTS),
+  title: label,
+});
+
+/** A creature's hit points. A maximum the package fixes is one a stat block may hold. */
+const creatureHitPoints = z.strictObject({
+  label: label.optional(),
+  max: z
+    .union([number.int().min(1).max(STAT_BLOCK_LIMITS.maxHitPoints), z.strictObject({ formula })], unionReason(SCHEMA_REASONS.creatureHitPoints))
+    .optional(),
+});
+
+const creaturesOf = <S extends z.ZodType, X extends z.ZodType>(sectionItem: S, textItem: X) =>
+  z.strictObject({
+    sections: list(sectionItem, 1, PACKAGE_MAX_CREATURE_SECTIONS),
+    hitPoints: creatureHitPoints.optional(),
+    initiative: initiative.optional(),
+    texts: list(textItem, 0, PACKAGE_MAX_CREATURE_TEXTS).optional(),
+  });
+
 const preset = z.strictObject({
   name: id,
   label,
@@ -346,8 +404,8 @@ const preset = z.strictObject({
   data: z.record(z.string(), z.unknown()),
 });
 
-const packageOf = <S extends z.ZodType, C extends z.ZodType, L extends z.ZodType, P extends z.ZodType>(
-  sectionItem: S, conditionItem: C, lookupItem: L, presetItem: P,
+const packageOf = <S extends z.ZodType, C extends z.ZodType, L extends z.ZodType, P extends z.ZodType, K extends z.ZodType>(
+  sectionItem: S, conditionItem: C, lookupItem: L, presetItem: P, creaturesItem: K,
 ) =>
   z.strictObject({
     cozyVttPackage: z.literal(PACKAGE_FORMAT),
@@ -385,9 +443,10 @@ const packageOf = <S extends z.ZodType, C extends z.ZodType, L extends z.ZodType
       })
       .optional(),
     presets: list(presetItem, 0, PACKAGE_MAX_PRESETS).optional(),
+    creatures: creaturesItem.optional(),
   });
 
-export const SystemPackageSchema = packageOf(section, condition, lookupOf(lookupRow), preset);
+export const SystemPackageSchema = packageOf(section, condition, lookupOf(lookupRow), preset, creaturesOf(creatureSection, creatureText));
 
 const anything = z.unknown();
 
@@ -396,7 +455,7 @@ const anything = z.unknown();
  * length of its lists, and leaves what the lists hold to the next.
  */
 export const PACKAGE_PIECES = {
-  package: packageOf(anything, anything, anything, anything),
+  package: packageOf(anything, anything, anything, anything, anything),
   section: sectionOf(groupOf(anything), tableOf(anything, anything)),
   field,
   column,
@@ -405,10 +464,14 @@ export const PACKAGE_PIECES = {
   lookup: lookupOf(anything),
   lookupRow,
   preset,
+  creatures: creaturesOf(anything, anything),
+  creatureSection: creatureSectionOf(groupOf(anything, PACKAGE_MAX_CREATURE_FIELDS), creatureTableOf(anything, anything)),
+  creatureField,
+  creatureText,
 } as const;
 
 /** The schemas of the smaller parts, by name, for what must be kept in step with them. */
-export const PACKAGE_SHAPES = { roll, option, initiative } as const;
+export const PACKAGE_SHAPES = { roll, option, initiative, creatureHitPoints } as const;
 
 /*
  * The types of a package and its parts are declared once, as plain types
@@ -420,9 +483,9 @@ export const PACKAGE_SHAPES = { roll, option, initiative } as const;
  * compares them key by key and catches that.
  */
 export type {
-  PackageColumn, PackageCondition, PackageField, PackageFixedRow, PackageGroupSection, PackageInitiative, PackageListSection,
-  PackageLongTextSection, PackageLookupRow, PackageOption, PackagePreset, PackageResourceMax, PackageResourceSection, PackageRoll,
-  PackageSection, PackageTableSection, SystemPackage,
+  PackageColumn, PackageCondition, PackageCreatureField, PackageCreatureSection, PackageCreatures, PackageCreatureText, PackageField,
+  PackageFixedRow, PackageGroupSection, PackageInitiative, PackageListSection, PackageLongTextSection, PackageLookupRow, PackageOption,
+  PackagePreset, PackageResourceMax, PackageResourceSection, PackageRoll, PackageSection, PackageTableSection, SystemPackage,
 } from '../../utils/rules/packageDefinition';
 
 /** `true` when each of two types can stand for the other. */

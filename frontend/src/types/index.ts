@@ -243,6 +243,13 @@ export interface NpcStatBlock {
   gameSystem?: string;
   /** Any extra freeform notes */
   notes?: string;
+  /**
+   * A creature of an installed game system package: its numbers and texts by
+   * the ids of the package's creature parts (utils/rules/packageCreatures.ts).
+   * The server keeps them only on a stat block labelled with a package it
+   * holds that describes creatures, and only the parts that package names.
+   */
+  values?: Record<string, unknown>;
 }
 
 /** Creature template from the library (DB model). */

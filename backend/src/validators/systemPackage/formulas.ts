@@ -9,11 +9,17 @@
  * out too. What that file refuses is passed on with its reason; its place
  * is written by the reader's own path writer (issues.ts). What a roll's
  * dice read is looked at here, where the dice texts are found (parts.ts).
+ *
+ * A package's creatures are a sheet of their own, read by
+ * utils/rules/packageCreatures.ts, which gives each issue its place in the
+ * creatures block.
  */
 
 import { buildPackageSheet, dicePlaceholders, type PackageSheet } from '../../utils/rules/packageSheet';
-import { Issues, PACKAGE_ISSUES_LISTED, type PackageIssue } from './issues';
-import { packageDice } from './parts';
+import { buildCreatureSheet } from '../../utils/rules/packageCreatures';
+import { Issues, PACKAGE_ISSUES_LISTED, type PackageIssue, type PackagePath } from './issues';
+import { creatureDice, packageDice, type PackageDice } from './parts';
+import type { PackageInitiative } from '../../utils/rules/packageDefinition';
 import type { SystemPackage } from './schema';
 
 export type PackageFormulasResult =
@@ -33,16 +39,30 @@ export function checkFormulas(definition: SystemPackage): PackageFormulasResult 
     return { ok: false, issues: issues.found };
   }
   const { sheet } = built;
+  checkNumbers(sheet, packageDice(definition), definition.table?.initiative, ['table', 'initiative', 'field'], issues);
 
+  const creature = buildCreatureSheet(definition, { issues: PACKAGE_ISSUES_LISTED });
+  if (creature !== null && !creature.ok) {
+    for (const { path, reason } of creature.issues) issues.add(path, reason);
+    return { ok: false, issues: issues.found };
+  }
+  if (creature !== null) {
+    checkNumbers(creature.sheet, creatureDice(definition), definition.creatures?.initiative, ['creatures', 'initiative', 'field'], issues);
+  }
+  return issues.found.length > 0 ? { ok: false, issues: issues.found } : { ok: true, sheet };
+}
+
+/** A number where a roll or initiative needs one: no placeholder, and no initiative field, that can come to text. */
+function checkNumbers(
+  sheet: PackageSheet, dice: readonly PackageDice[], initiative: PackageInitiative | undefined, initiativePath: PackagePath, issues: Issues,
+): void {
   // A roll adds its placeholders up, and a text is no number to add.
-  for (const { path, source } of packageDice(definition)) {
+  for (const { path, source } of dice) {
     for (const placeholder of dicePlaceholders(source)) {
       if (sheet.mayBeText(placeholder)) issues.add(path, `{${placeholder}} is a computed field that can come to text, and a roll needs a number.`);
     }
   }
-  const initiative = definition.table?.initiative;
   if (initiative?.kind === 'field' && sheet.mayBeText(initiative.field)) {
-    issues.add(['table', 'initiative', 'field'], 'This names a computed field that can come to text, and initiative needs a number.');
+    issues.add(initiativePath, 'This names a computed field that can come to text, and initiative needs a number.');
   }
-  return issues.found.length > 0 ? { ok: false, issues: issues.found } : { ok: true, sheet };
 }

@@ -9228,10 +9228,23 @@ paths:
                     stat block, as stored JSON, may be at most 64 KB
                     (65,536 characters); a larger one answers 400 (`Stat
                     block is too large`).
+                    `values`, an object of an installed package's creature parts by
+                    id, is kept only when the stat block's `gameSystem` names a
+                    package the server holds with a `creatures` block, each value
+                    held to its part and anything the package does not name dropped;
+                    otherwise it answers 400 (`statBlock.values: A stat block holds
+                    values only when it names an installed game system that
+                    describes creatures.`).
                 gameSystem:
                   type: string
-                  enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                   nullable: true
+                  description: >
+                    `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, null, or the
+                    id of the installed package the campaign is on, enabled or
+                    disabled. Another installed package answers 400 (`A
+                    creature can name a game system an administrator installed
+                    only when it is its campaign's own.`); any other value 400
+                    (`gameSystem: CozyVTT does not support that game system.`).
                 challengeRating:
                   type: string
                   maxLength: 10
@@ -9377,10 +9390,23 @@ paths:
                     stat block, as stored JSON, may be at most 64 KB
                     (65,536 characters); a larger one answers 400 (`Stat
                     block is too large`).
+                    `values`, an object of an installed package's creature parts by
+                    id, is kept only when the stat block's `gameSystem` names a
+                    package the server holds with a `creatures` block, each value
+                    held to its part and anything the package does not name dropped;
+                    otherwise it answers 400 (`statBlock.values: A stat block holds
+                    values only when it names an installed game system that
+                    describes creatures.`).
                 gameSystem:
                   type: string
-                  enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
                   nullable: true
+                  description: >
+                    `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, null, or the
+                    id of the installed package the campaign is on, enabled or
+                    disabled. Another installed package answers 400 (`A
+                    creature can name a game system an administrator installed
+                    only when it is its campaign's own.`); any other value 400
+                    (`gameSystem: CozyVTT does not support that game system.`).
                 challengeRating:
                   type: string
                   maxLength: 10
@@ -9512,7 +9538,10 @@ paths:
         belonging to another campaign answers 404. A creature stored before
         the token-picture rule whose `imageUrl` names an asset that is not a
         token picture (type TOKEN) is not copied: 400 (`The token image must
-        be a token picture from the asset library.`).
+        be a token picture from the asset library.`). The stat block is
+        checked as one sent to the create route: the copy holds what that
+        check keeps, and one the check refuses (such as one stored before a
+        check existed) is copied as it is stored, without `values`.
       operationId: duplicateCreature
       security:
         - cookieAuth: []
@@ -14737,6 +14766,15 @@ components:
             unknown keys are kept, and more answer 400. The whole stat block,
             as stored JSON, may be at most 64 KB (65,536 characters); a larger
             one answers 400 (`Stat block is too large`).
+            `values`, an object of an installed package's creature parts by
+            id, is kept only when the stat block's `gameSystem` names a
+            package the server holds with a `creatures` block, each value
+            held to its part and anything the package does not name dropped;
+            otherwise it answers 400. On the map's token routes the message is
+            `Invalid token statBlock (values): A stat block holds values only
+            when it names an installed game system that describes
+            creatures.`; on the token template routes it starts
+            `statBlock.values: ` instead.
         creatureTemplateId:
           type: string
           format: uuid
@@ -14804,9 +14842,8 @@ components:
           type: string
         gameSystem:
           type: string
-          enum: [FIFTH_EDITION, FANTASY_D20, HORROR_D100]
           nullable: true
-          description: "null means system-agnostic: the creature is included regardless of which gameSystem a listing filters by. A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration."
+          description: "`FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, or the id of the installed package the creature's campaign is on. null means system-agnostic: the creature is included regardless of which gameSystem a listing filters by. A row that held the value of an unreleased game system before 1.7.0 has none since that version's migration."
         source:
           type: string
           enum: [srd, custom]
@@ -14830,6 +14867,8 @@ components:
             `speed`, `abilities`, `traits`, `actions`. `hpMax` seeds the hit points
             of tokens placed from this creature (defaults to 10 when absent, as on
             stat blocks saved before hit points were tracked).
+            A package creature's stat block also carries `values`, its parts by
+            the ids of the package's `creatures` block.
         size:
           type: object
           properties:

@@ -24,6 +24,8 @@ export const STAT_BLOCK_LIMITS = {
   maxAlignmentLength: 100,
   /** The longest challenge rating. */
   maxChallengeRatingLength: 10,
+  /** The most hit points a stat block may give a creature. */
+  maxHitPoints: 99_999,
   /** The longest hit dice, such as "2d6". */
   maxHitDiceLength: 50,
   /** The longest speed. */

@@ -10,12 +10,16 @@ import { definitionChecksum, readSystemPackage } from '../../validators/systemPa
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { packageEntry } from '../packageEntry';
-import { SHEET_SCHEMA_CACHE_MAX, buildSheetSchema, sheetSchemaCacheSize, sheetSchemaOf } from '../packageSchema';
+import {
+  SHEET_SCHEMA_CACHE_MAX, buildCreatureValuesSchema, buildSheetSchema, creatureValuesSchemaCacheSize, creatureValuesSchemaOf,
+  sheetSchemaCacheSize, sheetSchemaOf,
+} from '../packageSchema';
+import { fullCreaturesPackage } from '../../validators/systemPackage/__fixtures__/maximalPackages';
 import { builtInEntries } from '../registry';
 import { SHEET_CHROME } from '../../validators/game-systems/sheetChrome';
 import { sheetCharacterNameSchema, sheetShortTextSchema } from '../../validators/game-systems/sheetText';
 import {
-  FLEXIBLE_MAX_ROWS, PACKAGE_MAX_BYTES, SHEET_ID_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX,
+  FLEXIBLE_MAX_ROWS, PACKAGE_MAX_BYTES, PACKAGE_MAX_CREATURE_FIELDS, PACKAGE_MAX_CREATURE_FIXED_ROWS, PACKAGE_MAX_CREATURE_ROWS, SHEET_ID_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX,
 } from '../../validators/game-systems/sheetLimits';
 import { PACKAGE_SHEET_NUMBER_MAX, packageNumberBounds, packageNumberFits } from '../../utils/rules/packageSheet';
 
@@ -444,6 +448,104 @@ describe('the sheet schema built from a package', () => {
       expect(Date.now() - started).toBeLessThan(CHECK_MS);
       expect(result.success).toBe(true);
       expect(result.data).toEqual(sheet);
+    });
+  });
+});
+
+describe('the schema of a creature\'s values built from a package', () => {
+  const values = buildCreatureValuesSchema(definition);
+  if (values === null) throw new Error('the example has creatures');
+
+  /** A creature of the example with every part filled in. */
+  const creature = { grit: 60, knack: 45, nerve: 300, knacks: [{ id: 'a', knack_name: 'Climb', value: 70 }, { id: 'b' }] };
+
+  it('takes each number within its own bounds: a creature\'s 60 where the block allows 300, a character\'s bound not counted', () => {
+    expect(stored(creature, values)).toEqual(creature);
+    // The sheet's Grit stops at 99; the creature's at 300.
+    expect(refusedAt({ grit: 60 })).toEqual([]);
+    expect(refusedAt({ grit: 150 })).toEqual(['grit']);
+    expect(refusedAt({ grit: 150 }, values)).toEqual([]);
+    expect(refusedAt({ grit: 301, knack: 0, nerve: 50.5 }, values)).toEqual(['grit', 'knack', 'nerve']);
+    expect(refusedAt({ knacks: [{ id: 'a', value: 1000 }] }, values)).toEqual(['knacks.0.value']);
+  });
+
+  it('takes every key as optional, and only an object as values', () => {
+    expect(stored({}, values)).toEqual({});
+    for (const odd of [null, 'grit', 7, [], true]) expect(values.safeParse(odd).success).toBe(false);
+  });
+
+  it('never stores a computed field, a key no part of the creature has, a part of the sheet, or the keys every sheet carries', () => {
+    expect(stored({ ...creature, knack_tens: 4, heft: 3, luck: 5, story: 'x', themeColor: '#336699', playerName: 'Ines' }, values)).toEqual(creature);
+  });
+
+  it('keeps nothing under a key named for what every object has, and leaves the values\' prototype alone', () => {
+    const hostile = JSON.parse('{"__proto__": {"grit": 1}, "constructor": {"prototype": {"grit": 2}}, "nerve": 50}') as unknown;
+    const kept = stored(hostile, values) as Record<string, unknown>;
+    expect(kept).toEqual({ nerve: 50 });
+    expect(Object.getPrototypeOf(kept)).toBe(Object.prototype);
+    expect(Object.keys(kept)).toEqual(['nerve']);
+    expect(({} as Record<string, unknown>).grit).toBeUndefined();
+  });
+
+  it(`holds a table whose rows the GM adds to ${PACKAGE_MAX_CREATURE_ROWS} rows`, () => {
+    const rows = (count: number) => ({ knacks: Array.from({ length: count }, (_, index) => ({ id: `row-${index}`, value: 1 })) });
+    expect(refusedAt(rows(PACKAGE_MAX_CREATURE_ROWS), values)).toEqual([]);
+    expect(refusedAt(rows(PACKAGE_MAX_CREATURE_ROWS + 1), values)).toEqual(['knacks']);
+  });
+
+  it('is none for a package without creatures', () => {
+    const { definition: without } = packageWith((pkg) => { delete pkg.creatures; });
+    expect(creatureValuesSchemaOf(without)).toBeNull();
+    expect(buildCreatureValuesSchema(without)).toBeNull();
+  });
+
+  it('is kept by the checksum of the package: the same object for the same package, another for another, the cache bounded', () => {
+    expect(buildCreatureValuesSchema(exampleCopy() as unknown as SystemPackage)).toBe(values);
+    const other = packageWith((pkg) => put(pkg, 'creatures.sections.0.fields.0.max', 50)).definition;
+    const otherValues = buildCreatureValuesSchema(other);
+    expect(otherValues).not.toBe(values);
+    expect(otherValues?.safeParse({ grit: 60 }).success).toBe(false);
+    for (let index = 0; index < SHEET_SCHEMA_CACHE_MAX * 2; index++) {
+      buildCreatureValuesSchema(packageWith((pkg) => put(pkg, 'version', `4.0.${index}`)).definition);
+      expect(creatureValuesSchemaCacheSize()).toBeLessThanOrEqual(SHEET_SCHEMA_CACHE_MAX);
+    }
+  });
+
+  describe('at the size of the largest creatures', () => {
+    const BUILD_MS = 500;
+    const CHECK_MS = 1000;
+
+    function largest(): SystemPackage {
+      const result = readSystemPackage(fullCreaturesPackage('full-creatures'));
+      if (!result.ok) throw new Error(`refused: ${JSON.stringify(result.issues)}`);
+      return result.definition;
+    }
+
+    it(`builds the schema of ${PACKAGE_MAX_CREATURE_FIELDS} fields and tables full of fixed rows within ${BUILD_MS} ms`, () => {
+      const large = largest();
+      creatureValuesSchemaOf(large);
+      const started = Date.now();
+      const built = creatureValuesSchemaOf(large);
+      expect(Date.now() - started).toBeLessThan(BUILD_MS);
+      expect(built).not.toBeNull();
+    });
+
+    it(`checks a full creature of it within ${CHECK_MS} ms, and stores it unchanged`, () => {
+      const by = creatureValuesSchemaOf(largest());
+      if (by === null) throw new Error('no schema');
+      const filledValues: Record<string, unknown> = {};
+      const kinds = [5, null, 'text', true, 'o1'];
+      for (let index = 0; index < PACKAGE_MAX_CREATURE_FIELDS; index++) if (index % 5 !== 1) filledValues[`f${index}`] = kinds[index % 5];
+      const row = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`c${index}`, 7]));
+      for (let table = 0; table < 19; table++) {
+        filledValues[`t${table}`] = Object.fromEntries(Array.from({ length: PACKAGE_MAX_CREATURE_FIXED_ROWS }, (_, index) => [`r${index}`, row]));
+      }
+      by.safeParse(filledValues);
+      const started = Date.now();
+      const result = by.safeParse(filledValues);
+      expect(Date.now() - started).toBeLessThan(CHECK_MS);
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual(filledValues);
     });
   });
 });
