@@ -140,14 +140,20 @@ const CAMPAIGNS: ReadonlyArray<[string, string | null, string[] | null, string |
   ['Horror d100', 'HORROR_D100', null, null],
   ['no system', null, STANDARD, '2d20kh1+3'],
   ['a system CozyVTT does not know', 'SOMETHING_ELSE', STANDARD, '2d20kh1+3'],
-  ['an installed package that allows advantage', ADVANTAGE_PACKAGE, STANDARD, '2d20kh1+3'],
-  ['an installed package that does not', PLAIN_PACKAGE, null, '1d20+3'],
+  ['an installed package without creatures that allows advantage', ADVANTAGE_PACKAGE, STANDARD, '2d20kh1+3'],
+  ['an installed package without creatures that does not', PLAIN_PACKAGE, null, '1d20+3'],
 ];
 
-/** The value the campaign holds, with the package held as the page holds it once its definition has come. */
+/**
+ * The value the campaign holds, with the package held as the page holds it
+ * once its definition has come. It has no `creatures` block, so a stat
+ * block read as its own is rolled as no system's; a package creature's
+ * rolls are in packageCreatureRolls.test.tsx.
+ */
 function campaignSystem(given: string | null): string | null {
   if (given !== ADVANTAGE_PACKAGE && given !== PLAIN_PACKAGE) return given;
   const definition = examplePackage();
+  delete definition.creatures;
   definition.dice.advantage = given === ADVANTAGE_PACKAGE;
   holdListedSystems([exampleRow()]);
   holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);

@@ -767,14 +767,13 @@ describe('where a roll picker from the token menu opens', () => {
   });
 
   // A stat block is read as 5E's when the campaign's system gives no other
-  // rules: in a campaign with no system, one CozyVTT no longer supports, or
-  // an installed package, until the map learns a package's rules. Its roll
-  // modes are 5E's in the first two; a package's are its own, none until
-  // the page holds its definition (creatureRollModes.test.tsx).
+  // rules: in a campaign with no system, or one CozyVTT no longer supports,
+  // with 5E's roll modes. In an installed package's campaign it is read as
+  // the package's creature, which offers nothing to roll until the page
+  // holds the definition (packageCreatureRolls.test.tsx).
   it.each([
     ['no system', null, true],
     ['a system CozyVTT no longer supports', 'SOMETHING_ELSE', true],
-    ['an installed package', EXAMPLE_ID, false],
   ])("gives a creature's picker the 5E rolls in a campaign with %s", async (_case, gameSystem, rollMode) => {
     clearInstalledSystems();
     holdListedSystems([exampleRow()]);
@@ -786,6 +785,20 @@ describe('where a roll picker from the token menu opens', () => {
 
     expect(screen.queryByText('Roll mode') !== null).toBe(rollMode);
     expect(screen.getByRole('button', { name: 'DEX +2' })).toBeInTheDocument();
+    clearInstalledSystems();
+  });
+
+  it("gives a creature's picker nothing to roll from its stat block in a package campaign whose definition the page does not hold yet", async () => {
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
+    h.set({ gameSystem: EXAMPLE_ID });
+    render(<MapCanvas />);
+    show(goblin({ statBlock: { ac: 15, speed: '30 ft.', abilities: { str: 8, dex: 14, con: 10, int: 10, wis: 8, cha: 8 } } }));
+    rightClick(0, 19);
+    await choose('Roll...');
+
+    expect(screen.getByText('Nothing on this stat block can be rolled.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'DEX +2' })).toBeNull();
     clearInstalledSystems();
   });
 

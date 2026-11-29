@@ -72,7 +72,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
   if (rolls.length === 0) return null;
   return (
     <div>
-      <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-warm-gray bg-parchment/40">
+      <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-warm-gray bg-parchment/40 wrap-anywhere">
         {title}
       </div>
       {rolls.map((opt, i) => (
@@ -82,7 +82,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
           className={rollRow(compact)}
         >
           <Dices className="w-3 h-3 text-brand-ink shrink-0" />
-          <span className="flex-1">{opt.label}</span>
+          <span className="flex-1 min-w-0 wrap-anywhere">{opt.label}</span>
         </button>
       ))}
     </div>
@@ -108,8 +108,8 @@ export default function NpcRollPicker({
   const [mode, setMode] = useState<RollMode>('normal');
   const [modeOpen, setModeOpen] = useState(false);
   // Drawn again when the page comes to hold an installed package's
-  // definition, which its roll modes wait for.
-  useInstalledSystems();
+  // definition, which its creature's rolls and roll modes wait for.
+  const installed = useInstalledSystems();
 
   // The stat block's system decides what can be rolled from it, not just
   // how the buttons are labelled: a Horror d100 creature rolls 1d100
@@ -117,7 +117,8 @@ export default function NpcRollPicker({
   const rolledAs = statBlockSystem(gameSystem, token.statBlock);
   const rolls: CharacterRolls = useMemo(
     () => buildNpcRolls(token.statBlock ?? null, rolledAs),
-    [token.statBlock, rolledAs]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- installed is the version of the installed game systems the registry answers from: the rolls are read again when the page comes to hold the creature's package
+    [token.statBlock, rolledAs, installed]
   );
 
   const modes = creatureRollModes(rolledAs);
@@ -127,7 +128,8 @@ export default function NpcRollPicker({
     rolls.abilities.length > 0 ||
     rolls.skills.length > 0 ||
     rolls.savingThrows.length > 0 ||
-    rolls.combat.length > 0;
+    rolls.combat.length > 0 ||
+    (rolls.groups ?? []).some((group) => group.rolls.length > 0);
 
   // Position picker, flipping if needed
   useEffect(() => {
@@ -245,6 +247,10 @@ export default function NpcRollPicker({
             {/* Always empty for a creature — a stat block has no pool to spend —
                 but listed so the two pickers show the same categories. */}
             <Section title="Hit Dice"      rolls={rolls.hitDice}      onRoll={handleRollOption} compact={compact} />
+            {/* An installed package's creature rolls, under its sections' titles, which are drawn as text. */}
+            {(rolls.groups ?? []).map((group, index) => (
+              <Section key={index} title={group.title} rolls={group.rolls} onRoll={handleRollOption} compact={compact} />
+            ))}
           </div>
         )}
       </div>
