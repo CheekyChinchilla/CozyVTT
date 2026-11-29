@@ -14767,9 +14767,11 @@ components:
             id, is kept only when the stat block's `gameSystem` names a
             package the server holds with a `creatures` block, each value
             held to its part and anything the package does not name dropped;
-            otherwise it answers 400 (`statBlock.values: A stat block holds
-            values only when it names an installed game system that
-            describes creatures.`).
+            otherwise it answers 400. On the map's token routes the message is
+            `Invalid token statBlock (values): A stat block holds values only
+            when it names an installed game system that describes
+            creatures.`; on the token template routes it starts
+            `statBlock.values: ` instead.
         creatureTemplateId:
           type: string
           format: uuid

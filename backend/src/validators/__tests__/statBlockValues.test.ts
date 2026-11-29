@@ -12,6 +12,7 @@ import { bytesOf, exampleCopy } from '../systemPackage/__fixtures__/refused/case
 import type { JsonValue } from '../systemPackage/canonical';
 import { STAT_BLOCK_LIMITS } from '../statBlockLimits';
 import { LEGACY_GAME_SYSTEMS } from '../../legacy/gameSystemAliases';
+import { validateTokenShapes } from '../tokens';
 
 /** The example package with `change` made to it, as its registry entry. */
 function entryOf(change: (pkg: { [key: string]: JsonValue }) => void = () => {}) {
@@ -122,5 +123,14 @@ describe('a package creature\'s values in its stat block', () => {
       const plain = block({ gameSystem, notes: 'Lurks under the pier.', extra: 1 });
       expect(stored(plain)).toEqual(plain);
     }
+  });
+});
+
+describe('values refused on a token', () => {
+  it('are named in the token routes\' own words', () => {
+    expect(validateTokenShapes({ statBlock: block({ gameSystem: 'FIFTH_EDITION', values: { grit: 60 } }) }))
+      .toEqual({ ok: false, message: `Invalid token statBlock (values): ${STAT_BLOCK_VALUES_REFUSED}` });
+    const tooHigh = validateTokenShapes({ statBlock: block({ values: { grit: 301 } }) });
+    expect(tooHigh.ok ? '' : tooHigh.message).toMatch(/^Invalid token statBlock \(values\.grit\): /);
   });
 });
