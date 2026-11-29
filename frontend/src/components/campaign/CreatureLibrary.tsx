@@ -42,7 +42,10 @@ import {
 import { changeAbilitiesOrRating } from './npc-stat-blocks/statBlockProficiency';
 import { FANTASY_D20_ATTRIBUTE_LABELS, readAttributeModifiers } from './npc-stat-blocks/fantasyD20StatBlock';
 import PrintedSkillsEditor from './npc-stat-blocks/PrintedSkillsEditor';
-import { creatureModel, scoreLabel, withGameSystem } from './npc-stat-blocks/creatureModel';
+import { blankStatBlock, creatureModel, scoreLabel, statBlockEditing, withGameSystem } from './npc-stat-blocks/creatureModel';
+import PackageStatBlockEditor from './npc-stat-blocks/PackageStatBlockEditor';
+import StatBlockNotHeld from './npc-stat-blocks/StatBlockNotHeld';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import NumberField from '@/components/ui/NumberField';
 import { SCORE_BOX_CLASS } from './npc-stat-blocks/scoreBox';
 import { ABILITY_KEYS, CHALLENGE_RATINGS, type AbilityKey } from '@/utils/rules/fifthEdition';
@@ -111,7 +114,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // installed package, is one with none here: a creature takes a built-in system or none.
   const campaignSystem = playedBuiltInSystem(campaign?.gameSystem);
   // The stat block screens are handed the campaign's own system, and play a
-  // package as none, as the package's entry answers for its creatures.
+  // package as none until the page holds its creatures.
   const creatureSystem = campaign?.gameSystem ?? null;
 
   // ── Search & filter state ──
@@ -1010,9 +1013,19 @@ interface CreatureFormProps {
   onCancel: () => void;
 }
 
-function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, headingRef, onCreated, onEdited, onCancel }: CreatureFormProps) {
+function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature, asStep, headingRef, onCreated, onEdited, onCancel }: CreatureFormProps) {
   const isEdit = !!editingCreature;
   const sb = editingCreature?.statBlock;
+  // Drawn again when a package's definition arrives or is dropped.
+  useInstalledSystems();
+  // The system the stat block is edited as: its label's, else the
+  // campaign's (statBlockEditing). A creature of a package whose creatures
+  // the page holds is edited by the package's own editor, kept whole here;
+  // the stat block of one naming a package the page does not hold cannot be
+  // edited, and is saved exactly as stored with the creature's own fields.
+  const editing = statBlockEditing(campaignSystem, sb);
+  const gameSystem = editing.kind === 'system' ? editing.system : null;
+  const [packageBlock, setPackageBlock] = useState<NpcStatBlock | null>(sb ?? null);
 
   // ── Basic fields ──
   const [name, setName] = useState(editingCreature?.name ?? '');
@@ -1118,7 +1131,8 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
     // carry-forward below sees the current saves and skills. The stat block is
     // named for the campaign's game system, as the creature is.
     const source = withGameSystem({ ...sb, ...proficiencyFields }, gameSystem);
-    const statBlock = buildCreatureStatBlock({ ...source, level, ...(isFantasyD20 ? { attributeModifiers } : {}) }, {
+    const statBlock = editing.kind === 'notHeld' && sb !== undefined ? sb
+      : editing.kind === 'package' ? packageBlock ?? blankStatBlock(campaignSystem) : buildCreatureStatBlock({ ...source, level, ...(isFantasyD20 ? { attributeModifiers } : {}) }, {
       ac,
       hpMax,
       speed,
@@ -1141,9 +1155,15 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
 
     // A creature stored with a system this build does not know keeps it. The
     // form plays it as none, and sending that would store none in its place.
-    const keepStoredSystem = editingCreature?.gameSystem != null && !isGameSystem(editingCreature.gameSystem);
-    // The form edits a package's creature as one with no system, so it is saved as one.
-    const rowSystem = isGameSystem(gameSystem) ? gameSystem : null;
+    // A creature whose stat block cannot be edited here keeps it too.
+    const keepStoredSystem = editing.kind === 'notHeld'
+      || (editing.kind === 'system' && editingCreature?.gameSystem != null && !isGameSystem(editingCreature.gameSystem));
+    // A package's creature is saved under the package when that is the
+    // campaign's own, the only package the server takes on a creature, and
+    // with no system otherwise. One of a package without creatures is edited
+    // and saved as one with no system.
+    const packageRow = editing.kind === 'package' && editing.entry.id === campaignSystem ? editing.entry.id : null;
+    const rowSystem = editing.kind === 'package' ? packageRow : isGameSystem(gameSystem) ? gameSystem : null;
     const payload = {
       name: name.trim(),
       ...(keepStoredSystem ? {} : { gameSystem: rowSystem }),
@@ -1222,6 +1242,12 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
         emptyMessage="No token images yet. Upload one to get started."
       />
 
+      {editing.kind === 'package' && (
+        <PackageStatBlockEditor statBlock={packageBlock ?? blankStatBlock(campaignSystem)} onChange={setPackageBlock} entry={editing.entry} />
+      )}
+      {editing.kind === 'notHeld' && <StatBlockNotHeld id={editing.id} />}
+
+      {editing.kind === 'system' && (<>
       {/* Type & Alignment */}
       <div className="grid grid-cols-2 gap-2">
         <div>
@@ -1405,6 +1431,8 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
         )}
       </div>
 
+      </>)}
+
       {/* Disposition */}
       <div>
         <label className="text-[10px] text-stone-gray block mb-0.5">Disposition</label>
@@ -1433,6 +1461,7 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
       </div>
 
       {/* ── Advanced Stats (collapsible) ── */}
+      {editing.kind === 'system' && (
       <div className="border-t border-moss-green/10 pt-2">
         <button
           type="button"
@@ -1482,6 +1511,7 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
           </div>
         )}
       </div>
+      )}
 
       {/* Submit */}
       <div className="flex gap-2 pt-1">
@@ -1504,7 +1534,7 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
         </Button>
       </div>
 
-      {!isEdit && (
+      {!isEdit && editing.kind === 'system' && (
         <p className="text-[9px] text-stone-gray/50">
           Expand "Advanced Stats" to add traits, actions, and detailed stat block fields.
         </p>

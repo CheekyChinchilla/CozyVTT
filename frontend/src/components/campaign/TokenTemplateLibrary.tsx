@@ -29,6 +29,7 @@ import type { TokenTemplate, NpcStatBlock, Campaign } from '@/types';
 import { TokenType, AssetType, AssetScope, CampaignRole } from '@/types';
 import type { TokenDisplayMode } from '@/types';
 import StatBlockEditor from './npc-stat-blocks/StatBlockEditor';
+import { blankStatBlock, statBlockEditing } from './npc-stat-blocks/creatureModel';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -37,14 +38,6 @@ import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { cn } from '@/utils/cn';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
-
-function defaultStatBlockForNpc(): NpcStatBlock {
-  return {
-    ac: 10,
-    speed: '30 ft.',
-    abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
-  };
-}
 
 // ============================================
 // Props
@@ -427,6 +420,7 @@ function TemplateRow({
   onToggleCopyMenu,
   onCopyToCampaign,
 }: TemplateRowProps) {
+  const { campaign } = useCampaign();
   const typeColors: Record<string, string> = {
     object: 'bg-warning/10 text-warning-ink',
     npc: 'bg-danger/10 text-danger-ink',
@@ -529,8 +523,8 @@ function TemplateRow({
             </button>
           </div>
 
-          {/* Details */}
-          {template.statBlock && (
+          {/* Details: a package creature keeps AC and speed only at values it never shows. */}
+          {template.statBlock && statBlockEditing(campaign?.gameSystem, template.statBlock as NpcStatBlock).kind === 'system' && (
             <div className="glass-panel p-2 text-[10px] text-stone-gray space-y-0.5">
               <div>AC {(template.statBlock as NpcStatBlock).ac} &middot; Speed {(template.statBlock as NpcStatBlock).speed}</div>
             </div>
@@ -856,7 +850,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
           <button
             type="button"
             onClick={() => {
-              if (!statBlock) setStatBlock(defaultStatBlockForNpc());
+              if (!statBlock) setStatBlock(blankStatBlock(campaign?.gameSystem));
               setShowStatBlock((prev) => !prev);
             }}
             className="flex items-center gap-1 w-full text-left py-1 text-[10px] font-semibold text-brand-ink uppercase tracking-wide hover:text-brand-ink/80 transition-colors"

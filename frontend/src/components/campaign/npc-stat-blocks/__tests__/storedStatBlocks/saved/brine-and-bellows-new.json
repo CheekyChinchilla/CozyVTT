@@ -1,0 +1,19 @@
+{
+  "gameSystem": "brine-and-bellows",
+  "ac": 0,
+  "speed": "",
+  "abilities": {
+    "str": 10,
+    "dex": 10,
+    "con": 10,
+    "int": 10,
+    "wis": 10,
+    "cha": 10
+  },
+  "values": {
+    "grit": 60,
+    "knack": 50,
+    "nerve": 50
+  },
+  "hpMax": 11
+}

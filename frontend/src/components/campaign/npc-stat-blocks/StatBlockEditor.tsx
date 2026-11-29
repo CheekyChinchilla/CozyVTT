@@ -4,7 +4,15 @@
 /**
  * StatBlockEditor
  * GM inline editor for NPC stat blocks. Provides a compact form to edit
- * all stat block fields. Used inside the NpcQuickEditor panel.
+ * all stat block fields. Used inside the NpcQuickEditor panel and the token
+ * templates' form.
+ *
+ * A stat block is edited as the system it is read as: the one its label
+ * names, else the campaign's (statBlockEditing). A creature of an installed
+ * package whose creatures the page holds is edited by
+ * PackageStatBlockEditor; one naming a package whose definition the page
+ * does not hold is shown read-only, since any other editor would write
+ * over its values.
  */
 
 import { useState, useCallback } from 'react';
@@ -14,7 +22,10 @@ import { ABILITY_KEYS, CHALLENGE_RATINGS } from '@/utils/rules/fifthEdition';
 import ProficiencyEditor from './ProficiencyEditor';
 import FantasyD20ProficiencyEditor from './FantasyD20ProficiencyEditor';
 import PrintedSkillsEditor from './PrintedSkillsEditor';
-import { creatureModel, scoreLabel, withGameSystem } from './creatureModel';
+import { creatureModel, scoreLabel, statBlockEditing, withGameSystem } from './creatureModel';
+import PackageStatBlockEditor from './PackageStatBlockEditor';
+import StatBlockNotHeld from './StatBlockNotHeld';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import NumberField from '@/components/ui/NumberField';
 import { SCORE_BOX_CLASS } from './scoreBox';
 import { changeAbilitiesOrRating } from './statBlockProficiency';
@@ -25,21 +36,35 @@ interface StatBlockEditorProps {
   statBlock: NpcStatBlock;
   onChange: (updated: NpcStatBlock) => void;
   /**
-   * The campaign's game system. Decides how this stat block is interpreted:
-   * 5E derives saves and skills from ability scores and Challenge Rating,
-   * Fantasy d20 stores printed modifiers against a creature Level, and Horror
-   * d100 stores its scores and skills as typed (creatureModel); with no
-   * system, or one CozyVTT does not know, it edits as 5E does and leaves the
-   * stat block unnamed. Every change names the stat block for a system
-   * CozyVTT ships, which sets the bounds the server keeps on its scores and
-   * skills.
+   * The campaign's game system. With the stat block's own label it decides
+   * the system the stat block is edited as (statBlockEditing), and so how it
+   * is interpreted: 5E derives saves and skills from ability scores and
+   * Challenge Rating, Fantasy d20 stores printed modifiers against a
+   * creature Level, Horror d100 stores its scores and skills as typed, and a
+   * package with a `creatures` block keeps its creature's own parts
+   * (creatureModel); with no system, or one CozyVTT does not know, it edits
+   * as 5E does and leaves the stat block unnamed. Every change names the
+   * stat block for that system, which sets the bounds the server keeps on
+   * its scores, skills and values.
    */
   gameSystem: string | null;
 }
 
 type ActionEntry = { name: string; description: string };
 
-export default function StatBlockEditor({
+export default function StatBlockEditor({ statBlock, onChange, gameSystem }: StatBlockEditorProps) {
+  // Drawn again when a package's definition arrives or is dropped.
+  useInstalledSystems();
+  const editing = statBlockEditing(gameSystem, statBlock);
+  switch (editing.kind) {
+    case 'package': return <PackageStatBlockEditor statBlock={statBlock} onChange={onChange} entry={editing.entry} />;
+    case 'notHeld': return <StatBlockNotHeld id={editing.id} />;
+    case 'system': return <BuiltInStatBlockEditor statBlock={statBlock} onChange={onChange} gameSystem={editing.system} />;
+  }
+}
+
+/** The editor of a stat block of a system CozyVTT ships, or none, edited as `gameSystem`. */
+function BuiltInStatBlockEditor({
   statBlock,
   onChange: onChangeProp,
   gameSystem,

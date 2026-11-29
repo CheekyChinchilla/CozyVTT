@@ -16,10 +16,11 @@ import type { PackageSheet } from '@/utils/rules/packageSheet';
 
 /**
  * How a system writes a creature's numbers: worked out from its scores,
- * printed against a level, or stored as typed. What each means for the
+ * printed against a level, stored as typed, or kept as the parts an
+ * installed package's `creatures` block lays out. What each means for the
  * creature editors is in components/campaign/npc-stat-blocks/creatureModel.ts.
  */
-export type CreatureModel = 'derived' | 'fantasyD20' | 'printed';
+export type CreatureModel = 'derived' | 'fantasyD20' | 'printed' | 'package';
 
 /** The classes a system's badge is drawn in. */
 export interface SystemTint {
