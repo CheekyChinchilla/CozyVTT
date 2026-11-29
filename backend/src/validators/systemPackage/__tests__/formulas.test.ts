@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { REFUSED, bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { buildCreatureSheet } from '../../../utils/rules/packageCreatures';
 import { buildPackageSheet } from '../../../utils/rules/packageSheet';
 import type { SystemPackage } from '../schema';
 import { checkFormulas } from '../formulas';
@@ -257,19 +258,25 @@ describe('a placeholder the reader accepts, and one the sheet gives a number for
   });
 
   it('in every refused case that names a placeholder the reader does not know, the sheet gives it no number', () => {
+    // A creature of the example with every number filled, for a placeholder in a creature's roll.
+    const creature = { grit: 60, knack: 60, nerve: 60, knacks: [{ id: 'row-a', knack_name: 'Climb', value: 50 }] };
     let seen = 0;
     for (const refused of REFUSED) {
-      const named = refused.issues.map((issue) => /^\{(.*)\} names no /.exec(issue.reason)?.[1]).filter((name): name is string => name !== undefined);
-      if (named.length === 0) continue;
+      if (!refused.issues.some((issue) => /^\{(.*)\} names no /.test(issue.reason))) continue;
       const pkg = JSON.parse(refused.bytes.toString('utf8')) as SystemPackage;
-      const built = buildPackageSheet(pkg);
-      if (!built.ok) continue;
-      for (const placeholder of named) {
+      for (const issue of refused.issues) {
+        const placeholder = /^\{(.*)\} names no /.exec(issue.reason)?.[1];
+        if (placeholder === undefined) continue;
+        const ofCreature = issue.path.startsWith('creatures.');
+        const built = ofCreature ? buildCreatureSheet(pkg) : buildPackageSheet(pkg);
+        if (built === null || !built.ok) continue;
         seen += 1;
-        const row = /sections\.(\d+)\.rowRoll/.exec(refused.issues[0].path);
-        const table = row ? pkg.sheet.sections[Number(row[1])].id : undefined;
+        const sections = ofCreature ? pkg.creatures?.sections ?? [] : pkg.sheet.sections;
+        const row = /sections\.(\d+)\.rowRoll/.exec(issue.path);
+        const table = row ? sections[Number(row[1])].id : undefined;
         const rowId = table === 'trades' ? 'caulk' : 'row-a';
-        expect([refused.name, placeholder, built.sheet.placeholder(placeholder, full, table ? { table, row: rowId } : undefined)]).toEqual([refused.name, placeholder, null]);
+        const value = built.sheet.placeholder(placeholder, ofCreature ? creature : full, table ? { table, row: rowId } : undefined);
+        expect([refused.name, placeholder, value]).toEqual([refused.name, placeholder, null]);
       }
     }
     expect(seen).toBeGreaterThan(8);

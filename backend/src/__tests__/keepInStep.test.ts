@@ -248,6 +248,8 @@ import { HorrorD100SheetSchema } from '../validators/game-systems/horrorD100Shee
 import { PACKAGE_FIELD_ID_PATTERN, PACKAGE_NUMBER_MAX } from '../validators/game-systems/sheetLimits';
 import { PACKAGE_ISSUES_LISTED } from '../validators/systemPackage';
 import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX } from '../utils/rules/packageSheet';
+import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
+import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
 
 const root = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -1405,7 +1407,25 @@ describe('a game system package, as both projects describe it', () => {
       .toBe(`import { describe, it, expect } from 'vitest';\n${read('backend/src/utils/__tests__/packageSheet.test.ts')}`);
   });
 
+  it('has its creatures read by the same file in the browser and on the server', () => {
+    expect(read('frontend/src/utils/rules/packageCreatures.ts')).toBe(read('backend/src/utils/rules/packageCreatures.ts'));
+  });
+
+  it('has that file import the package\'s sheet, initiative and type and the initiative answer alone, by paths both projects have', () => {
+    const source = read('backend/src/utils/rules/packageCreatures.ts');
+    const imports = [...source.matchAll(/^import\b[^;]*?from '([^']+)';/gms)].map((match) => match[1]);
+    expect([...new Set(imports)].sort()).toEqual(['./initiative', './packageDefinition', './packageInitiative', './packageSheet']);
+    expect(source).toMatch(/^import type \{ InitiativeResolution \} from '\.\/initiative';$/m);
+    expect(source).not.toMatch(/\brequire\(|\bimport\(/);
+  });
+
+  it('answers to the same creature tests in both, the frontend\'s under one line importing Vitest', () => {
+    expect(read('frontend/src/utils/__tests__/packageCreatures.test.ts'))
+      .toBe(`import { describe, it, expect } from 'vitest';\n${read('backend/src/utils/__tests__/packageCreatures.test.ts')}`);
+  });
+
   it('holds the numbers the shared file cannot import to the ones they repeat', () => {
+    expect(CREATURE_HIT_POINTS_MAX).toBe(STAT_BLOCK_LIMITS.maxHitPoints);
     expect(PACKAGE_SHEET_NUMBER_MAX).toBe(PACKAGE_NUMBER_MAX);
     expect(PACKAGE_SHEET_ISSUES_LISTED).toBe(PACKAGE_ISSUES_LISTED);
     expect(PACKAGE_FIELD_ID_PATTERN.test('a'.repeat(PACKAGE_SHEET_ID_MAX))).toBe(true);

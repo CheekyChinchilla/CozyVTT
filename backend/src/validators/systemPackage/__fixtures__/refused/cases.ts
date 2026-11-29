@@ -127,6 +127,10 @@ const TEXT_IN_DICE = (id: string) => `{${id}} is a computed field that can come 
 const FIELDS = 'sheet.sections.1.fields';
 const TRADES = 'sheet.sections.4';
 const TOOLS = 'sheet.sections.5';
+const CREATURE_FIELDS = 'creatures.sections.0.fields';
+const CREATURE_TABLE = 'creatures.sections.1';
+const CREATURE_FIELD_TYPE = 'A creature\'s field must be one of: text, number, boolean, select, computed.';
+const CREATURE_HIT_POINTS = 'A creature\'s maximum hit points are a whole number from 1 to 99,999, or an object holding a formula.';
 
 /** Each built-in system's value, and each older value of one, in three letter cases. */
 const builtInIds: RefusedCase[] = [...SUPPORTED_GAME_SYSTEMS, ...Object.keys(LEGACY_GAME_SYSTEMS), RETIRED_GAME_SYSTEM].flatMap((value, index) => [
@@ -324,10 +328,10 @@ export const REFUSED: RefusedCase[] = [
     [`${TOOLS}.columns`, 'This list can hold at most 50 entries.'],
   ]),
   changed('2,001 formulas', (pkg) => {
-    // The example has 14 fields in its groups and 10 formulas. 986 fields with a formula and a target each
-    // fill the fields and bring the formulas to 1,982; 19 tables with a target for their rows make 2,001.
+    // The example has 14 fields in its groups and 10 formulas, and its creatures 5 more. 986 fields with a formula
+    // and a target each fill the fields and bring the formulas to 1,987; 14 tables with a target for their rows make 2,001.
     push(pkg, FIELDS, ...times(986, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
-    push(pkg, 'sheet.sections', ...times(19, (i) => ({
+    push(pkg, 'sheet.sections', ...times(14, (i) => ({
       id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
       columns: [{ id: 'value', label: 'Value', type: 'number' }],
       rowRoll: { dice: '1d6', target: 'value' },
@@ -834,6 +838,148 @@ export const REFUSED: RefusedCase[] = [
   ]),
   changed('a maximum that can be text', (pkg) => put(pkg, 'sheet.sections.3.max.formula', 'if(grit > 50, strain_level, 5)'), [
     ['sheet.sections.3.max.formula', 'This formula can come to text, and a maximum is a number.'],
+  ]),
+
+  // ── Creatures: a small sheet of their own ──────────────────────────────
+  changed('a creature field that is a resource', (pkg) => put(pkg, `${CREATURE_FIELDS}.2`, { id: 'nerve', label: 'Nerve', type: 'resource', max: 5 }), [
+    [`${CREATURE_FIELDS}.2.type`, CREATURE_FIELD_TYPE],
+  ]),
+  changed('a creature field that is a long text', (pkg) => put(pkg, `${CREATURE_FIELDS}.2`, { id: 'nerve', label: 'Nerve', type: 'longtext' }), [
+    [`${CREATURE_FIELDS}.2.type`, CREATURE_FIELD_TYPE],
+  ]),
+  changed('a creature section that is a list', (pkg) => push(pkg, 'creatures.sections', { id: 'loot', type: 'list', title: 'Loot' }), [
+    ['creatures.sections.2.type', 'A creature\'s section must be one of: group, table.'],
+  ]),
+  changed('a creature section that is a resource', (pkg) => push(pkg, 'creatures.sections', { id: 'wounds', type: 'resource', title: 'Wounds' }), [
+    ['creatures.sections.2.type', 'A creature\'s section must be one of: group, table.'],
+  ]),
+  changed('a creature field for the GM only', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.gmOnly`, true), [[`${CREATURE_FIELDS}.0.gmOnly`, UNKNOWN_KEY]]),
+  changed('a creature table for the GM only', (pkg) => put(pkg, `${CREATURE_TABLE}.gmOnly`, true), [[`${CREATURE_TABLE}.gmOnly`, UNKNOWN_KEY]]),
+  changed('an unknown key in the creatures block', (pkg) => put(pkg, 'creatures.armour', 3), [['creatures.armour', UNKNOWN_KEY]]),
+  changed('an unknown key in a creature\'s hit points', (pkg) => put(pkg, 'creatures.hitPoints.temporary', true), [['creatures.hitPoints.temporary', UNKNOWN_KEY]]),
+  changed('a forbidden key in the creatures block', (pkg) => put(pkg, 'creatures.constructor', 1), [['creatures.constructor', FORBIDDEN_KEY]]),
+  changed('creatures with no sections', (pkg) => put(pkg, 'creatures.sections', []), [['creatures.sections', 'This list needs at least 1 entry.']]),
+  changed('creatures that are no object', (pkg) => put(pkg, 'creatures', [1]), [['creatures', 'This must be an object.']]),
+  changed('a list of names the stat block has none of', (pkg) => put(pkg, 'creatures.texts.0.list', 'spells'), [
+    ['creatures.texts.0.list', 'This must be one of: traits, actions, bonusActions, reactions, legendaryActions.'],
+  ]),
+  changed('a list of names used twice', (pkg) => put(pkg, 'creatures.texts.1.list', 'traits'), [
+    ['creatures.texts.1.list', 'An earlier entry names this list.'],
+  ]),
+  changed('a list of names with a blank title', (pkg) => put(pkg, 'creatures.texts.0.title', ' '), [['creatures.texts.0.title', 'This cannot be blank.']]),
+  changed('6 lists of names', (pkg) => put(pkg, 'creatures.texts', times(6, (i) => ({ list: 'traits', title: `List ${i}` }))), [
+    ['creatures.texts', 'This list can hold at most 5 entries.'],
+  ]),
+  changed('21 creature sections', (pkg) => push(pkg, 'creatures.sections', ...times(19, (i) => ({
+    id: `more_${i}`, type: 'group', title: 'More', fields: [{ id: `more_field_${i}`, label: 'More', type: 'text' }],
+  }))), [['creatures.sections', 'This list can hold at most 20 entries.']]),
+  changed('201 creature fields', (pkg) => {
+    push(pkg, CREATURE_FIELDS, ...times(150, (i) => ({ id: `more_${i}`, label: 'More', type: 'text' })));
+    push(pkg, 'creatures.sections', { id: 'yet_more', type: 'group', title: 'More', fields: times(47, (i) => ({ id: `yet_more_${i}`, label: 'More', type: 'text' })) });
+  }, [['creatures.sections', 'A package\'s creatures can have 200 fields; this one\'s have 201.']]),
+  changed('a creature group of 201 fields', (pkg) => push(pkg, CREATURE_FIELDS, ...times(197, (i) => ({ id: `more_${i}`, label: 'More', type: 'text' }))), [
+    [CREATURE_FIELDS, 'This list can hold at most 200 entries.'],
+  ]),
+  changed('a creature table of 11 columns', (pkg) => put(pkg, `${CREATURE_TABLE}.columns`, times(11, (i) => ({ id: `column_${i}`, label: 'Column', type: 'text' }))), [
+    [`${CREATURE_TABLE}.columns`, 'This list can hold at most 10 entries.'],
+  ]),
+  changed('a creature table of 101 fixed rows', (pkg) => {
+    put(pkg, `${CREATURE_TABLE}.rows`, 'fixed');
+    put(pkg, `${CREATURE_TABLE}.columns.0.type`, 'label');
+    put(pkg, `${CREATURE_TABLE}.fixedRows`, times(101, (i) => ({ id: `knack_${i}`, labels: { knack_name: 'Knack' } })));
+  }, [[`${CREATURE_TABLE}.fixedRows`, 'This list can hold at most 100 entries.']]),
+  changed('a creature table with fixed rows and none listed', (pkg) => {
+    put(pkg, `${CREATURE_TABLE}.rows`, 'fixed');
+    put(pkg, `${CREATURE_TABLE}.columns.0.type`, 'label');
+  }, [[`${CREATURE_TABLE}.fixedRows`, 'A table with fixed rows lists at least one row in fixedRows.']]),
+  changed('5,006 options over the sheet\'s selects and the creatures\'', (pkg) => {
+    push(pkg, FIELDS, ...times(24, (i) => ({
+      id: `choice_${i}`, label: 'Choice', type: 'select', options: times(200, (option) => ({ id: `option_${option}`, label: 'Option' })),
+    })));
+    push(pkg, CREATURE_FIELDS, { id: 'choice', label: 'Choice', type: 'select', options: times(200, (option) => ({ id: `option_${option}`, label: 'Option' })) });
+  }, [['sheet', 'A package can have 5,000 select options; this one has 5,006.']]),
+  changed('2,001 formulas over the sheet\'s and the creatures\'', (pkg) => {
+    // 986 fields with a formula and a target each bring the sheet to 1,982 and the package to 1,987; 14 creature tables with a target for their rows make 2,001.
+    push(pkg, FIELDS, ...times(986, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    push(pkg, 'creatures.sections', ...times(14, (i) => ({
+      id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
+      columns: [{ id: 'cell', label: 'Cell', type: 'number' }],
+      rowRoll: { dice: '1d6', target: 'cell' },
+    })));
+  }, [['sheet', 'A package can have 2,000 formulas; this one has 2,001.']]),
+  changed('a creature\'s maximum hit points of 0', (pkg) => put(pkg, 'creatures.hitPoints.max', 0), [['creatures.hitPoints.max', 'This can be no less than 1.']]),
+  changed('a creature\'s maximum hit points past what a stat block holds', (pkg) => put(pkg, 'creatures.hitPoints.max', 100_000), [
+    ['creatures.hitPoints.max', 'This can be at most 99,999.'],
+  ]),
+  changed('a creature\'s maximum hit points that are text', (pkg) => put(pkg, 'creatures.hitPoints.max', 'ten'), [['creatures.hitPoints.max', CREATURE_HIT_POINTS]]),
+  changed('a creature\'s maximum hit points with a fraction', (pkg) => put(pkg, 'creatures.hitPoints.max', 9.5), [['creatures.hitPoints.max', CREATURE_HIT_POINTS]]),
+  changed('a creature\'s hit points with a blank label', (pkg) => put(pkg, 'creatures.hitPoints.label', ''), [['creatures.hitPoints.label', 'This cannot be empty.']]),
+  changed('duplicate id: two creature fields', (pkg) => put(pkg, `${CREATURE_FIELDS}.2.id`, 'grit'), [
+    [`${CREATURE_FIELDS}.2.id`, `The id "grit" is already used at ${CREATURE_FIELDS}.0.id.`],
+  ]),
+  changed('duplicate id: a creature section and a creature field', (pkg) => put(pkg, `${CREATURE_TABLE}.id`, 'nerve'), [
+    [`${CREATURE_TABLE}.id`, `The id "nerve" is already used at ${CREATURE_FIELDS}.2.id.`],
+  ]),
+  changed('duplicate id: a creature field and a lookup', (pkg) => {
+    put(pkg, `${CREATURE_FIELDS}.2.id`, 'strain_table');
+    put(pkg, 'creatures.hitPoints.max.formula', 'floor(grit / 10)');
+  }, [['lookups.strain_table', `The id "strain_table" is already used at ${CREATURE_FIELDS}.2.id.`]]),
+  changed('duplicate id: a creature column and a creature field', (pkg) => {
+    put(pkg, `${CREATURE_TABLE}.columns.1.id`, 'grit');
+    put(pkg, `${CREATURE_TABLE}.rowRoll.target`, 'grit');
+  }, [[`${CREATURE_TABLE}.columns.1.id`, `The id "grit" is already used at ${CREATURE_FIELDS}.0.id.`]]),
+  changed('bad id: a creature field', (pkg) => put(pkg, `${CREATURE_FIELDS}.2.id`, 'Nerve'), [[`${CREATURE_FIELDS}.2.id`, BAD_ID]]),
+  changed('reserved id: a creature section', (pkg) => put(pkg, `${CREATURE_TABLE}.id`, 'retired'), [[`${CREATURE_TABLE}.id`, RESERVED_ID]]),
+  changed('a creature section with the id or', (pkg) => put(pkg, `${CREATURE_TABLE}.id`, 'or'), [[`${CREATURE_TABLE}.id`, WORD_ID]]),
+  changed('a creature default outside min and max', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.default`, 301), [[`${CREATURE_FIELDS}.0.default`, 'This is outside min and max.']]),
+  changed('a creature formula naming a field of the sheet', (pkg) => put(pkg, `${CREATURE_FIELDS}.3.formula`, 'floor(knack / 10) + luck'), [
+    [`${CREATURE_FIELDS}.3.formula`, '"luck" names no part of the sheet.'],
+  ]),
+  changed('a creature formula reading its own value', (pkg) => put(pkg, `${CREATURE_FIELDS}.3.formula`, 'knack_tens + 1'), [
+    [`${CREATURE_FIELDS}.3.formula`, 'This formula reads its own value.'],
+  ]),
+  changed('a creature target the formula language refuses', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.target`, 'grit *'), [
+    [`${CREATURE_FIELDS}.0.roll.target`, 'A number, a name, a function or an opening bracket belongs here, at character 7.'],
+  ]),
+  changed('a creature row target reading a column of a table of the sheet', (pkg) => put(pkg, `${CREATURE_TABLE}.rowRoll.target`, 'edge'), [
+    [`${CREATURE_TABLE}.rowRoll.target`, '"edge" names no part of the sheet.'],
+  ]),
+  changed('a creature\'s maximum hit points the formula language refuses', (pkg) => put(pkg, 'creatures.hitPoints.max.formula', 'grit +'), [
+    ['creatures.hitPoints.max.formula', 'A number, a name, a function or an opening bracket belongs here, at character 7.'],
+  ]),
+  changed('a creature\'s maximum hit points naming a field of the sheet', (pkg) => put(pkg, 'creatures.hitPoints.max.formula', 'luck'), [
+    ['creatures.hitPoints.max.formula', '"luck" names no part of the sheet.'],
+  ]),
+  changed('a creature\'s maximum hit points that can be text', (pkg) => put(pkg, 'creatures.hitPoints.max.formula', 'lookup(strain_table, grit)'), [
+    ['creatures.hitPoints.max.formula', 'This formula can come to text, and a maximum is a number.'],
+  ]),
+  changed('a creature roll with a placeholder for a field of the sheet', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.dice`, '1d100 + {haul}'), [
+    [`${CREATURE_FIELDS}.0.roll.dice`, '{haul} names no number or computed field and no part of a resource.'],
+  ]),
+  changed('a creature row roll with a placeholder for a column of a table of the sheet', (pkg) => put(pkg, `${CREATURE_TABLE}.rowRoll.dice`, '1d6 + {edge}'), [
+    [`${CREATURE_TABLE}.rowRoll.dice`, '{edge} names no number column of this table, no number or computed field and no part of a resource.'],
+  ]),
+  changed('a creature roll with a roll mode', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.dice`, '1d20 adv'), [
+    [`${CREATURE_FIELDS}.0.roll.dice`, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.'],
+  ]),
+  changed('a creature roll the dice roller refuses', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.dice`, '1d100 /'), [
+    [`${CREATURE_FIELDS}.0.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+  ]),
+  changed('a creature roll with a placeholder for a computed field that can be text', (pkg) => {
+    put(pkg, `${CREATURE_FIELDS}.3.formula`, 'lookup(strain_table, knack)');
+  }, [['creatures.initiative.expression', TEXT_IN_DICE('knack_tens')]]),
+  changed('a creature\'s initiative with a placeholder for a field of the sheet', (pkg) => put(pkg, 'creatures.initiative.expression', '1d10 + {haul}'), [
+    ['creatures.initiative.expression', '{haul} names no number or computed field and no part of a resource.'],
+  ]),
+  changed('a creature\'s initiative from a field the creature has none of', (pkg) => put(pkg, 'creatures.initiative', { kind: 'field', field: 'haul' }), [
+    ['creatures.initiative.field', 'This names no number or computed field of the creature.'],
+  ]),
+  changed('a creature\'s initiative from a computed field that can be text', (pkg) => {
+    put(pkg, `${CREATURE_FIELDS}.3.formula`, 'lookup(strain_table, knack)');
+    put(pkg, 'creatures.initiative', { kind: 'field', field: 'knack_tens' });
+  }, [['creatures.initiative.field', 'This names a computed field that can come to text, and initiative needs a number.']]),
+  changed('a creature\'s initiative of an unknown kind', (pkg) => put(pkg, 'creatures.initiative.kind', 'cards'), [
+    ['creatures.initiative.kind', 'This must be one of: roll, field, none.'],
   ]),
 
   // ── Presets: a starting sheet holds only what a sheet of the package stores ──

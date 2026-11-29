@@ -9,7 +9,8 @@ import { readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { PACKAGE_INITIATIVE_MAX, packageEntry } from '../packageEntry';
-import { buildSheetSchema } from '../packageSchema';
+import { buildCreatureValuesSchema, buildSheetSchema } from '../packageSchema';
+import { creatureSheetDefinition } from '../../utils/rules/packageCreatures';
 import { NO_SYSTEM, builtInEntries, systemEntry, type PackageSystemEntry, type SystemEntry } from '../registry';
 import { parseDiceExpression } from '../../utils/dice-parser';
 
@@ -250,6 +251,39 @@ describe('the registry entry of a package', () => {
   it('holds the package\'s formulas read, in memory alone', () => {
     expect(entry.sheet.compute(pilot).get('grit_half')).toBe(20);
     expect(JSON.parse(JSON.stringify(entry.definition))).toEqual(exampleCopy());
+  });
+
+  describe('creatures', () => {
+    it('are held as the package\'s creatures block describes them: a package of their own, their formulas read and the schema of their values', () => {
+      if (entry.creatures === null) throw new Error('the example has creatures');
+      expect(entry.creatures.definition).toEqual(creatureSheetDefinition(definition));
+      expect(entry.creatures.sheet.compute({ knack: 65 }).get('knack_tens')).toBe(6);
+      expect(entry.creatures.valuesSchema).toBe(buildCreatureValuesSchema(definition));
+      expect(entry.creatures.valuesSchema.parse({ grit: 60, knack_tens: 6 })).toEqual({ grit: 60 });
+    });
+
+    it('are none for a package without the block, whose other answers are unchanged', () => {
+      const without = entryOf((pkg) => { delete pkg.creatures; });
+      expect(without.creatures).toBeNull();
+      expect(without.rules.characterInitiative(pilot)).toEqual(entry.rules.characterInitiative(pilot));
+      expect(without.rules.hitPointMaximum(pilot)).toBe(entry.rules.hitPointMaximum(pilot));
+      expect(without.rules.statBlockInitiative({ gameSystem: without.id, values: { knack: 65 } })).toBeNull();
+      expect(without.templates.all()).toEqual(entry.templates.all());
+      expect(without.sheetSchema.parse({ ...pilot, grit_half: 20 })).toEqual(pilot);
+    });
+
+    it('are refused, with the reasons and where they are in the block, when their formulas cannot be read', () => {
+      const pkg = exampleCopy();
+      put(pkg, 'creatures.sections.0.fields.3.formula', 'floor(luck / 10)');
+      put(pkg, 'creatures.hitPoints.max.formula', 'grit +');
+      expect(packageEntry(pkg as unknown as SystemPackage)).toEqual({
+        ok: false,
+        issues: [
+          { path: 'creatures.sections.0.fields.3.formula', reason: '"luck" names no part of the sheet.' },
+          { path: 'creatures.hitPoints.max.formula', reason: 'A number, a name, a function or an opening bracket belongs here, at character 7.' },
+        ],
+      });
+    });
   });
 
   it('has nothing to convert and no old fields to move, as a built-in system with neither', () => {

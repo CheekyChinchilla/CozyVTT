@@ -7,7 +7,9 @@
 import example from './examplePackage.json';
 import type { JsonValue } from '../canonical';
 import {
-  PACKAGE_MAX_BYTES, PACKAGE_MAX_COLUMNS, PACKAGE_MAX_FIXED_ROWS, PACKAGE_MAX_PRESETS, PACKAGE_MAX_VALUES, SHEET_LIST_MAX,
+  PACKAGE_MAX_BYTES, PACKAGE_MAX_COLUMNS, PACKAGE_MAX_CREATURE_COLUMNS, PACKAGE_MAX_CREATURE_FIELDS, PACKAGE_MAX_CREATURE_FIXED_ROWS,
+  PACKAGE_MAX_CREATURE_SECTIONS, PACKAGE_MAX_CREATURE_TEXTS, PACKAGE_MAX_FIXED_ROWS, PACKAGE_MAX_OPTIONS, PACKAGE_MAX_PRESETS,
+  PACKAGE_MAX_VALUES, SHEET_LIST_MAX,
 } from '../../game-systems/sheetLimits';
 
 type Json = { [key: string]: JsonValue };
@@ -85,5 +87,50 @@ export function fullPresetsPackage(id: string, version = '1.0.0'): Buffer {
     presets.push({ name: `p${preset}`, label: 'P', data: { name: 'N', rows } });
   }
   pkg.presets = presets;
+  return fits(pkg);
+}
+
+/**
+ * Creatures as full as the format lets them be: one group of as many
+ * fields as a creature may have, of every kind, each number and computed
+ * field with a roll held against a formula and every computed field reading
+ * the one before it, so the formulas are worked out in one long chain; and
+ * tables for the rest of the sections, each of as many columns as a
+ * creature's table may have and as many fixed rows, each row rolled against
+ * a formula. Hit points from a formula, initiative from a roll, and every
+ * list of names. The sheet is the example's.
+ */
+export function fullCreaturesPackage(id: string, version = '1.0.0'): Buffer {
+  const pkg = JSON.parse(JSON.stringify(example)) as Json;
+  pkg.id = id;
+  pkg.version = version;
+  const options = Array.from({ length: PACKAGE_MAX_OPTIONS }, (_, index) => ({ id: `o${index}`, label: 'O' }));
+  const kinds = [
+    (index: number): Json => ({ id: `f${index}`, label: 'F', type: 'number', min: 0, max: 300, integer: true, roll: { dice: `1d100 + {f${index}}`, target: `f${index} + 1` } }),
+    (index: number): Json => ({ id: `f${index}`, label: 'F', type: 'computed', formula: index > 1 ? `f${index - 5} + f${index - 1} % 7` : '1', roll: { dice: '1d100', target: `f${index}` } }),
+    (index: number): Json => ({ id: `f${index}`, label: 'F', type: 'text' }),
+    (index: number): Json => ({ id: `f${index}`, label: 'F', type: 'boolean' }),
+    (index: number): Json => ({ id: `f${index}`, label: 'F', type: 'select', options: index < 20 ? options : options.slice(0, 2) }),
+  ];
+  const fields = Array.from({ length: PACKAGE_MAX_CREATURE_FIELDS }, (_, index) => kinds[index % kinds.length](index));
+  const columns: Json[] = [
+    { id: 'label', label: 'L', type: 'label' },
+    ...Array.from({ length: PACKAGE_MAX_CREATURE_COLUMNS - 1 }, (_, index): Json => ({ id: `c${index}`, label: 'C', type: 'number', min: 0, max: 999, integer: true })),
+  ];
+  const tables = Array.from({ length: PACKAGE_MAX_CREATURE_SECTIONS - 1 }, (_, table): Json => ({
+    id: `t${table}`,
+    type: 'table',
+    title: 'T',
+    rows: 'fixed',
+    columns,
+    fixedRows: Array.from({ length: PACKAGE_MAX_CREATURE_FIXED_ROWS }, (_, row) => ({ id: `r${row}`, labels: { label: 'R' } })),
+    rowRoll: { dice: '1d100 + {c0}', target: 'c1 + c2' },
+  }));
+  pkg.creatures = {
+    sections: [{ id: 'makings', type: 'group', title: 'Makings', columns: 4, fields }, ...tables],
+    hitPoints: { label: 'Stamina', max: { formula: 'floor((f0 + f5) / 10) + 1' } },
+    initiative: { kind: 'roll', expression: '1d10 + {f1}' },
+    texts: ['traits', 'actions', 'bonusActions', 'reactions', 'legendaryActions'].slice(0, PACKAGE_MAX_CREATURE_TEXTS).map((list) => ({ list, title: 'L' })),
+  };
   return fits(pkg);
 }

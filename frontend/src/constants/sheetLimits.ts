@@ -223,3 +223,28 @@ export const PACKAGE_MAX_VALUES = 200_000;
 
 /** Options over all the selects of a package, fields and columns together. */
 export const PACKAGE_MAX_OPTIONS_TOTAL = 5000;
+
+/**
+ * A package's creatures: a creature lives inside a stat block of at most
+ * 64 KB, on a map whose tokens are one JSON column, so its sheet is a small
+ * one. Its formulas count towards the package's formulas, and its options
+ * towards the package's options.
+ */
+
+/** Sections of a creature. */
+export const PACKAGE_MAX_CREATURE_SECTIONS = 20;
+
+/** Fields of a creature, counted over all its groups. */
+export const PACKAGE_MAX_CREATURE_FIELDS = 200;
+
+/** Columns of one table of a creature. */
+export const PACKAGE_MAX_CREATURE_COLUMNS = 10;
+
+/** Rows a package fixes in one table of a creature. */
+export const PACKAGE_MAX_CREATURE_FIXED_ROWS = 100;
+
+/** Rows a stored creature holds in one table whose rows the GM adds. */
+export const PACKAGE_MAX_CREATURE_ROWS = 50;
+
+/** Lists of names and descriptions a package's creatures use: each of the stat block's five once. */
+export const PACKAGE_MAX_CREATURE_TEXTS = 5;

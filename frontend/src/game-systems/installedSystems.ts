@@ -24,15 +24,18 @@
 import type { ListedGameSystem } from '@/types';
 import type { PackageTint, SystemPackage } from '@/utils/rules/packageDefinition';
 import { buildPackageSheet, type PackageSheet } from '@/utils/rules/packageSheet';
+import { buildCreatureSheet } from '@/utils/rules/packageCreatures';
 import { PACKAGE_TINTS, STANDARD_ROLL_MODE_LABELS, type PackageSystemEntry, type StarterPreset, type SystemTint } from './entry';
 import { noSystem } from './noSystem';
 import { PACKAGE_ID_PATTERN } from '@/constants/sheetLimits';
 
-/** A definition the page holds, with the checksum it was sent under and its formulas read. */
+/** A definition the page holds, with the checksum it was sent under and its formulas read, its creatures' among them. */
 export interface HeldDefinition {
   readonly checksum: string;
   readonly definition: SystemPackage;
   readonly sheet: PackageSheet;
+  /** Null for a package without a `creatures` block. */
+  readonly creatureSheet: PackageSheet | null;
 }
 
 /** The listed packages by id, each row as the server sent it. Replaced whole, never changed. */
@@ -81,20 +84,29 @@ export function holdListedSystems(rows: readonly ListedGameSystem[]): void {
   changed();
 }
 
+/** A definition with its formulas and its creatures' read; null when either cannot be. */
+function readDefinition(checksum: string, definition: SystemPackage): HeldDefinition | null {
+  const built = buildPackageSheet(definition);
+  if (!built.ok) return null;
+  const creatures = buildCreatureSheet(definition);
+  if (creatures !== null && !creatures.ok) return null;
+  return { checksum, definition, sheet: built.sheet, creatureSheet: creatures?.sheet ?? null };
+}
+
 /**
  * Holds a package's definition, as the server sent it for `id` under
  * `checksum`, with its formulas read. False, and nothing held, for a
  * definition of another id, one under a checksum other than the one the
- * list names, and one whose formulas cannot be read.
+ * list names, and one whose formulas, or its creatures', cannot be read.
  */
 export function holdDefinition(id: string, checksum: string, definition: SystemPackage): boolean {
   if (typeof definition !== 'object' || definition === null || definition.id !== id || typeof checksum !== 'string') return false;
   const row = listed.get(id);
   if (row !== undefined && row.checksum !== checksum) return false;
   if (definitions.get(id)?.checksum === checksum) return true;
-  const built = buildPackageSheet(definition);
-  if (!built.ok) return false;
-  definitions.set(id, { checksum, definition, sheet: built.sheet });
+  const held = readDefinition(checksum, definition);
+  if (held === null) return false;
+  definitions.set(id, held);
   changed();
   return true;
 }
@@ -174,6 +186,7 @@ function entryFrom(id: string, row: ListedGameSystem | undefined, held: HeldDefi
     licence: row?.licence ?? { name: definition?.licence.name ?? '', notice: definition?.licence.notice ?? null },
     definition,
     sheet: held?.sheet ?? null,
+    creatureSheet: held?.creatureSheet ?? null,
     starterPresets: presetsOf(definition),
     rollModes: definition?.dice.advantage === true ? STANDARD_ROLL_MODE_LABELS : null,
     abilitiesTitle: 'Abilities',
@@ -200,12 +213,12 @@ function buildEntry(id: string): PackageSystemEntry | undefined {
 /**
  * The entry of a package file an administrator is previewing, built as a
  * held definition's is (from the definition alone) and held nowhere: no
- * sheet, picker or list sees it. Null when its formulas cannot be read.
+ * sheet, picker or list sees it. Null when its formulas, or its creatures',
+ * cannot be read.
  */
 export function previewEntry(definition: SystemPackage, checksum: string): PackageSystemEntry | null {
-  const built = buildPackageSheet(definition);
-  if (!built.ok) return null;
-  return entryFrom(definition.id, undefined, { checksum, definition, sheet: built.sheet });
+  const held = readDefinition(checksum, definition);
+  return held === null ? null : entryFrom(definition.id, undefined, held);
 }
 
 /** The entry of an installed package the page holds, listed or by its definition alone; undefined for any other value. */

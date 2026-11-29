@@ -3,7 +3,9 @@
  * file has the format's shape (schema.ts): ids used once, the name field a
  * text field, hit points a resource, every placeholder in a roll naming a
  * number the sheet has, every roll one the dice roller takes, and nothing
- * every player sees reading what is for the GM only.
+ * every player sees reading what is for the GM only. A package's creatures
+ * are held to the same, as a sheet of their own: their ids, bounds, tables
+ * and rolls name only their own parts and the package's lookups.
  *
  * Formulas are not read here. What a formula names, and whether formulas
  * read each other in a circle, is the next stage's to check (formulas.ts).
@@ -11,6 +13,7 @@
 
 import {
   PACKAGE_FIELD_ID_PATTERN,
+  PACKAGE_MAX_CREATURE_FIELDS,
   PACKAGE_MAX_FIELDS,
   PACKAGE_MAX_FORMULAS,
   PACKAGE_MAX_OPTIONS_TOTAL,
@@ -19,7 +22,9 @@ import { parseDiceExpression } from '../../utils/dice-parser';
 import { packageIdProblem, type PackageColumn, type PackageOption, type PackageTableSection, type SystemPackage } from './schema';
 import { dicePlaceholders, diceWithPlaceholders, packageResourceReads } from '../../utils/rules/packageSheet';
 import { Issues, pathText, type PackageIssue, type PackagePath } from './issues';
-import { packageDice, packageFormulas, packageParts, type PackagePart } from './parts';
+import {
+  creatureDice, creatureFormulas, creatureParts, packageDice, packageFormulas, packageParts, type PackageDice, type PackagePart,
+} from './parts';
 
 const count = (value: number): string => value.toLocaleString('en-US');
 
@@ -42,16 +47,25 @@ class Namespace {
   }
 }
 
+/** How many fields a list of sections has, over all its groups. */
+const fieldsIn = (sections: readonly { type: string; fields?: readonly unknown[] }[]): number =>
+  sections.reduce((sum, section) => sum + (section.type === 'group' ? section.fields?.length ?? 0 : 0), 0);
+
 function checkCounts(definition: SystemPackage, issues: Issues): void {
-  const fields = definition.sheet.sections.reduce((sum, section) => sum + (section.type === 'group' ? section.fields.length : 0), 0);
+  const fields = fieldsIn(definition.sheet.sections);
   if (fields > PACKAGE_MAX_FIELDS) {
     issues.add(['sheet', 'sections'], `A package can have ${count(PACKAGE_MAX_FIELDS)} fields; this one has ${count(fields)}.`);
   }
-  const formulas = packageFormulas(definition).length;
+  const creatureFields = fieldsIn(definition.creatures?.sections ?? []);
+  if (creatureFields > PACKAGE_MAX_CREATURE_FIELDS) {
+    issues.add(['creatures', 'sections'], `A package's creatures can have ${count(PACKAGE_MAX_CREATURE_FIELDS)} fields; this one's have ${count(creatureFields)}.`);
+  }
+  // A creature's formulas and options count towards the package's.
+  const formulas = packageFormulas(definition).length + creatureFormulas(definition).length;
   if (formulas > PACKAGE_MAX_FORMULAS) {
     issues.add(['sheet'], `A package can have ${count(PACKAGE_MAX_FORMULAS)} formulas; this one has ${count(formulas)}.`);
   }
-  const options = packageParts(definition).reduce((sum, { part }) => {
+  const options = [...packageParts(definition), ...creatureParts(definition)].reduce((sum, { part }) => {
     if (part.type === 'select') return sum + part.options.length;
     if (part.type !== 'table') return sum;
     return part.columns.reduce((inTable, column) => inTable + (column.type === 'select' ? column.options.length : 0), sum);
@@ -99,6 +113,7 @@ function checkIds(definition: SystemPackage, issues: Issues): void {
     const rows = new Namespace(issues);
     (section.fixedRows ?? []).forEach((row, index) => rows.take(row.id, [...path, 'fixedRows', index, 'id']));
   });
+  checkCreatureIds(definition, issues);
   const presets = new Set<string>();
   (definition.presets ?? []).forEach((preset, index) => {
     if (presets.has(preset.name)) issues.add(['presets', index, 'name'], 'An earlier preset has this name.');
@@ -115,6 +130,41 @@ function checkIds(definition: SystemPackage, issues: Issues): void {
     const name = condition.name.trim().toLowerCase();
     if (conditions.has(name)) issues.add(['table', 'conditions', index, 'name'], 'An earlier condition has this name.');
     conditions.add(name);
+  });
+}
+
+/**
+ * A creature's ids, held as a sheet's are: a section's and a field's used
+ * once across the creature, and none the id of a lookup, which a creature's
+ * formulas share with the sheet's; a column's within its table, and by
+ * nothing in that creature-wide set; a row's within its table. A creature's
+ * part may have the id of a part of the sheet: the two are stored apart.
+ */
+function checkCreatureIds(definition: SystemPackage, issues: Issues): void {
+  const sections = definition.creatures?.sections;
+  if (sections === undefined) return;
+  const ids = new Namespace(issues);
+  sections.forEach((section, at) => {
+    const path = ['creatures', 'sections', at];
+    ids.take(section.id, [...path, 'id']);
+    if (section.type === 'group') section.fields.forEach((field, index) => ids.take(field.id, [...path, 'fields', index, 'id']));
+  });
+  // A lookup that is no id, or that has the id of a part of the sheet, is refused among the sheet's already.
+  const sheetIds = new Set(packageParts(definition).map(({ part }) => part.id));
+  for (const section of definition.sheet.sections) sheetIds.add(section.id);
+  for (const id of Object.keys(definition.lookups ?? {})) {
+    if (packageIdProblem(id) === null && !sheetIds.has(id)) ids.refuse(id, ['lookups', id]);
+  }
+  sections.forEach((section, at) => {
+    if (section.type !== 'table') return;
+    const path = ['creatures', 'sections', at];
+    const columns = new Namespace(issues);
+    section.columns.forEach((column, index) => {
+      const where = [...path, 'columns', index, 'id'];
+      if (!ids.refuse(column.id, where)) columns.take(column.id, where);
+    });
+    const rows = new Namespace(issues);
+    (section.fixedRows ?? []).forEach((row, index) => rows.take(row.id, [...path, 'fixedRows', index, 'id']));
   });
 }
 
@@ -213,6 +263,26 @@ function checkReferences(definition: SystemPackage, byId: Map<string, PackagePar
   }
 }
 
+/**
+ * What a creature's parts say of one another: its initiative from a field
+ * names a number or computed field of the creature, and no list of names
+ * and descriptions is named twice.
+ */
+function checkCreatureReferences(definition: SystemPackage, byId: Map<string, PackagePart['part']>, issues: Issues): void {
+  const creatures = definition.creatures;
+  if (creatures === undefined) return;
+  const initiative = creatures.initiative;
+  if (initiative?.kind === 'field') {
+    const type = byId.get(initiative.field)?.type;
+    if (type !== 'number' && type !== 'computed') issues.add(['creatures', 'initiative', 'field'], 'This names no number or computed field of the creature.');
+  }
+  const lists = new Set<string>();
+  (creatures.texts ?? []).forEach((text, index) => {
+    if (lists.has(text.list)) issues.add(['creatures', 'texts', index, 'list'], 'An earlier entry names this list.');
+    lists.add(text.list);
+  });
+}
+
 /** An id as the format writes one, without the pattern's anchors. */
 const ID = PACKAGE_FIELD_ID_PATTERN.source.replace(/^\^|\$$/g, '');
 
@@ -257,8 +327,8 @@ function placeholderRead(
  * computed field that can come to text, is the next stage's to check
  * (formulas.ts).
  */
-function checkDice(definition: SystemPackage, byId: Map<string, PackagePart['part']>, issues: Issues): void {
-  for (const { path, source, table, gmOnly } of packageDice(definition)) {
+function checkDice(dice: readonly PackageDice[], byId: Map<string, PackagePart['part']>, issues: Issues): void {
+  for (const { path, source, table, gmOnly } of dice) {
     const placeholders = dicePlaceholders(source);
     if (placeholders.some((placeholder) => !PLACEHOLDER_SHAPE.test(placeholder))) {
       issues.add(path, 'A placeholder is an id in braces, such as {grit}, or a part of a resource, such as {stamina.current}.');
@@ -309,6 +379,12 @@ export function checkPackage(definition: SystemPackage): PackageIssue[] {
   checkParts(parts, issues);
   checkLookups(definition, issues);
   checkReferences(definition, byId, issues);
-  checkDice(definition, byId, issues);
+  checkDice(packageDice(definition), byId, issues);
+  // A creature is a sheet of its own: its rolls and its initiative read its parts alone.
+  const creature = creatureParts(definition);
+  const creatureById = partsById(creature);
+  checkParts(creature, issues);
+  checkCreatureReferences(definition, creatureById, issues);
+  checkDice(creatureDice(definition), creatureById, issues);
   return issues.found;
 }

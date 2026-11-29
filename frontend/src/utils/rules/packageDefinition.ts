@@ -2,7 +2,7 @@
  * rules/packageDefinition.ts
  * A game system package as CozyVTT holds one once its file has been read
  * and accepted: the sheet's sections and fields, its rolls, what the table
- * needs to know of it, its lookups and its starting sheets.
+ * needs to know of it, its lookups, its starting sheets and its creatures.
  * docs/GAME_SYSTEM_PACKAGES.md describes each key for an author.
  *
  * ---------------------------------------------------------------------------
@@ -200,6 +200,53 @@ export interface PackageCondition {
 /** A lookup row: the lowest number, the highest number, and what a number between them gives. */
 export type PackageLookupRow = [number, number, number | string];
 
+/**
+ * A field of a creature: as a sheet's, but never a long text or a resource,
+ * and never for the GM only, since a stat block is the GM's already.
+ */
+export type PackageCreatureField =
+  | Omit<PackageTextField, 'gmOnly'>
+  | Omit<PackageNumberField, 'gmOnly'>
+  | Omit<PackageBooleanField, 'gmOnly'>
+  | Omit<PackageSelectField, 'gmOnly'>
+  | Omit<PackageComputedField, 'gmOnly'>;
+
+/** A titled group of a creature's fields. */
+export interface PackageCreatureGroupSection extends SectionBase {
+  type: 'group';
+  columns?: number;
+  fields: PackageCreatureField[];
+}
+
+/** A table of a creature: as a sheet's, never for the GM only. */
+export type PackageCreatureTableSection = Omit<PackageTableSection, 'gmOnly'>;
+
+/** A section of a creature: a group or a table. */
+export type PackageCreatureSection = PackageCreatureGroupSection | PackageCreatureTableSection;
+
+/** The lists of names and descriptions a stat block keeps. */
+export type PackageCreatureList = 'traits' | 'actions' | 'bonusActions' | 'reactions' | 'legendaryActions';
+
+/** One of those lists a package's creatures use, and the title it is shown under. */
+export interface PackageCreatureText {
+  list: PackageCreatureList;
+  title: string;
+}
+
+/** A creature's hit points: what they are called, and a maximum the package fixes or works out. */
+export interface PackageCreatureHitPoints {
+  label?: string;
+  max?: PackageResourceMax;
+}
+
+/** What a creature of the package holds: a small sheet of its own, its hit points, its initiative and the lists it uses. */
+export interface PackageCreatures {
+  sections: PackageCreatureSection[];
+  hitPoints?: PackageCreatureHitPoints;
+  initiative?: PackageInitiative;
+  texts?: PackageCreatureText[];
+}
+
 /** A starting sheet. */
 export interface PackagePreset {
   name: string;
@@ -236,4 +283,5 @@ export interface SystemPackage {
   /** Keyed by the lookup's id. */
   lookups?: Record<string, PackageLookupRow[]>;
   presets?: PackagePreset[];
+  creatures?: PackageCreatures;
 }

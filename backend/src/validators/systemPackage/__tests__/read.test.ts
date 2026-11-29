@@ -1,16 +1,19 @@
 import fs from 'fs';
 import path from 'path';
 import example from '../__fixtures__/examplePackage.json';
-import { REFUSED, at, bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { REFUSED, at, bytesOf, drop, exampleCopy, put } from '../__fixtures__/refused/cases';
 import { largePackageFile } from '../__fixtures__/largePackage';
-import { fixedTablesPackage, fullPresetsPackage } from '../__fixtures__/maximalPackages';
+import { fixedTablesPackage, fullCreaturesPackage, fullPresetsPackage } from '../__fixtures__/maximalPackages';
 import { canonicalJson, definitionChecksum, packageChecksum, type JsonValue } from '../canonical';
 import { PACKAGE_ISSUES_LISTED, readSystemPackage, type PackageReadResult } from '../read';
 import { packageDiceStrings, packageFormulas } from '../parts';
 import { packageEntry } from '../../../game-systems/packageEntry';
 import { SystemPackageSchema } from '../schema';
 import { shapeIssues } from '../shape';
-import { PACKAGE_DICE_MAX, PACKAGE_MAX_BYTES } from '../../game-systems/sheetLimits';
+import {
+  PACKAGE_DICE_MAX, PACKAGE_MAX_BYTES, PACKAGE_MAX_CREATURE_COLUMNS, PACKAGE_MAX_CREATURE_FIELDS, PACKAGE_MAX_CREATURE_FIXED_ROWS,
+  PACKAGE_MAX_CREATURE_SECTIONS, PACKAGE_MAX_CREATURE_TEXTS,
+} from '../../game-systems/sheetLimits';
 import { parseDiceExpression } from '../../../utils/dice-parser';
 
 const exampleBytes = fs.readFileSync(path.join(__dirname, '../__fixtures__/examplePackage.json'));
@@ -65,7 +68,10 @@ describe('readSystemPackage', () => {
   });
 
   it('gives the canonical text of what the file holds, for the largest files too', () => {
-    for (const bytes of [exampleBytes, largePackageFile('large-package'), fixedTablesPackage('fixed-tables'), fullPresetsPackage('full-presets')]) {
+    for (const bytes of [
+      exampleBytes, largePackageFile('large-package'), fixedTablesPackage('fixed-tables'), fullPresetsPackage('full-presets'),
+      fullCreaturesPackage('full-creatures'),
+    ]) {
       const result = accepted(bytes);
       const canonical = canonicalJson(JSON.parse(bytes.toString('utf8')) as JsonValue);
       expect(result.canonical === canonical).toBe(true);
@@ -128,6 +134,30 @@ describe('readSystemPackage', () => {
       issues: [{ path: 'sheet.sections.2.fields.1.formula', reason: '"strain_table" names no lookup of the package.' }],
     });
     put(pkg, 'sheet.sections.2.fields.1.formula', 'strain.current * 10');
+    expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
+  });
+
+  it('keeps the checksum a package without creatures had before a package could describe them', () => {
+    const pkg = exampleCopy();
+    drop(pkg, 'creatures');
+    // The example's checksum before it gained its creatures.
+    expect(accepted(bytesOf(pkg)).checksum).toBe('3cfe78335a20b3e25b129a368a12100091514c94fdca344194e85ad21f798e12');
+  });
+
+  it('accepts creatures whose ids are the sheet\'s, and a lookup read by a creature\'s formula', () => {
+    const pkg = exampleCopy();
+    expect(at(pkg, 'creatures.sections.0.fields.0.id')).toBe(at(pkg, 'sheet.sections.1.fields.0.id'));
+    put(pkg, 'creatures.sections.0.fields.3', { id: 'mood', label: 'Mood', type: 'computed', formula: 'lookup(strain_table, floor(knack / 30))' });
+    put(pkg, 'creatures.initiative', { kind: 'field', field: 'nerve' });
+    expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
+  });
+
+  it('accepts creatures with only what the block requires, and hit points the package fixes', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'creatures', { sections: [{ id: 'makings', type: 'group', title: 'Makings', fields: [{ id: 'grit', label: 'Grit', type: 'number' }] }] });
+    expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
+    put(pkg, 'creatures.hitPoints', { max: 12 });
+    put(pkg, 'creatures.texts', []);
     expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
   });
 
@@ -492,6 +522,7 @@ describe('a file as large as a package can be', () => {
     ['four tables of 500 fixed rows with 50 labels each', fixedTablesPackage('fixed-tables')],
     ['starting sheets that fill a table of 49 columns', fullPresetsPackage('full-presets')],
     ['24 selects of 200 long choices', largePackageFile('large-package')],
+    ['creatures as full as the format lets them be', fullCreaturesPackage('full-creatures')],
   ];
 
   it('is as full as the limits let it be', () => {
@@ -501,6 +532,19 @@ describe('a file as large as a package can be', () => {
     // Within a row of the limit, and the next row would pass it.
     expect(presets.length).toBeGreaterThan(PACKAGE_MAX_BYTES - 5000);
     expect(selects.length).toBe(PACKAGE_MAX_BYTES);
+  });
+
+  it('has creatures as full as their limits let them be', () => {
+    const { creatures } = JSON.parse(files[3][1].toString('utf8')) as {
+      creatures: { sections: { fields?: unknown[]; columns?: unknown[]; fixedRows?: unknown[] }[]; texts: unknown[] };
+    };
+    expect(creatures.sections).toHaveLength(PACKAGE_MAX_CREATURE_SECTIONS);
+    expect(creatures.sections[0].fields).toHaveLength(PACKAGE_MAX_CREATURE_FIELDS);
+    for (const table of creatures.sections.slice(1)) {
+      expect(table.columns).toHaveLength(PACKAGE_MAX_CREATURE_COLUMNS);
+      expect(table.fixedRows).toHaveLength(PACKAGE_MAX_CREATURE_FIXED_ROWS);
+    }
+    expect(creatures.texts).toHaveLength(PACKAGE_MAX_CREATURE_TEXTS);
   });
 
   it.each(files)('%s: read, and its registry entry built, in bounded time and memory', (_name, bytes) => {

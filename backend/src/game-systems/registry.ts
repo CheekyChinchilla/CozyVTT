@@ -160,6 +160,17 @@ export interface PackageStarterTemplates {
 }
 
 /**
+ * A package's creatures as its entry holds them: the creature as a package
+ * of its own, its formulas read, and the schema of the values a stat block
+ * keeps for one (utils/rules/packageCreatures.ts, packageSchema.ts).
+ */
+export interface PackageCreatureEntry {
+  readonly definition: SystemPackage;
+  readonly sheet: PackageSheet;
+  readonly valuesSchema: z.ZodType;
+}
+
+/**
  * The entry of a game system described by a package (packageEntry.ts builds
  * one). Its rules, schema and starting sheets are read from the package.
  */
@@ -172,6 +183,8 @@ export interface PackageSystemEntry extends EntryAnswers {
   readonly definition: SystemPackage;
   /** The package's formulas, read. Held in memory alone: the package keeps each as text. */
   readonly sheet: PackageSheet;
+  /** Its creatures; null for a package without a `creatures` block, whose creatures are no system's. */
+  readonly creatures: PackageCreatureEntry | null;
   readonly templates: PackageStarterTemplates;
   readonly sheetConversion: null;
   readonly oldFields: null;
