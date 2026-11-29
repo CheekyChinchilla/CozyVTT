@@ -205,8 +205,10 @@ question, and getting it wrong invents numbers the designers never intended.
   5E's scores of 0 to 30 and skills of -50 to 50, and saves stay at -50 to
   50 in every system (`statBlockNumberBounds` in `validators/statBlockLimits.ts`,
   the same file as `frontend/src/constants/statBlockLimits.ts`). The editors
-  name a stat block for the campaign's game system when they change it. SIZ
-  and EDU still have no slot (a known issue).
+  edit a stat block as the system its label names, else the campaign's
+  (`namedStatBlockSystem` in `game-systems/statBlockSystem.ts`), and name it
+  for that system when they change it, so a 5E creature edited in a Horror
+  d100 campaign stays 5E. SIZ and EDU still have no slot (a known issue).
 
   **A derived base is not a derived value.** On a Horror d100 sheet, twice
   DEX is Dodge's *base chance*, and skill points and experience raise the

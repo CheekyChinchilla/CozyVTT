@@ -20,19 +20,23 @@ import { SCORE_BOX_CLASS } from './scoreBox';
 import { changeAbilitiesOrRating } from './statBlockProficiency';
 import { readAttributeModifiers, setAttributeModifier } from './fantasyD20StatBlock';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from '@/constants/statBlockLimits';
+import { namedStatBlockSystem } from '@/game-systems/statBlockSystem';
 
 interface StatBlockEditorProps {
   statBlock: NpcStatBlock;
   onChange: (updated: NpcStatBlock) => void;
   /**
-   * The campaign's game system. Decides how this stat block is interpreted:
-   * 5E derives saves and skills from ability scores and Challenge Rating,
-   * Fantasy d20 stores printed modifiers against a creature Level, and Horror
-   * d100 stores its scores and skills as typed (creatureModel); with no
-   * system, or one CozyVTT does not know, it edits as 5E does and leaves the
-   * stat block unnamed. Every change names the stat block for a system
-   * CozyVTT ships, which sets the bounds the server keeps on its scores and
-   * skills.
+   * The campaign's game system. The stat block is edited as the system its
+   * own label names, and as this one where it names none the page knows
+   * (namedStatBlockSystem), so a 5E creature edited in a Horror d100
+   * campaign stays 5E. That system decides how the stat block is
+   * interpreted: 5E derives saves and skills from ability scores and
+   * Challenge Rating, Fantasy d20 stores printed modifiers against a
+   * creature Level, and Horror d100 stores its scores and skills as typed
+   * (creatureModel); with no system, or one CozyVTT does not know, it edits
+   * as 5E does and leaves the stat block unnamed. Every change names the
+   * stat block for a system CozyVTT ships, which sets the bounds the server
+   * keeps on its scores and skills.
    */
   gameSystem: string | null;
 }
@@ -42,8 +46,9 @@ type ActionEntry = { name: string; description: string };
 export default function StatBlockEditor({
   statBlock,
   onChange: onChangeProp,
-  gameSystem,
+  gameSystem: campaignSystem,
 }: StatBlockEditorProps) {
+  const gameSystem = namedStatBlockSystem(campaignSystem, statBlock);
   const onChange = useCallback(
     (updated: NpcStatBlock) => onChangeProp(withGameSystem(updated, gameSystem)),
     [onChangeProp, gameSystem]

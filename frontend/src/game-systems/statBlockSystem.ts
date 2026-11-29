@@ -20,11 +20,24 @@ export function statBlockSystem(
   campaignSystem: string | null | undefined,
   statBlock: Pick<NpcStatBlock, 'gameSystem'> | null | undefined
 ): string {
+  return namedStatBlockSystem(campaignSystem, statBlock) ?? NO_SYSTEM.creatureSystem;
+}
+
+/**
+ * The system the stat block's label or the campaign names, by the same rule
+ * as `statBlockSystem`; null where neither names one the page knows. The
+ * creature editors edit a stat block as this system, and name it for none
+ * where it is null.
+ */
+export function namedStatBlockSystem(
+  campaignSystem: string | null | undefined,
+  statBlock: Pick<NpcStatBlock, 'gameSystem'> | null | undefined
+): string | null {
   const label = statBlock?.gameSystem;
   if (typeof label === 'string' && label !== '') {
     const named = normaliseGameSystem(label) ?? label;
     if (named !== null && isKnownSystem(named)) return named;
   }
   if (typeof campaignSystem === 'string' && isKnownSystem(campaignSystem)) return campaignSystem;
-  return NO_SYSTEM.creatureSystem;
+  return null;
 }

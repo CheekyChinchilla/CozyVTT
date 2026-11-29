@@ -48,6 +48,7 @@ import { SCORE_BOX_CLASS } from './npc-stat-blocks/scoreBox';
 import { ABILITY_KEYS, CHALLENGE_RATINGS, type AbilityKey } from '@/utils/rules/fifthEdition';
 import { GAME_SYSTEM_SHORT_LABELS, isGameSystem, playedBuiltInSystem } from '@/constants/game-systems';
 import { SRD_CREATURES_SYSTEM } from '@/game-systems/registry';
+import { namedStatBlockSystem } from '@/game-systems/statBlockSystem';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -1010,9 +1011,12 @@ interface CreatureFormProps {
   onCancel: () => void;
 }
 
-function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, headingRef, onCreated, onEdited, onCancel }: CreatureFormProps) {
+function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature, asStep, headingRef, onCreated, onEdited, onCancel }: CreatureFormProps) {
   const isEdit = !!editingCreature;
   const sb = editingCreature?.statBlock;
+  // The system the stat block is edited as: the one its label names, else
+  // the campaign's (namedStatBlockSystem). A 5E creature stays 5E.
+  const gameSystem = namedStatBlockSystem(campaignSystem, sb);
 
   // ── Basic fields ──
   const [name, setName] = useState(editingCreature?.name ?? '');
@@ -1116,7 +1120,7 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
 
     // Merge the proficiency edits over the source before assembling, so the
     // carry-forward below sees the current saves and skills. The stat block is
-    // named for the campaign's game system, as the creature is.
+    // named for the game system it is edited as, and so is the creature.
     const source = withGameSystem({ ...sb, ...proficiencyFields }, gameSystem);
     const statBlock = buildCreatureStatBlock({ ...source, level, ...(isFantasyD20 ? { attributeModifiers } : {}) }, {
       ac,
