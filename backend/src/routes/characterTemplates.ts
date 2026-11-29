@@ -477,6 +477,10 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       ...(imageUrl !== undefined && { tokenImageUrl: imageUrl }),
     };
     const include = { createdBy: { select: AUTHOR_SELECT } } as const;
+    // Written only while the template is on the game system its sheet was
+    // checked against: one an administrator converted meanwhile, removing
+    // its game system, is not overwritten with the old sheet.
+    const stillOnSystem = { id: req.params.id, gameSystem: existing.gameSystem };
 
     const loadedAt = data.updatedAt;
     if (loadedAt !== undefined) {
@@ -486,7 +490,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       // people editing a template put back everything the earlier one saved.
       const count = await prisma.$transaction(async (tx) => {
         const written = await tx.characterTemplate.updateMany({
-          where: { id: req.params.id, updatedAt: new Date(loadedAt) },
+          where: { ...stillOnSystem, updatedAt: new Date(loadedAt) },
           data: changes,
         });
         if (written.count > 0 && isPackageSheet) await holdToLoadedPackage(tx, entry);
@@ -498,19 +502,22 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
 
     if (isPackageSheet) {
       // The record as the row holds it at the write, under the row's lock:
-      // an update of the package landing after the read above is not put back.
+      // an update of the package landing after the read above is not put
+      // back, and a template converted meanwhile is not written over.
       const updated = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${req.params.id} FOR UPDATE`;
-        const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, select: { data: true } });
+        const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, select: { data: true, gameSystem: true } });
+        if (fresh.gameSystem !== existing.gameSystem) return null;
         const written = await tx.characterTemplate.update({ where: { id: req.params.id }, data: { ...changes, data: toJson(sheetToStore(fresh.data)) }, include });
         await holdToLoadedPackage(tx, entry);
         return written;
       });
-      return res.json(servedTemplate(updated));
+      return updated === null ? res.status(409).json(TEMPLATE_CHANGED) : res.json(servedTemplate(updated));
     }
 
-    const updated = await prisma.characterTemplate.update({ where: { id: req.params.id }, data: changes, include });
-    return res.json(servedTemplate(updated));
+    const { count } = await prisma.characterTemplate.updateMany({ where: stillOnSystem, data: changes });
+    if (count === 0) return res.status(409).json(TEMPLATE_CHANGED);
+    return res.json(servedTemplate(await prisma.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, include })));
   } catch (error) {
     if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     logger.error('Error updating character template', { err: error });

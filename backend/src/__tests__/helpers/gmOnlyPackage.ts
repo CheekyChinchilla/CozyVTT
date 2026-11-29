@@ -13,6 +13,12 @@ import type { PackageSystemEntry } from '../../game-systems/registry';
 /** The keys of the sheet that are the GM's alone, in the order the package writes them. */
 export const GM_ONLY_KEYS = ['tools', 'gm_notes', 'favour'] as const;
 
+/** The change to the example package that makes its tools table and a new resource for the GM only, beside its GM's notes. */
+export function withGmOnlyParts(pkg: ReturnType<typeof exampleCopy>): void {
+  put(pkg, 'sheet.sections.5.gmOnly', true);
+  push(pkg, 'sheet.sections', { id: 'favour', type: 'resource', title: 'Favour owed', max: 5, gmOnly: true });
+}
+
 /**
  * The entry of the example package with its tools table and a new resource
  * for the GM only, beside its GM's notes. `id` names it, for a test that
@@ -21,8 +27,7 @@ export const GM_ONLY_KEYS = ['tools', 'gm_notes', 'favour'] as const;
 export function gmOnlyPackageEntry(id?: string): PackageSystemEntry {
   const pkg = exampleCopy();
   if (id !== undefined) put(pkg, 'id', id);
-  put(pkg, 'sheet.sections.5.gmOnly', true);
-  push(pkg, 'sheet.sections', { id: 'favour', type: 'resource', title: 'Favour owed', max: 5, gmOnly: true });
+  withGmOnlyParts(pkg);
   const read = readSystemPackage(bytesOf(pkg));
   if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
   const made = packageEntry(read.definition);

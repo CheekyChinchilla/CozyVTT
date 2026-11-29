@@ -5567,12 +5567,15 @@ paths:
                 message: Character not found
         '409':
           description: >-
-            The character changed after the `updatedAt` sent (`code:
-            CHARACTER_CHANGED`), or an administrator replaced its game system
-            package while the save was being made (`code:
-            GAME_SYSTEM_CHANGED`, "This game system was updated while your
-            change was being saved. Nothing was saved. Try again."). Nothing
-            was saved; load the character again and reapply the change.
+            The character changed after the `updatedAt` sent, or, with or
+            without `updatedAt`, it is no longer on the game system its sheet
+            was checked against: an administrator removed the package it was
+            on, converting it to a Flexible sheet (`code: CHARACTER_CHANGED`);
+            or an administrator replaced its game system package while the
+            save was being made (`code: GAME_SYSTEM_CHANGED`, "This game
+            system was updated while your change was being saved. Nothing was
+            saved. Try again."). Nothing was saved; load the character again
+            and reapply the change.
           content:
             application/json:
               schema:
@@ -13183,11 +13186,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: >-
-            The template changed after the `updatedAt` sent (`code:
-            TEMPLATE_CHANGED`), or an administrator replaced its game system
-            package while the save was being made (`code:
-            GAME_SYSTEM_CHANGED`). Nothing was saved; load the template again
-            and reapply the change.
+            The template changed after the `updatedAt` sent, or, with or
+            without `updatedAt`, it is no longer on the game system its sheet
+            was checked against (an administrator removed the package it was
+            on, converting it to a Flexible sheet), or it was deleted
+            meanwhile (`code: TEMPLATE_CHANGED`); or an administrator
+            replaced its game system package while the save was being made
+            (`code: GAME_SYSTEM_CHANGED`). Nothing was saved; load the
+            template again and reapply the change.
           content:
             application/json:
               schema:

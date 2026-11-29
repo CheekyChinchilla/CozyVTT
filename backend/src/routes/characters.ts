@@ -801,6 +801,11 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     }
 
     const withCampaign = { campaign: { select: { id: true, name: true } } } as const;
+    // Each write is made only while the character is on the game system its
+    // sheet was checked against: an administrator removing the system
+    // converts it to a Flexible sheet, and a save of the old sheet that
+    // reached the write after that is refused, as a stale one is.
+    const stillOnSystem = { id, gameSystem: character.gameSystem };
     let updatedCharacter;
     if (loadedAt !== undefined) {
       // Saved only if the character is still the version the caller loaded.
@@ -809,14 +814,13 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       // put the old number back on its next save.
       const count = await prisma.$transaction(async (tx) => {
         const written = await tx.character.updateMany({
-          where: { id, updatedAt: new Date(loadedAt) },
+          where: { ...stillOnSystem, updatedAt: new Date(loadedAt) },
           data: updateData,
         });
         if (written.count > 0 && isPackageSheet) await holdToLoadedPackage(tx, entry);
         return written.count;
       });
-      if (count === 0) return characterChanged(res);
-      updatedCharacter = await prisma.character.findUniqueOrThrow({ where: { id }, include: withCampaign });
+      updatedCharacter = count === 0 ? null : await prisma.character.findUniqueOrThrow({ where: { id }, include: withCampaign });
     } else if (keepsGmNotes || isPackageSheet || (data !== undefined && conversion !== null)) {
       // Saved whatever changed in between, so the GM's notes and the records
       // kept are the ones stored at the moment of the write, under the row's
@@ -824,7 +828,8 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       // its package landing after the read above is not put back.
       updatedCharacter = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
-        const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true } });
+        const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
+        if (fresh.gameSystem !== character.gameSystem) return null;
         const written = await tx.character.update({
           where: { id },
           data: data === undefined ? updateData : { ...updateData, data: toJson(sheetToStore(fresh.data)) },
@@ -834,12 +839,10 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
         return written;
       });
     } else {
-      updatedCharacter = await prisma.character.update({
-        where: { id },
-        data: updateData,
-        include: withCampaign,
-      });
+      const { count } = await prisma.character.updateMany({ where: stillOnSystem, data: updateData });
+      updatedCharacter = count === 0 ? null : await prisma.character.findUniqueOrThrow({ where: { id }, include: withCampaign });
     }
+    if (updatedCharacter === null) return characterChanged(res);
 
     // A map token stores its own COPY of the character's image, taken when it
     // was placed — there is no Token table, tokens live as JSON on the map. So
