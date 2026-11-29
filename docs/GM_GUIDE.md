@@ -620,6 +620,8 @@ Click **Create Custom** at the top of the Creature Library to create a custom cr
 - **Disposition** — Hostile, friendly, or neutral
 - **Display Mode** — Pog, top-down, or full-art
 
+In a campaign on a game system your administrator installed that describes its own creatures, the form shows that game system's creature in place of the stat block boxes: see [Creatures of a game system your administrator installed](#creatures-of-a-game-system-your-administrator-installed).
+
 Custom creatures are scoped to your campaign and fully editable. **Delete** on a custom creature asks first, naming it; tokens already on a map keep their own copy of its stats. A custom creature belongs to the campaign: if the account that made it is deleted, it stays in the campaign's library, and whoever runs the campaign can still edit or delete it.
 
 A stat block can hold up to 64 KB of text in all, about ten times the largest creature in the SRD (the Vampire). That is room for very long homebrew descriptions; a stat block over it is refused when you save it, with a message saying it is too large (64 KB maximum). If a very long stat block will not save, shorten its text and try again. Each box also stops at its own limit as you type:
@@ -710,6 +712,27 @@ EDU yet.
 Click the **pencil icon** (Edit creature) next to any custom creature in the library to open it for editing. You can update any field — name, stat block, saving throws and skills, image, disposition, display mode, and all advanced stats (traits, actions, legendary actions, etc.).
 
 SRD creatures cannot be edited directly. Duplicate them first, then edit the copy.
+
+### Creatures of a game system your administrator installed
+
+A game system your administrator installed may describe its own creatures. In a campaign on one that does, the Creature Library's form, the stat block in **Edit Token** and the stat block of a token template show that game system's creature instead of the 5E boxes:
+
+| What you see | What it does |
+|---|---|
+| The game system's sections | Its boxes, tables and worked-out values, in its order and under its names. A worked-out value follows what you type and can't be typed over. A table you add rows to holds up to 50 rows |
+| Hit points, under the game system's name for them | Worked out and shown, not typed, when the game system works them out or fixes them; they change as you type the numbers they come from, and show **—** while those numbers give none. Otherwise you type them. Tokens placed from the creature start with them, or with 10 when there are none |
+| The lists the game system uses, under its titles (such as its attacks) | A name and a description each, up to 50 entries a list, as a trait or an action is |
+| **Notes** | Up to 5,000 characters |
+
+AC, speed, the six ability scores, Challenge Rating, creature type, alignment and the detail lines (senses, languages and the rest) aren't shown. Whatever a creature already held in them is kept.
+
+- **A new creature** starts from the game system's starting numbers, and is saved as that game system's creature.
+- **A creature of another game system keeps its own boxes.** A 5E creature from **Import 5E SRD**, or a duplicate of one, opens in the 5E boxes in any campaign and stays a 5E creature when you save it. A stat block that names no game system is edited as the campaign's.
+- **A number outside what the game system allows now**, because your administrator updated it since, is shown with what the box takes, and kept until you change it. A note at the top of the stat block lists each one; the creature can't be saved until you change them.
+- **While the game system is loading**, a creature of it shows "Loading game system…" and can't be edited yet. A creature of a game system that isn't available to you, such as one removed from this server, or one that no longer describes creatures, says its stat block can't be edited here. Nothing is written over its numbers: in the Creature Library you can still change its name, picture and disposition, and its stat block is saved as it was.
+- **Before the table has loaded the game system, and on one that doesn't describe creatures**, creatures are made and edited with the 5E boxes, as in a campaign with no game system.
+
+Rolls from these creatures, and the stat block **Edit Token** shows when you're not editing, still treat them as creatures of a campaign with no game system.
 
 ### Creature Token Images
 

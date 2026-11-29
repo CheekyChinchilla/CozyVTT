@@ -9,6 +9,9 @@
  *
  * A row the player added is found by its place, so two rows stored with
  * one id are still edited apart.
+ *
+ * A creature's table (PackageStatBlockEditor) keeps fewer rows than a
+ * sheet's, so its host gives the most it keeps.
  */
 
 import React, { type ReactNode } from 'react';
@@ -128,11 +131,18 @@ function FreeRows({ section, editing }: { section: PackageTableSection; editing:
   );
 }
 
-export const TableEditor: React.FC<{ section: PackageTableSection; editing: SheetEditing }> = ({ section, editing }) => {
+interface TableEditorProps {
+  section: PackageTableSection;
+  editing: SheetEditing;
+  /** The most rows the server keeps in a table whose rows are added; a sheet's, FLEXIBLE_MAX_ROWS, where left out. */
+  maxRows?: number;
+}
+
+export const TableEditor: React.FC<TableEditorProps> = ({ section, editing, maxRows = FLEXIBLE_MAX_ROWS }) => {
   const fixed = section.rows === 'fixed';
   const rows = rowsOf(editing.reading.stored.get(section.id));
-  // The server keeps at most FLEXIBLE_MAX_ROWS rows the player adds, so Add Row turns off there.
-  const full = listIsFull(rows, FLEXIBLE_MAX_ROWS);
+  // The server keeps at most `maxRows` rows the player adds, so Add Row turns off there.
+  const full = listIsFull(rows, maxRows);
   const showsTable = fixed ? (section.fixedRows ?? []).length > 0 : rows.length > 0;
   return (
     <SectionFrame title={section.title} gmOnly={section.gmOnly === true}>
@@ -151,14 +161,14 @@ export const TableEditor: React.FC<{ section: PackageTableSection; editing: Shee
           <>
             <button
               type="button"
-              onClick={() => editing.change(section.id, (stored) => (listIsFull(rowsOf(stored), FLEXIBLE_MAX_ROWS) ? stored : [...rowsOf(stored), { id: randomId() }]))}
+              onClick={() => editing.change(section.id, (stored) => (listIsFull(rowsOf(stored), maxRows) ? stored : [...rowsOf(stored), { id: randomId() }]))}
               disabled={full}
               className={`flex items-center gap-2 px-4 py-2 pointer-coarse:min-h-11 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               Add Row
             </button>
-            <ListLimitNote full={full} max={FLEXIBLE_MAX_ROWS} />
+            <ListLimitNote full={full} max={maxRows} />
           </>
         )}
       </div>

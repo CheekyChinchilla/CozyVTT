@@ -192,10 +192,13 @@ function entryFrom(id: string, row: ListedGameSystem | undefined, held: HeldDefi
     abilitiesTitle: 'Abilities',
     conditions: (definition?.table?.conditions ?? []).map((condition) => condition.name),
     effects: [],
-    // The map's cones and diagonals, the creatures and the token editor's stat block play a package as no system until they learn its rules.
+    // The map's cones and diagonals play a package as no system. Its
+    // creatures are its own once its definition is held and describes them;
+    // before that, and for a package without a `creatures` block, they are
+    // no system's.
     coneRule: noSystem.coneRule,
     diagonalRule: noSystem.diagonalRule,
-    creatureModel: noSystem.creatureModel,
+    creatureModel: held?.creatureSheet != null && definition?.creatures !== undefined ? 'package' : noSystem.creatureModel,
     creatureScoreNames: noSystem.creatureScoreNames,
     creatureRollsModelled: noSystem.creatureRollsModelled,
     sheetForNewCharacter: (sheet) => sheet,

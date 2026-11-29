@@ -466,11 +466,11 @@ A file is not a valid package when its creatures break one of these:
 
 Everything else is as on the sheet: the bounds of a number, the dice a roll may roll, no formula that reads itself, and no text where a target, a maximum, a placeholder or an initiative field needs a number.
 
-A creature's values are kept in its stat block, under the ids of its parts, as a character's sheet keeps them (see [What a preset's `data` holds](#what-a-presets-data-holds)), except that a table whose rows the GM adds keeps at most 50 rows. A computed field is worked out and never kept, and neither is a maximum the package gives the hit points.
+A creature's values are kept in its stat block, under the ids of its parts, as a character's sheet keeps them (see [What a preset's `data` holds](#what-a-presets-data-holds)), except that a table whose rows the GM adds keeps at most 50 rows. A computed field is worked out and never kept there. Hit points whose `max` the package gives are kept as the creature's hit points, worked out by the GM's editor each time the creature is changed, and left out while its values give no answer.
 
 A package without `creatures` is never refused for lacking it: the creatures of a campaign of your game are written and rolled as those of a campaign with no game system are.
 
-CozyVTT checks the block when the package is installed and keeps a creature's values when they are sent. The GM's creature editor, the stat block a creature is shown in and a creature's rolls do not read the block yet: until they do, every creature of a package is edited and rolled as a campaign with no game system's.
+CozyVTT checks the block when the package is installed and keeps a creature's values when they are sent. The GM's creature editors (the Creature Library's form, **Edit Token** and a token template's stat block) lay a creature out as the block does: its sections, its hit points under their `label` (shown and not typed where `max` is given), the lists `texts` names under their titles, and notes. A new creature starts from the `default` of each `number` field of its groups. A creature labelled with another game system, such as a 5E one, keeps that system's editor. The stat block a creature is shown in and a creature's rolls do not read the block yet: until they do, a creature of a package is shown and rolled as a campaign with no game system's.
 
 ## Limits
 

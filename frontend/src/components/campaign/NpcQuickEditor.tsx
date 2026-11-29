@@ -36,6 +36,7 @@ import { useGameStore } from '@/stores/gameStore';
 import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset } from '@/types';
 import { TokenType, TokenDisposition, AssetType, AssetScope } from '@/types';
 import { StatBlockViewer, StatBlockEditor } from './npc-stat-blocks';
+import { blankStatBlock } from './npc-stat-blocks/creatureModel';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import AssetGrid from '@/components/assets/AssetGrid';
@@ -177,8 +178,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   // A condition of the GM's own, as typed.
   const [customCondition, setCustomCondition] = useState('');
   // The stat block screens are handed the campaign's own system. They play
-  // a system CozyVTT no longer supports, or an installed package, as one with
-  // none, as the package's entry answers for its creatures.
+  // a system CozyVTT no longer supports as one with none, and an installed
+  // package as one with none until the page holds its creatures.
   const campaignSystem = campaign?.gameSystem ?? null;
   // The conditions are the campaign's system's, an installed package's among
   // them once the page holds its definition (useCampaignSystem fetches it);
@@ -332,11 +333,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   useEffect(() => flushStatBlock, [token.id, flushStatBlock]);
 
   const handleCreateStatBlock = useCallback(async () => {
-    const newBlock: NpcStatBlock = {
-      ac: 10,
-      speed: '30 ft.',
-      abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
-    };
+    const newBlock = blankStatBlock(campaignSystem);
     statBlockEdits.current += 1;
     const edit = statBlockEdits.current;
     setStatBlockDraft({ value: newBlock });
@@ -348,7 +345,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     if (statBlockEdits.current !== edit) return;
     if (!created) setEditingStatBlock(false);
     setStatBlockDraft(null);
-  }, [saveUpdate]);
+  }, [saveUpdate, campaignSystem]);
 
   const handleRemoveStatBlock = useCallback(async () => {
     dropPendingStatBlock();
