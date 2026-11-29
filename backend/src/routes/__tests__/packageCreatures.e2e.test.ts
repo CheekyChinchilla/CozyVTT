@@ -165,7 +165,12 @@ describe('a creature\'s values', () => {
 describe('a copy of a stored stat block', () => {
   // A stat block stored before values were checked kept them as a key the schema did not name.
   const unchecked = statBlockOf('FIFTH_EDITION', { values: { grit: 60 } });
-  const refused = { error: 'Validation Error', message: `statBlock.values: ${STAT_BLOCK_VALUES_REFUSED}` };
+  // One that fails today's check elsewhere: no label, and a score over 30 (as an older Horror d100 creature saved).
+  const outOfBounds = { ...statBlockOf('FIFTH_EDITION', { values: { grit: 60 } }), gameSystem: undefined, abilities: { str: 60, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } };
+  const withoutValues = (statBlock: Record<string, unknown>) => {
+    const { values: _values, ...rest } = statBlock;
+    return JSON.parse(JSON.stringify(rest)) as Record<string, unknown>;
+  };
 
   async function creatureStored(campaignId: string, statBlock: Record<string, unknown>, gameSystem: string | null = null): Promise<string> {
     const row = await prisma.creatureTemplate.create({
@@ -179,41 +184,39 @@ describe('a copy of a stored stat block', () => {
     return row.id;
   }
 
-  it('is checked when a creature is duplicated: unchecked values refused, and nothing made', async () => {
+  async function duplicated(statBlock: Record<string, unknown>, gameSystem: string | null = null): Promise<unknown> {
     const campaignId = await campaignOn(OWN);
-    const id = await creatureStored(campaignId, unchecked);
-    const res = await gm.post(`/api/campaigns/${campaignId}/creatures/${id}/duplicate`);
-    expect(res.status).toBe(400);
-    expect(res.body).toEqual(refused);
-    expect(await creaturesIn(campaignId)).toBe(1);
-  });
-
-  it('is stored as the schema keeps it when a creature is duplicated: what the package does not name is dropped', async () => {
-    const campaignId = await campaignOn(OWN);
-    const id = await creatureStored(campaignId, statBlockOf(OWN, { values: { grit: 60, heft: 4 } }), OWN);
+    const id = await creatureStored(campaignId, statBlock, gameSystem);
     const res = await gm.post(`/api/campaigns/${campaignId}/creatures/${id}/duplicate`);
     expect(res.status).toBe(201);
-    const copy = await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: res.body.id as string } });
-    expect((copy.statBlock as { values: unknown }).values).toEqual({ grit: 60 });
-  });
+    return (await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: res.body.id as string } })).statBlock;
+  }
 
-  it('is checked when a token template is copied to another campaign: unchecked values refused, and nothing made', async () => {
+  async function copied(statBlock: Record<string, unknown>): Promise<unknown> {
     const from = await campaignOn(OWN);
     const to = await campaignOn(OWN);
-    const id = await templateStored(from, unchecked);
-    const res = await gm.post(`/api/campaigns/${from}/token-templates/${id}/copy-to/${to}`);
-    expect(res.status).toBe(400);
-    expect(res.body).toEqual(refused);
-    expect(await prisma.tokenTemplate.count({ where: { campaignId: to } })).toBe(0);
-  });
-
-  it('is stored as the schema keeps it when a token template is copied', async () => {
-    const from = await campaignOn(OWN);
-    const to = await campaignOn(OWN);
-    const id = await templateStored(from, statBlockOf(OWN, { values: { grit: 60, heft: 4 } }));
+    const id = await templateStored(from, statBlock);
     const res = await gm.post(`/api/campaigns/${from}/token-templates/${id}/copy-to/${to}`);
     expect(res.status).toBe(201);
-    const copy = await prisma.tokenTemplate.findUniqueOrThrow({ where: { id: res.body.id as string } });
-    expect((copy.statBlock as { values: unknown }).values).toEqual({ grit: 60 });
+    return (await prisma.tokenTemplate.findUniqueOrThrow({ where: { id: res.body.id as string } })).statBlock;
+  }
+
+  it('keeps a package creature\'s values when a creature is duplicated, as the check keeps them', async () => {
+    const stored = await duplicated(statBlockOf(OWN, { values: { grit: 60, heft: 4 } }), OWN);
+    expect((stored as { values: unknown }).values).toEqual({ grit: 60 });
+  });
+
+  it('drops values that fail the check when a creature is duplicated, and copies the rest', async () => {
+    expect(await duplicated(unchecked)).toEqual(withoutValues(unchecked));
+  });
+
+  it('still duplicates a stat block that fails the check elsewhere, as it is but for its values', async () => {
+    expect(await duplicated(outOfBounds)).toEqual(withoutValues(outOfBounds));
+  });
+
+  it('keeps, drops and copies the same way when a token template is copied to another campaign', async () => {
+    expect(((await copied(statBlockOf(OWN, { values: { grit: 60, heft: 4 } }))) as { values: unknown }).values).toEqual({ grit: 60 });
+    expect(await copied(unchecked)).toEqual(withoutValues(unchecked));
+    expect(await copied(outOfBounds)).toEqual(withoutValues(outOfBounds));
   });
 });

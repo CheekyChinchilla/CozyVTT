@@ -438,9 +438,8 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
-    // Checked again as any stat block a request sends: one stored before a check existed may hold what it refuses.
+    // Checked as a stat block a request sends; one stored before a check existed is copied without its values.
     const statBlock = storedStatBlockCopy(source.statBlock);
-    if (!statBlock.ok) return res.status(400).json({ error: 'Validation Error', message: statBlock.message });
 
     const duplicate = await prisma.creatureTemplate.create({
       data: {
@@ -452,7 +451,7 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
         creatureType: source.creatureType,
         alignment: source.alignment,
         imageUrl,
-        statBlock: toJson(statBlock.statBlock),
+        statBlock: toJson(statBlock),
         size: source.size as object,
         disposition: source.disposition,
         displayMode: source.displayMode,

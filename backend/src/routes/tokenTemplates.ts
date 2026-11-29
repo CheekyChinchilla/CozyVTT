@@ -335,9 +335,8 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
-    // Checked again as any stat block a request sends: one stored before a check existed may hold what it refuses.
+    // Checked as a stat block a request sends; one stored before a check existed is copied without its values.
     const statBlock = storedStatBlockCopy(source.statBlock);
-    if (!statBlock.ok) return res.status(400).json({ error: 'Validation Error', message: statBlock.message });
 
     // Create the copy in the target campaign
     const copy = await prisma.tokenTemplate.create({
@@ -352,7 +351,7 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
         notes: source.notes,
         hp: jsonOrNull(source.hp),
         showHpBar: source.showHpBar,
-        statBlock: jsonOrNull(statBlock.statBlock),
+        statBlock: jsonOrNull(statBlock),
         sightRadius: source.sightRadius,
         createdById: userId,
         campaignId: targetCampaignId,

@@ -22,7 +22,6 @@ import { MAX_PROFICIENCY_BONUS } from '../utils/rules/fifthEdition';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from './statBlockLimits';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { heldPackage } from '../game-systems/registry';
-import { issueMessages } from './issueMessages';
 
 /**
  * Storage bounds for any save or skill bonus. A Horror d100 creature's
@@ -331,15 +330,19 @@ export const NpcStatBlockSchema = createNpcStatBlockSchema(AUTHORING_STAT_BLOCK_
 export type NpcStatBlockInput = z.infer<typeof NpcStatBlockSchema>;
 
 /**
- * A stored stat block checked again before it is copied (a creature
- * duplicated, a token template copied to another campaign), as every other
- * writer checks the one it is sent: the stat block as it is to be stored,
- * or the refusal's message, each problem after `statBlock.` as the routes
- * write it. A block stored before a check existed may not pass it.
+ * A stored stat block as a copy of it is stored (a creature duplicated, a
+ * token template copied to another campaign). It is checked as a stat block
+ * a request sends is: when it passes, the copy holds what the check keeps.
+ * A block stored before a check existed may not pass it, and is still
+ * copied, as it is stored, but without `values`, which are copied only once
+ * checked. What is no object holds no values, and is copied as it is.
  */
-export function storedStatBlockCopy(statBlock: unknown): { ok: true; statBlock: NpcStatBlockInput | null } | { ok: false; message: string } {
-  if (statBlock === null || statBlock === undefined) return { ok: true, statBlock: null };
+export function storedStatBlockCopy(statBlock: unknown): unknown {
+  if (statBlock === null || statBlock === undefined) return statBlock;
   const parsed = NpcStatBlockSchema.safeParse(statBlock);
-  if (parsed.success) return { ok: true, statBlock: parsed.data };
-  return { ok: false, message: issueMessages(parsed.error, ['statBlock']) };
+  if (parsed.success) return parsed.data;
+  if (!isPlainObject(statBlock)) return statBlock;
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(statBlock)) if (key !== 'values') copy[key] = value;
+  return copy;
 }
