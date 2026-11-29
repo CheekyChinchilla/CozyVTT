@@ -13,9 +13,9 @@ import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'rea
 import { Dices, X, ChevronDown } from 'lucide-react';
 import type { Token } from '@/types';
 import type { RollOption, CharacterRolls } from '@/utils/characterRolls';
-import { buildNpcRolls } from '@/utils/npcRolls';
-import { creatureRollEntry, creatureRollModes } from '@/game-systems/creatureRolls';
-import { statBlockSystem } from '@/game-systems/statBlockSystem';
+import { noNpcRolls } from '@/utils/npcRolls';
+import { creatureRollEntry, creatureRollModes, creatureRolls } from '@/game-systems/creatureRolls';
+import { statBlockReading } from '@/game-systems/statBlockSystem';
 import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import CustomRollFooter from './CustomRollFooter';
@@ -35,8 +35,9 @@ interface NpcRollPickerProps {
   token: Token;
   /**
    * The campaign's game system as the campaign holds it. The stat block is
-   * read as the system its label names, and as this one where it has none
-   * (game-systems/statBlockSystem.ts); what it offers to roll, and in which
+   * read as game-systems/statBlockSystem.ts says (statBlockReading): as the
+   * system its label names, as this one where it names none and CozyVTT
+   * ships it, and as 5E's otherwise; what it offers to roll, and in which
    * roll modes, is asked of game-systems/creatureRolls.ts with that.
    */
   gameSystem: string | null;
@@ -114,14 +115,17 @@ export default function NpcRollPicker({
   // The stat block's system decides what can be rolled from it, not just
   // how the buttons are labelled: a Horror d100 creature rolls 1d100
   // against its characteristics and skills.
-  const rolledAs = statBlockSystem(gameSystem, token.statBlock);
+  const reading = useMemo(
+    () => statBlockReading(gameSystem, token.statBlock),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- installed is the version of the installed game systems the registry answers from: the stat block is read again when the page comes to hold the creature's package
+    [gameSystem, token.statBlock, installed]
+  );
   const rolls: CharacterRolls = useMemo(
-    () => buildNpcRolls(token.statBlock ?? null, rolledAs),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- installed is the version of the installed game systems the registry answers from: the rolls are read again when the page comes to hold the creature's package
-    [token.statBlock, rolledAs, installed]
+    () => (token.statBlock ? creatureRolls(reading, token.statBlock) : noNpcRolls()),
+    [token.statBlock, reading]
   );
 
-  const modes = creatureRollModes(rolledAs);
+  const modes = creatureRollModes(reading);
   const modeLabels = modes ?? STANDARD_ROLL_MODE_LABELS;
 
   const hasAnyRolls =
@@ -240,7 +244,7 @@ export default function NpcRollPicker({
 
         {hasAnyRolls && (
           <div className="divide-y divide-moss-green/10">
-            <Section title={creatureRollEntry(rolledAs).abilitiesTitle} rolls={rolls.abilities} onRoll={handleRollOption} compact={compact} />
+            <Section title={creatureRollEntry(reading).abilitiesTitle} rolls={rolls.abilities} onRoll={handleRollOption} compact={compact} />
             <Section title="Saving Throws" rolls={rolls.savingThrows} onRoll={handleRollOption} compact={compact} />
             <Section title="Skills"        rolls={rolls.skills}       onRoll={handleRollOption} compact={compact} />
             <Section title="Combat"        rolls={rolls.combat}       onRoll={handleRollOption} compact={compact} />

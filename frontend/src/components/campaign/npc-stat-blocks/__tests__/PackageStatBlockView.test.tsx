@@ -10,17 +10,43 @@
  *   values for it. Its roll buttons roll where the host has a table.
  * - Its values may be from before the package was last updated: one out of
  *   its part's bounds reads as none, and nothing throws.
- * - A stat block naming a package the page does not hold shows a notice, its
- *   lists and its notes, and none of the envelope's numbers.
- * - A 5E creature keeps its 5E stat block in a campaign of another system.
+ * - A stat block naming a package the page does not hold fetches its
+ *   definition, and shows a notice, its lists and its notes while it loads
+ *   or where it cannot be had, and none of the envelope's numbers.
+ * - A 5E creature keeps its 5E stat block in a campaign of another system,
+ *   and an unlabelled one in a package campaign, made before the package had
+ *   creatures, is shown plain, as in a campaign with no system.
  */
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import type { ReactElement, ReactNode } from 'react';
+import { act, fireEvent, render as renderBare, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import StatBlockViewer from '../StatBlockViewer';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import type { NpcStatBlock } from '@/types';
+
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'gm', platformRole: 'USER' }, authenticated: true }) }));
+
+// The server's answer for a package's definition: by default, none for this user.
+const definitionReply = vi.hoisted(() => ({ fetch: (_id: string): Promise<unknown> => Promise.reject({ response: { status: 404 } }) }));
+vi.mock('@/services/api', () => {
+  const client = { getGameSystemDefinition: (id: string) => definitionReply.fetch(id), listGameSystems: () => Promise.resolve([]) };
+  return { api: client, default: client };
+});
+
+/** The query cache a page under the campaign page has, new for each test. */
+let queries = new QueryClient();
+function Providers({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={queries}>{children}</QueryClientProvider>;
+}
+const render = (node: ReactElement) => renderBare(node, { wrapper: Providers });
+
+beforeEach(() => {
+  queries = new QueryClient();
+  definitionReply.fetch = () => Promise.reject({ response: { status: 404 } });
+});
 
 const NEUTRAL = { ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } };
 
@@ -104,25 +130,34 @@ describe("a package creature's stat block", () => {
 });
 
 describe('a stat block naming a package the page does not hold', () => {
-  it('shows a notice, its lists and its notes, and none of the envelope as numbers', () => {
+  it('shows a notice, its lists and its notes, and none of the envelope as numbers, where the definition cannot be had', async () => {
     const { container } = render(<StatBlockViewer statBlock={crab(FILLED)} tokenName="Dock Crab" gameSystem="FIFTH_EDITION" />);
-    const text = container.textContent ?? '';
-    expect(screen.getByRole('status').textContent).toBe(
-      `This creature was made for ${EXAMPLE_ID}, which is not installed here. Its numbers are kept, and show again once that game system is installed.`,
-    );
+    expect(await screen.findByText(
+      `This creature was made for ${EXAMPLE_ID}, which is not available here. Its numbers are kept, and show again once that game system is available.`,
+    )).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Traits' }).textContent).toContain('Sidestep');
     expect(screen.getByRole('region', { name: 'Reactions' }).textContent).toContain('Burrow');
-    expect(text).toContain('Lives under the north pier.');
-    expect(text).not.toMatch(/\d/);
+    expect(container.textContent).toContain('Lives under the north pier.');
+    expect(container.textContent).not.toMatch(/\d/);
   });
 
-  it('says it is loading the game system while the page lists it and waits for its definition, then shows the creature', () => {
+  it('says it is loading the game system while the definition is fetched, then shows the creature', async () => {
+    let arrive: (reply: unknown) => void = () => undefined;
+    definitionReply.fetch = () => new Promise((resolve) => { arrive = resolve; });
     holdListedSystems([exampleRow()]);
     const { container } = render(<StatBlockViewer statBlock={crab(FILLED)} tokenName="Dock Crab" gameSystem={EXAMPLE_ID} />);
     expect(screen.getByRole('status').textContent).toBe('Loading game system…');
     expect(container.textContent).not.toMatch(/\d/);
-    act(() => { holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage()); });
-    expect(screen.getByRole('region', { name: 'Makings' })).toBeTruthy();
+    await act(async () => { arrive({ id: EXAMPLE_ID, checksum: EXAMPLE_CHECKSUM, definition: examplePackage() }); });
+    expect(await screen.findByRole('region', { name: 'Makings' })).toBeTruthy();
+  });
+
+  it("fetches the definition of a listed package that is not the campaign's, and shows the creature", async () => {
+    definitionReply.fetch = (id) => Promise.resolve({ id, checksum: EXAMPLE_CHECKSUM, definition: examplePackage() });
+    holdListedSystems([exampleRow()]);
+    render(<StatBlockViewer statBlock={crab(FILLED)} tokenName="Dock Crab" gameSystem="HORROR_D100" />);
+    expect(await screen.findByRole('region', { name: 'Makings' })).toBeTruthy();
+    expect(screen.queryByText('Loading game system…')).toBeNull();
   });
 });
 
@@ -147,6 +182,16 @@ describe('a stat block labelled with another system', () => {
     const { container: inCampaign } = render(<StatBlockViewer statBlock={fifth} tokenName="Reed Lurker" gameSystem={EXAMPLE_ID} />);
     const { container: inFifth } = render(<StatBlockViewer statBlock={fifth} tokenName="Reed Lurker" gameSystem="FIFTH_EDITION" />);
     expect(inCampaign.innerHTML).toBe(inFifth.innerHTML);
+    expect(screen.queryByRole('region', { name: 'Makings' })).toBeNull();
+  });
+
+  it("shows an unlabelled stat block in a package campaign plain, as a campaign with no system does, never as the package's creature", () => {
+    hold();
+    const unlabelled: NpcStatBlock = { ...fifth, gameSystem: undefined };
+    const { container: inPackage } = render(<StatBlockViewer statBlock={unlabelled} tokenName="Reed Lurker" gameSystem={EXAMPLE_ID} />);
+    const { container: inNone } = render(<StatBlockViewer statBlock={unlabelled} tokenName="Reed Lurker" gameSystem={null} />);
+    expect(inPackage.innerHTML).toBe(inNone.innerHTML);
+    expect(inPackage.textContent).toContain('AC');
     expect(screen.queryByRole('region', { name: 'Makings' })).toBeNull();
   });
 

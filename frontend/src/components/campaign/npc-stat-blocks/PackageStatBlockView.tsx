@@ -20,9 +20,10 @@
 
 import { useMemo } from 'react';
 import type { NpcStatBlock } from '@/types';
-import type { PackageSystemEntry } from '@/game-systems/entry';
-import type { PackageCreatureList, SystemPackage } from '@/utils/rules/packageDefinition';
-import type { PackageSheet } from '@/utils/rules/packageSheet';
+import type { PackageCreatureEntry } from '@/game-systems/statBlockSystem';
+import type { PackageCreatureList } from '@/utils/rules/packageDefinition';
+import { useInstalledSystem } from '@/hooks/useInstalledSystem';
+import { NOT_HELD_LOADING } from './StatBlockNotHeld';
 import { creatureHitPointMaximum, creatureSheetDefinition } from '@/utils/rules/packageCreatures';
 import { isSheetObject, numberText, ownKeys, type SheetReading } from '@/components/character-sheets/package/sheetValues';
 import { GroupSection } from '@/components/character-sheets/package/sections/GroupSection';
@@ -91,7 +92,7 @@ interface PackageStatBlockViewProps {
   statBlock: NpcStatBlock;
   tokenName: string;
   /** The entry of the package the stat block is read as, with its definition and its creatures' formulas held. */
-  entry: PackageSystemEntry & { definition: SystemPackage; creatureSheet: PackageSheet };
+  entry: PackageCreatureEntry;
   /** Rolls at the table; absent where the host has no table to roll on, and the stat block then has no roll buttons. */
   onRoll?: StatBlockRollHandler;
 }
@@ -139,26 +140,31 @@ export default function PackageStatBlockView({ statBlock, tokenName, entry, onRo
 interface PackageStatBlockNoticeProps {
   statBlock: NpcStatBlock;
   tokenName: string;
-  /** The name the game system is shown by, where the page knows it; its id otherwise. */
-  systemName: string;
-  /** Whether the page lists the game system and is waiting for its definition. */
-  loading: boolean;
+  /** The package the stat block names. */
+  id: string;
 }
 
 /**
- * The stat block of a creature whose package the page does not hold, or
- * not yet: a notice saying so, the lists under their stat block titles and
- * the notes. Its values are kept as they are: what they are called is in
- * the definition the page does not have.
+ * The stat block of a creature whose package the page does not hold: it
+ * asks for the package's definition (useInstalledSystem, which shares the
+ * page's cache), and says the game system is loading while that is
+ * fetched; once it comes, the viewer draws the creature in its place.
+ * Where it cannot be had (a package removed, disabled for this user, or
+ * one the page cannot read), it says the game system is not available.
+ * Either way it shows the lists under their stat block titles and the
+ * notes. Its values are kept as they are: what they are called is in the
+ * definition the page does not have.
  */
-export function PackageStatBlockNotice({ statBlock, tokenName, systemName, loading }: PackageStatBlockNoticeProps) {
+export function PackageStatBlockNotice({ statBlock, tokenName, id }: PackageStatBlockNoticeProps) {
+  const { entry, definitionLoading } = useInstalledSystem(id);
+  const systemName = entry.kind === 'package' ? entry.label : id;
   return (
     <div className="space-y-2 text-xs text-ink">
       <Header tokenName={tokenName} line={systemName} />
       <p role="status" className="text-ink-muted wrap-anywhere">
-        {loading
-          ? 'Loading game system…'
-          : `This creature was made for ${systemName}, which is not installed here. Its numbers are kept, and show again once that game system is installed.`}
+        {definitionLoading
+          ? NOT_HELD_LOADING
+          : `This creature was made for ${systemName}, which is not available here. Its numbers are kept, and show again once that game system is available.`}
       </p>
       {LIST_TITLES.map(([list, title]) => <TextList key={list} title={title} items={listOf(statBlock, list)} />)}
       <Notes notes={statBlock.notes} />

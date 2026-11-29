@@ -1,11 +1,9 @@
 /**
- * What a creature's stat block offers to roll, for each game system: one
- * answer for every system. A campaign with no system, or with a value
- * CozyVTT does not know, is given the rolls of the system its entry names
- * (`creatureSystem`), and so is an installed package without a `creatures`
- * block. A package with one gives the rolls of its creature, as its
+ * What a creature's stat block offers to roll, and in which roll modes, as
+ * it is read (statBlockReading in statBlockSystem.ts): one answer for
+ * every system CozyVTT ships; a package's creature's rolls, as its
  * characters' sheets give theirs (packageCharacterRolls), from the values
- * the stat block keeps; until the page holds its definition, none.
+ * the stat block keeps; and nothing for a package the page does not hold.
  *
  * Apart from registry.ts so that a page that only names a system does not
  * load the reading of every stat block.
@@ -18,7 +16,8 @@ import type { RollMode } from '@/utils/rollModes';
 import { fantasyD20NpcRolls, fifthEditionNpcRolls, horrorD100NpcRolls, noNpcRolls } from '@/utils/npcRolls';
 import { creatureSheetDefinition } from '@/utils/rules/packageCreatures';
 import { packageCharacterRolls } from '@/components/character-sheets/package/rolls';
-import { NO_SYSTEM, isBuiltInSystem, perSystem, systemEntry, type BuiltInSystemEntry, type PackageSystemEntry } from './registry';
+import { NO_SYSTEM, perSystem, type BuiltInSystemEntry } from './registry';
+import type { StatBlockReading } from './statBlockSystem';
 
 // Called through: utils/npcRolls.ts asks this file, so its functions may
 // not be there yet when this one loads.
@@ -29,55 +28,39 @@ const CREATURE_ROLLS: Readonly<Record<GameSystem, (statBlock: NpcStatBlock) => C
 };
 
 /**
- * The entry of the system whose rolls a creature's stat block offers in a
- * campaign of `system`: that system's where CozyVTT ships it, and the
- * `creatureSystem`'s otherwise. The Roll picker heads the first group of
- * rolls with its `abilitiesTitle`.
+ * The entry of the system whose rolls a stat block read so offers, which
+ * the Roll picker heads the first group of rolls with (its
+ * `abilitiesTitle`): the system's own, and the `creatureSystem`'s for a
+ * package's creature, whose rolls are in groups of their own.
  */
-export function creatureRollEntry(system: string | null | undefined): BuiltInSystemEntry {
-  return perSystem((entry) => entry)[isBuiltInSystem(system) ? system : NO_SYSTEM.creatureSystem];
+export function creatureRollEntry(reading: StatBlockReading): BuiltInSystemEntry {
+  return perSystem((entry) => entry)[reading.kind === 'builtIn' ? reading.system : NO_SYSTEM.creatureSystem];
 }
 
 /**
- * The rolls of a stat block read as a creature of an installed package:
- * its `creatures` block's, with its `values` filled in, every part shown
- * (a stat block is the GM's already). The values are a stranger's, and may
- * be from before the package was last updated: one out of its part's
- * bounds reads as none, as on a sheet, and a roll that needs it is left
- * out. Null for a package without the block, whose creatures roll as no
- * system's; no rolls while the page does not hold its definition.
+ * Every roll a stat block read so offers. A package creature's values are
+ * a stranger's, and may be from before the package was last updated: one
+ * out of its part's bounds reads as none, as on a sheet, and a roll that
+ * needs it is left out. Every part is shown: a stat block is the GM's.
  */
-function packageCreatureRolls(entry: PackageSystemEntry, statBlock: NpcStatBlock): CharacterRolls | null {
-  if (entry.definition === null) return noNpcRolls();
-  const creature = creatureSheetDefinition(entry.definition);
-  if (creature === null || entry.creatureSheet === null) return null;
-  return packageCharacterRolls(creature, entry.creatureSheet, statBlock.values, true);
+export function creatureRolls(reading: StatBlockReading, statBlock: NpcStatBlock): CharacterRolls {
+  if (reading.kind === 'builtIn') return CREATURE_ROLLS[reading.system](statBlock);
+  if (reading.kind === 'notHeld') return noNpcRolls();
+  const creature = creatureSheetDefinition(reading.entry.definition);
+  return creature === null ? noNpcRolls() : packageCharacterRolls(creature, reading.entry.creatureSheet, statBlock.values, true);
 }
 
 /**
- * Every roll the stat block of a creature offers, read as a creature of
- * `system` (game-systems/statBlockSystem.ts says which).
- */
-export function creatureRolls(system: string | null | undefined, statBlock: NpcStatBlock): CharacterRolls {
-  const entry = systemEntry(system);
-  const ofPackage = entry.kind === 'package' ? packageCreatureRolls(entry, statBlock) : null;
-  return ofPackage ?? CREATURE_ROLLS[creatureRollEntry(system).id](statBlock);
-}
-
-/**
- * The roll modes a creature's roll is offered in, in a campaign of
- * `system`: those of the system its stat block belongs to, as that
- * system's entry names them. A built-in system's are its own (none in
- * Horror d100); an installed package's are its entry's, which are there
- * where its definition allows advantage, once the page holds it. A
- * campaign with no system, or with a value CozyVTT does not know, has
- * those of `creatureSystem`, the system its stat blocks are shaped for.
- * Null where there are none, so none is offered.
+ * The roll modes a creature's roll is offered in: those of the system its
+ * stat block is read as, as that system's entry names them (none in
+ * Horror d100), a package creature's where its definition allows
+ * advantage, and none for a package the page does not hold. Null where
+ * there are none, so none is offered.
  *
  * Every Roll... for a creature asks this, whichever screen it is opened
  * from. A mode changes only a roll that begins with one d20.
  */
-export function creatureRollModes(system: string | null | undefined): Record<RollMode, string> | null {
-  const entry = systemEntry(system);
-  return entry.kind === 'none' ? systemEntry(entry.creatureSystem).rollModes : entry.rollModes;
+export function creatureRollModes(reading: StatBlockReading): Record<RollMode, string> | null {
+  if (reading.kind === 'builtIn') return creatureRollEntry(reading).rollModes;
+  return reading.kind === 'package' ? reading.entry.rollModes : null;
 }

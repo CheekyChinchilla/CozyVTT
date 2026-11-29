@@ -6,7 +6,7 @@
  */
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
@@ -71,7 +71,11 @@ beforeEach(() => {
   useGameStore.getState().clearGameState();
 });
 
-afterEach(() => clearInstalledSystems());
+// Unmounted first: dropping the definition under a mounted editor would draw the not-held notice, which asks for the definition.
+afterEach(() => {
+  cleanup();
+  clearInstalledSystems();
+});
 
 it("rolls a package creature's roll from its stat block under the token's name, with the target in the roll's name", async () => {
   open(crab());

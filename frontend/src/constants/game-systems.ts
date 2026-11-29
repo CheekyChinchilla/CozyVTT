@@ -177,8 +177,7 @@ export function campaignCharacterSystem(campaignSystem: SystemId | null | undefi
  * package as no system until the creatures learn a package's rules; the
  * stat block screens are handed the campaign's own system: the creature
  * editors play a package as none, and a creature's stat block is shown, and
- * its Roll... offered, as the system its label names, or as the campaign's
- * (game-systems/statBlockSystem.ts). A package
+ * its Roll... offered, as game-systems/statBlockSystem.ts reads it. A package
  * character's temporary hit points, and a creature token's (Edit Token's
  * Temp HP box and the token menu's Temporary HP...), follow the package's
  * hit points (game-systems/hitPointRules.ts, utils/temporaryHp.ts), and the

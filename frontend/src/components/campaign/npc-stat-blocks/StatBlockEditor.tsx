@@ -7,8 +7,8 @@
  * all stat block fields. Used inside the NpcQuickEditor panel and the token
  * templates' form.
  *
- * A stat block is edited as the system it is read as: the one its label
- * names, else the campaign's (statBlockEditing). A creature of an installed
+ * A stat block is edited as it is read (statBlockEditing, from
+ * game-systems/statBlockSystem.ts's statBlockReading). A creature of an installed
  * package whose creatures the page holds is edited by
  * PackageStatBlockEditor; one naming a package whose definition the page
  * does not hold is shown read-only, since any other editor would write

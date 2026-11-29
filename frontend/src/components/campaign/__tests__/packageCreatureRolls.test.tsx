@@ -7,13 +7,16 @@
  * only a roll that starts with one d20, and only where the package allows
  * advantage. The values are a stranger's, kept from before the package was
  * last updated: one out of its part's bounds is no number, never a crash.
- * A 5E creature in the package's campaign keeps its 5E rolls.
+ * A 5E creature in the package's campaign keeps its 5E rolls, and so does
+ * an unlabelled one, made there before the package had creatures. A stat
+ * block naming a package the page does not hold offers nothing to roll from
+ * it, as its stat block shows only a notice.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import NpcRollPicker from '../NpcRollPicker';
-import { creatureRolls } from '@/game-systems/creatureRolls';
+import { buildNpcRolls } from '@/utils/npcRolls';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
@@ -57,7 +60,7 @@ afterEach(() => clearInstalledSystems());
 describe("a package creature's rolls", () => {
   it("are its block's rolls, under its sections' titles, with its values filled in and each target in the name", () => {
     hold();
-    const rolls = creatureRolls(EXAMPLE_ID, creature(FILLED));
+    const rolls = buildNpcRolls(creature(FILLED), EXAMPLE_ID);
     expect(rolls.abilities).toEqual([]);
     expect(rolls.groups).toEqual([
       {
@@ -85,7 +88,7 @@ describe("a package creature's rolls", () => {
   it('read a value out of its part\'s bounds, or of the wrong kind, as none: no target, and no roll that needs it', () => {
     hold();
     const odd = creature({ grit: 400, knack: 'lots', knacks: [{ id: 'a', knack_name: 'Climb', value: -5 }, 'not a row'] });
-    const rolls = creatureRolls(EXAMPLE_ID, odd);
+    const rolls = buildNpcRolls(odd, EXAMPLE_ID);
     expect(rolls.groups).toEqual([
       {
         title: 'Makings',
@@ -97,7 +100,7 @@ describe("a package creature's rolls", () => {
       { title: 'Knacks', rolls: [{ label: 'Climb (1d100)', expression: '1d100', purpose: 'Climb', supportsAdvantage: false }] },
     ]);
     for (const values of [undefined, null, 7, 'grit', [1, 2], { knacks: 'many' }]) {
-      expect(() => creatureRolls(EXAMPLE_ID, creature(values))).not.toThrow();
+      expect(() => buildNpcRolls(creature(values), EXAMPLE_ID)).not.toThrow();
       expect(() => openPicker(creature(values))).not.toThrow();
     }
   });
@@ -146,5 +149,26 @@ describe('a 5E creature in a package campaign', () => {
     openPicker(fifth);
     expect(screen.getByRole('button', { name: /^DEX/ }).textContent).toContain('+2');
     expect(screen.queryByText('Makings')).toBeNull();
+  });
+});
+
+describe('an unlabelled creature in a package campaign', () => {
+  it("rolls as a 5E one, with 5E's roll modes, whatever the package allows", () => {
+    hold();
+    const unlabelled: NpcStatBlock = { ac: 13, speed: '30 ft.', abilities: { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 10 } };
+    openPicker(unlabelled);
+    expect(screen.getByRole('button', { name: /^DEX/ }).textContent).toContain('+2');
+    expect(screen.getByText('Roll mode')).toBeTruthy();
+    expect(screen.queryByText('Makings')).toBeNull();
+  });
+});
+
+describe('a creature naming a package the page does not hold, in a package campaign', () => {
+  it('offers nothing to roll from its stat block, and the custom roll', () => {
+    hold();
+    openPicker({ ...creature(FILLED), gameSystem: 'tide-flats' });
+    expect(screen.getByText('Nothing on this stat block can be rolled.')).toBeTruthy();
+    expect(screen.queryByText('Makings')).toBeNull();
+    expect(screen.queryByText('Roll mode')).toBeNull();
   });
 });
