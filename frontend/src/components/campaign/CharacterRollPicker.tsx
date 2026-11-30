@@ -29,6 +29,8 @@ import { applyRollMode, getModeLabels, ROLL_MODES, systemSupportsAdvantage, type
 import { systemEntry } from '@/game-systems/registry';
 import { characterInitiative } from '@/game-systems/initiativeRules';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { useInstalledSystem } from '@/hooks/useInstalledSystem';
+import Button from '@/components/ui/Button';
 import CustomRollFooter from './CustomRollFooter';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { flipOntoScreen } from '@/components/ui/menu';
@@ -138,6 +140,40 @@ const Section: React.FC<SectionProps> = ({ title, rolls, mode: _mode, onRoll, co
 // ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
+
+/** What the picker says while an installed package's rolls wait for its definition. */
+const DEFINITION_LOADING = 'Loading game system…';
+/** What it says when the definition could not be fetched or read. */
+const DEFINITION_FAILED = "This game system could not be loaded, so its rolls can't be listed.";
+/** What it says when the server has no definition of it for this user. */
+const DEFINITION_MISSING = "This game system isn't available here, so its rolls can't be listed.";
+
+/**
+ * The line in place of an installed package's rolls while the page fetches
+ * its definition (useInstalledSystem, which shares the campaign page's
+ * fetch): loading, and once the fetch has failed, why, with **Try again**
+ * where trying again could help. The custom roll below still works.
+ */
+function DefinitionPending({ id }: { id: string }) {
+  const { definitionError, definitionMissing, retryDefinition } = useInstalledSystem(id);
+  if (!definitionError && !definitionMissing) {
+    return (
+      <div role="status" className="flex items-center justify-center py-8 text-warm-gray text-sm">
+        {DEFINITION_LOADING}
+      </div>
+    );
+  }
+  return (
+    <div role="alert" className="px-3 py-6 space-y-3 text-sm text-center">
+      <p className="text-danger-ink wrap-anywhere">{definitionError ? DEFINITION_FAILED : DEFINITION_MISSING}</p>
+      {definitionError && (
+        <Button type="button" variant="secondary" size="sm" onClick={retryDefinition}>
+          Try again
+        </Button>
+      )}
+    </div>
+  );
+}
 
 export default function CharacterRollPicker({
   character: initialCharacter,
@@ -349,11 +385,7 @@ export default function CharacterRollPicker({
           </div>
         )}
 
-        {!loading && !error && !hasAnyRolls && awaitingDefinition && (
-          <div className="flex items-center justify-center py-8 text-warm-gray text-sm">
-            Loading game system…
-          </div>
-        )}
+        {!loading && !error && !hasAnyRolls && awaitingDefinition && gameSystem !== null && <DefinitionPending id={gameSystem} />}
 
         {!loading && !error && !hasAnyRolls && !awaitingDefinition && (
           <div className="px-3 py-6 text-sm text-warm-gray text-center">

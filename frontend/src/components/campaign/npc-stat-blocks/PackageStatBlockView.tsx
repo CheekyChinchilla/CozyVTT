@@ -23,7 +23,7 @@ import type { NpcStatBlock } from '@/types';
 import type { PackageCreatureEntry } from '@/game-systems/statBlockSystem';
 import type { PackageCreatureList } from '@/utils/rules/packageDefinition';
 import { useInstalledSystem } from '@/hooks/useInstalledSystem';
-import { NOT_HELD_LOADING } from './StatBlockNotHeld';
+import { NOT_HELD_LOADING, TryAgain } from './StatBlockNotHeld';
 import { creatureHitPointMaximum, creatureSheetDefinition } from '@/utils/rules/packageCreatures';
 import { isSheetObject, numberText, ownKeys, type SheetReading } from '@/components/character-sheets/package/sheetValues';
 import { GroupSection } from '@/components/character-sheets/package/sections/GroupSection';
@@ -150,13 +150,14 @@ interface PackageStatBlockNoticeProps {
  * page's cache), and says the game system is loading while that is
  * fetched; once it comes, the viewer draws the creature in its place.
  * Where it cannot be had (a package removed, disabled for this user, or
- * one the page cannot read), it says the game system is not available.
+ * one the page cannot read), it says the game system is not available,
+ * with **Try again** where the fetch failed.
  * Either way it shows the lists under their stat block titles and the
  * notes. Its values are kept as they are: what they are called is in the
  * definition the page does not have.
  */
 export function PackageStatBlockNotice({ statBlock, tokenName, id }: PackageStatBlockNoticeProps) {
-  const { entry, definitionLoading } = useInstalledSystem(id);
+  const { entry, definitionLoading, definitionError, retryDefinition } = useInstalledSystem(id);
   const systemName = entry.kind === 'package' ? entry.label : id;
   return (
     <div className="space-y-2 text-xs text-ink">
@@ -166,6 +167,7 @@ export function PackageStatBlockNotice({ statBlock, tokenName, id }: PackageStat
           ? NOT_HELD_LOADING
           : `This creature was made for ${systemName}, which is not available here. Its numbers are kept, and show again once that game system is available.`}
       </p>
+      {definitionError && <TryAgain onRetry={retryDefinition} />}
       {LIST_TITLES.map(([list, title]) => <TextList key={list} title={title} items={listOf(statBlock, list)} />)}
       <Notes notes={statBlock.notes} />
     </div>
