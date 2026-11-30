@@ -311,21 +311,22 @@ interface Converting {
 function convertTable(part: PackageTableSection, stored: unknown, into: Converting): void {
   const valueColumns = part.columns.filter((column) => column.type !== 'label');
   const labelColumns = part.columns.filter((column) => column.type === 'label');
+  /** A row's value cells as text, a column each, written out once a row. */
+  const textsOf = (row: unknown): string[] => valueColumns.map((column) => partText(column, own(row, column.id)));
+  const holds = (texts: readonly string[]): boolean => texts.some((text) => text !== '');
   /** A row's cells as the Flexible table keeps them; a text too long for a cell goes to the other values. */
-  const cellsOf = (row: unknown, rowName: string): Record<string, string> => {
+  const cellsOf = (texts: readonly string[], rowName: string): Record<string, string> => {
     const cells: Record<string, string> = {};
-    for (const column of valueColumns) {
-      const text = partText(column, own(row, column.id));
-      if (text === '') continue;
+    texts.forEach((text, at) => {
+      if (text === '') return;
+      const column = valueColumns[at];
       if (text.length <= SHEET_SHORT_TEXT_MAX) cells[column.id] = text;
       else into.other.push(entry(`${part.title}, ${rowName}, ${column.label}`, text));
-    }
+    });
     return cells;
   };
-  const cellLine = (row: unknown): string => valueColumns.flatMap((column) => {
-    const text = partText(column, own(row, column.id));
-    return text === '' ? [] : [`${column.label} ${text}`];
-  }).join(', ');
+  const cellLine = (texts: readonly string[]): string =>
+    texts.flatMap((text, at) => (text === '' ? [] : [`${valueColumns[at].label} ${text}`])).join(', ');
 
   if (part.rows === 'fixed') {
     const fixedRows = part.fixedRows ?? [];
@@ -336,37 +337,40 @@ function convertTable(part: PackageTableSection, stored: unknown, into: Converti
       });
     if (part.gmOnly === true) {
       const lines = fixedRows.flatMap((fixed) => {
-        const line = cellLine(own(stored, fixed.id));
+        const line = cellLine(textsOf(own(stored, fixed.id)));
         return line === '' ? [] : [`${labelsOf(fixed.labels).join(' ') || fixed.id}: ${line}`];
       });
       if (lines.length > 0) into.gmOnly.push(entry(part.title, lines.join('\n')));
       return;
     }
+    let anyHeld = false;
     const rows: TableRow[] = fixedRows.map((fixed) => {
       const labels: Record<string, string> = {};
       for (const column of labelColumns) {
         const label = own(fixed.labels, column.id);
         if (typeof label === 'string') labels[column.id] = label;
       }
-      return { id: fixed.id, cells: { ...labels, ...cellsOf(own(stored, fixed.id), labelsOf(fixed.labels).join(' ') || fixed.id) } };
+      const texts = textsOf(own(stored, fixed.id));
+      if (holds(texts)) anyHeld = true;
+      return { id: fixed.id, cells: { ...labels, ...cellsOf(texts, labelsOf(fixed.labels).join(' ') || fixed.id) } };
     });
-    const holds = fixedRows.some((fixed) => cellLine(own(stored, fixed.id)) !== '');
-    if (holds) into.blocks.push({ kind: 'table', id: part.id, title: part.title, columns: part.columns.map((column) => ({ id: column.id, name: column.label })), rows });
+    if (anyHeld) into.blocks.push({ kind: 'table', id: part.id, title: part.title, columns: part.columns.map((column) => ({ id: column.id, name: column.label })), rows });
     return;
   }
 
   const storedRows = Array.isArray(stored) ? stored : [];
   if (part.gmOnly === true) {
-    const lines = storedRows.map(cellLine).filter((line) => line !== '');
+    const lines = storedRows.map((row) => cellLine(textsOf(row))).filter((line) => line !== '');
     if (lines.length > 0) into.gmOnly.push(entry(part.title, lines.join('\n')));
     return;
   }
   const seen = new Set<string>();
   const rows: TableRow[] = [];
   storedRows.forEach((row, at) => {
-    if (cellLine(row) === '') return;
+    const texts = textsOf(row);
+    if (!holds(texts)) return;
     const id = uniqueId(own(row, 'id'), `row-${at + 1}`, seen);
-    rows.push({ id, cells: cellsOf(row, `row ${at + 1}`) });
+    rows.push({ id, cells: cellsOf(texts, `row ${at + 1}`) });
   });
   if (rows.length > 0) into.blocks.push({ kind: 'table', id: part.id, title: part.title, columns: valueColumns.map((column) => ({ id: column.id, name: column.label })), rows });
 }

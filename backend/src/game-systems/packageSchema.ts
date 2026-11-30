@@ -88,8 +88,25 @@ function resource(part: { max?: PackageResourceMax; temporary?: boolean }): z.Zo
   return z.object(Object.fromEntries([...packageResourceStores(part)].map((name) => [name, resourceNumber.optional()])));
 }
 
+/**
+ * Schemas built for a part or a column, kept by the part's object: a
+ * package's definition is read once and its parts are the same objects for
+ * as long as it is held, and a sheet's values are checked against them one
+ * at a time, so each is built once per definition and not once per value.
+ */
+const cellsBuilt = new WeakMap<PackageColumn, z.ZodType | null>();
+const piecesBuilt = new WeakMap<object, Map<string, SheetPiece | null>>();
+
 /** What a cell of a column stores; null for a label column, whose text is the package's. */
 export function packageCell(column: PackageColumn): z.ZodType | null {
+  const known = cellsBuilt.get(column);
+  if (known !== undefined) return known;
+  const built = cellOf(column);
+  cellsBuilt.set(column, built);
+  return built;
+}
+
+function cellOf(column: PackageColumn): z.ZodType | null {
   switch (column.type) {
     case 'label': return null;
     case 'text': return sheetShortTextSchema;
@@ -122,6 +139,20 @@ const value = (schema: z.ZodType): SheetPiece => ({ kind: 'value', schema });
  * stored. A table whose rows are added holds at most `mostRows`.
  */
 export function packagePiece(part: PackageField | Exclude<PackageSection, { type: 'group' }>, isName: boolean, mostRows = FLEXIBLE_MAX_ROWS): SheetPiece | null {
+  let byUse = piecesBuilt.get(part);
+  if (byUse === undefined) {
+    byUse = new Map();
+    piecesBuilt.set(part, byUse);
+  }
+  const use = `${isName ? 'name' : 'part'}:${mostRows}`;
+  const known = byUse.get(use);
+  if (known !== undefined) return known;
+  const built = pieceOf(part, isName, mostRows);
+  byUse.set(use, built);
+  return built;
+}
+
+function pieceOf(part: PackageField | Exclude<PackageSection, { type: 'group' }>, isName: boolean, mostRows: number): SheetPiece | null {
   switch (part.type) {
     // The name is held as every sheet's is: it is copied to the character's own name column.
     case 'text': return value(isName ? sheetCharacterNameSchema : sheetShortTextSchema);
