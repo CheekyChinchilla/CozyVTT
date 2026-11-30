@@ -6,8 +6,8 @@
  * A package character's sheet, and a character template's, keeps under
  * `retired` (utils/rules/packageRetired.ts, which the page reads too) every
  * value an update or a restore of its package gave no place: a part taken
- * away, a part of another type, a number outside its new bounds or no
- * longer whole, a choice no longer offered, a table's cell or row the new
+ * away, a part of another type (but for a text made a long text, whose
+ * every value fits), a number outside its new bounds or no longer whole, a choice no longer offered, a table's cell or row the new
  * version has no place for (a fixed row taken away, a column taken away or
  * of another type), a resource's maximum or temporary points it no longer
  * stores, a list's tick it no longer keeps. The field, or the piece of it,
@@ -103,6 +103,13 @@ function storedColumns(table: PackageTableSection): Map<string, PackageColumn> {
   for (const column of table.columns) if (column.type !== 'label' && !columns.has(column.id)) columns.set(column.id, column);
   return columns;
 }
+
+/**
+ * Whether a value stored under a part of type `from` may be held by a part
+ * of type `to`, where it fits it: the same type, or a text made a long text.
+ * Any other change of type moves the value to the record, and keeps it there.
+ */
+const typeKeepsValues = (from: SheetPart['type'], to: SheetPart['type']): boolean => from === to || (from === 'text' && to === 'longtext');
 
 /** What a part is called on the sheet: a field's label, a section's title. */
 const labelOf = (part: SheetPart): string => ('title' in part ? part.title : part.label);
@@ -208,7 +215,7 @@ function splitTable(value: unknown, after: PackageTableSection, before: PackageT
 /** What of a stored value stays under `after`'s part of its id, and what leaves. */
 function splitValue(value: unknown, before: SheetPart | undefined, after: SheetPart | undefined, isName: boolean): Split {
   if (after === undefined || after.type === 'computed') return RETIRED(value);
-  if (before !== undefined && before.type !== after.type) return RETIRED(value);
+  if (before !== undefined && !typeKeepsValues(before.type, after.type)) return RETIRED(value);
   switch (after.type) {
     case 'resource':
       return splitResource(value, after);
@@ -368,7 +375,7 @@ function fixedRowsBack(value: unknown, current: unknown, part: PackageTableSecti
 function valueBack(kept: PackageRetiredValue, current: unknown, part: SheetPart | undefined, isName: boolean): Return {
   if (part === undefined || part.type === 'computed') return NOT_BACK(kept.value);
   if (kept.gmOnly === true && part.gmOnly !== true) return NOT_BACK(kept.value);
-  if (kept.type !== undefined && kept.type !== part.type) return NOT_BACK(kept.value);
+  if (kept.type !== undefined && !typeKeepsValues(kept.type, part.type)) return NOT_BACK(kept.value);
   switch (part.type) {
     case 'resource':
       return resourceBack(kept.value, current, part);

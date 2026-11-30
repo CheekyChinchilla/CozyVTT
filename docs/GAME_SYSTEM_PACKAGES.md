@@ -494,7 +494,8 @@ An administrator installs a new version of your file with **Update** (see [Game 
 | What the new version changes | What happens to a value a sheet holds there |
 |---|---|
 | A part taken away, or made a `computed` field | It moves to the sheet's values no longer on the sheet |
-| A part of another type, such as a `text` made a `longtext` | It moves there, even where it would fit the new type |
+| A part of another type, such as a `number` made a `text` | It moves there, even where it would fit the new type |
+| A `text` field made a `longtext` | Nothing moves: every text fits a long text |
 | A `number` whose lowest value is higher, whose highest is lower, or which must now be whole | A number outside the new bounds, or not whole, moves there |
 | A `select` that loses an option | A sheet holding that choice has it moved there |
 | A table's fixed row taken away | The row's cells move there |

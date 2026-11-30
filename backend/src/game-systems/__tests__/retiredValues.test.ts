@@ -129,10 +129,15 @@ describe('each kind of change moves the value it gives no place to the record, a
     const toText = packageWith((pkg) => { const luck = part(pkg, 'luck'); delete luck.min; delete luck.max; delete luck.integer; luck.type = 'text'; });
     expect(recordOf(changed(FILLED, toText)).luck).toMatchObject({ value: 12, type: 'number' });
 
+    const toShortText = packageWith((pkg) => { part(pkg, 'debts').type = 'text'; });
+    const sheet = changed(FILLED, toShortText);
+    expect(sheet).not.toHaveProperty('debts');
+    expect(recordOf(sheet).debts).toMatchObject({ value: 'Owes the harbourmaster a barrel.', type: 'longtext' });
+  });
+
+  it('but a text made a long text keeps its value, which always fits', () => {
     const toLongText = packageWith((pkg) => { part(pkg, 'motto').type = 'longtext'; });
-    const sheet = changed(FILLED, toLongText);
-    expect(sheet).not.toHaveProperty('motto');
-    expect(recordOf(sheet).motto).toMatchObject({ value: 'Read the water first.', type: 'text' });
+    expect(retire(FILLED, toLongText)).toEqual({ kind: 'unchanged' });
   });
 
   it('a number outside its new bounds, or no longer whole', () => {
@@ -324,9 +329,23 @@ describe('a value the record keeps comes back where a later version gives its pl
 
   it('not to a part of another type, nor where the value does not fit', () => {
     const updated = changed(FILLED, v2);
-    const retyped = packageWith((pkg) => { pkg.version = '3.0.0'; part(pkg, 'motto').type = 'longtext'; narrowGrit(pkg, 35); });
+    const retyped = packageWith((pkg) => {
+      pkg.version = '3.0.0';
+      const motto = part(pkg, 'motto');
+      motto.type = 'select';
+      motto.options = [{ id: 'steady', label: 'Steady' }];
+      narrowGrit(pkg, 35);
+    });
     expect(retire(updated, retyped, v2, LATER)).toEqual({ kind: 'unchanged' });
     expect(Object.keys(recordOf(updated))).toEqual(['motto', 'grit']);
+  });
+
+  it('a text kept when its part left comes back to a long text of its id', () => {
+    const updated = changed(FILLED, v2);
+    const longer = packageWith((pkg) => { pkg.version = '3.0.0'; part(pkg, 'motto').type = 'longtext'; narrowGrit(pkg, 30); });
+    const sheet = changed(updated, longer, v2, LATER);
+    expect(sheet.motto).toBe('Read the water first.');
+    expect(Object.keys(recordOf(sheet))).toEqual(['grit']);
   });
 
   it('a value only the GM was sent comes back to a part that is the GM\'s, never to one everyone reads', () => {

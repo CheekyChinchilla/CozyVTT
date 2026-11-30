@@ -12303,13 +12303,15 @@ paths:
         template on the system, enabled or not, is brought to the new
         version: each value it has no place for moves into the sheet's
         `retired` record (see `Character.data`), and its field, or the piece
-        of it, is left empty: a part taken away or of another type, a number
+        of it, is left empty: a part taken away or of another type (a text
+        made a long text keeps its values), a number
         outside its new bounds or no longer whole, a choice no longer
         offered, a table's cell or row in a column or fixed row taken away
         or a column of another type, a resource's maximum or temporary
         points it no longer stores, a list's tick it no longer keeps. Each
-        value the record keeps whose part is back with the same type, that
-        fits it and whose place is empty comes back. Every other value stays
+        value the record keeps whose part is back with the same type (or a
+        long text for a text), that fits it and whose place is empty comes
+        back. Every other value stays
         as stored, and a sheet with nothing to move is not written.
         `retiredValues` counts the sheets with values moved and brought
         back. One sheet that cannot be written leaves everything as it was
