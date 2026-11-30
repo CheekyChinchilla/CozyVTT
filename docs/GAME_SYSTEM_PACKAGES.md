@@ -499,6 +499,8 @@ An administrator installs a new version of your file with **Update** (see [Game 
 | A `select` that loses an option | A sheet holding that choice has it moved there |
 | A table's fixed row taken away | The row's cells move there |
 | A table's column taken away, or made a column of another type | That column's cells move there, from every row |
+| A table's `number` column whose lowest value is higher, whose highest is lower, or which must now be whole | Each cell outside the new bounds, or not whole, moves there |
+| A table's `select` column that loses an option | Each cell holding that choice moves there |
 | A table whose `rows` change between `fixed` and `free` | The whole table moves there |
 | A `resource` given a `max` where it had none, or no longer `temporary` | The maximum, or the temporary points, the sheet stored move there; the current value stays |
 | A `list` that is no longer `checkable` | Each entry's tick moves there; the entries stay |
