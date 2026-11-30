@@ -17,7 +17,7 @@ import {
 } from '../validators/tokenTemplates';
 import { TOKEN_TYPES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
-import { campaignSystemOf, statBlockCopyIn, withRequestedStatBlock } from '../services/statBlockInCampaign';
+import { campaignSystemOf, statBlockCopyIn, statBlockRequest } from '../services/statBlockInCampaign';
 import { jsonOrNull } from '../utils/prisma-json';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
@@ -101,7 +101,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const userId = req.session.userId!;
 
     // A stat block names the campaign's own package or none (statBlockInCampaign).
-    const parsed = CreateTokenTemplateSchema.safeParse(withRequestedStatBlock(req.body, await campaignSystemOf(campaignId)));
+    const sent = statBlockRequest(req.body, await campaignSystemOf(campaignId));
+    const parsed = CreateTokenTemplateSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
@@ -133,7 +134,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         notes: data.notes ?? null,
         hp: jsonOrNull(data.hp),
         showHpBar: data.showHpBar,
-        statBlock: jsonOrNull(data.statBlock),
+        statBlock: jsonOrNull(sent.stored(data.statBlock)),
         sightRadius: data.sightRadius ?? null,
         createdById: userId,
         campaignId,
@@ -162,7 +163,8 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     }
 
     // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
-    const parsed = UpdateTokenTemplateSchema.safeParse(withRequestedStatBlock(req.body, await campaignSystemOf(campaignId), existing.statBlock));
+    const sent = statBlockRequest(req.body, await campaignSystemOf(campaignId), existing.statBlock);
+    const parsed = UpdateTokenTemplateSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
@@ -192,7 +194,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         ...(data.notes !== undefined && { notes: data.notes }),
         ...(data.hp !== undefined && { hp: jsonOrNull(data.hp) }),
         ...(data.showHpBar !== undefined && { showHpBar: data.showHpBar }),
-        ...(data.statBlock !== undefined && { statBlock: jsonOrNull(data.statBlock) }),
+        ...(data.statBlock !== undefined && { statBlock: jsonOrNull(sent.stored(data.statBlock)) }),
         ...(data.sightRadius !== undefined && { sightRadius: data.sightRadius }),
       },
     });
@@ -236,7 +238,8 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
     const { campaignId } = req.params;
     const userId = req.session.userId!;
 
-    const parsed = SaveTokenAsTemplateSchema.safeParse(withRequestedStatBlock(req.body, await campaignSystemOf(campaignId)));
+    const sent = statBlockRequest(req.body, await campaignSystemOf(campaignId));
+    const parsed = SaveTokenAsTemplateSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
@@ -268,7 +271,7 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
         notes: data.notes ?? null,
         hp: jsonOrNull(data.hp),
         showHpBar: data.showHpBar,
-        statBlock: jsonOrNull(data.statBlock),
+        statBlock: jsonOrNull(sent.stored(data.statBlock)),
         sightRadius: data.sightRadius ?? null,
         createdById: userId,
         campaignId,

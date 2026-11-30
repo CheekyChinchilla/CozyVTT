@@ -15,11 +15,17 @@
  *   the label away and write its values into its notes and further traits
  *   (statBlockWithValuesAsText in services/campaignImportContent.ts), as a
  *   removal and an archive import do.
+ * - Values nothing here can check (checksCreatureValues in
+ *   validators/statBlock.ts) that a request sends back exactly as the row
+ *   holds them, under the label it holds, are kept as stored and not
+ *   checked: a save from a page that sends them back is not refused for
+ *   values it did not change. Changed, they are refused as ever.
  */
 
+import { isDeepStrictEqual } from 'util';
 import { prisma } from '../config/database';
 import { heldPackage, namesAnotherPackage } from '../game-systems/registry';
-import { storedStatBlockCopy } from '../validators/statBlock';
+import { checksCreatureValues, storedStatBlockCopy } from '../validators/statBlock';
 import { statBlockWithValuesAsText } from './campaignImportContent';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -68,11 +74,42 @@ export function statBlockCopyIn(statBlock: unknown, campaignSystem: string | nul
   return storedStatBlockCopy(statBlock);
 }
 
+/** A request body as a route checks it, and the stat block the check keeps as the route stores it. */
+export interface StatBlockRequest {
+  body: unknown;
+  stored<T>(checked: T): T;
+}
+
+const own = (value: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key);
+
 /**
- * The request body `body` with its stat block as `requestedStatBlock`
- * makes it; the body as it is where it sends none.
+ * The values nothing here can check that `raw` sends back exactly as
+ * `stored` holds them, under the same label; undefined for anything else.
  */
-export function withRequestedStatBlock(body: unknown, campaignSystem: string | null, stored: unknown = undefined): unknown {
-  if (!isRecord(body) || !Object.prototype.hasOwnProperty.call(body, 'statBlock')) return body;
-  return { ...body, statBlock: requestedStatBlock(body.statBlock, campaignSystem, stored) };
+function uncheckedValuesSentBack(raw: unknown, stored: unknown): { values: unknown } | undefined {
+  if (!isRecord(raw) || !isRecord(stored) || !own(raw, 'values') || !own(stored, 'values')) return undefined;
+  if (raw.gameSystem !== stored.gameSystem || checksCreatureValues(raw.gameSystem)) return undefined;
+  return isDeepStrictEqual(raw.values, stored.values) ? { values: stored.values } : undefined;
+}
+
+/**
+ * The request body `body` as a route checks it, its stat block as
+ * `requestedStatBlock` makes it, and `stored` puts back, into the stat
+ * block the check keeps, the values nothing here can check that the body
+ * sent back unchanged, which are held back from the check. The body as it
+ * is where it sends no stat block.
+ */
+export function statBlockRequest(body: unknown, campaignSystem: string | null, stored: unknown = undefined): StatBlockRequest {
+  const asChecked = <T>(checked: T): T => checked;
+  if (!isRecord(body) || !own(body, 'statBlock')) return { body, stored: asChecked };
+  const raw = body.statBlock;
+  const kept = isRecord(raw) && !namesAnotherPackage(raw.gameSystem, campaignSystem) ? uncheckedValuesSentBack(raw, stored) : undefined;
+  if (isRecord(raw) && kept !== undefined) {
+    const { values: _values, ...rest } = raw;
+    return {
+      body: { ...body, statBlock: rest },
+      stored: <T>(checked: T): T => (isRecord(checked) ? ({ ...checked, values: kept.values } as T) : checked),
+    };
+  }
+  return { body: { ...body, statBlock: requestedStatBlock(raw, campaignSystem, stored) }, stored: asChecked };
 }

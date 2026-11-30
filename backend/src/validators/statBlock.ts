@@ -85,9 +85,21 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * that of a package the registry holds with a `creatures` block, enabled
  * or not; null for a built-in system, no system, and any other package.
  */
-function creatureValuesSchema(gameSystem: string | undefined): z.ZodType | null {
+function creatureValuesSchema(gameSystem: unknown): z.ZodType | null {
   const held = heldPackage(gameSystem);
   return held?.entry.creatures?.valuesSchema ?? null;
+}
+
+/**
+ * Whether the server can check the values a stat block labelled `label`
+ * keeps: only where the label names a package it holds with creatures. A
+ * stat block keeping values under any other label (one of its campaign's
+ * own package while the server has not loaded it, or one an older version
+ * kept beside a 5E stat block as a key it did not name) keeps values that
+ * nothing here reads, which a copy keeps as they are stored.
+ */
+export function checksCreatureValues(label: unknown): boolean {
+  return creatureValuesSchema(normaliseGameSystem(label) ?? label) !== null;
 }
 
 export interface StatBlockSchemaOptions {
@@ -336,11 +348,18 @@ export type NpcStatBlockInput = z.infer<typeof NpcStatBlockSchema>;
  * token template copied to another campaign). It is checked as a stat block
  * a request sends is: when it passes, the copy holds what the check keeps.
  * A block stored before a check existed may not pass it, and is still
- * copied, as it is stored, but without `values`, which are copied only once
- * checked. What is no object holds no values, and is copied as it is.
+ * copied, as it is stored, but without `values` its package refuses.
+ * Values nothing here can check (checksCreatureValues) are copied exactly
+ * as stored, beside the rest as the check keeps it. What is no object
+ * holds no values, and is copied as it is.
  */
 export function storedStatBlockCopy(statBlock: unknown): unknown {
   if (statBlock === null || statBlock === undefined) return statBlock;
+  if (isPlainObject(statBlock) && Object.prototype.hasOwnProperty.call(statBlock, 'values') && !checksCreatureValues(statBlock.gameSystem)) {
+    const { values, ...rest } = statBlock;
+    const checked = NpcStatBlockSchema.safeParse(rest);
+    return { ...(checked.success ? checked.data : rest), values };
+  }
   const parsed = NpcStatBlockSchema.safeParse(statBlock);
   if (parsed.success) return parsed.data;
   if (!isPlainObject(statBlock)) return statBlock;

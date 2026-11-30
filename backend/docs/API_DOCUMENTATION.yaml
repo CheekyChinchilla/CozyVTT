@@ -9528,7 +9528,7 @@ paths:
                     held to its part and anything the package does not name dropped;
                     otherwise it answers 400 (`statBlock.values: A stat block holds
                     values only when it names an installed game system that
-                    describes creatures.`). A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none.
+                    describes creatures.`). A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem`, are kept as stored.
                 gameSystem:
                   type: string
                   nullable: true
@@ -9673,7 +9673,9 @@ paths:
         be a token picture from the asset library.`). The stat block is
         checked as one sent to the create route: the copy holds what that
         check keeps, and one the check refuses (such as one stored before a
-        check existed) is copied as it is stored, without `values`.
+        check existed) is copied as it is stored, without `values` a package
+        the server holds refuses. `values` the server cannot check (no
+        package it holds with creatures is named) are copied as stored.
         A stat block naming another package than this campaign's is copied
         naming none, its `values` written into its `notes` and `traits`.
       operationId: duplicateCreature
@@ -15462,7 +15464,7 @@ components:
             `Invalid token statBlock (values): A stat block holds values only
             when it names an installed game system that describes
             creatures.`; on the token template routes it starts
-            `statBlock.values: ` instead. A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none.
+            `statBlock.values: ` instead. A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem`, are kept as stored.
         creatureTemplateId:
           type: string
           format: uuid

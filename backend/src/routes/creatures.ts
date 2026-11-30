@@ -17,7 +17,7 @@ import { canReferenceAsset, isTokenPicture } from '../services/permissions';
 import { CREATURE_SYSTEM_NOT_CAMPAIGNS, CreateCreatureSchema, UpdateCreatureSchema } from '../validators/creatures';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
-import { campaignSystemOf, statBlockCopyIn, withRequestedStatBlock } from '../services/statBlockInCampaign';
+import { campaignSystemOf, statBlockCopyIn, statBlockRequest } from '../services/statBlockInCampaign';
 import { toJson } from '../utils/prisma-json';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
@@ -272,7 +272,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const userId = req.session.userId!;
 
     // A stat block names the campaign's own package or none (statBlockInCampaign).
-    const parsed = CreateCreatureSchema.safeParse(withRequestedStatBlock(req.body, await campaignSystemOf(campaignId)));
+    const sent = statBlockRequest(req.body, await campaignSystemOf(campaignId));
+    const parsed = CreateCreatureSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
@@ -304,7 +305,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         // Stored as the canonical /api/assets/tokens/{uuid}, matching characters
         // and maps. Clients may send either a bare asset id or a full path.
         imageUrl,
-        statBlock: toJson(data.statBlock),
+        statBlock: toJson(sent.stored(data.statBlock)),
         size: data.size || { width: 1, height: 1 },
         disposition: data.disposition || 'hostile',
         displayMode: data.displayMode || 'pog',
@@ -342,7 +343,8 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
     }
 
     // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
-    const parsed = UpdateCreatureSchema.safeParse(withRequestedStatBlock(req.body, await campaignSystemOf(campaignId), existing.statBlock));
+    const sent = statBlockRequest(req.body, await campaignSystemOf(campaignId), existing.statBlock);
+    const parsed = UpdateCreatureSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
@@ -384,7 +386,7 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
         ...(data.alignment !== undefined && { alignment: data.alignment }),
         // Empty string clears the image; anything else normalises to a full path.
         ...(nextImageUrl !== undefined && { imageUrl: nextImageUrl }),
-        ...(data.statBlock !== undefined && { statBlock: toJson(data.statBlock) }),
+        ...(data.statBlock !== undefined && { statBlock: toJson(sent.stored(data.statBlock)) }),
         ...(data.size !== undefined && { size: data.size }),
         ...(data.disposition !== undefined && { disposition: data.disposition }),
         ...(data.displayMode !== undefined && { displayMode: data.displayMode }),

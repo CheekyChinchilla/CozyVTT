@@ -234,13 +234,14 @@ describe('a creature\'s values', () => {
 });
 
 describe('a copy of a stored stat block', () => {
-  // A stat block stored before values were checked kept them as a key the schema did not name.
+  // A stat block stored before values were checked kept them as a key the schema did not name, which nothing can check.
   const unchecked = statBlockOf('FIFTH_EDITION', { values: { grit: 60 } });
   // One that fails today's check elsewhere: no label, and a score over 30 (as an older Horror d100 creature saved).
   const outOfBounds = { ...statBlockOf('FIFTH_EDITION', { values: { grit: 60 } }), gameSystem: undefined, abilities: { str: 60, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } };
+  const asStored = (statBlock: Record<string, unknown>) => JSON.parse(JSON.stringify(statBlock)) as Record<string, unknown>;
   const withoutValues = (statBlock: Record<string, unknown>) => {
     const { values: _values, ...rest } = statBlock;
-    return JSON.parse(JSON.stringify(rest)) as Record<string, unknown>;
+    return asStored(rest);
   };
 
   async function creatureStored(campaignId: string, statBlock: Record<string, unknown>, gameSystem: string | null = null): Promise<string> {
@@ -277,17 +278,21 @@ describe('a copy of a stored stat block', () => {
     expect((stored as { values: unknown }).values).toEqual({ grit: 60 });
   });
 
-  it('drops values that fail the check when a creature is duplicated, and copies the rest', async () => {
-    expect(await duplicated(unchecked)).toEqual(withoutValues(unchecked));
+  it('keeps values nothing can check exactly as stored when a creature is duplicated, and copies the rest', async () => {
+    expect(await duplicated(unchecked)).toEqual(unchecked);
   });
 
-  it('still duplicates a stat block that fails the check elsewhere, as it is but for its values', async () => {
-    expect(await duplicated(outOfBounds)).toEqual(withoutValues(outOfBounds));
+  it('still duplicates a stat block that fails the check elsewhere, as it is stored', async () => {
+    expect(await duplicated(outOfBounds)).toEqual(asStored(outOfBounds));
   });
 
-  it('keeps, drops and copies the same way when a token template is copied to another campaign', async () => {
+  it('drops values the package refuses when a creature is duplicated, and copies the rest', async () => {
+    expect(await duplicated(statBlockOf(OWN, { values: { grit: 301 } }), OWN)).toEqual(withoutValues(statBlockOf(OWN)));
+  });
+
+  it('keeps and copies the same way when a token template is copied to another campaign', async () => {
     expect(((await copied(statBlockOf(OWN, { values: { grit: 60, heft: 4 } }))) as { values: unknown }).values).toEqual({ grit: 60 });
-    expect(await copied(unchecked)).toEqual(withoutValues(unchecked));
-    expect(await copied(outOfBounds)).toEqual(withoutValues(outOfBounds));
+    expect(await copied(unchecked)).toEqual(unchecked);
+    expect(await copied(outOfBounds)).toEqual(asStored(outOfBounds));
   });
 });

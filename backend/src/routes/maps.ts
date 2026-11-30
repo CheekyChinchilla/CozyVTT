@@ -48,7 +48,7 @@ import { sendInitiativeState, resendInitiative } from '../websocket/handlers/ini
 import { currentMapChanged } from '../websocket/handlers/drawings';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
-import { campaignSystemOf, withRequestedStatBlock } from '../services/statBlockInCampaign';
+import { campaignSystemOf, statBlockRequest } from '../services/statBlockInCampaign';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
@@ -1452,7 +1452,8 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // update route and the token templates, and stored as parsed, never as it
     // arrived. imageUrl is optional: a token without one gets a placeholder.
     // A stat block names the campaign's own package or none (statBlockInCampaign).
-    const shapes = validateTokenShapes(withRequestedStatBlock(tokenData, await campaignSystemOf(campaignId)));
+    const sent = statBlockRequest(tokenData, await campaignSystemOf(campaignId));
+    const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
     }
@@ -1568,7 +1569,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       // token's owner, so it is set here and by the GM, never by a player.
       sightRadius: shapes.value.sightRadius ?? 0,
       displayMode: displayMode,
-      statBlock: shapes.value.statBlock ?? null,
+      statBlock: sent.stored(shapes.value.statBlock ?? null),
       creatureTemplateId: shapes.value.creatureTemplateId ?? null,
       obscured: shapes.value.obscured ?? false,
     };
@@ -1769,7 +1770,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // create route and the token templates use, and stored as parsed: a
     // position keeps only its square, a rotation is a number of degrees.
     // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
-    const shapes = validateTokenShapes(withRequestedStatBlock(updates, map.campaign.gameSystem, existingToken.statBlock));
+    const sent = statBlockRequest(updates, map.campaign.gameSystem, existingToken.statBlock);
+    const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
     }
@@ -1824,7 +1826,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       // declare, and storing what arrived instead of what was checked is how
       // undeclared fields survived into sheets and then drifted. The create
       // route above has always stored the parsed value.
-      ...(updates.statBlock !== undefined && { statBlock: shapes.value.statBlock ?? null }),
+      ...(updates.statBlock !== undefined && { statBlock: sent.stored(shapes.value.statBlock ?? null) }),
       ...(updates.creatureTemplateId !== undefined && { creatureTemplateId: shapes.value.creatureTemplateId ?? null }),
       ...(shapes.value.obscured !== undefined && { obscured: shapes.value.obscured }),
     };
