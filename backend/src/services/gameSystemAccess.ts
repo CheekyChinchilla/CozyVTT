@@ -27,10 +27,20 @@ export interface SystemReader {
  * character or a campaign on it, or an administrator.
  */
 export async function mayReadPackage(reader: SystemReader, held: HeldPackage): Promise<boolean> {
-  if (held.enabled) return true;
+  return held.enabled || readsAsDisabled(reader, held.entry.id);
+}
+
+/**
+ * Whether this reader would be served a disabled package of the id
+ * `gameSystem`: an administrator, or someone with a character or a
+ * campaign on it. Asked of any id, installed or not, it makes the same
+ * reads, so a route that asks it for every id that is not an enabled
+ * package does the same work for a disabled one as for one nobody
+ * installed.
+ */
+export async function readsAsDisabled(reader: SystemReader, gameSystem: string): Promise<boolean> {
   if (reader.platformRole === 'ADMIN') return true;
   const { userId } = reader;
-  const gameSystem = held.entry.id;
   if ((await prisma.character.findFirst({ where: { userId, gameSystem }, select: { id: true } })) !== null) return true;
   if ((await prisma.campaignMembership.findFirst({ where: { userId, campaign: { gameSystem } }, select: { id: true } })) !== null) return true;
   return (await prisma.campaign.findFirst({ where: { ownerId: userId, gameSystem }, select: { id: true } })) !== null;
