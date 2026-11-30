@@ -191,10 +191,17 @@ export function readRetiredValues(value: unknown): RetiredValueCounts | null {
 /** A removal's counts as sent, or null where any is missing or is no count. The answer is typed whole, so a count added to RemovalCounts must be read here. */
 export function readRemovalCounts(value: unknown): RemovalCounts | null {
   if (!isRecord(value)) return null;
-  const { campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut, tooLarge } = value;
+  const {
+    campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut,
+    restToGmNotes, restToFurtherSheets, everyValueToGmNotes,
+  } = value;
   return isCount(campaigns) && isCount(characters) && isCount(characterTemplates) && isCount(creatureTemplates) && isCount(tokenTemplates)
-    && isCount(tokens) && isCount(gmOnlyToNotes) && isCount(gmOnlyDropped) && isCount(creatureValuesCut) && isCount(tooLarge)
-    ? { campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut, tooLarge }
+    && isCount(tokens) && isCount(gmOnlyToNotes) && isCount(gmOnlyDropped) && isCount(creatureValuesCut)
+    && isCount(restToGmNotes) && isCount(restToFurtherSheets) && isCount(everyValueToGmNotes)
+    ? {
+      campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut,
+      restToGmNotes, restToFurtherSheets, everyValueToGmNotes,
+    }
     : null;
 }
 

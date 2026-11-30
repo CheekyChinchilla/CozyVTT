@@ -51,11 +51,13 @@ import { readStoredPackage, readSystemPackage, type PackageIssue } from '../vali
 import type { SystemPackage } from '../validators/systemPackage/schema';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
 import { NO_VALUES_MOVED, retireStoredSheets, type RetiredValueCounts } from './retiredSheetValues';
-import { PACKAGE_DESCRIPTION_MAX, PACKAGE_LABEL_MAX, PACKAGE_MAX_AUTHORS } from '../validators/game-systems/sheetLimits';
+import { PACKAGE_DESCRIPTION_MAX, PACKAGE_LABEL_MAX, PACKAGE_MAX_AUTHORS, SHEET_ID_MAX, SHEET_NAME_MAX } from '../validators/game-systems/sheetLimits';
+import { cutText } from '../utils/cutText';
 import { reloadAfterChange } from './loadedGameSystems';
 import {
-  SheetTooLarge, anythingOn, convertForRemoval, countRemoval, somethingOn, type ConvertedCampaign, type RemovalCounts, type RemovalSource,
+  anythingOn, convertForRemoval, countRemoval, somethingOn, type ConvertedCampaign, type RemovalCounts, type RemovalSource,
 } from './gameSystemRemoval';
+import type { ConvertedRecord } from '../game-systems/packageConversion';
 
 /** How many rows of each kind name a system. */
 export interface GameSystemCounts {
@@ -786,16 +788,25 @@ function removalSource(definition: Prisma.JsonValue | null): RemovalSource | nul
 }
 
 /**
+ * The record a sheet converted from the package `id` holds: the package's
+ * name and version, as its row has them, each within what the record keeps
+ * (flexibleConversionRecordSchema); and when.
+ */
+function conversionRecord(id: string, row: { name: string | null; version: string | null }, at: Date): ConvertedRecord {
+  return { gameSystem: id, name: cutText(row.name ?? id, SHEET_NAME_MAX), version: cutText(row.version ?? '', SHEET_ID_MAX), convertedAt: at.toISOString() };
+}
+
+/**
  * What is on the package and what removing it would do, counted in one
  * reading of the database, as the removal would convert it now. Writes
  * nothing and takes no lock.
  */
 export async function previewRemoval(id: string): Promise<RemovalPreview | null> {
   return prisma.$transaction(async (tx) => {
-    const row = await tx.installedGameSystem.findUnique({ where: { id }, select: { builtIn: true, definition: true } });
+    const row = await tx.installedGameSystem.findUnique({ where: { id }, select: { builtIn: true, name: true, version: true, definition: true } });
     if (row === null || row.builtIn) return null;
     const source = removalSource(row.definition);
-    const counts = await countRemoval(tx, id, source);
+    const counts = await countRemoval(tx, id, source, conversionRecord(id, row, new Date()));
     return { counts, inUse: anythingOn(counts), unreadable: source === null };
   }, { ...REPLACING_TRANSACTION, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
@@ -808,8 +819,6 @@ export type RemoveOutcome =
   | { kind: 'inUse'; counts: RemovalCounts }
   /** Something is on the package, and its stored definition cannot be read to convert it by. */
   | { kind: 'unreadable' }
-  /** A sheet on it holds more than a Flexible sheet can: nothing was changed. */
-  | { kind: 'tooLarge'; counts: RemovalCounts }
   /** The conversion ran past its time (REPLACING_TRANSACTION): nothing was changed. */
   | { kind: 'timedOut' }
   /** Nothing was on it. */
@@ -831,7 +840,7 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
     const outcome = await prisma.$transaction(async (tx): Promise<RemoveOutcome> => {
       const lock = await lockSystem(tx, id);
       if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
-      const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, version: true, checksum: true, definition: true } });
+      const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, name: true, version: true, checksum: true, definition: true } });
       if (row.builtIn) return { kind: 'builtIn' };
       const removed = { version: row.version, checksum: row.checksum };
       if (!(await somethingOn(tx, id))) {
@@ -839,10 +848,9 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
         return { kind: 'removed', removed };
       }
       const source = removalSource(row.definition);
-      if (!convert) return { kind: 'inUse', counts: await countRemoval(tx, id, source) };
+      const record = conversionRecord(id, row, new Date());
+      if (!convert) return { kind: 'inUse', counts: await countRemoval(tx, id, source, record) };
       if (source === null) return { kind: 'unreadable' };
-      const { definition } = source;
-      const record = { gameSystem: id, name: definition.name, version: definition.version, convertedAt: new Date().toISOString() };
       const { counts, campaigns } = await convertForRemoval(tx, id, source, record);
       await tx.installedGameSystem.delete({ where: { id } });
       return { kind: 'converted', removed, counts, campaigns };
@@ -850,10 +858,6 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
     if (outcome.kind === 'removed' || outcome.kind === 'converted') await reloadAfterChange(id);
     return outcome;
   } catch (error) {
-    if (error instanceof SheetTooLarge) {
-      const preview = await previewRemoval(id);
-      return preview === null ? { kind: 'notFound' } : { kind: 'tooLarge', counts: preview.counts };
-    }
     // The database ended the transaction for running past its time: nothing it wrote stays (changeHoldingLock).
     if (errorCode(error) === 'P2028') return { kind: convert ? 'timedOut' : 'busy' };
     // The database's own refusal, should a row have come to name the system all the same.

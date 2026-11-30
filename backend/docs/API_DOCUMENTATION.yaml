@@ -12774,6 +12774,14 @@ paths:
         a campaign go to a personal note of that campaign's GM, titled with
         the character's name and the package's name, and those of a
         character in no campaign, and any a template holds, are deleted;
+        a sheet holding more than a Flexible sheet can keeps, all as text,
+        as many sections as fit and a last one, `rest-of-sheet`, saying
+        where the rest went: for a character in a campaign a further
+        personal note of that campaign's GM, titled with the character's
+        name, the package's name and ", rest of the sheet"; for a character
+        in no campaign or a template, further Flexible characters or
+        templates of the same owner or author, named "(part 2)" and on;
+        nothing is cut, and no sheet refuses a removal;
         campaigns have no game system; creature templates, token templates
         and tokens labelled with the package name no game system, their
         values written into their stat block's notes and, past the notes'
@@ -12848,10 +12856,7 @@ paths:
             Something is on the package and no `confirmId` was sent ("This
             game system is in use. Nothing was removed. To convert everything
             on it and remove it, send its id as confirmId.", with `counts`);
-            a character or character template on it holds more than a
-            Flexible sheet can ("1 character or character template on this
-            game system holds more than a Flexible sheet can. Nothing was
-            removed.", or the number of them, with `counts`); the installed
+            the installed
             package cannot be read, so nothing on it can be converted ("The
             installed package cannot be read, so what is on this game system
             cannot be converted. Nothing was removed."); the system is one
@@ -12883,7 +12888,9 @@ paths:
                   gmOnlyToNotes: 2
                   gmOnlyDropped: 0
                   creatureValuesCut: 0
-                  tooLarge: 0
+                  restToGmNotes: 0
+                  restToFurtherSheets: 0
+                  everyValueToGmNotes: 0
         '500':
           description: Unexpected server error. The removal is one transaction, so nothing was changed.
           content:
@@ -16163,7 +16170,7 @@ components:
         it. The first six say what is on it; the removal converts each of
         them. The rest say what happens to values the conversion cannot keep
         where they were.
-      required: [campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut, tooLarge]
+      required: [campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut, restToGmNotes, restToFurtherSheets, everyValueToGmNotes]
       properties:
         campaigns:
           type: integer
@@ -16189,9 +16196,15 @@ components:
         creatureValuesCut:
           type: integer
           description: Creatures, token templates and tokens whose stat block cannot hold all their values, which are written past the notes into further traits named Values (part 2) and on; only past 50 traits or 64 KB is anything cut.
-        tooLarge:
+        restToGmNotes:
           type: integer
-          description: Characters and character templates holding more than a Flexible sheet can, within its 100 sections and the 1 MB (less 16 KB) a save of it may send; while there is one, nothing is removed.
+          description: Characters in a campaign holding more than a Flexible sheet can (its 100 sections and the 1 MB, less 16 KB, a save of it may send); the rest of each goes to a personal note of the campaign's GM.
+        restToFurtherSheets:
+          type: integer
+          description: Characters in no campaign and character templates holding more than a Flexible sheet can; the rest of each goes onto further Flexible sheets of the same owner or author.
+        everyValueToGmNotes:
+          type: integer
+          description: Characters in a campaign whose sheet could not be converted part by part; every value of each goes to a personal note of the campaign's GM, since which were the GM's alone cannot be told.
 
     ListedGameSystem:
       type: object

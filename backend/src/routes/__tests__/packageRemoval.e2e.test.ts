@@ -27,7 +27,6 @@ import { RETIRED_NOT_KEPT } from '../characters';
 import * as conversion from '../../game-systems/packageConversion';
 import { flexibleCharacterDataSchema } from '../../validators/game-systems/flexible.schema';
 import { STAT_BLOCK_LIMITS } from '../../validators/statBlockLimits';
-import { SHEET_LONG_TEXT_MAX } from '../../validators/game-systems/sheetLimits';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { prisma as appPrisma } from '../../config/database';
 import { toJson } from '../../utils/prisma-json';
@@ -200,12 +199,14 @@ const EXPECTED_COUNTS = {
   gmOnlyToNotes: 3,
   gmOnlyDropped: 4,
   creatureValuesCut: 0,
-  tooLarge: 0,
+  restToGmNotes: 0,
+  restToFurtherSheets: 0,
+  everyValueToGmNotes: 0,
 };
 
 const NOTHING = {
   campaigns: 0, characters: 0, characterTemplates: 0, creatureTemplates: 0, tokenTemplates: 0, tokens: 0,
-  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, tooLarge: 0,
+  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 0,
 };
 
 const removal = (system: string) => admin.agent.get(`${ROOT}/${system}/removal`);
@@ -465,30 +466,91 @@ describe('a removal that cannot finish changes nothing, and says so', () => {
     });
     expect(await storedState(at)).toEqual(before);
   });
+});
 
-  it('a sheet that holds more than a Flexible sheet can, which only the database could hold', async () => {
-    const at = await scene();
-    // Every long text of the sheet at its limit, in a sheet no request could carry.
-    const huge: Sheet = { ...sheetWithGmParts(), story: 's'.repeat(SHEET_LONG_TEXT_MAX), debts: 'd'.repeat(SHEET_LONG_TEXT_MAX) };
-    await prisma.character.update({ where: { id: at.loneCharacterId }, data: { data: toJson(huge) } });
-    const real = conversion.sheetToFlexible;
-    const tooLarge = jest.spyOn(conversion, 'sheetToFlexible').mockImplementation((source, data, record, options) => (
-      JSON.stringify(data).length > 2 * SHEET_LONG_TEXT_MAX ? { ok: false } : real(source, data, record, options)
-    ));
-    try {
-      const before = await storedState(at);
-      expect((await removal(at.system)).body.counts).toMatchObject({ tooLarge: 1 });
-      const res = await remove(at.system, { confirmId: at.system });
-      expect(res.status).toBe(409);
-      expect(res.body).toEqual({
-        error: 'Conflict',
-        message: '1 character or character template on this game system holds more than a Flexible sheet can. Nothing was removed.',
-        counts: { ...EXPECTED_COUNTS, gmOnlyDropped: 1, tooLarge: 1 },
-      });
-      expect(await storedState(at)).toEqual(before);
-    } finally {
-      tooLarge.mockRestore();
+/** A choice stored as a one-letter id, written as a label of 200 characters: the most a label may be. */
+const PICK_LABEL = (column: number): string => `Pick of column ${column} `.padEnd(200, '.');
+
+/** The example with a free table of 50 such choice columns, beside its parts for the GM alone. */
+function withPicks(pkg: Parameters<typeof withGmOnlyParts>[0]): void {
+  withGmOnlyParts(pkg);
+  const sections = (pkg.sheet as { sections: unknown[] }).sections;
+  sections.push({
+    id: 'picks', type: 'table', title: 'Picks', rows: 'free',
+    columns: Array.from({ length: 50 }, (_, column) => ({ id: `c${column}`, label: `Col ${column}`, type: 'select', options: [{ id: 'a', label: PICK_LABEL(column) }] })),
+  });
+}
+
+/** A sheet a player can save on that package: 900 rows of choices, about 453 KB as a request, some 9 MB written out. */
+const pickedSheet = (name: string): Sheet => ({
+  ...sheetWithGmParts(), name,
+  picks: Array.from({ length: 900 }, (_, row) => ({ id: `r${row}`, ...Object.fromEntries(Array.from({ length: 50 }, (__, column) => [`c${column}`, 'a'])) })),
+});
+
+describe('a sheet holding more than a Flexible sheet can', () => {
+  it('a player saves one through the editor\'s route, and the removal still goes through, the rest in the GM\'s note or on further sheets, nothing cut', async () => {
+    const system = `rm-${randomBytes(6).toString('hex')}`;
+    systems.push(system);
+    await installPackage(system, { change: withPicks });
+    const campaign = await createTestCampaign(gm.id, { gameSystem: system, name: 'Crowded table' });
+    campaigns.push(campaign.id);
+    await prisma.campaignMembership.createMany({
+      data: [
+        { userId: gm.id, campaignId: campaign.id, role: 'GM', characterIds: [] },
+        { userId: owner.id, campaignId: campaign.id, role: 'PLAYER', characterIds: [] },
+      ],
+    });
+    // Saved as a player saves, so the server's own checks accept it.
+    const made = await owner.agent.post('/api/characters').send({ name: 'Crowded', gameSystem: system, campaignId: campaign.id, data: pickedSheet('Crowded') });
+    expect(made.status).toBe(201);
+    const lone = await owner.agent.post('/api/characters').send({ name: 'Crowded alone', gameSystem: system, data: pickedSheet('Crowded alone') });
+    expect(lone.status).toBe(201);
+    // The GM writes the parts for the GM alone on the character in the campaign.
+    await prisma.character.update({ where: { id: String(made.body.character.id) }, data: { data: toJson({ ...pickedSheet('Crowded'), ...GM_WROTE }) } });
+    const template = await prisma.characterTemplate.create({ data: { name: 'Crowded template', gameSystem: system, data: toJson(pickedSheet('Crowded template')), createdById: gm.id } });
+
+    const counts = {
+      ...NOTHING, campaigns: 1, characters: 2, characterTemplates: 1, gmOnlyToNotes: 3, gmOnlyDropped: 3, restToGmNotes: 1, restToFurtherSheets: 2,
+    };
+    expect((await removal(system)).body).toEqual({ counts, inUse: true, unreadable: false });
+    const res = await remove(system, { confirmId: system });
+    expect({ status: res.status, body: res.body }).toEqual({ status: 200, body: { message: 'Game system removed', counts } });
+
+    const characterId = String(made.body.character.id);
+    const loneId = String(lone.body.character.id);
+    const converted = await prisma.character.findUniqueOrThrow({ where: { id: characterId } });
+    const sections = flexibleCharacterDataSchema.parse(converted.data).sections ?? [];
+    expect(sections[sections.length - 1]).toMatchObject({ id: 'rest-of-sheet' });
+    const notes = await prisma.personalNote.findMany({ where: { campaignId: campaign.id }, orderBy: { createdAt: 'asc' } });
+    expect(notes.every((note) => note.userId === gm.id)).toBe(true);
+    const restNotes = notes.filter((note) => note.title.startsWith('Crowded (') && note.title.includes(', rest of the sheet'));
+    expect(restNotes.length).toBeGreaterThan(80);
+    // Every choice of every row is kept, on the sheet or in the GM's notes.
+    const onSheet = JSON.stringify(converted.data);
+    const inNotes = restNotes.map((note) => note.content).join('\n');
+    for (const column of [0, 25, 49]) expect(onSheet.split(PICK_LABEL(column)).length - 1 + inNotes.split(PICK_LABEL(column)).length - 1).toBe(900);
+
+    // The character in no campaign and the template: the rest on further sheets of their own owner, each a Flexible sheet that saves.
+    const furtherCharacters = await prisma.character.findMany({ where: { userId: owner.id, name: { startsWith: 'Crowded alone (part ' } }, orderBy: { name: 'asc' } });
+    const furtherTemplates = await prisma.characterTemplate.findMany({ where: { name: { startsWith: 'Crowded template (part ' } } });
+    expect(furtherCharacters.length).toBeGreaterThan(8);
+    expect(furtherTemplates.length).toBe(furtherCharacters.length);
+    expect(furtherTemplates.every((each) => each.createdById === gm.id && each.gameSystem === null)).toBe(true);
+    const loneText = [JSON.stringify((await prisma.character.findUniqueOrThrow({ where: { id: loneId } })).data), ...furtherCharacters.map((each) => JSON.stringify(each.data))].join('\n');
+    for (const column of [0, 25, 49]) expect(loneText.split(PICK_LABEL(column)).length - 1).toBe(900);
+    // Nothing of the GM's on any of them, nor on the campaign character's sheet; the GM's note has it.
+    const templateText = furtherTemplates.map((each) => JSON.stringify(each.data)).join('\n');
+    for (const text of GM_TEXTS) {
+      expect(loneText).not.toContain(text);
+      expect(templateText).not.toContain(text);
+      expect(onSheet).not.toContain(text);
+      expect(inNotes).not.toContain(text);
+      expect(notes.some((note) => !restNotes.includes(note) && note.content.includes(text))).toBe(true);
     }
+    const part = furtherCharacters[0];
+    const saved = await owner.agent.put(`/api/characters/${part.id}`).send({ data: part.data, updatedAt: part.updatedAt.toISOString() });
+    expect(saved.status).toBe(200);
+    await prisma.characterTemplate.deleteMany({ where: { id: { in: [template.id, ...furtherTemplates.map((each) => each.id)] } } });
   });
 });
 

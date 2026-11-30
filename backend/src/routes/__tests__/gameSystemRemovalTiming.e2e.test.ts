@@ -126,7 +126,7 @@ describe('removing a package with 5,000 characters on it', () => {
     expect(preview.status).toBe(200);
     const counts = {
       campaigns: CAMPAIGNS, characters: CHARACTERS, characterTemplates: TEMPLATES, creatureTemplates: CREATURES, tokenTemplates: 0,
-      tokens: MAPS * TOKENS_PER_MAP, gmOnlyToNotes: CHARACTERS * 3, gmOnlyDropped: 0, creatureValuesCut: 0, tooLarge: 0,
+      tokens: MAPS * TOKENS_PER_MAP, gmOnlyToNotes: CHARACTERS * 3, gmOnlyDropped: 0, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 0,
     };
     expect(preview.body).toEqual({ counts, inUse: true, unreadable: false });
 

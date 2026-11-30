@@ -1049,7 +1049,7 @@ const IN_USE = 'This game system is in use. Nothing was removed. To convert ever
 /** The counts of a removal with nothing on the system (packageRemoval.e2e.test.ts has the conversion). */
 const none = {
   campaigns: 0, characters: 0, characterTemplates: 0, creatureTemplates: 0, tokenTemplates: 0, tokens: 0,
-  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, tooLarge: 0,
+  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 0,
 };
 
 describe('DELETE /api/admin/game-systems/:id', () => {

@@ -40,7 +40,7 @@ const counts = (campaigns = 0, characters = 0, characterTemplates = 0, creatures
 /** What GET .../removal counts: nothing, with `change` made. */
 const removalCounts = (change: Partial<RemovalCounts> = {}): RemovalCounts => ({
   campaigns: 0, characters: 0, characterTemplates: 0, creatureTemplates: 0, tokenTemplates: 0, tokens: 0,
-  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, tooLarge: 0, ...change,
+  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 0, ...change,
 });
 
 const IN_USE = 'This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.';
@@ -539,9 +539,34 @@ describe('the Game Systems tab', () => {
     expect(adminService.removeGameSystem).not.toHaveBeenCalled();
   });
 
+  it('offers Remove for sheets a Flexible sheet cannot hold whole, and says in words where the rest of each goes', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({
+      counts: removalCounts({ characters: 4, characterTemplates: 1, restToGmNotes: 1, restToFurtherSheets: 2, everyValueToGmNotes: 1 }), inUse: true, unreadable: false,
+    });
+    renderTab();
+    await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    const said = within(within(dialog).getByRole('list', { name: 'What the removal does' })).getAllByRole('listitem').map((item) => item.textContent);
+    expect(said).toEqual(expect.arrayContaining([
+      "1 character in a campaign holds more than a Flexible sheet can. What does not fit will go to a personal note of the campaign's GM, and the sheet will say so; the player cannot read that note.",
+      '2 characters in no campaign or character templates hold more than a Flexible sheet can. What does not fit will go onto further sheets of the same name, numbered from part 2.',
+      "1 character in a campaign cannot be converted part by part, so which values only the GM reads cannot be told. Every value will go to a personal note of the campaign's GM.",
+    ]));
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(within(dialog).getByRole('textbox')).toBeInTheDocument();
+  });
+
+  it('leaves out the lines of sheets too full where there are none', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 2 }), inUse: true, unreadable: false });
+    renderTab();
+    await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    expect(within(dialog).queryByText(/more than a Flexible sheet can/)).toBeNull();
+    expect(within(dialog).queryByText(/part by part/)).toBeNull();
+  });
+
   it.each([
     ['its package cannot be read', { counts: removalCounts({ characters: 2 }), inUse: true, unreadable: true }, 'The installed package cannot be read, so what is on it cannot be converted. It cannot be removed while anything is on it.'],
-    ['a sheet on it is too large', { counts: removalCounts({ characters: 2, tooLarge: 2 }), inUse: true, unreadable: false }, '2 characters or character templates on it hold more than a Flexible sheet can, so it cannot be removed.'],
   ])('says why, and offers no Remove, where the server would refuse: %s', async (_why, preview, reason) => {
     adminService.gameSystemRemoval.mockResolvedValue(preview);
     renderTab();

@@ -69,12 +69,6 @@ const WRONG_CONFIRM = { error: 'Validation Error', message: 'The id given to con
 const UNREADABLE = { error: 'Conflict', message: 'The installed package cannot be read, so what is on this game system cannot be converted. Nothing was removed.' } as const;
 const REMOVAL_TIMED_OUT = { error: 'Service Unavailable', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' } as const;
 
-/** What a removal answers while sheets on the system hold more than a Flexible sheet can. */
-function tooLargeMessage(count: number): string {
-  return count === 1
-    ? '1 character or character template on this game system holds more than a Flexible sheet can. Nothing was removed.'
-    : `${count.toLocaleString('en-US')} characters or character templates on this game system hold more than a Flexible sheet can. Nothing was removed.`;
-}
 const NOT_A_PACKAGE = 'This file is not a game system package CozyVTT can read.';
 
 /**
@@ -553,8 +547,6 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
       return res.status(409).json({ error: 'Conflict', message: IN_USE, counts: outcome.counts });
     case 'unreadable':
       return res.status(409).json(UNREADABLE);
-    case 'tooLarge':
-      return res.status(409).json({ error: 'Conflict', message: tooLargeMessage(outcome.counts.tooLarge), counts: outcome.counts });
     case 'timedOut':
       return res.status(503).json(REMOVAL_TIMED_OUT);
     case 'removed':

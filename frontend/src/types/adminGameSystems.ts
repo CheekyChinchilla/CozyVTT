@@ -202,8 +202,8 @@ export interface PackageUpdated {
  * RemovalCounts in services/gameSystemRemoval.ts): the campaigns, sheets
  * and creatures the removal converts, the values for the GM alone it moves
  * to the GM's notes or deletes, the creatures whose notes cannot hold all
- * their values, and the sheets too large for a Flexible sheet, which hold
- * the removal back.
+ * their values, and the sheets a Flexible sheet cannot hold whole, whose
+ * rest goes to a note of the campaign's GM or onto further sheets.
  */
 export interface RemovalCounts {
   campaigns: number;
@@ -215,7 +215,9 @@ export interface RemovalCounts {
   gmOnlyToNotes: number;
   gmOnlyDropped: number;
   creatureValuesCut: number;
-  tooLarge: number;
+  restToGmNotes: number;
+  restToFurtherSheets: number;
+  everyValueToGmNotes: number;
 }
 
 /**

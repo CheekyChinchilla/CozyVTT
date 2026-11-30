@@ -6,8 +6,7 @@
  * gave (GET .../removal) in words, asks for a backup first with a way to
  * the Backups tab, and takes the package's id typed in a box: **Remove**
  * is offered only once it matches. One the server would refuse (its
- * package cannot be read, or a sheet on it is too large for a Flexible
- * sheet) says why and offers no **Remove**.
+ * package cannot be read) says why and offers no **Remove**.
  *
  * A package's name and id are its author's text, shown as text.
  */
@@ -21,7 +20,16 @@ const count = (n: number, one: string, many: string) => `${n.toLocaleString()} $
 
 /** Each count the server gave, as a sentence saying what the removal does with it. */
 export function removalSentences(counts: RemovalCounts): string[] {
-  const { campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut } = counts;
+  const {
+    campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut,
+    restToGmNotes, restToFurtherSheets, everyValueToGmNotes,
+  } = counts;
+  // Said only where there is one: most removals have none.
+  const sheetsTooFull = [
+    restToGmNotes === 0 ? null : `${count(restToGmNotes, 'character in a campaign holds', 'characters in a campaign hold')} more than a Flexible sheet can. What does not fit will go to a personal note of the campaign's GM, and the sheet will say so; the player cannot read that note.`,
+    restToFurtherSheets === 0 ? null : `${count(restToFurtherSheets, 'character in no campaign or character template holds', 'characters in no campaign or character templates hold')} more than a Flexible sheet can. What does not fit will go onto further sheets of the same name, numbered from part 2.`,
+    everyValueToGmNotes === 0 ? null : `${count(everyValueToGmNotes, 'character in a campaign', 'characters in a campaign')} cannot be converted part by part, so which values only the GM reads cannot be told. Every value will go to a personal note of the campaign's GM.`,
+  ].filter((sentence): sentence is string => sentence !== null);
   return [
     `${count(campaigns, 'campaign', 'campaigns')} will have no game system, and go on as before.`,
     `${count(characters, 'character', 'characters')} and ${count(characterTemplates, 'character template', 'character templates')} will become Flexible sheets holding every value; worked-out values and roll buttons are not kept.`,
@@ -31,15 +39,14 @@ export function removalSentences(counts: RemovalCounts): string[] {
     creatureValuesCut === 1
       ? '1 creature, token template or token holds more values than its stat block has room for, even past its notes, so what does not fit will be cut.'
       : `${creatureValuesCut.toLocaleString()} creatures, token templates or tokens hold more values than their stat block has room for, even past their notes, so what does not fit will be cut.`,
+    ...sheetsTooFull,
   ];
 }
 
 /** Why the server would refuse the removal as things stand; null when it would not. */
 export function removalRefusal(preview: RemovalPreview): string | null {
   if (preview.unreadable) return 'The installed package cannot be read, so what is on it cannot be converted. It cannot be removed while anything is on it.';
-  const { tooLarge } = preview.counts;
-  if (tooLarge === 0) return null;
-  return `${count(tooLarge, 'character or character template on it holds', 'characters or character templates on it hold')} more than a Flexible sheet can, so it cannot be removed.`;
+  return null;
 }
 
 interface RemovalDialogProps {
