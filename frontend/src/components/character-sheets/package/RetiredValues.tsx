@@ -10,14 +10,16 @@
  * table's rows a line each. A choice, a column and a fixed row are named
  * as the record names them, and a row a player added by the text the sheet
  * still holds for it. The server sends a value of a part only the GM read
- * to the GM alone, and it is marked so; the panel draws what it was sent.
+ * to the GM alone, and it is marked so; the panel also draws no such value
+ * for a reader its host does not say is the GM (`readerIsGm`), whatever the
+ * sheet it was handed holds.
  * Nothing here is markup: every text is the package's or the player's.
  */
 
 import React from 'react';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
 import {
-  packageRetiredEntries, packageRetiredValues, type PackageRetiredColumn, type PackageRetiredName, type PackageRetiredValue,
+  packageRetiredEntries, packageRetiredValues, type PackageRetiredColumn, type PackageRetiredEntry, type PackageRetiredName, type PackageRetiredValue,
 } from '@/utils/rules/packageRetired';
 import { formatDate } from '@/utils/format';
 import { KeptValuesPanel } from '../KeptValuesPanel';
@@ -29,6 +31,8 @@ interface RetiredValuesProps {
   sheet: unknown;
   /** The definition the sheet is drawn by, which names the rows a player added that are still on it. */
   definition: SystemPackage;
+  /** Whether the reader is the GM of the character's campaign, from the campaign role: no one else is shown a value only the GM read. */
+  readerIsGm?: boolean;
 }
 
 /** What the record names an id: a choice's, a column's or a row's label, or the id. */
@@ -126,8 +130,12 @@ function KeptValue({ kept, partId, sheet, definition }: { kept: PackageRetiredVa
   );
 }
 
-export const RetiredValues: React.FC<RetiredValuesProps> = ({ sheet, definition }) => {
-  const entries = packageRetiredEntries(sheet);
+export const RetiredValues: React.FC<RetiredValuesProps> = ({ sheet, definition, readerIsGm = false }) => {
+  const entries = packageRetiredEntries(sheet)
+    .map(([id, entry]): [string, PackageRetiredEntry, PackageRetiredValue[]] => [
+      id, entry, packageRetiredValues(entry).filter((value) => readerIsGm || value.gmOnly !== true),
+    ])
+    .filter(([, , values]) => values.length > 0);
   if (entries.length === 0) return null;
   return (
     <KeptValuesPanel
@@ -135,11 +143,10 @@ export const RetiredValues: React.FC<RetiredValuesProps> = ({ sheet, definition 
       description="The game system was updated, and its new version has no place for these values, so they are kept here as they were. Nothing on the sheet uses them, and they cannot be changed. One goes back into its field if a later version gives the field back."
     >
       <dl className="space-y-3">
-        {entries.map(([id, entry]) => {
-          const values = packageRetiredValues(entry);
+        {entries.map(([id, entry, values]) => {
           return (
             <div key={id} className="space-y-1">
-              <dt className="text-xs font-semibold text-ink-secondary uppercase">{entry.label}</dt>
+              <dt className="text-xs font-semibold text-ink-secondary uppercase wrap-anywhere">{entry.label}</dt>
               {values.map((value, index) => (
                 <dd key={index}>
                   <KeptValue kept={value} partId={id} sheet={sheet} definition={definition} />

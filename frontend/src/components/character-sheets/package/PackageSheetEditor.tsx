@@ -257,7 +257,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
 
       <div className="space-y-4">
         {definition.sheet.sections.map((section) => sectionEditor(section, editing))}
-        <RetiredValues sheet={character.data} definition={definition} />
+        <RetiredValues sheet={character.data} definition={definition} readerIsGm={readerIsGm} />
       </div>
     </div>
   );

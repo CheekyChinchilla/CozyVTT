@@ -108,11 +108,26 @@ describe('the panel', () => {
     expect(lines('Cargo')).toEqual(['Tar, ticked']);
   });
 
-  it('marks a value only the GM read, and leaves out an entry it cannot read', () => {
-    render(<RetiredValues sheet={SHEET} definition={definitionOf(entry())} />);
+  it('marks a value only the GM read for the GM, and leaves out an entry it cannot read', () => {
+    render(<RetiredValues sheet={SHEET} definition={definitionOf(entry())} readerIsGm />);
     const term = within(panel()).getAllByRole('term').find((each) => each.textContent?.startsWith("GM's notes"));
     expect(term?.parentElement).toHaveTextContent('GM only');
     expect(panel()).not.toHaveTextContent('No label, so not shown');
+  });
+
+  it('draws no value only the GM read for anyone but the GM, whatever the sheet it was handed holds', () => {
+    render(<RetiredValues sheet={SHEET} definition={definitionOf(entry())} />);
+    expect(panel()).not.toHaveTextContent('Owes more than she says.');
+    expect(within(panel()).queryByText("GM's notes")).toBeNull();
+    expect(panel()).not.toHaveTextContent('GM only');
+    const onlyTheGms = { name: 'Wren Tallow', retired: { gm_notes: SHEET.retired.gm_notes } };
+    const { container } = render(<RetiredValues sheet={onlyTheGms} definition={definitionOf(entry())} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('lets a long label wrap at a phone\'s width', () => {
+    render(<RetiredValues sheet={SHEET} definition={definitionOf(entry())} />);
+    for (const term of within(panel()).getAllByRole('term')) expect(term).toHaveClass('wrap-anywhere');
   });
 
   it('is not drawn for a sheet with no record', () => {

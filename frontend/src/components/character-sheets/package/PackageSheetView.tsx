@@ -124,7 +124,7 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
         <>
           <div className="space-y-4">
             {definition.sheet.sections.map((section) => sectionOf(section, reading))}
-            {showRetiredValues && <RetiredValues sheet={data} definition={definition} />}
+            {showRetiredValues && <RetiredValues sheet={data} definition={definition} readerIsGm={readerIsGm} />}
           </div>
           <footer className="mt-6 pt-4 border-t border-moss-green/20 space-y-1 text-xs text-stone-gray">
             <p>{`${definition.name} ${definition.version} · Licence: ${definition.licence.name}`}</p>
