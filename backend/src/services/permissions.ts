@@ -234,7 +234,10 @@ type ScopeDecision =
  * and the document-creation route would have needed a copy.
  *
  * - USER: anyone signed in, into their own library.
- * - GLOBAL: an admin, or a user granted globalAssetManager.
+ * - GLOBAL: an admin, or a user granted globalAssetManager. `callerIsAdmin`
+ *   is the caller's role as their session holds it, which an API key's
+ *   request holds as an ordinary user's outside the administration areas
+ *   (middleware/apiKeys.ts).
  * - CAMPAIGN: the campaign's GM. Tokens are the one exception, because a player
  *   uploads their own character's token art.
  *
@@ -245,7 +248,8 @@ export async function canPlaceAssetAtScope(
   userId: string,
   type: AssetType,
   scope: AssetScope,
-  campaignId: string | undefined
+  campaignId: string | undefined,
+  callerIsAdmin = false
 ): Promise<ScopeDecision> {
   if (scope === 'USER') {
     return { allowed: true, campaignId: null };
@@ -254,9 +258,9 @@ export async function canPlaceAssetAtScope(
   if (scope === 'GLOBAL') {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { platformRole: true, globalAssetManager: true },
+      select: { globalAssetManager: true },
     });
-    if (user?.platformRole !== 'ADMIN' && !user?.globalAssetManager) {
+    if (!callerIsAdmin && !user?.globalAssetManager) {
       return {
         allowed: false,
         status: 403,

@@ -40,7 +40,9 @@ info:
     as its owner, with the owner's role as it is at each request, and is
     narrowed to its permissions: each route falls under one permission
     (`backend/src/services/apiKeyPermissions.ts`), `GET` needs Read and every
-    other method Read and Write. A request that sends the header never uses a
+    other method Read and Write. Outside the administration permissions it
+    acts as an ordinary user whatever its owner's role, so an administrator's
+    key reaches there only what their own account holds. A request that sends the header never uses a
     session, even alongside a valid cookie, and gets none.
 
     Keys never reach `/api/auth/*`, `/api/setup/*`, `/api/api-keys/*`,

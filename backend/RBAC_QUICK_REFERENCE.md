@@ -469,7 +469,13 @@ existed), and `isApproved` is read at sign-in only.
 
 A request with `X-API-Key` is the key's owner, with the owner's role as it is
 now, narrowed to the key's permissions: every guard and check below runs for it
-as for the owner's own sign-in. On top of that, the route gate in
+as for the owner's own sign-in. Once the gate has placed a route outside the
+administration permissions, it sets the request's `req.session.platformRole`
+to `USER` for that request alone, so an administrator's key acts there as an
+ordinary user's; `requireAdminMfa` runs before the gate and still sees the real
+role. Code that decides an administrator's power reads the role from the
+session, never from the database (`canPlaceAssetAtScope` takes it from its
+caller). On top of that, the route gate in
 `middleware/apiKeys.ts` places each route under one permission
 (`ROUTE_RULES` in `services/apiKeyPermissions.ts`) and refuses a key without
 the level it needs (Read for `GET`, Read and Write otherwise), and refuses

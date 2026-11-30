@@ -14,6 +14,9 @@
  *    owner as they are now (their current role, not the one they had when the
  *    key was made), so the password-change and administrator MFA gates and
  *    every route guard apply to the owner's key as to their sign-in.
+ *    Outside the administration areas the gate (3) then holds the request as
+ *    an ordinary user's, so an administrator's role reaches through a key
+ *    only where the key holds an administration permission.
  * 3. The route gate runs as Express dispatches the route it matched, and
  *    refuses a key the route's permission does not allow. It is decided on
  *    that route, not on the address asked for, and a route it cannot place is
@@ -44,7 +47,7 @@ import {
   isExpired,
   storedPermissions,
 } from '../services/apiKeys';
-import { grantedLevel, hasLevel, routeAccess } from '../services/apiKeyPermissions';
+import { PERMISSIONS, grantedLevel, hasLevel, routeAccess, type PermissionSpec } from '../services/apiKeyPermissions';
 
 /** The 403 for a route keys may not use. */
 export const KEY_ROUTE_REFUSED = 'API keys cannot be used for this endpoint';
@@ -302,6 +305,13 @@ function keyMayUseRoute(route: ExpressRoute, req: Request, res: Response): boole
     refuseRoute(res, `This API key needs ${access.level} access to ${access.permission} (it has ${granted})`);
     return false;
   }
+  // Outside the administration areas a key is an ordinary user's, whatever
+  // its owner's role: an administrator's key, or the key of someone made an
+  // administrator later, reaches only what that person's own account holds.
+  // Set here, after the administrator MFA gate has seen the real role, and
+  // for this request alone.
+  const spec: PermissionSpec = PERMISSIONS[access.permission];
+  if (!spec.adminOnly) req.session.platformRole = 'USER';
   return true;
 }
 

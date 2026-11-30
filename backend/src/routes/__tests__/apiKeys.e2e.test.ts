@@ -340,24 +340,57 @@ describe('calling the API with a key', () => {
 describe('what only a signed-in person may change', () => {
   it('refuses a key changing an email address, a role or a permission, and allows sending them unchanged', async () => {
     const admin = await account({ role: 'ADMIN' });
-    const target = await account();
     const own = await makeKey(admin.agent, { profile: 'write' });
-    const stored = await prisma.user.findUniqueOrThrow({ where: { id: target.user.id } });
+    const stored = await prisma.user.findUniqueOrThrow({ where: { id: admin.user.id } });
     for (const change of [
       { email: testEmail('moved') },
-      { platformRole: 'ADMIN' },
+      { platformRole: 'USER' },
       { globalAssetManager: true },
       { templateEditor: true },
       { apiKeysEnabled: true },
     ]) {
-      const res = await request(app).put(`/api/users/${target.user.id}`).set(withKey(own.key)).send(change);
+      const res = await request(app).put(`/api/users/${admin.user.id}`).set(withKey(own.key)).send(change);
       expect([Object.keys(change)[0], res.status, res.body.message]).toEqual([Object.keys(change)[0], 403, SESSION_ONLY_MESSAGE]);
     }
     const same = await request(app)
-      .put(`/api/users/${target.user.id}`)
+      .put(`/api/users/${admin.user.id}`)
       .set(withKey(own.key))
-      .send({ email: stored.email.toUpperCase(), platformRole: 'USER', templateEditor: false, apiKeysEnabled: false, displayName: 'Still fine' });
+      .send({ email: stored.email.toUpperCase(), displayName: 'Still fine' });
     expect(same.status).toBe(200);
+    // Outside the administration areas the key is an ordinary user's, and an
+    // ordinary user may not send a role or a flag at all.
+    expect((await request(app).put(`/api/users/${admin.user.id}`).set(withKey(own.key)).send({ platformRole: 'ADMIN' })).status).toBe(403);
+  });
+});
+
+describe('an administrator\'s key outside the administration areas', () => {
+  it('reaches only what the administrator\'s own account holds, as an ordinary user\'s would', async () => {
+    const admin = await account({ role: 'ADMIN' });
+    const target = await account();
+    const { key } = await makeKey(admin.agent, { '*': 'write', 'admin-overview': 'read' });
+    const doc = await target.agent.post('/api/assets/documents').send({ name: 'Private notes', format: 'md', content: 'Mine', scope: 'USER' });
+    expect(doc.status).toBe(201);
+    const docId: string = doc.body.asset.id;
+
+    // The administrator's own sign-in reaches all of these.
+    expect((await admin.agent.get(`/api/users/${target.user.id}`)).status).toBe(200);
+    expect((await admin.agent.get(`/api/assets/documents/${docId}`)).status).toBe(200);
+
+    // The key does not.
+    expect((await request(app).get(`/api/users/${target.user.id}`).set(withKey(key))).status).toBe(403);
+    const renamed = await request(app).put(`/api/users/${target.user.id}`).set(withKey(key)).send({ displayName: 'Renamed by a key' });
+    expect(renamed.status).toBe(403);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: target.user.id } })).displayName).not.toBe('Renamed by a key');
+    expect([403, 404]).toContain((await request(app).get(`/api/assets/documents/${docId}`).set(withKey(key))).status);
+    const global = await request(app)
+      .post('/api/assets/documents')
+      .set(withKey(key))
+      .send({ name: 'Instance rules', format: 'md', content: 'Everyone', scope: 'GLOBAL' });
+    expect(global.status).toBe(403);
+
+    // Its own account, and the administration area it holds, still answer.
+    expect((await request(app).get(`/api/users/${admin.user.id}`).set(withKey(key))).status).toBe(200);
+    expect((await request(app).get('/api/campaigns/admin/all').set(withKey(key))).status).toBe(200);
   });
 });
 
