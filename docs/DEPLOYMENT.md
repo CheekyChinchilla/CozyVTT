@@ -33,7 +33,7 @@ This guide covers deploying CozyVTT to a **production server** using Docker Comp
 - Docker 24+ and Docker Compose v2
 - A domain name pointing to your server's IP (optional for LAN-only use)
 - At least 1 GB RAM; 2 GB recommended for comfortable operation
-- PostgreSQL 13 or newer, only if you use a database server of your own instead of the one the Docker setup runs (which is 15). On an older one the backend does not start, and its log says `CozyVTT needs PostgreSQL 13 or newer`
+- PostgreSQL 13 or newer, only if you use a database server of your own instead of the one the Docker setup runs (which is 15). On an older one the backend does not start, and its log says `CozyVTT needs PostgreSQL 13 or newer`; without Docker, see [Install PostgreSQL 15](#2-install-postgresql-15)
 
 Once it is built, CozyVTT needs no internet access to run, and visitors' browsers contact no site but yours: the pages, pictures and fonts all come from your own server. Building the images downloads software, and the Creature Library's **Import 5E SRD** button fetches the creatures from Open5e (api.open5e.com) when an administrator presses it; email is sent only through the SMTP server you configure.
 
@@ -788,7 +788,7 @@ If it worked, this prints `v26` followed by the rest of the version number, for 
 
 ### 2. Install PostgreSQL 15
 
-CozyVTT needs PostgreSQL 13 or newer, and these steps install 15. On an older server the backend stops before changing anything, and its log says `CozyVTT needs PostgreSQL 13 or newer; this database server runs PostgreSQL` and the version it found.
+CozyVTT needs PostgreSQL 13 or newer, and these steps install 15. If you use a server you already have, check its version first with `sudo -u postgres psql -c 'SHOW server_version;'` on its machine. Without Docker nothing checks it for you: on an older server `npx prisma migrate deploy` in step 3 stops part-way through the migrations with an error, and the database keeps a note of the migration that did not finish, which [The backend keeps restarting, and its log says `Migration failed`](#the-backend-keeps-restarting-and-its-log-says-migration-failed) shows how to clear once the server is upgraded. (The Docker setup checks the version before any migration, and stops with `CozyVTT needs PostgreSQL 13 or newer; this database server runs PostgreSQL` and the version it found.)
 
 Ubuntu's own package archive carries a single PostgreSQL version per release (14 on Ubuntu 22.04), so `postgresql-15` comes from the PostgreSQL project's package repository. Add it first:
 

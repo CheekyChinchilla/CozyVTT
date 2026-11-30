@@ -155,7 +155,7 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 ### Requirements
 
 - Docker 24+ with Docker Compose v2, for the recommended install below
-- Node.js 26+ and PostgreSQL 14+, only to install without Docker (see [Manual Deployment](docs/DEPLOYMENT.md#manual-deployment))
+- Node.js 26+ and PostgreSQL 13 or newer, only to install without Docker (see [Manual Deployment](docs/DEPLOYMENT.md#manual-deployment))
 - Chrome or Edge 111, Firefox 128 or Safari 16.4 (iPadOS 16.4 on an iPad), or newer: Chrome, Edge and Safari from 2023, Firefox from 2024. An older browser may not load the app, or may draw parts of it wrongly
 - SMTP server (optional — required for password reset and invitation emails)
 

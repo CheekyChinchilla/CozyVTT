@@ -12,15 +12,62 @@ Game systems and the game master's role are called by their current names throug
 
 ## [Unreleased]
 
+### Upgrading from 1.7.0
+
+**This release changes your database. Back up before you upgrade.** Every campaign, character, template and creature you have is kept, on the game system it is on now.
+
+1. Back up, with the stack running (see [Database Backups](docs/DEPLOYMENT.md#database-backups)):
+
+   ```bash
+   ./backend/scripts/backup.sh
+   ```
+
+   It ends with `Backup complete:` and the file it wrote, `./backups/cozyvtt_YYYYMMDD_HHMMSS.sql.gz`. Copy the `backend/uploads/` folder somewhere safe as well. A backup made with **Create Backup** in the Admin Panel holds both and does as well.
+
+2. Rebuild and restart:
+
+   ```bash
+   git pull origin main
+   docker compose up -d --build
+   ```
+
+On the first start a database migration runs before CozyVTT answers anyone. It gives the game systems a table of their own, which campaigns, characters, character templates and creatures name theirs from, so it writes those four tables out again. It also adds indexes the database lacked, and removes the instance timezone setting, which nothing read. No row is deleted, and the migration is undone as a whole if any part of it fails.
+
+The first start takes longer than usual on a large instance, and the database's disk needs free space of about the size of those four tables; if the disk fills, the migration fails with nothing changed. To see how it went:
+
+```bash
+docker compose logs backend | grep -i migrat
+```
+
+You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
+
+**A database server of your own needs PostgreSQL 13 or newer.** The bundled one is 15, so this matters only where `DATABASE_URL` points at another server. On an older one the backend stops before the migration, changes nothing, and its log says `CozyVTT needs PostgreSQL 13 or newer`. See [Requirements](docs/DEPLOYMENT.md#requirements).
+
+There is no new or removed setting in `.env`, and no manual step. The backend and frontend containers are rebuilt with the new code. `nginx/nginx.conf` and `docker-compose.yml` do not change, so `git pull` does not stop at your own edits to them, and a proxy of your own in place of the bundled nginx needs nothing new.
+
+Coming from 1.6.0 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
+
+An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs the migration. That command makes no check of the PostgreSQL version, so check it beforehand: on the database's machine, `sudo -u postgres psql -c 'SHOW server_version;'` prints it.
+
+**Going back to 1.7.0** has two ways, both in [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from), since 1.7.0 cannot read the changed database. Restoring the backup from step 1 always works, and takes back everything done since the upgrade. The script in [Putting the game systems back as 1.7.0 keeps them](docs/DEPLOYMENT.md#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional) keeps the play since, and needs every game system package you imported removed first. Going back never undoes a removal: a character a removed package was on stays a Flexible sheet, and only a backup from before the removal has it as it was.
+
+#### What you will notice
+
+- **The Admin Panel has a Game Systems tab.** It lists the three game systems CozyVTT ships; nothing else changes until an administrator imports a package. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+
+#### What to do afterwards, if it applies to you
+
+- **Reload any CozyVTT page left open through the upgrade.** Until you do, it runs 1.7.0's code against this release.
+
 ### Added
 
-- **Administrators can add game systems from package files.** The Admin Panel's **Game Systems** tab previews a package, from its file or from a campaign archive carrying it, before **Import**, and can **Disable**, **Update** or **Remove** it; a refused file's issues name the section and part by title, or the line and column of a JSON mistake. **About CozyVTT** shows each enabled package's licence. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **Administrators can add game systems from package files.** The Admin Panel's **Game Systems** tab previews a package, from its file or from a campaign archive carrying it, then imports, disables, updates or removes it. **About CozyVTT** shows each enabled package's licence. See [Game systems](docs/USER_GUIDE.md#game-systems-admins), and [Game System Packages](docs/GAME_SYSTEM_PACKAGES.md) for writing one.
 
-- **Campaigns, characters and creatures can be on an installed game system.** Its sheets roll at the table, showing each roll's target, and follow its hit points, initiative and conditions. Archives and character files import only where the package is installed and enabled; a file from another version keeps what has no place under **Values no longer on the sheet**. See [The sheet of an installed game system](docs/PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
+- **Campaigns, characters and creatures can be on an installed game system.** Its sheets roll at the table, showing each roll's target, and follow its hit points, initiative and conditions, and its creatures have stat blocks of its own. Campaign archives and character files of one import only where the package is installed and enabled, whichever version. See [The sheet of an installed game system](docs/PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
 
-- **An update of a game system package keeps every value its new version has no place for.** A sheet's go to **Values no longer on the sheet**, for the GM alone where a part only the GM read is opened to everyone, and a creature's go into its notes, under a line saying which version they came from. A creature being edited when the update lands is read again, with what was typed listed to copy back, and one placed from a list read before it is refused and the list read again. **Restore version** puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **An update of a game system package keeps every value its new version has no place for.** A character's go to **Values no longer on the sheet**, for the GM alone where a part only the GM read is opened to everyone, and a creature's into its notes. **Restore version** puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
-- **A game system in use can be removed without losing what is on it.** **Remove** lists every count and asks for the package's id; download a backup first, as it cannot be undone. Its characters become Flexible sheets, what only the GM read becomes the GM's notes, a sheet too long for one goes on in notes or further sheets, and its campaigns and creatures go on with no game system. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **A game system in use can be removed without losing what is on it.** Its characters become Flexible sheets, what only the GM read becomes the GM's notes, and its campaigns and creatures go on with no game system. **Remove** lists every count first and asks for the package's id; it cannot be undone, so download a backup first. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
 - **Deleting a campaign can delete the files only it uses.** The last confirmation lists them, with a box to delete them along with the campaign; left unticked, every file moves to its uploader's personal library as before. See [Campaign Settings](docs/GM_GUIDE.md#campaign-settings).
 
@@ -30,7 +77,7 @@ Game systems and the game master's role are called by their current names throug
 
 - **Changes for scripts and integrations.** See [API changes in Unreleased](docs/api-changes/unreleased.md).
 
-- **A creature keeps the game system its stat block was made for.** In a Fantasy d20 or Horror d100 campaign, a creature from **Import 5E SRD** keeps its 5E stat block and editor, and **Roll...** with **Advantage** and **Disadvantage**. It rolls initiative from its Dexterity in a Fantasy d20 campaign, and a plain d20 in Horror d100. One made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
+- **A creature keeps the game system its stat block was made for.** In a Fantasy d20 or Horror d100 campaign, a creature from **Import 5E SRD** keeps its 5E stat block, editor and rolls, **Advantage** included. It rolls initiative from its Dexterity in a Fantasy d20 campaign and a plain d20 in Horror d100. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
 
 - **The chat's To list goes back to Everyone once a whisper is sent.** The message area is tinted while a whisper is chosen. See [Whispering to one person](docs/USER_GUIDE.md#whispering-to-one-person).
 
@@ -50,11 +97,9 @@ Game systems and the game master's role are called by their current names throug
 
 - **A field you tap while a window is still opening keeps the focus.** On a slow device the window could move the focus to its first button a moment later, sending what you typed there.
 
-- **A Fantasy d20 attribute score saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too, a score over 30 included. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+- **Closing a window opened by a button that was busy at the time, such as Save while it saves, puts the keyboard focus back on that button.** The focus was left on the page itself.
 
-- **After a reconnect, the roster and the map's hit point bars show each character's hit points as they are now.** A change to hit points made while the roster is being read stays on screen. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
-
-- **A 5E ability score over 30 is caught as you type, and saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+- **A 5E ability score or a Fantasy d20 attribute score saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too, and a 5E score over 30 is caught as you type. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
 
 - **A refused save of a character sheet or template names each field in words, such as "Strength modifier" or "Spellcasting spell save DC".** See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
 
@@ -62,7 +107,7 @@ Game systems and the game master's role are called by their current names throug
 
 - **A table with no map says "No map loaded" once, and tells players their GM has yet to put one on the table.** The GM's message points to **Map Library**. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
-- **After a reconnect, the map shows its tokens as they are now.** Tokens moved, placed, removed, hurt or given a condition while you were away show at once, with no reload. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
+- **After a reconnect, the map and the roster show tokens and hit points as they are now.** Tokens moved, placed, removed, hurt or given a condition while you were away show at once, with no reload, and a change to hit points made while the roster is being read stays on screen. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
 
 - **A token no longer keeps its initiative number once it leaves the initiative tracker.** Removing it, or ending the fight, clears the number its **Initiative** box in the quick editor showed long after. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
 
@@ -72,15 +117,15 @@ Game systems and the game master's role are called by their current names throug
 
 - **A condition typed with a "+" at the start, such as "+2 AC", shows an amber badge on its token.** It was drawn grey, like the count of conditions not shown. See [The Initiative Tracker](docs/PLAYER_GUIDE.md#the-initiative-tracker).
 
-- **Edit Token shows no Temp HP box on a Horror d100 creature.** Horror d100 has no temporary hit points. The box and **Temporary HP...** follow the game system a creature's stat block was made for, so a 5E creature keeps them in a Horror d100 campaign. A creature holding some shows the box, so you can take them off. See [Editing Tokens During Play](docs/GM_GUIDE.md#editing-tokens-during-play).
+- **Edit Token shows no Temp HP box on a Horror d100 creature.** Horror d100 has no temporary hit points. The box and **Temporary HP...** follow the game system a creature's stat block was made for, so a 5E creature keeps them in a Horror d100 campaign, and one holding some shows the box to take them off. See [Editing Tokens During Play](docs/GM_GUIDE.md#editing-tokens-during-play).
 
 - **Roll... on a Horror d100 creature offers its rolls.** In a Horror d100 campaign it said "No stat block on this token" although the creature had one. It now lists each characteristic and skill as a 1d100 roll with its target, and the damage of its attacks. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
 
 - **A creature's damage rolls are numbered in order.** Where an action's text held dice CozyVTT cannot roll, the next roll's number skipped one, such as **Damage 3** straight after **Damage 1**.
 
-- **Each entry box in a Flexible sheet's list is named for screen readers.** A screen reader read out only its placeholder, and now says the list's title and the entry's place, such as "Inventory, entry 2".
+- **A Flexible sheet's list can be used from the keyboard, by touch and with a screen reader.** A screen reader names each entry by the list's title and its place, such as "Inventory, entry 2". **Move up** and **Move down** move an entry, and the list's controls are 44 pixels on a touch screen. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
 
-- **A Flexible sheet's list can be used from the keyboard and by touch.** An entry's box shows where focus is, the tick, **Add Item** and the buttons are 44 pixels on a touch screen, each remove button is named for its entry, and **Move up** and **Move down** move an entry. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+- **On a touch screen, the choices offered when a character changed while you were editing it are big enough for a finger.** See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
 
 ## [1.7.0] - 2026-11-12
 
