@@ -3,7 +3,27 @@
  * read a key written with an escape as one an earlier object held.
  */
 
+import { randomBytes } from 'crypto';
 import { parseJsonExactly } from '../jsonExact';
+
+// Wrapped so a test can choose the bytes the stand-in prefix is drawn from.
+jest.mock('crypto', () => {
+  const actual = jest.requireActual<typeof import('crypto')>('crypto');
+  return { ...actual, randomBytes: jest.fn(actual.randomBytes) };
+});
+const randomBytesMock = randomBytes as unknown as jest.Mock<Buffer, [number]>;
+
+/** `#k0##k1##k2#...` up to about `bytes` long: every short numbered prefix, one after another. */
+function numberedPrefixes(bytes: number): string {
+  const parts: string[] = [];
+  let size = 0;
+  for (let n = 0; size < bytes; n++) {
+    const part = `#k${n}#`;
+    parts.push(part);
+    size += part.length;
+  }
+  return parts.join('');
+}
 
 /** An object with these keys, built so the next text meets them. */
 function meet(keys: string[]): void {
@@ -80,5 +100,61 @@ describe('parseJsonExactly', () => {
 
   it('answers a text with no escaped key with what JSON.parse answers', () => {
     for (const text of ['{"a":[1,{"b":"\\n"}]}', '[]', '"x"', '3', 'null']) expect(parseJsonExactly(text)).toEqual(JSON.parse(text));
+  });
+});
+
+describe('parseJsonExactly on large texts', () => {
+  afterEach(() => {
+    randomBytesMock.mockReset();
+    randomBytesMock.mockImplementation(jest.requireActual<typeof import('crypto')>('crypto').randomBytes);
+  });
+
+  it('reads a 1 MB text full of numbered prefixes and one escaped key in under a second', () => {
+    const value = numberedPrefixes(1024 * 1024);
+    const text = `{"\\u0061":"${value}"}`;
+    const started = performance.now();
+    const parsed = parseJsonExactly(text);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(parsed).toEqual({ a: value });
+  });
+
+  it('reads a 10 MB text full of numbered prefixes and one escaped key in under 5 seconds', () => {
+    const value = numberedPrefixes(10 * 1024 * 1024);
+    const text = `{"\\u0061":"${value}"}`;
+    const started = performance.now();
+    const parsed = parseJsonExactly(text);
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(parsed).toEqual({ a: value });
+  }, 30_000);
+
+  it('reads a 10 MB text of 500,000 escaped keys in under 5 seconds', () => {
+    const keys = Array.from({ length: 500_000 }, (_, i) => `"\\u0061${i}":${i}`);
+    const text = `{${keys.join(',')}}`;
+    const started = performance.now();
+    const parsed = parseJsonExactly(text) as Record<string, number>;
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(Object.keys(parsed)).toHaveLength(500_000);
+    expect(parsed.a499999).toBe(499_999);
+  }, 30_000);
+
+  it('reads a text that holds the prefix it draws first, as a key and as a value', () => {
+    const drawn = Buffer.alloc(8, 0xab);
+    const prefix = `#k${drawn.toString('hex')}#`;
+    randomBytesMock.mockReturnValueOnce(drawn);
+    const text = `{"${prefix}0":"${prefix}1","\\n":{"${prefix}1":2}}`;
+    expect(parseJsonExactly(text)).toEqual({ [`${prefix}0`]: `${prefix}1`, '\n': { [`${prefix}1`]: 2 } });
+  });
+
+  it('reads a text that holds every prefix it draws, quickly, when the text is also full of numbered prefixes', () => {
+    const drawn = Buffer.alloc(8, 0xcd);
+    const prefix = `#k${drawn.toString('hex')}#`;
+    randomBytesMock.mockReturnValue(drawn);
+    const value = numberedPrefixes(1024 * 1024);
+    const text = `{"${prefix}0":"${value}","\\n":{"#k0#":1,"${prefix}":2}}`;
+    const started = performance.now();
+    const parsed = parseJsonExactly(text);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(parsed).toEqual({ [`${prefix}0`]: value, '\n': { '#k0#': 1, [prefix]: 2 } });
+    expect(randomBytesMock).toHaveBeenCalled();
   });
 });
