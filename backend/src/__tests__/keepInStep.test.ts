@@ -1838,10 +1838,12 @@ describe('a game system package taken out of a campaign archive', () => {
 describe('which parts of a package everyone reads, read from its definition and from a stored one the reader refuses', () => {
   // game-systems/gmOnlyMarks.ts reads the same fact twice: from the definition as read, and from the stored JSON alone.
   const stored = JSON.parse(read('backend/src/validators/systemPackage/__fixtures__/storedPackage-1.8.0.json')) as unknown;
+  const asImported = JSON.parse(read('backend/src/validators/systemPackage/__fixtures__/storedPackage-as-imported.json')) as unknown;
   const withGmOnly = exampleCopy();
   withGmOnlyParts(withGmOnly);
   it.each([
     ['the package as 1.8.0 stored it', stored],
+    ['the package as an import stores it', asImported],
     ['the example package', JSON.parse(JSON.stringify(exampleCopy())) as unknown],
     ['the example with parts for the GM of every kind', JSON.parse(JSON.stringify(withGmOnly)) as unknown],
   ])('%s: the parts the stored JSON proves open are those the reader finds open', (_name, raw) => {

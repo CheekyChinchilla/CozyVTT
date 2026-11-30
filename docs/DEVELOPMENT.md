@@ -964,15 +964,21 @@ removal converts by the sheets alone. That keeps nobody stuck, but labels
 and the GM's parts are lost to the comparison, so a release must never make
 the reader refuse what an earlier release stored.
 
-`backend/src/validators/systemPackage/__fixtures__/storedPackage-1.8.0.json`
-is a package as 1.8.0 stored it, in canonical form, and `readStored.test.ts`
-reads it and builds its registry entry. A change to the format, a new
-`cozyVttPackage` number, or a check the reader makes more strictly keeps that
-test passing: the reader goes on accepting the older form (reading a missing
-key as the old default, for example), or a migration rewrites the stored
-rows into the new form in the same release. Never edit the fixture to make
-the test pass; add one for the new format beside it when the format number
-changes.
+Two fixtures in `backend/src/validators/systemPackage/__fixtures__/` hold
+the stored forms, each in canonical form: `storedPackage-1.8.0.json`, the
+example package as development builds of 1.8.0 stored it before the reader
+wrote `integer` in (its numbers that say nothing of `integer` take
+fractions, as they did then), and `storedPackage-as-imported.json`, the
+example as an import stores it now, with `integer` written into every number
+and `starts` where the example says it: the form released servers hold.
+`readStored.test.ts` reads each, builds its registry entry and checks what
+it means. A change to the format, a new `cozyVttPackage` number, or a check
+the reader makes more strictly keeps both passing: the reader goes on
+accepting the older forms (writing a missing key's old default into a stored
+definition as it reads it, as `validators/systemPackage/defaults.ts` does),
+or a migration rewrites the stored rows into the new form in the same
+release. Never edit a fixture to make a test pass; add one for the new format
+beside them when the format number changes.
 
 ---
 

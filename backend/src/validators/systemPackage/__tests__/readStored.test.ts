@@ -124,4 +124,42 @@ describe('a package as 1.8.0 stored it (__fixtures__/storedPackage-1.8.0.json)',
     if (!built.ok) throw new Error(`a package 1.8.0 stored builds no entry: ${JSON.stringify(built.issues)}`);
     expect(buildSheetSchema(read.definition).safeParse({ name: 'Maren Tolk', grit: 40 }).success).toBe(true);
   });
+
+  it('means what it meant when it was stored: a number that says nothing of integer takes fractions', () => {
+    const read = readStoredPackage(stored);
+    if (!read.ok) throw new Error('refused');
+    expect(buildSheetSchema(read.definition).safeParse({ grit: 45.5, trades: { rig: { value: 20.5 } } }).success).toBe(true);
+    expect(buildSheetSchema(read.definition).safeParse({ luck: 2.5 }).success).toBe(false);
+  });
+});
+
+describe('a package as an import stores it (__fixtures__/storedPackage-as-imported.json)', () => {
+  /**
+   * The example package as the reader writes it into an installed row now, in
+   * canonical form: `integer` written into every number field and column,
+   * `starts` where the example says it. This is the form a released server
+   * holds; it is guarded as the 1.8.0 one is (docs/DEVELOPMENT.md, "Changing
+   * the package format"), and never edited to make a test pass.
+   */
+  const stored = JSON.parse(fs.readFileSync(path.join(__dirname, '../__fixtures__/storedPackage-as-imported.json'), 'utf8')) as unknown;
+
+  it('is still read, and built into a registry entry whose sheets are checked by it', () => {
+    const read = readStoredPackage(stored);
+    if (!read.ok) throw new Error(`a package as an import stores it is refused: ${JSON.stringify(read.issues)}`);
+    expect(read.definition).toMatchObject({ cozyVttPackage: 1, id: 'brine-and-bellows', version: '1.0.0' });
+    const built = packageEntry(read.definition);
+    if (!built.ok) throw new Error(`a package as an import stores it builds no entry: ${JSON.stringify(built.issues)}`);
+    expect(buildSheetSchema(read.definition).safeParse({ name: 'Maren Tolk', grit: 40 }).success).toBe(true);
+  });
+
+  it('means what it says: whole numbers but where integer is false, and Strain starting empty', () => {
+    const read = readStoredPackage(stored);
+    if (!read.ok) throw new Error('refused');
+    const schema = buildSheetSchema(read.definition);
+    expect(schema.safeParse({ grit: 45.5 }).success).toBe(false);
+    expect(schema.safeParse({ nerve: 45.5 }).success).toBe(true);
+    const entry = packageEntry(read.definition);
+    if (!entry.ok) throw new Error('no entry');
+    expect(entry.entry.sheet.value('strain.current', {})).toBe(0);
+  });
 });
