@@ -24,7 +24,7 @@
 /** The colours a package's badge may be drawn in, by name. */
 export type PackageTint = 'red' | 'blue' | 'green' | 'amber' | 'purple';
 
-/** How a roll against a target is read. */
+/** How a roll against a target is read: a total at or above it, or at or below it. */
 export type PackageDiceCheck = 'd20-high' | 'd100-under';
 
 /** One choice of a select: the id a sheet stores, and the label a person reads. */
@@ -269,8 +269,10 @@ export interface SystemPackage {
   };
   description?: string;
   tint?: PackageTint;
-  dice: {
-    check: PackageDiceCheck;
+  /** How the game rolls. Left out, it rolls once and names no check. */
+  dice?: {
+    /** Nothing reads it yet: it is kept for marking a roll a success or a failure. */
+    check?: PackageDiceCheck;
     advantage?: boolean;
   };
   sheet: {

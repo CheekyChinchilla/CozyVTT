@@ -240,7 +240,7 @@ describe('Roll mode on a sheet of an installed package', () => {
   it('is offered where the package rolls twice for advantage, starting at Normal', () => {
     clearInstalledSystems();
     const rollsTwice = examplePackage();
-    rollsTwice.dice.advantage = true;
+    rollsTwice.dice = { ...rollsTwice.dice, advantage: true };
     holdListedSystems([exampleRow()]);
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, rollsTwice);
     open({ ...fifthEditionCharacter(), gameSystem: EXAMPLE_ID, userId: 'owner', campaignId: 'camp-1', data: { name: 'Wren' } } as Character);

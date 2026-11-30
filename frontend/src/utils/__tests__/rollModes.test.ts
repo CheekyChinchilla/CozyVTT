@@ -109,7 +109,7 @@ describe('the roll modes of an installed package', () => {
 
   function hold(advantage: boolean | undefined): void {
     const definition = examplePackage();
-    definition.dice.advantage = advantage;
+    definition.dice = { ...definition.dice, advantage };
     holdListedSystems([exampleRow()]);
     expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
   }

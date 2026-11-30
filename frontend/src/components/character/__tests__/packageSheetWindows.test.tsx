@@ -132,7 +132,7 @@ describe('the window a character on an installed package is read in', () => {
 
   it('offers Roll mode for a package that rolls with advantage: a roll that starts with one d20 rolls twice, a d100 roll as written', async () => {
     const definition = examplePackage();
-    definition.dice.advantage = true;
+    definition.dice = { ...definition.dice, advantage: true };
     const tools = definition.sheet.sections.find((each) => each.id === 'tools');
     if (tools?.type === 'table') tools.rowRoll = { dice: '1d20 + {edge}', label: 'Strike' };
     definitionAnswers(definition);

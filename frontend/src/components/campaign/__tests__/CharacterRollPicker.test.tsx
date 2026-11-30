@@ -240,7 +240,7 @@ describe('the rolls of a character of an installed game system', () => {
   /** The example package, rolling twice for advantage where `advantage`, with Tools rolling a d20 and the label given. */
   function holdRollingTwice(advantage: boolean, label = 'Strike') {
     const definition = examplePackage();
-    definition.dice.advantage = advantage;
+    definition.dice = { ...definition.dice, advantage: advantage };
     const tools = definition.sheet.sections.find((each) => each.id === 'tools');
     if (tools?.type === 'table') tools.rowRoll = { dice: '1d20 + {edge}', label };
     holdListedSystems([exampleRow()]);

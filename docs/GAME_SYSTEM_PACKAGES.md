@@ -69,7 +69,6 @@ The smallest useful package: a sheet with a name and one number, and a roll butt
   "name": "One Stat",
   "version": "1.0.0",
   "licence": { "name": "CC0 1.0" },
-  "dice": { "check": "d20-high" },
   "sheet": {
     "nameField": "name",
     "sections": [
@@ -100,11 +99,11 @@ These are the keys at the top of the file. A key marked *required* must be there
 | `name` | required | The game system's name as people see it. Up to 200 characters, and not blank. |
 | `version` | required | The version of your package: three numbers of up to five digits each with dots between them, such as `1.0.0`. |
 | `licence` | required | An object with `name` (required, up to 200 characters), the licence your package is under, and `notice` (up to 5,000 characters), the credit or notice that licence asks to be shown. Anyone signed in sees both in **About CozyVTT** while the package is enabled, as plain text with its line breaks kept: no Markdown, no HTML, and web addresses are not made links. |
-| `dice` | required | An object with `check` (required), one of `d20-high` or `d100-under`, and `advantage`, `true` or `false`. See [Rolls](#rolls). |
 | `sheet` | required | An object with `nameField` (required), the id of the text field that holds the character's name, and `sections` (required), the list of the sheet's [sections](#sections), 1 to 100 of them. The name field cannot be for the GM alone. |
 | `authors` | | A list of up to 20 names, each up to 200 characters. |
 | `description` | | A line or two about the game. Up to 1,000 characters. |
 | `tint` | | The colour of the system's badge, by name: one of `red`, `blue`, `green`, `amber`, `purple`. A package names a colour and cannot define one. |
+| `dice` | | An object with `check`, one of `d20-high` or `d100-under`, and `advantage`, `true` or `false`; either may be left out, and so may the whole object. See [Rolls](#rolls). |
 | `table` | | See [What the table needs](#what-the-table-needs-table). |
 | `lookups` | | See [Lookups](#lookups). |
 | `presets` | | See [Presets](#presets). |
@@ -243,7 +242,7 @@ A number below zero after a `+` or a `-` is written as a subtraction or an addit
 
 At the table, the roll's name in the dice log carries the target after it, such as "Climb — target: 45", and the players compare the total with it. CozyVTT shows the target and does not judge the roll: no roll is marked a success or a failure. A roll whose target comes to no number on a character's sheet is named without one. A roll on a field or a table marked `gmOnly` is always a secret roll, which the dice log shows to the GM alone, since its name and dice carry that part's numbers. The roll's name is its `label`, or the field's label where it has none; a `rowRoll`'s is its `label` and the row, such as "Strike: Adze", or the row alone.
 
-The package's `dice` key says how a target is read:
+`dice.check` may say how your game reads a total against its target. CozyVTT reads nothing from it today: it is kept for marking a roll a success or a failure, so a package that writes it describes its game for that. Leave it out where neither value describes your game:
 
 | `check` | Meaning |
 |---|---|

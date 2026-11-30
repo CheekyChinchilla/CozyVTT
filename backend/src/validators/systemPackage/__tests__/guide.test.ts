@@ -195,7 +195,9 @@ describe('the package authors\' guide', () => {
     const top = rowsByName('## The keys of a package');
     const shape = SystemPackageSchema.shape;
     expect(keysNamed(top.get('licence')?.[2] ?? '')).toEqual(Object.keys(shape.licence.shape).sort());
-    expect(keysNamed(top.get('dice')?.[2] ?? '')).toEqual(Object.keys(shape.dice.shape).sort());
+    // An optional key's row leaves its second cell empty, so its description is its last cell.
+    const dice = top.get('dice') ?? [];
+    expect(keysNamed(dice[dice.length - 1] ?? '')).toEqual(Object.keys(shape.dice.unwrap().shape).sort());
     expect(keysNamed(top.get('sheet')?.[2] ?? '')).toEqual(Object.keys(shape.sheet.shape).sort());
   });
 

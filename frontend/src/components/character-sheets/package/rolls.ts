@@ -140,7 +140,7 @@ export function packageCharacterRolls(definition: SystemPackage, sheet: PackageS
   const stored = ownKeys(data);
   const values = sheet.over(isSheetObject(data) ? data : {});
   const shown = partsShown(definition, stored, readerIsGm);
-  const supportsAdvantage = definition.dice.advantage === true;
+  const supportsAdvantage = definition.dice?.advantage === true;
   const groups: RollGroup[] = [];
   for (const section of definition.sheet.sections) {
     let rolls: PackageSheetRoll[] = [];

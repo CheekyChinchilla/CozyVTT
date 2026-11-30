@@ -129,7 +129,7 @@ describe('readSystemPackage', () => {
 
   it('accepts a package with only what the format requires', () => {
     const pkg = exampleCopy();
-    for (const key of ['authors', 'description', 'tint', 'table', 'lookups', 'presets']) delete pkg[key];
+    for (const key of ['authors', 'description', 'tint', 'table', 'lookups', 'presets', 'dice']) delete pkg[key];
     // One formula of the example reads the lookup that went.
     expect(readSystemPackage(bytesOf(pkg))).toEqual({
       ok: false,
@@ -137,6 +137,16 @@ describe('readSystemPackage', () => {
     });
     put(pkg, 'sheet.sections.2.fields.1.formula', 'strain.current * 10');
     expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
+  });
+
+  it('takes a dice block without check, which nothing reads, and keeps a check that is written', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'dice', { advantage: true });
+    const read = accepted(bytesOf(pkg));
+    expect(read.definition.dice).toEqual({ advantage: true });
+    put(pkg, 'dice', {});
+    expect(accepted(bytesOf(pkg)).definition.dice).toEqual({});
+    expect(accepted(exampleBytes).definition.dice).toEqual({ check: 'd100-under', advantage: false });
   });
 
   it('keeps the checksum a package without creatures had before a package could describe them', () => {
@@ -475,8 +485,7 @@ describe('a file built to exhaust the reader', () => {
         { path: 'name', reason: 'This key is missing.' },
         { path: 'version', reason: 'This key is missing.' },
         { path: 'licence', reason: 'This key is missing.' },
-        { path: 'dice', reason: 'This key is missing.' },
-        ...Array.from({ length: 45 }, (_, index) => ({ path: `sheet.sections.0.fields.${index}`, reason: 'This must be an object.' })),
+        ...Array.from({ length: 46 }, (_, index) => ({ path: `sheet.sections.0.fields.${index}`, reason: 'This must be an object.' })),
       ],
     ],
     ['150,000 writings of one key', `{"cozyVttPackage":1,${'"a":0,'.repeat(149_999)}"a":0}`, [REPEATED('a')]],

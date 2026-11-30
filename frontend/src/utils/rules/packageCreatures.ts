@@ -65,7 +65,7 @@ export function creatureSheetDefinition(definition: SystemPackage): SystemPackag
     name: definition.name,
     version: definition.version,
     licence: definition.licence,
-    dice: definition.dice,
+    ...(definition.dice !== undefined ? { dice: definition.dice } : {}),
     sheet: { nameField: '', sections: creatures.sections },
     ...(creatures.initiative !== undefined ? { table: { initiative: creatures.initiative } } : {}),
     ...(definition.lookups !== undefined ? { lookups: definition.lookups } : {}),
