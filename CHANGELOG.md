@@ -32,6 +32,8 @@ Game systems and the game master's role are called by their current names throug
 
 ### Fixed
 
+- **After a reconnect, the map shows its tokens as they are now.** Tokens moved, placed, removed, hurt or given a condition while you were away show at once, with no reload. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
+
 - **A token no longer keeps its initiative number once it leaves the initiative tracker.** Removing it, or ending the fight, clears the number its **Initiative** box in the quick editor showed long after. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
 
 - **Create Map in a Fantasy d20 campaign starts on the Alternating diagonal rule, the system's default.** It started on Flat in every campaign. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).

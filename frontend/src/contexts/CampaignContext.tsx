@@ -616,13 +616,15 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
           return;
         }
         // A map.changed that came in meanwhile is newer than this read.
-        if (tSeq === tableSeq.current) {
+        // Decided once: putTableMap counts this read's own write.
+        const newest = tSeq === tableSeq.current;
+        if (newest) {
           putTableMap(map);
           tableMap = map;
         }
         if (!keepPreparing) {
           if (prepared) setPrepared(null, prepared.id === mapId ? undefined : 'not-gm');
-          if (tSeq === tableSeq.current) showTokensOf(map);
+          if (newest) showTokensOf(map);
           else stopExpecting(mapId);
           setPlayerSpiritVisible(spiritVisible ?? false);
         }

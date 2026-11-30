@@ -105,6 +105,10 @@ export default function CampaignRoster() {
     fetchRoster();
   });
 
+  // TODO(play): the roster is not read again after a rejoin, so a character's
+  // hit points changed while this page was offline (character.hp.updated is
+  // not replayed) stay old here and on the map's HP bars until a reload. It
+  // should refetch on each rejoin, as the chat does (useOnRejoin).
   useEffect(() => {
     refetchRoster();
   }, [campaign?.id]);
