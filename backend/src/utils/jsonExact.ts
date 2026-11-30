@@ -24,6 +24,7 @@
  * writes none.
  */
 
+import { randomBytes } from 'crypto';
 import type { JsonValue } from '../validators/systemPackage/canonical';
 
 const QUOTE = 0x22;
@@ -77,12 +78,29 @@ function keySpans(text: string): KeySpans {
   return { spans, escaped };
 }
 
-/** A prefix the text does not hold, for the plain keys put in place of its own. */
+/** How many random prefixes are drawn before the text is searched for a free numbered one. */
+const PREFIX_DRAWS = 4;
+
+/**
+ * A prefix the text does not hold, for the plain keys put in place of its
+ * own. Each try costs one pass over the text, and there are a fixed number
+ * of them, so the cost is linear in the text whatever it holds. A random
+ * prefix is one the text cannot have been written to hold; should every
+ * draw be in the text, the smallest `#k<n>#` it does not hold is found in
+ * one more pass.
+ */
 function unusedPrefix(text: string): string {
-  for (let n = 0; ; n++) {
-    const prefix = `#k${n}#`;
+  for (let draw = 0; draw < PREFIX_DRAWS; draw++) {
+    const prefix = `#k${randomBytes(8).toString('hex')}#`;
     if (!text.includes(prefix)) return prefix;
   }
+  // Every `#k<digits>` followed by `#`, read once. The lookahead leaves the
+  // closing `#` to start the next one, as in `#k0#k1#`.
+  const taken = new Set<number>();
+  for (const match of text.matchAll(/#k(\d+)(?=#)/g)) taken.add(Number(match[1]));
+  let n = 0;
+  while (taken.has(n)) n++;
+  return `#k${n}#`;
 }
 
 type Container = JsonValue[] | { [key: string]: JsonValue };
