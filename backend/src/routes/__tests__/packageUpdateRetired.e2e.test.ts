@@ -633,6 +633,26 @@ describe('a page opened before the update saves the sheet it holds', () => {
     expect(sheet.retired).toEqual(RETIRED_V2);
   });
 
+  it('a change of hit points at the table made by the definition an update has just replaced is not stored', async () => {
+    // Stamina with temporary points, so that both events have something to write.
+    const id = newId();
+    expect((await send(admin.agent, 'post', ROOT, fileOf(id, (pkg) => { part(pkg, 'stamina').temporary = true; }))).status).toBe(201);
+    const character = await characterOn(id);
+    // The row is replaced and the registry not told yet, as between an update's commit and its reload.
+    await prisma.installedGameSystem.update({ where: { id }, data: { checksum: 'e'.repeat(64) } });
+    const socket = await server.connectAndAuth(await server.loginAs(gm.id), campaignId);
+    try {
+      for (const [event, payload] of [['character.hp.update', { characterId: character.id, delta: -1 }], ['character.hp.temporary', { characterId: character.id, temporary: 2 }]] as const) {
+        const refused = waitForEvent<{ message: string }>(socket, 'error');
+        socket.emit(event, payload);
+        expect((await refused).message).toBe('This game system was updated while your change was being saved. Nothing was saved. Try again.');
+      }
+    } finally {
+      socket.disconnect();
+    }
+    expect(await storedSheet(character.id)).toEqual(FILLED);
+  });
+
   it('a save checked against the definition an update has just replaced is not stored', async () => {
     const id = await imported();
     const character = await characterOn(id);
