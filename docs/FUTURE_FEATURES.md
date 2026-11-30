@@ -71,6 +71,15 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
 - **A package installed for one campaign.** Only an administrator installs a package, for the whole server. A GM installing one for their own campaign alone needs a decision on who may install, how far its limits reach, and what happens to the campaign's archive and its characters' files elsewhere.
 - **Conditional fields and modifiers in a package.** A section shown only when a field has a value, and a condition that adds to a roll. Both need new keys in the package format, read alike by the server and the page.
 - **A built-in game system written as a package.** Not needed for anything; writing the simplest built-in system as a package once would show how far the format reaches.
+- **Dice from the sheet in a package.** A placeholder in a package's dice stands only for a number added, so `{pool}d6` and `1d{die}` are refused, and a text column cannot be rolled: weapon damage, hit dice and pools sized by a stat are typed into the dice roller by hand. Needs: the reader to allow a placeholder beside `d`, checked with each placeholder at 1, and the dice roller's own limits on what a sheet fills in.
+- **Dice pools that count successes, and exploding dice.** The dice roller keeps or drops dice (`kh`, `kl`, `dl`) and nothing more: no `10d10>7`, no `3d6!`, and no `4d6d1` for `4d6dl1`. A pool game's package can keep its sheet, and its players roll by hand. Needs: the notation in the dice parser both projects share, with a security review of its own, the dice log showing which dice counted, and a package key to roll one.
+- **Worked-out columns and more than one roll on a row, in a package table.** A table's columns are typed in and a row has one roll, so a skill's total, or an attack and its damage on one weapon row, needs a group of computed fields written one by one. Needs: a `computed` column type with formulas over its row, and a list of row rolls.
+- **Formulas that read a choice or add up a list, in a package.** A formula cannot read a `select`, so a class cannot decide a hit die, nor add up a free table's rows or a list, such as weight carried. Needs: an option carrying a number, or a formula comparing a select with an option's id, and functions that sum or count a column.
+- **A JSON Schema file for package authors' editors.** An editor given one completes keys and marks a wrong key or a missing comma as the author types. Needs: the schema written from the package format, a test holding it to the reader, and `$schema` accepted and ignored in a package file.
+- **Move a campaign or a Flexible character onto a package.** A campaign's game system never changes, and a Flexible character cannot become a package's, so a group that started on Flexible while their administrator wrote a package types everything again. Needs: each Flexible section matched to the package's parts, what does not fit kept under **Values no longer on the sheet**, and a rule for the campaign's creatures.
+- **Tell pages outside a campaign of a package update at once.** A campaign's pages read the game system again when it is updated or removed. The Characters page, a sheet editor opened outside a campaign and other administrators' Game Systems tab learn of it only when a save is refused or the page is loaded again. Needs: an event to each signed-in page holding the package.
+- **Dice commands in chat.** `/roll 2d6+3` or `/r d20` typed in the chat is sent as text. Read as a roll, it would go to the dice log without a trip to the dice roller. Needs: the chat box handing a command to the dice roller, with the secret roll's rules.
+- **A player's own volume for ambient audio.** The GM's music plays at the GM's volume, and a player can only mute the browser tab. A slider for each listener, kept in their browser, would let them turn it down.
 
 ### GM tools
 
@@ -79,6 +88,14 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
 
 - **Keep a creature's token picture from players until it is on the table.** A map's picture stays out of a player's Asset Library until the table is on a map using it (`mapPictureHidden` in `backend/src/services/permissions.ts`), but token pictures are listed to every member at once, so the picture of a creature uploaded into the campaign's library for a later scene shows there before the creature appears. Token pictures would need a rule of their own: listed for a player while a token on the current map, a character or a template in the campaign uses it, or while they uploaded it.
 - **An initiative formula for a campaign with no game system.** In a campaign with no system, creatures and Flexible characters roll a plain d20 for initiative. A GM could set a formula in **Campaign Settings**, such as a d20 plus a creature's Dexterity modifier or a stat a Flexible sheet names, for the server to roll by. Needs: a column on `Campaign` (a migration), the setting and its broadcast, and the initiative rule reading it.
+- **Apply a roll to a token.** Damage and healing are typed on the roster or in **Edit Token**. A button on a damage roll in the dice log could take it off the selected tokens, or heal them by it.
+- **Roll initiative for every creature at once.** Each combatant's die is pressed one by one. One button could roll for every creature in the order without a value, as a secret roll where the token is hidden.
+- **A Previous Turn button.** **Next Turn** cannot be taken back, so a turn passed by mistake is put right by hand.
+- **Resize a token after it is placed.** **Edit Token** has no size, so an enlarged creature, or a wrong pick, is placed again.
+- **Show a handout on every screen.** Each player opens a document or picture from the list themselves. A GM's **Show to everyone** could open it on each screen at once.
+- **Invite by link or code.** An invitation finds an existing account by its display name. A link or a code the GM hands out would let a player join, and sign up, from it. Needs: a decision on who may sign up through one, and when it expires.
+- **A creature at 0 hit points leaves the turn order.** It stays in the order, drawn faded, and its turn comes round until the GM removes it. The tracker could mark it defeated and skip it, with **Remove** one click away.
+- **No window for the GM's secret rolls.** Each secret roll the GM makes, an initiative roll for a hidden creature included, opens a **Secret Roll** window to close. The roll is in the GM's dice log already, marked secret, so a short notice would do.
 - **Show that a hidden-HP creature is down.** Players are sent a creature's hit points only when its HP bar is on, so a creature at 0 HP with its bar off still looks standing to them and blocks its square. A separate "down" flag the server could send without the numbers would let the body fade and be stood on.
 - **GM soundboard (layered audio).** One track plays at a time today: a one-shot from the Atmosphere panel replaces the vibe's music until it ends or is stopped, and then the music returns. True layering, the vibe's bed plus one-shot effects over it, needs a second audio channel end to end: stored state, its own broadcast, a second player element with volume and fade, and the asset read rule widened to every asset in the playing set. That is the foundation of a GM soundboard and belongs with it.
 - **Reveal an obscured token to one player.** Obscure Identity is all-or-nothing today. A Perception roll that lets one player make the creature out, while the others still see a shape, needs a per-player reveal kept on the server, the way explored memory is kept per user.
@@ -340,6 +357,16 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
   iPad held sideways, about 45 pixels of the map's height. Tighter gaps between
   its icons on a touch screen would bring it back to one row, if a check on a
   real iPad finds the lost height matters.
+
+- **Convert a very large account's package sheets in resumable steps.** An
+  update, a restore or a removal of a package brings every sheet on it in one
+  transaction, inside the time the bundled proxy waits for an answer. Past
+  about 1,300 of the largest sheets on one server it runs out of time,
+  changes nothing, and names the ten accounts holding the most, for the
+  administrator to ask them to trim their sheets. Batches that each commit,
+  with the package marked as changing until the last, would have no ceiling.
+  Needs: a state a half-done change can be read in, and every reader of a
+  sheet waiting for it or reading either version.
 
 - **Roll from a character sheet with the keyboard.** A sheet's rollable
   stats roll on a click or a tap, but none of them takes the keyboard's focus,
