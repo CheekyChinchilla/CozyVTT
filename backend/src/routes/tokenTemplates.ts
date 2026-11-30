@@ -18,7 +18,7 @@ import {
 import { TOKEN_TYPES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockConflict, GUARDED_TRANSACTION_MS, statBlockCopyIn, statBlockRequest,
+  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, refuseLosing, statBlockConflict, GUARDED_TRANSACTION_MS, statBlockCopyIn, statBlockRequest,
 } from '../services/statBlockInCampaign';
 import { hitPointsKept } from '../game-systems/registry';
 import { jsonOrNull } from '../utils/prisma-json';
@@ -109,7 +109,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const sent = statBlockRequest(req.body, campaignSystem);
     if (sent.refused !== null) return res.status(400).json(sent.refused);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawn, undefined);
+    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const parsed = CreateTokenTemplateSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -180,7 +180,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     const sent = statBlockRequest(req.body, campaignSystem, existing.statBlock);
     if (sent.refused !== null) return res.status(400).json(sent.refused);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawn, existing.statBlock);
+    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const parsed = UpdateTokenTemplateSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -203,7 +203,12 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     const nextStatBlock = data.statBlock !== undefined ? sent.stored(data.statBlock) : existing.statBlock;
     const keptHp = hitPointsKept(data.hp !== undefined ? data.hp : existing.hp, campaignSystem, nextStatBlock);
     const updated = await prisma.$transaction(async (tx) => {
-      if (labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock)) await holdToPackage(tx, hold);
+      if (labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock)) {
+        await holdToPackage(tx, hold);
+        // What it would lose, of the stat block as it is now that nothing can change it but this save.
+        const now = await tx.tokenTemplate.findUnique({ where: { id }, select: { statBlock: true } });
+        refuseLosing(hold, sentBlock, sent.drawn, now?.statBlock);
+      }
       return tx.tokenTemplate.update({ where: { id }, data: {
         ...(data.name !== undefined && { name: data.name }),
         ...(nextImageUrl !== undefined && { imageUrl: nextImageUrl }),
@@ -265,7 +270,7 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
     const sent = statBlockRequest(req.body, campaignSystem);
     if (sent.refused !== null) return res.status(400).json(sent.refused);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawn, undefined);
+    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const parsed = SaveTokenAsTemplateSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({

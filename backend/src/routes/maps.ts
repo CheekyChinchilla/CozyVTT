@@ -50,7 +50,7 @@ import { currentMapChanged } from '../websocket/handlers/drawings';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, lockPackageRow, packageHold, refuseDrawnEarlier, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
+  campaignSystemOf, holdToPackage, labelledFor, lockPackageRow, packageHold, refuseDrawnEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
@@ -1473,7 +1473,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     const sent = statBlockRequest(tokenData, campaignSystem);
     if (sent.refused !== null) return res.status(400).json(sent.refused);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawn, undefined);
+    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
@@ -1811,7 +1811,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     const sent = statBlockRequest(updates, map.campaign.gameSystem, existingToken.statBlock);
     if (sent.refused !== null) return res.status(400).json(sent.refused);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    if (updates.statBlock !== undefined) refuseDrawnEarlier(hold, sentBlock, sent.drawn, existingToken.statBlock);
+    if (updates.statBlock !== undefined) refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
@@ -1884,6 +1884,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       const index = tokens.findIndex((t) => t.id === tokenId);
       if (index === -1) return { status: 404, error: 'Not Found', message: 'Token not found on this map' };
       const current = tokens[index];
+      // What a stat block it carries would lose, of the token's as it is now that nothing can change it but this save.
+      if (updates.statBlock !== undefined) refuseLosing(hold, sentBlock, sent.drawn, current.statBlock);
 
       if (requested && (requested.x < 0 || requested.x >= fresh.width || requested.y < 0 || requested.y >= fresh.height)) {
         return {

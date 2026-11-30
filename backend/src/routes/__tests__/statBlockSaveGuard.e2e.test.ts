@@ -438,6 +438,52 @@ describe('a save meeting a change of the package being made', () => {
   });
 });
 
+describe('a save whose stat block was written while it waited for the package', () => {
+  /** Each kind of row whose stat block an update can write, made holding `held`; with how to write it straight, read it, and save it from a page. */
+  const ROWS: [string, (campaignId: string, held: Block) => Promise<{ put: (body: Block) => Promise<request.Response>; rewrite: (statBlock: Block) => Promise<void>; stored: () => Promise<unknown> }>][] = [
+    ['creature', async (campaignId, held) => {
+      const row = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', gameSystem: ID, source: 'custom', statBlock: toJson(held), campaignId, createdById: gmId } });
+      return {
+        put: (body) => gm.put(`/api/campaigns/${campaignId}/creatures/${row.id}`).send(body).then((res) => res),
+        rewrite: async (statBlock) => { await prisma.creatureTemplate.update({ where: { id: row.id }, data: { statBlock: toJson(statBlock) } }); },
+        stored: async () => (await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: row.id } })).statBlock,
+      };
+    }],
+    ['token template', async (campaignId, held) => {
+      const row = await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(held), campaignId, createdById: gmId } });
+      return {
+        put: (body) => gm.put(`/api/campaigns/${campaignId}/token-templates/${row.id}`).send(body).then((res) => res),
+        rewrite: async (statBlock) => { await prisma.tokenTemplate.update({ where: { id: row.id }, data: { statBlock: toJson(statBlock) } }); },
+        stored: async () => (await prisma.tokenTemplate.findUniqueOrThrow({ where: { id: row.id } })).statBlock,
+      };
+    }],
+    ['token', async (campaignId, held) => {
+      const mapId = await mapIn(campaignId, [tokenOf('eel-1', held)]);
+      return {
+        put: (body) => gm.put(`/api/campaigns/${campaignId}/maps/${mapId}/tokens/eel-1`).send(body).then((res) => res),
+        rewrite: async (statBlock) => { await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([tokenOf('eel-1', statBlock)]) } }); },
+        stored: () => tokenBlock(mapId),
+      };
+    }],
+  ];
+
+  it.each(ROWS)('%s: is checked against the stat block as it is once the package is held, and refused where it would lose what was written', async (_name, made) => {
+    const campaignId = await campaignOn(ID);
+    const row = await made(campaignId, before());
+    const written = blockOf(ID, { notes: `${NOTES}\n\n${UPDATE_LINES}`, traits: [{ name: 'Values (part 2)', description: 'Knacks, Swim: Value 906' }] });
+    const res = await rowHeldDuring(2_000, async () => {
+      // Drawn from the stat block as it was, naming the definition loaded now.
+      const save = row.put({ statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded, drawnFrom: statBlockFingerprint(before()) });
+      await waitingForPackageRow();
+      // Meanwhile something that does not hold to the package writes the stat block, the package's row as it was.
+      await row.rewrite(written);
+      return save;
+    });
+    expect(answered({ status: res.status, body: res.body, stored: row.stored })).toEqual(GAME_SYSTEM_CHANGED);
+    expect(await row.stored()).toEqual(written);
+  });
+});
+
 describe('a save whose package changed after the request was checked', () => {
   it.each(WRITERS)('%s: is refused with 409 inside its transaction, nothing written', async (_name, write) => {
     const campaignId = await campaignOn(ID);

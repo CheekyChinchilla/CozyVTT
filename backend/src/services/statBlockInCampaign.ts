@@ -32,14 +32,15 @@
  * the fingerprint of the stat block as its editor took it
  * (utils/rules/statBlockFingerprint.ts), and is refused the same way where
  * the checksum is not the package's now (refuseDrawnEarlier). Whatever it
- * names, it is refused where it would lose what the stored stat block
- * holds: a value under a part, column or row the package has no place for,
- * which the check would drop; and, unless it was drawn from the stat block
- * as stored now, a value the stored block holds and the save leaves out, or
- * text an update wrote after the stored block's notes, or in its "Values
- * (part N)" traits, that the save does not carry. That catches a script, an
- * older page, and a page that holds the new definition but still the
- * table's copy from before the update.
+ * names, it is refused where it holds a value under a part, column or row
+ * the package has no place for, which the check would drop; and, unless it
+ * was drawn from the stat block as stored now, where it would lose what
+ * that stat block holds, read once the package is held (refuseLosing): a
+ * value the stored block holds and the save leaves out, or text an update
+ * wrote after the stored block's notes, or in its "Values (part N)"
+ * traits, that the save does not carry. That catches a script, an older
+ * page, and a page that holds the new definition but still the table's
+ * copy from before the update.
  *
  * A write waits for the package row at most PACKAGE_ROW_WAIT_MS; a wait
  * that runs out, or that the database ends as a deadlock, is answered as
@@ -247,27 +248,37 @@ const valuesTrait = (trait: unknown): boolean => isRecord(trait) && typeof trait
 
 /**
  * Throws GameSystemChanged where a save's stat block, labelled with the
- * package of `hold`, was drawn on another version of it, or would lose what
- * the stored stat block (`stored`, of the same package) holds:
- *
- * - a checksum it names (`drawn.drawnWith`) other than the package's;
- * - a value under a part, column or row the package has no place for, which
- *   the check would drop with no word (droppedBy), whatever it names;
- * - unless it was drawn from the stat block as stored now (`drawn.drawnFrom`
- *   is the stored one's fingerprint), in which case what it leaves out the
- *   GM took out: a value the stored block holds that it leaves out, text an
- *   update wrote after the stored block's notes that it does not carry, or
- *   a "Values (part N)" trait of the stored block it does not carry. A page
- *   that holds the new version's definition but still the table's copy from
- *   before the update is caught here, as a script or an older page is.
+ * package of `hold`, was drawn on another version of it: a checksum it
+ * names (`drawn.drawnWith`) other than the package's; or, whatever it
+ * names, a value under a part, column or row the package has no place for,
+ * which the check would drop with no word (droppedBy). Checked as the
+ * request comes in; what it would lose of a stored stat block is checked
+ * once the package is held (refuseLosing).
  */
-export function refuseDrawnEarlier(hold: PackageHold | null, sent: unknown, drawn: DrawnOn, stored: unknown): void {
+export function refuseDrawnEarlier(hold: PackageHold | null, sent: unknown, drawn: DrawnOn): void {
   if (!labelledFor(hold, sent)) return;
   if (drawn.drawnWith !== undefined && drawn.drawnWith !== hold.checksum) throw new GameSystemChanged();
   const values = own(sent, 'values') && isRecord(sent.values) ? sent.values : {};
   if (droppedBy(values, hold.definition)) throw new GameSystemChanged();
-  if (!labelledFor(hold, stored)) return;
+}
+
+/**
+ * Throws GameSystemChanged where a save's stat block, labelled with the
+ * package of `hold`, would lose what the stored stat block holds (`stored`,
+ * of the same package, read in the save's transaction once the package is
+ * held, so nothing writes it between the check and the save): unless it
+ * was drawn from that stat block (`drawn.drawnFrom` is its fingerprint), in
+ * which case what it leaves out the GM took out, a value the stored block
+ * holds that it leaves out, text an update wrote after the stored block's
+ * notes that it does not carry, or a "Values (part N)" trait of the stored
+ * block it does not carry. A page that holds the new version's definition
+ * but still the table's copy from before the update is caught here, as a
+ * script or an older page is.
+ */
+export function refuseLosing(hold: PackageHold | null, sent: unknown, drawn: DrawnOn, stored: unknown): void {
+  if (!labelledFor(hold, sent) || !labelledFor(hold, stored)) return;
   if (drawn.drawnFrom !== undefined && drawn.drawnFrom === statBlockFingerprint(stored)) return;
+  const values = own(sent, 'values') && isRecord(sent.values) ? sent.values : {};
   const storedValues = own(stored, 'values') && isRecord(stored.values) ? stored.values : {};
   if (Object.keys(storedValues).some((key) => !own(values, key))) throw new GameSystemChanged();
   const notes = own(sent, 'notes') && typeof sent.notes === 'string' ? sent.notes : '';

@@ -18,7 +18,7 @@ import { createCreatureSchema, updateCreatureSchema } from '../validators/creatu
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockConflict, GUARDED_TRANSACTION_MS, statBlockCopyIn, statBlockRequest,
+  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, refuseLosing, statBlockConflict, GUARDED_TRANSACTION_MS, statBlockCopyIn, statBlockRequest,
 } from '../services/statBlockInCampaign';
 import { toJson } from '../utils/prisma-json';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
@@ -261,7 +261,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const sent = statBlockRequest(req.body, campaignSystem);
     if (sent.refused !== null) return res.status(400).json(sent.refused);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawn, undefined);
+    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const parsed = createCreatureSchema(campaignSystem).safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -338,7 +338,7 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
     const sent = statBlockRequest(req.body, campaignSystem, existing.statBlock);
     if (sent.refused !== null) return res.status(400).json(sent.refused);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawn, existing.statBlock);
+    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const parsed = updateCreatureSchema(campaignSystem).safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -371,7 +371,12 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
     }
 
     const updated = await prisma.$transaction(async (tx) => {
-      if (labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock)) await holdToPackage(tx, hold);
+      if (labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock)) {
+        await holdToPackage(tx, hold);
+        // What it would lose, of the stat block as it is now that nothing can change it but this save.
+        const now = await tx.creatureTemplate.findUnique({ where: { id: creatureId }, select: { statBlock: true } });
+        refuseLosing(hold, sentBlock, sent.drawn, now?.statBlock);
+      }
       return tx.creatureTemplate.update({ where: { id: creatureId }, data: {
         ...(data.name !== undefined && { name: data.name }),
         ...(data.gameSystem !== undefined && { gameSystem: data.gameSystem }),
