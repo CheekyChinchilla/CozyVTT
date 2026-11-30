@@ -10,13 +10,14 @@
 
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
-import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { prisma, createTestUser, cleanupUsers, cleanupCampaigns, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { hashApiKey } from '../../services/apiKeys';
 import { KEY_ROUTE_REFUSED, SESSION_ONLY_MESSAGE } from '../../middleware/apiKeys';
 
 const app = createTestApp();
 
 const created: string[] = [];
+const campaigns: string[] = [];
 
 async function login(email: string) {
   const agent = request.agent(app);
@@ -44,6 +45,7 @@ async function makeKey(agent: Agent, permissions: Record<string, string>, extra:
 const withKey = (key: string) => ({ 'X-API-Key': key });
 
 afterAll(async () => {
+  await cleanupCampaigns(campaigns);
   await cleanupUsers(created);
 });
 
@@ -361,6 +363,34 @@ describe('calling the API with a key', () => {
       const res = await request(app)[method](path).set(withKey(key)).send({});
       expect([method, path, res.status, res.body.message]).toEqual([method, path, 403, KEY_ROUTE_REFUSED]);
     }
+  });
+});
+
+describe('what only a signed-in person may do with a campaign', () => {
+  it('refuses a key deleting a campaign, previewing what goes with it, or handing it to another GM', async () => {
+    const gm = await account({ apiKeysEnabled: true });
+    const player = await account();
+    const made = await gm.agent.post('/api/campaigns').send({ name: 'Kept by its GM', gameSystem: 'FIFTH_EDITION' });
+    expect(made.status).toBe(201);
+    const campaignId: string = made.body.campaign.id;
+    campaigns.push(campaignId);
+    await prisma.campaignMembership.create({ data: { campaignId, userId: player.user.id, role: 'PLAYER' } });
+    const { key } = await makeKey(gm.agent, { '*': 'write' });
+
+    for (const [method, path, body] of [
+      ['delete', `/api/campaigns/${campaignId}`, {}],
+      ['get', `/api/campaigns/${campaignId}/deletion-files`, {}],
+      ['put', `/api/campaigns/${campaignId}/gm`, { userId: player.user.id }],
+      ['put', `/api/campaigns/${campaignId}/dm`, { userId: player.user.id }],
+    ] as const) {
+      const res = await request(app)[method](path).set(withKey(key)).send(body);
+      expect([method, path, res.status, res.body.message]).toEqual([method, path, 403, KEY_ROUTE_REFUSED]);
+    }
+    const kept = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId } });
+    expect(kept.ownerId).toBe(gm.user.id);
+
+    // Removing a member stays a key's, being undone by inviting them again.
+    expect((await request(app).delete(`/api/campaigns/${campaignId}/members/${player.user.id}`).set(withKey(key))).status).toBe(200);
   });
 });
 

@@ -166,6 +166,13 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { match: 'DELETE /api/admin/backups/:filename', outcome: EXCLUDED },
   { match: 'DELETE /api/admin/orphaned-files', outcome: EXCLUDED },
   { match: 'DELETE /api/users/:id', outcome: EXCLUDED },
+  // Deleting a campaign, with the preview of the files that would go with
+  // it, and handing it to another GM cannot be undone by its owner: a person
+  // signs in for those.
+  { match: 'DELETE /api/campaigns/:campaignId', outcome: EXCLUDED },
+  { match: 'GET /api/campaigns/:campaignId/deletion-files', outcome: EXCLUDED },
+  { match: 'PUT /api/campaigns/:campaignId/gm', outcome: EXCLUDED },
+  { match: 'PUT /api/campaigns/:campaignId/dm', outcome: EXCLUDED },
 
   // ── Administration ──
   { match: 'GET /api/admin/stats', outcome: 'admin-overview' },
@@ -191,8 +198,6 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { match: 'GET /api/campaigns/left/:campaignId', outcome: 'campaigns' },
   { match: 'GET /api/campaigns/:campaignId', outcome: 'campaigns' },
   { match: 'PUT /api/campaigns/:campaignId', outcome: 'campaigns' },
-  { match: 'DELETE /api/campaigns/:campaignId', outcome: 'campaigns' },
-  { match: 'GET /api/campaigns/:campaignId/deletion-files', outcome: 'campaigns' },
   { match: 'PUT /api/campaigns/:campaignId/vibe', outcome: 'campaigns' },
   { match: 'GET /api/campaigns/:campaignId/invitable-users', outcome: 'campaigns' },
   { match: 'POST /api/campaigns/:campaignId/invite', outcome: 'campaigns' },
@@ -201,8 +206,6 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { match: 'DELETE /api/campaigns/:campaignId/members/:userId', outcome: 'campaigns' },
   { match: 'PUT /api/campaigns/:campaignId/members/:userId/role', outcome: 'campaigns' },
   { match: 'POST /api/campaigns/:campaignId/leave', outcome: 'campaigns' },
-  { match: 'PUT /api/campaigns/:campaignId/gm', outcome: 'campaigns' },
-  { match: 'PUT /api/campaigns/:campaignId/dm', outcome: 'campaigns' },
   { match: 'GET /api/campaigns/:campaignId/messages', outcome: 'campaigns' },
   { match: 'DELETE /api/campaigns/:campaignId/messages/join-leave', outcome: 'campaigns' },
   { match: 'GET /api/campaigns/:campaignId/dice-rolls', outcome: 'campaigns' },

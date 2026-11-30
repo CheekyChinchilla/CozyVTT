@@ -55,7 +55,8 @@ info:
     .../retired/{partId}`: 403 `API keys cannot be used for this endpoint`.
     The administration permissions are read only, so saving the settings,
     the test email, making or deleting a backup, deleting orphaned files and
-    deleting an account answer the same.
+    deleting an account answer the same, as do deleting a campaign, its
+    `deletion-files` preview and handing it to another GM.
     Every other route is placed by its own method and path, and a route no
     rule names is refused to every key. `*` in a key's permissions floors every permission except the
     administration ones, which are granted one by one. A route the key lacks the level for answers 403 `This API key
