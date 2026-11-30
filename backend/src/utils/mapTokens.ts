@@ -42,13 +42,15 @@ export function writersWaitingFor(mapId: string): number {
  * only one of them per map holds a connection; the advisory lock still
  * covers any other process writing the same database.
  *
- * `first` runs in the transaction before the map's turn is taken and any
- * map is locked: a write of a stat block takes its package's row there
- * (holdToPackage in services/statBlockInCampaign.ts), as a change of the
- * package takes the row before the maps, so the two never wait on each
- * other, and a write waiting for the package holds no map's turn, so the
- * table's own writes to the map go on meanwhile. Such a transaction is given
- * `timeout` milliseconds.
+ * `first` runs in the transaction before any map is locked: a write of a
+ * stat block takes its package's row there (holdToPackage in
+ * services/statBlockInCampaign.ts), as a change of the package takes the
+ * row before the maps, so the two never wait on each other. It does not
+ * wait there: where a change holds the row it undoes the transaction, which
+ * gives the turn back, and the caller tries again from outside
+ * (untilPackageFree), so a write waiting for the package holds no map's
+ * turn and no connection. Such a transaction is given `timeout`
+ * milliseconds.
  */
 export async function withMapsLocked<T>(
   mapIds: string[],
@@ -58,24 +60,13 @@ export async function withMapsLocked<T>(
 ): Promise<T> {
   const ids = [...new Set(mapIds)].sort();
   const releases: Array<() => void> = [];
-  const lockMaps = async (tx: Prisma.TransactionClient): Promise<void> => {
-    for (const mapId of ids) {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
-    }
-  };
   try {
-    if (first === undefined) {
-      for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId));
-      return await prisma.$transaction(async (tx) => {
-        await lockMaps(tx);
-        return fn(tx);
-      });
-    }
+    for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId));
     return await prisma.$transaction(async (tx) => {
-      await first(tx);
-      // The turns are let go once the transaction has ended, as above.
-      for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId));
-      await lockMaps(tx);
+      if (first !== undefined) await first(tx);
+      for (const mapId of ids) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
+      }
       return fn(tx);
     }, timeout === undefined ? undefined : { timeout });
   } finally {

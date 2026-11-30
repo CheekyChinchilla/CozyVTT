@@ -336,13 +336,10 @@ async function rowHeldDuring<T>(holdMs: number, during: () => Promise<T>): Promi
   }
 }
 
-/** Settles once a statement of this database waits for the share lock of a package's row. */
+/** Settles once a write in this process has met a change of the package holding its row, and waits for it to let go. */
 async function waitingForPackageRow(): Promise<void> {
   for (let tries = 0; tries < 200; tries += 1) {
-    const [{ waiting }] = await prisma.$queryRaw<{ waiting: bigint }[]>`
-      SELECT count(*) AS waiting FROM pg_stat_activity
-      WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%InstalledGameSystem%FOR SHARE%'`;
-    if (waiting > 0n) return;
+    if (statBlockInCampaign.writesWaitingForPackage() > 0) return;
     await new Promise((resolve) => { setTimeout(resolve, 25); });
   }
   throw new Error('No write waited for the package row');
@@ -366,6 +363,42 @@ describe('a save meeting a change of the package being made', () => {
     const written = await write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held);
     expect({ status: written.status, message: written.body.message }).toEqual(BUSY);
     expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
+  });
+
+  it('a burst of saves to one map waiting for the package holds one connection at most, and the live table and other requests go on at their pace', async () => {
+    const campaignId = await campaignOn(ID);
+    const busyMap = await mapIn(campaignId, Array.from({ length: 10 }, (_, at) => tokenOf(`eel-${at}`, before())));
+    const otherMap = await mapIn(campaignId, [tokenOf('crab-1', before())]);
+    // The transactions this process has open at once, as the burst waits.
+    const real = appPrisma.$transaction.bind(appPrisma);
+    let open = 0;
+    let most = 0;
+    jest.spyOn(appPrisma, '$transaction').mockImplementation(((...args: Parameters<typeof appPrisma.$transaction>) => {
+      open += 1;
+      most = Math.max(most, open);
+      return (real as (...a: unknown[]) => Promise<unknown>)(...args).finally(() => { open -= 1; });
+    }) as typeof appPrisma.$transaction);
+    const timings = await rowHeldDuring(3_000, async () => {
+      const saves = Array.from({ length: 10 }, (_, at) => gm.put(`/api/campaigns/${campaignId}/maps/${busyMap}/tokens/eel-${at}`)
+        .send({ statBlock: blockOf(ID, { values: { grit: 70 + at, knack: 42 } }), systemChecksum: loaded }).then((res) => res));
+      await new Promise((resolve) => { setTimeout(resolve, 500); });
+      let started = Date.now();
+      // A write of the live table to another map, and a request that only reads.
+      await withMapsLocked([otherMap], async () => undefined);
+      const socketMs = Date.now() - started;
+      started = Date.now();
+      const read = await gm.get(`/api/campaigns/${campaignId}/maps/${otherMap}`);
+      const readMs = Date.now() - started;
+      const mostWhileWaiting = most;
+      return { socketMs, readMs, readStatus: read.status, mostWhileWaiting, saves: await Promise.all(saves) };
+    });
+    jest.restoreAllMocks();
+    expect(timings.readStatus).toBe(200);
+    expect(timings.socketMs).toBeLessThan(500);
+    expect(timings.readMs).toBeLessThan(500);
+    // One save trying the busy map, and the live table's write.
+    expect(timings.mostWhileWaiting).toBeLessThanOrEqual(2);
+    expect(timings.saves.map((res) => res.status)).toEqual(Array.from({ length: 10 }, () => 200));
   });
 
   it('holds no map back from the live table while it waits for the package', async () => {
@@ -419,6 +452,18 @@ describe('a save meeting a change of the package being made', () => {
     const { res, held, stored } = await twoWaits(2 * statBlockInCampaign.PACKAGE_ROW_WAIT_MS + 2_000);
     expect({ status: res.status, message: res.body.message }).toEqual(BUSY);
     expect(stored).toEqual(held);
+  });
+
+  it('a move of a token whose stat block names a package its campaign is not on holds to that package too', async () => {
+    // Stored before a stat block had to name its campaign's package.
+    const campaignId = await campaignOn(null);
+    const from = await mapIn(campaignId, [tokenOf('eel-1', before())]);
+    const to = await mapIn(campaignId);
+    const res = await rowHeldDuring(statBlockInCampaign.PACKAGE_ROW_WAIT_MS + 2_000, () => gm.post(`/api/campaigns/${campaignId}/maps/${from}/tokens/move`)
+      .send({ tokenIds: ['eel-1'], targetMapId: to }).then((answer) => answer));
+    expect({ status: res.status, message: res.body.message }).toEqual(BUSY);
+    expect(await tokenBlock(from)).toEqual(before());
+    expect(await tokenBlock(to)).toBeNull();
   });
 
   it('the copies and a move between maps answer busy the same way', async () => {
@@ -563,7 +608,7 @@ describe('a stat block of a system CozyVTT ships, or of none', () => {
     const campaignId = await campaignOn(ID);
     const from = await mapIn(campaignId, [tokenOf('crate-1', unlabelled())]);
     const to = await mapIn(campaignId);
-    const locks = jest.spyOn(statBlockInCampaign, 'lockPackageRow');
+    const locks = jest.spyOn(statBlockInCampaign, 'lockPackageRows');
     const res = await gm.post(`/api/campaigns/${campaignId}/maps/${from}/tokens/move`).send({ tokenIds: ['crate-1'], targetMapId: to });
     expect(res.status).toBe(200);
     expect(locks).not.toHaveBeenCalled();

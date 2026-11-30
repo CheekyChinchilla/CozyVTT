@@ -42,10 +42,12 @@
  * page, and a page that holds the new definition but still the table's
  * copy from before the update.
  *
- * A write waits for the package row at most PACKAGE_ROW_WAIT_MS; a wait
- * that runs out, or that the database ends as a deadlock, is answered as
- * the package being busy (statBlockConflict). Its transaction is given
- * GUARDED_TRANSACTION_MS.
+ * A write waits for the package row at most PACKAGE_ROW_WAIT_MS, trying
+ * again from outside its transaction while a change holds it
+ * (untilPackageFree), so it holds no connection or map's turn while it
+ * waits; a wait that runs out, or that the database ends as a deadlock, is
+ * answered as the package being busy (statBlockConflict). Its transaction
+ * is given GUARDED_TRANSACTION_MS.
  */
 
 import { isDeepStrictEqual } from 'util';
@@ -59,6 +61,7 @@ import { GAME_SYSTEM_BUSY, GAME_SYSTEM_CHANGED, GameSystemChanged } from './game
 import { lockWaitRanOut } from '../utils/errors';
 import { STAT_BLOCK_FINGERPRINT_PATTERN, statBlockFingerprint } from '../utils/rules/statBlockFingerprint';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
+import { isBuiltInSystemId } from '../utils/rules/systemRules';
 import { checksCreatureValues, storedStatBlockCopy } from '../validators/statBlock';
 import { statBlockWithValuesAsText } from './campaignImportContent';
 
@@ -126,6 +129,16 @@ export interface StatBlockRequest {
  * so a wait that runs out is answered as the change being busy.
  */
 export const PACKAGE_ROW_WAIT_MS = 4_000;
+
+/** How long a write that found the package's row held pauses, holding nothing, before it tries again. */
+const PACKAGE_ROW_PAUSE_MS = 100;
+
+/** A change of the package holds its row: the write's transaction is undone, and tried again from outside it (untilPackageFree). */
+export class PackageRowBusy extends Error {
+  constructor() {
+    super('A change of the game system package holds its row');
+  }
+}
 
 /**
  * How long a transaction of a write that holds to its package is given, in
@@ -212,22 +225,31 @@ async function boundLockWaits(tx: Prisma.TransactionClient): Promise<void> {
  */
 export function statBlockConflict(error: unknown): typeof GAME_SYSTEM_CHANGED | typeof GAME_SYSTEM_BUSY | null {
   if (error instanceof GameSystemChanged) return GAME_SYSTEM_CHANGED;
-  if (lockWaitRanOut(error)) return GAME_SYSTEM_BUSY;
+  if (error instanceof PackageRowBusy || lockWaitRanOut(error)) return GAME_SYSTEM_BUSY;
   return null;
 }
 
 /**
  * Takes the share lock of the package row of `hold` in `tx`, which an update
- * or a restore holding the row waits for, as they wait for it; to be taken
- * before any map's lock, as the change takes the row before the maps. Throws
- * GameSystemChanged, which undoes the transaction, where the row is not the
- * one the registry held when the request began: such a change was made
- * since, and the request was checked against the version it replaced.
+ * or a restore holding the row waits for; to be taken before any map's
+ * lock, as the change takes the row before the maps. It does not wait for a
+ * change holding the row: it throws PackageRowBusy, which undoes the
+ * transaction, and the write is tried again from outside it
+ * (untilPackageFree), holding no connection or map's turn meanwhile. Throws
+ * GameSystemChanged where the row is not the one the registry held when
+ * the request began: such a change was made since, and the request was
+ * checked against the version it replaced.
  */
 export async function holdToPackage(tx: Prisma.TransactionClient, hold: PackageHold | null): Promise<void> {
   if (hold === null) return;
   await boundLockWaits(tx);
-  const rows = await tx.$queryRaw<{ checksum: string | null }[]>`SELECT "checksum" FROM "InstalledGameSystem" WHERE "id" = ${hold.id} FOR SHARE`;
+  let rows: { checksum: string | null }[];
+  try {
+    rows = await tx.$queryRaw<{ checksum: string | null }[]>`SELECT "checksum" FROM "InstalledGameSystem" WHERE "id" = ${hold.id} FOR SHARE NOWAIT`;
+  } catch (error) {
+    if (lockWaitRanOut(error)) throw new PackageRowBusy();
+    throw error;
+  }
   if (rows.length === 0 || rows[0].checksum !== hold.rowChecksum) throw new GameSystemChanged();
 }
 
@@ -240,10 +262,46 @@ export async function holdToPackage(tx: Prisma.TransactionClient, hold: PackageH
  */
 export function writeHolding<T>(hold: PackageHold | null, labelled: boolean, write: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   if (hold === null || !labelled) return write(prisma);
-  return prisma.$transaction(async (tx) => {
+  return untilPackageFree(() => prisma.$transaction(async (tx) => {
     await holdToPackage(tx, hold);
     return write(tx);
-  }, { timeout: GUARDED_TRANSACTION_MS });
+  }, { timeout: GUARDED_TRANSACTION_MS }));
+}
+
+/**
+ * Runs `attempt`, a transaction of a write that holds to a package, again
+ * while the package's row is held by a change of it (PackageRowBusy), a
+ * pause at a time and up to PACKAGE_ROW_WAIT_MS in all, and then answers
+ * that the package is busy. Between tries the write holds nothing: no
+ * connection, no map's turn.
+ */
+export async function untilPackageFree<T>(attempt: () => Promise<T>): Promise<T> {
+  const started = Date.now();
+  let waiting = false;
+  try {
+    for (;;) {
+      try {
+        return await attempt();
+      } catch (error) {
+        if (!(error instanceof PackageRowBusy) || Date.now() - started + PACKAGE_ROW_PAUSE_MS > PACKAGE_ROW_WAIT_MS) throw error;
+        if (!waiting) {
+          waiting = true;
+          writesWaiting += 1;
+        }
+        await new Promise((resolve) => { setTimeout(resolve, PACKAGE_ROW_PAUSE_MS); });
+      }
+    }
+  } finally {
+    if (waiting) writesWaiting -= 1;
+  }
+}
+
+/** Writes in this process waiting for a change of a package to let go of its row (untilPackageFree). */
+let writesWaiting = 0;
+
+/** How many writes in this process are waiting for a package's row. A test reads it to know a write has met a change being made before it goes on. */
+export function writesWaitingForPackage(): number {
+  return writesWaiting;
 }
 
 /** The 400 answer for a `systemChecksum` or `drawnFrom` no such text can be, where the save's stat block is one they are read for (labelled with the package of `hold`); null otherwise, where they are not read. */
@@ -254,15 +312,38 @@ export function drawnOnRefused(sent: StatBlockRequest, hold: PackageHold | null)
 }
 
 /**
- * Takes the share lock of the package row of `hold` in `tx`, before any
- * map's lock, for a write that carries stat blocks it reads under the map's
- * lock (a move between maps): a change of the package waits for it, or it
- * for the change, which leaves the tokens brought before they are read.
+ * Takes the share lock of the rows of the packages `ids` in `tx`, before any
+ * map's lock, for a write that carries stat blocks labelled with them, which
+ * it reads under the map's lock (a move between maps): a change of one of
+ * them waits for it, and it for the change, as holdToPackage does, which
+ * leaves the tokens brought before they are read.
  */
-export async function lockPackageRow(tx: Prisma.TransactionClient, hold: PackageHold | null): Promise<void> {
-  if (hold === null) return;
+export async function lockPackageRows(tx: Prisma.TransactionClient, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
   await boundLockWaits(tx);
-  await tx.$queryRaw`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${hold.id} FOR SHARE`;
+  try {
+    await tx.$queryRaw`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ANY(${[...ids]}::text[]) ORDER BY "id" FOR SHARE NOWAIT`;
+  } catch (error) {
+    if (lockWaitRanOut(error)) throw new PackageRowBusy();
+    throw error;
+  }
+}
+
+/**
+ * The packages the stat blocks name, by id, in order: any label that is not
+ * one of the systems CozyVTT ships (an older version's value read as its
+ * new one). A stat block stored before one had to name its campaign's
+ * package may name another, so a write carrying stat blocks it does not
+ * check (a move between maps) holds to each package they name.
+ */
+export function packagesNamed(statBlocks: readonly unknown[]): string[] {
+  const named = new Set<string>();
+  for (const statBlock of statBlocks) {
+    if (!isRecord(statBlock) || !own(statBlock, 'gameSystem') || typeof statBlock.gameSystem !== 'string') continue;
+    const label = normaliseGameSystem(statBlock.gameSystem) ?? statBlock.gameSystem;
+    if (label !== '' && !isBuiltInSystemId(label)) named.add(label);
+  }
+  return [...named].sort();
 }
 
 /** Whether a trait is one an update or a removal wrote values into: "Values (part N)". */

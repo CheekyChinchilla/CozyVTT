@@ -31,6 +31,7 @@ import * as creatureValues from '../../game-systems/creatureValues';
 import * as walkPace from '../../services/walkPace';
 import { toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
+import { writesWaitingForPackage } from '../../services/statBlockInCampaign';
 
 jest.setTimeout(120_000);
 
@@ -483,14 +484,11 @@ describe('a stat block written while the update walks the maps', () => {
     return { reached, release };
   }
 
-  /** Settles once a statement of this database waits for the share lock of a package's row. */
+  /** Settles once a write in this process has met the update holding the package's row, and waits for it to let go. */
   async function waitingForPackageRow(): Promise<void> {
     for (let tries = 0; tries < 200; tries += 1) {
-      const [{ waiting }] = await prisma.$queryRaw<{ waiting: bigint }[]>`
-        SELECT count(*) AS waiting FROM pg_stat_activity
-        WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%InstalledGameSystem%FOR SHARE%'`;
-      if (waiting > 0n) return;
-      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      if (writesWaitingForPackage() > 0) return;
+      await new Promise((resolve) => { setTimeout(resolve, 25); });
     }
     throw new Error('No write waited for the package row');
   }
