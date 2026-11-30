@@ -82,8 +82,10 @@ Five things people expect on the socket are not there:
 - **A game system package changing** under a campaign is told with
   `gameSystem.changed`, with `{ campaignId, gameSystem, change }`:
   `gameSystem` is the package's id and `change` says what happened. It is
-  sent to every connected member of each campaign on the package once the
-  change is committed, and a page answers it by reading again what the
+  sent to every connected member of each campaign on the package, and of
+  each other campaign whose creature, token template or map token labelled
+  with the package the change wrote, once the change is committed, and a
+  page answers it by reading again what the
   package decides: the list of game systems and the package's definition,
   the campaign with its characters, the roster, the map on screen and an
   open character sheet. Three changes send it. `removed`, when a
@@ -95,9 +97,10 @@ Five things people expect on the socket are not there:
   `gameSystem.changed`. `updated` and `restored`, when an administrator
   updates the package (`PUT /api/admin/game-systems/{id}`) or restores
   its previous version (`POST /api/admin/game-systems/{id}/restore`) and
-  the definition changes, which may move values on its characters' sheets.
-  A campaign that holds a creature labelled with the package but is not on
-  it is told nothing.
+  the definition changes, which may move values on its characters' sheets
+  and its creatures' stat blocks. A campaign that is not on the package is
+  sent only `gameSystem.changed`, and only where the change wrote one of
+  its creatures.
 - **Handing the GM's seat to another member** is a REST call
   (`PUT /api/campaigns/{campaignId}/gm`, also answered at `.../dm`, the path
   versions before 1.7.0 gave it). The campaign is then sent

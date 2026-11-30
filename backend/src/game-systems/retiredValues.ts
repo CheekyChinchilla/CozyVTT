@@ -76,14 +76,14 @@ const holds = (value: Readonly<Record<string, unknown>>, key: string): boolean =
 const objectOf = (entries: Iterable<[string, unknown]>): Sheet => Object.fromEntries(entries);
 
 /** A value that holds nothing to keep: none, an empty text, an empty list or an object with no keys. */
-function isEmpty(value: unknown): boolean {
+export function isEmpty(value: unknown): boolean {
   if (value === undefined || value === null || value === '') return true;
   if (Array.isArray(value)) return value.length === 0;
   return isObject(value) && Object.keys(value).length === 0;
 }
 
 /** Whether two JSON values hold the same, an object's keys in any order. */
-function sameJson(a: unknown, b: unknown): boolean {
+export function sameJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, at) => sameJson(item, b[at]));
   if (isObject(a) && isObject(b)) {

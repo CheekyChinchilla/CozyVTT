@@ -45,7 +45,7 @@ import { isSupportedGameSystem } from '../game-systems';
 import { heldPackage, hitPointsKept, namesAnotherPackage } from '../game-systems/registry';
 import type { SystemPackage } from '../validators/systemPackage/schema';
 import { statBlockWithText } from '../game-systems/packageConversion';
-import { creatureValuesText, splitCreatureValues } from '../game-systems/creatureValues';
+import { creatureValuesText, splitCreatureValues, valuesMovedLine } from '../game-systems/creatureValues';
 import { PACKAGE_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 
 // ── The report ──────────────────────────────────────────────────────────────
@@ -176,7 +176,7 @@ const own = (value: Record<string, unknown>, key: string): boolean => Object.pro
  * whether they went on into its traits, and whether the stat block could
  * not hold them all.
  */
-type ValuesAsText = ({ kind: 'notInstalled' | 'doNotFit' | 'partlyKept' | 'otherPackage'; system: string } | { kind: 'noPlace' }) & { inTraits: boolean; cut: boolean };
+type ValuesAsText = ({ kind: 'notInstalled' | 'doNotFit' | 'partlyKept' | 'noneKept' | 'otherPackage'; system: string } | { kind: 'noPlace' }) & { inTraits: boolean; cut: boolean };
 
 /** `carried` where it is the package `label` names and describes creatures, whose labels then name the values; null otherwise. */
 const carriedFor = (carried: SystemPackage | null, label: unknown): SystemPackage | null =>
@@ -215,8 +215,10 @@ export function statBlockWithValuesAsText(
  * `statBlock` with `values` written in as text (statBlockWithText): under
  * the labels of `carried` where the stat block's `label` names it and it
  * describes creatures, and by their stored keys otherwise
- * (creatureValuesText in game-systems/creatureValues.ts). `where` says
- * whether the text went on into traits, and whether any was cut.
+ * (creatureValuesText in game-systems/creatureValues.ts), after `lead`
+ * where there is one; `original` is the values `values` were taken from,
+ * which name a row by its text where the row's piece does not. `where`
+ * says whether the text went on into traits, and whether any was cut.
  */
 function withValuesText(
   statBlock: Record<string, unknown>,
@@ -224,8 +226,9 @@ function withValuesText(
   values: Record<string, unknown>,
   carried: SystemPackage | null,
   lead = '',
+  original: Record<string, unknown> = values,
 ): { written: Record<string, unknown>; where: { inTraits: boolean; cut: boolean } } {
-  const valuesText = creatureValuesText(values, carriedFor(carried, label));
+  const valuesText = creatureValuesText(values, carriedFor(carried, label), original);
   const text = [lead, valuesText].filter((part) => part !== '').join('\n');
   const before = Array.isArray(statBlock.traits) ? statBlock.traits.length : 0;
   const written = statBlockWithText(statBlock, text);
@@ -243,6 +246,8 @@ function valuesAsTextSentence(why: ValuesAsText): string {
       return `"${label(why.system, '')}", the game system its stat block names, is not installed here, so its stat block names none and its values were written into ${into}.`;
     case 'doNotFit':
       return `its values do not fit "${label(why.system, '')}" as it is installed here, so its stat block names no game system and its values were written into ${into}.`;
+    case 'noneKept':
+      return `"${label(why.system, '')}" as it is installed here has no place for any of its values, so they were written into ${into}; its stat block still names it.`;
     case 'partlyKept':
       return `"${label(why.system, '')}" as it is installed here has no place for some of its values, so those were written into ${into}; the rest were kept.`;
     case 'noPlace':
@@ -310,10 +315,14 @@ function withoutOtherPackage<T>(schema: z.ZodType<T>, raw: unknown, carried: Sys
  * its limit first, as an import cuts any text, and the values are then
  * split as every change of version splits them (splitCreatureValues in
  * game-systems/creatureValues.ts), as stored under `carried` where it is
- * the package they name. Where none fits, every value is written and the
- * stat block names no game system (statBlockWithValuesAsText): the values
- * schema drops a key it has no part for, so a stat block whose every key is
- * such a one would otherwise pass with none of its values.
+ * the package they name, and written under the line an update writes
+ * (valuesMovedLine), so the creature arrives as an update of the package
+ * would have left it. Where none fits, every value is written and the
+ * stat block keeps its label with no `values`, as an update leaves such a
+ * creature (creatureForVersion), so it is still the package's creature and
+ * its editor's: the values schema drops a key it has no part for, so a
+ * stat block whose every key is such a one would otherwise pass with none
+ * of its values.
  */
 function fitKeepingValues<T>(schema: z.ZodType<T>, raw: unknown, carried: SystemPackage | null): { fitted: Fitted<T>; why: ValuesAsText } | null {
   if (!isRecord(raw) || !isRecord(raw.statBlock) || !isRecord(raw.statBlock.values)) return null;
@@ -325,15 +334,15 @@ function fitKeepingValues<T>(schema: z.ZodType<T>, raw: unknown, carried: System
   const cut = within.cut.length > 0;
   const { kept, left } = splitCreatureValues(isRecord(within.value) ? within.value : {}, held.definition, carriedFor(carried, label));
   if (Object.keys(left).length === 0) return null;
-  if (Object.keys(kept).length === 0) {
-    const asText = statBlockWithValuesAsText(statBlock, carried);
-    const again = fitToSchema(schema, { ...raw, statBlock: asText.statBlock });
-    return again.ok ? { fitted: again, why: asText.why } : null;
-  }
-  const { written, where } = withValuesText({ ...statBlock, values: kept }, label, left, carried);
+  const { values: _values, ...withoutValues } = statBlock;
+  // Under the line an update writes (valuesMovedLine), from the version the archive carries where it is known.
+  const lead = valuesMovedLine(carriedFor(carried, label)?.version ?? null, held.definition.version, new Date().toISOString());
+  const stored = isRecord(within.value) ? within.value : {};
+  const { written, where } = withValuesText(Object.keys(kept).length === 0 ? withoutValues : { ...withoutValues, values: kept }, label, left, carried, lead, stored);
   const again = fitToSchema(schema, { ...raw, statBlock: written });
   if (!again.ok) return null;
-  return { fitted: cut ? { ...again, cut: [...again.cut, ['statBlock', 'values']] } : again, why: { kind: 'partlyKept', system: label, ...where } };
+  const kind = Object.keys(kept).length === 0 ? 'noneKept' : 'partlyKept';
+  return { fitted: cut ? { ...again, cut: [...again.cut, ['statBlock', 'values']] } : again, why: { kind, system: label, ...where } };
 }
 
 // ── Maps ────────────────────────────────────────────────────────────────────
@@ -508,7 +517,7 @@ function prepareTokens(
     const fit = fitWithValues(ImportTokenSchema, entry, ctx.carriedPackage ?? null, ctx.campaignSystem);
     let fitted = fit.fitted;
     if (fit.why !== null) {
-      const into = written[fit.why.kind === 'noPlace' ? 'noPlace' : fit.why.kind === 'partlyKept' ? 'partly' : 'asText'];
+      const into = written[fit.why.kind === 'noPlace' ? 'noPlace' : fit.why.kind === 'partlyKept' || fit.why.kind === 'noneKept' ? 'partly' : 'asText'];
       into.tokens++;
       into.inTraits ||= fit.why.inTraits;
       into.cut ||= fit.why.cut;

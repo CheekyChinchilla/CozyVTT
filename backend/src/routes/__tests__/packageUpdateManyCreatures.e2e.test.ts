@@ -18,6 +18,7 @@ import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
 import { toJson } from '../../utils/prisma-json';
+import { valuesMovedLine } from '../../game-systems/creatureValues';
 
 /** The maps, and the tokens on each. */
 const MAPS = 50;
@@ -117,7 +118,7 @@ it(`brings ${TOKENS.toLocaleString('en-US')} tokens on ${MAPS} maps to a new ver
   const noted = await prisma.$queryRaw<{ count: bigint }[]>`
     SELECT COUNT(*)::bigint AS count
     FROM "Map" m CROSS JOIN LATERAL jsonb_array_elements(m."tokens") AS token
-    WHERE m."campaignId" = ${campaigns[0]} AND token -> 'statBlock' ->> 'notes' = ${'Lurks under the pier.\n\nNerve: 283\nHabitat: Under the pier'}`;
+    WHERE m."campaignId" = ${campaigns[0]} AND token -> 'statBlock' ->> 'notes' = ${`Lurks under the pier.\n\n${valuesMovedLine('1.0.0', '2.0.0', new Date().toISOString())}\nNerve: 283\nHabitat: Under the pier`}`;
   expect(Number(noted[0].count)).toBe(TOKENS);
 
   const restore = await timed(() => admin.post(`${ROOT}/${id}/restore`));

@@ -24,7 +24,7 @@ import { installPackage, uninstallPackage } from '../../__tests__/helpers/instal
 import { withGmOnlyParts } from '../../__tests__/helpers/gmOnlyPackage';
 import { heldPackage } from '../../game-systems/registry';
 import { RETIRED_NOT_KEPT } from '../characters';
-import * as conversion from '../../game-systems/packageConversion';
+import * as conversion from '../../game-systems/creatureValues';
 import { flexibleCharacterDataSchema } from '../../validators/game-systems/flexible.schema';
 import { STAT_BLOCK_LIMITS } from '../../validators/statBlockLimits';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
@@ -404,6 +404,20 @@ describe('DELETE /api/admin/game-systems/:id while something is on the package',
       context: { packageId: at.system, version: '1.0.0', checksum: expect.any(String), ...EXPECTED_COUNTS },
     }]);
   });
+
+  it('writes every value a creature keeps into its notes, one the package has no label for by its stored key, never dropping it', async () => {
+    const at = await scene();
+    // Values nothing checked when they were stored: a key the package has no part for, and a value of another kind.
+    const unchecked = { ...creatureStatBlock(at.system, 'Unchecked'), values: { grit: 'sixty', knack: 70, mystery: 5 } };
+    const creature = await prisma.creatureTemplate.create({ data: { name: 'Eel', gameSystem: at.system, campaignId: at.campaignId, statBlock: toJson(unchecked) } });
+    const map = await newMap(at.campaignId, [token({ name: 'Eel', statBlock: unchecked })]);
+    expect((await remove(at.system, { confirmId: at.system })).status).toBe(200);
+    const lines = 'Unchecked\n\nKnack: 70\ngrit: sixty\nmystery: 5';
+    expect((await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: creature.id } })).statBlock).toMatchObject({ notes: lines });
+    const [placed] = (await prisma.map.findUniqueOrThrow({ where: { id: map.id } })).tokens as { statBlock: Sheet }[];
+    expect(placed.statBlock).toMatchObject({ notes: lines });
+    expect(placed.statBlock).not.toHaveProperty('values');
+  });
 });
 
 describe('a package nothing is on', () => {
@@ -704,14 +718,17 @@ describe('a live table on the campaign during the removal', () => {
     const changed = Promise.all([gmSocket, playerSocket].map((socket) => waitForEvent<{ campaignId: string; gameSystem: string; change: string }>(socket, 'gameSystem.changed', 10_000)));
     const heardElsewhere: string[] = [];
     elsewhereSocket.onAny((event: string) => { heardElsewhere.push(event); });
+    const changedElsewhere = waitForEvent<{ campaignId: string; gameSystem: string; change: string }>(elsewhereSocket, 'gameSystem.changed', 10_000);
 
     expect((await remove(at.system, { confirmId: at.system })).status).toBe(200);
 
     for (const told of await settings) expect(told).toMatchObject({ campaignId: at.campaignId, gameSystem: null, name: 'Harbour table' });
     for (const told of await changed) expect(told).toEqual({ campaignId: at.campaignId, gameSystem: at.system, change: 'removed' });
-    // A campaign that was not on the package is told nothing, though one of its creatures was converted.
+    // A campaign that was not on the package, whose creature and token the removal converted, is told of the change, so its table reads them again,
+    // and nothing of its settings, which are as they were.
+    expect(await changedElsewhere).toEqual({ campaignId: at.elsewhereId, gameSystem: at.system, change: 'removed' });
     await new Promise((resolve) => { setTimeout(resolve, 300); });
-    expect(heardElsewhere.filter((event) => event === 'gameSystem.changed' || event === 'campaign.settings.updated')).toEqual([]);
+    expect(heardElsewhere.filter((event) => event === 'gameSystem.changed' || event === 'campaign.settings.updated')).toEqual(['gameSystem.changed']);
 
     // The table goes on: the GM's request for the turn order is answered.
     const state = waitForEvent(gmSocket, 'initiative.state', 5000);

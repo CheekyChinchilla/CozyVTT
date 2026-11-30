@@ -67,7 +67,6 @@
  */
 
 import { cutText } from '../utils/cutText';
-import { creatureValuesAsText } from '../utils/rules/packageCreatures';
 import type { PackageSheetValues } from '../utils/rules/packageSheet';
 import { currentOrMaximum } from '../utils/rules/hitPoints';
 import {
@@ -1035,11 +1034,18 @@ export function gmNotesFor(args: { characterName: string; packageName: string; v
 /** The name of the further traits a stat block's values are written into past its notes, from the second part. */
 const valuesPart = (part: number): string => `Values (part ${part})`;
 
+/** The number of such a trait's name; 0 for any other. */
+function valuesPartNumber(name: unknown): number {
+  const found = typeof name === 'string' ? /^Values \(part (\d+)\)$/.exec(name) : null;
+  return found === null ? 0 : Number(found[1]);
+}
+
 /**
  * A stat block with `text` written in after what its notes held, a blank
  * line between: in its notes as far as they hold, and the rest in further
  * traits, "Values (part 2)" and on, each within a trait's description,
- * after the traits it has. Nothing is cut while the stat block stays within
+ * after the traits it has, numbered on from any such trait it has already.
+ * Nothing is cut while the stat block stays within
  * what it may hold (STAT_BLOCK_LIMITS.maxListEntries traits, and
  * MAX_STAT_BLOCK_LENGTH written as JSON); past that the last parts are left
  * out, then the notes cut, and `cut` says so.
@@ -1056,7 +1062,9 @@ export function statBlockWithText(statBlock: Readonly<Record<string, unknown>>, 
   const parts = rest === '' ? [] : textPieces(rest, STAT_BLOCK_LIMITS.maxEntryDescriptionLength).map(({ value }) => value);
   const room = Math.max(0, STAT_BLOCK_LIMITS.maxListEntries - traits.length);
   let cut = parts.length > room;
-  const added = parts.slice(0, room).map((description, at) => ({ name: valuesPart(at + 2), description }));
+  // Numbered on from the last such trait an earlier change wrote, so no two have one name.
+  const first = Math.max(2, ...traits.map((trait) => valuesPartNumber(own(trait, 'name')) + 1));
+  const added = parts.slice(0, room).map((description, at) => ({ name: valuesPart(first + at), description }));
   const written = (): Record<string, unknown> => ({ ...statBlock, notes, ...(added.length > 0 ? { traits: [...traits, ...added] } : {}) });
   let result = written();
   while (JSON.stringify(result).length > MAX_STAT_BLOCK_LENGTH) {
@@ -1071,23 +1079,3 @@ export function statBlockWithText(statBlock: Readonly<Record<string, unknown>>, 
   }
   return { statBlock: result, cut };
 }
-
-/**
- * A stat block labelled with the package as one of no game system: its
- * values written as lines (creatureValuesAsText, or each stored key the
- * label of its value where the package's definition cannot be read) after
- * its notes, and into further traits past them (statBlockWithText), and its
- * values and label taken away. `cut` says whether the stat block could not
- * hold them all.
- */
-export function creatureAsNoSystem(definition: SystemPackage | null, statBlock: Readonly<Record<string, unknown>>): { statBlock: Record<string, unknown>; cut: boolean } {
-  const rest = Object.fromEntries(Object.entries(statBlock).filter(([key]) => key !== 'values' && key !== 'gameSystem'));
-  const text = definition === null
-    ? entriesOf(own(statBlock, 'values')).flatMap(([key, value]) => {
-      const written = valueAsText(value);
-      return written === '' ? [] : [entry(key, written)];
-    }).join('\n')
-    : creatureValuesAsText(definition, statBlock);
-  return statBlockWithText(rest, text);
-}
-

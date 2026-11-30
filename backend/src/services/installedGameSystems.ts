@@ -440,10 +440,10 @@ const walksCreatures = (compared: Compared): boolean => compared.changes === nul
  * counted where the change cannot alter what a creature stores.
  */
 async function creaturesBrought(
-  db: Db, id: string, compared: Compared, stored: SystemPackage | null, next: SystemPackage, write: boolean, pace: Pace,
-): Promise<{ carrying: CreaturesCarrying | typeof NOT_COUNTED; moved: CreatureValueCounts }> {
-  if (!walksCreatures(compared)) return { carrying: NOT_COUNTED, moved: NO_CREATURE_VALUES_MOVED() };
-  return moveStoredCreatureValues(db, id, { before: stored, after: next }, write, pace);
+  db: Db, id: string, compared: Compared, change: SheetChange, write: boolean, pace: Pace,
+): Promise<{ carrying: CreaturesCarrying | typeof NOT_COUNTED; moved: CreatureValueCounts; campaigns: ReadonlySet<string> }> {
+  if (!walksCreatures(compared)) return { carrying: NOT_COUNTED, moved: NO_CREATURE_VALUES_MOVED(), campaigns: new Set() };
+  return moveStoredCreatureValues(db, id, { before: change.before, beforeVersion: change.beforeVersion, after: change.after, at: change.retiredAt }, write, pace);
 }
 
 /** What `next` is compared against for the installed row's stored definition. */
@@ -518,8 +518,9 @@ export async function compareWithInstalled(accepted: AcceptedPackage): Promise<I
     const stored = storedPackage(row.definition);
     const compared = comparedWith(row.definition, stored, accepted.definition);
     const sheets = await sheetsOnSystem(tx, id);
-    const retiredValues = await retiredValuesOf(tx, id, sheetChange(row, stored, compared, accepted.definition, new Date().toISOString()), sheets, pace);
-    const creatures = await creaturesBrought(tx, id, compared, stored, accepted.definition, false, pace);
+    const change = sheetChange(row, stored, compared, accepted.definition, new Date().toISOString());
+    const retiredValues = await retiredValuesOf(tx, id, change, sheets, pace);
+    const creatures = await creaturesBrought(tx, id, compared, change, false, pace);
     const refusal = heldBack(retiredValues);
     return {
       version: row.version, checksum: row.checksum, enabled: row.enabled, changes: compared.changes, ...sheets, ...creatures.carrying,
@@ -598,7 +599,8 @@ export type UpdateOutcome =
   | ({ kind: 'unchanged'; row: GameSystemRow; changes: PackageChangeReport; retiredValues: RetiredValueCounts; creatureValues: CreatureValueCounts } & StoredOnSystem)
   /** Something on the system holds the update back (heldBack). */
   | ({ kind: 'refused'; reason: UpdateRefusal; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts } & StoredOnSystem)
-  | ({ kind: 'updated'; row: GameSystemRow; previous: PackageVersion; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts; creatureValues: CreatureValueCounts } & StoredOnSystem);
+  /** `touchedCampaigns`: the campaigns whose creatures, token templates or maps the change wrote, which its tables are told of beside the campaigns on the package. */
+  | ({ kind: 'updated'; row: GameSystemRow; previous: PackageVersion; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts; creatureValues: CreatureValueCounts; touchedCampaigns: string[] } & StoredOnSystem);
 
 /**
  * The longest the bundled nginx waits for an answer under /api/
@@ -704,15 +706,20 @@ async function boundLockWaits(tx: Db): Promise<void> {
   await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${REPLACING_LOCK_WAIT_MS}ms'`);
 }
 
-/** Whether `error` is the database's refusal of a lock wait that ran past lock_timeout (SQLSTATE 55P03). */
+/**
+ * Whether `error` is the database's refusal of a lock wait that ran past
+ * lock_timeout (SQLSTATE 55P03), or of a wait it ended as a deadlock
+ * (40P01): either way something being saved held a row or a map, nothing
+ * the change wrote stays, and it can be asked again.
+ */
 function lockWaitRanOut(error: unknown): boolean {
   const seen = new Set<unknown>();
   const look = (value: unknown, depth: number): boolean => {
     if (depth > 6 || typeof value !== 'object' || value === null || seen.has(value)) return false;
     seen.add(value);
     const fields = value as Record<string, unknown>;
-    if (fields.code === '55P03' || fields.originalCode === '55P03') return true;
-    if (typeof fields.message === 'string' && /\b55P03\b|lock timeout/i.test(fields.message)) return true;
+    if (['55P03', '40P01', 'P2034'].some((code) => fields.code === code || fields.originalCode === code)) return true;
+    if (typeof fields.message === 'string' && /\b55P03\b|\b40P01\b|lock timeout|deadlock detected/i.test(fields.message)) return true;
     return look(fields.meta, depth + 1) || look(fields.cause, depth + 1) || look(fields.driverAdapterError, depth + 1);
   };
   return look(error, 0);
@@ -775,12 +782,13 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
       const compared = comparedWith(row.definition, stored, definition);
       const { changes } = compared;
       const sheets = await sheetsOnSystem(tx, id);
-      const retiredValues = await retireStoredSheets(tx, id, sheetChange(row, stored, compared, definition, retiredAt), true, pace);
+      const change = sheetChange(row, stored, compared, definition, retiredAt);
+      const retiredValues = await retireStoredSheets(tx, id, change, true, pace);
       if (heldBack(retiredValues) === 'retiredFull') {
         throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...sheets, ...NOT_COUNTED, retiredValues });
       }
       // The creatures after the sheets, on the same deadline: one change, one time.
-      const creatures = await creaturesBrought(tx, id, compared, stored, definition, true, pace);
+      const creatures = await creaturesBrought(tx, id, compared, change, true, pace);
       const onSystem: StoredOnSystem = { ...sheets, ...creatures.carrying };
 
       await tx.installedGameSystem.update({
@@ -796,7 +804,7 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
       // The definition replaced is the previous one now.
       const updated = await rowOf(tx, id, describedBy(definition, previousVersionOf(row.definition)));
       if (updated === null) throw new Error('The updated game system has no row');
-      return { kind: 'updated', row: updated, previous: { version: row.version, checksum: row.checksum }, changes, ...onSystem, retiredValues, creatureValues: creatures.moved };
+      return { kind: 'updated', row: updated, previous: { version: row.version, checksum: row.checksum }, changes, ...onSystem, retiredValues, creatureValues: creatures.moved, touchedCampaigns: [...creatures.campaigns] };
     }, REPLACING_TRANSACTION);
     if (outcome.kind === 'updated') await reloadAfterChange(id);
     return outcome;
@@ -924,7 +932,7 @@ export type RemoveOutcome =
   | { kind: 'timedOut' }
   /** Nothing was on it. */
   | { kind: 'removed'; removed: PackageVersion }
-  | { kind: 'converted'; removed: PackageVersion; counts: RemovalCounts; campaigns: ConvertedCampaign[] };
+  | { kind: 'converted'; removed: PackageVersion; counts: RemovalCounts; campaigns: ConvertedCampaign[]; touchedCampaigns: string[] };
 
 /**
  * Removes a package. One nothing is on goes as it always has. One that
@@ -953,9 +961,9 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
       const source = removalSource(row.definition);
       const record = conversionRecord(id, row, new Date());
       if (!convert) return { kind: 'inUse', counts: await countRemoval(tx, id, source, record, pace) };
-      const { counts, campaigns } = await convertForRemoval(tx, id, source, record, pace);
+      const { counts, campaigns, touched } = await convertForRemoval(tx, id, source, record, pace);
       await tx.installedGameSystem.delete({ where: { id } });
-      return { kind: 'converted', removed, counts, campaigns };
+      return { kind: 'converted', removed, counts, campaigns, touchedCampaigns: [...touched] };
     }, REPLACING_TRANSACTION);
     if (outcome.kind === 'removed' || outcome.kind === 'converted') await reloadAfterChange(id);
     return outcome;

@@ -34,6 +34,7 @@ import { PACKAGE_FILE_READ_MS } from '../../services/installedGameSystems';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { MFA_ENROLMENT_REQUIRED } from '../../middleware/adminMfa';
 import logger from '../../utils/logger';
+import { valuesMovedLine } from '../../game-systems/creatureValues';
 import { prisma as appPrisma } from '../../config/database';
 import { RESTORING_MESSAGE, endRestore, startReplacingDatabase, startRestore } from '../../services/restoreState';
 
@@ -772,7 +773,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
         creatureValues: written,
       });
       expect((await stored(id))?.previousDefinition).toEqual(before?.definition);
-      expect((await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: creature.id } })).statBlock).toEqual({ ...eel(id, { nerve: 40 }), notes: 'Grit: 150' });
+      expect((await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: creature.id } })).statBlock).toEqual({ ...eel(id, { nerve: 40 }), notes: `${valuesMovedLine('1.0.0', '1.1.0', new Date().toISOString())}\nGrit: 150` });
     });
 
     it('a token labelled with the system on a map of a campaign on it: counted, and the update goes through', async () => {

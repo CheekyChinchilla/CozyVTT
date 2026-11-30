@@ -23,8 +23,9 @@ import { MAX_STAT_BLOCK_LENGTH, NpcStatBlockSchema } from '../../validators/stat
 import { MAX_REQUEST_BODY_BYTES } from '../../middleware/bodyParsers';
 import { gmOnlyPackageEntry, GM_ONLY_VALUES, gmOnlySheet } from '../../__tests__/helpers/gmOnlyPackage';
 import { largestPackage, largestSheet } from '../../__tests__/helpers/largestPackageSheet';
+import { creatureAsNoSystem } from '../creatureValues';
 import {
-  CONVERTED_SHEET_BYTES_MAX, creatureAsNoSystem, furtherSheets, gmNotesFor, sheetToFlexible, type ConversionOptions, type ConvertedRecord, type FlexibleConversion,
+  CONVERTED_SHEET_BYTES_MAX, furtherSheets, gmNotesFor, sheetToFlexible, type ConversionOptions, type ConvertedRecord, type FlexibleConversion,
 } from '../packageConversion';
 
 type Json = { [key: string]: JsonValue };
@@ -622,6 +623,15 @@ describe('a creature of the package, as one of no game system', () => {
     expect(NpcStatBlockSchema.safeParse(after).success).toBe(true);
     expect(after).not.toHaveProperty('values');
     expect(after).not.toHaveProperty('gameSystem');
+  });
+
+  it('writes every value it keeps, each the package cannot label by its stored key: a key it has no part for, a column it has not, a value of another kind', () => {
+    const unchecked = { grit: 'sixty', knack: 70, mystery: 5, knacks: [{ id: 'k1', knack_name: 'Climb', depth: 3 }] };
+    const statBlock = { gameSystem: example.definition.id, values: unchecked, notes: 'Lurks under the pier.', ac: 0 };
+    expect(creatureAsNoSystem(example.definition, statBlock)).toEqual({
+      statBlock: { notes: 'Lurks under the pier.\n\nKnack: 70\nKnacks: Knack Climb\ngrit: sixty\nknacks: depth 3\nmystery: 5', ac: 0 },
+      cut: false,
+    });
   });
 
   it('with no values keeps its notes as they were', () => {

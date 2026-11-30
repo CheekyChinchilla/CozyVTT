@@ -23,7 +23,7 @@ import { readSystemPackage, type SystemPackage } from '../../validators/systemPa
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { REPLACING_LOCK_WAIT_MS } from '../../services/installedGameSystems';
-import { splitCreatureValues } from '../../game-systems/creatureValues';
+import { splitCreatureValues, valuesMovedLine } from '../../game-systems/creatureValues';
 import * as creatureValues from '../../game-systems/creatureValues';
 import * as walkPace from '../../services/walkPace';
 import { toJson } from '../../utils/prisma-json';
@@ -68,6 +68,9 @@ function definitionOf(bytes: Buffer): SystemPackage {
 const statBlockOf = (gameSystem: string, values: unknown = CREATURE_VALUES()): StatBlock => ({
   gameSystem, ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, hpMax: 34, notes: NOTES, values,
 });
+
+/** What an update from `from` to `to` writes after a creature's notes, today: a line saying where the values come from, then `lines`. */
+const moved = (lines: string, from = '1.0.0', to = '2.0.0'): string => `${valuesMovedLine(from, to, new Date().toISOString())}\n${lines}`;
 
 const tokenOf = (statBlock: StatBlock | null, name = 'Harbour eel') => ({
   id: randomUUID(), name, imageUrl: '', position: { x: 2, y: 2 }, size: { width: 1, height: 1 }, rotation: 0, layer: 'token',
@@ -169,7 +172,7 @@ describe('each kind of change to a creature\'s parts, on a creature, a token tem
     const kept = splitCreatureValues(CREATURE_VALUES(), definitionOf(file), definitionOf(fileOf(at.id, '1.0.0'))).kept;
     const after = await storedOf(at);
     for (const statBlock of [after.creature, after.template, after.token]) {
-      expect(statBlock).toEqual({ ...statBlockOf(at.id, kept), notes: `${NOTES}\n\n${text}` });
+      expect(statBlock).toEqual({ ...statBlockOf(at.id, kept), notes: `${NOTES}\n\n${moved(text)}` });
       expect(valuesLost(CREATURE_VALUES(), statBlock.values, JSON.stringify(statBlock))).toEqual([]);
     }
     // Tokens of no package and of 5E are left as they were.
@@ -213,6 +216,24 @@ it('is atomic: a failure part way through the creatures changes nothing, the she
   expect((await gm.get(`/api/game-systems/${at.id}/definition`)).body.definition).toMatchObject({ version: '1.0.0' });
 });
 
+it('is undone whole where a creature would keep values the new version does not take as they are', async () => {
+  const at = await scene();
+  const before = await storedOf(at);
+  const row = await prisma.installedGameSystem.findUniqueOrThrow({ where: { id: at.id } });
+  const real = creatureValues.creatureForVersion;
+  let calls = 0;
+  jest.spyOn(creatureValues, 'creatureForVersion').mockImplementation((...args) => {
+    calls += 1;
+    // The creature and the token template are brought; the token's would not be taken.
+    return calls === 3 ? { kind: 'failed' } : real(...args);
+  });
+  const res = await send('put', `${ROOT}/${at.id}`, fileOf(at.id, '2.0.0', (creatures) => { creatureField(creatures, 'nerve').max = 200; }));
+  expect(res.status).toBe(500);
+  expect(calls).toBe(3);
+  expect(await storedOf(at)).toEqual(before);
+  expect(await prisma.installedGameSystem.findUniqueOrThrow({ where: { id: at.id } })).toEqual(row);
+});
+
 it('walks the creatures on the update\'s own deadline: one past it ends as a change that took too long, nothing changed', async () => {
   const at = await scene();
   const before = await storedOf(at);
@@ -249,6 +270,40 @@ it('waits only so long for a map whose tokens another write holds, then says to 
   expect(await storedOf(at)).toEqual(before);
 });
 
+it('ends as one something being saved holds back where a write holding a map waits for the package, nothing changed', async () => {
+  const at = await scene();
+  const before = await storedOf(at);
+  let mapTaken: () => void = () => {};
+  const isTaken = new Promise<void>((resolve) => { mapTaken = resolve; });
+  let goOn: () => void = () => {};
+  const toGoOn = new Promise<void>((resolve) => { goOn = resolve; });
+  // A write that takes the map first, then the package's row: the order no write of this server takes, which the database ends as a deadlock.
+  const other = prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${at.mapId}))`;
+    mapTaken();
+    await toGoOn;
+    await tx.$queryRaw`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${at.id} FOR SHARE`;
+  }, { timeout: 30_000 }).then(() => 'done', () => 'ended');
+  await isTaken;
+  const update = send('put', `${ROOT}/${at.id}`, fileOf(at.id, '2.0.0', (creatures) => { creatureField(creatures, 'nerve').max = 200; })).then((res) => res);
+  for (let tries = 0; ; tries += 1) {
+    const [{ waiting }] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+      SELECT count(*) AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type IN ('Lock', 'Advisory') AND query LIKE '%pg_advisory_xact_lock%'`;
+    if (waiting > 0n) break;
+    if (tries > 200) throw new Error('The update never waited for the map');
+    await new Promise((resolve) => { setTimeout(resolve, 25); });
+  }
+  goOn();
+  const [res] = await Promise.all([update, other]);
+  expect({ status: res.status, body: res.body }).toEqual({
+    status: 409,
+    body: { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' },
+  });
+  expect(await storedOf(at)).toEqual(before);
+  expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id: at.id } })).version).toBe('1.0.0');
+});
+
 it('an update then a restore: the fields come back empty, and what the update wrote into the notes stays there', async () => {
   const at = await scene();
   const narrowed = fileOf(at.id, '2.0.0', (creatures) => {
@@ -258,7 +313,7 @@ it('an update then a restore: the fields come back empty, and what the update wr
   });
   expect((await send('put', `${ROOT}/${at.id}`, narrowed)).status).toBe(200);
   const updated = await storedOf(at);
-  expect(updated.creature.notes).toBe(`${NOTES}\n\nNerve: 283\nHabitat: Under the pier`);
+  expect(updated.creature.notes).toBe(`${NOTES}\n\n${moved('Nerve: 283\nHabitat: Under the pier')}`);
 
   const preview = await admin.get(`${ROOT}/${at.id}/restore`);
   expect(preview.status).toBe(200);
@@ -311,7 +366,7 @@ describe('a stat block saved from an editor after the update', () => {
     for (const statBlock of [saved.creature, saved.template, saved.token]) {
       expect(statBlock.values).not.toHaveProperty('nerve');
       expect(statBlock.values).not.toHaveProperty('habitat');
-      expect(statBlock.notes).toBe(`${NOTES}\n\nNerve: 283\nHabitat: Under the pier`);
+      expect(statBlock.notes).toBe(`${NOTES}\n\n${moved('Nerve: 283\nHabitat: Under the pier')}`);
     }
   });
 });
@@ -335,7 +390,7 @@ describe('an installed package the server cannot read, updated with creatures on
     const { nerve: _nerve, habitat: _habitat, ...kept } = CREATURE_VALUES();
     const after = await storedOf(at);
     for (const statBlock of [after.creature, after.template, after.token]) {
-      expect(statBlock).toEqual({ ...statBlockOf(at.id, kept), notes: `${NOTES}\n\nnerve: 283\nhabitat: Under the pier` });
+      expect(statBlock).toEqual({ ...statBlockOf(at.id, kept), notes: `${NOTES}\n\n${moved('nerve: 283\nhabitat: Under the pier')}` });
       expect(valuesLost(CREATURE_VALUES(), statBlock.values, JSON.stringify(statBlock))).toEqual([]);
     }
   });

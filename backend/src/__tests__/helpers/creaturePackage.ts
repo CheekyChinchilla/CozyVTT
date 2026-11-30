@@ -131,7 +131,7 @@ export const CREATURE_CHANGES: [string, (creatures: Json) => void, Record<string
     'a column taken away',
     (creatures) => { const knacks = creatureSection(creatures, 'knacks'); knacks.columns = (knacks.columns as Json[]).filter((column) => column.id !== 'value'); },
     { knacks: [{ id: 'row-a', value: 75 }, { id: 'row-b', value: 906 }] },
-    'Knacks: Value 75\nKnacks: Value 906',
+    'Knacks, Climb rigging: Value 75\nKnacks, Swim: Value 906',
   ],
   [
     'a fixed row taken away',
@@ -149,7 +149,7 @@ export const CREATURE_CHANGES: [string, (creatures: Json) => void, Record<string
     'a column of another type',
     (creatures) => { const value = creatureColumn(creatures, 'knacks', 'value'); for (const key of ['min', 'max', 'integer']) delete value[key]; value.type = 'text'; },
     { knacks: [{ id: 'row-a', value: 75 }, { id: 'row-b', value: 906 }] },
-    'Knacks: Value 75\nKnacks: Value 906',
+    'Knacks, Climb rigging: Value 75\nKnacks, Swim: Value 906',
   ],
   [
     'a number outside its narrower bounds',
@@ -161,7 +161,7 @@ export const CREATURE_CHANGES: [string, (creatures: Json) => void, Record<string
     'a cell outside its column\'s narrower bounds, the rest of the table kept',
     (creatures) => { creatureColumn(creatures, 'knacks', 'value').max = 500; },
     { knacks: [{ id: 'row-b', value: 906 }] },
-    'Knacks: Value 906',
+    'Knacks, Swim: Value 906',
   ],
   [
     'a choice no longer offered',

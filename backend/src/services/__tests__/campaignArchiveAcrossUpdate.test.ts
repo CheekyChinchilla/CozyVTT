@@ -4,7 +4,8 @@
  * ones met it in the update, by the one split both use
  * (game-systems/creatureValues.ts), so each arrives as the update left the
  * creature it was exported from: the values that fit kept, the rest written
- * into its notes under the labels of the version the archive carries.
+ * into its notes under the labels of the version the archive carries, after
+ * the same line saying where they come from.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -26,6 +27,7 @@ import { readPackageFile, updateGameSystem } from '../installedGameSystems';
 import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { toJson } from '../../utils/prisma-json';
+import { valuesMovedLine } from '../../game-systems/creatureValues';
 
 jest.setTimeout(60_000);
 
@@ -99,7 +101,8 @@ it('imports each creature as the update left the one it was exported from', asyn
   if (!file.ok) throw new Error(`refused: ${JSON.stringify(file.issues)}`);
   expect(await updateGameSystem(PACKAGE, file.accepted)).toMatchObject({ kind: 'updated' });
   const updated = await statBlocksOf(sourceId);
-  expect(updated[0].notes).toBe('Lurks under the pier.\n\nNerve: 283\nHabitat: Under the pier\nKnacks: Value 906');
+  const lead = valuesMovedLine('1.0.0', '2.0.0', new Date().toISOString());
+  expect(updated[0].notes).toBe(`Lurks under the pier.\n\n${lead}\nNerve: 283\nHabitat: Under the pier\nKnacks, Swim: Value 906`);
 
   const result = await importCampaign(archive, userId);
   expect(result.skipped).toEqual([]);

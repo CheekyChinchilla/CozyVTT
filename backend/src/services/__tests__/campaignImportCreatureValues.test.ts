@@ -12,6 +12,7 @@ import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures_
 import { SHEET_SHORT_TEXT_MAX, PACKAGE_MAX_CREATURE_ROWS } from '../../validators/game-systems/sheetLimits';
 import { STAT_BLOCK_LIMITS } from '../../validators/statBlockLimits';
 import { MAX_STAT_BLOCK_LENGTH } from '../../validators/statBlock';
+import { valuesMovedLine } from '../../game-systems/creatureValues';
 
 const PACKAGE = 'brine-and-bellows';
 
@@ -77,7 +78,8 @@ describe('a package creature\'s values in an archive', () => {
     expect(row?.statBlock).toMatchObject({
       gameSystem: PACKAGE,
       values: { grit: 60, knacks: [knacks[0], { id: 'row-b', knack_name: 'Swim' }] },
-      notes: 'knacks: value 5000',
+      // The archive carries no file of the package: the version they were stored under goes unsaid.
+      notes: `${valuesMovedLine(null, '1.0.0', new Date().toISOString())}\nknacks: value 5000`,
     });
     expect(report.result().warnings).toEqual([
       `Creature "Harbour eel": "${PACKAGE}" as it is installed here has no place for some of its values, so those were written into its notes; the rest were kept.`,
@@ -90,9 +92,10 @@ describe('a package creature\'s values in an archive', () => {
     const row = prepareCreature({ name: 'Harbour eel', statBlock: { ...statBlock(), values } }, context(report));
     expect(report.result().skipped).toEqual([]);
     expect(row?.statBlock).not.toHaveProperty('values');
-    expect((row?.statBlock as { notes: string }).notes).toBe('mast_height: 7\nrigging: Tarred hemp');
+    // Still the package's creature, as an update leaves one, so its editor is the package's.
+    expect(row?.statBlock).toMatchObject({ gameSystem: PACKAGE, notes: `${valuesMovedLine(null, '1.0.0', new Date().toISOString())}\nmast_height: 7\nrigging: Tarred hemp` });
     expect(report.result().warnings).toEqual([
-      `Creature "Harbour eel": its values do not fit "${PACKAGE}" as it is installed here, so its stat block names no game system and its values were written into its notes.`,
+      `Creature "Harbour eel": "${PACKAGE}" as it is installed here has no place for any of its values, so they were written into its notes; its stat block still names it.`,
     ]);
   });
 

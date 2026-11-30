@@ -29,7 +29,9 @@
  * character, template or creature by its row lock, a map's tokens by the
  * map's lock, which every write to a map's tokens takes (utils/mapTokens.ts).
  * A save that was under way waits, and a save that read the row before it
- * was converted is refused when it writes (routes/characters.ts).
+ * was converted is refused when it writes (routes/characters.ts). The
+ * creatures are walked as an update walks them (services/statBlockWalk.ts),
+ * which goes over the tables again for anything made while it ran.
  *
  * The same walk counts without writing, for the confirmation, so the counts
  * are what the removal then converts, and the removal counts as it writes. Rows are read a batch at a time, so a
@@ -39,7 +41,9 @@
 import type { Prisma } from '@prisma/client';
 import { toJson } from '../utils/prisma-json';
 import type { Pace } from './walkPace';
-import { creatureAsNoSystem, furtherSheets, gmNotesFor, sheetToFlexible, type ConversionSource, type ConvertedRecord } from '../game-systems/packageConversion';
+import { furtherSheets, gmNotesFor, sheetToFlexible, type ConversionSource, type ConvertedRecord } from '../game-systems/packageConversion';
+import { creatureAsNoSystem } from '../game-systems/creatureValues';
+import { walkStatBlocks } from './statBlockWalk';
 
 type Db = Prisma.TransactionClient;
 
@@ -98,24 +102,8 @@ export interface ConvertedCampaign {
   playersMayDraw: boolean;
 }
 
-/** How many rows are read at a time. */
-const BATCH = 200;
-
 /** How many characters or templates are read at a time: each sheet can be as large as a request. */
 const SHEET_BATCH = 20;
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** Whether a stat block is labelled with the package: its own `gameSystem` is the package's id. */
-function labelledWith(statBlock: unknown, id: string): statBlock is Readonly<Record<string, unknown>> {
-  return isRecord(statBlock) && Object.prototype.hasOwnProperty.call(statBlock, 'gameSystem') && statBlock.gameSystem === id;
-}
-
-/** A labelled stat block as it is kept once the package is gone, and whether its notes could not hold all its values. */
-function creatureConverted(source: RemovalSource, statBlock: Readonly<Record<string, unknown>>): { statBlock: Record<string, unknown>; cut: boolean } {
-  return creatureAsNoSystem(source.definition, statBlock);
-}
 
 /** What a removal is to do: count, or write the conversion; either with the record a converted sheet holds, which a count never keeps. */
 interface Walk {
@@ -130,7 +118,7 @@ interface Walk {
  * goes when `walk.write`, and answers the counts. A count converts each sheet as the
  * removal would, with the same record, so it counts what the removal does.
  */
-async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[] }> {
+async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[]; touched: ReadonlySet<string> }> {
   const counts = NO_COUNTS();
   const { write, record, pace } = walk;
   const now = new Date(record.convertedAt);
@@ -218,74 +206,20 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
     }
   }
 
-  // ── Creature templates: named for the package, or labelled with it ──
-  const creatureWhere = { OR: [{ gameSystem: id }, { statBlock: { path: ['gameSystem'], equals: id } }] } satisfies Prisma.CreatureTemplateWhereInput;
-  after = '';
-  for (;;) {
-    if (write) {
-      await db.$queryRaw`
-        SELECT id FROM "CreatureTemplate"
-        WHERE ("gameSystem" = ${id} OR "statBlock"->>'gameSystem' = ${id}) AND id > ${after}
-        ORDER BY id LIMIT ${BATCH} FOR UPDATE`;
-    }
-    const rows = await db.creatureTemplate.findMany({
-      where: { AND: [creatureWhere, { id: { gt: after } }] }, orderBy: { id: 'asc' }, take: BATCH, select: { id: true, gameSystem: true, statBlock: true },
-    });
-    if (rows.length === 0) break;
-    after = rows[rows.length - 1].id;
-    for (const row of rows) {
-      await pace.row();
-      counts.creatureTemplates++;
-      const converted = labelledWith(row.statBlock, id) ? creatureConverted(source, row.statBlock) : null;
-      if (converted?.cut === true) counts.creatureValuesCut++;
-      if (!write) continue;
-      await db.creatureTemplate.update({
-        where: { id: row.id },
-        data: { ...(row.gameSystem === id ? { gameSystem: null } : {}), ...(converted === null ? {} : { statBlock: toJson(converted.statBlock) }) },
-      });
-    }
-  }
-
-  // ── Token templates ──
-  after = '';
-  for (;;) {
-    if (write) await db.$queryRaw`SELECT id FROM "TokenTemplate" WHERE "statBlock"->>'gameSystem' = ${id} AND id > ${after} ORDER BY id LIMIT ${BATCH} FOR UPDATE`;
-    const rows = await db.tokenTemplate.findMany({
-      where: { statBlock: { path: ['gameSystem'], equals: id }, id: { gt: after } }, orderBy: { id: 'asc' }, take: BATCH, select: { id: true, statBlock: true },
-    });
-    if (rows.length === 0) break;
-    after = rows[rows.length - 1].id;
-    for (const row of rows) {
-      await pace.row();
-      if (!labelledWith(row.statBlock, id)) continue;
-      counts.tokenTemplates++;
-      const converted = creatureConverted(source, row.statBlock);
+  // ── Creature templates (named for the package, or labelled with it), token templates and tokens: the walk an update takes too ──
+  const creatures = await walkStatBlocks(db, id, {
+    write,
+    pace,
+    clearRowSystem: true,
+    bring: (_kind, statBlock) => {
+      const converted = creatureAsNoSystem(source.definition, statBlock);
       if (converted.cut) counts.creatureValuesCut++;
-      if (write) await db.tokenTemplate.update({ where: { id: row.id }, data: { statBlock: toJson(converted.statBlock) } });
-    }
-  }
-
-  // ── Tokens, on any map: a map's tokens are one list, read only where the database finds one labelled ──
-  const labelled = JSON.stringify([{ statBlock: { gameSystem: id } }]);
-  const maps = await db.$queryRaw<{ id: string }[]>`
-    SELECT id FROM "Map" WHERE jsonb_typeof("tokens") = 'array' AND "tokens" @> ${labelled}::jsonb ORDER BY id`;
-  for (const { id: mapId } of maps) {
-    await pace.row();
-    // The lock every write to a map's tokens takes (utils/mapTokens.ts), so none is lost.
-    if (write) await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
-    const map = await db.map.findUnique({ where: { id: mapId }, select: { tokens: true } });
-    if (map === null || !Array.isArray(map.tokens)) continue;
-    let changed = false;
-    const tokens = map.tokens.map((token) => {
-      if (!isRecord(token) || !labelledWith(token.statBlock, id)) return token;
-      counts.tokens++;
-      const converted = creatureConverted(source, token.statBlock);
-      if (converted.cut) counts.creatureValuesCut++;
-      changed = true;
-      return { ...token, statBlock: converted.statBlock };
-    });
-    if (write && changed) await db.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
-  }
+      return converted.statBlock;
+    },
+  });
+  counts.creatureTemplates = creatures.carrying.creatures;
+  counts.tokenTemplates = creatures.carrying.tokenTemplates;
+  counts.tokens = creatures.carrying.creatureTokens;
 
   // ── Campaigns ──
   const onPackage = await db.campaign.findMany({
@@ -294,7 +228,7 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
   });
   counts.campaigns = onPackage.length;
   if (write && onPackage.length > 0) await db.campaign.updateMany({ where: { gameSystem: id }, data: { gameSystem: null } });
-  return { counts, campaigns: onPackage };
+  return { counts, campaigns: onPackage, touched: creatures.campaigns };
 }
 
 /** What is on the package and what removing it would do, counted without writing, each sheet converted with `record` as the removal would. */
@@ -309,7 +243,7 @@ export async function countRemoval(db: Db, id: string, source: RemovalSource, re
  */
 export async function convertForRemoval(
   db: Db, id: string, source: RemovalSource, record: ConvertedRecord, pace: Pace,
-): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[] }> {
+): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[]; touched: ReadonlySet<string> }> {
   return walkPackage(db, id, source, { write: true, record, pace });
 }
 

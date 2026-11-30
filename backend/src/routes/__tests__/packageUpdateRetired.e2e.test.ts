@@ -28,6 +28,7 @@ import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { PACKAGE_RETIRED_MAX_BYTES } from '../../game-systems/retiredValues';
 import { toJson } from '../../utils/prisma-json';
+import { creatureField, withCreature } from '../../__tests__/helpers/creaturePackage';
 import logger from '../../utils/logger';
 
 jest.setTimeout(120_000);
@@ -503,6 +504,42 @@ describe('the open pages of the campaigns on the package', () => {
       expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id))).body.message).toBe('This is the package already installed. Nothing was changed.');
       await new Promise((resolve) => { setTimeout(resolve, 300); });
       expect({ heardAfter, heardElsewhere }).toEqual({ heardAfter: [], heardElsewhere: [] });
+    } finally {
+      atIt.disconnect();
+      elsewhere.disconnect();
+    }
+  });
+});
+
+describe('the open pages of a campaign not on the package', () => {
+  it('are told of an update that wrote a token on one of its maps; a campaign it wrote nothing of is told nothing', async () => {
+    const id = newId();
+    expect((await send(admin.agent, 'post', ROOT, fileOf(id, withCreature()))).status).toBe(201);
+    // A campaign on no system, with a token labelled with the package from before a stat block had to name its campaign's.
+    const notOn = await createTestCampaign(gm.id, { name: 'Not on the package' });
+    campaigns.push(notOn.id);
+    await prisma.campaignMembership.create({ data: { userId: gm.id, campaignId: notOn.id, role: 'GM', characterIds: [] } });
+    const eel = {
+      gameSystem: id, ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, hpMax: 34, notes: '', values: { grit: 61, nerve: 283 },
+    };
+    await prisma.map.create({
+      data: {
+        campaignId: notOn.id, name: 'Quay', imageUrl: '', baseLayerUrl: '', width: 20, height: 20, gridSize: 50, annotations: [], wallSegments: [],
+        tokens: toJson([{ id: 'eel-1', name: 'Harbour eel', imageUrl: '', position: { x: 2, y: 2 }, size: { width: 1, height: 1 }, rotation: 0, layer: 'token', visible: true, conditions: [], type: 'npc', statBlock: eel }]),
+      },
+    });
+    const cookie = await server.loginAs(gm.id);
+    const atIt = await server.connectAndAuth(cookie, notOn.id);
+    const elsewhere = await server.connectAndAuth(cookie, campaignId);
+    const heardElsewhere: unknown[] = [];
+    elsewhere.on('gameSystem.changed', (event: unknown) => heardElsewhere.push(event));
+    try {
+      const updated = waitForEvent<GameSystemChangedBroadcast>(atIt, 'gameSystem.changed');
+      const narrowed = fileOf(id, (pkg) => { pkg.version = '2.0.0'; withCreature((creatures) => { creatureField(creatures, 'nerve').max = 200; })(pkg); });
+      expect((await send(admin.agent, 'put', `${ROOT}/${id}`, narrowed)).status).toBe(200);
+      expect(await updated).toEqual({ campaignId: notOn.id, gameSystem: id, change: 'updated' });
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+      expect(heardElsewhere).toEqual([]);
     } finally {
       atIt.disconnect();
       elsewhere.disconnect();

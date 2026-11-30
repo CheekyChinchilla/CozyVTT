@@ -253,7 +253,7 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
           ...creaturesMovedContext(creatureValues),
         }
       );
-      await tellCampaignsOn(id, restoring ? 'restored' : 'updated');
+      await tellCampaignsOn(id, restoring ? 'restored' : 'updated', outcome.touchedCampaigns);
       if (restoring) {
         return res.status(200).json({ message: 'Game system restored', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues, creatureValues });
       }
@@ -488,18 +488,20 @@ function tellTables(gameSystem: string, change: GameSystemChange, tables: readon
 
 /**
  * Tells the open pages of every campaign on the package `gameSystem` that
- * it was updated or restored, which leaves each campaign's settings as
- * they were. The change stands whatever happens here.
+ * it was updated or restored, and of every other campaign whose creatures,
+ * token templates or maps the change wrote (`touched`), which leaves each
+ * campaign's settings as they were. The change stands whatever happens here.
  */
-async function tellCampaignsOn(gameSystem: string, change: Exclude<GameSystemChange, 'removed'>): Promise<void> {
+async function tellCampaignsOn(gameSystem: string, change: Exclude<GameSystemChange, 'removed'>, touched: readonly string[]): Promise<void> {
   let campaigns: string[];
   try {
     campaigns = await campaignsOn(gameSystem);
   } catch (error) {
     logger.warn('The campaigns on a game system were not told at the table of a change to it; the change stands', { err: error, gameSystem, change });
-    return;
+    campaigns = [];
   }
-  tellTables(gameSystem, change, campaigns.map((campaignId) => ({ campaignId, settings: null })));
+  const all = [...new Set([...campaigns, ...touched])];
+  tellTables(gameSystem, change, all.map((campaignId) => ({ campaignId, settings: null })));
 }
 
 /** The campaigns a removal took off its package, each with its settings as they now are. */
@@ -578,15 +580,21 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
         logContext(id, outcome.removed)
       );
       return res.status(204).send();
-    case 'converted':
+    case 'converted': {
       await writeAdminLog(
         req.session.userId!,
         `Removed the game system package ${id}, version ${outcome.removed.version}, and converted what was on it`,
         'WARNING',
         { ...logContext(id, outcome.removed), ...outcome.counts }
       );
-      tellTables(id, 'removed', removedFrom(outcome.campaigns));
+      // The campaigns taken off the package, and any other whose creatures, token templates or maps the removal wrote.
+      const taken = new Set(outcome.campaigns.map((campaign) => campaign.id));
+      tellTables(id, 'removed', [
+        ...removedFrom(outcome.campaigns),
+        ...outcome.touchedCampaigns.filter((campaignId) => !taken.has(campaignId)).map((campaignId) => ({ campaignId, settings: null })),
+      ]);
       return res.status(200).json({ message: 'Game system removed', counts: outcome.counts });
+    }
   }
 });
 

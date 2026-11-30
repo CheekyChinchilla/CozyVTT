@@ -97,10 +97,10 @@ export class GameSystemChanged extends Error {}
  * of `entry`'s system: throws GameSystemChanged, which undoes the write,
  * unless the row still holds the package the sheet was checked against.
  *
- * An update of a package is held back while sheets are on it, wherever it
- * would change what they hold or show players a part that was the GM's. A
- * first sheet arriving beside such an update was checked, and had its
- * GM-only parts kept or dropped, by the package the update replaced. The
+ * An update of a package brings every sheet on it to the new version in its
+ * transaction, and a sheet made beside it is not among them: it was
+ * checked, and had its GM-only parts kept or dropped, by the package the
+ * update replaced. The
  * write holds the row from being changed until it commits, so the checksum
  * read after it is the one the sheet lives under. Nothing is asked for a
  * system that is no package. With `enabled`, a row disabled meanwhile
