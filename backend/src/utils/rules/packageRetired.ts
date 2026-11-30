@@ -36,11 +36,18 @@ type SheetPart = PackageField | Exclude<PackageSection, { type: 'group' }>;
 /** The type of the part a value was stored under. */
 export type PackageRetiredPartType = SheetPart['type'];
 
-const PART_TYPES: readonly PackageRetiredPartType[] = ['text', 'longtext', 'number', 'boolean', 'select', 'computed', 'resource', 'list', 'table'];
-const COLUMN_TYPES: readonly PackageColumn['type'][] = ['label', 'text', 'number', 'boolean', 'select'];
+/** Every type a part may have, by the package's own union: a type added there fails to compile until it is listed here. */
+const PART_TYPES: Readonly<Record<PackageRetiredPartType, true>> = {
+  text: true, longtext: true, number: true, boolean: true, select: true, computed: true, resource: true, list: true, table: true,
+};
 
-const isPartType = (value: unknown): value is PackageRetiredPartType => PART_TYPES.some((known) => known === value);
-const isColumnType = (value: unknown): value is PackageColumn['type'] => COLUMN_TYPES.some((known) => known === value);
+/** Every type a column may have, the same way. */
+const COLUMN_TYPES: Readonly<Record<PackageColumn['type'], true>> = { label: true, text: true, number: true, boolean: true, select: true };
+
+const isPartType = (value: unknown): value is PackageRetiredPartType =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(PART_TYPES, value);
+const isColumnType = (value: unknown): value is PackageColumn['type'] =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(COLUMN_TYPES, value);
 
 /** An option, a column or a fixed row a value names, with what that version called it. */
 export interface PackageRetiredName {

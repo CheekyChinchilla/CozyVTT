@@ -18,6 +18,7 @@
 
 import React from 'react';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
+import { PACKAGE_RESOURCE_PARTS } from '@/utils/rules/packageSheet';
 import {
   packageRetiredEntries, packageRetiredValues, type PackageRetiredColumn, type PackageRetiredEntry, type PackageRetiredName, type PackageRetiredValue,
 } from '@/utils/rules/packageRetired';
@@ -53,12 +54,13 @@ function valueText(value: unknown, options?: readonly PackageRetiredName[]): str
   }
 }
 
-const RESOURCE_PARTS: readonly [string, string][] = [['current', 'Current'], ['maximum', 'Maximum'], ['temporary', 'Temporary']];
+/** What each part of a resource is called, for every part the shared rules name. */
+const RESOURCE_PART_NAMES: Readonly<Record<(typeof PACKAGE_RESOURCE_PARTS)[number], string>> = { current: 'Current', maximum: 'Maximum', temporary: 'Temporary' };
 
-/** A resource's numbers, each by its name. */
+/** A resource's numbers, each by its name, in the order the shared rules name them. */
 function resourceText(value: unknown): string {
   const parts = ownKeys(value);
-  return RESOURCE_PARTS.filter(([key]) => parts.has(key)).map(([key, name]) => `${name} ${valueText(parts.get(key))}`).join(', ');
+  return PACKAGE_RESOURCE_PARTS.filter((key) => parts.has(key)).map((key) => `${RESOURCE_PART_NAMES[key]} ${valueText(parts.get(key))}`).join(', ');
 }
 
 /** The text a list or table on the sheet still holds for the row of `id`: a list entry's, or a table row's first text column's. */
