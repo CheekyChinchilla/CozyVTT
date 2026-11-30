@@ -409,9 +409,11 @@ export function statBlockEntry(campaignSystem: string | null | undefined, statBl
  *
  * - a label naming a system CozyVTT ships answers by that system's hit
  *   points, in any campaign: a Horror d100 creature keeps none;
- * - a label written as a package's id that is read as that package's
- *   creature, or as nothing here can read, answers false: a package's
- *   creatures keep hit points with no temporary part;
+ * - the campaign's own package's label, read as that package's creature
+ *   or as nothing here can read, answers false: a package's creatures keep
+ *   hit points with no temporary part; another package's label answers
+ *   false where the stat block keeps values, and as an unlabelled block
+ *   otherwise;
  * - anything else answers by the campaign's system, as before: null where
  *   it keeps no hit points of its own, which says nothing against a token's.
  */
@@ -420,7 +422,11 @@ export function creatureTemporaryHitPoints(campaignSystem: string | null | undef
   if (typeof label === 'string' && label !== '') {
     const named = normaliseGameSystem(label) ?? label;
     if (isBuiltInSystemId(named)) return BUILT_IN[named].rules.hitPoints?.temporary ?? null;
-    if (PACKAGE_ID_PATTERN.test(named) && statBlockEntry(campaignSystem, statBlock).kind !== 'builtIn') return false;
+    // Another package's label keeping no values is read as an unlabelled
+    // block is: a stat block names only its campaign's package, so such a
+    // label is text an older version kept.
+    if (PACKAGE_ID_PATTERN.test(named) && named !== campaignSystem && ownKey(statBlock, 'values') !== undefined) return false;
+    if (PACKAGE_ID_PATTERN.test(named) && named === campaignSystem && statBlockEntry(campaignSystem, statBlock).kind !== 'builtIn') return false;
   }
   return systemEntry(campaignSystem).rules.hitPoints?.temporary ?? null;
 }

@@ -149,7 +149,6 @@ describe("a creature token's temporary hit points, by its stat block", () => {
     ['a Horror d100 creature in a 5E campaign', 'FIFTH_EDITION', 'HORROR_D100'],
     ['an unlabelled creature in a Horror d100 campaign', 'HORROR_D100', undefined],
     ['a creature of an installed game system, in its campaign', PACKAGE, PACKAGE],
-    ['a creature labelled with a game system not installed here', null, 'pkg-not-installed-here'],
   ])('are refused to %s, and nothing is stored', async (_name, system, label) => {
     const creature = await creatureIn(system, label);
     const res = await gm.put(creature.url).send({ hp: hp(5) });
@@ -162,6 +161,7 @@ describe("a creature token's temporary hit points, by its stat block", () => {
     ['a 5E creature in a Horror d100 campaign', 'HORROR_D100', 'FIFTH_EDITION'],
     ['a Fantasy d20 creature in a campaign with no system', null, 'FANTASY_D20'],
     ['an unlabelled creature in a campaign with no system', null, undefined],
+    ['a creature keeping no values, labelled with a package id not installed here, as an unlabelled one', null, 'pkg-not-installed-here'],
   ])('are given to %s', async (_name, system, label) => {
     const creature = await creatureIn(system, label);
     expect((await gm.put(creature.url).send({ hp: hp(5) })).status).toBe(200);

@@ -18,6 +18,8 @@ import type { CharacterHpInfo } from './characterHp';
 import { grantTemporaryHitPoints } from './rules/hitPoints';
 import { hitPointRules } from '@/game-systems/hitPointRules';
 import { statBlockReading } from '@/game-systems/statBlockSystem';
+import { normaliseGameSystem } from '@/legacy/gameSystemAliases';
+import { PACKAGE_ID_PATTERN } from '@/constants/sheetLimits';
 
 /** What Temporary HP... grants to: a character's sheet, or a creature's token. */
 export type TemporaryHpTarget =
@@ -42,11 +44,17 @@ type StatBlockLabel = Pick<NpcStatBlock, 'gameSystem' | 'values'> | null | undef
 /**
  * The system whose hit points a creature's token's temporary ones follow:
  * the one its stat block is read as (statBlockReading) where the label or a
- * built-in campaign names it, and the campaign's where nothing does;
+ * built-in campaign names it, and the campaign's where nothing does or the
+ * label names another package and the stat block keeps no values;
  * undefined for a package's creature, and one the page does not hold,
  * whose hit points keep no temporary part.
  */
 function creatureHitPointSystem(campaignSystem: SystemId | null | undefined, statBlock: StatBlockLabel): SystemId | null | undefined {
+  // Another package's label keeping no values is read as an unlabelled
+  // block is: a stat block names only its campaign's package, so such a
+  // label is text an older version kept.
+  const label = typeof statBlock?.gameSystem === 'string' ? normaliseGameSystem(statBlock.gameSystem) ?? statBlock.gameSystem : undefined;
+  if (label !== undefined && PACKAGE_ID_PATTERN.test(label) && label !== campaignSystem && statBlock?.values === undefined) return campaignSystem ?? null;
   const reading = statBlockReading(campaignSystem, statBlock);
   if (reading.kind !== 'builtIn') return undefined;
   return reading.named ? reading.system : (campaignSystem ?? null);

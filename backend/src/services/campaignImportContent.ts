@@ -248,12 +248,18 @@ function labelledValuesAsText(definition: SystemPackage, label: unknown, values:
  * creatures; by their stored keys otherwise, since the version installed
  * here may have no place, and no label, for some of them.
  */
-export function statBlockWithValuesAsText(statBlock: Record<string, unknown>, carried: SystemPackage | null = null): { statBlock: Record<string, unknown>; why: ValuesAsText } {
+export function statBlockWithValuesAsText(
+  statBlock: Record<string, unknown>,
+  carried: SystemPackage | null = null,
+  options: { labelLine?: boolean } = {},
+): { statBlock: Record<string, unknown>; why: ValuesAsText } {
   const label = statBlock.gameSystem;
   const values = isRecord(statBlock.values) ? statBlock.values : {};
   const builtIn = label === undefined || isSupportedGameSystem(normaliseGameSystem(label) ?? label);
   const { values: _values, gameSystem: _label, ...rest } = statBlock;
-  const { written, where } = withValuesText({ ...rest, ...(builtIn && label !== undefined ? { gameSystem: label } : {}) }, label, values, carried);
+  // With `labelLine`, a label taken away is written first, as "Game system: <label>".
+  const lead = options.labelLine === true && !builtIn && typeof label === 'string' && label !== '' ? `Game system: ${label}` : '';
+  const { written, where } = withValuesText({ ...rest, ...(builtIn && label !== undefined ? { gameSystem: label } : {}) }, label, values, carried, lead);
   const why: ValuesAsText = builtIn || typeof label !== 'string'
     ? { kind: 'noPlace', ...where }
     : { kind: heldPackage(label) === undefined ? 'notInstalled' : 'doNotFit', system: label, ...where };
@@ -270,11 +276,13 @@ function withValuesText(
   statBlock: Record<string, unknown>,
   label: unknown,
   values: Record<string, unknown>,
-  carried: SystemPackage | null
+  carried: SystemPackage | null,
+  lead = '',
 ): { written: Record<string, unknown>; where: { inTraits: boolean; cut: boolean } } {
-  const text = carried !== null && carried.id === label && carried.creatures !== undefined
+  const valuesText = carried !== null && carried.id === label && carried.creatures !== undefined
     ? labelledValuesAsText(carried, label, values)
     : storedValuesAsText(values, MAX_STAT_BLOCK_LENGTH);
+  const text = [lead, valuesText].filter((part) => part !== '').join('\n');
   const before = Array.isArray(statBlock.traits) ? statBlock.traits.length : 0;
   const written = statBlockWithText(statBlock, text);
   const after = written.statBlock.traits;

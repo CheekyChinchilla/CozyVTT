@@ -39,13 +39,15 @@ export async function campaignSystemOf(campaignId: string): Promise<string | nul
 }
 
 /**
- * A stat block naming another package as one naming none: its values
- * written into its notes and traits by their stored keys, as an archive
- * import writes those of a package not installed, so the notes read the
- * same whether that package is installed here or not.
+ * A stat block naming another package as one naming none: the label it
+ * named written into its notes as "Game system: <label>", and its values
+ * after it by their stored keys, as an archive import writes those of a
+ * package not installed, so the notes read the same whether that package
+ * is installed here or not, and a label an older version kept as any text
+ * is not lost.
  */
 function withoutPackage(statBlock: Record<string, unknown>): Record<string, unknown> {
-  return statBlockWithValuesAsText(statBlock, null).statBlock;
+  return statBlockWithValuesAsText(statBlock, null, { labelLine: true }).statBlock;
 }
 
 /**

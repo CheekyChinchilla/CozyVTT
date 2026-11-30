@@ -206,19 +206,19 @@ describe('a token template copied to another campaign', () => {
       const statBlock = await copied(blockOf(OWN, { values: { grit: 60 } }), await campaignOn(OWN), to);
       expect(statBlock).not.toHaveProperty('gameSystem');
       expect(statBlock).not.toHaveProperty('values');
-      expect(statBlock).toMatchObject({ notes: 'Lurks under the pier.\n\ngrit: 60', ac: 0, hpMax: 10 });
+      expect(statBlock).toMatchObject({ notes: `Lurks under the pier.\n\nGame system: ${OWN}\ngrit: 60`, ac: 0, hpMax: 10 });
     }
   });
 
-  it('names no package there when it keeps no values, and keeps its notes as they are', async () => {
+  it('names no package there when it keeps no values, the package it named written into its notes', async () => {
     const statBlock = await copied(blockOf(OWN), await campaignOn(OWN), await campaignOn('FIFTH_EDITION'));
-    expect(statBlock).toEqual(blockOf(undefined));
+    expect(statBlock).toEqual({ ...blockOf(undefined), notes: `Lurks under the pier.\n\nGame system: ${OWN}` });
   });
 });
 
 describe('a stat block stored with another package\'s label before the rule', () => {
   const stale = blockOf(OTHER, { values: { grit: 60 } });
-  const converted = { notes: 'Lurks under the pier.\n\ngrit: 60', ac: 0, hpMax: 10 };
+  const converted = { notes: `Lurks under the pier.\n\nGame system: ${OTHER}\ngrit: 60`, ac: 0, hpMax: 10 };
   const expectConverted = (statBlock: unknown) => {
     expect(statBlock).toMatchObject(converted);
     expect(statBlock).not.toHaveProperty('gameSystem');
@@ -261,5 +261,24 @@ describe('a stat block stored with another package\'s label before the rule', ()
     const creature = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', source: 'custom', statBlock: toJson(stale), campaignId, createdById: gmId } });
     expect((await gm.put(`/api/campaigns/${campaignId}/creatures/${creature.id}`).send({ name: 'Old eel' })).status).toBe(200);
     expect((await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: creature.id } })).statBlock).toEqual(stale);
+  });
+});
+
+// A label an older version kept as any text, written as a package's id.
+describe('a stat block stored with a free-text label written as a package\'s id', () => {
+  const homebrew = blockOf('homebrew');
+
+  it('names no system once saved again, the label written into its notes', async () => {
+    const campaignId = await campaignOn('FIFTH_EDITION');
+    const creature = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', source: 'custom', statBlock: toJson(homebrew), campaignId, createdById: gmId } });
+    expect((await gm.put(`/api/campaigns/${campaignId}/creatures/${creature.id}`).send({ statBlock: homebrew })).status).toBe(200);
+    expect((await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: creature.id } })).statBlock)
+      .toEqual({ ...blockOf(undefined), notes: 'Lurks under the pier.\n\nGame system: homebrew' });
+  });
+
+  it('keeps temporary hit points on its token as an unlabelled one does', async () => {
+    const campaignId = await campaignOn('FIFTH_EDITION');
+    const mapId = await mapIn(campaignId, [{ ...tokenOf('eel-1', homebrew), hp: { current: 10, max: 10, temp: 0 } }]);
+    expect((await gm.put(`/api/campaigns/${campaignId}/maps/${mapId}/tokens/eel-1`).send({ hp: { current: 10, max: 10, temp: 3 } })).status).toBe(200);
   });
 });
