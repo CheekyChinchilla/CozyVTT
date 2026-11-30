@@ -8,7 +8,7 @@
 // ============================================
 
 import { Server } from 'socket.io';
-import type { Character } from '@prisma/client';
+import type { Character, Prisma } from '@prisma/client';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import logger from '../../utils/logger';
@@ -177,6 +177,22 @@ async function characterToChange(socket: AuthenticatedSocket, campaignId: string
   return character;
 }
 
+/**
+ * Inside a change's transaction: takes the character's row lock and reads
+ * its sheet afresh, for a change made by the game system `character` was
+ * read on before the lock. Throws GameSystemChanged, which undoes the
+ * transaction, when the character is on another system now: the removal of
+ * its package converted it to a Flexible sheet, which the change would
+ * otherwise write a package's key into. Null when the character is gone.
+ */
+async function lockedOnSystem(tx: Prisma.TransactionClient, character: Character): Promise<{ data: Prisma.JsonValue } | null> {
+  await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${character.id} FOR UPDATE`;
+  const fresh = await tx.character.findUnique({ where: { id: character.id }, select: { data: true, gameSystem: true } });
+  if (fresh === null) return null;
+  if (fresh.gameSystem !== character.gameSystem) throw new GameSystemChanged();
+  return fresh;
+}
+
 export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocket): void {
   socket.on('character.hp.update', async (data: { characterId: string; delta: number }) => {
     try {
@@ -210,16 +226,10 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       // lock and writing the whole sheet back undid any save that landed in
       // between; a save arriving now waits for this one instead.
       const outcome = await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
-        const fresh = await tx.character.findUnique({ where: { id: characterId }, select: { data: true } });
+        const fresh = await lockedOnSystem(tx, character);
         if (!fresh) return { error: 'Character not found' } as const;
         // A Horror d100 sheet still in the shape before 1.7.0 is converted,
         // and stored converted with its hit points changed.
-        // TODO(play): `character.gameSystem` was read before the lock. A
-        // package removed in between leaves a Flexible sheet here, and a
-        // package resource with a fixed maximum then writes its key into it.
-        // Right: read gameSystem with `fresh` and refuse when it changed, as
-        // PUT /api/characters/:id does; the same in the two handlers below.
         const entry = systemEntry(character.gameSystem);
         const read = entry.sheetConversion?.asRead(fresh.data) ?? fresh.data;
         const applied = applyHpDelta(entry.rules, read, delta);
@@ -280,8 +290,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       // Under the row's lock and read afresh, for the reason given for hit
       // points above.
       const outcome = await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
-        const fresh = await tx.character.findUnique({ where: { id: characterId }, select: { data: true } });
+        const fresh = await lockedOnSystem(tx, character);
         if (!fresh) return { error: 'Character not found' } as const;
         const entry = systemEntry(character.gameSystem);
         const taken = takeTemporaryHp(entry.rules, fresh.data, temporary);
@@ -342,8 +351,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       // Under the row's lock and read afresh, for the reason given for hit
       // points above.
       const outcome = await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
-        const fresh = await tx.character.findUnique({ where: { id: characterId }, select: { data: true } });
+        const fresh = await lockedOnSystem(tx, character);
         if (!fresh) return { error: 'Character not found' } as const;
         const spent = spendHitDie(fresh.data, index);
         if ('error' in spent) return spent;
@@ -367,6 +375,10 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       });
 
     } catch (error) {
+      if (error instanceof GameSystemChanged) {
+        socket.emit('error', { message: GAME_SYSTEM_CHANGED.message });
+        return;
+      }
       logger.error('character.hitdice.spend failed', { err: error });
       socket.emit('error', { message: 'Failed to spend hit die' });
     }
