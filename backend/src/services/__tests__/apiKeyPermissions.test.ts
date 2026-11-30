@@ -60,7 +60,12 @@ describe('routeAccess', () => {
     });
   });
 
-  it('picks the more specific area before the campaign catch-all', () => {
+  it('places the game system list and definitions under Characters, Read', () => {
+    expect(routeAccess('GET', '/api/game-systems')).toEqual({ kind: 'permission', permission: 'characters', level: 'read' });
+    expect(routeAccess('GET', '/api/game-systems/:id/definition')).toEqual({ kind: 'permission', permission: 'characters', level: 'read' });
+  });
+
+  it('picks the area of each route, wherever its path sits', () => {
     expect(routeAccess('GET', '/api/campaigns/:campaignId/maps/:id')).toMatchObject({ permission: 'maps' });
     expect(routeAccess('GET', '/api/campaigns/:campaignId/notes')).toMatchObject({ permission: 'notes' });
     expect(routeAccess('GET', '/api/campaigns/admin/all')).toMatchObject({ permission: 'admin-overview' });
@@ -78,6 +83,12 @@ describe('routeAccess', () => {
       ['GET', '/api/admin/backups/:filename/download'],
       ['POST', '/api/users/:id/reset-password'],
       ['GET', '/api/something-new'],
+      ['GET', '/api/campaigns/:campaignId/something-new'],
+      ['POST', '/api/characters/:id/something-new'],
+      ['DELETE', '/api/assets/something-new/:id'],
+      ['DELETE', '/api/characters/:id/retired/:partId'],
+      ['POST', '/api/campaigns/import/game-system'],
+      ['PUT', '/api/admin/game-systems/:id'],
     ]) {
       expect([method, path, routeAccess(method, path)]).toEqual([method, path, { kind: 'excluded' }]);
     }

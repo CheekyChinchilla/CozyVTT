@@ -8,8 +8,10 @@
  *
  * - The route's full Express path (as written in the code, parameters and all)
  *   picks the permission, through ROUTE_RULES. The first rule that matches
- *   wins. A route no rule names is refused, so a new route fails closed until
- *   someone places it, and apiKeyRoutes.e2e.test.ts fails until they do.
+ *   wins. Every route a key may use is named there one by one, and a route no
+ *   rule names is refused, so a new route fails closed until someone places
+ *   it. apiKeyRoutes.e2e.test.ts pins every route's place and fails until
+ *   they do.
  * - The method picks the level: GET and HEAD need Read, anything else Read and
  *   Write. A rule marked `readOnly` counts its other methods as Read too, for
  *   a POST that only carries a body and changes nothing.
@@ -105,8 +107,10 @@ export const EXCLUDED = 'excluded';
 
 export interface RouteRule {
   /**
-   * `METHOD /path` for one route, or `/path` for every method on it. A path
-   * ending in `/**` also covers every route below it.
+   * `METHOD /path` for one route. Only an exclusion may also be `/path` for
+   * every method on it, or end in `/**` to cover every route below it: a
+   * route a key may use is always named one by one, so a new route is
+   * refused until someone places it.
    */
   match: string;
   outcome: PermissionId | typeof EXCLUDED;
@@ -118,6 +122,8 @@ export interface RouteRule {
  * Route → permission, first match wins. Matched against the route's path as
  * written in the code (`/api/campaigns/:campaignId/maps/:id`), never against
  * the address a request asked for, so case and encoding cannot steer it.
+ * apiKeyRoutes.e2e.test.ts holds every route the app serves to its place
+ * here, and fails for a route this table does not name.
  */
 export const ROUTE_RULES: readonly RouteRule[] = [
   // ── Never with a key ──
@@ -140,6 +146,15 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   // and a backup holds every password hash and MFA secret.
   { match: 'POST /api/admin/backups/restore', outcome: EXCLUDED },
   { match: 'GET /api/admin/backups/:filename/download', outcome: EXCLUDED },
+  // Installing, updating, restoring, disabling and removing game system
+  // packages, and their previews: an update or a removal converts every
+  // sheet on the package, which no key decides.
+  { match: '/api/admin/game-systems/**', outcome: EXCLUDED },
+  // Installs the package a campaign archive carries.
+  { match: 'POST /api/campaigns/import/game-system', outcome: EXCLUDED },
+  // Discarding the values a package update kept for a character or template.
+  { match: 'DELETE /api/characters/:id/retired/:partId', outcome: EXCLUDED },
+  { match: 'DELETE /api/character-templates/:id/retired/:partId', outcome: EXCLUDED },
 
   // ── Administration ──
   { match: 'GET /api/admin/stats', outcome: 'admin-overview' },
@@ -147,41 +162,168 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { match: 'GET /api/admin/activity', outcome: 'admin-overview' },
   { match: 'GET /api/admin/config', outcome: 'admin-overview' },
   { match: 'GET /api/campaigns/admin/all', outcome: 'admin-overview' },
-  { match: '/api/admin/settings', outcome: 'admin-settings' },
+  { match: 'GET /api/admin/settings', outcome: 'admin-settings' },
+  { match: 'PUT /api/admin/settings', outcome: 'admin-settings' },
   { match: 'POST /api/admin/smtp/test', outcome: 'admin-settings' },
-  { match: '/api/admin/backups/**', outcome: 'admin-backups' },
-  { match: '/api/admin/orphaned-files/**', outcome: 'admin-backups' },
+  { match: 'GET /api/admin/backups', outcome: 'admin-backups' },
+  { match: 'POST /api/admin/backups', outcome: 'admin-backups' },
+  { match: 'DELETE /api/admin/backups/:filename', outcome: 'admin-backups' },
+  { match: 'GET /api/admin/orphaned-files', outcome: 'admin-backups' },
+  { match: 'DELETE /api/admin/orphaned-files', outcome: 'admin-backups' },
   { match: 'GET /api/users', outcome: 'admin-users' },
   { match: 'DELETE /api/users/:id', outcome: 'admin-users' },
 
   // ── The account ──
-  { match: '/api/users/:id/**', outcome: 'profile' },
+  { match: 'GET /api/users/:id', outcome: 'profile' },
+  { match: 'PUT /api/users/:id', outcome: 'profile' },
+  { match: 'GET /api/users/:id/preferences', outcome: 'profile' },
+  { match: 'PUT /api/users/:id/preferences', outcome: 'profile' },
 
   // ── Campaigns and play ──
+  { match: 'GET /api/campaigns', outcome: 'campaigns' },
+  { match: 'POST /api/campaigns', outcome: 'campaigns' },
+  { match: 'GET /api/campaigns/left', outcome: 'campaigns' },
+  { match: 'GET /api/campaigns/left/:campaignId', outcome: 'campaigns' },
+  { match: 'GET /api/campaigns/:campaignId', outcome: 'campaigns' },
+  { match: 'PUT /api/campaigns/:campaignId', outcome: 'campaigns' },
+  { match: 'DELETE /api/campaigns/:campaignId', outcome: 'campaigns' },
+  { match: 'GET /api/campaigns/:campaignId/deletion-files', outcome: 'campaigns' },
+  { match: 'PUT /api/campaigns/:campaignId/vibe', outcome: 'campaigns' },
+  { match: 'GET /api/campaigns/:campaignId/invitable-users', outcome: 'campaigns' },
+  { match: 'POST /api/campaigns/:campaignId/invite', outcome: 'campaigns' },
+  { match: 'GET /api/campaigns/:campaignId/invitations', outcome: 'campaigns' },
+  { match: 'DELETE /api/campaigns/:campaignId/invitations/:invitationId', outcome: 'campaigns' },
+  { match: 'DELETE /api/campaigns/:campaignId/members/:userId', outcome: 'campaigns' },
+  { match: 'PUT /api/campaigns/:campaignId/members/:userId/role', outcome: 'campaigns' },
+  { match: 'POST /api/campaigns/:campaignId/leave', outcome: 'campaigns' },
+  { match: 'PUT /api/campaigns/:campaignId/gm', outcome: 'campaigns' },
+  { match: 'PUT /api/campaigns/:campaignId/dm', outcome: 'campaigns' },
+  { match: 'GET /api/campaigns/:campaignId/messages', outcome: 'campaigns' },
+  { match: 'DELETE /api/campaigns/:campaignId/messages/join-leave', outcome: 'campaigns' },
+  { match: 'GET /api/campaigns/:campaignId/dice-rolls', outcome: 'campaigns' },
+  { match: 'GET /api/campaigns/:campaignId/sessions', outcome: 'campaigns' },
+  { match: 'POST /api/campaigns/:campaignId/sessions', outcome: 'campaigns' },
+  { match: 'PUT /api/campaigns/:campaignId/sessions/:sessionId/notes', outcome: 'campaigns' },
+  { match: 'PUT /api/campaigns/:campaignId/sessions/:sessionId/pause', outcome: 'campaigns' },
+  { match: 'PUT /api/campaigns/:campaignId/sessions/:sessionId/end', outcome: 'campaigns' },
+  { match: 'PUT /api/campaigns/:campaignId/resume', outcome: 'campaigns' },
+  { match: 'GET /api/campaigns/:campaignId/macros', outcome: 'campaigns' },
+  { match: 'POST /api/campaigns/:campaignId/macros', outcome: 'campaigns' },
+  { match: 'GET /api/campaigns/:campaignId/macros/:macroId', outcome: 'campaigns' },
+  { match: 'PUT /api/campaigns/:campaignId/macros/:macroId', outcome: 'campaigns' },
+  { match: 'DELETE /api/campaigns/:campaignId/macros/:macroId', outcome: 'campaigns' },
+  { match: 'GET /api/invitations', outcome: 'campaigns' },
+  { match: 'POST /api/invitations/:id/accept', outcome: 'campaigns' },
+  { match: 'POST /api/invitations/:id/decline', outcome: 'campaigns' },
+  // The sheets of a campaign's characters are characters, wherever listed.
+  { match: 'GET /api/campaigns/:campaignId/characters', outcome: 'characters' },
+
   { match: 'GET /api/campaigns/:campaignId/export', outcome: 'campaign-archives' },
   // Reads an archive and says what importing it would bring; stores nothing.
   { match: 'POST /api/campaigns/import/preview', outcome: 'campaign-archives', readOnly: true },
   { match: 'POST /api/campaigns/import', outcome: 'campaign-archives' },
-  { match: '/api/campaigns/:campaignId/maps/**', outcome: 'maps' },
-  { match: '/api/campaigns/:campaignId/creatures/**', outcome: 'creatures' },
-  { match: '/api/campaigns/:campaignId/token-templates/**', outcome: 'creatures' },
-  { match: '/api/campaigns/:campaignId/notes/**', outcome: 'notes' },
-  { match: '/api/campaigns/left/:campaignId/notes/**', outcome: 'notes' },
-  { match: '/api/campaigns/:campaignId/macros/**', outcome: 'campaigns' },
-  { match: '/api/campaigns/:campaignId/documents/**', outcome: 'documents' },
-  { match: '/api/assets/documents/**', outcome: 'documents' },
-  // The sheets of a campaign's characters are characters, wherever listed.
-  { match: 'GET /api/campaigns/:campaignId/characters', outcome: 'characters' },
-  { match: '/api/campaigns/**', outcome: 'campaigns' },
-  { match: '/api/invitations/**', outcome: 'campaigns' },
+
+  { match: 'GET /api/campaigns/:campaignId/maps', outcome: 'maps' },
+  { match: 'POST /api/campaigns/:campaignId/maps', outcome: 'maps' },
+  { match: 'POST /api/campaigns/:campaignId/maps/import-uvtt', outcome: 'maps' },
+  { match: 'GET /api/campaigns/:campaignId/maps/:id', outcome: 'maps' },
+  { match: 'PUT /api/campaigns/:campaignId/maps/:id', outcome: 'maps' },
+  { match: 'DELETE /api/campaigns/:campaignId/maps/:id', outcome: 'maps' },
+  { match: 'GET /api/campaigns/:campaignId/maps/:id/export-uvtt', outcome: 'maps' },
+  { match: 'PUT /api/campaigns/:campaignId/maps/:id/set-current', outcome: 'maps' },
+  { match: 'POST /api/campaigns/:campaignId/maps/:id/tokens', outcome: 'maps' },
+  { match: 'POST /api/campaigns/:campaignId/maps/:id/tokens/move', outcome: 'maps' },
+  { match: 'PUT /api/campaigns/:campaignId/maps/:id/tokens/:tokenId', outcome: 'maps' },
+  { match: 'DELETE /api/campaigns/:campaignId/maps/:id/tokens/:tokenId', outcome: 'maps' },
+  { match: 'GET /api/campaigns/:campaignId/maps/:id/walls', outcome: 'maps' },
+  { match: 'PUT /api/campaigns/:campaignId/maps/:id/walls', outcome: 'maps' },
+  { match: 'POST /api/campaigns/:campaignId/maps/:id/walls', outcome: 'maps' },
+  { match: 'POST /api/campaigns/:campaignId/maps/:id/walls/batch', outcome: 'maps' },
+  { match: 'PATCH /api/campaigns/:campaignId/maps/:id/walls/:sid', outcome: 'maps' },
+  { match: 'DELETE /api/campaigns/:campaignId/maps/:id/walls/:sid', outcome: 'maps' },
+  { match: 'GET /api/campaigns/:campaignId/maps/:id/drawings', outcome: 'maps' },
+  { match: 'GET /api/campaigns/:campaignId/maps/:id/lights', outcome: 'maps' },
+  { match: 'PUT /api/campaigns/:campaignId/maps/:id/lights', outcome: 'maps' },
+  { match: 'POST /api/campaigns/:campaignId/maps/:id/lights', outcome: 'maps' },
+  { match: 'PATCH /api/campaigns/:campaignId/maps/:id/lights/:lightId', outcome: 'maps' },
+  { match: 'DELETE /api/campaigns/:campaignId/maps/:id/lights/:lightId', outcome: 'maps' },
+  { match: 'GET /api/campaigns/:campaignId/maps/:id/fog', outcome: 'maps' },
+  { match: 'POST /api/campaigns/:campaignId/maps/:id/fog/operation', outcome: 'maps' },
+  { match: 'PUT /api/campaigns/:campaignId/maps/:id/lighting', outcome: 'maps' },
+
+  { match: 'GET /api/campaigns/:campaignId/notes', outcome: 'notes' },
+  { match: 'POST /api/campaigns/:campaignId/notes', outcome: 'notes' },
+  { match: 'GET /api/campaigns/:campaignId/notes/:noteId', outcome: 'notes' },
+  { match: 'PUT /api/campaigns/:campaignId/notes/:noteId', outcome: 'notes' },
+  { match: 'DELETE /api/campaigns/:campaignId/notes/:noteId', outcome: 'notes' },
+  { match: 'GET /api/campaigns/left/:campaignId/notes', outcome: 'notes' },
+  { match: 'GET /api/campaigns/left/:campaignId/notes/:noteId', outcome: 'notes' },
+
+  { match: 'GET /api/campaigns/:campaignId/documents', outcome: 'documents' },
+  { match: 'POST /api/campaigns/:campaignId/documents', outcome: 'documents' },
+  { match: 'DELETE /api/campaigns/:campaignId/documents/:assetId', outcome: 'documents' },
+  { match: 'POST /api/assets/documents', outcome: 'documents' },
+  { match: 'GET /api/assets/documents/:id', outcome: 'documents' },
+  { match: 'PUT /api/assets/documents/:id/content', outcome: 'documents' },
+
+  { match: 'GET /api/campaigns/:campaignId/creatures', outcome: 'creatures' },
+  { match: 'POST /api/campaigns/:campaignId/creatures', outcome: 'creatures' },
+  { match: 'GET /api/campaigns/:campaignId/creatures/seed/status', outcome: 'creatures' },
+  { match: 'POST /api/campaigns/:campaignId/creatures/seed', outcome: 'creatures' },
+  { match: 'GET /api/campaigns/:campaignId/creatures/favorites/list', outcome: 'creatures' },
+  { match: 'GET /api/campaigns/:campaignId/creatures/:creatureId', outcome: 'creatures' },
+  { match: 'PUT /api/campaigns/:campaignId/creatures/:creatureId', outcome: 'creatures' },
+  { match: 'DELETE /api/campaigns/:campaignId/creatures/:creatureId', outcome: 'creatures' },
+  { match: 'POST /api/campaigns/:campaignId/creatures/:creatureId/duplicate', outcome: 'creatures' },
+  { match: 'POST /api/campaigns/:campaignId/creatures/:creatureId/favorite', outcome: 'creatures' },
+  { match: 'GET /api/campaigns/:campaignId/token-templates', outcome: 'creatures' },
+  { match: 'POST /api/campaigns/:campaignId/token-templates', outcome: 'creatures' },
+  { match: 'POST /api/campaigns/:campaignId/token-templates/from-token', outcome: 'creatures' },
+  { match: 'GET /api/campaigns/:campaignId/token-templates/:id', outcome: 'creatures' },
+  { match: 'PUT /api/campaigns/:campaignId/token-templates/:id', outcome: 'creatures' },
+  { match: 'DELETE /api/campaigns/:campaignId/token-templates/:id', outcome: 'creatures' },
+  { match: 'POST /api/campaigns/:campaignId/token-templates/:id/copy-to/:targetCampaignId', outcome: 'creatures' },
 
   // ── Characters ──
-  { match: '/api/characters/**', outcome: 'characters' },
-  { match: '/api/character-templates/**', outcome: 'characters' },
+  { match: 'GET /api/characters', outcome: 'characters' },
+  { match: 'POST /api/characters', outcome: 'characters' },
+  { match: 'GET /api/characters/templates/:gameSystem/:templateName', outcome: 'characters' },
+  { match: 'GET /api/characters/:id', outcome: 'characters' },
+  { match: 'PUT /api/characters/:id', outcome: 'characters' },
+  { match: 'DELETE /api/characters/:id', outcome: 'characters' },
+  { match: 'GET /api/characters/:id/validate', outcome: 'characters' },
+  { match: 'POST /api/characters/:id/assign', outcome: 'characters' },
+  { match: 'POST /api/characters/:id/copy', outcome: 'characters' },
+  { match: 'GET /api/character-templates', outcome: 'characters' },
+  { match: 'POST /api/character-templates', outcome: 'characters' },
+  { match: 'GET /api/character-templates/:id', outcome: 'characters' },
+  { match: 'PUT /api/character-templates/:id', outcome: 'characters' },
+  { match: 'DELETE /api/character-templates/:id', outcome: 'characters' },
+  // The game systems a sheet can be on, and an installed one's definition,
+  // which reading or making a character on it needs.
+  { match: 'GET /api/game-systems', outcome: 'characters' },
+  { match: 'GET /api/game-systems/:id/definition', outcome: 'characters' },
 
   // ── The asset library ──
-  { match: '/api/assets/**', outcome: 'assets' },
+  { match: 'GET /api/assets', outcome: 'assets' },
+  { match: 'POST /api/assets/upload', outcome: 'assets' },
+  { match: 'GET /api/assets/:id', outcome: 'assets' },
+  { match: 'DELETE /api/assets/:id', outcome: 'assets' },
+  { match: 'GET /api/assets/:id/download', outcome: 'assets' },
+  { match: 'PUT /api/assets/:id/picture', outcome: 'assets' },
+  { match: 'PATCH /api/assets/:id/scope', outcome: 'assets' },
+  { match: 'GET /api/assets/maps/:id', outcome: 'assets' },
+  { match: 'GET /api/assets/maps/:id/thumbnail', outcome: 'assets' },
+  { match: 'GET /api/assets/tokens/:id', outcome: 'assets' },
+  { match: 'GET /api/assets/tokens/:id/thumbnail', outcome: 'assets' },
+  { match: 'GET /api/assets/audio/:id', outcome: 'assets' },
+  { match: 'GET /api/assets/avatars/:userId', outcome: 'assets' },
 ];
+
+/** Whether a rule names more than one route: only an exclusion may. */
+export function namesManyRoutes(rule: RouteRule): boolean {
+  return !rule.match.includes(' ') || rule.match.endsWith('/**');
+}
 
 function ruleMatches(rule: RouteRule, method: string, path: string): boolean {
   let pattern = rule.match;
@@ -190,6 +332,9 @@ function ruleMatches(rule: RouteRule, method: string, path: string): boolean {
     if (pattern.slice(0, space) !== method) return false;
     pattern = pattern.slice(space + 1);
   }
+  // A rule a key may use names its route alone (namesManyRoutes); a broader
+  // one placing a route would let a new route in unseen.
+  if (rule.outcome !== EXCLUDED && namesManyRoutes(rule)) return false;
   if (pattern.endsWith('/**')) {
     const base = pattern.slice(0, -3);
     return path === base || path.startsWith(`${base}/`);

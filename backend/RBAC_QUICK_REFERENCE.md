@@ -473,16 +473,21 @@ as for the owner's own sign-in. On top of that, the route gate in
 `middleware/apiKeys.ts` places each route under one permission
 (`ROUTE_RULES` in `services/apiKeyPermissions.ts`) and refuses a key without
 the level it needs (Read for `GET`, Read and Write otherwise), and refuses
-every route no rule names. A new route therefore answers 403 to every key until
-someone adds its rule, and `src/routes/__tests__/apiKeyRoutes.e2e.test.ts` fails
-until they do.
+every route no rule names. A route a key may use is named by its own method and
+path; only an exclusion may cover a whole prefix. A new route therefore answers
+403 to every key until someone adds its rule.
+`src/routes/__tests__/apiKeyRoutes.e2e.test.ts` pins every route's permission
+and level, or its exclusion, in `PLACEMENTS`, and fails for a new route until
+its line is added there, and for a changed rule until its line is changed.
 
 Never with a key, whatever it holds: `/api/auth/*`, `/api/setup/*`,
 `/api/api-keys/*` (whose router also refuses a key itself), `/api/config`,
 `/health`, `/api/admin/users/*`, `POST /api/users/:id/reset-password`,
-`POST /api/users/:id/send-reset-link`, `POST /api/admin/backups/restore` and
+`POST /api/users/:id/send-reset-link`, `POST /api/admin/backups/restore`,
 `GET /api/admin/backups/:filename/download` (a backup holds every password
-hash). `*` floors every permission but the administration ones.
+hash), every `/api/admin/game-systems` route, `POST /api/campaigns/import/game-system`,
+and the discards `DELETE /api/characters/:id/retired/:partId` and
+`DELETE /api/character-templates/:id/retired/:partId`. `*` floors every permission but the administration ones.
 
 A route a key may use that also holds a change only a person may make calls
 `assertSignedInSession(req, res)` before making it, and returns if that

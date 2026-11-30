@@ -47,9 +47,12 @@ info:
     `/api/config`, `/health`, the admin routes that set or send someone's
     credentials (`/api/admin/users/*`, `POST /api/users/{id}/reset-password`,
     `POST /api/users/{id}/send-reset-link`), `POST
-    /api/admin/backups/restore`, and a backup's download, which holds every
-    password hash and MFA secret: 403 `API keys cannot be used for this
-    endpoint`. `*` in a key's permissions floors every permission except the
+    /api/admin/backups/restore`, a backup's download, which holds every
+    password hash and MFA secret, every `/api/admin/game-systems` route, `POST
+    /api/campaigns/import/game-system`, and the discards `DELETE
+    .../retired/{partId}`: 403 `API keys cannot be used for this endpoint`.
+    Every other route is placed by its own method and path, and a route no
+    rule names is refused to every key. `*` in a key's permissions floors every permission except the
     administration ones, which are granted one by one. A route the key lacks the level for answers 403 `This API key
     needs read access to maps (it has none)`. Inside routes a key may use, a
     change to an email address, a role, a permission flag, the registration

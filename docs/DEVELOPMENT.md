@@ -784,6 +784,19 @@ Some of those deserve a note:
   fails when a test file sends a request to a route still listed in
   `UNTESTED`, so the list cannot go on claiming a gap that has closed. Add a
   new route's test, then its line in `TESTED`.
+- **Every route is placed for API keys.** `ROUTE_RULES` in
+  `backend/src/services/apiKeyPermissions.ts` names each route a key may use
+  by its method and path, with its permission; a route it does not name is
+  refused to every key. `backend/src/routes/__tests__/apiKeyRoutes.e2e.test.ts`
+  pins every route's permission and level, or its exclusion, in `PLACEMENTS`
+  and fails until a new route has both its rule and its line. Exclude
+  anything that signs in, sets credentials, changes the whole instance or
+  converts stored data.
+- **The API key gate rides on Express's route dispatch.**
+  `installApiKeyRouteGate` in `backend/src/middleware/apiKeys.ts` wraps
+  `Route.prototype.dispatch`. After upgrading `express` or `router`, run
+  `apiKeyRoutes.e2e.test.ts`: it sends a key to every route and fails if the
+  gate no longer runs.
 - **The route tests read Express's router stack through one helper.**
   `backend/src/__tests__/helpers/routeInventory.ts` walks `app.router.stack`
   for the route inventory, the limiter wiring, the campaign role guards, the
