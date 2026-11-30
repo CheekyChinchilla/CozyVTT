@@ -16546,37 +16546,54 @@ components:
           description: Parts the file has and the installed package has not.
           items:
             type: object
-            required: [id, type]
+            required: [id, type, label, section]
             properties:
               id:
                 type: string
               type:
                 $ref: '#/components/schemas/GameSystemPackagePartType'
+              label:
+                type: string
+                description: What the sheet shows for the part (a section's title), as the file writes it.
+              section:
+                type: string
+                nullable: true
+                description: The title of the group the part is in; null for a section of its own.
         removed:
           type: array
-          description: Parts the installed package has and the file has not.
+          description: Parts the installed package has and the file has not, labelled as the installed package labels them.
           items:
             type: object
-            required: [id, type, stored]
+            required: [id, type, label, section, stored]
             properties:
               id:
                 type: string
               type:
                 $ref: '#/components/schemas/GameSystemPackagePartType'
+              label:
+                type: string
+              section:
+                type: string
+                nullable: true
               stored:
                 type: boolean
                 description: False for a computed field, which a sheet holds no value for.
         changed:
           type: array
-          description: Parts of both whose stored shape differs, with the installed type.
+          description: Parts of both whose stored shape differs, with the installed type and the file's label.
           items:
             type: object
-            required: [id, type, changes]
+            required: [id, type, label, section, changes]
             properties:
               id:
                 type: string
               type:
                 $ref: '#/components/schemas/GameSystemPackagePartType'
+              label:
+                type: string
+              section:
+                type: string
+                nullable: true
               changes:
                 type: array
                 items:
@@ -16585,19 +16602,25 @@ components:
                   description: >-
                     `type`: another type (`from`, `to`). `nameField`: a text
                     that is now the character's name. `bounds`: a number
-                    with narrower bounds, or one that must now be whole.
-                    `optionsRemoved`: choices taken from a select
-                    (`options`). `resourceParts`: a resource that stores its
+                    with narrower bounds, or one that must now be whole;
+                    `min` and `max` are what the file gives (left out where
+                    it gives none) and `integer` whether the number must be
+                    whole. `optionsRemoved`: choices taken from a select
+                    (`options`, each `{ id, label }` as the installed
+                    package labels it). `resourceParts`: a resource that stores its
                     maximum or temporary points where it did not (`gained`)
                     or no longer does (`lost`). `checkableRemoved`: a list
                     whose entries can no longer be ticked. `tableRows`: a
                     table whose rows change between fixed and free (`from`,
                     `to`). `columnsRemoved`: columns a table no longer
-                    stores (`columns`). `columnType`: a column of another
-                    type (`column`, `from`, `to`). `rowsRemoved`: fixed rows
-                    taken from a table (`rows`). `bounds` and
-                    `optionsRemoved` carry `column` when they are about a
-                    table's column.
+                    stores (`columns`, each `{ id, label }`). `columnType`:
+                    a column of another type (`column`, `from`, `to`).
+                    `rowsRemoved`: fixed rows taken from a table (`rows`,
+                    each `{ id, label }`, the label being the texts of the
+                    table's label columns joined by a space). `bounds`,
+                    `optionsRemoved` and `columnType` carry `column`
+                    (`{ id, label }`) when they are about a table's
+                    column.
                   properties:
                     kind:
                       type: string
@@ -16607,19 +16630,25 @@ components:
                     to:
                       type: string
                     column:
-                      type: string
+                      $ref: '#/components/schemas/GameSystemPackageNamed'
+                    min:
+                      type: number
+                    max:
+                      type: number
+                    integer:
+                      type: boolean
                     options:
                       type: array
                       items:
-                        type: string
+                        $ref: '#/components/schemas/GameSystemPackageNamed'
                     columns:
                       type: array
                       items:
-                        type: string
+                        $ref: '#/components/schemas/GameSystemPackageNamed'
                     rows:
                       type: array
                       items:
-                        type: string
+                        $ref: '#/components/schemas/GameSystemPackageNamed'
                     gained:
                       type: array
                       items:
@@ -16634,15 +16663,22 @@ components:
           type: array
           description: >-
             Parts of both that only the GM reads under the file (`gmOnly:
-            true`), or that everyone would read (`false`). Nothing stored
-            changes. The second holds an update back while a character or a
-            character template is on the system; the first never does.
+            true`), or that everyone would read (`false`). Nothing is
+            stored differently by the first. The second moves what the GM
+            wrote there to the sheet's `retired` record as the GM's, and the
+            part starts empty. Each entry names the part by its `label`,
+            from the file, and the `section` it is in.
           items:
             type: object
-            required: [id, gmOnly]
+            required: [id, label, section, gmOnly]
             properties:
               id:
                 type: string
+              label:
+                type: string
+              section:
+                type: string
+                nullable: true
               gmOnly:
                 type: boolean
         creatures:
@@ -16652,9 +16688,9 @@ components:
             block, whose values a stat block keeps), each entry shaped as in
             the list of the same name above. A block the file adds gives
             each of its parts as added; one it takes away, each as removed.
-            A removed or changed part here holds an update back while a
-            creature template, token template or token carries a stat block
-            labelled with the system, or a creature template's row names it.
+            An update goes through while creatures carry the system: the
+            values a removed or changed part cannot keep are written into
+            the creature's notes and traits.
           required: [added, removed, changed]
           properties:
             added:
@@ -16669,6 +16705,16 @@ components:
               type: array
               items:
                 type: object
+
+    GameSystemPackageNamed:
+      type: object
+      description: A choice, a column or a row, by the id a sheet stores it under and the label the sheet shows for it.
+      required: [id, label]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
 
     GameSystemPackagePartType:
       type: string

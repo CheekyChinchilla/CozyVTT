@@ -12,7 +12,7 @@ import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { sheetSchemaOf, buildCreatureValuesSchema } from '../packageSchema';
 import {
-  changesStoredCreatures, changesStoredSheets, packageChanges, type PackageChangeReport, type StoredShapeChange,
+  changesStoredCreatures, changesStoredSheets, packageChanges, type PackageChangeReport, type PackageNamed, type StoredShapeChange,
 } from '../packageChanges';
 
 type Json = { [key: string]: JsonValue };
@@ -96,6 +96,9 @@ function altered(from: SystemPackage, to: SystemPackage, sheet: unknown): boolea
   return !next.success || !isDeepStrictEqual(next.data, old.data);
 }
 
+/** A choice, a column or a row, as the report names it. */
+const named = (id: string, label: string): PackageNamed => ({ id, label });
+
 const changesOf = (report: PackageChangeReport, id: string): StoredShapeChange[] => report.changed.find((entry) => entry.id === id)?.changes ?? [];
 
 describe('an update that changes nothing a sheet stores', () => {
@@ -178,14 +181,18 @@ describe('an update that changes nothing a sheet stores', () => {
       (sections(pkg)[0].fields as Json[]).push({ id: 'grit_third', label: 'A third', type: 'computed', formula: 'floor(grit / 3)' });
       sections(pkg).push({ id: 'oaths', type: 'list', title: 'Oaths' });
     }));
-    expect(report.added).toEqual([{ id: 'berth', type: 'text' }, { id: 'grit_third', type: 'computed' }, { id: 'oaths', type: 'list' }]);
+    expect(report.added).toEqual([
+      { id: 'berth', type: 'text', label: 'Berth', section: 'Identity' },
+      { id: 'grit_third', type: 'computed', label: 'A third', section: 'Identity' },
+      { id: 'oaths', type: 'list', label: 'Oaths', section: null },
+    ]);
     expect(changesStoredSheets(report)).toBe(false);
   });
 
   it('a computed field taken away loses nothing stored, and is listed as such', () => {
     const after = packageWith((pkg) => remove(pkg, 'strain_level'));
     const report = packageChanges(before, after);
-    expect(report.removed).toEqual([{ id: 'strain_level', type: 'computed', stored: false }]);
+    expect(report.removed).toEqual([{ id: 'strain_level', type: 'computed', label: 'How it shows', section: 'Wear', stored: false }]);
     expect(changesStoredSheets(report)).toBe(false);
     expect(altered(before, after, filled)).toBe(false);
   });
@@ -196,16 +203,19 @@ describe('an update that changes nothing a sheet stores', () => {
       part(pkg, 'debts').gmOnly = true;
       part(pkg, 'cargo').gmOnly = false;
     }));
-    expect(report.gmOnlyChanged).toEqual([{ id: 'debts', gmOnly: true }, { id: 'gm_notes', gmOnly: false }]);
+    expect(report.gmOnlyChanged).toEqual([
+      { id: 'debts', label: 'Debts', section: 'Wear', gmOnly: true },
+      { id: 'gm_notes', label: "GM's notes", section: null, gmOnly: false },
+    ]);
     expect(changesStoredSheets(report)).toBe(false);
   });
 
   it('names a part of the GM\'s that everyone now reads, and a part made the GM\'s, each once', () => {
     const opened = packageChanges(before, packageWith((pkg) => { delete part(pkg, 'gm_notes').gmOnly; }));
-    expect(opened.gmOnlyChanged).toEqual([{ id: 'gm_notes', gmOnly: false }]);
+    expect(opened.gmOnlyChanged).toEqual([{ id: 'gm_notes', label: "GM's notes", section: null, gmOnly: false }]);
 
     const closed = packageChanges(before, packageWith((pkg) => { part(pkg, 'debts').gmOnly = true; }));
-    expect(closed.gmOnlyChanged).toEqual([{ id: 'debts', gmOnly: true }]);
+    expect(closed.gmOnlyChanged).toEqual([{ id: 'debts', label: 'Debts', section: 'Wear', gmOnly: true }]);
     expect(packageChanges(before, before).gmOnlyChanged).toEqual([]);
   });
 });
@@ -215,7 +225,7 @@ describe('a part taken away', () => {
   it.each(['motto', 'veteran', 'luck', 'debts', 'tools', 'cargo', 'story', 'gm_notes', 'trades'])('%s: its value would be dropped, and the report names it', (id) => {
     const after = packageWith((pkg) => remove(pkg, id));
     const report = packageChanges(before, after);
-    expect(report.removed).toEqual([{ id, type: part(exampleCopy(), id).type, stored: true }]);
+    expect(report.removed).toEqual([expect.objectContaining({ id, type: part(exampleCopy(), id).type, stored: true })]);
     expect(changesStoredSheets(report)).toBe(true);
     expect(altered(before, after, { [id]: (filled as Record<string, unknown>)[id] })).toBe(true);
   });
@@ -301,35 +311,35 @@ describe('a part whose stored shape changes', () => {
         pkg.presets = [];
       },
       id: 'calling',
-      changes: [{ kind: 'optionsRemoved', options: ['pilot'] }],
+      changes: [{ kind: 'optionsRemoved', options: [named('pilot', 'Pilot')] }],
       witness: { calling: 'pilot' },
     },
     {
       name: 'a higher lowest number',
       change: (pkg) => { part(pkg, 'luck').min = 5; },
       id: 'luck',
-      changes: [{ kind: 'bounds' }],
+      changes: [{ kind: 'bounds', min: 5, max: 99, integer: true }],
       witness: { luck: 4 },
     },
     {
       name: 'a lower highest number',
       change: (pkg) => { part(pkg, 'luck').max = 50; },
       id: 'luck',
-      changes: [{ kind: 'bounds' }],
+      changes: [{ kind: 'bounds', min: 0, max: 50, integer: true }],
       witness: { luck: 51 },
     },
     {
       name: 'a highest number where there was none',
       change: (pkg) => { column(pkg, 'tools', 'edge').max = 10; },
       id: 'tools',
-      changes: [{ kind: 'bounds', column: 'edge' }],
+      changes: [{ kind: 'bounds', column: named('edge', 'Edge'), min: 0, max: 10, integer: true }],
       witness: { tools: [{ id: 'row-a', edge: 20 }] },
     },
     {
       name: 'a number that must now be whole',
       change: (pkg) => { part(pkg, 'nerve').integer = true; },
       id: 'nerve',
-      changes: [{ kind: 'bounds' }],
+      changes: [{ kind: 'bounds', min: 1, max: 99, integer: true }],
       witness: { nerve: 55.5 },
     },
     {
@@ -357,7 +367,7 @@ describe('a part whose stored shape changes', () => {
       name: 'a column taken from a table',
       change: (pkg) => { const columns = part(pkg, 'tools').columns as Json[]; columns.splice(columns.indexOf(column(pkg, 'tools', 'tool')), 1); },
       id: 'tools',
-      changes: [{ kind: 'columnsRemoved', columns: ['tool'] }],
+      changes: [{ kind: 'columnsRemoved', columns: [named('tool', 'Tool')] }],
       witness: { tools: [{ id: 'row-a', tool: 'Sounding line' }] },
     },
     {
@@ -367,28 +377,28 @@ describe('a part whose stored shape changes', () => {
         for (const row of part(pkg, 'trades').fixedRows as Json[]) (row.labels as Json).practised = 'Yes';
       },
       id: 'trades',
-      changes: [{ kind: 'columnsRemoved', columns: ['practised'] }],
+      changes: [{ kind: 'columnsRemoved', columns: [named('practised', 'Practised')] }],
       witness: { trades: { caulk: { practised: true } } },
     },
     {
       name: 'a column of another type',
       change: (pkg) => { column(pkg, 'tools', 'tool').type = 'boolean'; },
       id: 'tools',
-      changes: [{ kind: 'columnType', column: 'tool', from: 'text', to: 'boolean' }],
+      changes: [{ kind: 'columnType', column: named('tool', 'Tool'), from: 'text', to: 'boolean' }],
       witness: { tools: [{ id: 'row-a', tool: 'Sounding line' }] },
     },
     {
       name: 'an option taken from a column',
       change: (pkg) => { (column(pkg, 'tools', 'condition').options as Json[]).shift(); },
       id: 'tools',
-      changes: [{ kind: 'optionsRemoved', options: ['worn'], column: 'condition' }],
+      changes: [{ kind: 'optionsRemoved', options: [named('worn', 'Worn')], column: named('condition', 'Condition') }],
       witness: { tools: [{ id: 'row-a', condition: 'worn' }] },
     },
     {
       name: 'a row taken from a table',
       change: (pkg) => { (part(pkg, 'trades').fixedRows as Json[]).pop(); },
       id: 'trades',
-      changes: [{ kind: 'rowsRemoved', rows: ['swim'] }],
+      changes: [{ kind: 'rowsRemoved', rows: [named('swim', 'Swim')] }],
       witness: { trades: { swim: { value: 99 } } },
     },
     {
@@ -436,6 +446,33 @@ describe('a part whose stored shape changes', () => {
     expect(altered(withBoth, before, { strain: { current: 2, temporary: 3 } })).toBe(true);
   });
 
+  it('a resource that no longer goes below zero says what it now takes: whole numbers from 0', () => {
+    const belowZero = packageWith((pkg) => { part(pkg, 'stamina').belowZero = true; });
+    const report = packageChanges(belowZero, before);
+    expect(report.changed).toEqual([{
+      id: 'stamina', type: 'resource', label: 'Stamina', section: null, changes: [{ kind: 'bounds', min: 0, integer: true }],
+    }]);
+  });
+
+  it('a number with no bounds of its own that must now be whole says only that', () => {
+    const after = packageWith((pkg) => { const found = part(pkg, 'nerve'); delete found.min; delete found.max; found.integer = true; });
+    const loose = packageWith((pkg) => { const found = part(pkg, 'nerve'); delete found.min; delete found.max; });
+    expect(changesOf(packageChanges(loose, after), 'nerve')).toEqual([{ kind: 'bounds', integer: true }]);
+  });
+
+  it('names a row taken away by the texts of every label column', () => {
+    const grouped = (pkg: Json) => {
+      const trades = part(pkg, 'trades');
+      (trades.columns as Json[]).unshift({ id: 'group', label: 'Group', type: 'label' });
+      for (const row of trades.fixedRows as Json[]) (row.labels as Json).group = 'Deck';
+    };
+    const report = packageChanges(
+      packageWith(grouped),
+      packageWith((pkg) => { grouped(pkg); (part(pkg, 'trades').fixedRows as Json[]).splice(1, 2); }),
+    );
+    expect(changesOf(report, 'trades')).toEqual([{ kind: 'rowsRemoved', rows: [named('rig', 'Deck Rig'), named('haggle', 'Deck Haggle')] }]);
+  });
+
   it('names every change of one part, and every part changed', () => {
     const after = packageWith((pkg) => {
       const columns = part(pkg, 'tools').columns as Json[];
@@ -446,14 +483,16 @@ describe('a part whose stored shape changes', () => {
     });
     const report = packageChanges(before, after);
     expect(report.changed).toEqual([
-      { id: 'luck', type: 'number', changes: [{ kind: 'bounds' }] },
+      { id: 'luck', type: 'number', label: 'Luck', section: 'Wear', changes: [{ kind: 'bounds', min: 0, max: 50, integer: true }] },
       {
         id: 'tools',
         type: 'table',
+        label: 'Tools',
+        section: null,
         changes: [
-          { kind: 'columnsRemoved', columns: ['tool'] },
-          { kind: 'optionsRemoved', options: ['worn'], column: 'condition' },
-          { kind: 'bounds', column: 'edge' },
+          { kind: 'columnsRemoved', columns: [named('tool', 'Tool')] },
+          { kind: 'optionsRemoved', options: [named('worn', 'Worn')], column: named('condition', 'Condition') },
+          { kind: 'bounds', column: named('edge', 'Edge'), min: 0, max: 10, integer: true },
         ],
       },
     ]);
@@ -471,7 +510,7 @@ describe('a part whose stored shape changes', () => {
 
     const report = packageChanges(odd, before);
     expect(report.removed.map((entry) => entry.id)).toEqual(['constructor', '__proto__']);
-    expect(changesOf(report, 'calling')).toEqual([{ kind: 'optionsRemoved', options: ['valueOf', 'hasOwnProperty'] }]);
+    expect(changesOf(report, 'calling')).toEqual([{ kind: 'optionsRemoved', options: [named('valueOf', 'Worth'), named('hasOwnProperty', 'Owned')] }]);
     expect(packageChanges(before, odd).added.map((entry) => entry.id)).toEqual(['constructor', '__proto__']);
   });
 });
@@ -544,18 +583,18 @@ describe('the parts of a creature', () => {
     const report = packageChanges(before, packageWith((pkg) => {
       (creatureSections(pkg)[0].fields as Json[]).push({ id: 'motto', label: 'Motto', type: 'text' });
     }));
-    expect(report.creatures.added).toEqual([{ id: 'motto', type: 'text' }]);
+    expect(report.creatures.added).toEqual([{ id: 'motto', type: 'text', label: 'Motto', section: 'Makings' }]);
     expect(report.added).toEqual([]);
     expect(changesStoredCreatures(report)).toBe(false);
   });
 
   it.each<[string, (pkg: Json) => void, string, StoredShapeChange[] | 'removed']>([
     ['a table taken away', (pkg) => { creatures(pkg).sections = [creatureSections(pkg)[0]]; }, 'knacks', 'removed'],
-    ['a number whose highest is lower', (pkg) => { creaturePart(pkg, 'grit').max = 50; }, 'grit', [{ kind: 'bounds' }]],
-    ['a choice taken away', (pkg) => { creaturePart(pkg, 'temper').options = [{ id: 'calm', label: 'Calm' }]; }, 'temper', [{ kind: 'optionsRemoved', options: ['wild'] }]],
+    ['a number whose highest is lower', (pkg) => { creaturePart(pkg, 'grit').max = 50; }, 'grit', [{ kind: 'bounds', min: 1, max: 50, integer: true }]],
+    ['a choice taken away', (pkg) => { creaturePart(pkg, 'temper').options = [{ id: 'calm', label: 'Calm' }]; }, 'temper', [{ kind: 'optionsRemoved', options: [named('wild', 'Wild')] }]],
     ['a part of another kind', (pkg) => { creaturePart(pkg, 'temper').type = 'number'; delete creaturePart(pkg, 'temper').options; }, 'temper', [{ kind: 'type', from: 'select', to: 'number' }]],
-    ['a column taken away', (pkg) => { creaturePart(pkg, 'knacks').columns = [creatureColumn(pkg, 'value')]; }, 'knacks', [{ kind: 'columnsRemoved', columns: ['knack_name'] }]],
-    ['a column of another kind', (pkg) => { Object.assign(creatureColumn(pkg, 'knack_name'), { type: 'number' }); }, 'knacks', [{ kind: 'columnType', column: 'knack_name', from: 'text', to: 'number' }]],
+    ['a column taken away', (pkg) => { creaturePart(pkg, 'knacks').columns = [creatureColumn(pkg, 'value')]; }, 'knacks', [{ kind: 'columnsRemoved', columns: [named('knack_name', 'Knack')] }]],
+    ['a column of another kind', (pkg) => { Object.assign(creatureColumn(pkg, 'knack_name'), { type: 'number' }); }, 'knacks', [{ kind: 'columnType', column: named('knack_name', 'Knack'), from: 'text', to: 'number' }]],
     ['rows that become the package\'s', (pkg) => {
       (creaturePart(pkg, 'knacks').columns as Json[]).unshift({ id: 'kind', label: 'Kind', type: 'label' });
       Object.assign(creaturePart(pkg, 'knacks'), { rows: 'fixed', fixedRows: [{ id: 'climb', labels: { kind: 'Climb' } }] });
@@ -563,8 +602,8 @@ describe('the parts of a creature', () => {
   ])('%s: a stored creature would be kept differently, and the report names it', (_name, change, id, expected) => {
     const after = packageWith((pkg) => { withTemper(pkg); change(pkg); });
     const report = packageChanges(tempered, after);
-    if (expected === 'removed') expect(report.creatures.removed).toEqual([{ id, type: 'table', stored: true }]);
-    else expect(report.creatures.changed).toEqual([{ id, type: creaturePart(exampleCopyWithTemper(), id).type, changes: expected }]);
+    if (expected === 'removed') expect(report.creatures.removed).toEqual([{ id, type: 'table', label: 'Knacks', section: null, stored: true }]);
+    else expect(report.creatures.changed).toEqual([expect.objectContaining({ id, type: creaturePart(exampleCopyWithTemper(), id).type, changes: expected })]);
     expect(changesStoredCreatures(report)).toBe(true);
     expect(changesStoredSheets(report)).toBe(false);
     expect(creatureAltered(tempered, after, values)).toBe(true);
@@ -579,11 +618,11 @@ describe('the parts of a creature', () => {
   it('a creatures block taken away takes every part of it away', () => {
     const report = packageChanges(before, packageWith((pkg) => { delete pkg.creatures; }));
     expect(report.creatures.removed).toEqual([
-      { id: 'grit', type: 'number', stored: true },
-      { id: 'knack', type: 'number', stored: true },
-      { id: 'nerve', type: 'number', stored: true },
-      { id: 'knack_tens', type: 'computed', stored: false },
-      { id: 'knacks', type: 'table', stored: true },
+      { id: 'grit', type: 'number', label: 'Grit', section: 'Makings', stored: true },
+      { id: 'knack', type: 'number', label: 'Knack', section: 'Makings', stored: true },
+      { id: 'nerve', type: 'number', label: 'Nerve', section: 'Makings', stored: true },
+      { id: 'knack_tens', type: 'computed', label: 'Quickness', section: 'Makings', stored: false },
+      { id: 'knacks', type: 'table', label: 'Knacks', section: null, stored: true },
     ]);
     expect(changesStoredCreatures(report)).toBe(true);
   });

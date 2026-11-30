@@ -132,19 +132,14 @@ export function ChangesFromInstalled({ installed, version, restoring = false }: 
   const moved = readRetiredValues(installed.retiredValues);
   const creatures = readCreaturesOnSystem({ ...installed });
   const creatureValues = readCreatureValues(installed.creatureValues);
-  // Parts only the GM read that this version opens, while characters may hold what the GM wrote there.
-  const gmOnlyOpened = changes !== null && installed.characters > 0 && changes.gmOnlyChanged.some((part) => !part.gmOnly);
   return (
     <section aria-label={restoring ? 'What restoring changes' : 'What this file changes'} className="space-y-2 text-xs">
       <p className="text-warm-gray wrap-anywhere">
         {`Installed: version ${installed.version ?? 'unknown'}. ${restoring ? 'Restoring' : 'This file'}: version ${version}.`}
       </p>
       {changes === null
-        ? <p className="text-stone-gray">The installed package cannot be read, so this file cannot be compared with it. Every value on a sheet that this version has no place for moves to Values no longer on the sheet, under its stored name, and every value a creature keeps that this version has no place for is written into the creature&apos;s notes, under its stored name.</p>
+        ? <p className="text-stone-gray">The installed version cannot be read, so this file cannot be compared with it. Every value a sheet holds that the new version has no place for moves to Values no longer on the sheet, and every such value a creature holds is written into its notes. Each is kept under the name it was stored by, as the old version is not there to give its label.</p>
         : <ChangeReport report={changes} />}
-      {gmOnlyOpened && (
-        <p className="text-stone-gray">Values characters hold in parts that only the GM could read until now move to Values no longer on the sheet, where only the GM sees them; those parts start empty for everyone.</p>
-      )}
       {moved !== null && movedSentences(moved).map((line) => <p key={line} className="text-stone-gray">{line}</p>)}
       {creatures !== null && <p className="text-stone-gray">{creaturesSentence(creatures)}</p>}
       {creatureValues !== null && creatureMovedSentences(creatureValues).map((line) => <p key={line} className="text-stone-gray">{line}</p>)}

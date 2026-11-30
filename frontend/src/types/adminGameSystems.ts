@@ -62,9 +62,18 @@ type SheetPart = PackageField | Exclude<PackageSection, { type: 'group' }>;
 /** The type a part is written with in the package. */
 export type PackagePartType = SheetPart['type'];
 
+/** A choice, a column or a row, by the id a sheet stores it under and the label the sheet shows for it. */
+export interface PackageNamed {
+  id: string;
+  label: string;
+}
+
+/** A part by its id, its type, what the sheet shows for it and the title of the group it is in (null for a section of its own). */
 export interface PackagePartRef {
   id: string;
   type: PackagePartType;
+  label: string;
+  section: string | null;
 }
 
 /** A part taken away. `stored` is false for a computed field, which a sheet never held a value for. */
@@ -76,14 +85,14 @@ export interface PackagePartRemoved extends PackagePartRef {
 export type StoredShapeChange =
   | { kind: 'type'; from: PackagePartType; to: PackagePartType }
   | { kind: 'nameField' }
-  | { kind: 'bounds'; column?: string }
-  | { kind: 'optionsRemoved'; options: string[]; column?: string }
+  | { kind: 'bounds'; column?: PackageNamed; min?: number; max?: number; integer: boolean }
+  | { kind: 'optionsRemoved'; options: PackageNamed[]; column?: PackageNamed }
   | { kind: 'resourceParts'; gained: string[]; lost: string[] }
   | { kind: 'checkableRemoved' }
   | { kind: 'tableRows'; from: 'fixed' | 'free'; to: 'fixed' | 'free' }
-  | { kind: 'columnsRemoved'; columns: string[] }
-  | { kind: 'columnType'; column: string; from: PackageColumn['type']; to: PackageColumn['type'] }
-  | { kind: 'rowsRemoved'; rows: string[] };
+  | { kind: 'columnsRemoved'; columns: PackageNamed[] }
+  | { kind: 'columnType'; column: PackageNamed; from: PackageColumn['type']; to: PackageColumn['type'] }
+  | { kind: 'rowsRemoved'; rows: PackageNamed[] };
 
 export interface PackagePartChanged extends PackagePartRef {
   changes: StoredShapeChange[];
@@ -99,7 +108,7 @@ export interface PackageChangeReport {
   added: PackagePartRef[];
   removed: PackagePartRemoved[];
   changed: PackagePartChanged[];
-  gmOnlyChanged: { id: string; gmOnly: boolean }[];
+  gmOnlyChanged: { id: string; label: string; section: string | null; gmOnly: boolean }[];
   creatures: CreaturePartsReport;
 }
 

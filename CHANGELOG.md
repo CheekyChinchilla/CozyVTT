@@ -65,7 +65,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **Campaigns, characters and creatures can be on an installed game system.** Its sheets roll at the table, showing each roll's target, and follow its hit points, initiative and conditions, and its creatures have stat blocks of its own. Campaign archives and character files of one import only where the package is installed and enabled, whichever version. See [The sheet of an installed game system](docs/PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
 
-- **An update of a game system package keeps every value its new version has no place for.** A character's go to **Values no longer on the sheet**, for the GM alone where a part only the GM read is opened to everyone, and a creature's into its notes. **Restore version** puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **An update of a game system package keeps every value its new version has no place for.** A character's go to **Values no longer on the sheet**, for the GM alone where a part only the GM read is opened to everyone, and a creature's into its notes. The preview says in plain words what each change does to the values. **Restore version** puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
 - **A game system in use can be removed without losing what is on it.** Its characters become Flexible sheets, what only the GM read becomes the GM's notes, and its campaigns and creatures go on with no game system. **Remove** lists every count first and asks for the package's id; it cannot be undone, so download a backup first. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 

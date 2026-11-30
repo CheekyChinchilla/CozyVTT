@@ -1534,7 +1534,7 @@ describe('what the administrator\'s game system routes answer, as the server wri
   const changes = read('backend/src/game-systems/packageChanges.ts');
   const service = read('backend/src/services/installedGameSystems.ts');
 
-  it.each(['PackagePartRef', 'PackageChangeReport'])('%s has the same fields on both sides', (name) => {
+  it.each(['PackageNamed', 'PackagePartRef', 'PackageChangeReport'])('%s has the same fields on both sides', (name) => {
     expect(interfaceFields(client, name)).toEqual(interfaceFields(changes, name));
   });
 

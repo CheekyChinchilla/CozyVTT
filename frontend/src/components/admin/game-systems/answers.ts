@@ -11,8 +11,8 @@
 
 import { apiErrorMessage } from '@/utils/errors';
 import type {
-  CreaturePartsReport, CreatureValueCounts, CreatureValueMoves, OverLimitSheet, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef,
-  PackagePartRemoved, RemovalCounts, RetiredValueCounts, SheetValueMoves, StoredShapeChange, HeavyAccount,
+  CreaturePartsReport, CreatureValueCounts, CreatureValueMoves, OverLimitSheet, PackageChangeReport, PackageIssue, PackageNamed, PackagePartChanged,
+  PackagePartRef, PackagePartRemoved, RemovalCounts, RetiredValueCounts, SheetValueMoves, StoredShapeChange, HeavyAccount,
 } from '@/types/adminGameSystems';
 
 /** The most issues a refusal lists (the server's PACKAGE_ISSUES_LISTED). */
@@ -58,9 +58,19 @@ export function readIssues(value: unknown): PackageIssue[] | null {
     .map(({ path, place, reason }) => ({ path, place: isText(place) ? place : '', reason }));
 }
 
+/** A part as sent. Its label is its id where the answer names none, so a part is never left out of what the administrator reads. */
 function partRef(value: unknown): PackagePartRef | null {
-  return isRecord(value) && isText(value.id) && isText(value.type) ? { id: value.id, type: value.type as PackagePartRef['type'] } : null;
+  if (!isRecord(value) || !isText(value.id) || !isText(value.type)) return null;
+  return { id: value.id, type: value.type as PackagePartRef['type'], label: isText(value.label) ? value.label : value.id, section: isText(value.section) ? value.section : null };
 }
+
+/** A choice, column or row as sent, named by its id where the answer gives no label. */
+function named(value: unknown): PackageNamed | null {
+  if (!isRecord(value) || !isText(value.id)) return null;
+  return { id: value.id, label: isText(value.label) ? value.label : value.id };
+}
+
+const nameds = (value: unknown): PackageNamed[] => (Array.isArray(value) ? value.flatMap((entry) => named(entry) ?? []) : []);
 
 /** Every kind of change to a part. A kind added to StoredShapeChange fails to compile until it is listed here and read below. */
 const SHAPE_CHANGE_KINDS: Record<StoredShapeChange['kind'], true> = {
@@ -74,7 +84,8 @@ const isShapeChangeKind = (kind: string): kind is StoredShapeChange['kind'] =>
 function shapeChange(value: unknown): StoredShapeChange | null {
   if (!isRecord(value) || !isText(value.kind) || !isShapeChangeKind(value.kind)) return null;
   const kind = value.kind;
-  const column = isText(value.column) ? { column: value.column } : {};
+  const column = named(value.column);
+  const inColumn = column === null ? {} : { column };
   switch (kind) {
     case 'type':
       return isText(value.from) && isText(value.to) ? { kind: 'type', from: value.from, to: value.to } as StoredShapeChange : null;
@@ -82,9 +93,15 @@ function shapeChange(value: unknown): StoredShapeChange | null {
     case 'checkableRemoved':
       return { kind };
     case 'bounds':
-      return { kind: 'bounds', ...column };
+      return {
+        kind: 'bounds',
+        ...inColumn,
+        ...(typeof value.min === 'number' ? { min: value.min } : {}),
+        ...(typeof value.max === 'number' ? { max: value.max } : {}),
+        integer: value.integer !== false,
+      };
     case 'optionsRemoved':
-      return { kind: 'optionsRemoved', options: texts(value.options), ...column };
+      return { kind: 'optionsRemoved', options: nameds(value.options), ...inColumn };
     case 'resourceParts':
       return { kind: 'resourceParts', gained: texts(value.gained), lost: texts(value.lost) };
     case 'tableRows': {
@@ -94,13 +111,13 @@ function shapeChange(value: unknown): StoredShapeChange | null {
       return from && to ? { kind: 'tableRows', from, to } : null;
     }
     case 'columnsRemoved':
-      return { kind: 'columnsRemoved', columns: texts(value.columns) };
+      return { kind: 'columnsRemoved', columns: nameds(value.columns) };
     case 'columnType':
-      return isText(value.column) && isText(value.from) && isText(value.to)
-        ? { kind: 'columnType', column: value.column, from: value.from, to: value.to } as StoredShapeChange
+      return column !== null && isText(value.from) && isText(value.to)
+        ? { kind: 'columnType', column, from: value.from, to: value.to } as StoredShapeChange
         : null;
     case 'rowsRemoved':
-      return { kind: 'rowsRemoved', rows: texts(value.rows) };
+      return { kind: 'rowsRemoved', rows: nameds(value.rows) };
     default: {
       const unread: never = kind;
       return unread;
@@ -129,7 +146,9 @@ function readParts(value: Record<string, unknown>): CreaturePartsReport {
 export function readChangeReport(value: unknown): PackageChangeReport | null {
   if (!isRecord(value)) return null;
   const gmOnlyChanged = list(value.gmOnlyChanged).flatMap((entry) =>
-    isRecord(entry) && isText(entry.id) && typeof entry.gmOnly === 'boolean' ? [{ id: entry.id, gmOnly: entry.gmOnly }] : []
+    isRecord(entry) && isText(entry.id) && typeof entry.gmOnly === 'boolean'
+      ? [{ id: entry.id, label: isText(entry.label) ? entry.label : entry.id, section: isText(entry.section) ? entry.section : null, gmOnly: entry.gmOnly }]
+      : []
   );
   const creatures = readParts(isRecord(value.creatures) ? value.creatures : {});
   return { ...readParts(value), gmOnlyChanged, creatures };

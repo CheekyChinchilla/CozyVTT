@@ -426,8 +426,8 @@ describe('POST /api/admin/game-systems/preview', () => {
       checksum: exampleChecksum(id),
       enabled: true,
       changes: {
-        added: [{ id: 'oaths', type: 'list' }],
-        removed: [{ id: 'motto', type: 'text', stored: true }],
+        added: [{ id: 'oaths', type: 'list', label: 'Oaths', section: null }],
+        removed: [{ id: 'motto', type: 'text', label: 'Motto', section: 'Identity', stored: true }],
         changed: [],
         gmOnlyChanged: [],
         creatures: { added: [], removed: [], changed: [] },
@@ -590,7 +590,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
     expect(res.body).toEqual({
       message: 'Game system updated',
       system: expect.objectContaining({ id, version: '1.1.0', name: 'Brine and Bellows, second printing' }),
-      changes: { added: [{ id: 'oaths', type: 'list' }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
+      changes: { added: [{ id: 'oaths', type: 'list', label: 'Oaths', section: null }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
       characters: 0,
       characterTemplates: 0,
       creatures: null,
@@ -624,7 +624,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
     }));
 
     expect(res.status).toBe(200);
-    expect(res.body.changes).toEqual({ added: [{ id: 'berth', type: 'text' }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } });
+    expect(res.body.changes).toEqual({ added: [{ id: 'berth', type: 'text', label: 'Berth', section: 'Identity' }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } });
     expect(res.body).toMatchObject({ characters: 1, characterTemplates: 1 });
     expect((await stored(id))?.previousDefinition).toEqual(before?.definition);
     expect((await prisma.character.findUnique({ where: { id: character.id } }))?.data).toEqual(sheet);
@@ -632,21 +632,21 @@ describe('PUT /api/admin/game-systems/:id', () => {
 
   describe('goes through while a character is on the system, with what it changes', () => {
     const cases: [string, (pkg: Json) => void, object][] = [
-      ['a part taken away', (pkg) => removePart(pkg, 'motto'), { removed: [{ id: 'motto', type: 'text', stored: true }], changed: [] }],
+      ['a part taken away', (pkg) => removePart(pkg, 'motto'), { removed: [{ id: 'motto', type: 'text', label: 'Motto', section: 'Identity', stored: true }], changed: [] }],
       [
         'a part of another type',
         (pkg) => { const luck = part(pkg, 'luck'); delete luck.min; delete luck.max; delete luck.integer; luck.type = 'text'; },
-        { removed: [], changed: [{ id: 'luck', type: 'number', changes: [{ kind: 'type', from: 'number', to: 'text' }] }] },
+        { removed: [], changed: [{ id: 'luck', type: 'number', label: 'Luck', section: 'Wear', changes: [{ kind: 'type', from: 'number', to: 'text' }] }] },
       ],
       [
         'an option taken away',
         (pkg) => { (part(pkg, 'calling').options as Json[]).splice(0, 1); },
-        { removed: [], changed: [{ id: 'calling', type: 'select', changes: [{ kind: 'optionsRemoved', options: ['shipwright'] }] }] },
+        { removed: [], changed: [{ id: 'calling', type: 'select', label: 'Calling', section: 'Identity', changes: [{ kind: 'optionsRemoved', options: [{ id: 'shipwright', label: 'Shipwright' }] }] }] },
       ],
       [
         'a narrowed bound',
         (pkg) => { part(pkg, 'luck').max = 50; },
-        { removed: [], changed: [{ id: 'luck', type: 'number', changes: [{ kind: 'bounds' }] }] },
+        { removed: [], changed: [{ id: 'luck', type: 'number', label: 'Luck', section: 'Wear', changes: [{ kind: 'bounds', min: 0, max: 50, integer: true }] }] },
       ],
     ];
 
@@ -689,19 +689,19 @@ describe('PUT /api/admin/game-systems/:id', () => {
 
       const preview = await send(admin, 'post', `${ROOT}/preview`, openedFile);
       expect(preview.body.summary.installed).toMatchObject({
-        updateRefused: false, refusal: null, changes: { gmOnlyChanged: [{ id: 'gm_notes', gmOnly: false }] }, retiredValues: { characters: { moved: 1, back: 0 } },
+        updateRefused: false, refusal: null, changes: { gmOnlyChanged: [{ id: 'gm_notes', label: "GM's notes", section: null, gmOnly: false }] }, retiredValues: { characters: { moved: 1, back: 0 } },
       });
 
       const res = await send(admin, 'put', `${ROOT}/${id}`, openedFile);
       expect(res.status).toBe(200);
-      expect(res.body).toMatchObject({ message: 'Game system updated', changes: { gmOnlyChanged: [{ id: 'gm_notes', gmOnly: false }] }, retiredValues: { characters: { moved: 1, back: 0 } } });
+      expect(res.body).toMatchObject({ message: 'Game system updated', changes: { gmOnlyChanged: [{ id: 'gm_notes', label: "GM's notes", section: null, gmOnly: false }] }, retiredValues: { characters: { moved: 1, back: 0 } } });
       const sheet = (await prisma.character.findUniqueOrThrow({ where: { id: character.id } })).data as Record<string, unknown>;
       expect(sheet).not.toHaveProperty('gm_notes');
       expect(sheet).toMatchObject({ debts: 'Owes the cooper.', retired: { gm_notes: { label: "GM's notes", value: 'For the GM alone.', version: '1.0.0', gmOnly: true, type: 'longtext' } } });
 
       const closed = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.2.0'; delete part(pkg, 'gm_notes').gmOnly; part(pkg, 'debts').gmOnly = true; }));
       expect(closed.status).toBe(200);
-      expect(closed.body.changes.gmOnlyChanged).toEqual([{ id: 'debts', gmOnly: true }]);
+      expect(closed.body.changes.gmOnlyChanged).toEqual([{ id: 'debts', label: 'Debts', section: 'Wear', gmOnly: true }]);
       expect((await prisma.character.findUniqueOrThrow({ where: { id: character.id } })).data).toMatchObject({ debts: 'Owes the cooper.' });
     });
 
@@ -721,8 +721,8 @@ describe('PUT /api/admin/game-systems/:id', () => {
     const narrowed = (pkg: Json): void => { NEXT(pkg); grit(pkg).max = 100; (pkg.creatures as Json).sections = [creatureSections(pkg)[0]]; };
     const narrowedReport = {
       added: [],
-      removed: [{ id: 'knacks', type: 'table', stored: true }],
-      changed: [{ id: 'grit', type: 'number', changes: [{ kind: 'bounds' }] }],
+      removed: [{ id: 'knacks', type: 'table', label: 'Knacks', section: null, stored: true }],
+      changed: [{ id: 'grit', type: 'number', label: 'Grit', section: 'Makings', changes: [{ kind: 'bounds', min: 1, max: 100, integer: true }] }],
     };
     const eel = (gameSystem: string | undefined, values?: Json) => ({
       ...(gameSystem === undefined ? {} : { gameSystem }), ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
@@ -799,7 +799,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
       // Nothing a creature stores changes, so the creatures are not walked or counted.
       expect(res.body).toMatchObject({
         creatures: null, tokenTemplates: null, creatureTokens: null, creatureValues: NO_CREATURE_VALUES_WRITTEN,
-        changes: { creatures: { added: [{ id: 'heft', type: 'number' }], removed: [], changed: [] } },
+        changes: { creatures: { added: [{ id: 'heft', type: 'number', label: 'Heft', section: 'Makings' }], removed: [], changed: [] } },
       });
     });
 

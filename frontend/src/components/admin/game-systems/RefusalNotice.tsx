@@ -11,6 +11,7 @@ import type { CreaturesOnSystem, GameSystemRefusal } from './answers';
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
 import { removalSentences } from './RemovalDialog';
+import { count, countList } from './wording';
 
 export const COUNT_LABELS: readonly [keyof GameSystemCounts, string][] = [
   ['campaigns', 'Campaigns'],
@@ -19,11 +20,11 @@ export const COUNT_LABELS: readonly [keyof GameSystemCounts, string][] = [
   ['creatures', 'Creatures'],
 ];
 
-const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-
 /** How many sheets are on a system, as a sentence. */
 export function sheetsSentence({ characters, characterTemplates }: { characters: number; characterTemplates: number }): string {
-  return `${count(characters, 'character', 'characters')} and ${count(characterTemplates, 'character template', 'character templates')} are on this game system.`;
+  const sheets = countList([[characters, 'character', 'characters'], [characterTemplates, 'character template', 'character templates']]);
+  if (sheets === '') return 'No characters or character templates are on this game system.';
+  return `${sheets} ${characters + characterTemplates === 1 ? 'is' : 'are'} on this game system.`;
 }
 
 /**
@@ -33,13 +34,13 @@ export function sheetsSentence({ characters, characterTemplates }: { characters:
  */
 export function movedSentences({ characters, characterTemplates }: RetiredValueCounts): string[] {
   const sheets = (characterCount: number, templateCount: number) =>
-    `${count(characterCount, 'character', 'characters')} and ${count(templateCount, 'character template', 'character templates')}`;
+    countList([[characterCount, 'character', 'characters'], [templateCount, 'character template', 'character templates']]);
   return [
     ...(characters.moved + characterTemplates.moved > 0
-      ? [`Values this version has no place for move to Values no longer on the sheet on ${sheets(characters.moved, characterTemplates.moved)}.`]
+      ? [`On ${sheets(characters.moved, characterTemplates.moved)}, values move to Values no longer on the sheet.`]
       : []),
     ...(characters.back + characterTemplates.back > 0
-      ? [`Values come back from Values no longer on the sheet on ${sheets(characters.back, characterTemplates.back)}.`]
+      ? [`On ${sheets(characters.back, characterTemplates.back)}, values come back from Values no longer on the sheet.`]
       : []),
   ];
 }
@@ -53,15 +54,15 @@ export function movedSentences({ characters, characterTemplates }: RetiredValueC
  */
 export function creatureMovedSentences({ creatures, tokenTemplates, tokens }: CreatureValueCounts): string[] {
   const kinds = (pick: (moves: { moved: number; cut: number }) => number) =>
-    `${count(pick(creatures), 'creature', 'creatures')}, ${count(pick(tokenTemplates), 'token template', 'token templates')} and ${count(pick(tokens), 'token', 'tokens')}`;
+    countList([[pick(creatures), 'creature', 'creatures'], [pick(tokenTemplates), 'token template', 'token templates'], [pick(tokens), 'token', 'tokens']]);
   const moved = creatures.moved + tokenTemplates.moved + tokens.moved;
   const cut = creatures.cut + tokenTemplates.cut + tokens.cut;
   return [
     ...(moved > 0
-      ? [`Values this version has no place for are written into the notes of ${kinds((moves) => moves.moved)}, under the names they had; the values that fit stay where they are.`]
+      ? [`On ${kinds((moves) => moves.moved)}, values the new version has no place for are written into their notes, under the names they had; values that fit stay where they are.`]
       : []),
     ...(cut > 0
-      ? [`The notes and traits of ${count(cut, 'creature, token template or token', 'creatures, token templates or tokens')} cannot hold all of it, and the rest is cut.`]
+      ? [`The notes and traits of ${count(cut, 'creature, token template or token', 'creatures, token templates or tokens')} cannot hold all of it, so the rest is cut.`]
       : []),
   ];
 }
@@ -95,7 +96,9 @@ export function OverLimitSheets({ counts }: { counts: RetiredValueCounts }) {
 
 /** How many creatures, token templates and tokens carry a system's stat blocks, as a sentence. */
 export function creaturesSentence({ creatures, tokenTemplates, creatureTokens }: CreaturesOnSystem): string {
-  return `${count(creatures, 'creature', 'creatures')}, ${count(tokenTemplates, 'token template', 'token templates')} and ${count(creatureTokens, 'token', 'tokens')} with its stat blocks are on this game system.`;
+  const carrying = countList([[creatures, 'creature', 'creatures'], [tokenTemplates, 'token template', 'token templates'], [creatureTokens, 'token', 'tokens']]);
+  if (carrying === '') return "No creatures, token templates or tokens use this game system's stat blocks.";
+  return `${carrying} ${creatures + tokenTemplates + creatureTokens === 1 ? 'uses' : 'use'} this game system's stat blocks.`;
 }
 
 /** A stored size in plain words. */
