@@ -60,6 +60,15 @@ An administrator can remove an installed game system that campaigns are on. Noth
 
 If you are at the table when it happens, the table follows: the campaign is shown with no game system, and the roster and the map are read again, with the creatures' new notes.
 
+### A game system your administrator updated
+
+An administrator can install a new version of a game system they installed while your campaign is on it. Nothing is deleted, and an open table reads the campaign again:
+
+- **A value on a character that the new version has no place for**, such as one of a field taken away or a number outside what its box now takes, moves to **Values no longer on the sheet** at the foot of the sheet, and its box starts empty. See [Values no longer on the sheet](#values-no-longer-on-the-sheet).
+- **A part only you read that the new version opens to everyone** starts empty for everyone, and what each character held there moves to **Values no longer on the sheet** as **GM only**, for you alone to copy back or discard.
+- **A value on a creature, token template or token that the new version has no place for** is written at the end of its **Notes**, under a line naming both versions, and past the notes' 5,000 characters into traits named **Values (part 2)** and on. See [Creatures of a game system your administrator installed](#creatures-of-a-game-system-your-administrator-installed).
+- **If your administrator goes back with Restore version**, a character's moved values return to their boxes while the boxes are empty; a creature's stay in its notes, for you to copy back.
+
 ### Campaign Settings
 
 Once inside the campaign, click the **Campaign Settings** button (gear icon in the header) to open the Campaign Settings panel. It has four tabs:
@@ -750,7 +759,7 @@ AC, speed, the six ability scores, Challenge Rating, creature type, alignment an
 - **While the game system is loading**, a creature of it shows "Loading game system…" and can't be edited yet. A creature of a game system that isn't available to you, or of one that no longer describes creatures, says its stat block can't be edited here. (Removing a game system takes its creatures off it first: see [A game system your administrator removed](#a-game-system-your-administrator-removed).) Nothing is written over its numbers: in the Creature Library you can still change its name, picture and disposition, and its stat block is saved as it was.
 - **Before the table has loaded the game system, and on one that doesn't describe creatures**, creatures are made and edited with the 5E boxes, as in a campaign with no game system.
 
-Rolls from these creatures, and the stat block **Edit Token** shows when you're not editing, still treat them as creatures of a campaign with no game system.
+Their rolls, their initiative and the stat block **Edit Token** shows when you're not editing follow the game system too: see [Rolling for NPC Tokens](#rolling-for-npc-tokens) and [Combat and Initiative](#combat-and-initiative).
 
 ### Creature Token Images
 
@@ -1257,9 +1266,20 @@ You keep everything else: only you decide who is in the fight, drag the order ar
 | **Fantasy d20** | `d20 +` the stat named by the sheet's **Uses:** dropdown — Perception by default, Stealth when someone is sneaking |
 | **Horror d100** | **No roll.** Characters are ranked in DEX order, so the control reads **Set Initiative** and takes their DEX. Nothing appears in the dice log, because no dice were thrown |
 | **A game system your administrator installed** | What the game system says: a roll with the numbers from the character's sheet in it, such as `1d10 + 6`, or a number from the sheet with no roll, where the control reads **Set Initiative** and nothing appears in the dice log. A game system that says neither rolls a plain d20 |
-| **NPCs** | By the game system the creature's stat block was made for (see [Rolling for NPC Tokens](#rolling-for-npc-tokens)), where its numbers are on the same scale as the campaign's. In a campaign with no game system every creature rolls a plain d20. A 5E stat block rolls `d20 +` its Dexterity modifier in a 5E or Fantasy d20 campaign or one of a game system your administrator installed, and so does one that names no game system in a 5E campaign or one of a game system your administrator installed. A Horror d100 creature in a Horror d100 campaign rolls nothing: it takes the DEX on its stat block, as a character does, and nothing appears in the dice log. A creature of a game system your administrator installed is settled as that game system says for its creatures, from the numbers on its stat block, in a campaign of that game system: a roll such as `1d10 + 6`, or a number with no roll. Horror d100 ranks by DEX, up to 99, where the other systems roll about a d20, and an installed game system counts as rolling like 5E: so a Horror d100 creature in any other campaign, and any other creature in a Horror d100 campaign, rolls a plain d20. So do a Fantasy d20 creature, one whose game system says nothing for its creatures or is not available here, one of a game system your administrator installed in a campaign of another, one with no DEX, and a token with no sheet or stat block |
 
 Two things worth knowing. **In Horror d100**, whatever moves a character's place for one round, such as a spell, which is cast one place later for each of its levels, depends on the round rather than the character, so click the value and type it in when it applies. And a 5E character with **Advantage on initiative** ticked rolls two d20s and keeps the higher, unless their sheet shows a level of exhaustion or the **Poisoned** condition, which cancel it ([Rolling Your Own Initiative](PLAYER_GUIDE.md#rolling-your-own-initiative)). A condition you mark on their token doesn't count, so type the value in by hand when one should.
+
+**A creature's initiative** follows the game system its stat block was made for (see [Rolling for NPC Tokens](#rolling-for-npc-tokens)), as long as that system counts on the campaign's scale. Horror d100 ranks by DEX, up to 99; the other systems, a game system your administrator installed among them, roll about a d20.
+
+| The creature | Its initiative |
+|---|---|
+| Any creature, in a campaign with no game system | A plain d20 |
+| A creature of a system on another scale than the campaign's: a Horror d100 creature outside a Horror d100 campaign, or any other creature in one | A plain d20 |
+| A creature of a system on the campaign's scale | That system's rule: a 5E creature rolls `d20 +` its Dexterity modifier in a 5E or Fantasy d20 campaign or one of a game system your administrator installed; a Horror d100 creature in a Horror d100 campaign takes its DEX, and nothing appears in the dice log |
+| A creature of a game system your administrator installed, in a campaign of that game system | What the game system says for its creatures, from the numbers on its stat block: a roll such as `1d10 + 6`, or a number with no roll |
+| The same creature in a campaign of any other game system | A plain d20 |
+
+A creature whose stat block names no game system counts as the campaign's, and as a 5E one in a campaign of a game system your administrator installed. A plain d20 is also rolled for a Fantasy d20 creature, for one whose game system gives no rule for creatures or is not available here, for one missing the number its rule needs (such as its DEX), and for a token with no sheet or stat block.
 
 Since values are saved on the token, you can always click a number and correct it, whatever produced it.
 
