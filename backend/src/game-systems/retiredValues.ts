@@ -404,7 +404,8 @@ function fixedRowsBack(value: unknown, current: unknown, part: PackageTableSecti
 /** What of a value the record keeps comes back to `part`, whose place on the sheet holds `current`. */
 function valueBack(kept: PackageRetiredValue, current: unknown, part: SheetPart | undefined, isName: boolean): Return {
   if (part === undefined || part.type === 'computed') return NOT_BACK(kept.value);
-  if (kept.gmOnly === true && part.gmOnly !== true) return NOT_BACK(kept.value);
+  // Like to like: a value only the GM was sent to a part only the GM reads, an open one to an open part.
+  if ((kept.gmOnly === true) !== (part.gmOnly === true)) return NOT_BACK(kept.value);
   if (kept.type !== undefined && !typeKeepsValues(kept.type, part.type)) return NOT_BACK(kept.value);
   switch (part.type) {
     case 'resource':

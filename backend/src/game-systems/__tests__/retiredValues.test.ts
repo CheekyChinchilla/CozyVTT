@@ -442,6 +442,21 @@ describe('a value the record keeps comes back where a later version gives its pl
     expect(restored).not.toHaveProperty('retired');
   });
 
+  it('an open value never comes back to a part that is the GM\'s', () => {
+    // A key no part of the version it was stored under had, kept open, and a later version that makes it a part only the GM reads.
+    const sheet = { ...FILLED, retired: { ledger: { label: 'ledger', value: 'Planted by a player', version: '1.0.0', retiredAt: AT } } };
+    const secret = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      (sections(pkg)[2].fields as Json[]).push({ id: 'ledger', label: 'Ledger', type: 'text', gmOnly: true });
+    });
+    expect(retire(sheet, secret)).toEqual({ kind: 'unchanged' });
+    const open = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      (sections(pkg)[2].fields as Json[]).push({ id: 'ledger', label: 'Ledger', type: 'text' });
+    });
+    expect(changed(sheet, open).ledger).toBe('Planted by a player');
+  });
+
   it('a current value below zero, when the hit points no longer go below zero: the sheet shows 0, never full, and the record keeps the number', () => {
     const below = packageWith((pkg) => { part(pkg, 'stamina').belowZero = true; });
     const sheet = changed({ ...FILLED, stamina: { current: -4 } }, V1, below);

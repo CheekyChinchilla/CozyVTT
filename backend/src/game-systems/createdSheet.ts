@@ -1,18 +1,19 @@
 /**
- * The sheet a new package character or template starts as, from what a
- * request sent: a character file exported under another version of the
- * package among them.
+ * The sheet a new package character or template starts as from a character
+ * file, which names the version of the package it was exported under.
  *
  * What the installed version has no place for, or no longer takes, is kept
  * in the sheet's record of values no longer on the sheet, as an update of
  * the package keeps what its new version has no place for (retiredValues.ts,
- * with no earlier definition to label it by, so each value is labelled by
- * its key). It is never dropped unseen, and the sheet is never refused for
- * it. The request's own `retired` is never read: only the server writes the
- * record. A key that is no id any version of a package could give a part is
- * left out, as a key of no part always was. A value of a part only the GM
- * reads goes into the record only where the one creating may write that
- * part (the GM of the character's campaign), and never into a template's.
+ * the sheet held to the installed version as if stored under it): a value a
+ * part no longer takes is named by that part's label and type, one of no
+ * part by its key, each with the file's version. It is never dropped unseen,
+ * and the sheet is never refused for it. The request's own `retired` is
+ * never read: only the server writes the record. A key that is no id any
+ * version of a package could give a part is left out, as a key of no part
+ * always was. A value of a part only the GM reads goes into the record only
+ * where the one creating may write that part (the GM of the character's
+ * campaign), and never into a template's.
  */
 
 import type { SystemPackage } from '../utils/rules/packageDefinition';
@@ -31,8 +32,8 @@ export interface SheetToCreate {
   definition: SystemPackage;
   /** What the request sent as the sheet. */
   sent: unknown;
-  /** The version of the package the sheet was made under, where a character file names it; else the installed one. */
-  version: string | undefined;
+  /** The version of the package the character file names. */
+  version: string;
   kind: 'character' | 'characterTemplate';
   /** Whether the one creating may write the parts only the GM reads. */
   mayWriteGmOnly: boolean;
@@ -70,11 +71,12 @@ export function sheetToCreate(input: SheetToCreate): CreatedSheet {
   const sheet: Record<string, unknown> = {};
   for (const key of keys) Object.defineProperty(sheet, key, { value: sent[key], enumerable: true, writable: true, configurable: true });
 
+  // Held to the installed version as if stored under it: a value a part no longer takes is named by that part, one of no part by its key.
   const result = retireForDefinition({
     sheet,
-    before: null,
+    before: definition,
     after: definition,
-    version: input.version ?? definition.version,
+    version: input.version,
     retiredAt: input.now,
     kind: input.kind,
   });

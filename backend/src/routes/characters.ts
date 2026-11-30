@@ -249,12 +249,15 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     // the GM of the campaign the character is created in.
     const isGm = await isGmOf(userId, campaignId || null);
 
-    // What a package's installed version has no place for is kept in the
-    // sheet's record of values no longer on the sheet: a character file
-    // exported under another version of the package loses nothing.
+    // A create from a character file, which names the version of the package
+    // it was exported under (`packageVersion`), keeps what the installed
+    // version has no place for in the sheet's record of values no longer on
+    // the sheet, so it loses nothing. Any other create is held to the schema,
+    // as a save is.
     let retired: Record<string, unknown> | null = null;
     let received: unknown = data;
-    if (entry.kind === 'package' && data !== undefined) {
+    const fromFile = entry.kind === 'package' && data !== undefined && packageVersion !== undefined;
+    if (entry.kind === 'package' && data !== undefined && packageVersion !== undefined) {
       const created = sheetToCreate({
         definition: entry.definition, sent: data, version: packageVersion, kind: 'character', mayWriteGmOnly: isGm, now: new Date().toISOString(),
       });
@@ -370,6 +373,8 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     return res.status(201).json({
       message: 'Character created successfully',
       character: characterForReader(character, isGm),
+      // How many values of a character file went to the record.
+      ...(fromFile ? { valuesMoved: retired === null ? 0 : Object.keys(retired).length } : {}),
     });
   } catch (error) {
     if (error instanceof CharacterLimitReached) {

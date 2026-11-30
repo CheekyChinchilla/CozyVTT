@@ -357,12 +357,14 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     }
 
     const entry = systemEntry(gameSystem);
-    // What a package's installed version has no place for is kept in the
-    // sheet's record, as a character's is; a template's never holds a value
-    // of a part only the GM reads.
+    // A create from a character file keeps what the installed version has no
+    // place for in the sheet's record, as a character's does; a template's
+    // never holds a value of a part only the GM reads. Any other create is
+    // held to the schema, as a save is.
     let retired: Record<string, unknown> | null = null;
     let received: unknown = data;
-    if (entry.kind === 'package' && data !== undefined) {
+    const fromFile = entry.kind === 'package' && data !== undefined && packageVersion !== undefined;
+    if (entry.kind === 'package' && data !== undefined && packageVersion !== undefined) {
       const created = sheetToCreate({
         definition: entry.definition, sent: data, version: packageVersion, kind: 'characterTemplate', mayWriteGmOnly: false, now: new Date().toISOString(),
       });
@@ -404,7 +406,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       return created;
     });
 
-    return res.status(201).json(template);
+    return res.status(201).json(fromFile ? { ...template, valuesMoved: retired === null ? 0 : Object.keys(retired).length } : template);
   } catch (error) {
     if (error instanceof TemplateLimitReached) {
       return res.status(400).json({ error: 'Validation Error', message: TEMPLATE_LIMIT_REACHED });
