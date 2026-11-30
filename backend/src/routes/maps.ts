@@ -48,6 +48,7 @@ import { sendInitiativeState, resendInitiative } from '../websocket/handlers/ini
 import { currentMapChanged } from '../websocket/handlers/drawings';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
+import { campaignSystemOf, withRequestedStatBlock } from '../services/statBlockInCampaign';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
@@ -1450,7 +1451,8 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // Every other field is checked against the token schemas, shared with the
     // update route and the token templates, and stored as parsed, never as it
     // arrived. imageUrl is optional: a token without one gets a placeholder.
-    const shapes = validateTokenShapes(tokenData);
+    // A stat block names the campaign's own package or none (statBlockInCampaign).
+    const shapes = validateTokenShapes(withRequestedStatBlock(tokenData, await campaignSystemOf(campaignId)));
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
     }
@@ -1632,11 +1634,11 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     const userId = req.session.userId!;
     const updates = req.body;
 
-    // Fetch the map, with the campaign's status for the pause rule below
-    // and its current map for the read rule
+    // Fetch the map, with the campaign's status for the pause rule below,
+    // its current map for the read rule and its game system for the stat block's
     const map = await prisma.map.findUnique({
       where: { id: mapId },
-      include: { campaign: { select: { status: true, currentMapId: true } } },
+      include: { campaign: { select: { status: true, currentMapId: true, gameSystem: true } } },
     });
 
     if (!map) {
@@ -1766,7 +1768,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // Every field the request carries, checked against the same schemas the
     // create route and the token templates use, and stored as parsed: a
     // position keeps only its square, a rotation is a number of degrees.
-    const shapes = validateTokenShapes(updates);
+    // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
+    const shapes = validateTokenShapes(withRequestedStatBlock(updates, map.campaign.gameSystem, existingToken.statBlock));
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
     }

@@ -17,7 +17,7 @@ import { canReferenceAsset, isTokenPicture } from '../services/permissions';
 import { CREATURE_SYSTEM_NOT_CAMPAIGNS, CreateCreatureSchema, UpdateCreatureSchema } from '../validators/creatures';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
-import { storedStatBlockCopy } from '../validators/statBlock';
+import { campaignSystemOf, statBlockCopyIn, withRequestedStatBlock } from '../services/statBlockInCampaign';
 import { toJson } from '../utils/prisma-json';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
@@ -210,6 +210,12 @@ function isVisibleFromCampaign(
  * CozyVTT ships, or the package the campaign itself is on, enabled or not.
  * Another package is refused: a creature row holds its package against
  * removal, and a GM may not hold one that is no campaign of theirs.
+ *
+ * TODO(packages): another package the server holds, a disabled one among
+ * them, answers CREATURE_SYSTEM_NOT_CAMPAIGNS, while an id nobody installed
+ * is refused by the schema with GAME_SYSTEM_NOT_SUPPORTED, so the answer
+ * tells a disabled package's id from an unknown one. Right: answer both
+ * alike, as a stat block's label is (services/statBlockInCampaign.ts).
  */
 async function creatureSystemAllowed(gameSystem: string | null | undefined, campaignId: string): Promise<boolean> {
   if (gameSystem === null || gameSystem === undefined || isSupportedGameSystem(gameSystem)) return true;
@@ -265,7 +271,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const { campaignId } = req.params;
     const userId = req.session.userId!;
 
-    const parsed = CreateCreatureSchema.safeParse(req.body);
+    // A stat block names the campaign's own package or none (statBlockInCampaign).
+    const parsed = CreateCreatureSchema.safeParse(withRequestedStatBlock(req.body, await campaignSystemOf(campaignId)));
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
@@ -324,15 +331,6 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
   try {
     const { campaignId, creatureId } = req.params;
 
-    const parsed = UpdateCreatureSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: issueMessages(parsed.error),
-      });
-    }
-    const data = parsed.data;
-
     const existing = await prisma.creatureTemplate.findUnique({
       where: { id: creatureId },
     });
@@ -342,6 +340,16 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
     if (!existing || !isVisibleFromCampaign(existing, campaignId)) {
       return res.status(404).json({ error: 'Not Found', message: 'Creature template not found' });
     }
+
+    // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
+    const parsed = UpdateCreatureSchema.safeParse(withRequestedStatBlock(req.body, await campaignSystemOf(campaignId), existing.statBlock));
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'Validation Error',
+        message: issueMessages(parsed.error),
+      });
+    }
+    const data = parsed.data;
 
     // Prevent editing SRD creatures
     if (existing.source === 'srd') {
@@ -453,8 +461,9 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
-    // Checked as a stat block a request sends; one stored before a check existed is copied without its values.
-    const statBlock = storedStatBlockCopy(source.statBlock);
+    // Checked as a stat block a request sends; one stored before a check existed is copied without its values,
+    // and one naming another package names none (statBlockInCampaign).
+    const statBlock = statBlockCopyIn(source.statBlock, await campaignSystemOf(campaignId));
 
     const duplicate = await prisma.creatureTemplate.create({
       data: {

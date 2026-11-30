@@ -9361,12 +9361,12 @@ paths:
                     (65,536 characters); a larger one answers 400 (`Stat
                     block is too large`).
                     `values`, an object of an installed package's creature parts by
-                    id, is kept only when the stat block's `gameSystem` names a
-                    package the server holds with a `creatures` block, each value
+                    id, is kept only when the stat block's `gameSystem` names the package its campaign is on,
+                    which the server holds with a `creatures` block, each value
                     held to its part and anything the package does not name dropped;
                     otherwise it answers 400 (`statBlock.values: A stat block holds
                     values only when it names an installed game system that
-                    describes creatures.`).
+                    describes creatures.`). A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none.
                 gameSystem:
                   type: string
                   nullable: true
@@ -9523,12 +9523,12 @@ paths:
                     (65,536 characters); a larger one answers 400 (`Stat
                     block is too large`).
                     `values`, an object of an installed package's creature parts by
-                    id, is kept only when the stat block's `gameSystem` names a
-                    package the server holds with a `creatures` block, each value
+                    id, is kept only when the stat block's `gameSystem` names the package its campaign is on,
+                    which the server holds with a `creatures` block, each value
                     held to its part and anything the package does not name dropped;
                     otherwise it answers 400 (`statBlock.values: A stat block holds
                     values only when it names an installed game system that
-                    describes creatures.`).
+                    describes creatures.`). A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none.
                 gameSystem:
                   type: string
                   nullable: true
@@ -9674,6 +9674,8 @@ paths:
         checked as one sent to the create route: the copy holds what that
         check keeps, and one the check refuses (such as one stored before a
         check existed) is copied as it is stored, without `values`.
+        A stat block naming another package than this campaign's is copied
+        naming none, its `values` written into its `notes` and `traits`.
       operationId: duplicateCreature
       security:
         - cookieAuth: []
@@ -10209,7 +10211,10 @@ paths:
         is not an asset uploaded as a token picture (type `TOKEN`), which a
         template stored before this rule may have, answers 400 (`The token
         image must be a token picture from the asset library.`) and nothing
-        is copied.
+        is copied. A stat block whose `gameSystem` names a package the
+        target campaign is not on is copied naming no game system, its
+        `values` written as `<label>: <value>` lines into its `notes` and
+        on into `traits`, as a removal of the package writes them.
 
         Checked in this order: the same campaign as source and target (400);
         GM of the target (403); the template exists in the source campaign
@@ -15450,14 +15455,14 @@ components:
             as stored JSON, may be at most 64 KB (65,536 characters); a larger
             one answers 400 (`Stat block is too large`).
             `values`, an object of an installed package's creature parts by
-            id, is kept only when the stat block's `gameSystem` names a
-            package the server holds with a `creatures` block, each value
+            id, is kept only when the stat block's `gameSystem` names the package its campaign is on,
+            which the server holds with a `creatures` block, each value
             held to its part and anything the package does not name dropped;
             otherwise it answers 400. On the map's token routes the message is
             `Invalid token statBlock (values): A stat block holds values only
             when it names an installed game system that describes
             creatures.`; on the token template routes it starts
-            `statBlock.values: ` instead.
+            `statBlock.values: ` instead. A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none.
         creatureTemplateId:
           type: string
           format: uuid

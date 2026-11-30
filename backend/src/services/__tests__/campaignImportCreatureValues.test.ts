@@ -24,7 +24,7 @@ beforeAll(() => {
 });
 afterAll(() => holdPackages([]));
 
-const context = (report: ImportReport) => ({ campaignSystem: null, remapAsset: () => null, isTokenPicture: () => false, report });
+const context = (report: ImportReport) => ({ campaignSystem: PACKAGE, remapAsset: () => null, isTokenPicture: () => false, report });
 
 /** A package creature's stat block, its values over their limits. */
 const statBlock = () => ({

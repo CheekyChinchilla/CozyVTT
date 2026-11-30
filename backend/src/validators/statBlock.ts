@@ -244,6 +244,8 @@ export function createNpcStatBlockSchema(options: StatBlockSchemaOptions) {
     alignment: z.string().max(STAT_BLOCK_LIMITS.maxAlignmentLength).optional(),
     // The system the stat block's numbers are on. One an older version
     // named is stored as its new value; any other text is kept as given.
+    // A package's id is held to the campaign's own before this check, where
+    // the stat block is written (services/statBlockInCampaign.ts).
     gameSystem: z
       .string()
       .max(50)

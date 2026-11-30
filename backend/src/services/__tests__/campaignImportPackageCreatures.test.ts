@@ -121,9 +121,59 @@ describe('a campaign archive with package creatures, imported where the package 
       { remapAsset: () => null, isTokenPicture: () => false, report, campaignSystem: 'FIFTH_EDITION' },
     );
     expect(row?.gameSystem).toBeNull();
+    expect(row?.statBlock).not.toHaveProperty('gameSystem');
+    expect(row?.statBlock).toMatchObject({ notes: expect.stringContaining('grit: 60') });
     expect(report.result().warnings).toEqual([
+      `Creature "Harbour eel": "${PACKAGE}", the game system its stat block names, is not this campaign's, so its stat block names none and its values were written into its notes.`,
       `Creature "Harbour eel": its game system "${PACKAGE}" is a creature's only in a campaign on it, so it was imported with none.`,
     ]);
+  });
+});
+
+describe('a stat block naming a package other than the campaign\'s', () => {
+  const OTHER = 'pkg-archive-creatures-other';
+  const DISABLED = 'pkg-archive-creatures-disabled';
+  beforeAll(async () => {
+    await installPackage(OTHER);
+    await installPackage(DISABLED, { enabled: false });
+  });
+  afterAll(async () => {
+    await uninstallPackage(OTHER);
+    await uninstallPackage(DISABLED);
+  });
+
+  /** What a creature, a token template and a token labelled `label` import as in a campaign on PACKAGE, and what the report says. */
+  function importedIn(label: string): { statBlocks: unknown[]; warnings: string[] } {
+    const report = new ImportReport();
+    const context = { remapAsset: () => null, isTokenPicture: () => false, report, campaignSystem: PACKAGE };
+    const statBlock = eelBlock({ gameSystem: label, values: { grit: 60 } });
+    const { values: _values, ...noValues } = statBlock;
+    const creature = prepareCreature({ name: 'Harbour eel', statBlock }, context)?.statBlock;
+    const template = prepareTokenTemplate({ name: 'Harbour eel', type: 'npc', statBlock }, context)?.statBlock;
+    const map = prepareMap(
+      { name: 'Quay', width: 20, height: 20, gridSize: 50, feetPerSquare: 5, tokens: [token(statBlock), token(noValues)] },
+      { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report, campaignSystem: PACKAGE },
+    );
+    const tokens = (map?.data.tokens as { statBlock: unknown }[]).map((placed) => placed.statBlock);
+    return { statBlocks: [creature, template, ...tokens], warnings: report.result().warnings.map((line) => line.replaceAll(label, '<label>')) };
+  }
+
+  it('arrives naming none, its values in its notes, and is said in the same words for a package installed, disabled or never installed', () => {
+    const unknown = importedIn('pkg-never-installed-here');
+    const [creature, template, placed, withoutValues] = unknown.statBlocks;
+    for (const statBlock of [creature, template, placed]) {
+      expect(statBlock).toMatchObject({ notes: 'Lurks under the pier.\n\ngrit: 60', ac: 0, hpMax: 11 });
+      expect(statBlock).not.toHaveProperty('gameSystem');
+      expect(statBlock).not.toHaveProperty('values');
+    }
+    expect(withoutValues).toMatchObject({ notes: 'Lurks under the pier.', ac: 0 });
+    expect(withoutValues).not.toHaveProperty('gameSystem');
+    expect(unknown.warnings).toEqual([
+      'Creature "Harbour eel": "<label>", the game system its stat block names, is not this campaign\'s, so its stat block names none and its values were written into its notes.',
+      'Token template "Harbour eel": "<label>", the game system its stat block names, is not this campaign\'s, so its stat block names none and its values were written into its notes.',
+      'Map "Quay": wrote the values of 1 token into its stat block\'s notes, as its game system is not this campaign\'s, is not installed here, or the values do not fit it; that stat block names no game system.',
+    ]);
+    for (const label of [OTHER, DISABLED]) expect(importedIn(label)).toEqual(unknown);
   });
 });
 
@@ -140,7 +190,7 @@ describe('package creatures in a campaign imported on another system, where the 
     const template = prepareTokenTemplate({ name: 'Harbour eel', type: 'npc', statBlock: stored }, context)?.statBlock;
     const map = prepareMap(
       { name: 'Quay', width: 20, height: 20, gridSize: 50, feetPerSquare: 5, tokens: [token(stored)] },
-      { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report },
+      { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report, campaignSystem: 'FIFTH_EDITION' },
     );
     const placed = (map?.data.tokens as { statBlock: unknown }[])[0].statBlock;
     const notes = 'Lurks under the pier.\n\ngrit: 60\nknack: 40\nknacks: value 70, knack_name Climb rigging';
@@ -149,7 +199,7 @@ describe('package creatures in a campaign imported on another system, where the 
       expect(statBlock).not.toHaveProperty('values');
       expect(statBlock).not.toHaveProperty('gameSystem');
     }
-    const said = `"${PACKAGE}", the game system its stat block names, is not installed here, so its stat block names none and its values were written into its notes.`;
+    const said = `"${PACKAGE}", the game system its stat block names, is not this campaign's, so its stat block names none and its values were written into its notes.`;
     expect(report.result().warnings).toEqual(expect.arrayContaining([
       `Creature "Harbour eel": ${said}`,
       `Token template "Harbour eel": ${said}`,
@@ -207,9 +257,9 @@ describe('values written into notes', () => {
 
 describe('what the report says, and what is converted', () => {
   const context = (report: ImportReport, campaignSystem: string | null = null) => ({ remapAsset: () => null, isTokenPicture: () => false, report, campaignSystem });
-  const mapOf = (statBlock: unknown, report: ImportReport) => prepareMap(
+  const mapOf = (statBlock: unknown, report: ImportReport, campaignSystem: string | null = null) => prepareMap(
     { name: 'Den', width: 10, height: 10, gridSize: 50, feetPerSquare: 5, tokens: [token(statBlock)] },
-    { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report },
+    { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report, campaignSystem },
   );
 
   it('a token whose 5E stat block holds values keeps its label, and the report says the values had no place', () => {
@@ -250,9 +300,9 @@ describe('what the report says, and what is converted', () => {
     const statBlock = eelBlock({ values: { grit: 40, knacks }, actions });
     expect(JSON.stringify(statBlock).length).toBeGreaterThan(64 * 1024);
     const report = new ImportReport();
-    expect(prepareCreature({ name: 'Harbour eel', statBlock }, context(report))).toBeNull();
+    expect(prepareCreature({ name: 'Harbour eel', statBlock }, context(report, PACKAGE))).toBeNull();
     expect(report.result().skipped).toEqual([{ kind: 'creature', name: 'Harbour eel', reason: expect.stringMatching(/^Stat block is too large/) }]);
-    const tokens = mapOf(statBlock, report)?.data.tokens as { statBlock: unknown }[];
+    const tokens = mapOf(statBlock, report, PACKAGE)?.data.tokens as { statBlock: unknown }[];
     expect(tokens[0].statBlock).toBeNull();
   });
 });
@@ -274,7 +324,7 @@ describe('a stat block from before values were kept', () => {
       expect(prepareTokenTemplate({ name: 'Grey wolf', type: 'npc', statBlock }, context)?.statBlock).toEqual(statBlock);
       const map = prepareMap(
         { name: 'Den', width: 10, height: 10, gridSize: 50, feetPerSquare: 5, tokens: [token(statBlock)] },
-        { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report: said },
+        { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report: said, campaignSystem: null },
       );
       expect((map?.data.tokens as { statBlock: unknown }[])[0].statBlock).toEqual(statBlock);
       expect(said.result()).toEqual({ warnings: [], skipped: [] });

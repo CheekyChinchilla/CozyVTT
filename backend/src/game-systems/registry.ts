@@ -401,6 +401,20 @@ export function statBlockEntry(campaignSystem: string | null | undefined, statBl
 }
 
 /**
+ * Whether a stat block's label names a package other than `campaignSystem`,
+ * the only one a stat block of that campaign may name: an id written as a
+ * package's, held enabled or disabled, not loaded or never installed alike,
+ * so what a request is answered with tells nothing of which packages are
+ * installed. A system CozyVTT ships may be named in any campaign, and any
+ * other text names no package.
+ */
+export function namesAnotherPackage(label: unknown, campaignSystem: string | null | undefined): label is string {
+  if (typeof label !== 'string') return false;
+  const named = normaliseGameSystem(label) ?? label;
+  return !isBuiltInSystemId(named) && PACKAGE_ID_PATTERN.test(named) && named !== campaignSystem;
+}
+
+/**
  * Whether the registry can answer for the system a stored row names: no
  * system, one CozyVTT ships, or a package it holds. A row names an
  * installed system, so any other value is a package that could not be

@@ -317,7 +317,7 @@ describe('what the report says of a token whose values went into its traits', ()
   });
   const mapWith = (statBlock: unknown, report: ImportReport) => prepareMap(
     { name: 'Quay', width: 20, height: 20, gridSize: 50, feetPerSquare: 5, tokens: [tokenOf(statBlock)] },
-    { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report, carriedPackage: carried() },
+    { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report, carriedPackage: carried(), campaignSystem: PACKAGE },
   );
 
   it('says the rest went into its notes and traits', () => {

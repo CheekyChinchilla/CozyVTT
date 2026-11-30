@@ -380,9 +380,10 @@ async function storedOnSystem(db: Db, id: string, changes: PackageChangeReport |
  * A map's tokens are one JSONB list, so they are counted by the database and
  * never read into the server: a map whose list holds no such token is passed
  * over by a containment test, and only the lists that do are walked, each of
- * at most MAP_LIMITS.maxTokens tokens. Every map is looked at, since an
- * archive keeps a package's creatures in a campaign on another system: the
- * administrator's update pays for one pass over the maps' tokens, and only
+ * at most MAP_LIMITS.maxTokens tokens. Every map is looked at, since a
+ * stat block stored before stat blocks were held to their campaign's own
+ * package (services/statBlockInCampaign.ts) may name it in a campaign on
+ * another system: the administrator's update pays for one pass over the maps' tokens, and only
  * when the update would change what a creature stores. An update holding
  * the system's lock gives up after its transaction's time (changeHoldingLock).
  */
