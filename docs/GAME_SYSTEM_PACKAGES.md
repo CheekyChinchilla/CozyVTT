@@ -16,22 +16,23 @@ Three things to know before you start:
 
 1. [The file](#the-file)
 2. [A first look](#a-first-look)
-3. [The keys of a package](#the-keys-of-a-package)
-4. [Ids](#ids)
-5. [Sections](#sections)
-6. [Fields](#fields)
-7. [Tables](#tables)
-8. [Rolls](#rolls)
-9. [Formulas](#formulas)
-10. [What the table needs: `table`](#what-the-table-needs-table)
-11. [Lookups](#lookups)
-12. [Presets](#presets)
-13. [Creatures](#creatures)
-14. [A new version of a package](#a-new-version-of-a-package)
-15. [When a package is removed](#when-a-package-is-removed)
-16. [Campaigns moved between servers](#campaigns-moved-between-servers)
-17. [Limits](#limits)
-18. [The whole example](#the-whole-example)
+3. [Reading a refusal](#reading-a-refusal)
+4. [The keys of a package](#the-keys-of-a-package)
+5. [Ids](#ids)
+6. [Sections](#sections)
+7. [Fields](#fields)
+8. [Tables](#tables)
+9. [Rolls](#rolls)
+10. [Formulas](#formulas)
+11. [What the table needs: `table`](#what-the-table-needs-table)
+12. [Lookups](#lookups)
+13. [Presets](#presets)
+14. [Creatures](#creatures)
+15. [A new version of a package](#a-new-version-of-a-package)
+16. [When a package is removed](#when-a-package-is-removed)
+17. [Campaigns moved between servers](#campaigns-moved-between-servers)
+18. [Limits](#limits)
+19. [The whole example](#the-whole-example)
 
 ---
 
@@ -89,6 +90,24 @@ The smallest useful package: a sheet with a name and one number, and a roll butt
 ```
 
 [The whole example](#the-whole-example) at the end of this guide uses every part of the format.
+
+## Reading a refusal
+
+**Preview** lists every reason a file is refused, up to 50 at a time. Each one says where it is and what is wrong:
+
+```text
+Makings (makings) › Grit (grit) › default: This must be a whole number, since integer is not false.
+Path: sheet.sections.1.fields.0.default
+```
+
+| Part | How to read it |
+|---|---|
+| The first line, before the colon | Where the mistake is: each section and part by its title and its id, then the key inside it, here the `default` of the field `grit` in the section `makings`. A list entry with no title is counted from 1 (`entry 2`), and a section or part whose title and id cannot be shown is named by its list and its position from 1 (`sections 2`) |
+| After the colon | What is wrong there |
+| `Path` | The same place as the keys that lead to it, with dots between them. A list position here counts from 0, so `sections.1` is the second section. A key of your own, such as a lookup's id, is written in quotes |
+| The whole file | The mistake is in the file as a whole, such as JSON that cannot be read, which names the line and column of its first mistake |
+
+Fix the first few, preview again, and repeat: one mistake can cause others further on, and a later check runs only once the earlier ones pass.
 
 ## The keys of a package
 

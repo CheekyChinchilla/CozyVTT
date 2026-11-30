@@ -16378,18 +16378,32 @@ components:
     GameSystemPackageIssue:
       type: object
       description: One reason a package file is refused.
-      required: [path, reason]
+      required: [path, place, reason]
       properties:
         path:
           type: string
           description: >-
-            Where in the file: keys and list positions with dots between
-            them, empty for the file as a whole. A key of the file's own is
-            in quotes, in a few safe characters, and cut short.
+            Where in the file: keys and list positions (counted from 0)
+            with dots between them, empty for the file as a whole. A key of
+            the file's own is in quotes, in a few safe characters, and cut
+            short.
           example: sheet.sections.0.fields.2.id
+        place:
+          type: string
+          description: >-
+            The same place as a person reads it: each section, field,
+            column, fixed row, option, preset, condition and creature list
+            by its title and id from the file (only where they can be
+            shown), joined by " › ", any other list position counted from 1
+            as "entry <n>"; at most 500 characters, then "...". Empty for
+            the file as a whole.
+          example: Makings (makings) › Grit (grit) › default
         reason:
           type: string
-          description: A sentence. It repeats nothing of the file but an id.
+          description: >-
+            A sentence. It repeats nothing of the file but an id, and for a
+            file that is not JSON the line, the column and up to 40
+            characters around its first mistake.
 
     GameSystemPackageRefused:
       type: object

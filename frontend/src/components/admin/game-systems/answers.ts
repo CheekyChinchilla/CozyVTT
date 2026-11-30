@@ -52,13 +52,13 @@ function body(err: unknown): Record<string, unknown> {
   return isRecord(data) ? data : {};
 }
 
-/** A refused file's issues, each `{ path, reason }` as sent, at most ISSUES_SHOWN of them. */
+/** A refused file's issues, each `{ path, place, reason }` as sent (an issue sent without a place has none), at most ISSUES_SHOWN of them. */
 export function readIssues(value: unknown): PackageIssue[] | null {
   if (!Array.isArray(value)) return null;
   return value
-    .filter((issue): issue is { path: string; reason: string } => isRecord(issue) && isText(issue.path) && isText(issue.reason))
+    .filter((issue): issue is { path: string; reason: string; place?: unknown } => isRecord(issue) && isText(issue.path) && isText(issue.reason))
     .slice(0, ISSUES_SHOWN)
-    .map(({ path, reason }) => ({ path, reason }));
+    .map(({ path, place, reason }) => ({ path, place: isText(place) ? place : '', reason }));
 }
 
 function partRef(value: unknown): PackagePartRef | null {

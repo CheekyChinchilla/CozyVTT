@@ -14,7 +14,7 @@ Game systems and the game master's role are called by their current names throug
 
 ### Added
 
-- **Administrators can add game systems from package files.** The Admin Panel's **Game Systems** tab previews a package, from its file or from a campaign archive carrying it, before **Import**, and can **Disable**, **Update** or **Remove** it; a refused file's issues give the line and column of a JSON mistake. **About CozyVTT** shows each enabled package's licence. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **Administrators can add game systems from package files.** The Admin Panel's **Game Systems** tab previews a package, from its file or from a campaign archive carrying it, before **Import**, and can **Disable**, **Update** or **Remove** it; a refused file's issues name the section and part by title, or the line and column of a JSON mistake. **About CozyVTT** shows each enabled package's licence. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
 - **Campaigns, characters and creatures can be on an installed game system.** Its sheets roll at the table, with each roll's target in the dice log, and follow its hit points, initiative and conditions. Campaign archives and character files import only where the package is installed and enabled. See [The sheet of an installed game system](docs/PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
 

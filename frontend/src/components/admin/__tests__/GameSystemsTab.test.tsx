@@ -166,12 +166,13 @@ describe('the Game Systems tab', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('shows each issue of a refused file with its path', async () => {
+  it('shows each issue of a refused file with its place and its path', async () => {
     adminService.previewGameSystem.mockResolvedValue({
       ok: false,
       issues: [
+        { path: 'sheet.sections.1.fields.0.default', place: 'Makings (makings) \u203a Grit (grit) \u203a default', reason: 'This must be a whole number, since integer is not false.' },
         { path: 'sheet.sections.0.fields.2.id', reason: 'This id is used twice.' },
-        { path: '', reason: 'The file is larger than 1 MB, the most a package can be.' },
+        { path: '', place: '', reason: 'The file is larger than 1 MB, the most a package can be.' },
       ],
     });
     renderTab();
@@ -182,6 +183,7 @@ describe('the Game Systems tab', () => {
     const issues = await within(importPanel()).findByRole('list', { name: 'Issues' });
     const items = within(issues).getAllByRole('listitem').map((item) => item.textContent);
     expect(items).toEqual([
+      'Makings (makings) \u203a Grit (grit) \u203a default: This must be a whole number, since integer is not false.Path: sheet.sections.1.fields.0.default',
       'sheet.sections.0.fields.2.id: This id is used twice.',
       'The whole file: The file is larger than 1 MB, the most a package can be.',
     ]);
