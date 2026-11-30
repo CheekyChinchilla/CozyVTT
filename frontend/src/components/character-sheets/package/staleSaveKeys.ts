@@ -10,11 +10,11 @@
  * record is left out.
  */
 
-import type { SheetKeys } from '@/utils/reapplyEdits';
+import { sameValue, type SheetKeys } from '@/utils/reapplyEdits';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
 import api from '@/services/api';
 import { canNamePackage } from '@/constants/game-systems';
-import { PACKAGE_RETIRED_KEY } from '@/utils/rules/packageRetired';
+import { PACKAGE_RETIRED_KEY, packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
 import { sheetParts } from './sheetEdits';
 import { ownKeys } from './sheetValues';
 
@@ -47,4 +47,16 @@ export function packageStaleSaveKeys(gameSystem: string | null | undefined): ((l
       return { serverKeeps: SERVER_KEEPS };
     }
   };
+}
+
+/**
+ * Whether an open editor whose form was made from the sheet `opened` may
+ * go on from the version a discard answered with: only where that version
+ * holds what `opened` held, the record aside, so its next save is not
+ * refused for the discard. Where something else changed meanwhile, the
+ * editor keeps its version, and its next save is refused and carried over
+ * as any stale save is.
+ */
+export function discardKeepsForm(opened: unknown, answered: unknown): boolean {
+  return sameValue(packageSheetWithoutRetired(opened), packageSheetWithoutRetired(answered));
 }

@@ -8,6 +8,7 @@ import React, { useEffect, useEffectEvent, useState } from 'react';
 import type { CharacterData } from '@/types';
 import type { PackageSystemEntry } from '@/game-systems/entry';
 import type { CharacterSheetProps } from '../types';
+import type { DiscardRetired } from './RetiredValues';
 import { PackageSheetView } from './PackageSheetView';
 import { PackageSheetEditor } from './PackageSheetEditor';
 
@@ -16,6 +17,8 @@ export interface PackageCharacterSheetProps extends CharacterSheetProps {
   entry: PackageSystemEntry;
   /** Whether the reader is the GM of the character's campaign, from the campaign role. */
   readerIsGm: boolean;
+  /** Discards a value no longer on the sheet; absent for a reader who may not. */
+  onDiscardRetired?: DiscardRetired;
 }
 
 export const PackageCharacterSheet: React.FC<PackageCharacterSheetProps> = ({
@@ -27,6 +30,7 @@ export const PackageCharacterSheet: React.FC<PackageCharacterSheetProps> = ({
   onEditStart,
   allowTokenPicture,
   readerIsGm,
+  onDiscardRetired,
 }) => {
   const [currentMode, setCurrentMode] = useState<'view' | 'edit'>(mode);
 
@@ -59,12 +63,13 @@ export const PackageCharacterSheet: React.FC<PackageCharacterSheetProps> = ({
         onDone={() => setCurrentMode('view')}
         allowTokenPicture={allowTokenPicture}
         readerIsGm={readerIsGm}
+        onDiscardRetired={onDiscardRetired}
       />
     );
   }
 
   // The page is opened by those who may edit the character or template: its owner, its campaign's GM or a template's editor.
-  return <PackageSheetView character={character} entry={entry} onEdit={() => setCurrentMode('edit')} readerIsGm={readerIsGm} showRetiredValues />;
+  return <PackageSheetView character={character} entry={entry} onEdit={() => setCurrentMode('edit')} readerIsGm={readerIsGm} showRetiredValues onDiscardRetired={onDiscardRetired} />;
 };
 
 export default PackageCharacterSheet;

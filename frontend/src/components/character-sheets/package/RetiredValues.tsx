@@ -13,19 +13,27 @@
  * to the GM alone, and it is marked so; the panel also draws no such value
  * for a reader its host does not say is the GM (`readerIsGm`), whatever the
  * sheet it was handed holds.
+ * Where its host lets the reader discard (`onDiscard`), each entry has a
+ * Discard button that asks first: what the reader may discard, and whether
+ * the server takes the whole entry, is the server's to decide.
  * Nothing here is markup: every text is the package's or the player's.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
 import { PACKAGE_RESOURCE_PARTS } from '@/utils/rules/packageSheet';
 import {
   packageRetiredEntries, packageRetiredValues, type PackageRetiredColumn, type PackageRetiredEntry, type PackageRetiredName, type PackageRetiredValue,
 } from '@/utils/rules/packageRetired';
 import { formatDate } from '@/utils/format';
+import { Button } from '@/components/ui';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { KeptValuesPanel } from '../KeptValuesPanel';
 import { GmOnlyTag } from './GmOnlyTag';
 import { numberText, ownKeys, storedText } from './sheetValues';
+
+/** Discards for good what a sheet keeps under a part id, and has the host show the sheet the server answers. */
+export type DiscardRetired = (partId: string) => Promise<void>;
 
 interface RetiredValuesProps {
   /** The sheet as the server sent it. */
@@ -34,6 +42,8 @@ interface RetiredValuesProps {
   definition: SystemPackage;
   /** Whether the reader is the GM of the character's campaign, from the campaign role: no one else is shown a value only the GM read. */
   readerIsGm?: boolean;
+  /** Discards the entry of a part id for good; where it is not given, no entry has a Discard button. */
+  onDiscard?: DiscardRetired;
 }
 
 /** What the record names an id: a choice's, a column's or a row's label, or the id. */
@@ -132,13 +142,25 @@ function KeptValue({ kept, partId, sheet, definition }: { kept: PackageRetiredVa
   );
 }
 
-export const RetiredValues: React.FC<RetiredValuesProps> = ({ sheet, definition, readerIsGm = false }) => {
+export const RetiredValues: React.FC<RetiredValuesProps> = ({ sheet, definition, readerIsGm = false, onDiscard }) => {
+  const [asking, setAsking] = useState<{ id: string; label: string } | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   const entries = packageRetiredEntries(sheet)
     .map(([id, entry]): [string, PackageRetiredEntry, PackageRetiredValue[]] => [
       id, entry, packageRetiredValues(entry).filter((value) => readerIsGm || value.gmOnly !== true),
     ])
     .filter(([, , values]) => values.length > 0);
   if (entries.length === 0) return null;
+  const discard = async () => {
+    if (asking === null || onDiscard === undefined) return;
+    setDiscarding(true);
+    try {
+      await onDiscard(asking.id);
+    } finally {
+      setDiscarding(false);
+      setAsking(null);
+    }
+  };
   return (
     <KeptValuesPanel
       title="Values no longer on the sheet"
@@ -148,7 +170,14 @@ export const RetiredValues: React.FC<RetiredValuesProps> = ({ sheet, definition,
         {entries.map(([id, entry, values]) => {
           return (
             <div key={id} className="space-y-1">
-              <dt className="text-xs font-semibold text-ink-secondary uppercase wrap-anywhere">{entry.label}</dt>
+              <dt className="flex items-start justify-between gap-2 wrap-anywhere">
+                <span className="min-w-0 text-xs font-semibold text-ink-secondary uppercase">{entry.label}</span>
+                {onDiscard !== undefined && (
+                  <Button variant="secondary" size="sm" className="shrink-0" aria-label={`Discard ${entry.label}`} onClick={() => setAsking({ id, label: entry.label })}>
+                    Discard
+                  </Button>
+                )}
+              </dt>
               {values.map((value, index) => (
                 <dd key={index}>
                   <KeptValue kept={value} partId={id} sheet={sheet} definition={definition} />
@@ -158,6 +187,15 @@ export const RetiredValues: React.FC<RetiredValuesProps> = ({ sheet, definition,
           );
         })}
       </dl>
+      <ConfirmDialog
+        isOpen={asking !== null}
+        title="Discard this value"
+        message={`${asking?.label ?? ''} is removed from this sheet. This value cannot be brought back.`}
+        confirmLabel="Discard"
+        isLoading={discarding}
+        onConfirm={() => { void discard(); }}
+        onCancel={() => setAsking(null)}
+      />
     </KeptValuesPanel>
   );
 };

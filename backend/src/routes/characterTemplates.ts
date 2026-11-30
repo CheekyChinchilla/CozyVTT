@@ -31,7 +31,9 @@ import {
 import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
 import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
-import { sheetKeepingRetired } from '../game-systems/retiredValues';
+import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
+import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
+import { RETIRED_NOT_KEPT, RETIRED_PART_REFUSED } from './characters';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import {
   CreateCharacterTemplateSchema,
@@ -515,6 +517,41 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     return res
       .status(500)
       .json({ error: 'Internal Server Error', message: 'Failed to update character template' });
+  }
+});
+
+// ============================================
+// DISCARD — DELETE /:id/retired/:partId
+// Whoever may edit the template: its author, an admin, a template editor.
+// An entry of a package template's values no longer on the sheet goes
+// whole; a template keeps no value of the GM's (routes/characters.ts has
+// the character's route). Anyone else, and an entry not kept, is answered
+// as one that is not there.
+// ============================================
+
+router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { id, partId } = req.params;
+    if (typeof partId !== 'string' || !PACKAGE_FIELD_ID_PATTERN.test(partId)) return res.status(400).json(RETIRED_PART_REFUSED);
+    const existing = await prisma.characterTemplate.findUnique({ where: { id }, select: { createdById: true, gameSystem: true } });
+    if (!existing) return res.status(404).json({ error: 'Not Found', message: 'Character template not found' });
+    if (!(await canModifyTemplate(req, existing.createdById))) return res.status(404).json(RETIRED_NOT_KEPT);
+    if (sheetUnavailable(existing.gameSystem)) {
+      return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
+    }
+    const include = { createdBy: { select: AUTHOR_SELECT } } as const;
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${id} FOR UPDATE`;
+      const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id }, select: { data: true } });
+      const discarded = sheetWithoutRetiredEntry(fresh.data, partId, true);
+      if (!discarded.found) return null;
+      return tx.characterTemplate.update({ where: { id }, data: { data: toJson(discarded.sheet) }, include });
+    });
+    if (updated === null) return res.status(404).json(RETIRED_NOT_KEPT);
+    return res.json(servedTemplate(updated));
+  } catch (error) {
+    logger.error('Error discarding a value no longer on a template', { err: error });
+    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to discard the value' });
   }
 });
 

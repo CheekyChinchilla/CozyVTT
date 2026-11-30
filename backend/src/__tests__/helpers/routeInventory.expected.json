@@ -979,6 +979,14 @@
     },
     {
       "method": "DELETE",
+      "path": "/api/characters/:id/retired/:partId",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/api/characters/:id",
       "handlers": [
         "requireAuth",
@@ -1028,6 +1036,14 @@
     {
       "method": "PUT",
       "path": "/api/character-templates/:id",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/character-templates/:id/retired/:partId",
       "handlers": [
         "requireAuth",
         "<anonymous>"

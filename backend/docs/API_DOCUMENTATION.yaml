@@ -5643,6 +5643,89 @@ paths:
                 error: Not Found
                 message: Character not found
 
+  /api/characters/{id}/retired/{partId}:
+    delete:
+      tags:
+        - Characters
+      summary: Discard a value no longer on the sheet
+      description: >-
+        Discards the entry of `partId` from a package character's `retired`
+        record (see `Character.data`). The character's owner or the GM of
+        its campaign may, as for a save; a spectator may not. The GM
+        discards the whole entry, its `earlier` values included; anyone
+        else only the values they are sent, so a value of a part only the
+        GM read stays, and an entry of such values alone is answered as one
+        not kept. Anyone who may not discard, and an entry not kept, is
+        answered 404 "No such value is kept on this sheet." alike. Made
+        under the row's lock; the answer is the character as the caller
+        reads it, with its new `updatedAt`, and the campaign is sent
+        `character.updated` as for a save.
+      operationId: discardCharacterRetired
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: partId
+          in: path
+          required: true
+          description: A part's id, as a package writes one (a lowercase letter, then up to 39 lowercase letters, digits and underscores).
+          schema:
+            type: string
+            pattern: '^[a-z][a-z0-9_]{0,39}$'
+      responses:
+        '200':
+          description: Discarded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, character]
+                properties:
+                  message:
+                    type: string
+                    example: Value discarded
+                  character:
+                    $ref: '#/components/schemas/Character'
+        '400':
+          description: The part id is no part's id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Validation Error
+                message: That is not the id of a part of a sheet.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: >-
+            No such character for the caller ("Character not found"), or no
+            such entry the caller may discard ("No such value is kept on
+            this sheet.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Not Found
+                message: No such value is kept on this sheet.
+        '500':
+          description: Unexpected server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Internal Server Error
+                message: Failed to discard the value
+        '503':
+          $ref: '#/components/responses/GameSystemNotAvailable'
+
   /api/characters/{id}/assign:
     post:
       tags:
@@ -12883,6 +12966,64 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/GameSystemNotAvailable'
+
+  /api/character-templates/{id}/retired/{partId}:
+    delete:
+      tags: [Character Templates]
+      summary: Discard a value no longer on a template
+      description: >-
+        Discards the whole entry of `partId` from a package template's
+        `retired` record. The template's author, a user with the
+        `templateEditor` flag, or a platform ADMIN may; anyone else, and an
+        entry not kept, is answered 404 "No such value is kept on this
+        sheet." alike. A template keeps no value of the GM's. Made under the
+        row's lock; the answer is the template as `GET` answers it, with its
+        new `updatedAt`.
+      operationId: discardCharacterTemplateRetired
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: partId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z][a-z0-9_]{0,39}$'
+      responses:
+        '200':
+          description: Discarded; the template as served
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: The part id is no part's id ("That is not the id of a part of a sheet.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No such template ("Character template not found"), or no such entry the caller may discard ("No such value is kept on this sheet.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Unexpected server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/GameSystemNotAvailable'
 

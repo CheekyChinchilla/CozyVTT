@@ -1012,6 +1012,12 @@ class ApiClient {
     return response.data;
   }
 
+  /** Discards for good what a package character keeps under a part id no longer on its sheet; answers the character as this reader reads it. */
+  async discardCharacterRetired(id: string, partId: string): Promise<{ message: string; character: Character }> {
+    const response = await this.client.delete(`/api/characters/${id}/retired/${encodeURIComponent(partId)}`);
+    return response.data;
+  }
+
   async assignCharacterToCampaign(id: string, campaignId: string | null): Promise<{ message: string; character: Character }> {
     const response = await this.client.post(`/api/characters/${id}/assign`, { campaignId });
     return response.data;
@@ -1335,6 +1341,12 @@ class ApiClient {
     }
   ): Promise<CharacterTemplate> {
     const response = await this.client.put(`/api/character-templates/${id}`, data);
+    return response.data;
+  }
+
+  /** Discards for good what a package template keeps under a part id no longer on its sheet; answers the template. */
+  async discardCharacterTemplateRetired(id: string, partId: string): Promise<CharacterTemplate> {
+    const response = await this.client.delete(`/api/character-templates/${id}/retired/${encodeURIComponent(partId)}`);
     return response.data;
   }
 

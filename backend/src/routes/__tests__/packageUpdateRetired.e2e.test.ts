@@ -665,3 +665,99 @@ describe('a page opened before the update saves the sheet it holds', () => {
     expect(await storedSheet(character.id)).toEqual(FILLED);
   });
 });
+
+describe('discarding a value no longer on the sheet', () => {
+  /** A package updated to V2 with the owner's character on it, and the character. */
+  async function updated(): Promise<{ id: string; characterId: string }> {
+    const id = await imported();
+    const character = await characterOn(id);
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2))).status).toBe(200);
+    return { id, characterId: character.id };
+  }
+  const NOT_KEPT = { error: 'Not Found', message: 'No such value is kept on this sheet.' };
+  const discard = (agent: Agent | ReturnType<typeof request>, characterId: string, partId: string) =>
+    agent.delete(`/api/characters/${characterId}/retired/${partId}`);
+
+  it('by the owner: the whole entry goes, and the answer is the sheet as the owner reads it with its new version', async () => {
+    const { characterId } = await updated();
+    const before = await prisma.character.findUniqueOrThrow({ where: { id: characterId } });
+    const res = await discard(owner.agent, characterId, 'grit');
+    expect(res.status).toBe(200);
+    expect(res.body.character.data.retired).toEqual({ ...RETIRED_V2, grit: undefined, gm_notes: undefined });
+    expect(JSON.stringify(res.body)).not.toContain(GM_WROTE);
+    const after = await prisma.character.findUniqueOrThrow({ where: { id: characterId } });
+    expect((after.data as Sheet).retired).toEqual({ ...RETIRED_V2, grit: undefined });
+    expect(new Date(res.body.character.updatedAt).getTime()).toBe(after.updatedAt.getTime());
+    expect(after.updatedAt.getTime()).toBeGreaterThan(before.updatedAt.getTime());
+    // The open editor saves on the version the answer gave without being told it is stale.
+    const saved = await owner.agent.put(`/api/characters/${characterId}`).send({ data: { name: 'Maren Tolk', knack: 70 }, updatedAt: res.body.character.updatedAt });
+    expect(saved.status).toBe(200);
+  });
+
+  it('by the GM, a GM-only entry too; the table is told as for a save', async () => {
+    const { characterId } = await updated();
+    const socket = await server.connectAndAuth(await server.loginAs(other.id), campaignId);
+    try {
+      const told = waitForEvent<{ character: { data: Sheet } }>(socket, 'character.updated');
+      const res = await discard(gm.agent, characterId, 'gm_notes');
+      expect(res.status).toBe(200);
+      expect((await told).character.data.retired).toEqual({ ...RETIRED_V2, gm_notes: undefined });
+    } finally {
+      socket.disconnect();
+    }
+    expect((await storedSheet(characterId)).retired).toEqual({ ...RETIRED_V2, gm_notes: undefined });
+  });
+
+  it('a GM-only entry asked for by the owner, any entry by another player or a spectator, and an entry not kept are all answered alike', async () => {
+    const { characterId } = await updated();
+    for (const [agent, part] of [[owner.agent, 'gm_notes'], [other.agent, 'grit'], [spectator.agent, 'grit'], [owner.agent, 'luck'], [gm.agent, 'luck']] as const) {
+      const res = await discard(agent, characterId, part);
+      expect({ part, status: res.status, body: res.body }).toEqual({ part, status: 404, body: NOT_KEPT });
+    }
+    expect((await request(app).delete(`/api/characters/${characterId}/retired/grit`)).status).toBe(401);
+    expect((await storedSheet(characterId)).retired).toEqual(RETIRED_V2);
+  });
+
+  it('an entry with values only the GM read and values everyone read loses, by the owner, only those the owner reads', async () => {
+    const { characterId } = await updated();
+    const mixed = {
+      label: 'Motto', value: 'Open', version: '1.0.0', retiredAt: '2026-02-01T00:00:00.000Z', type: 'text',
+      earlier: [{ label: 'Motto', value: 'For the GM', version: '0.9.0', retiredAt: '2026-01-01T00:00:00.000Z', gmOnly: true }],
+    };
+    await prisma.character.update({ where: { id: characterId }, data: { data: toJson({ ...(await storedSheet(characterId)), retired: { motto: mixed } }) } });
+    expect((await discard(owner.agent, characterId, 'motto')).status).toBe(200);
+    expect((await storedSheet(characterId)).retired).toEqual({ motto: { label: 'Motto', value: 'For the GM', version: '0.9.0', retiredAt: '2026-01-01T00:00:00.000Z', gmOnly: true } });
+  });
+
+  it('refuses a part id that is no id', async () => {
+    const { characterId } = await updated();
+    for (const part of ['Not%20an%20id', '__proto__', 'x'.repeat(41)]) {
+      const res = await discard(owner.agent, characterId, part);
+      expect({ part, status: res.status }).toEqual({ part, status: 400 });
+    }
+  });
+
+  it('from a template, by whoever may edit it and nobody else', async () => {
+    const id = await imported();
+    const template = await prisma.characterTemplate.create({ data: { name: 'Start', gameSystem: id, data: toJson({ name: 'Start', motto: 'Steady' }), createdById: owner.id } });
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2))).status).toBe(200);
+    const refused = await other.agent.delete(`/api/character-templates/${template.id}/retired/motto`);
+    expect({ status: refused.status, body: refused.body }).toEqual({ status: 404, body: NOT_KEPT });
+    const res = await owner.agent.delete(`/api/character-templates/${template.id}/retired/motto`);
+    expect(res.status).toBe(200);
+    expect(res.body.data).not.toHaveProperty('retired');
+    expect((await prisma.characterTemplate.findUniqueOrThrow({ where: { id: template.id } })).data).not.toHaveProperty('retired');
+  });
+
+  it('beside a save made at the same moment: both are kept, one after the other', async () => {
+    const { characterId } = await updated();
+    const [saved, discarded] = await Promise.all([
+      owner.agent.put(`/api/characters/${characterId}`).send({ data: { name: 'Maren Tolk', knack: 71 } }),
+      discard(owner.agent, characterId, 'grit'),
+    ]);
+    expect([saved.status, discarded.status]).toEqual([200, 200]);
+    const sheet = await storedSheet(characterId);
+    expect(sheet.knack).toBe(71);
+    expect(sheet.retired).toEqual({ ...RETIRED_V2, grit: undefined });
+  });
+});

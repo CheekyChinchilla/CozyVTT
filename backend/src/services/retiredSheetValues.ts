@@ -108,7 +108,10 @@ async function oneTable(
   for (;;) {
     const rows = await nextRows(db, table, system, after, write);
     for (const row of rows) {
-      const result = retireForDefinition({ sheet: row.data, before: change.before, after: change.after, version: change.before.version, retiredAt: change.retiredAt });
+      const result = retireForDefinition({
+        sheet: row.data, before: change.before, after: change.after, version: change.before.version, retiredAt: change.retiredAt,
+        kind: table === 'Character' ? 'character' : 'characterTemplate',
+      });
       if (result.kind === 'failed') throw new SheetNotRetired(table, row.id);
       if (result.kind === 'overLimit') {
         counts.overLimit += 1;

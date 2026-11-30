@@ -416,6 +416,13 @@ export interface RetirementInput {
   readonly version: string;
   /** When the change is made, as an ISO 8601 date and time. */
   readonly retiredAt: string;
+  /**
+   * What the sheet is. A template's values are never marked as the GM's:
+   * everyone reads a template and its editors discard what it keeps, and a
+   * template holds no GM's text (a template takes no GM-only part when it
+   * is saved), so a value it kept is one written while its part was open.
+   */
+  readonly kind?: 'character' | 'characterTemplate';
 }
 
 export type RetirementResult =
@@ -462,7 +469,7 @@ export function retireForDefinition(input: RetirementInput): RetirementResult {
       continue;
     }
     // Only the GM was sent it where the part was the GM's, or, with no definition to say, where the new one's is.
-    const gmOnly = was !== undefined ? was.gmOnly === true : before === null && part?.gmOnly === true;
+    const gmOnly = input.kind !== 'characterTemplate' && (was !== undefined ? was.gmOnly === true : before === null && part?.gmOnly === true);
     moved.set(key, retiredValue(key, retired, was, gmOnly, input));
   }
 
@@ -514,6 +521,30 @@ export function retireForDefinition(input: RetirementInput): RetirementResult {
   const checked = buildSheetSchema(after).safeParse(parts);
   if (!checked.success || !sameJson(checked.data, parts)) return { kind: 'failed' };
   return { kind: 'changed', sheet: stored, moved: moved.size > 0, back };
+}
+
+/**
+ * The sheet with the entry of `partId` discarded from its record: the whole
+ * entry, its earlier values included, for a reader who reads every value
+ * (`everyValue`: the GM of a character's campaign, an editor of a
+ * template); for anyone else only the values they are sent, those only the
+ * GM read staying. `found` is false where the record holds nothing of
+ * `partId` that the reader is sent, and the sheet is then as it was.
+ */
+export function sheetWithoutRetiredEntry(sheet: unknown, partId: string, everyValue: boolean): { found: boolean; sheet: unknown } {
+  if (!isObject(sheet) || !isObject(sheet[PACKAGE_RETIRED_KEY])) return { found: false, sheet };
+  const record = sheet[PACKAGE_RETIRED_KEY];
+  if (!holds(record, partId)) return { found: false, sheet };
+  const entry = packageRetiredEntry(record[partId]);
+  // An entry not shaped as the server writes one is sent to nobody but a reader of every value.
+  const values = entry === null ? [] : packageRetiredValues(entry);
+  const staying = everyValue ? [] : values.filter((value) => value.gmOnly === true);
+  if (!everyValue && staying.length === values.length) return { found: false, sheet };
+  const others = Object.entries(record).filter(([id]) => id !== partId);
+  const [latest, ...earlier] = staying;
+  const kept: [string, unknown][] = latest === undefined ? others : [...others, [partId, earlier.length === 0 ? latest : { ...latest, earlier }]];
+  const rest = Object.entries(sheet).filter(([key]) => key !== PACKAGE_RETIRED_KEY);
+  return { found: true, sheet: objectOf(kept.length === 0 ? rest : [...rest, [PACKAGE_RETIRED_KEY, objectOf(kept)]]) };
 }
 
 /**

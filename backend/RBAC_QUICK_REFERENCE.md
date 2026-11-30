@@ -114,6 +114,17 @@ alone. A GM-only computed field is neither stored nor sent: the page works it
 out for the GM from the sheet and the package, which every reader holds, so
 one that reads only open parts is kept from players by the page alone.
 
+A package sheet's values no longer on the sheet (its `retired` record) follow
+the same rules: a value of a part only the GM read is marked `gmOnly` and sent
+to the GM alone. Discarding an entry, `DELETE /api/characters/:id/retired/:partId`,
+is for whoever may save the sheet: its owner (not as a spectator) and the GM
+of its campaign. The owner's discard leaves the values only the GM read; the
+GM's takes the whole entry. `DELETE /api/character-templates/:id/retired/:partId`
+is for whoever may edit the template (its author, an admin, a template
+editor), and takes the whole entry: a template keeps no value of the GM's.
+Anyone else, and an entry not kept, is answered `404` alike, so nobody learns
+that an entry is there.
+
 A character of an installed game system the registry does not hold
 (`systemIsHeld`) has no list of such keys, so its sheet is sent to the GM of
 its campaign alone and empty to anyone else, the owner included, and a

@@ -20,6 +20,7 @@ import HorrorD100CharacterEditor from '@/components/character-sheets/horror-d100
 import { FlexibleCharacterSheetEdit } from '@/components/character-sheets/flexible/FlexibleCharacterSheetEdit';
 import { PackageSheetView } from '@/components/character-sheets/package/PackageSheetView';
 import { PackageSheetEditor } from '@/components/character-sheets/package/PackageSheetEditor';
+import type { DiscardRetired } from '@/components/character-sheets/package/RetiredValues';
 import type { SystemEntry } from './entry';
 
 type FifthEditionViewProps = ComponentProps<typeof FifthEditionCharacterView>;
@@ -43,6 +44,8 @@ export interface SheetViewProps {
   showOriginalValues: ComponentProps<typeof HorrorD100CharacterView>['showOriginalValues'];
   /** Whether the reader is the GM of the character's campaign, from the campaign role; a package's sheet reads it. */
   readerIsGm: boolean;
+  /** Discards a value a package's sheet keeps no longer on it; absent for a reader who may not. */
+  onDiscardRetired: DiscardRetired | undefined;
 }
 
 /** What the window a character is edited in hands a sheet. */
@@ -52,6 +55,8 @@ export type SheetEditorProps = Pick<
 > & {
   /** Whether the editor is the GM of the character's campaign, from the campaign role; a package's sheet reads it. */
   readerIsGm: boolean;
+  /** As SheetViewProps' onDiscardRetired. */
+  onDiscardRetired: DiscardRetired | undefined;
 };
 
 const VIEWS: Readonly<Record<GameSystem, (props: SheetViewProps) => ReactNode>> = {
@@ -90,10 +95,11 @@ export function renderSheetView(entry: SystemEntry, props: SheetViewProps): Reac
     case 'builtIn':
       return VIEWS[entry.id](props);
     case 'package': {
-      const { character, onEdit, onRoll, rollMode, readerIsGm, showOriginalValues } = props;
+      const { character, onEdit, onRoll, rollMode, readerIsGm, showOriginalValues, onDiscardRetired } = props;
       return (
         <PackageSheetView
           character={character} entry={entry} onEdit={onEdit} onRoll={onRoll} rollMode={rollMode} readerIsGm={readerIsGm} showRetiredValues={showOriginalValues}
+          onDiscardRetired={onDiscardRetired}
         />
       );
     }
@@ -104,7 +110,7 @@ export function renderSheetView(entry: SystemEntry, props: SheetViewProps): Reac
 
 /** The sheet a character whose system's entry is `entry` is edited on, as renderSheetView's. */
 export function renderSheetEditor(entry: SystemEntry, props: SheetEditorProps): ReactNode {
-  const { character, onSave, onCancel, onDirtyChange, onDone, readerIsGm } = props;
+  const { character, onSave, onCancel, onDirtyChange, onDone, readerIsGm, onDiscardRetired } = props;
   switch (entry.kind) {
     case 'builtIn':
       return EDITORS[entry.id](props);
@@ -118,6 +124,7 @@ export function renderSheetEditor(entry: SystemEntry, props: SheetEditorProps): 
           onDirtyChange={onDirtyChange}
           onDone={onDone}
           readerIsGm={readerIsGm}
+          onDiscardRetired={onDiscardRetired}
         />
       );
     case 'none':

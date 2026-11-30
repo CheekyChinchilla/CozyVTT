@@ -28,7 +28,8 @@ import { secretRoll } from '@/utils/secretRolls';
 // Import editor modal
 import CharacterSheetEditorModal from './CharacterSheetEditorModal';
 import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
-import { errorSummary } from '@/utils/errors';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { useToast } from '@/contexts/ToastContext';
 
 interface CharacterSheetViewerModalProps {
   character: Character;
@@ -82,6 +83,7 @@ export default function CharacterSheetViewerModal({
   const socket = ws?.socket;
   const tableRoll = useTableRoll(socket);
   const rollFeedback = useRollFeedback(socket);
+  const { showToast } = useToast();
   const [character, setCharacter] = useState(initialCharacter);
   const [showEditor, setShowEditor] = useState(false);
   // Roll mode, for every test a click or a tap rolls on this sheet: held
@@ -171,6 +173,18 @@ export default function CharacterSheetViewerModal({
     }
   };
 
+  // Discards a value no longer on the sheet, and shows the sheet as the server answers it.
+  const handleDiscardRetired = async (partId: string) => {
+    try {
+      const { character: answered } = await api.discardCharacterRetired(character.id, partId);
+      setCharacter((previous) => ({ ...answered, user: answered.user ?? previous.user }));
+      onCharacterChanged?.(answered);
+    } catch (error) {
+      console.error('Error discarding a value:', errorSummary(error));
+      showToast(apiErrorMessage(error) || 'The value could not be discarded. Please try again.', 'error');
+    }
+  };
+
   // Close editor modal
   const handleCloseEditor = () => {
     setShowEditor(false);
@@ -223,6 +237,8 @@ export default function CharacterSheetViewerModal({
       onSpendHitDie: spendHitDie,
       showOriginalValues,
       readerIsGm,
+      // Whoever may edit the character: its owner and the campaign's GM.
+      onDiscardRetired: canEdit ? handleDiscardRetired : undefined,
     };
     if (isBuiltInOrNoSystem(character.gameSystem)) return renderSheetView(systemEntry(character.gameSystem), sheetProps);
     return <InstalledSystemSheet character={character}>{(entry) => renderSheetView(entry, sheetProps)}</InstalledSystemSheet>;

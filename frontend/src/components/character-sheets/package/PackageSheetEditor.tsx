@@ -47,7 +47,7 @@ import { TableEditor } from './sections/TableEditor';
 import { ListSectionEditor } from './sections/ListSectionEditor';
 import { LongTextSectionEditor } from './sections/LongTextSectionEditor';
 import { ResourceSectionEditor } from './sections/ResourceSectionEditor';
-import { RetiredValues } from './RetiredValues';
+import { RetiredValues, type DiscardRetired } from './RetiredValues';
 
 interface PackageSheetEditorProps {
   character: Character;
@@ -73,6 +73,11 @@ interface PackageSheetEditorProps {
    * decides who is sent them and who may change them.
    */
   readerIsGm?: boolean;
+  /**
+   * Discards a value no longer on the sheet; absent where the editor may
+   * not. What is typed stays: the record is not part of what is sent.
+   */
+  onDiscardRetired?: DiscardRetired;
 }
 
 const CANCEL = 'flex items-center gap-2 px-4 py-2 bg-stone-gray/10 text-stone-gray rounded-lg hover:bg-stone-gray/20 transition-colors';
@@ -105,6 +110,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
   onDone,
   allowTokenPicture = true,
   readerIsGm = false,
+  onDiscardRetired,
 }) => {
   // Which parts are drawn and sent, by the sheet as it was handed in: a part
   // the GM empties stays drawn.
@@ -257,7 +263,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
 
       <div className="space-y-4">
         {definition.sheet.sections.map((section) => sectionEditor(section, editing))}
-        <RetiredValues sheet={character.data} definition={definition} readerIsGm={readerIsGm} />
+        <RetiredValues sheet={character.data} definition={definition} readerIsGm={readerIsGm} onDiscard={onDiscardRetired} />
       </div>
     </div>
   );

@@ -37,7 +37,7 @@ import { TableSection } from './sections/TableSection';
 import { ListSection } from './sections/ListSection';
 import { LongTextSection } from './sections/LongTextSection';
 import { ResourceSection } from './sections/ResourceSection';
-import { RetiredValues } from './RetiredValues';
+import { RetiredValues, type DiscardRetired } from './RetiredValues';
 
 interface PackageSheetViewProps {
   character: Character;
@@ -62,6 +62,8 @@ interface PackageSheetViewProps {
    * only the GM read to the GM alone; this decides only what is drawn.
    */
   showRetiredValues?: boolean;
+  /** Discards a value no longer on the sheet; absent for a reader who may not. */
+  onDiscardRetired?: DiscardRetired;
 }
 
 function sectionOf(section: PackageSection, reading: SheetReading) {
@@ -76,7 +78,7 @@ function sectionOf(section: PackageSection, reading: SheetReading) {
   }
 }
 
-export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, onRoll, rollMode, readerIsGm = false, showRetiredValues = false }) => {
+export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, onRoll, rollMode, readerIsGm = false, showRetiredValues = false, onDiscardRetired }) => {
   const { definition, sheet } = entry;
   const data = character.data;
   const { rollTest, rootProps, menu } = useSheetRolls(onRoll, entry.id, rollMode);
@@ -124,7 +126,7 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
         <>
           <div className="space-y-4">
             {definition.sheet.sections.map((section) => sectionOf(section, reading))}
-            {showRetiredValues && <RetiredValues sheet={data} definition={definition} readerIsGm={readerIsGm} />}
+            {showRetiredValues && <RetiredValues sheet={data} definition={definition} readerIsGm={readerIsGm} onDiscard={onDiscardRetired} />}
           </div>
           <footer className="mt-6 pt-4 border-t border-moss-green/20 space-y-1 text-xs text-stone-gray">
             <p>{`${definition.name} ${definition.version} · Licence: ${definition.licence.name}`}</p>

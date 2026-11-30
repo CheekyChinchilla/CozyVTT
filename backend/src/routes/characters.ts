@@ -39,7 +39,8 @@ import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templa
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { heldPackage, systemEntry, systemIsOffered } from '../game-systems/registry';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
-import { sheetKeepingRetired } from '../game-systems/retiredValues';
+import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
+import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 
 const router = Router();
 
@@ -1009,6 +1010,66 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       error: 'Internal Server Error',
       message: 'Failed to update character',
     });
+  }
+});
+
+/** What a discard answers for an entry that is not kept, and for one the caller may not discard: alike, so nothing tells that it is there. */
+export const RETIRED_NOT_KEPT = { error: 'Not Found', message: 'No such value is kept on this sheet.' } as const;
+
+/** What a discard answers for a part id that cannot be a part's. */
+export const RETIRED_PART_REFUSED = { error: 'Validation Error', message: 'That is not the id of a part of a sheet.' } as const;
+
+/**
+ * DELETE /api/characters/:id/retired/:partId
+ * Discards an entry of a package character's values no longer on the sheet
+ * (game-systems/retiredValues.ts). Authorization: the character's owner, or
+ * the GM of its campaign, as for a save; a value of a part only the GM read
+ * is the GM's alone to discard, and the owner's discard leaves it. Anyone
+ * else, and an entry not kept, is answered as one that is not there. Made
+ * under the row's lock; the answer is the sheet as the reader reads it,
+ * with its new version, and the campaign is told as for a save.
+ */
+router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.session.userId!;
+    const { id, partId } = req.params;
+    if (typeof partId !== 'string' || !PACKAGE_FIELD_ID_PATTERN.test(partId)) return res.status(400).json(RETIRED_PART_REFUSED);
+
+    const character = await prisma.character.findUnique({ where: { id } });
+    if (!character || !(await mayReadCharacter(character, userId))) {
+      return res.status(404).json({ error: 'Not Found', message: 'Character not found' });
+    }
+    const membership = character.campaignId
+      ? await prisma.campaignMembership.findUnique({ where: { userId_campaignId: { userId, campaignId: character.campaignId } } })
+      : null;
+    const isGm = membership?.role === 'GM';
+    // Who may save the sheet may discard from it: not a spectator, not another player.
+    const mayDiscard = membership?.role !== 'SPECTATOR' && (character.userId === userId
+      || (isGm && character.campaignId !== null && (await ownerStillIn(character.userId, character.campaignId))));
+    if (!mayDiscard) return res.status(404).json(RETIRED_NOT_KEPT);
+    if (sheetUnavailable(character.gameSystem)) return systemNotAvailable(res);
+
+    const withCampaign = { campaign: { select: { id: true, name: true } } } as const;
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
+      const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true } });
+      const discarded = sheetWithoutRetiredEntry(fresh.data, partId, isGm);
+      if (!discarded.found) return null;
+      return tx.character.update({ where: { id }, data: { data: toJson(discarded.sheet) }, include: withCampaign });
+    });
+    if (updated === null) return res.status(404).json(RETIRED_NOT_KEPT);
+
+    if (updated.campaignId && (await ownerStillIn(updated.userId, updated.campaignId))) {
+      try {
+        await emitCharacterUpdated(updated.campaignId, updated, { characterId: updated.id, userId, tokensChanged: false });
+      } catch (error) {
+        logger.error('Failed to broadcast character update', { err: error });
+      }
+    }
+    return res.status(200).json({ message: 'Value discarded', character: characterForReader(updated, isGm) });
+  } catch (error) {
+    logger.error('Error discarding a value no longer on the sheet', { err: error });
+    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to discard the value' });
   }
 });
 

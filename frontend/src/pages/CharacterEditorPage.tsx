@@ -28,7 +28,7 @@ import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
 import { isStaleCharacterSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from '@/components/character/StaleSaveDialog';
 import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
-import { packageStaleSaveKeys } from '@/components/character-sheets/package/staleSaveKeys';
+import { discardKeepsForm, packageStaleSaveKeys } from '@/components/character-sheets/package/staleSaveKeys';
 import { isSignedOutSave, SIGNED_OUT_NOT_SAVED } from '@/utils/signedOut';
 import type { CharacterData } from '@/types';
 
@@ -242,6 +242,25 @@ export default function CharacterEditorPage() {
       }
     },
     [character, showToast, queryClient, reapplyStaleSave]
+  );
+
+  // Discards a value no longer on the sheet. The editor's form goes on from
+  // the version answered where that holds what the form was made from.
+  const handleDiscardRetired = useCallback(
+    async (partId: string) => {
+      if (!character) return;
+      try {
+        const answered = await characterService.discardRetired(character.id, partId);
+        const editingFrom = editingFromRef.current ?? character;
+        editingFromRef.current = discardKeepsForm(editingFrom.data, answered.data) ? answered : editingFrom;
+        setCharacter(answered);
+        storeCharacterInList(queryClient, answered);
+      } catch (err: unknown) {
+        console.error('Failed to discard a value:', errorSummary(err));
+        showToast(apiErrorMessage(err) || 'The value could not be discarded. Please try again.', 'error');
+      }
+    },
+    [character, showToast, queryClient]
   );
 
   // ============================================
@@ -469,6 +488,7 @@ export default function CharacterEditorPage() {
           onSave={handleSheetSave}
           onCancel={handleCancel}
           readerIsGm={readerIsGm}
+          onDiscardRetired={handleDiscardRetired}
         />
       </div>
     </div>

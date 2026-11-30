@@ -261,6 +261,13 @@ describe('each kind of change moves the value it gives no place to the record, a
     });
   });
 
+  it('on a template, which everyone reads and whose editors discard what it keeps, no value is marked as the GM\'s', () => {
+    const v2 = packageWith((pkg) => { removePart(pkg, 'gm_notes'); });
+    const result = retireForDefinition({ sheet: structuredClone(FILLED), before: V1, after: v2, version: '1.0.0', retiredAt: AT, kind: 'characterTemplate' });
+    if (result.kind !== 'changed') throw new Error(result.kind);
+    expect(recordOf(result.sheet).gm_notes).toEqual({ label: "GM's notes", value: 'Owes more than she says.', version: '1.0.0', retiredAt: AT, type: 'longtext' });
+  });
+
   it('a key no version names leaves under its own id', () => {
     const sheet = changed({ ...FILLED, crew: 'Six hands' }, V1);
     expect(recordOf(sheet).crew).toEqual({ label: 'crew', value: 'Six hands', version: '1.0.0', retiredAt: AT });

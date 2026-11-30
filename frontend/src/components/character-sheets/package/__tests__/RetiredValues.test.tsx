@@ -6,7 +6,7 @@
  * host says, and always in the editor; nothing shown without a record.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Character, CharacterData } from '@/types';
 import type { PackageSystemEntry } from '@/game-systems/entry';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
@@ -133,6 +133,36 @@ describe('the panel', () => {
   it('is not drawn for a sheet with no record', () => {
     const { container } = render(<RetiredValues sheet={{ name: 'Wren Tallow', retired: 'nonsense' }} definition={definitionOf(entry())} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('discarding an entry', () => {
+  const discardButton = (label: string) => within(panel()).getByRole('button', { name: `Discard ${label}` });
+
+  it('offers a Discard button on each entry, named for it, where the host lets the reader discard, and asks first', async () => {
+    const onDiscard = vi.fn().mockResolvedValue(undefined);
+    render(<RetiredValues sheet={SHEET} definition={definitionOf(entry())} onDiscard={onDiscard} />);
+    const button = discardButton('Motto');
+    // At least 44 by 44 px under a finger, by the shared utility.
+    expect(button.className.split(' ')).toContain('touch-target');
+    fireEvent.click(button);
+    const dialog = screen.getByRole('dialog', { name: 'Discard this value' });
+    expect(dialog).toHaveTextContent('Motto');
+    expect(dialog).toHaveTextContent('This value cannot be brought back.');
+    expect(onDiscard).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(onDiscard).toHaveBeenCalledWith('motto'));
+  });
+
+  it('discards nothing when the reader thinks better of it, and offers no button where the host lets nobody discard', () => {
+    const onDiscard = vi.fn();
+    const { unmount } = render(<RetiredValues sheet={SHEET} definition={definitionOf(entry())} onDiscard={onDiscard} />);
+    fireEvent.click(discardButton('Grit'));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard this value' })).getByRole('button', { name: 'Cancel' }));
+    expect(onDiscard).not.toHaveBeenCalled();
+    unmount();
+    render(<RetiredValues sheet={SHEET} definition={definitionOf(entry())} />);
+    expect(within(panel()).queryByRole('button', { name: /^Discard/ })).toBeNull();
   });
 });
 
