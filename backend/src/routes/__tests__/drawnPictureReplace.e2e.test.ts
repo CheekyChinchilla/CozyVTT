@@ -10,7 +10,8 @@
  * picture leaves the old one as it was. The new file is renamed over the
  * old, so a reader gets one or the other whole, and the row's size and the
  * thumbnail follow it. The answer names the map address to use next, with a
- * version that changes on every save.
+ * version that changes on every save, and comes once the upload is removed,
+ * however slow the disk.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -22,6 +23,8 @@ import path from 'path';
 const UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-drawn-replace-'));
 process.env.UPLOAD_DIR = UPLOAD_DIR;
 process.env.MAX_MAP_SIZE_MB = '1';
+// The GM uploads and saves more than 30 times within the minute the upload limit counts.
+process.env.ASSET_UPLOAD_RATE_LIMIT = '100';
 
 import request from 'supertest';
 import sharp from 'sharp';
@@ -30,6 +33,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { pngHeader } from '../../__tests__/helpers/animatedPictures';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
 import { storedFilePath } from '../../utils/storedPath';
+import * as fileUtils from '../../utils/fileUtils';
 
 const app = createTestApp();
 
@@ -259,5 +263,28 @@ describe('a painting the map upload would refuse', () => {
     const id = await upload(DRAWN_MAP_TAG);
     const res = await agents.gm.put(`/api/assets/${id}/picture`).field('name', 'nothing');
     expect(res.status).toBe(400);
+  });
+});
+
+describe('on a disk slow to remove files', () => {
+  beforeEach(() => {
+    const remove = fileUtils.deleteFile;
+    jest.spyOn(fileUtils, 'deleteFile').mockImplementation(async (file) => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return remove(file);
+    });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each<[string, () => Promise<[Buffer, string]>, number]>([
+    ['saved', async () => [await picture('#336699'), 'drawn-map.png'], 200],
+    ['refused for its format', async () => [await picture('#336699', 'jpeg'), 'drawn-map.jpg'], 400],
+  ])('answers once the upload is removed, when %s', async (_how, make, status) => {
+    const id = await upload(DRAWN_MAP_TAG);
+    const files = filesUnder(UPLOAD_DIR);
+    const [bytes, name] = await make();
+
+    expect((await replace('gm', id, bytes, name)).status).toBe(status);
+    expect(filesUnder(UPLOAD_DIR)).toEqual(files);
   });
 });
