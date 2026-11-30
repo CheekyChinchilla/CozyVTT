@@ -124,7 +124,7 @@ export function RemovalDialog({ name, id, preview, busy, onConfirm, onCancel, on
               value={typed}
               onChange={(event) => setTyped(event.target.value)}
               disabled={busy}
-              className="input-cozy w-full border-danger/30 focus:border-danger/60 focus:ring-danger/20"
+              className="input-cozy w-full pointer-coarse:min-h-11 border-danger/30 focus:border-danger/60 focus:ring-danger/20"
               autoComplete="off"
               spellCheck={false}
             />
