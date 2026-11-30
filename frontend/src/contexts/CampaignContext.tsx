@@ -19,7 +19,9 @@ import campaignService from '@/services/campaign.service';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGameStore } from '@/stores/gameStore';
-import type { Campaign, CampaignRole, CampaignStatus, CampaignMap, VibeSettings, CharacterHpUpdatedBroadcast, GmTransferredBroadcast, MemberRoleChangedBroadcast, VibeSettingsUpdatedBroadcast, CampaignSettingsUpdatedBroadcast } from '@/types';
+import type { Campaign, CampaignRole, CampaignStatus, CampaignMap, VibeSettings, CharacterHpUpdatedBroadcast, GmTransferredBroadcast, MemberRoleChangedBroadcast, VibeSettingsUpdatedBroadcast, CampaignSettingsUpdatedBroadcast, GameSystemChangedBroadcast } from '@/types';
+import { queryClient } from '@/lib/queryClient';
+import { refetchGameSystems } from '@/hooks/queries';
 import socketClient from '@/services/socket';
 import { apiErrorMessage, apiErrorStatus, errorSummary } from '@/utils/errors';
 import { withMemberRole } from '@/utils/campaignRoles';
@@ -682,15 +684,36 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     };
   }, [updateVibeSettings]);
 
-  // The campaign's game system changed under the page: an administrator
-  // removed the package it was on, which converts its characters to
-  // Flexible sheets and takes its creatures off the package. The map on
-  // screen is read again, a map being prepared as well as the table's, so
-  // no token keeps the stat block it had; the server sends the table's map
-  // and the roster itself.
-  const followSystemChange = useEffectEvent(() => {
+  // An administrator changed the game system package the campaign is on,
+  // or was on: removing it converts the campaign's characters to Flexible
+  // sheets and takes its creatures off it. The page reads again what the
+  // package decided: the list of game systems and the package's definition,
+  // the campaign with its game system and characters, and the map on screen
+  // (a map being prepared as well as the table's), so no token or character
+  // keeps what the page loaded.
+  const followSystemChange = useEffectEvent((change: GameSystemChangedBroadcast) => {
+    void refetchGameSystems(queryClient, change.gameSystem);
     void refreshCurrentMap();
+    rereadCampaign(change.campaignId)
+      .then((fresh) => {
+        if (!fresh) return;
+        setCampaign((prev) => (prev && prev.id === fresh.id
+          ? { ...prev, gameSystem: fresh.gameSystem, memberships: fresh.memberships, characters: fresh.characters ?? prev.characters }
+          : prev));
+      })
+      .catch((err: unknown) => console.error('[CampaignContext] Failed to read the campaign again after its game system changed:', errorSummary(err)));
   });
+
+  useEffect(() => {
+    const handleSystemChanged = (data: GameSystemChangedBroadcast) => {
+      if (shownCampaignId.current !== data?.campaignId) return;
+      followSystemChange(data);
+    };
+    socketClient.on('gameSystem.changed', handleSystemChanged);
+    return () => {
+      socketClient.off('gameSystem.changed', handleSystemChanged);
+    };
+  }, []);
 
   // The GM saved Campaign Settings. A player at the table takes them without a
   // reload: the chat box's cooldown, the campaign's name and description, and
@@ -698,14 +721,12 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
   useEffect(() => {
     const handleSettings = (data: CampaignSettingsUpdatedBroadcast) => {
       if (shownCampaignId.current !== data?.campaignId) return;
-      const systemChanged = campaignRef.current?.id === data.campaignId && (campaignRef.current.gameSystem ?? null) !== data.gameSystem;
       const { name, description, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } = data;
       // Kept as sent, as the campaign's own answer is: an id this build does
       // not know, an installed package's among them, is shown as an
       // unsupported system wherever the campaign's system is read.
       const gameSystem = data.gameSystem as Campaign['gameSystem'];
       setCampaign((prev) => (prev ? { ...prev, name, description, gameSystem, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } : null));
-      if (systemChanged) followSystemChange();
     };
     socketClient.on('campaign.settings.updated', handleSettings);
     return () => {

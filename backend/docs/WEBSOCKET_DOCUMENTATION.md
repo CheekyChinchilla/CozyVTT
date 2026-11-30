@@ -79,17 +79,21 @@ Five things people expect on the socket are not there:
   `playersMayDraw` as stored. `gameSystem` is the id the campaign stores:
   one of the three systems CozyVTT ships, the id of an installed game
   system package, or `null`. A refused save sends nothing.
-- **Removing a game system package** a campaign is on is a REST call
-  (`DELETE /api/admin/game-systems/{id}` with `confirmId`, platform
-  administrators only), which converts the campaign, its characters and its
-  creatures to no game system. Once it is committed, each such campaign's
-  connected members are sent `campaign.settings.updated` with `gameSystem:
-  null` and the campaign's other settings as stored, then `roster.updated`
-  with `{ action: "gameSystem.removed", campaignId }`, which a page answers
-  by reading the roster and the campaign's characters again, and, when a
-  token on the table's map was converted, `map.changed` with that map as
-  each member may see it. A page holding a character's sheet reads it again
-  when it hears `campaign.settings.updated` with another `gameSystem`.
+- **A game system package changing** under a campaign is told with
+  `gameSystem.changed`, with `{ campaignId, gameSystem, change }`:
+  `gameSystem` is the package's id and `change` says what happened. It is
+  sent to every connected member of each campaign on the package once the
+  change is committed, and a page answers it by reading again what the
+  package decides: the list of game systems and the package's definition,
+  the campaign with its characters, the roster, the map on screen and an
+  open character sheet. Today one change sends it: `removed`, when a
+  platform administrator removes the package
+  (`DELETE /api/admin/game-systems/{id}` with `confirmId`), which converts
+  the campaign, its characters and its creatures to no game system. The
+  campaigns that were on it are sent `campaign.settings.updated` with
+  `gameSystem: null` and their other settings as stored first, then
+  `gameSystem.changed`. A campaign that holds a creature labelled with the
+  package but was not on it is told nothing.
 - **Handing the GM's seat to another member** is a REST call
   (`PUT /api/campaigns/{campaignId}/gm`, also answered at `.../dm`, the path
   versions before 1.7.0 gave it). The campaign is then sent
@@ -1414,6 +1418,7 @@ _Sent to: map readers are every member while the map is the one the campaign is 
 | `exploration:state` | Map readers; members the handler picks; the sender | `exploration.ts` |
 | `fog:cells` | Members the handler picks; the sender | `fog.ts` |
 | `fog:updated` | Members the handler picks; the sender | `fog.ts` |
+| `gameSystem.changed` | The campaign | `adminGameSystems.ts` |
 | `initiative.state` | Members the handler picks | `initiative.ts` |
 | `invitation.received` | One user's sockets | `campaigns.ts` |
 | `light:added` | Map readers, as their role sees it | `lights.ts` |

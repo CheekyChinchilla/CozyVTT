@@ -1564,6 +1564,22 @@ export interface CampaignSettingsUpdatedBroadcast {
   playersMayDraw: boolean;
 }
 
+/** What happened to a game system package, as `gameSystem.changed` says. */
+export type GameSystemChange = 'removed';
+
+/**
+ * An administrator changed the game system package a campaign is on, or
+ * was on until it was removed (`gameSystem.changed`): the page reads again
+ * what the package decides. The server declares the same fields
+ * (backend/src/routes/adminGameSystems.ts; keepInStep.test.ts).
+ */
+export interface GameSystemChangedBroadcast {
+  campaignId: string;
+  /** The package's id. */
+  gameSystem: string;
+  change: GameSystemChange;
+}
+
 // Atmosphere Events
 export interface AtmosphereEffectSetEvent {
   effect: string | null;

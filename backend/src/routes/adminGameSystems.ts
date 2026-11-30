@@ -36,9 +36,7 @@ import type { ConvertedCampaign } from '../services/gameSystemRemoval';
 import type { UpdateRefusal } from '../services/installedGameSystems';
 import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import { writeAdminLog } from '../services/systemLog';
-import { prisma } from '../config/database';
-import { broadcastToCampaign, getSocketInstance } from '../websocket/utils';
-import { broadcastMapData } from '../websocket/shared';
+import { broadcastToCampaign } from '../websocket/utils';
 import type { CampaignSettingsUpdatedBroadcast } from './campaigns';
 import { errorCode } from '../utils/errors';
 import logger from '../utils/logger';
@@ -424,44 +422,62 @@ router.patch('/game-systems/:id', installedPackage, async (req, res) => {
   }
 });
 
+/** What happened to a game system package, as `gameSystem.changed` says. */
+export type GameSystemChange = 'removed';
+
 /**
- * The open pages of each campaign a removal took off its package are told:
- * the campaign's settings with no game system (as Campaign Settings sends
- * them), its roster to read again, with its characters now Flexible ones,
- * and, where a token on the table's map was changed, that map again, as
- * each member may see it. The removal stands whatever happens here, so a
- * failure is logged and nothing else.
+ * `gameSystem.changed`: what happened to the game system package a campaign
+ * is on, or was on until it was removed, sent to that campaign's open
+ * pages, which read again what the package decides (the campaign, its
+ * roster, the map on screen and an open sheet). The frontend declares the
+ * same fields (keepInStep.test.ts).
  */
-async function tellTables(campaigns: readonly ConvertedCampaign[]): Promise<void> {
-  if (campaigns.length === 0) return;
-  let io: ReturnType<typeof getSocketInstance>;
-  try {
-    io = getSocketInstance();
-  } catch {
-    // No live table runs in this process (a script).
-    return;
-  }
-  for (const campaign of campaigns) {
+export interface GameSystemChangedBroadcast {
+  campaignId: string;
+  /** The package's id. */
+  gameSystem: string;
+  change: GameSystemChange;
+}
+
+/** A campaign whose open pages are told of a change, with its Campaign Settings as stored when the change altered them. */
+interface TableToTell {
+  campaignId: string;
+  settings: CampaignSettingsUpdatedBroadcast | null;
+}
+
+/**
+ * Tells each campaign's open pages what happened to the package
+ * `gameSystem`: its settings first where the change altered them (a removal
+ * leaves the campaign with no game system), then `gameSystem.changed`. The
+ * change stands whatever happens here, so a failure is logged and nothing
+ * else.
+ */
+function tellTables(gameSystem: string, change: GameSystemChange, tables: readonly TableToTell[]): void {
+  for (const { campaignId, settings } of tables) {
     try {
-      const settings: CampaignSettingsUpdatedBroadcast = {
-        campaignId: campaign.id,
-        name: campaign.name,
-        description: campaign.description,
-        gameSystem: null,
-        chatCooldownEnabled: campaign.chatCooldownEnabled,
-        chatCooldownSeconds: campaign.chatCooldownSeconds,
-        playersMayDraw: campaign.playersMayDraw,
-      };
-      broadcastToCampaign(campaign.id, 'campaign.settings.updated', settings);
-      broadcastToCampaign(campaign.id, 'roster.updated', { action: 'gameSystem.removed', campaignId: campaign.id });
-      if (campaign.changedMapId !== null) {
-        const map = await prisma.map.findUnique({ where: { id: campaign.changedMapId } });
-        if (map !== null) await broadcastMapData(io, campaign.id, map);
-      }
+      if (settings !== null) broadcastToCampaign(campaignId, 'campaign.settings.updated', settings);
+      const changed: GameSystemChangedBroadcast = { campaignId, gameSystem, change };
+      broadcastToCampaign(campaignId, 'gameSystem.changed', changed);
     } catch (error) {
-      logger.warn('A campaign whose game system was removed was not told so at the table; the removal stands', { err: error, campaignId: campaign.id });
+      logger.warn('A campaign was not told at the table of a change to its game system; the change stands', { err: error, campaignId, change });
     }
   }
+}
+
+/** The campaigns a removal took off its package, each with its settings as they now are. */
+function removedFrom(campaigns: readonly ConvertedCampaign[]): TableToTell[] {
+  return campaigns.map((campaign) => ({
+    campaignId: campaign.id,
+    settings: {
+      campaignId: campaign.id,
+      name: campaign.name,
+      description: campaign.description,
+      gameSystem: null,
+      chatCooldownEnabled: campaign.chatCooldownEnabled,
+      chatCooldownSeconds: campaign.chatCooldownSeconds,
+      playersMayDraw: campaign.playersMayDraw,
+    },
+  }));
 }
 
 /**
@@ -535,7 +551,7 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
         'WARNING',
         { ...logContext(id, outcome.removed), ...outcome.counts }
       );
-      await tellTables(outcome.campaigns);
+      tellTables(id, 'removed', removedFrom(outcome.campaigns));
       return res.status(200).json({ message: 'Game system removed', counts: outcome.counts });
   }
 });

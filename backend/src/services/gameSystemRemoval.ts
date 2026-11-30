@@ -77,7 +77,7 @@ export interface RemovalSource {
   sheet: PackageSheet;
 }
 
-/** A campaign a removal took off the package, with what its live table is sent again. */
+/** A campaign a removal took off the package, with the settings its open pages are sent again. */
 export interface ConvertedCampaign {
   id: string;
   name: string;
@@ -85,8 +85,6 @@ export interface ConvertedCampaign {
   chatCooldownEnabled: boolean;
   chatCooldownSeconds: number;
   playersMayDraw: boolean;
-  /** The table's map, when the removal changed a token on it. */
-  changedMapId: string | null;
 }
 
 /** Thrown inside the removal's transaction for a sheet a Flexible sheet cannot hold, which undoes everything. */
@@ -239,7 +237,6 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
   const labelled = JSON.stringify([{ statBlock: { gameSystem: id } }]);
   const maps = await db.$queryRaw<{ id: string }[]>`
     SELECT id FROM "Map" WHERE jsonb_typeof("tokens") = 'array' AND "tokens" @> ${labelled}::jsonb ORDER BY id`;
-  const changedMaps = new Set<string>();
   for (const { id: mapId } of maps) {
     // The lock every write to a map's tokens takes (utils/mapTokens.ts), so none is lost.
     if (write) await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
@@ -255,24 +252,17 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
       changed = true;
       return { ...token, statBlock: converted.statBlock };
     });
-    if (write && changed) {
-      await db.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
-      changedMaps.add(mapId);
-    }
+    if (write && changed) await db.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
   }
 
   // ── Campaigns ──
   const onPackage = await db.campaign.findMany({
     where: { gameSystem: id },
-    select: { id: true, name: true, description: true, chatCooldownEnabled: true, chatCooldownSeconds: true, playersMayDraw: true, currentMapId: true },
+    select: { id: true, name: true, description: true, chatCooldownEnabled: true, chatCooldownSeconds: true, playersMayDraw: true },
   });
   counts.campaigns = onPackage.length;
   if (write && onPackage.length > 0) await db.campaign.updateMany({ where: { gameSystem: id }, data: { gameSystem: null } });
-  const campaigns = onPackage.map(({ currentMapId, ...campaign }) => ({
-    ...campaign,
-    changedMapId: currentMapId !== null && changedMaps.has(currentMapId) ? currentMapId : null,
-  }));
-  return { counts, campaigns };
+  return { counts, campaigns: onPackage };
 }
 
 /** The record a count is converted with: what it says is never kept. */

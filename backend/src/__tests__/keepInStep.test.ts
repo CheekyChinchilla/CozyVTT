@@ -486,6 +486,20 @@ describe('campaign.settings.updated, which the server sends and the client reads
   });
 });
 
+describe('gameSystem.changed, which the server sends and the client reads', () => {
+  const client = read('frontend/src/types/index.ts');
+  const server = read('backend/src/routes/adminGameSystems.ts');
+
+  it('has the same fields on both sides', () => {
+    expect(interfaceFields(client, 'GameSystemChangedBroadcast')).toEqual(interfaceFields(server, 'GameSystemChangedBroadcast'));
+  });
+
+  it('names the same changes on both sides', () => {
+    const line = (source: string) => /export type GameSystemChange = .*;/.exec(source)?.[0] ?? 'missing';
+    expect(line(client)).toBe(line(server));
+  });
+});
+
 describe('chat.message, which the client sends and the server checks', () => {
   const fields = interfaceFields(read('frontend/src/types/index.ts'), 'ChatMessageEvent');
 

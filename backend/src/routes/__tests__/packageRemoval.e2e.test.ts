@@ -562,31 +562,28 @@ describe('after the removal', () => {
 });
 
 describe('a live table on the campaign during the removal', () => {
-  it('is told the campaign has no system, is sent its map again and its roster, and goes on working', async () => {
+  it('is told the campaign has no system and that its game system was removed, and goes on working', async () => {
     const at = await scene();
     const gmSocket: ClientSocket = await server.connectAndAuth(await server.loginAs(gm.id), at.campaignId);
     const playerSocket: ClientSocket = await server.connectAndAuth(await server.loginAs(owner.id), at.campaignId);
+    const elsewhereSocket: ClientSocket = await server.connectAndAuth(await server.loginAs(gm.id), at.elsewhereId);
     const settings = Promise.all([gmSocket, playerSocket].map((socket) => waitForEvent<{ campaignId: string; gameSystem: string | null; name: string }>(socket, 'campaign.settings.updated', 10_000)));
-    const maps = Promise.all([gmSocket, playerSocket].map((socket) => waitForEvent<{ mapId: string; mapData: { tokens: Sheet[] } }>(socket, 'map.changed', 10_000)));
-    const rosters = Promise.all([gmSocket, playerSocket].map((socket) => waitForEvent<{ action: string; campaignId: string }>(socket, 'roster.updated', 10_000)));
+    const changed = Promise.all([gmSocket, playerSocket].map((socket) => waitForEvent<{ campaignId: string; gameSystem: string; change: string }>(socket, 'gameSystem.changed', 10_000)));
+    const heardElsewhere: string[] = [];
+    elsewhereSocket.onAny((event: string) => { heardElsewhere.push(event); });
 
     expect((await remove(at.system, { confirmId: at.system })).status).toBe(200);
 
     for (const told of await settings) expect(told).toMatchObject({ campaignId: at.campaignId, gameSystem: null, name: 'Harbour table' });
-    for (const told of await rosters) expect(told).toEqual({ action: 'gameSystem.removed', campaignId: at.campaignId });
-    const [gmMap, playerMap] = await maps;
-    expect(gmMap.mapId).toBe(at.mapId);
-    const gmCreature = gmMap.mapData.tokens.find((each) => each.id === at.creatureTokenId);
-    expect(gmCreature?.statBlock).toMatchObject({ notes: `Lurks under the pier.\n\n${CREATURE_LINES}` });
-    expect(gmCreature?.statBlock).not.toHaveProperty('gameSystem');
-    // A player is sent no stat block, as ever.
-    for (const each of playerMap.mapData.tokens) expect(each).not.toHaveProperty('statBlock');
+    for (const told of await changed) expect(told).toEqual({ campaignId: at.campaignId, gameSystem: at.system, change: 'removed' });
+    // A campaign that was not on the package is told nothing, though one of its creatures was converted.
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    expect(heardElsewhere.filter((event) => event === 'gameSystem.changed' || event === 'campaign.settings.updated')).toEqual([]);
 
     // The table goes on: the GM's request for the turn order is answered.
     const state = waitForEvent(gmSocket, 'initiative.state', 5000);
     gmSocket.emit('initiative.request_state');
     await state;
-    gmSocket.disconnect();
-    playerSocket.disconnect();
+    for (const socket of [gmSocket, playerSocket, elsewhereSocket]) socket.disconnect();
   });
 });

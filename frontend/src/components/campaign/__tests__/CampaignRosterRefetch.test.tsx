@@ -70,3 +70,15 @@ it('keeps the list on screen while it refetches, and keeps the newest answer', a
   expect(screen.getByText('Bryn')).toBeTruthy();
   expect(screen.getByText('Ash')).toBeTruthy();
 });
+
+// An administrator removed the campaign's game system package: its
+// characters are Flexible sheets now, with no hit points to show.
+it('reads the roster again when the campaign\'s game system package changes', async () => {
+  getCampaignCharacters.mockResolvedValueOnce({ roster: [member('dm', 'Mara'), member('p1', 'Ash', 7)] });
+  render(<CampaignRoster />);
+  await screen.findByText('Ash');
+  getCampaignCharacters.mockResolvedValueOnce({ roster: [member('dm', 'Mara'), member('p1', 'Ash'), member('p2', 'Bryn')] });
+  act(() => { handlers['gameSystem.changed']?.({ campaignId: 'c1', gameSystem: 'brine-and-bellows', change: 'removed' }); });
+  await waitFor(() => expect(screen.getByText('Bryn')).toBeTruthy());
+  expect(getCampaignCharacters).toHaveBeenCalledTimes(2);
+});

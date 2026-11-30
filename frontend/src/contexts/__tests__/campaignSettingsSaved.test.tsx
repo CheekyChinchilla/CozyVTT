@@ -91,20 +91,34 @@ it('takes whether players may draw', async () => {
   expect(latest!.campaign?.playersMayDraw).toBe(true);
 });
 
-// An administrator removed the game system the campaign was on: the server
-// converted its creatures, so the map on screen is read again and no token
-// keeps the stat block the page loaded.
-it('reads the map on screen again when the campaign\'s game system changes, and not otherwise', async () => {
+// An administrator changed the game system package the campaign is on (or
+// was on, for a removal): the page reads again what the package decides,
+// the campaign with its characters and the map on screen, so no token or
+// character keeps what the page loaded.
+const changed = (data: unknown) => {
+  const handler = socketOn.mock.calls.filter(([event]) => event === 'gameSystem.changed').pop()?.[1] as ((d: unknown) => void) | undefined;
+  expect(handler).toBeDefined();
+  act(() => handler!(data));
+};
+
+it('reads the campaign and the map on screen again when its game system package changes, and not for another campaign', async () => {
   await open({ gameSystem: 'brine-and-bellows', currentMapId: 'm1', maps: [{ id: 'm1', name: 'Quay' }] });
   await waitFor(() => expect(getMap).toHaveBeenCalled());
-  const before = getMap.mock.calls.length;
+  const maps = getMap.mock.calls.length;
+  const campaigns = getCampaign.mock.calls.length;
 
-  saved({ ...settings, gameSystem: 'brine-and-bellows' });
+  changed({ campaignId: 'c2', gameSystem: 'brine-and-bellows', change: 'removed' });
   await act(async () => { await Promise.resolve(); });
-  expect(getMap.mock.calls.length).toBe(before);
+  expect(getMap.mock.calls.length).toBe(maps);
+  expect(getCampaign.mock.calls.length).toBe(campaigns);
 
-  saved({ ...settings, gameSystem: null });
-  expect(latest!.campaign?.gameSystem).toBeNull();
-  await waitFor(() => expect(getMap.mock.calls.length).toBe(before + 1));
+  getCampaign.mockResolvedValueOnce({
+    id: 'c1', name: 'The Sunken Crown', description: 'A crown', gameSystem: null, status: 'ACTIVE', currentMapId: 'm1', maps: [{ id: 'm1', name: 'Quay' }],
+    memberships: [{ userId: 'me', role: 'PLAYER' }], characters: [{ id: 'ch1', name: 'Maren', gameSystem: null }], chatCooldownEnabled: false, chatCooldownSeconds: 5,
+  });
+  changed({ campaignId: 'c1', gameSystem: 'brine-and-bellows', change: 'removed' });
+  await waitFor(() => expect(getMap.mock.calls.length).toBe(maps + 1));
   expect(getMap).toHaveBeenLastCalledWith('c1', 'm1');
+  await waitFor(() => expect(latest!.campaign?.gameSystem).toBeNull());
+  expect(latest!.campaign?.characters).toEqual([{ id: 'ch1', name: 'Maren', gameSystem: null }]);
 });

@@ -119,9 +119,13 @@ export default function CampaignRoster() {
     };
 
     socket.on('roster.updated', handleRosterUpdate);
+    // The campaign's game system package changed (removing it converts the
+    // characters): the hit points the roster shows are read again.
+    socket.on('gameSystem.changed', handleRosterUpdate);
 
     return () => {
       socket.off('roster.updated', handleRosterUpdate);
+      socket.off('gameSystem.changed', handleRosterUpdate);
     };
   }, [socket, campaign?.id]);
 

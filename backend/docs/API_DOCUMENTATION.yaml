@@ -12601,9 +12601,8 @@ paths:
         values written into their stat block's notes (cut at 5,000
         characters), and a creature template's row names none. Once the
         removal is committed, each converted campaign's connected members
-        are sent `campaign.settings.updated` with `gameSystem: null`,
-        `roster.updated` with `action: gameSystem.removed`, and
-        `map.changed` when a token on the table's map was converted. A
+        are sent `campaign.settings.updated` with `gameSystem: null`, then
+        `gameSystem.changed` with the package's id and `change: removed`. A
         refusal, a failure or a timeout part-way changes nothing. The
         conversion is given 40 seconds, inside the 60 seconds the bundled
         nginx gives a request. Logged to SystemLog with the id, version and

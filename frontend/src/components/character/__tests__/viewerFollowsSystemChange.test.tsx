@@ -1,9 +1,9 @@
 /**
- * A sheet open at the table while an administrator removes the game system
- * its campaign is on: the server converts the character to a Flexible sheet
- * and sends the campaign `campaign.settings.updated` with no game system.
- * The window loads the character again, so it shows the sheet stored now,
- * and an edit opened from it starts from that sheet.
+ * A sheet open at the table while an administrator changes the game system
+ * package its campaign is on, as removing it does (the server converts the
+ * character to a Flexible sheet): the campaign is sent `gameSystem.changed`,
+ * and the window loads the character again, so it shows the sheet stored
+ * now, and an edit opened from it starts from that sheet.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, act, waitFor } from '@testing-library/react';
@@ -36,9 +36,7 @@ const character = {
 } as unknown as Character;
 const membership = { userId: 'owner', campaignId: 'camp-1', role: 'PLAYER', characterIds: ['char-1'] } as unknown as CampaignMembership;
 
-const settings = (campaignId: string, gameSystem: string | null) => ({
-  campaignId, name: 'Harbour table', description: null, gameSystem, chatCooldownEnabled: false, chatCooldownSeconds: 5, playersMayDraw: true,
-});
+const changed = (campaignId: string) => ({ campaignId, gameSystem: 'brine-and-bellows', change: 'removed' });
 
 function send(event: string, data: unknown) {
   act(() => { for (const handler of handlers.get(event) ?? []) handler(data); });
@@ -55,19 +53,18 @@ beforeEach(() => {
   });
 });
 
-describe('a sheet open when its campaign\'s game system changes', () => {
+describe('a sheet open when its campaign\'s game system package changes', () => {
   it('loads the character again and shows the sheet stored now', async () => {
     render(<CharacterSheetViewerModal character={character} campaignId="camp-1" membership={membership} onClose={() => {}} />);
     expect(screen.getByText('The 5E sheet')).toBeInTheDocument();
-    send('campaign.settings.updated', settings('camp-1', null));
+    send('gameSystem.changed', changed('camp-1'));
     await waitFor(() => expect(getCharacter).toHaveBeenCalledWith('char-1'));
     expect(await screen.findByText('Born on the tide flats')).toBeInTheDocument();
   });
 
-  it('leaves it as it is for another campaign, or the same game system', async () => {
+  it('leaves it as it is for another campaign', async () => {
     render(<CharacterSheetViewerModal character={character} campaignId="camp-1" membership={membership} onClose={() => {}} />);
-    send('campaign.settings.updated', settings('camp-2', null));
-    send('campaign.settings.updated', settings('camp-1', 'FIFTH_EDITION'));
+    send('gameSystem.changed', changed('camp-2'));
     await act(async () => { await Promise.resolve(); });
     expect(getCharacter).not.toHaveBeenCalled();
   });
