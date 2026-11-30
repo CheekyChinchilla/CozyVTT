@@ -99,3 +99,24 @@ it('reads the roster again when the page rejoins the campaign', async () => {
   await waitFor(() => expect(useGameStore.getState().characterHp['p1-char']).toMatchObject({ current: 2 }));
   expect(getCampaignCharacters).toHaveBeenCalledTimes(2);
 });
+
+// A hit point change heard while the roster was being read is newer than the
+// answer, which was read before it.
+it('keeps hit points heard while the roster was being read over the answer', async () => {
+  getCampaignCharacters.mockResolvedValueOnce({ roster: [member('dm', 'Mara'), member('p1', 'Ash', 20), member('p2', 'Bryn', 9)] });
+  render(<CampaignRoster />);
+  await screen.findByText('Ash');
+
+  const answer = deferred<{ roster: RosterMember[] }>();
+  getCampaignCharacters.mockReturnValueOnce(answer.promise);
+  act(() => { handlers['roster.updated']?.(); });
+  act(() => { useGameStore.getState().setCharacterHp('p1-char', { current: 15, max: 10, temp: 0 }); });
+
+  await act(async () => {
+    answer.resolve({ roster: [member('dm', 'Mara'), member('p1', 'Ash', 20), member('p2', 'Bryn', 4)] });
+    await answer.promise;
+  });
+
+  await waitFor(() => expect(useGameStore.getState().characterHp['p2-char']).toMatchObject({ current: 4 }));
+  expect(useGameStore.getState().characterHp['p1-char']).toMatchObject({ current: 15 });
+});

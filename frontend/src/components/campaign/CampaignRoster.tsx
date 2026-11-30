@@ -81,6 +81,8 @@ export default function CampaignRoster() {
   const fetchRoster = async () => {
     if (!campaign?.id) return;
     const seq = ++rosterSeq.current;
+    // Hit points heard while this is read are newer than its answer.
+    const heardAtRead = useGameStore.getState().characterHpHeard;
 
     try {
       const response = await api.getCampaignCharacters(campaign.id);
@@ -92,7 +94,7 @@ export default function CampaignRoster() {
       const hpEntries = response.roster.flatMap((m) =>
         m.characters.map((c) => ({ id: c.id, hp: c.hp }))
       );
-      useGameStore.getState().seedCharacterHp(hpEntries);
+      useGameStore.getState().seedCharacterHp(hpEntries, heardAtRead);
     } catch (error) {
       if (seq !== rosterSeq.current) return;
       setLoadFailed(true);
