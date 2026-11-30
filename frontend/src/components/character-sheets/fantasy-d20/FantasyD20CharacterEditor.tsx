@@ -29,11 +29,7 @@ import type {
   FantasyD20CharacterData,
   FantasyD20Skills,
   FantasyD20Spellcasting,
-  FantasyD20Perception,
-  FantasyD20ArmorClass,
-  FantasyD20Initiative,
   FantasyD20ClassDC,
-  FantasyD20HitPoints,
   FantasyD20Feats,
   FantasyD20SpellSlots,
 } from '../../../types/game-systems';
@@ -163,6 +159,151 @@ const PROFICIENCY_RANKS: ProficiencyRank[] = ['untrained', 'trained', 'expert', 
 
 const calculateModifier = (score: number): number => Math.floor((score - 10) / 2);
 const formatModifier = (mod: number): string => mod >= 0 ? `+${mod}` : `${mod}`;
+
+// The numbers worked out from the attributes, by the shared rules. Each
+// returns the same sheet when nothing in it changes, so an effect that runs
+// it settles. The effects below run them as the boxes they read change; an
+// attribute's score box runs them all in the same update as the score
+// (withScoreTotals), so a Save pressed straight from it sends every total
+// worked out from the new score.
+
+const ATTRIBUTE_KEYS = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'] as const;
+
+/** The modifier each attribute's score gives; a score not yet given counts as 10. */
+function withModifiers(form: FantasyD20FormData): FantasyD20FormData {
+  const attributes = { ...form.attributes };
+  let changed = false;
+  ATTRIBUTE_KEYS.forEach((ability) => {
+    const modifier = calculateModifier(attributes[ability]?.score || 10);
+    if (attributes[ability]?.modifier !== modifier) {
+      attributes[ability] = { ...attributes[ability], modifier };
+      changed = true;
+    }
+  });
+  return changed ? { ...form, attributes } : form;
+}
+
+/** Each saving throw's total. */
+function withSaveTotals(form: FantasyD20FormData): FantasyD20FormData {
+  if (!form.attributes || !form.savingThrows || !form.level) return form;
+  const savingThrows = { ...form.savingThrows };
+  let changed = false;
+  (['fortitude', 'reflex', 'will'] as const).forEach((save) => {
+    const bonus = fantasyD20SaveTotal(form, save);
+    if (savingThrows[save]?.bonus !== bonus) {
+      savingThrows[save] = { ...savingThrows[save], bonus };
+      changed = true;
+    }
+  });
+  return changed ? { ...form, savingThrows } : form;
+}
+
+/** Perception's total. */
+function withPerceptionTotal(form: FantasyD20FormData): FantasyD20FormData {
+  if (!form.attributes || !form.perception || !form.level) return form;
+  const bonus = fantasyD20PerceptionTotal(form);
+  return form.perception.bonus === bonus ? form : { ...form, perception: { ...form.perception, bonus } };
+}
+
+/** Each skill's and each lore skill's total. */
+function withSkillTotals(form: FantasyD20FormData): FantasyD20FormData {
+  if (!form.attributes || !form.level) return form;
+  let next = form;
+  if (form.skills) {
+    const skills = { ...form.skills };
+    let changed = false;
+    (Object.keys(skills) as (keyof FantasyD20Skills)[]).forEach((skill) => {
+      if (!skills[skill]) return;
+      const bonus = fantasyD20SkillTotal(form, skills[skill]);
+      if (skills[skill].bonus !== bonus) {
+        skills[skill] = { ...skills[skill], bonus };
+        changed = true;
+      }
+    });
+    if (changed) next = { ...next, skills };
+  }
+  if (form.loreSkills?.some((lore) => lore.bonus !== fantasyD20SkillTotal(form, lore))) {
+    next = { ...next, loreSkills: form.loreSkills.map((lore) => ({ ...lore, bonus: fantasyD20SkillTotal(form, lore) })) };
+  }
+  return next;
+}
+
+/**
+ * Armor Class, by the rule the read-only sheet uses too, so the two cannot
+ * disagree about a character's AC (the built-in Fighter once showed 18 where
+ * its own stored components give 17).
+ */
+function withArmorClassTotal(form: FantasyD20FormData): FantasyD20FormData {
+  if (!form.attributes || !form.armorClass || !form.level) return form;
+  const total = fantasyD20ArmorClass(form);
+  return form.armorClass.total === total ? form : { ...form, armorClass: { ...form.armorClass, total } };
+}
+
+/** The initiative bonus, from whichever statistic `initiative.usedStat` names. */
+function withInitiativeBonus(form: FantasyD20FormData): FantasyD20FormData {
+  if (!form.initiative) return form;
+  const bonus = fantasyD20InitiativeBonus(form);
+  return form.initiative.bonus === bonus ? form : { ...form, initiative: { ...form.initiative, bonus } };
+}
+
+/** The Class DC. */
+function withClassDCTotal(form: FantasyD20FormData): FantasyD20FormData {
+  if (!form.attributes || !form.classDC || !form.level) return form;
+  const total = fantasyD20ClassDC(form);
+  return form.classDC.total === total ? form : { ...form, classDC: { ...form.classDC, total } };
+}
+
+/** Bulk carried and its limits, kept in step for exports; the sheets work them out with the same rules. */
+function withBulk(form: FantasyD20FormData): FantasyD20FormData {
+  if (!form.inventory) return form;
+  const current = fantasyD20TotalBulk(form.inventory, form.currency).bulk;
+  const { encumbered, maximum } = fantasyD20BulkLimits(form.attributes?.strength?.modifier ?? 0);
+  const stored = form.bulk;
+  if (stored?.current === current && stored.encumbered === encumbered && stored.maximum === maximum) return form;
+  return { ...form, bulk: { current, encumbered, maximum } };
+}
+
+/**
+ * Maximum hit points by the shared rules. A sheet made from the old blank
+ * template stores neither ancestry nor class hit points and keeps its
+ * maximum until one is filled in.
+ */
+function withMaxHitPoints(form: FantasyD20FormData): FantasyD20FormData {
+  if (!form.level || !form.hp) return form;
+  const { ancestryHp, classHpPerLevel } = form.hp;
+  if (!ancestryHp && !classHpPerLevel) return form;
+  const maximum = fantasyD20MaxHitPoints(ancestryHp ?? 0, classHpPerLevel ?? 0, form.level, form.attributes?.constitution?.modifier ?? 0);
+  return form.hp.maximum === maximum ? form : { ...form, hp: { ...form.hp, maximum } };
+}
+
+/**
+ * Spell attack and spell DC by the shared rules: one spellcasting rank,
+ * recorded on the attack and copied to the DC so the stored sheet agrees
+ * with itself, and each its own item bonus.
+ */
+function withSpellTotals(form: FantasyD20FormData): FantasyD20FormData {
+  if (!form.spellcasting || !form.attributes || !form.level) return form;
+  const bonus = fantasyD20SpellAttack(form);
+  const dc = fantasyD20SpellDC(form);
+  const rank = form.spellcasting.spellAttackBonus?.proficiencyRank ?? 'untrained';
+  const stored = form.spellcasting;
+  if (stored.spellAttackBonus?.bonus === bonus && stored.spellDC?.dc === dc && stored.spellDC?.proficiencyRank === rank) return form;
+  return {
+    ...form,
+    spellcasting: {
+      ...stored,
+      spellAttackBonus: { ...stored.spellAttackBonus, bonus },
+      spellDC: { ...stored.spellDC, dc, proficiencyRank: rank },
+    } as FantasyD20EditorSpellcasting,
+  };
+}
+
+/** Every number worked out from the attributes, each from the modifiers before it. */
+function withScoreTotals(form: FantasyD20FormData): FantasyD20FormData {
+  const steps = [withModifiers, withSaveTotals, withPerceptionTotal, withSkillTotals, withArmorClassTotal,
+    withInitiativeBonus, withClassDCTotal, withBulk, withMaxHitPoints, withSpellTotals];
+  return steps.reduce((sheet, step) => step(sheet), form);
+}
 
 /**
  * A category's feats with one text each. The built-in templates write a
@@ -477,25 +618,8 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
   };
 
   // Auto-calculate ability modifiers
-  // TODO(sheets): the modifier lags its score until this effect runs, so a
-  // score past 30 put back on leaving its box, with Save pressed in that
-  // click, goes out with the modifier of the score typed and is refused. Set
-  // the modifier in the same update as the score, as the 5E editor does.
   useEffect(() => {
-    const updatedAttributes = { ...formData.attributes };
-    let changed = false;
-    (['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'] as const).forEach((ability) => {
-      const score = updatedAttributes[ability]?.score || 10;
-      const newModifier = calculateModifier(score);
-      if (updatedAttributes[ability]?.modifier !== newModifier) {
-        updatedAttributes[ability] = { ...updatedAttributes[ability], modifier: newModifier };
-        changed = true;
-      }
-    });
-    if (changed) {
-      setFormData((prev) => ({ ...prev, attributes: updatedAttributes }));
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes when a score changes; its own write of the modifiers must not refire it
+    setFormData(withModifiers);
   }, [
     formData.attributes?.strength?.score,
     formData.attributes?.dexterity?.score,
@@ -507,47 +631,17 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
 
   // Auto-calculate saving throws
   useEffect(() => {
-    if (!formData.attributes || !formData.savingThrows || !formData.level) return;
-    const updatedSavingThrows = { ...formData.savingThrows };
-    let hasChanges = false;
-    (['fortitude', 'reflex', 'will'] as const).forEach((save) => {
-      const newBonus = fantasyD20SaveTotal(formData, save);
-      if (updatedSavingThrows[save]?.bonus !== newBonus) {
-        updatedSavingThrows[save] = { ...updatedSavingThrows[save], bonus: newBonus };
-        hasChanges = true;
-      }
-    });
-    if (hasChanges) {
-      setFormData((prev) => ({ ...prev, savingThrows: updatedSavingThrows }));
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes when a value listed here changes, not on every edit to the form
+    setFormData(withSaveTotals);
   }, [formData.level, formData.attributes?.constitution?.modifier, formData.attributes?.dexterity?.modifier, formData.attributes?.wisdom?.modifier, formData.savingThrows?.fortitude?.proficiencyRank, formData.savingThrows?.fortitude?.itemBonus, formData.savingThrows?.reflex?.proficiencyRank, formData.savingThrows?.reflex?.itemBonus, formData.savingThrows?.will?.proficiencyRank, formData.savingThrows?.will?.itemBonus]);
 
   // Auto-calculate perception
   useEffect(() => {
-    if (!formData.attributes || !formData.perception || !formData.level) return;
-    const bonus = fantasyD20PerceptionTotal(formData);
-    setFormData((prev) => ({ ...prev, perception: { ...prev.perception, bonus } as FantasyD20Perception }));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes when a value listed here changes, not on every edit to the form
+    setFormData(withPerceptionTotal);
   }, [formData.level, formData.attributes?.wisdom?.modifier, formData.perception?.proficiencyRank, formData.perception?.itemBonus]);
 
   // Auto-calculate skills
   useEffect(() => {
-    if (!formData.attributes || !formData.skills || !formData.level) return;
-    const updatedSkills = { ...formData.skills };
-    let hasChanges = false;
-    (Object.keys(updatedSkills) as (keyof FantasyD20Skills)[]).forEach((skill) => {
-      if (!updatedSkills[skill]) return;
-      const newBonus = fantasyD20SkillTotal(formData, updatedSkills[skill]);
-      if (updatedSkills[skill].bonus !== newBonus) {
-        updatedSkills[skill] = { ...updatedSkills[skill], bonus: newBonus };
-        hasChanges = true;
-      }
-    });
-    if (hasChanges) {
-      setFormData((prev) => ({ ...prev, skills: updatedSkills }));
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes when a value listed here changes, not on every edit to the form
+    setFormData(withSkillTotals);
   }, [
     formData.level,
     formData.attributes?.strength?.modifier,
@@ -612,19 +706,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
 
   // Auto-calculate lore skills
   useEffect(() => {
-    if (!formData.attributes || !formData.loreSkills || !formData.level) return;
-    let hasChanges = false;
-    const updatedLoreSkills = formData.loreSkills.map((lore) => {
-      const newBonus = fantasyD20SkillTotal(formData, lore);
-      if (lore.bonus !== newBonus) {
-        hasChanges = true;
-      }
-      return { ...lore, bonus: newBonus };
-    });
-    if (hasChanges) {
-      setFormData((prev) => ({ ...prev, loreSkills: updatedLoreSkills }));
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes when a value listed here changes, not on every edit to the form
+    setFormData(withSkillTotals);
   }, [
     formData.level,
     formData.attributes?.strength?.modifier,
@@ -640,13 +722,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
 
   // Auto-calculate AC
   useEffect(() => {
-    if (!formData.attributes || !formData.armorClass || !formData.level) return;
-    // Shared with the read-only sheet, so the two cannot disagree about a
-    // character's AC — which is how the built-in Fighter came to show 18 where
-    // its own stored components give 17.
-    const total = fantasyD20ArmorClass(formData);
-    setFormData((prev) => ({ ...prev, armorClass: { ...prev.armorClass, total } as FantasyD20ArmorClass }));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes when a value listed here changes, not on every edit to the form
+    setFormData(withArmorClassTotal);
   }, [formData.level, formData.attributes?.dexterity?.modifier, formData.armorClass?.proficiencyRank, formData.armorClass?.itemBonus, formData.armorClass?.capDex]);
 
   /**
@@ -669,12 +745,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
    */
   const initiativeBonus = fantasyD20InitiativeBonus(formData);
   useEffect(() => {
-    if (!formData.initiative) return;
-    const bonus = fantasyD20InitiativeBonus(formData);
-    if (formData.initiative.bonus !== bonus) {
-      setFormData((prev) => ({ ...prev, initiative: { ...prev.initiative, bonus } as FantasyD20Initiative }));
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes when a value listed here changes, not on every edit to the form
+    setFormData(withInitiativeBonus);
   }, [
     formData.initiative?.usedStat,
     formData.initiative?.bonus,
@@ -683,12 +754,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
 
   // Auto-calculate Class DC
   useEffect(() => {
-    if (!formData.attributes || !formData.classDC || !formData.level) return;
-    const total = fantasyD20ClassDC(formData);
-    if (formData.classDC.total !== total) {
-      setFormData((prev) => ({ ...prev, classDC: { ...prev.classDC, total } as FantasyD20ClassDC }));
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes when a value listed here changes, not on every edit to the form
+    setFormData(withClassDCTotal);
   }, [
     formData.level,
     formData.attributes?.strength?.modifier,
@@ -701,47 +767,19 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
     formData.classDC?.proficiencyRank,
   ]);
 
-  // Bulk carried and the limits, kept in step for exports; the sheets work
-  // them out from the inventory with the same rules.
+  // Bulk carried and the limits.
   useEffect(() => {
-    if (!formData.inventory) return;
-    const current = fantasyD20TotalBulk(formData.inventory, formData.currency).bulk;
-    const { encumbered, maximum } = fantasyD20BulkLimits(formData.attributes?.strength?.modifier ?? 0);
-    setFormData((prev) => ({ ...prev, bulk: { current, encumbered, maximum } }));
+    setFormData(withBulk);
   }, [formData.inventory, formData.currency, formData.attributes?.strength?.modifier]);
 
-  // Maximum HP from the shared rules. A sheet made from the old blank template
-  // stores neither ancestry nor class hit points and keeps its maximum until
-  // one is filled in.
+  // Maximum HP from the shared rules.
   useEffect(() => {
-    if (!formData.level || !formData.hp) return;
-    const { ancestryHp, classHpPerLevel } = formData.hp;
-    if (!ancestryHp && !classHpPerLevel) return;
-    const conMod = formData.attributes?.constitution?.modifier ?? 0;
-    const maximum = fantasyD20MaxHitPoints(ancestryHp ?? 0, classHpPerLevel ?? 0, formData.level, conMod);
-    setFormData((prev) => ({ ...prev, hp: { ...prev.hp, maximum } as FantasyD20HitPoints }));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes when a value listed here changes, not on every edit to the form
+    setFormData(withMaxHitPoints);
   }, [formData.level, formData.hp?.ancestryHp, formData.hp?.classHpPerLevel, formData.attributes?.constitution?.modifier]);
 
-  // Spell attack and spell DC, from the shared rules: one spellcasting rank,
-  // recorded on the attack and copied to the DC so the stored sheet agrees
-  // with itself, and each its own item bonus.
+  // Spell attack and spell DC, from the shared rules.
   useEffect(() => {
-    if (!formData.spellcasting || !formData.attributes || !formData.level) return;
-    const bonus = fantasyD20SpellAttack(formData);
-    const dc = fantasyD20SpellDC(formData);
-    const rank = formData.spellcasting.spellAttackBonus?.proficiencyRank ?? 'untrained';
-    const stored = formData.spellcasting;
-    if (stored.spellAttackBonus?.bonus === bonus && stored.spellDC?.dc === dc && stored.spellDC?.proficiencyRank === rank) return;
-    setFormData((prev) => ({
-      ...prev,
-      spellcasting: {
-        ...prev.spellcasting,
-        spellAttackBonus: { ...prev.spellcasting!.spellAttackBonus, bonus },
-        spellDC: { ...prev.spellcasting!.spellDC, dc, proficiencyRank: rank },
-      } as FantasyD20EditorSpellcasting,
-    }));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes when a value listed here changes, not on every edit to the form
+    setFormData(withSpellTotals);
   }, [
     formData.level,
     formData.attributes?.strength?.modifier,
@@ -781,6 +819,14 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
    * exactly that, rather than `any`, which would also have silenced the
    * *call sites*.
    */
+  /**
+   * An attribute's score, and every number worked out from it, in one update,
+   * so a Save pressed straight from the box sends them all as they now are.
+   */
+  const setAttributeScore = (ability: (typeof ATTRIBUTE_KEYS)[number], score: number) => {
+    setFormData((prev) => withScoreTotals({ ...prev, attributes: { ...prev.attributes, [ability]: { ...prev.attributes?.[ability], score } } }));
+  };
+
   const updateField = (path: string, value: unknown) => {
     setFormData((prev) => {
       const newData = { ...prev } as unknown as Record<string, unknown>;
@@ -1089,7 +1135,7 @@ id="fantasy-d20-hero-points" min={0} max={3} value={formData.heroPoints} onChang
                   <span className="text-2xl font-bold text-accent-text">{formatModifier(abilityData.modifier)}</span>
                 </div>
                 <NumberField
-aria-label={`${ability.charAt(0).toUpperCase()}${ability.slice(1)} score`} min={SHEET_ABILITY_SCORE_MIN} max={SHEET_ABILITY_SCORE_MAX} value={abilityData.score} onChange={(v: number) => updateField(`attributes.${ability}.score`, v)} className="w-16 px-2 py-1 text-center font-semibold border-2 border-ink/20 rounded-sm mt-2 focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={10} />
+aria-label={`${ability.charAt(0).toUpperCase()}${ability.slice(1)} score`} min={SHEET_ABILITY_SCORE_MIN} max={SHEET_ABILITY_SCORE_MAX} value={abilityData.score} onChange={(v: number) => setAttributeScore(ability, v)} className="w-16 px-2 py-1 text-center font-semibold border-2 border-ink/20 rounded-sm mt-2 focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={10} />
               </div>
             );
           })}

@@ -34,6 +34,8 @@ Game systems and the game master's role are called by their current names throug
 
 ### Fixed
 
+- **A Fantasy d20 attribute score saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too, a score over 30 included. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
 - **After a reconnect, the roster and the map's hit point bars show each character's hit points as they are now.** See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
 
 - **A 5E ability score over 30 is caught as you type, and saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too. A refused save names each field in words, such as "Strength modifier". See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
