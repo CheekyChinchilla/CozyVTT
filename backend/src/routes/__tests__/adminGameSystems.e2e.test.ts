@@ -348,7 +348,6 @@ describe('a row written by hand', () => {
 describe('POST /api/admin/game-systems/preview', () => {
   it('answers with what the file holds, and installs nothing', async () => {
     const id = newId();
-    const before = await prisma.installedGameSystem.count();
     const res = await send(admin, 'post', `${ROOT}/preview`, fileOf(id));
 
     expect(res.status).toBe(200);
@@ -369,8 +368,8 @@ describe('POST /api/admin/game-systems/preview', () => {
         installed: null,
       },
     });
-    expect(await stored(id)).toBeNull();
-    expect(await prisma.installedGameSystem.count()).toBe(before);
+    // Of its own id: other files install packages of theirs meanwhile.
+    expect(await prisma.installedGameSystem.count({ where: { id } })).toBe(0);
     expect(await logged(id)).toEqual([]);
   });
 
