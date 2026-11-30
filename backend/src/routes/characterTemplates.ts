@@ -10,6 +10,8 @@
  * starter presets compiled into the source.
  */
 
+import { TOO_MUCH_WITHOUT_PLACE, sheetToCreate } from '../game-systems/createdSheet';
+import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { Router, Response } from 'express';
 import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
@@ -342,7 +344,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
         message: parsed.error.issues[0]?.message ?? 'Invalid template data',
       });
     }
-    const { name, description, data, tokenImageUrl, gameSystem } = parsed.data;
+    const { name, description, data, tokenImageUrl, gameSystem, packageVersion } = parsed.data;
 
     // A template is everyone's starting point, so it takes only a system
     // that is offered: one CozyVTT ships, or an enabled package.
@@ -355,7 +357,20 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     }
 
     const entry = systemEntry(gameSystem);
-    const sheet = validateSheet(gameSystem, data);
+    // What a package's installed version has no place for is kept in the
+    // sheet's record, as a character's is; a template's never holds a value
+    // of a part only the GM reads.
+    let retired: Record<string, unknown> | null = null;
+    let received: unknown = data;
+    if (entry.kind === 'package' && data !== undefined) {
+      const created = sheetToCreate({
+        definition: entry.definition, sent: data, version: packageVersion, kind: 'characterTemplate', mayWriteGmOnly: false, now: new Date().toISOString(),
+      });
+      if (!created.ok) return res.status(400).json({ error: 'Validation Error', message: TOO_MUCH_WITHOUT_PLACE });
+      received = created.sheet;
+      retired = created.retired;
+    }
+    const sheet = validateSheet(gameSystem, received);
     if (!sheet.ok) {
       return res
         .status(400)
@@ -379,7 +394,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
           description: description ?? null,
           gameSystem: gameSystem ?? null,
           tokenImageUrl: image.url,
-          data: toJson(sheet.data),
+          data: toJson(retired !== null && typeof sheet.data === 'object' && sheet.data !== null ? { ...sheet.data, [PACKAGE_RETIRED_KEY]: retired } : sheet.data),
           createdById: userId,
         },
         include: { createdBy: { select: AUTHOR_SELECT } },

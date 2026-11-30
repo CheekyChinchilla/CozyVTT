@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
 import { heldPackage } from '../game-systems/registry';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
-import { PACKAGE_CHECKSUM_PATTERN, PACKAGE_ID_PATTERN } from './game-systems/sheetLimits';
+import { PACKAGE_CHECKSUM_PATTERN, PACKAGE_ID_PATTERN, PACKAGE_VERSION_PATTERN } from './game-systems/sheetLimits';
 
 /**
  * A game system CozyVTT ships, by its value or by the value an older
@@ -56,3 +56,8 @@ export const SavedOnGameSystemSchema = z.preprocess(
 export const DrawnWithChecksumSchema = z
   .string()
   .regex(PACKAGE_CHECKSUM_PATTERN, 'systemChecksum must be the checksum GET /api/game-systems lists the package by');
+
+/** The version of a package a character file names, which labels the values the installed version has no place for. */
+export const PackageVersionSchema = z
+  .string()
+  .regex(PACKAGE_VERSION_PATTERN, 'packageVersion must be three numbers of up to five digits with dots between them, such as 1.0.0');

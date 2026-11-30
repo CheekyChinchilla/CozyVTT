@@ -190,11 +190,12 @@ describe('importing a package character file', () => {
     });
   });
 
-  it('proceeds with no line when the installed package has the same checksum', () => {
+  it('proceeds with no line when the installed package has the same checksum, giving the file\'s version to send', () => {
     holdListedSystems([...BUILT_IN_ROWS, exampleRow()]);
     expect(validateImportedCharacter(packageFile(stamp()))).toEqual({
       valid: true,
       character: { name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, data: { name: 'Tamsin Reed', grit: 40 } },
+      packageVersion: '1.0.0',
     });
   });
 
@@ -203,14 +204,15 @@ describe('importing a package character file', () => {
     expect(validateImportedCharacter(packageFile(stamp()))).toEqual({
       valid: true,
       character: { name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, data: { name: 'Tamsin Reed', grit: 40 } },
-      notice: "This file was exported with version 1.0.0 of its game system, and this server has version 1.1.0. The sheet is checked against this server's version when it is imported, so it may not match exactly.",
+      notice: "This file was exported with version 1.0.0 of its game system, and this server has version 1.1.0. Any value this server's version has no place for is kept under Values no longer on the sheet.",
+      packageVersion: '1.0.0',
     });
   });
 
   it('proceeds with a line when the same version is installed with another checksum', () => {
     holdListedSystems([...BUILT_IN_ROWS, exampleRow({ checksum: OTHER_CHECKSUM })]);
     expect(validateImportedCharacter(packageFile(stamp())).notice).toBe(
-      "This file was exported with a different copy of version 1.0.0 of its game system than this server has. The sheet is checked against this server's copy when it is imported, so it may not match exactly.",
+      "This file was exported with a different copy of version 1.0.0 of its game system than this server has. Any value this server's copy has no place for is kept under Values no longer on the sheet.",
     );
   });
 

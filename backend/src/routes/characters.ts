@@ -41,6 +41,8 @@ import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { heldPackage, systemEntry, systemIsOffered } from '../game-systems/registry';
 import { DRAWN_ON_AN_EARLIER_SYSTEM, GAME_SYSTEM_CHANGED, GameSystemChanged, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
+import { TOO_MUCH_WITHOUT_PLACE, sheetToCreate } from '../game-systems/createdSheet';
+import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 
 const router = Router();
@@ -164,7 +166,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
         message: parsed.error.issues[0]?.message ?? 'Invalid character data',
       });
     }
-    const { name, data, tokenImageUrl, gameSystem, campaignId } = parsed.data;
+    const { name, data, tokenImageUrl, gameSystem, campaignId, packageVersion } = parsed.data;
 
     // Determine final gameSystem value
     let finalGameSystem: string | null | undefined = gameSystem;
@@ -243,6 +245,24 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       });
     }
 
+    // GM's Notes, and a package's parts for the GM alone, are written only by
+    // the GM of the campaign the character is created in.
+    const isGm = await isGmOf(userId, campaignId || null);
+
+    // What a package's installed version has no place for is kept in the
+    // sheet's record of values no longer on the sheet: a character file
+    // exported under another version of the package loses nothing.
+    let retired: Record<string, unknown> | null = null;
+    let received: unknown = data;
+    if (entry.kind === 'package' && data !== undefined) {
+      const created = sheetToCreate({
+        definition: entry.definition, sent: data, version: packageVersion, kind: 'character', mayWriteGmOnly: isGm, now: new Date().toISOString(),
+      });
+      if (!created.ok) return res.status(400).json({ error: 'Validation Error', message: TOO_MUCH_WITHOUT_PLACE });
+      received = created.sheet;
+      retired = created.retired;
+    }
+
     // Put the name the user typed, and their display name, into the sheet
     // itself. The sheet blob carries its own name field separate from the
     // `name` column, and nothing joined the two — so a character created as
@@ -257,7 +277,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     // older version exported among them, is converted to the rebuilt sheet.
     // A sheet in the shape of a version before 1.3.0 has its older fields
     // moved where the sheet reads them first, since validation drops them.
-    const sent = entry.sheetConversion?.asSent(data) ?? data;
+    const sent = entry.sheetConversion?.asSent(received) ?? received;
     const dataWithIdentity = applyIdentityToSheet(
       finalGameSystem,
       migrateLegacySheetFields(finalGameSystem, sent) as Record<string, unknown> | undefined,
@@ -317,10 +337,9 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
-    // GM's Notes are written only by the GM of the campaign
-    // the character is created in. Anyone else's are not stored.
-    const isGm = await isGmOf(userId, campaignId || null);
+    // Anyone else's GM's Notes are not stored.
     if (!isGm) sheetData = sheetWithoutGmNotes(finalGameSystem ?? null, sheetData);
+    if (retired !== null && typeof sheetData === 'object' && sheetData !== null) sheetData = { ...sheetData, [PACKAGE_RETIRED_KEY]: retired };
 
     // Both halves in one transaction. Written separately, a failure between
     // them would produce exactly the state this fixes: a character carrying a

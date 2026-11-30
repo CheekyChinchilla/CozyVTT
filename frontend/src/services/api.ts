@@ -1354,6 +1354,7 @@ class ApiClient {
     gameSystem?: string | null;
     tokenImageUrl?: string | null;
     data?: unknown;
+    packageVersion?: string;
   }): Promise<CharacterTemplate> {
     const response = await this.client.post('/api/character-templates', data);
     return response.data;

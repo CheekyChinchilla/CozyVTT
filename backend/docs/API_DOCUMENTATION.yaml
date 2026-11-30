@@ -5289,6 +5289,18 @@ paths:
                   type: string
                   nullable: true
                   description: A bare asset id, or an asset's exact `/api/assets/<kind>/<id>` address.
+                packageVersion:
+                  type: string
+                  pattern: '^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$'
+                  description: >-
+                    For a game system package: the version a character file
+                    was exported under. Each value the installed version has
+                    no place for is stored in the sheet's `retired` record,
+                    labelled by its key with this version (the installed one
+                    when it is left out), and the character is not refused
+                    for it. The request's own `retired` is never read; a
+                    GM-only part's value is kept there only when the
+                    campaign's GM creates the character in that campaign.
       responses:
         '201':
           description: Character created. The `character` carries no `campaign` object.
@@ -13309,6 +13321,15 @@ paths:
                 data:
                   type: object
                   description: The sheet. A Flexible sheet (`FlexibleCharacterData`) when gameSystem is null.
+                packageVersion:
+                  type: string
+                  pattern: '^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$'
+                  description: >-
+                    As for `POST /api/characters`: the version of the package
+                    a character file was exported under, which labels the
+                    values the installed version has no place for in the
+                    template's `retired` record. A template's record never
+                    holds a value of a GM-only part.
                 tokenImageUrl:
                   type: string
                   nullable: true

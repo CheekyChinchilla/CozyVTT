@@ -80,6 +80,11 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
+/** A value the installed version had no place for, as a create keeps it: labelled by its key, there being no earlier version to name it. */
+function valueOff(label: string, value: unknown, version = '1.0.0', gmOnly = false): Record<string, unknown> {
+  return { label, value, version, retiredAt: expect.any(String), ...(gmOnly ? { gmOnly: true } : {}) };
+}
+
 describe('a package character, as its owner', () => {
   const SHEET = {
     name: 'A name the server replaces',
@@ -93,7 +98,7 @@ describe('a package character, as its owner', () => {
     story: 'Born on the tide flats',
   };
 
-  it('is created with the name stamped into the sheet\'s name field, and what the package gives no place dropped', async () => {
+  it('is created with the name stamped into the sheet\'s name field, what the package gives no place kept off the sheet, and no key that could be no part', async () => {
     const res = await player.agent.post('/api/characters').send({
       name: 'Maren Tolk',
       gameSystem: ENABLED,
@@ -113,8 +118,9 @@ describe('a package character, as its owner', () => {
     const character = res.body.character as { id: string; name: string; gameSystem: string; data: Sheet };
     expect(character.gameSystem).toBe(ENABLED);
     expect(character.name).toBe('Maren Tolk');
-    expect(character.data).toEqual({ ...SHEET, name: 'Maren Tolk', playerName: 'Maren\'s Player' });
-    expect((await stored(character.id)).data).toEqual({ ...SHEET, name: 'Maren Tolk', playerName: 'Maren\'s Player' });
+    const retired = { grit_half: valueOff('grit_half', 99), stamina: valueOff('stamina', { maximum: 400 }) };
+    expect(character.data).toEqual({ ...SHEET, name: 'Maren Tolk', playerName: 'Maren\'s Player', retired });
+    expect((await stored(character.id)).data).toEqual({ ...SHEET, name: 'Maren Tolk', playerName: 'Maren\'s Player', retired });
   });
 
   it('is created blank from a name alone', async () => {
@@ -195,13 +201,11 @@ describe('a sheet the package\'s schema refuses', () => {
     { name: 'a table of fixed rows sent as a list', data: { trades: [{ value: 1 }] }, path: 'trades' },
   ];
 
-  it.each(cases)('is refused on create and on save, and nothing is stored: $name', async ({ data, path }) => {
-    const count = await prisma.character.count({ where: { userId: player.id } });
+  it.each(cases)('is kept off the sheet, in its record, on create, and refused on save with nothing stored: $name', async ({ data, path }) => {
+    // A create may come from a character file of another version: what does not fit is kept, never refused.
     const created = await player.agent.post('/api/characters').send({ name: 'Maren Tolk', gameSystem: ENABLED, data });
-    expect(created.status).toBe(400);
-    expect(created.body.message).toBe('Character data does not match game system schema');
-    expect((created.body.validationErrors as { path: string }[]).map((issue) => issue.path)).toContain(path);
-    expect(await prisma.character.count({ where: { userId: player.id } })).toBe(count);
+    expect(created.status).toBe(201);
+    expect(Object.keys(created.body.character.data.retired as Sheet)).toEqual([path.split('.')[0]]);
 
     const character = await prisma.character.create({ data: { userId: player.id, name: 'Maren Tolk', gameSystem: ENABLED, data: { name: 'Maren Tolk' } } });
     const saved = await player.agent.put(`/api/characters/${character.id}`).send({ data });
@@ -373,12 +377,14 @@ describe('a character template of a package', () => {
     }
   });
 
-  it('is refused past a limit of the sheet', async () => {
+  it('keeps a value past a limit of the sheet off it, in its record', async () => {
     const res = await gm.agent.post('/api/character-templates').send({
       name: 'Harbour pilot', gameSystem: ENABLED, data: { motto: 'm'.repeat(SHEET_SHORT_TEXT_MAX + 1) },
     });
-    expect(res.status).toBe(400);
-    expect(res.body.message).toBe('Template data does not match game system schema');
+    expect(res.status).toBe(201);
+    expect(res.body.data).not.toHaveProperty('motto');
+    expect(Object.keys(res.body.data.retired as Sheet)).toEqual(['motto']);
+    await prisma.characterTemplate.delete({ where: { id: res.body.id } });
   });
 
   it('is listed by its package and by no value that is not a system', async () => {
@@ -462,5 +468,75 @@ describe('the starting sheets of a package', () => {
     } finally {
       await uninstallPackage(WITH_LIST);
     }
+  });
+});
+
+describe('a character file exported under another version of the package', () => {
+  /** A sheet a file of version 0.9.0 could hold: values this version narrowed, took away or never had. */
+  const FROM_FILE = {
+    name: 'Ignored',
+    grit: 140,
+    calling: 'harpooner',
+    motto_old: 'Read the water first.',
+    tools: [{ id: 'r1', tool: 'Adze', sharpness: 3 }],
+    trades: { rig: { value: 20 }, splice: { value: 40 } },
+    story: 'Born on the tide flats',
+  };
+
+  it('is created, every value this version has no place for kept in the record and labelled by its key with the file\'s version', async () => {
+    const res = await player.agent.post('/api/characters').send({ name: 'Maren Tolk', gameSystem: ENABLED, packageVersion: '0.9.0', data: FROM_FILE });
+    expect(res.status).toBe(201);
+    const data = res.body.character.data as Sheet;
+    expect(data).toMatchObject({ name: 'Maren Tolk', tools: [{ id: 'r1', tool: 'Adze' }], trades: { rig: { value: 20 } }, story: 'Born on the tide flats' });
+    expect(data).not.toHaveProperty('grit');
+    expect(data).not.toHaveProperty('calling');
+    expect(data).not.toHaveProperty('motto_old');
+    const retired = data.retired as Record<string, { label: string; value: unknown; version: string }>;
+    expect(Object.keys(retired).sort()).toEqual(['calling', 'grit', 'motto_old', 'tools', 'trades']);
+    expect(Object.values(retired).every((value) => value.version === '0.9.0')).toBe(true);
+    expect(retired.grit).toMatchObject({ label: 'grit', value: 140 });
+    expect(retired.calling).toMatchObject({ label: 'calling', value: 'harpooner' });
+    expect(retired.motto_old).toMatchObject({ label: 'motto_old', value: 'Read the water first.' });
+    expect(retired.tools).toMatchObject({ value: [{ id: 'r1', sharpness: 3 }] });
+    expect(retired.trades).toMatchObject({ value: { splice: { value: 40 } } });
+    expect((await stored(res.body.character.id)).data).toEqual(data);
+  });
+
+  it('labels what it keeps with a newer version the file names, and with the installed version where it names none', async () => {
+    const newer = await player.agent.post('/api/characters').send({ name: 'Maren', gameSystem: ENABLED, packageVersion: '2.1.0', data: { grit: 150 } });
+    expect(newer.status).toBe(201);
+    expect(newer.body.character.data.retired).toEqual({ grit: valueOff('grit', 150, '2.1.0') });
+    const unnamed = await player.agent.post('/api/characters').send({ name: 'Maren', gameSystem: ENABLED, data: { grit: 150 } });
+    expect(unnamed.body.character.data.retired).toEqual({ grit: valueOff('grit', 150) });
+    const wrong = await player.agent.post('/api/characters').send({ name: 'Maren', gameSystem: ENABLED, packageVersion: '1.0', data: {} });
+    expect(wrong.status).toBe(400);
+  });
+
+  it('never stores the file\'s own record, nor a key that could be no part, and keeps a player from planting a value for the GM', async () => {
+    const res = await player.agent.post('/api/characters').send({
+      name: 'Maren', gameSystem: ENABLED, campaignId: enabledCampaign, packageVersion: '0.9.0',
+      data: JSON.parse('{"__proto__": {"grit": 1}, "Grit": 5, "constructor": 1, "retired": {"planted": {"label": "x", "value": 1, "version": "1.0.0", "retiredAt": "2026-01-01T00:00:00.000Z"}}, "gm_notes": 7, "luck": 3}') as Sheet,
+    });
+    expect(res.status).toBe(201);
+    const data = res.body.character.data as Sheet;
+    expect(data).toMatchObject({ luck: 3 });
+    expect(data).not.toHaveProperty('retired');
+    expect(Object.keys(data).sort()).toEqual(['luck', 'name', 'playerName']);
+  });
+
+  it('keeps a value for the GM, marked as the GM\'s, when the GM creates it in the campaign', async () => {
+    const res = await gm.agent.post('/api/characters').send({ name: 'Harbour master', gameSystem: ENABLED, campaignId: enabledCampaign, data: { gm_notes: 7 } });
+    expect(res.status).toBe(201);
+    expect(res.body.character.data.retired).toEqual({ gm_notes: valueOff('gm_notes', 7, '1.0.0', true) });
+  });
+
+  it('makes a template that keeps what has no place, and never a value of a part only the GM reads', async () => {
+    const res = await gm.agent.post('/api/character-templates').send({
+      name: 'From an old file', gameSystem: ENABLED, packageVersion: '0.9.0', data: { grit: 140, gm_notes: 7, motto_old: 'Steady' },
+    });
+    expect(res.status).toBe(201);
+    const retired = res.body.data.retired as Record<string, unknown>;
+    expect(Object.keys(retired).sort()).toEqual(['grit', 'motto_old']);
+    await prisma.characterTemplate.delete({ where: { id: res.body.id } });
   });
 });

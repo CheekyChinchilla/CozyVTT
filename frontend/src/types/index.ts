@@ -1277,6 +1277,8 @@ export interface CreateCharacterRequest {
   tokenImageUrl?: string;
   gameSystem?: SystemId | null;
   campaignId?: string;
+  /** The version of the package a character file names, which labels the values the installed version has no place for. */
+  packageVersion?: string;
 }
 
 export interface UpdateCharacterRequest {

@@ -7,7 +7,7 @@
 // ============================================
 
 import { z } from 'zod';
-import { DrawnWithChecksumSchema, GameSystemSchema, SavedOnGameSystemSchema } from './gameSystem';
+import { DrawnWithChecksumSchema, GameSystemSchema, PackageVersionSchema, SavedOnGameSystemSchema } from './gameSystem';
 import { MAX_TEMPORARY_HIT_POINTS } from '../utils/rules/hitPoints';
 import { SHEET_NAME_MAX } from './game-systems/sheetLimits';
 
@@ -18,6 +18,9 @@ export const CreateCharacterSchema = z.object({
   tokenImageUrl: z.string().nullish(),
   gameSystem: GameSystemSchema.nullish(),
   campaignId: z.string().nullish(),
+  // The version of the package a character file was exported under, which
+  // labels the values the installed version has no place for.
+  packageVersion: PackageVersionSchema.optional(),
 });
 
 /** PUT /api/characters/:id */
