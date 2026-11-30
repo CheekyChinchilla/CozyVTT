@@ -130,6 +130,65 @@ describe('where focus goes', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('returns to an opener that was disabled while the dialog opened, once it is enabled again', async () => {
+    // Remove is off while the server counts what is on a game system, and the
+    // browser drops focus from a button that is turned off: nothing has focus
+    // as the dialog opens.
+    function Counting() {
+      const [busy, setBusy] = useState(false);
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={(event) => {
+              event.currentTarget.blur();
+              setBusy(true);
+              setTimeout(() => { setOpen(true); setBusy(false); }, 0);
+            }}
+          >
+            Remove
+          </button>
+          {open && <Dialog name="Remove" onClose={() => setOpen(false)} />}
+        </>
+      );
+    }
+    render(<Counting />);
+    const opener = screen.getByRole('button', { name: 'Remove' });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(document.activeElement).toBe(document.body);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));
+    await nextFrame();
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement | null);
+
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('does not return to something that has left the page', async () => {
+    function Gone() {
+      const [open, setOpen] = useState(false);
+      const [shown, setShown] = useState(true);
+      return (
+        <>
+          {shown && <button type="button" onClick={() => { setShown(false); setOpen(true); }}>Pick</button>}
+          <button type="button">Elsewhere</button>
+          {open && <Dialog name="Gone" onClose={() => setOpen(false)} />}
+        </>
+      );
+    }
+    render(<Gone />);
+    const opener = screen.getByRole('button', { name: 'Pick' });
+    opener.focus();
+    fireEvent.click(opener);
+    await nextFrame();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(opener.isConnected).toBe(false);
+    expect(document.activeElement).not.toBe(opener);
+  });
+
   it('starts on the first control when nothing is marked', async () => {
     render(<Dialog name="Plain"><input aria-label="Name" /></Dialog>);
     await nextFrame();
