@@ -527,7 +527,7 @@ Each character and character template becomes a **Flexible** sheet, the sheet a 
 |---|---|
 | A `group` | A stats section of its `number` fields and resources, then a text section of the rest, both under the group's title |
 | A `number` field | A stat |
-| A `resource` | A stat for what it holds now, one for its maximum (your number, what your formula comes to, or the one the player typed) and one for its temporary points |
+| A `resource` | A stat for what it holds now, one for its maximum (your number, what your formula comes to, or the one the player typed) and one for its temporary points. One nothing was written in holds its maximum, as the sheet showed it |
 | A `text`, `longtext`, `select` or `boolean` field | A line of the group's text section, "Label: value": a choice by its option's label, a checkbox as Yes or No |
 | A `table` | A table with your columns, every cell as text; a table with `fixed` rows keeps every row, with its labels |
 | A `list` | A list |

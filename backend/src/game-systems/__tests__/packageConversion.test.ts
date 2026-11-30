@@ -137,10 +137,25 @@ describe('a sheet of a package, as a Flexible sheet', () => {
   });
 
   it('leaves out what the sheet holds nothing for, and a section with nothing in it', () => {
-    const { sheet, gmOnly } = converted(example, { name: 'Quiet', motto: '', cargo: [], trades: {}, tools: [], strain: {} });
-    expect(sheet).toEqual({ sections: [{ id: 'identity-text', title: 'Identity', type: 'text', value: 'Name: Quiet' }], converted: record() });
+    const { sheet, gmOnly } = converted(example, { name: 'Quiet', motto: '', cargo: [], trades: {}, tools: [], strain: { current: 0 } });
+    expect(sheet).toEqual({
+      sections: [
+        { id: 'identity-text', title: 'Identity', type: 'text', value: 'Name: Quiet' },
+        { id: 'wear-stats', title: 'Wear', type: 'stats', fields: [{ id: 'strain', name: 'Strain', value: 0 }, { id: 'strain-maximum', name: 'Strain, maximum', value: 10 }] },
+      ],
+      converted: record(),
+    });
     expect(gmOnly).toEqual({ text: '', values: 0 });
-    expect(converted(example, {}).sheet).toEqual({ sections: [], converted: record() });
+    // Stamina has no maximum on an empty sheet, and so nothing to show.
+    expect((converted(example, { strain: { current: 0 } }).sheet.sections ?? []).map((section) => section.id)).toEqual(['wear-stats']);
+  });
+
+  it('keeps a resource whose current value nothing wrote at its maximum, as the sheet shows it', () => {
+    const { sheet } = converted(example, { name: 'New', grit: 40, nerve: 55, strain: {} });
+    expect(sheet.sections).toEqual(expect.arrayContaining([
+      { id: 'wear-stats', title: 'Wear', type: 'stats', fields: [{ id: 'strain', name: 'Strain', value: 10 }, { id: 'strain-maximum', name: 'Strain, maximum', value: 10 }] },
+      { id: 'stamina', title: 'Stamina', type: 'stats', fields: [{ id: 'current', name: 'Current', value: 9 }, { id: 'maximum', name: 'Maximum', value: 9 }] },
+    ]));
   });
 
   it('keeps the player\'s name for a character and leaves it out for a template', () => {
@@ -149,10 +164,11 @@ describe('a sheet of a package, as a Flexible sheet', () => {
   });
 
   it('keeps a value of the wrong kind as text, and every key the package has no part for', () => {
-    const { sheet } = converted(example, { name: 'Odd', calling: 'sailor', grit: 'forty', story: 12, mystery: { a: 1 } });
+    const { sheet } = converted(example, { name: 'Odd', calling: 'sailor', grit: 'forty', strain: { current: 0 }, story: 12, mystery: { a: 1 } });
     expect(sheet.sections).toEqual([
       { id: 'identity-text', title: 'Identity', type: 'text', value: 'Name: Odd\nCalling: sailor' },
       { id: 'makings-text', title: 'Makings', type: 'text', value: 'Grit: forty' },
+      { id: 'wear-stats', title: 'Wear', type: 'stats', fields: [{ id: 'strain', name: 'Strain', value: 0 }, { id: 'strain-maximum', name: 'Strain, maximum', value: 10 }] },
       { id: 'story', title: 'Story so far', type: 'text', value: '12' },
       { id: 'other-values', title: 'Other values', type: 'text', value: 'mystery: a 1' },
     ]);
