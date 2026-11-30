@@ -1,6 +1,9 @@
 /**
  * Choosing a package file, previewing it and sending it: to import a new
  * game system, or to update an installed one with a new version of its file.
+ * A campaign archive exported from a campaign on a package may be chosen in
+ * its place: the server takes the package file out of it, and that file is
+ * previewed and sent as one chosen on its own would be.
  *
  * Preview sends the file to the server, which reads it and installs nothing,
  * and shows what it answers: the file's issues, or what the file holds and
@@ -48,6 +51,21 @@ async function bytesToSend(chosen: File): Promise<File> {
   const type = chosen.type || 'application/json';
   if (chosen.size > PACKAGE_MAX_BYTES) return new File([chosen.slice(0, PACKAGE_MAX_BYTES + 1)], chosen.name, { type });
   return new File([await chosen.arrayBuffer()], chosen.name, { type });
+}
+
+/** The name the package file taken out of a campaign archive is sent under, which the server does not read. */
+const FROM_ARCHIVE = 'game-system.json';
+
+/** Whether a chosen file is a ZIP archive, as a campaign archive is: its first bytes are "PK". A package's text never starts so. */
+async function isArchive(chosen: File): Promise<boolean> {
+  const start = new Uint8Array(await chosen.slice(0, 2).arrayBuffer());
+  return start.length === 2 && start[0] === 0x50 && start[1] === 0x4b;
+}
+
+/** The package file a campaign archive carries, which the server takes out of it, to send as a package file. */
+async function packageOutOf(archive: File): Promise<File> {
+  const { packageFile } = await adminService.packageFromArchive(archive);
+  return new File([packageFile], FROM_ARCHIVE, { type: 'application/json' });
 }
 
 /** The text of a file the server accepted, as the server reads it: UTF-8, a byte order mark dropped. Null when it cannot be read. */
@@ -163,7 +181,8 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
     setBusy('preview');
     const asked = choice.current;
     try {
-      const file = await bytesToSend(chosen);
+      const file = (await isArchive(chosen)) ? await packageOutOf(chosen) : await bytesToSend(chosen);
+      if (asked !== choice.current) return;
       const answer = await adminService.previewGameSystem(file);
       const text = answer.ok ? await textOf(file) : null;
       if (asked !== choice.current) return;
@@ -219,8 +238,8 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
         <input
           ref={inputRef}
           type="file"
-          accept=".json,application/json"
-          aria-label="Package file"
+          accept=".json,application/json,.cozyvtt,.zip"
+          aria-label="Package file or campaign archive"
           className="hidden"
           onChange={(e) => {
             choice.current += 1;
@@ -246,6 +265,11 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
         </Button>
         {chosen && <span className="text-xs text-warm-gray font-mono min-w-0 wrap-anywhere">{chosen.name}</span>}
       </div>
+      {!chosen && (
+        <p className="text-xs text-warm-gray">
+          A package&apos;s <span className="font-mono">.json</span> file, or a campaign archive (<span className="font-mono">.cozyvtt</span>) exported from a campaign on the game system.
+        </p>
+      )}
 
       {previewed && !previewed.preview.ok && (
         <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-xs space-y-2">

@@ -73,7 +73,7 @@ import type {
   AssignableCampaignRole,
   CampaignDeletionFiles,
 } from '@/types';
-import type { AdminGameSystem, PackagePreview, PackageRemoved, PackageSummary, PackageUpdated, RemovalPreview } from '@/types/adminGameSystems';
+import type { AdminGameSystem, ArchivePackageFile, PackagePreview, PackageRemoved, PackageSummary, PackageUpdated, RemovalPreview } from '@/types/adminGameSystems';
 import { withKnownCreatureChoices, withKnownTemplateChoices } from '@/utils/knownChoices';
 import { saveBlob } from '@/utils/download';
 
@@ -563,6 +563,20 @@ class ApiClient {
   async previewGameSystemPackage(file: File): Promise<PackagePreview> {
     // Left to the proxy, as an update is: the server works out what the file does to every sheet on the package.
     const response = await this.client.post<PackagePreview>('/api/admin/game-systems/preview', this.packageForm(file), {
+      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0,
+    });
+    return response.data;
+  }
+
+  /**
+   * Sends a campaign archive, up to 500 MB, and is answered with the package
+   * file it carries. Under the campaign import's address, which a proxy lets
+   * take an archive's size; no limit of the page's own, as the import has none.
+   */
+  async packageFromCampaignArchive(archive: File): Promise<ArchivePackageFile> {
+    const formData = new FormData();
+    formData.append('file', archive);
+    const response = await this.client.post<ArchivePackageFile>('/api/campaigns/import/game-system', formData, {
       headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0,
     });
     return response.data;

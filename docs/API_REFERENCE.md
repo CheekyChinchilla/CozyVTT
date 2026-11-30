@@ -1827,6 +1827,7 @@ A game system package is one JSON file that describes a game system ([GAME_SYSTE
 |---|---|
 | `GET /api/admin/game-systems` | Lists every game system: the three CozyVTT ships, then each imported package |
 | `POST /api/admin/game-systems/preview` | Reads a package file and stores nothing |
+| `POST /api/campaigns/import/game-system` | Takes a campaign archive (up to 500 MB, under the campaign import's address) and answers `{ "packageFile": "<text>" }`, the package file it carries, to preview and import as above. Stores nothing |
 | `POST /api/admin/game-systems` | Imports a package |
 | `PUT /api/admin/game-systems/:id` | Replaces an installed package with a new file of the same id |
 | `PATCH /api/admin/game-systems/:id` | Body `{ "enabled": true }` or `{ "enabled": false }`. A disabled package is no longer offered for new campaigns and characters; everything already on it keeps working |

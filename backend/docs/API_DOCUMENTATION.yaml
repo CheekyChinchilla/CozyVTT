@@ -10284,6 +10284,10 @@ paths:
         its `name`, `description` (`null` when it has none) and `tags` as
         well; another user's USER asset, or a GLOBAL one, that the campaign
         uses has none of those three.
+        An archive of a campaign on a game system package also holds
+        `system-package.json`, the package's definition as the server stores
+        it, written without indentation (at most 1 MB); one of a campaign on
+        a system CozyVTT ships, or on none, holds no such file.
         Each map file (`maps/map-<n>.json`, written without
         indentation) carries the map's drawings in `drawings`, in drawing
         order, each with the `Drawing` fields but `id`, `authorId` and
@@ -10498,6 +10502,107 @@ paths:
                 error: Too Many Requests
                 message: Another campaign import or export of yours is still running. Wait for it to finish, then try again.
 
+  /api/campaigns/import/game-system:
+    post:
+      tags: [Campaign Export/Import, Admin]
+      summary: Take the game system package out of a campaign archive
+      description: >-
+        Platform ADMIN only, checked before the upload is read. Upload a
+        .cozyvtt archive and get back the game system package file it
+        carries (`system-package.json`, which an export of a campaign on a
+        package writes), as text, to send to
+        `POST /api/admin/game-systems/preview`, `POST /api/admin/game-systems`
+        or `PUT /api/admin/game-systems/{id}` as the file itself. Installs
+        and stores nothing. It sits under `/api/campaigns/import` so that a
+        proxy lets it take an archive's size, which the bundled nginx does.
+        The upload rules, the size setting and the 1,000-file limit are those
+        of the preview route; nothing of the archive is read but its
+        directory and `system-package.json`, which is unpacked through a
+        counter and stopped past 1 MB (1,048,576 bytes), the most a package
+        file may be. It shares the preview's hourly limit of 20 archives
+        opened (`CAMPAIGN_ARCHIVE_RATE_LIMIT`) and the one archive
+        operation at a time. The upload is written to a temporary file,
+        which is removed before the answer is sent.
+      operationId: packageFromCampaignArchive
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: >-
+            The archive's package file, as UTF-8 text. It is not checked here:
+            the package routes read it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [packageFile]
+                properties:
+                  packageFile:
+                    type: string
+        '400':
+          description: >-
+            No file (`Validation Error`), an upload problem (`Upload Error`)
+            as on the preview route, or an archive this route will not read
+            (`Invalid Archive`, the reason in `message`): not a ZIP or
+            damaged, over the size setting, listing more than 1,000 files, a
+            file name longer than 1,024 bytes, no `system-package.json`
+            (`This campaign archive carries no game system package. Only an
+            archive exported from a campaign on an installed game system
+            package has one.`), or one that unpacks to more than 1 MB (`The
+            game system package in this archive is larger than 1 MB, the most
+            a package can be.`), is encrypted or cannot be unpacked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Not signed in. The upload is not read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Signed in, but not a platform administrator. The upload is not read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: The file is over 500 MB (`File Too Large`), as on the preview route.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: >-
+            The caller has opened 20 campaign archives in the last hour, this
+            route and the preview counted together, or already has a campaign
+            export, import or preview running; answered as on the preview
+            route.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: >-
+            The server failed to read the archive for a reason of its own
+            (`Read Failed`). The detail is in the server log.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /api/campaigns/import:
     post:
       tags: [Campaign Export/Import]
@@ -10594,7 +10699,34 @@ paths:
         creature without one is listed in `skipped`. A game system that is
         not one of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the
         value versions before 1.7.0 gave one of them, on the campaign or a
-        creature, imports as none. A stat block's own `gameSystem` given as
+        creature, imports as none, except a package's id on the campaign.
+
+        A campaign naming a package's id is decided before anything is
+        written. The archive's `system-package.json`, where there is one, is
+        read as the package preview reads a file, within 1 MB, and never
+        installed: a file larger than that, one the reader refuses, or one
+        of another id is read as none, and `warnings` says so
+        (`system-package.json in the archive is not a game system package
+        CozyVTT can read, so it was not read; the campaign's game system was
+        checked by its id alone.`). A package installed and enabled here is
+        kept on the campaign, its creatures and its stat blocks; where the
+        archive's file is another version or copy, `warnings` names both
+        (`The campaign was exported with version 1.0.0 of its game system
+        "harbour-tales", and this server has version 1.1.0, so it was
+        imported on version 1.1.0.`). A stat block's `values` are held to
+        this version part by part: those it keeps stay, with the label, and
+        a part it does not name, a value it refuses, or a table's column or
+        fixed row it no longer has is written into the `notes`, and past
+        them into `traits`, under the labels of the archive's file, or by
+        their stored keys without one; with none kept, all are written so
+        and the label goes. An administrator's update or disabling of the
+        package while the import is written answers 409. A
+        package not installed, or disabled, refuses the import with 400 and
+        writes nothing (`This campaign is for the game system package
+        "harbour-tales", version 1.0.0, which is not installed on this
+        server or is disabled, so nothing was imported. An administrator can
+        install it from this archive in the Admin Panel's Game Systems tab,
+        or enable it there.`). A stat block's own `gameSystem` given as
         such an earlier value, and `DM` as a drawing's `audience` or `share`,
         are read as the new values. For the value of an
         unreleased game system `warnings` says `The archive's game system is
@@ -10734,6 +10866,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: >-
+            The campaign's game system package was updated or disabled by an
+            administrator while the import was being written, answered as a
+            save on a package replaced meanwhile is (`code`
+            `GAME_SYSTEM_CHANGED`). Nothing is kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                code: GAME_SYSTEM_CHANGED
+                message: "The campaign's game system was updated or disabled while the campaign was being imported, so nothing was imported. Try again."
         '500':
           description: >-
             The import failed for a reason of the server's own, such as a

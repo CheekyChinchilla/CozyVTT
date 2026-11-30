@@ -17,7 +17,8 @@ import { issueMessages } from '../validators/issueMessages';
 import { saveVibeSettings, vibeAudioRefusal } from '../services/vibeSave';
 import { prepareCampaignExport, ExportTooLargeError, type PreparedExport } from '../services/campaignExporter';
 import { CAMPAIGN_ARCHIVE_MAX_BYTES, megabytes } from '../utils/campaignArchiveSize';
-import { previewCampaignImport, importCampaign, importTempDirectory, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
+import { previewCampaignImport, importCampaign, importTempDirectory, packageFileOfArchive, CampaignSystemChangedError, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
+import { GAME_SYSTEM_CHANGED } from '../services/gameSystemAccess';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { ArchiveRefusedError } from '../utils/archive';
 import { CreateCampaignSchema, UpdateCampaignSchema, TransferGMSchema, CampaignInviteSchema, VibeSettingsSchema, DeleteCampaignSchema } from '../validators/campaigns';
@@ -2383,6 +2384,33 @@ router.post('/import/preview', authenticated, oneCampaignArchiveAtATime, campaig
 });
 
 /**
+ * POST /api/campaigns/import/game-system
+ * Upload a .cozyvtt archive and get back the game system package file it
+ * carries, as text, for the Admin Panel's Game Systems tab to preview and
+ * install through /api/admin/game-systems as it would the file itself.
+ * Installs nothing, and reads nothing else of the archive. Under the import
+ * prefix, which a proxy lets take an archive's size (nginx/locations.conf).
+ * Requires: platform ADMIN, checked before the upload is read. Per user: the
+ * preview's hourly limit, and one archive operation at a time.
+ */
+router.post('/import/game-system', adminOnly, oneCampaignArchiveAtATime, campaignPreviewLimiter, takeImportUpload, async (req: AuthenticatedRequest, res: Response) => {
+  await answerAfterRemovingArchive(req, res, async (archivePath) => {
+    try {
+      const packageFile = (await packageFileOfArchive(archivePath)).toString('utf8');
+      logger.info('Game system package taken from a campaign archive', { userId: req.session.userId });
+      return { status: 200, body: { packageFile } };
+    } catch (error: unknown) {
+      if (error instanceof ArchiveRefusedError) {
+        logger.warn('Game system package not taken from a campaign archive', { error: error.message, userId: req.session.userId });
+        return { status: 400, body: { error: 'Invalid Archive', message: error.message } };
+      }
+      logger.error('Taking a game system package from a campaign archive failed', { error: errorMessage(error) });
+      return { status: 500, body: { error: 'Read Failed', message: 'The archive could not be read. The server log has the details.' } };
+    }
+  });
+});
+
+/**
  * POST /api/campaigns/import
  * Upload a .cozyvtt archive and create a new campaign from it.
  * Body (multipart): file + optional JSON fields:
@@ -2417,6 +2445,9 @@ router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportL
       if (error instanceof ArchiveRefusedError) {
         logger.warn('Campaign import refused', { error: error.message, userId: req.session?.userId });
         return { status: 400, body: { error: 'Import Failed', message: error.message } };
+      }
+      if (error instanceof CampaignSystemChangedError) {
+        return { status: 409, body: { error: 'Conflict', code: GAME_SYSTEM_CHANGED.code, message: error.message } };
       }
       // Nothing was kept (the importer undoes a failed import), and the
       // detail of the server's own failure is for the log, not the caller.

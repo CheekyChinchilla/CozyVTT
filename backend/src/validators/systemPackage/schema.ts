@@ -142,6 +142,11 @@ const packageId = z.string().superRefine((value, ctx) => {
   else if (PACKAGE_RESERVED_PACKAGE_IDS.includes(value)) refuse(ctx, SCHEMA_REASONS.reservedId);
 });
 
+/** Whether `value` can be a package's id: the id rules, no system CozyVTT ships, no reserved word. */
+export function isPackageId(value: string): boolean {
+  return packageId.safeParse(value).success;
+}
+
 /** The id of a section, field, column, fixed row or preset. */
 const id = z.string().superRefine((value, ctx) => {
   const reason = packageIdProblem(value);
