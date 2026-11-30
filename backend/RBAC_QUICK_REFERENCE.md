@@ -813,7 +813,9 @@ Two things to get right when adding a check of this kind:
   size, and is guarded by `adminOnly` (`requireAuth`, `requireAdmin`)
   before the upload is read: a GM or a player gets `403` and someone signed
   out `401`, with nothing of the archive read. It installs nothing; the
-  package it answers is installed only through the routes above.
+  package it answers is installed only through the routes above. A GM's
+  campaign import reads the package an archive carries and never installs
+  it (`services/archiveSystemPackage.ts`).
 - **An account's sign-in lock.** `GET /api/users` (admins only) gives each
   user `signInLockedUntil`, when the account's lock for wrong passwords
   (`accountLoginLimiter`) or wrong sign-in codes (`mfaAccountLimiter`, both in

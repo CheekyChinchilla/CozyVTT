@@ -10699,7 +10699,29 @@ paths:
         creature without one is listed in `skipped`. A game system that is
         not one of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the
         value versions before 1.7.0 gave one of them, on the campaign or a
-        creature, imports as none. A stat block's own `gameSystem` given as
+        creature, imports as none, except a package's id on the campaign.
+
+        A campaign naming a package's id is decided before anything is
+        written. The archive's `system-package.json`, where there is one, is
+        read as the package preview reads a file, within 1 MB, and never
+        installed: a file larger than that, one the reader refuses, or one
+        of another id is read as none, and `warnings` says so
+        (`system-package.json in the archive is not a game system package
+        CozyVTT can read, so it was not read; the campaign's game system was
+        checked by its id alone.`). A package installed and enabled here is
+        kept on the campaign, its creatures and its stat blocks; where the
+        archive's file is another version or copy, `warnings` names both
+        (`The campaign was exported with version 1.0.0 of its game system
+        "harbour-tales", and this server has version 1.1.0, so it was
+        imported on version 1.1.0.`). A stat block whose `values` this
+        version refuses has them written into its `notes` under the labels
+        of the archive's file, or by their stored keys without one. A
+        package not installed, or disabled, refuses the import with 400 and
+        writes nothing (`This campaign is for the game system package
+        "harbour-tales", version 1.0.0, which is not installed on this
+        server or is disabled, so nothing was imported. An administrator can
+        install it from this archive in the Admin Panel's Game Systems tab,
+        or enable it there.`). A stat block's own `gameSystem` given as
         such an earlier value, and `DM` as a drawing's `audience` or `share`,
         are read as the new values. For the value of an
         unreleased game system `warnings` says `The archive's game system is

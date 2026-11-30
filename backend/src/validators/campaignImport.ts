@@ -57,9 +57,9 @@ export const IMPORT_LIMITS = {
 
 /**
  * The archive's copy of the game system package its campaign is on, as the
- * server stored it; an archive of a campaign on no package has none. Only
- * an administrator's route reads it (services/campaignImporter.ts,
- * packageFileOfArchive), within the package format's size.
+ * server stored it; an archive of a campaign on no package has none. An
+ * import only reads it, through the package reader and within the package
+ * format's size (services/archiveSystemPackage.ts), and never installs it.
  */
 export const ARCHIVE_PACKAGE_FILE = 'system-package.json';
 
@@ -98,9 +98,10 @@ const StatBlockSchema = NpcStatBlockSchema;
 /**
  * A game system CozyVTT ships. The importer checks it on its own and
  * imports the campaign or creature with none when it is not one, so an
- * unknown name costs nothing else. The id of an installed package is not
- * one: an archive carries no package, so a campaign that names one is
- * imported with no system and a line in the report.
+ * unknown name costs nothing else. A package's id is not one: the
+ * importer decides a campaign on a package before anything is written
+ * (services/archiveSystemPackage.ts), and a creature row's package by the
+ * campaign's (services/campaignImportContent.ts).
  */
 export const ImportGameSystemSchema = BuiltInGameSystemSchema.nullable().optional();
 

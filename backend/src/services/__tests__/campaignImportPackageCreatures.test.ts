@@ -2,11 +2,14 @@
  * A campaign archive holding creatures of an installed game system package:
  * a creature, a token template and a token whose stat block names the
  * package. Imported where the package is installed and its values fit,
- * each keeps its label and values. Otherwise it arrives with no game
+ * each keeps its label and values, and the creature keeps the package as
+ * its game system in a campaign on it. Otherwise it arrives with no game
  * system, its values written into its stat block's notes, and a line in
- * the report: by the package's labels where the package is installed here,
- * and as each stored key and value where it is not. A stat block from
- * before values were kept imports as it always has.
+ * the report: by the labels of the package the archive carries for its
+ * campaign, and as each stored key and value without one. A campaign on a
+ * package that is not installed is refused whole
+ * (campaignArchivePackage.test.ts). A stat block from before values were
+ * kept imports as it always has.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -99,37 +102,54 @@ afterAll(async () => {
 });
 
 describe('a campaign archive with package creatures, imported where the package is installed', () => {
-  it('keeps each stat block\'s label and values', async () => {
+  it('keeps each stat block\'s label and values, and the creature its game system in the campaign on it', async () => {
     const { result, creature, template, token: placed, creatureSystem } = await imported();
     const kept = { gameSystem: PACKAGE, values: { grit: 60, knack: 40, knacks: [{ id: 'row-a', knack_name: 'Climb rigging', value: 70 }] }, notes: 'Lurks under the pier.' };
     expect(creature).toMatchObject(kept);
     expect(template).toMatchObject(kept);
     expect(placed).toMatchObject(kept);
     expect(result.skipped).toEqual([]);
-    // A creature names a package only in a campaign on it, and the campaign imports with none.
-    expect(creatureSystem).toBeNull();
-    expect(result.warnings).toContain(
-      `Creature "Harbour eel": its game system "${PACKAGE}" is a creature's only in a campaign on it, so it was imported with none.`,
+    expect(creatureSystem).toBe(PACKAGE);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('names no package on a creature of a campaign imported on another system, and says so', () => {
+    const report = new ImportReport();
+    const row = prepareCreature(
+      { name: 'Harbour eel', gameSystem: PACKAGE, statBlock: eelBlock() },
+      { remapAsset: () => null, isTokenPicture: () => false, report, campaignSystem: 'FIFTH_EDITION' },
     );
+    expect(row?.gameSystem).toBeNull();
+    expect(report.result().warnings).toEqual([
+      `Creature "Harbour eel": its game system "${PACKAGE}" is a creature's only in a campaign on it, so it was imported with none.`,
+    ]);
   });
 });
 
-describe('a campaign archive with package creatures, imported where the package is not installed', () => {
+describe('package creatures in a campaign imported on another system, where the package is not installed', () => {
   beforeAll(() => holdPackage(PACKAGE, null));
   afterAll(async () => { await reloadInstalledSystem(PACKAGE); });
 
-  it('imports each with no game system, its values written into its notes as stored, with a line in the report', async () => {
-    const { result, creature, template, token: placed } = await imported();
-    // In the order the database keeps an object's keys, shorter first.
+  it('arrive with no game system, their values written into their notes as stored, with a line in the report', () => {
+    const report = new ImportReport();
+    const context = { remapAsset: () => null, isTokenPicture: () => false, report, campaignSystem: 'FIFTH_EDITION' };
+    // As the database keeps an object's keys, shorter first.
+    const stored = { ...eelBlock(), values: { grit: 60, knack: 40, knacks: [{ value: 70, id: 'row-a', knack_name: 'Climb rigging' }] } };
+    const creature = prepareCreature({ name: 'Harbour eel', statBlock: stored }, context)?.statBlock;
+    const template = prepareTokenTemplate({ name: 'Harbour eel', type: 'npc', statBlock: stored }, context)?.statBlock;
+    const map = prepareMap(
+      { name: 'Quay', width: 20, height: 20, gridSize: 50, feetPerSquare: 5, tokens: [token(stored)] },
+      { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report },
+    );
+    const placed = (map?.data.tokens as { statBlock: unknown }[])[0].statBlock;
     const notes = 'Lurks under the pier.\n\ngrit: 60\nknack: 40\nknacks: value 70, knack_name Climb rigging';
     for (const statBlock of [creature, template, placed]) {
       expect(statBlock).toMatchObject({ notes, ac: 0, hpMax: 11 });
       expect(statBlock).not.toHaveProperty('values');
       expect(statBlock).not.toHaveProperty('gameSystem');
     }
-    expect(result.skipped).toEqual([]);
     const said = `"${PACKAGE}", the game system its stat block names, is not installed here, so its stat block names none and its values were written into its notes.`;
-    expect(result.warnings).toEqual(expect.arrayContaining([
+    expect(report.result().warnings).toEqual(expect.arrayContaining([
       `Creature "Harbour eel": ${said}`,
       `Token template "Harbour eel": ${said}`,
       expect.stringMatching(/^Map "Quay": wrote the values of 1 token into its stat block's notes/),
@@ -149,7 +169,7 @@ describe('a campaign archive with package creatures whose values the installed p
   });
   afterAll(async () => { await installPackage(PACKAGE); });
 
-  it('imports each with no game system, its values written into its notes under the package\'s labels', async () => {
+  it('imports each with no game system, its values written into its notes under the labels of the package the archive carries', async () => {
     const { result, creature } = await imported();
     expect(creature).toMatchObject({ notes: 'Lurks under the pier.\n\nGrit: 60\nKnack: 40\nKnacks: Knack Climb rigging, Value 70' });
     expect(creature).not.toHaveProperty('gameSystem');

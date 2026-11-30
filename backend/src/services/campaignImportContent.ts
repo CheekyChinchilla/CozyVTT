@@ -17,7 +17,9 @@
  * whose package is not installed, or whose values it refuses, arrives
  * naming no game system, its values written into its notes and, past
  * them, into further traits (statBlockWithValuesAsText), and the import
- * says so.
+ * says so: under the labels of the package the archive carries for its
+ * campaign, where that is the one the stat block names, and by their
+ * stored keys otherwise.
  */
 
 import { randomUUID } from 'crypto';
@@ -40,7 +42,8 @@ import { cutText } from '../utils/cutText';
 import { RETIRED_GAME_SYSTEM } from '../legacy/retiredGameSystem';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { isSupportedGameSystem } from '../game-systems';
-import { heldPackage, statBlockEntry } from '../game-systems/registry';
+import { heldPackage } from '../game-systems/registry';
+import type { SystemPackage } from '../validators/systemPackage/schema';
 import { creatureValuesAsText } from '../utils/rules/packageCreatures';
 import { statBlockWithText } from '../game-systems/packageConversion';
 import { MAX_STAT_BLOCK_LENGTH } from '../validators/statBlock';
@@ -219,25 +222,38 @@ function storedValuesAsText(values: Record<string, unknown>, limit: number): str
 type ValuesAsText = ({ kind: 'notInstalled' | 'doNotFit'; system: string } | { kind: 'noPlace' }) & { inTraits: boolean; cut: boolean };
 
 /**
+ * Values as lines of text under the labels of `definition`, the version of
+ * their package they were stored under (creatureValuesAsText), and each
+ * value under a key that version has no part for by that key, so none is
+ * lost.
+ */
+function labelledValuesAsText(definition: SystemPackage, label: unknown, values: Record<string, unknown>): string {
+  const sections = definition.creatures?.sections ?? [];
+  const parts = new Set(sections.flatMap((section) => (section.type === 'group' ? section.fields.map((field) => field.id) : [section.id])));
+  // Lists cut to what a creature keeps, so a long one in the archive costs no more.
+  const cutValues = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Array.isArray(value) ? value.slice(0, PACKAGE_MAX_CREATURE_ROWS) : value]));
+  const others = Object.fromEntries(Object.entries(values).filter(([key]) => !parts.has(key)));
+  return [creatureValuesAsText(definition, { gameSystem: label, values: cutValues }), storedValuesAsText(others, MAX_STAT_BLOCK_LENGTH)]
+    .filter((part) => part !== '').join('\n');
+}
+
+/**
  * A stat block whose values the app cannot keep as they are, as one that
  * keeps them as text: `values` taken out and written into its notes after
  * what they held, and into further traits past them (statBlockWithText in
  * game-systems/packageConversion.ts), and a label naming a package taken
  * away, so the stat block names no game system. The values are written
- * under the package's labels where the package is installed here
- * (creatureValuesAsText), and by their stored keys where it is not.
+ * under the labels of `carried`, the package the archive carries for its
+ * campaign, where the stat block names that package and it describes
+ * creatures; by their stored keys otherwise, since the version installed
+ * here may have no place, and no label, for some of them.
  */
-export function statBlockWithValuesAsText(statBlock: Record<string, unknown>): { statBlock: Record<string, unknown>; why: ValuesAsText } {
+export function statBlockWithValuesAsText(statBlock: Record<string, unknown>, carried: SystemPackage | null = null): { statBlock: Record<string, unknown>; why: ValuesAsText } {
   const label = statBlock.gameSystem;
   const values = isRecord(statBlock.values) ? statBlock.values : {};
   const builtIn = label === undefined || isSupportedGameSystem(normaliseGameSystem(label) ?? label);
-  // Read as the table reads it (statBlockEntry): a package's creature only where its label names a package held with creatures.
-  const read = statBlockEntry(null, statBlock);
-  const definition = read.kind === 'package' ? read.definition : undefined;
-  // Lists cut to what a creature keeps, so a long one in the archive costs no more.
-  const cutValues = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Array.isArray(value) ? value.slice(0, PACKAGE_MAX_CREATURE_ROWS) : value]));
-  const text = definition !== undefined
-    ? creatureValuesAsText(definition, { gameSystem: label, values: cutValues })
+  const text = carried !== null && carried.id === label && carried.creatures !== undefined
+    ? labelledValuesAsText(carried, label, values)
     : storedValuesAsText(values, MAX_STAT_BLOCK_LENGTH);
   const { values: _values, gameSystem: _label, ...rest } = statBlock;
   const before = Array.isArray(rest.traits) ? rest.traits.length : 0;
@@ -270,7 +286,7 @@ function valuesAsTextSentence(why: ValuesAsText): string {
  * written into its notes (statBlockWithValuesAsText). Any other failure is
  * answered as it is. `why` says why the values were written, when they were.
  */
-function fitWithValues<T>(schema: z.ZodType<T>, raw: unknown): { fitted: Fitted<T>; why: ValuesAsText | null } {
+function fitWithValues<T>(schema: z.ZodType<T>, raw: unknown, carried: SystemPackage | null): { fitted: Fitted<T>; why: ValuesAsText | null } {
   const fitted = fitToSchema(schema, raw);
   if (fitted.ok || fitted.issue.path[0] !== 'statBlock' || !isRecord(raw)) return { fitted, why: null };
   const statBlock = raw.statBlock;
@@ -278,7 +294,7 @@ function fitWithValues<T>(schema: z.ZodType<T>, raw: unknown): { fitted: Fitted<
   const label = statBlock.gameSystem;
   const packageNotHere = typeof label === 'string' && PACKAGE_ID_PATTERN.test(label) && heldPackage(label) === undefined;
   if (fitted.issue.path[1] !== 'values' && !packageNotHere) return { fitted, why: null };
-  const asText = statBlockWithValuesAsText(statBlock);
+  const asText = statBlockWithValuesAsText(statBlock, carried);
   const again = fitToSchema(schema, { ...raw, statBlock: asText.statBlock });
   return again.ok ? { fitted: again, why: asText.why } : { fitted, why: null };
 }
@@ -296,6 +312,8 @@ export interface MapContext {
   /** Whether the asset the archive names `ref` was imported as a token picture. */
   isTokenPicture: (ref: string) => boolean;
   report: ImportReport;
+  /** The package the archive carries for its campaign (services/archiveSystemPackage.ts), whose labels name values written into notes. */
+  carriedPackage?: SystemPackage | null;
 }
 
 /** A map ready to be written, without its id and campaign. */
@@ -430,7 +448,7 @@ function prepareTokens(
   const tally = { names: 0, notes: 0, statBlocks: 0, statBlocksDropped: 0, valuesAsText: 0, valuesNoPlace: 0, moved: 0, pictures: 0 };
   const tokens: PlacedToken[] = [];
   for (const entry of listed) {
-    const fit = fitWithValues(ImportTokenSchema, entry);
+    const fit = fitWithValues(ImportTokenSchema, entry, ctx.carriedPackage ?? null);
     let fitted = fit.fitted;
     if (fit.why?.kind === 'noPlace') tally.valuesNoPlace++;
     else if (fit.why !== null) tally.valuesAsText++;
@@ -661,6 +679,8 @@ export interface LibraryContext {
   /** Whether the asset the archive names `ref` was imported as a token picture. */
   isTokenPicture: (ref: string) => boolean;
   report: ImportReport;
+  /** The package the archive carries for its campaign, whose labels name values written into notes. */
+  carriedPackage?: SystemPackage | null;
 }
 
 /**
@@ -720,7 +740,7 @@ function creatureRowSystem(value: unknown, whose: string, ctx: LibraryContext): 
 export function prepareCreature(raw: unknown, ctx: LibraryContext): CreatureRow | null {
   const fallback = 'Unnamed creature';
   const rawName = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>).name : undefined;
-  const { fitted, why } = fitWithValues(CreatureTemplateSchema, raw);
+  const { fitted, why } = fitWithValues(CreatureTemplateSchema, raw, ctx.carriedPackage ?? null);
   if (!fitted.ok) {
     ctx.report.skip('creature', label(rawName, fallback), describeIssue(fitted.issue));
     return null;
@@ -754,7 +774,7 @@ type TokenTemplateRow = Omit<Prisma.TokenTemplateCreateManyInput, 'id' | 'create
 export function prepareTokenTemplate(raw: unknown, ctx: LibraryContext): TokenTemplateRow | null {
   const fallback = 'Unnamed template';
   const rawName = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>).name : undefined;
-  const fit = fitWithValues(TokenTemplateImportSchema, raw);
+  const fit = fitWithValues(TokenTemplateImportSchema, raw, ctx.carriedPackage ?? null);
   let fitted = fit.fitted;
   let droppedStatBlock = false;
   if (!fitted.ok && fitted.issue.path[0] === 'statBlock' && raw !== null && typeof raw === 'object') {

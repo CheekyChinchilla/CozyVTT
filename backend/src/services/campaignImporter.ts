@@ -20,11 +20,15 @@
  *   deeply a data file nests (IMPORT_LIMITS.MAX_JSON_DEPTH), checked on its
  *   text before it is parsed
  * - Scope isolation: new IDs for everything, no references to existing data
+ * - A game system package the archive carries is only read, never installed
+ *   (services/archiveSystemPackage.ts)
  *
  * All or nothing: the pictures and tracks are unpacked into a staging folder,
  * every row is written in one transaction, and the files are moved to where
  * the upload system keeps them only once that has committed. An import that
- * fails at any point leaves no campaign and no files.
+ * fails at any point leaves no campaign and no files. A campaign on a game
+ * system package this server does not have installed and enabled is refused
+ * before any of that starts.
  */
 
 import { randomUUID } from 'crypto';
@@ -73,7 +77,8 @@ import {
 import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtension, storedFileType, ALLOWED_EXTENSIONS, uploadsDirectorySetting } from '../utils/fileUtils';
 import { errorMessage } from '../utils/errors';
 import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
-import { packageEntryOf, readPackageEntry } from './archiveSystemPackage';
+import { GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
+import { campaignPackage, namesPackage, packageEntryOf, readArchivePackage, readPackageEntry, type ArchivePackage, type CampaignPackage } from './archiveSystemPackage';
 import { PACKAGE_MAX_BYTES } from '../validators/game-systems/sheetLimits';
 import { startsWithMp3Header } from '../middleware/fileValidation';
 import { isPictureAssetType, pictureLimitProblem } from '../utils/pictureLimits';
@@ -690,6 +695,38 @@ async function undoImport(campaignId: string): Promise<void> {
   }
 }
 
+/** The game system a campaign from an archive is imported on, and its package where it is on one. */
+interface CampaignSystem {
+  gameSystem: string | null;
+  package: CampaignPackage | null;
+}
+
+/**
+ * The campaign's game system: a system CozyVTT ships as importedGameSystem
+ * reads it, or a package as campaignPackage decides, reading the archive's
+ * package file only then.
+ */
+async function campaignSystem(
+  archivePath: string,
+  files: ArchiveEntry[],
+  value: unknown,
+  total: UnpackedTotal,
+  report: ImportReport
+): Promise<CampaignSystem> {
+  if (!namesPackage(value)) {
+    const gameSystem = importedGameSystem(value, "The campaign's", "The archive's game system is no longer supported, so the campaign has none.", report);
+    return { gameSystem: gameSystem ?? null, package: null };
+  }
+  const entry = packageEntryOf(files);
+  let found: ArchivePackage;
+  try {
+    found = await readArchivePackage(archivePath, entry, total);
+  } catch (error) {
+    throw entry === undefined ? error : describeLimit(error, entry, total);
+  }
+  return { gameSystem: value, package: campaignPackage(value, found, report) };
+}
+
 /** What the Admin Panel's Game Systems tab is told of an archive that carries no package. */
 export const NO_PACKAGE_IN_ARCHIVE =
   'This campaign archive carries no game system package. Only an archive exported from a campaign on an installed game system package has one.';
@@ -771,6 +808,12 @@ export async function importCampaign(
     );
   }
 
+  // The campaign's game system, decided before anything is written: a
+  // package this server does not have installed and enabled refuses it.
+  const system = await campaignSystem(archivePath, directory.files, campaignSettings.gameSystem, total, report);
+  const gameSystem = system.gameSystem;
+  const carriedPackage = system.package?.labels ?? null;
+
   const newCampaignId = randomUUID();
   const staging = path.join(importTempDirectory(), `${newCampaignId}.staging`);
   await fs.promises.mkdir(path.resolve(staging), { recursive: true });
@@ -808,12 +851,6 @@ export async function importCampaign(
     const vibeSettings =
       keptVibe && typeof keptVibe === 'object' && ambient ? { ...(keptVibe as Record<string, unknown>), atmosphereAudio: ambient } : keptVibe;
     const name = campaignName || campaignSettings.name;
-    const gameSystem = importedGameSystem(
-      campaignSettings.gameSystem,
-      "The campaign's",
-      "The archive's game system is no longer supported, so the campaign has none.",
-      report,
-    );
 
     // 6. Every row in one transaction: a failure anywhere leaves none of them.
     // A row's creation time is the transaction's own start unless it is
@@ -840,6 +877,8 @@ export async function importCampaign(
               playersMayDraw: campaignSettings.playersMayDraw ?? true,
             },
           });
+          // The package the creatures below are checked by is the one its row holds until this commits.
+          if (system.package) await holdToLoadedPackage(tx, system.package.entry);
           await tx.campaignMembership.create({
             data: { id: randomUUID(), userId: importingUserId, campaignId: newCampaignId, role: 'GM' },
           });
@@ -892,7 +931,7 @@ export async function importCampaign(
               report.skip('map', `Map ${i + 1}`, NESTED_TOO_DEEP_REASON);
               continue;
             }
-            const prepared = prepareMap(mapRaw, { index: i, importTokens, remapAsset, isMapPicture, isTokenPicture, report });
+            const prepared = prepareMap(mapRaw, { index: i, importTokens, remapAsset, isMapPicture, isTokenPicture, report, carriedPackage });
             if (!prepared) continue;
 
             const mapId = randomUUID();
@@ -927,7 +966,7 @@ export async function importCampaign(
               { max: IMPORT_LIMITS.MAX_CREATURES, one: 'creature', many: 'creatures' });
             if (Array.isArray(creaturesRaw)) {
               creatureCount = await inBatches(creaturesRaw, (raw) => {
-                const row = prepareCreature(raw, { campaignSystem: gameSystem ?? null, remapAsset, isTokenPicture, report });
+                const row = prepareCreature(raw, { campaignSystem: gameSystem, remapAsset, isTokenPicture, report, carriedPackage });
                 return row ? { ...row, id: randomUUID(), createdById: importingUserId, campaignId: newCampaignId } : null;
               }, (data: Prisma.CreatureTemplateCreateManyInput[]) => tx.creatureTemplate.createMany({ data }));
             }
@@ -941,7 +980,7 @@ export async function importCampaign(
               { max: IMPORT_LIMITS.MAX_TOKEN_TEMPLATES, one: 'token template', many: 'token templates' });
             if (Array.isArray(templatesRaw)) {
               tokenTemplateCount = await inBatches(templatesRaw, (raw) => {
-                const row = prepareTokenTemplate(raw, { campaignSystem: gameSystem ?? null, remapAsset, isTokenPicture, report });
+                const row = prepareTokenTemplate(raw, { campaignSystem: gameSystem, remapAsset, isTokenPicture, report, carriedPackage });
                 return row ? { ...row, id: randomUUID(), createdById: importingUserId, campaignId: newCampaignId } : null;
               }, (data: Prisma.TokenTemplateCreateManyInput[]) => tx.tokenTemplate.createMany({ data }));
             }
@@ -955,6 +994,9 @@ export async function importCampaign(
       // Nothing was written. A problem with the archive is said in words;
       // anything else is the server's, and its detail is for the log.
       if (error instanceof ArchiveRefusedError) throw error;
+      if (error instanceof GameSystemChanged) {
+        throw new ArchiveRefusedError(`The game system "${gameSystem ?? ''}" was updated while the campaign was being imported, so nothing was imported. Try again.`);
+      }
       // A system of the archive's whose row went between the check and the write.
       if (namesUnknownGameSystem(error)) {
         throw new ArchiveRefusedError('The archive names a game system that is not installed on this server, so nothing was imported.');

@@ -29,8 +29,9 @@ Three things to know before you start:
 13. [Creatures](#creatures)
 14. [A new version of a package](#a-new-version-of-a-package)
 15. [When a package is removed](#when-a-package-is-removed)
-16. [Limits](#limits)
-17. [The whole example](#the-whole-example)
+16. [Campaigns moved between servers](#campaigns-moved-between-servers)
+17. [Limits](#limits)
+18. [The whole example](#the-whole-example)
 
 ---
 
@@ -541,6 +542,12 @@ A part marked `gmOnly` is never written to the Flexible sheet, which its owner r
 The sheet's values no longer on the sheet, which earlier updates of your package moved off it, are kept too: every value of each part, the oldest included, as a line under the label and the version it was stored under, a choice by its option's label and a table's cells by their columns and rows. Each goes to the text section **Values no longer on the sheet**, or to the GM's note when it was in a part marked `gmOnly` in its own version, whatever the part was in the others.
 
 Campaigns on your package become campaigns with no game system. A creature, token template or token labelled with your package names no game system afterwards: its values are written into its notes as "Label: value" lines, and what the notes' 5,000 characters cannot hold into further traits named "Values (part 2)" and on, and its stat block is read as a creature of a campaign with no game system is.
+
+## Campaigns moved between servers
+
+A GM's campaign archive of a campaign on your package carries a copy of the package as the server had it (see [Campaigns on an installed game system](GM_GUIDE.md#campaigns-on-an-installed-game-system) in the GM Guide). Another server's administrator can install your package from that archive, through the same preview, import and update as your file. A GM's import never installs it: the campaign is imported only where your package is installed and enabled, whichever version.
+
+On a server with another version of your package, the campaign is imported on that version. Characters never travel in an archive, so only creatures are affected: a creature's values that version does not accept are written into the creature's notes, under the labels of the version the archive carries, and the creature then names no game system. The rules under [A new version of a package with creatures](#a-new-version-of-a-package-with-creatures) keep that from happening between versions installed one after another on the same server.
 
 ## Limits
 

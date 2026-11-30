@@ -1,6 +1,9 @@
 /**
  * A campaign archive carrying a game system package, over HTTP.
  *
+ * POST /api/campaigns/import: a GM's import of a campaign whose package this
+ * server does not have is refused, and nothing of it is kept.
+ *
  * POST /api/campaigns/import/game-system: a platform administrator sends a
  * campaign archive and is answered with the package file it carries, which
  * the Admin Panel's Game Systems tab then previews and installs through the
@@ -125,6 +128,21 @@ afterAll(async () => {
   fs.rmSync(SCRATCH, { recursive: true, force: true });
 });
 
+describe('POST /api/campaigns/import of a campaign on a package this server does not have', () => {
+  it('is refused, naming the package and its version, and nothing of it is kept', async () => {
+    const before = await prisma.campaign.count({ where: { ownerId: gmId } });
+    const res = await gm.post('/api/campaigns/import').attach('file', archive);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error: 'Import Failed',
+      message: `This campaign is for the game system package "${PACKAGE}", version 1.0.0, which is not installed on this server or is disabled, so nothing was imported. ` +
+        'An administrator can install it from this archive in the Admin Panel\'s Game Systems tab, or enable it there.',
+    });
+    expect(await prisma.campaign.count({ where: { ownerId: gmId } })).toBe(before);
+    expect(tempFiles()).toEqual([]);
+  });
+});
+
 describe('POST /api/campaigns/import/game-system', () => {
   it('refuses a visitor who is not signed in before reading the archive', async () => {
     expect(await answerBeforeTheBody(null)).toMatchObject({ status: 401 });
@@ -155,6 +173,12 @@ describe('POST /api/campaigns/import/game-system', () => {
     const installed = await admin.post('/api/admin/game-systems').attach('file', file, 'system-package.json');
     expect(installed.status).toBe(201);
     expect(installed.body.system).toMatchObject({ id: PACKAGE, version: '1.0.0', enabled: true });
+
+    // The GM's import now goes through, on the package.
+    const imported = await gm.post('/api/campaigns/import').attach('file', archive);
+    expect(imported.status).toBe(201);
+    expect((await prisma.campaign.findUniqueOrThrow({ where: { id: imported.body.campaignId } })).gameSystem).toBe(PACKAGE);
+    await prisma.campaign.delete({ where: { id: imported.body.campaignId } });
     await uninstallPackage(PACKAGE);
   });
 
