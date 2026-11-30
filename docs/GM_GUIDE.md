@@ -45,7 +45,11 @@ Click **Create Campaign** and you're taken directly to the campaign page.
 
 A game system the administrator has disabled is not offered for a new campaign. A campaign already on it carries on as before: its players can still open their sheets and make new characters in it. If the game system is disabled while you have **Create Campaign** open, creating the campaign shows the server's message, "CozyVTT does not support that game system.", the list is fetched again, and **Game System** goes back to Flexible (No System) so you can choose again.
 
-**A game system your administrator removed.** An administrator can remove an installed game system that campaigns are on. Nothing on it is deleted, and you go on playing:
+*Screenshot pending — Campaign creation modal.*
+
+### A game system your administrator removed
+
+An administrator can remove an installed game system that campaigns are on. Nothing on it is deleted, and you go on playing:
 
 - **The campaign** becomes a campaign with no game system, as Flexible (No System) is.
 - **Each character** becomes a Flexible sheet holding everything its sheet held: numbers and hit points as stats, text as text, its lists and its tables. Worked-out values and roll buttons go, since they came from the game system. See [When a package is removed](GAME_SYSTEM_PACKAGES.md#when-a-package-is-removed) for what each part becomes.
@@ -53,8 +57,6 @@ A game system the administrator has disabled is not offered for a new campaign. 
 - **Creatures, token templates and tokens** of that game system keep their numbers as lines at the end of their **Notes**, and past the notes' 5,000 characters in further traits named **Values (part 2)** and on, and are edited and rolled as creatures of a campaign with no game system.
 
 If you are at the table when it happens, the table follows: the campaign is shown with no game system, and the roster and the map are read again, with the creatures' new notes.
-
-*Screenshot pending — Campaign creation modal.*
 
 ### Campaign Settings
 
@@ -738,7 +740,7 @@ AC, speed, the six ability scores, Challenge Rating, creature type, alignment an
 - **A new creature** starts from the game system's starting numbers, and is saved as that game system's creature.
 - **A creature of another game system keeps its own boxes.** A 5E creature from **Import 5E SRD**, or a duplicate of one, opens in the 5E boxes in any campaign and stays a 5E creature when you save it. A stat block that names no game system is edited as the campaign's.
 - **A number outside what the game system allows now**, because your administrator updated it since, is shown with what the box takes, and kept until you change it. A note at the top of the stat block lists each one; the creature can't be saved until you change them.
-- **While the game system is loading**, a creature of it shows "Loading game system…" and can't be edited yet. A creature of a game system that isn't available to you, or of one that no longer describes creatures, says its stat block can't be edited here. (Removing a game system takes its creatures off it first: see [A game system your administrator removed](#creating-a-campaign).) Nothing is written over its numbers: in the Creature Library you can still change its name, picture and disposition, and its stat block is saved as it was.
+- **While the game system is loading**, a creature of it shows "Loading game system…" and can't be edited yet. A creature of a game system that isn't available to you, or of one that no longer describes creatures, says its stat block can't be edited here. (Removing a game system takes its creatures off it first: see [A game system your administrator removed](#a-game-system-your-administrator-removed).) Nothing is written over its numbers: in the Creature Library you can still change its name, picture and disposition, and its stat block is saved as it was.
 - **Before the table has loaded the game system, and on one that doesn't describe creatures**, creatures are made and edited with the 5E boxes, as in a campaign with no game system.
 
 Rolls from these creatures, and the stat block **Edit Token** shows when you're not editing, still treat them as creatures of a campaign with no game system.

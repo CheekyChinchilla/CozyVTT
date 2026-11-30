@@ -1830,12 +1830,15 @@ A game system package is one JSON file that describes a game system ([GAME_SYSTE
 | `POST /api/campaigns/import/game-system` | Takes a campaign archive (up to 500 MB, under the campaign import's address) and answers `{ "packageFile": "<text>" }`, the package file it carries, to preview and import as above. Stores nothing |
 | `POST /api/admin/game-systems` | Imports a package |
 | `PUT /api/admin/game-systems/:id` | Replaces an installed package with a new file of the same id |
+| `GET /api/admin/game-systems/:id/restore` | What restoring the version the last update replaced would change, answered as a preview is. Stores nothing |
+| `POST /api/admin/game-systems/:id/restore` | Puts that version back, as an update to it |
 | `PATCH /api/admin/game-systems/:id` | Body `{ "enabled": true }` or `{ "enabled": false }`. A disabled package is no longer offered for new campaigns and characters; everything already on it keeps working |
-| `DELETE /api/admin/game-systems/:id` | Removes a package nothing uses |
+| `GET /api/admin/game-systems/:id/removal` | What is on a package and what removing it would convert, as counts. Stores nothing |
+| `DELETE /api/admin/game-systems/:id` | Removes a package; one something is on only with `{ "confirmId": "<its id>" }`, converting what is on it |
 
 **The file.** Preview, import and update take `multipart/form-data` with the package in a part named `file`, at most 1 MB. The server reads it in memory and never writes it to disk. A file it refuses is answered with up to 50 `issues`, each a `path` (where in the file) and a `reason` (a sentence): as `400` on import and update, and as `200` with `"ok": false` on preview. One file per administrator is read at a time; another sent meanwhile answers `429`.
 
-**A row.** The list, and the `system` of an import, update or `PATCH`, look like this. A package's definition is never sent.
+**A row.** The list, and the `system` of an import, update, restore or `PATCH`, look like this. A package's definition is never sent.
 
 ```json
 {
@@ -1851,7 +1854,8 @@ A game system package is one JSON file that describes a game system ([GAME_SYSTE
   "importedBy": { "id": "…", "displayName": "Admin" },
   "importedAt": "2026-11-13T10:00:00.000Z",
   "updatedAt": "2026-11-13T10:00:00.000Z",
-  "counts": { "campaigns": 0, "characters": 0, "characterTemplates": 0, "creatures": 0 }
+  "counts": { "campaigns": 0, "characters": 0, "characterTemplates": 0, "creatures": 0 },
+  "previousVersion": null
 }
 ```
 
@@ -1859,15 +1863,17 @@ A system CozyVTT ships has `builtIn: true` and no name, version or checksum. It 
 
 **Import.** `201` with the row. `409` when a package of that id is installed ("A game system with this id is already installed. Update it instead.").
 
-**Update.** The file's id must be the one in the address (`400` otherwise; `404` when nothing of that id is installed). The answer carries `changes`: the parts of the sheet `added`, `removed`, and `changed` (stored differently: another type, narrower number bounds, choices, columns or fixed rows taken away, and the like), plus `characters` and `characterTemplates`, how many of each are on the system. **While any character or character template is on the system, an update that takes away a part a sheet stores, or changes what a part stores, is refused with `409` and the same report, and nothing changes.** So is an update that lets everyone read a part only the GM reads now, which would show players what a GM wrote there. An update that only adds, relabels, reorders, widens bounds, or changes formulas, rolls and lookups goes through. The definition an update replaces is kept. The OpenAPI document lists every kind of change.
+**Update.** The file's id must be the one in the address (`400` otherwise; `404` when nothing of that id is installed). The update brings every character and character template on the system to the new version in its transaction: a value the new version has no place for moves into the sheet's `retired` record (`data.retired`, read-only, which [the discard route](#delete-apicharactersidretiredpartid) empties) and its field is left empty. The answer carries `changes`: the parts of the sheet `added`, `removed`, and `changed` (stored differently: another type, narrower number bounds, choices, columns or fixed rows taken away, and the like), and `retiredValues`, how many characters and templates had values moved and brought back. It is refused with `409`, with the same report and nothing changed, when it lets everyone read a part only the GM reads now while a sheet is on the system, when it takes away or changes a part a creature stores while a stat block of the system is kept anywhere, and when a sheet's `retired` record would pass 1 MB. The definition an update replaces is kept, and `previousVersion` names it. The OpenAPI document lists every kind of change and answer.
 
-**Preview.** `200` with `"ok": true` and a `summary`: the row's descriptive fields, the package's `startingSheets`, and `installed`, which is `null` unless a package of that id is installed. Then it gives the installed `version` and `checksum`, the `changes` an update would make, and `updateRefused`.
+**Restore.** `POST .../restore` takes no body and installs the kept definition through the same steps, rules and answers as an update, with "Game system restored"; the definition it replaces becomes the kept one, so a second restore goes forward again. `409` when the package was never updated, or its kept definition cannot be read.
 
-**Remove.** `204`. While any campaign, character, character template or creature names the system: `409` with `counts`, and nothing is removed.
+**Preview.** `200` with `"ok": true` and a `summary`: the row's descriptive fields, the package's `startingSheets`, and `installed`, which is `null` unless a package of that id is installed. Then it gives the installed `version` and `checksum`, the `changes` and `retiredValues` an update would give, and `updateRefused` with its `refusal`.
 
-An update, an enable or disable and a removal wait up to 3 seconds for anything still being saved that names the system, such as a campaign import in progress. If it has not finished they answer `409` "Something on this game system is being saved right now. Nothing was changed. Try again in a moment." A change the database does not finish in 33 seconds is answered the same way, with nothing changed.
+**Remove.** A package nothing is on: `204`. Otherwise `409` with `counts` and nothing removed, unless the body is `{ "confirmId": "<the package's id>" }`: then its characters and templates become Flexible sheets, the GM-only parts of a character in a campaign become a personal note of its GM, its campaigns and creatures are left with no game system, all in one transaction, and the answer is `200` with `counts`. `GET .../removal` gives the same `counts` first, with `inUse` and `unreadable`. A removal refused for a sheet too large for a Flexible sheet, or an installed package that cannot be read, answers `409`; one that runs out of time `503`; nothing changes in either case.
 
-Every import, update, enable, disable and removal is written to the activity log with the administrator, the package's id, its version and its checksum.
+An update, a restore, an enable or disable and a removal wait up to 3 seconds for anything still being saved that names the system, such as a campaign import in progress. If it has not finished they answer `409` "Something on this game system is being saved right now. Nothing was changed. Try again in a moment." An enable or a disable the database does not finish in 33 seconds, and a removal without `confirmId` not finished in 40, are answered the same way. An update or a restore not finished in 40 seconds answers `409` with a message of its own, and a removal with `confirmId` `503`. Nothing is changed in any of these.
+
+Every import, update, restore, enable, disable and removal is written to the activity log with the administrator, the package's id, its version and its checksum.
 
 ---
 
