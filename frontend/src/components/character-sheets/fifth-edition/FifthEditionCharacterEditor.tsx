@@ -327,6 +327,113 @@ const SKILL_ABILITIES: Record<keyof FifthEditionSkills, keyof FifthEditionStats>
   survival: 'wisdom',
 };
 
+// The numbers worked out from the ability scores. Each returns the same sheet
+// when nothing in it changes, so an effect that runs it settles. The effects
+// below run them as the boxes they read change; an ability score's own box
+// runs them all in the same update as the score (withScoreTotals), so a Save
+// pressed straight from it sends every total worked out from the new score.
+
+/** The modifier each ability score gives. */
+function withModifiers(form: FifthEditionFormData): FifthEditionFormData {
+  if (!form.stats) return form;
+  const stats = { ...form.stats };
+  let changed = false;
+  (Object.keys(stats) as (keyof FifthEditionStats)[]).forEach((ability) => {
+    const modifier = calculateModifier(stats[ability].score);
+    if (stats[ability].modifier !== modifier) {
+      stats[ability] = { ...stats[ability], modifier };
+      changed = true;
+    }
+  });
+  return changed ? { ...form, stats } : form;
+}
+
+/** Each saving throw's total: the ability's modifier, proficiency and the other bonus. */
+function withSavingThrowTotals(form: FifthEditionFormData): FifthEditionFormData {
+  if (!form.stats || !form.savingThrows || form.proficiencyBonus === undefined) return form;
+  const savingThrows = { ...form.savingThrows };
+  let changed = false;
+  (Object.keys(savingThrows) as (keyof FifthEditionSavingThrows)[]).forEach((ability) => {
+    const save = savingThrows[ability];
+    const bonus = (form.stats[ability]?.modifier || 0) + (save.proficient ? form.proficiencyBonus : 0) + (save.otherBonus ?? 0);
+    if (save.bonus !== bonus) {
+      savingThrows[ability] = { ...save, bonus };
+      changed = true;
+    }
+  });
+  return changed ? { ...form, savingThrows } : form;
+}
+
+/**
+ * Each skill's total, expertise doubling proficiency, and the stored passive
+ * Perception kept in step with Perception's. The field is part of the saved
+ * character and read by exports, so it is not left at a stale number. A sheet
+ * that carries a total but no `passivePerceptionBonus` predates that field,
+ * so the difference is read back as the bonus: a character imported with a
+ * feat's +5 to passive Perception keeps it.
+ */
+function withSkillTotals(form: FifthEditionFormData): FifthEditionFormData {
+  if (!form.stats || !form.skills || form.proficiencyBonus === undefined) return form;
+  const skills = { ...form.skills };
+  let changed = false;
+  (Object.keys(skills) as (keyof FifthEditionSkills)[]).forEach((skill) => {
+    const entry = skills[skill];
+    const proficiency = entry.expertise ? form.proficiencyBonus * 2 : entry.proficient ? form.proficiencyBonus : 0;
+    const bonus = (form.stats[SKILL_ABILITIES[skill]]?.modifier || 0) + (entry.otherBonus ?? 0) + proficiency;
+    if (entry.bonus !== bonus) {
+      skills[skill] = { ...entry, bonus };
+      changed = true;
+    }
+  });
+
+  const perceptionBonus = skills.perception?.bonus ?? 0;
+  const storedTotal = form.passivePerception;
+  const backfilledPassiveBonus =
+    form.passivePerceptionBonus === undefined || form.passivePerceptionBonus === null
+      ? (typeof storedTotal === 'number' && Number.isFinite(storedTotal)
+          ? withinBonusRange(storedTotal - passiveScore(perceptionBonus))
+          : 0)
+      : null;
+  const passiveBonus = backfilledPassiveBonus ?? form.passivePerceptionBonus ?? 0;
+  const passivePerception = passiveScore(perceptionBonus + passiveBonus);
+
+  if (!changed && form.passivePerception === passivePerception && backfilledPassiveBonus === null) return form;
+  return { ...form, skills, passivePerceptionBonus: passiveBonus, passivePerception };
+}
+
+/**
+ * The stored initiative total, Dexterity plus the other bonus. A character
+ * saved before `initiativeBonus` existed has its typed total read back as the
+ * bonus, once, where the field is absent, so it keeps every point. Nothing
+ * displays the stored total; exports read it.
+ */
+function withInitiativeTotal(form: FifthEditionFormData): FifthEditionFormData {
+  const read = fifthEditionBackfilledInitiativeBonus(form);
+  const backfilled = read === null ? null : withinBonusRange(read);
+  const bonus = backfilled ?? form.initiativeBonus ?? 0;
+  const total = fifthEditionInitiativeModifier({ ...form, initiativeBonus: bonus });
+  if (backfilled === null && form.initiative === total) return form;
+  return { ...form, ...(backfilled !== null ? { initiativeBonus: bonus } : {}), initiative: total };
+}
+
+/**
+ * The stored spell save DC and attack bonus, by the formulas. A point typed
+ * over the formula by hand was read into the other bonus when the form was
+ * made, so working them out takes nothing away.
+ */
+function withSpellTotals(form: FifthEditionFormData): FifthEditionFormData {
+  if (!form.spellcasting) return form;
+  const spellSaveDC = fifthEditionSpellSaveDC(form);
+  const spellAttackBonus = fifthEditionSpellAttackBonus(form);
+  if (form.spellcasting.spellSaveDC === spellSaveDC && form.spellcasting.spellAttackBonus === spellAttackBonus) return form;
+  return { ...form, spellcasting: { ...form.spellcasting, spellSaveDC, spellAttackBonus } as FifthEditionSpellcasting };
+}
+
+/** Every number worked out from the ability scores, each from the ones before it. */
+function withScoreTotals(form: FifthEditionFormData): FifthEditionFormData {
+  return withSpellTotals(withInitiativeTotal(withSkillTotals(withSavingThrowTotals(withModifiers(form)))));
+}
+
 /**
  * The proficiency bonus a character of `level` has (SRD 5.1, "Character
  * Advancement"), held to level 20 while a larger level is being typed.
@@ -585,21 +692,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
 
   // Auto-calculate modifiers when ability scores change
   useEffect(() => {
-    setFormData((prev) => {
-      if (!prev.stats) return prev;
-      const updatedStats = { ...prev.stats };
-      let hasChanges = false;
-
-      (Object.keys(updatedStats) as (keyof FifthEditionStats)[]).forEach(ability => {
-        const newModifier = calculateModifier(updatedStats[ability].score);
-        if (updatedStats[ability].modifier !== newModifier) {
-          updatedStats[ability] = { ...updatedStats[ability], modifier: newModifier };
-          hasChanges = true;
-        }
-      });
-
-      return hasChanges ? { ...prev, stats: updatedStats } : prev;
-    });
+    setFormData(withModifiers);
   }, [
     formData.stats?.strength?.score,
     formData.stats?.dexterity?.score,
@@ -611,25 +704,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
 
   // Auto-calculate saving throws when proficiency or stats change
   useEffect(() => {
-    setFormData((prev) => {
-      if (!prev.stats || !prev.savingThrows || prev.proficiencyBonus === undefined) return prev;
-      const updatedSavingThrows = { ...prev.savingThrows };
-      let hasChanges = false;
-
-      (Object.keys(updatedSavingThrows) as (keyof FifthEditionSavingThrows)[]).forEach(ability => {
-        const abilityMod = prev.stats[ability]?.modifier || 0;
-        const proficient = updatedSavingThrows[ability].proficient;
-        const other = updatedSavingThrows[ability].otherBonus ?? 0;
-        const newBonus = abilityMod + (proficient ? prev.proficiencyBonus : 0) + other;
-
-        if (updatedSavingThrows[ability].bonus !== newBonus) {
-          updatedSavingThrows[ability] = { ...updatedSavingThrows[ability], bonus: newBonus };
-          hasChanges = true;
-        }
-      });
-
-      return hasChanges ? { ...prev, savingThrows: updatedSavingThrows } : prev;
-    });
+    setFormData(withSavingThrowTotals);
   }, [
     formData.proficiencyBonus,
     formData.stats?.strength?.modifier,
@@ -661,64 +736,9 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
     })
     .join(',');
 
-  // Auto-calculate skill bonuses when ability scores, proficiency, or expertise change
+  // Auto-calculate skill bonuses and passive Perception when ability scores, proficiency, or expertise change
   useEffect(() => {
-    setFormData((prev) => {
-      if (!prev.stats || !prev.skills || prev.proficiencyBonus === undefined) return prev;
-      const updatedSkills = { ...prev.skills };
-      let hasChanges = false;
-
-      (Object.keys(updatedSkills) as (keyof FifthEditionSkills)[]).forEach(skill => {
-        const ability = SKILL_ABILITIES[skill];
-        const abilityMod = prev.stats[ability]?.modifier || 0;
-        const proficient = updatedSkills[skill].proficient;
-        const expertise = updatedSkills[skill].expertise;
-
-        let newBonus = abilityMod + (updatedSkills[skill].otherBonus ?? 0);
-        if (expertise) {
-          newBonus += prev.proficiencyBonus * 2; // Expertise = double proficiency
-        } else if (proficient) {
-          newBonus += prev.proficiencyBonus;
-        }
-
-        if (updatedSkills[skill].bonus !== newBonus) {
-          updatedSkills[skill] = { ...updatedSkills[skill], bonus: newBonus };
-          hasChanges = true;
-        }
-      });
-
-      // Keep the stored passive Perception in step with the Perception bonus.
-      // Both sheets now *display* a derived value, so this is not what makes
-      // them agree — but the field is part of the saved character and is read
-      // by exports and by anything else consuming the blob, so leaving it at a
-      // stale number would just move the same lie somewhere less visible.
-      //
-      // A sheet that carries a total but no `passivePerceptionBonus` predates
-      // that field, so the difference is read back as the bonus. Without this a
-      // character imported with a feat's +5 to passive Perception would lose it
-      // the first time the sheet was saved.
-      const perceptionBonus = updatedSkills.perception?.bonus ?? 0;
-      const storedTotal = prev.passivePerception;
-      const backfilledPassiveBonus =
-        prev.passivePerceptionBonus === undefined || prev.passivePerceptionBonus === null
-          ? (typeof storedTotal === 'number' && Number.isFinite(storedTotal)
-              ? withinBonusRange(storedTotal - passiveScore(perceptionBonus))
-              : 0)
-          : null;
-      const passiveBonus = backfilledPassiveBonus ?? prev.passivePerceptionBonus ?? 0;
-      const newPassivePerception = passiveScore(perceptionBonus + passiveBonus);
-
-      const passiveChanged =
-        prev.passivePerception !== newPassivePerception || backfilledPassiveBonus !== null;
-
-      if (!hasChanges && !passiveChanged) return prev;
-      return {
-        ...prev,
-        skills: updatedSkills,
-        passivePerceptionBonus: passiveBonus,
-        passivePerception: newPassivePerception,
-      };
-    });
+    setFormData(withSkillTotals);
   }, [
     formData.proficiencyBonus,
     formData.stats?.strength?.modifier,
@@ -769,36 +789,9 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
     [formData.featuresAndTraits]
   );
 
-  /**
-   * Convert a character saved before `initiativeBonus` existed, and keep the
-   * stored total in step afterwards.
-   *
-   * Initiative used to be one hand-typed number. Someone with a feat worth +5 and
-   * Dexterity 14 typed `7`; now that the total is derived, that has to be read
-   * back as "Dexterity +2, other +5" or their character would quietly lose five
-   * points. The conversion runs once, only where the new field is absent.
-   *
-   * The stored `initiative` is then maintained as the derived total. Nothing
-   * displays it any more, but it is part of the saved character and is read by
-   * exports, so leaving it stale would just hide the same inconsistency
-   * somewhere less visible.
-   */
+  // The stored initiative total, and the bonus an older sheet's total implies.
   useEffect(() => {
-    const read = fifthEditionBackfilledInitiativeBonus(formData);
-    const backfilled = read === null ? null : withinBonusRange(read);
-    const bonus = backfilled ?? formData.initiativeBonus ?? 0;
-    const total = fifthEditionInitiativeModifier({ ...formData, initiativeBonus: bonus });
-
-    const needsBonus = backfilled !== null;
-    const needsTotal = formData.initiative !== total;
-    if (!needsBonus && !needsTotal) return;
-
-    setFormData((prev) => ({
-      ...prev,
-      ...(needsBonus ? { initiativeBonus: bonus } : {}),
-      initiative: total,
-    }));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes when Dexterity or a bonus listed here changes, not on every edit to the form
+    setFormData(withInitiativeTotal);
   }, [
     formData.stats?.dexterity?.score,
     formData.stats?.dexterity?.modifier,
@@ -806,29 +799,9 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
     formData.initiative,
   ]);
 
-  /**
-   * Keep the stored spell save DC and attack bonus in step with the formulas.
-   *
-   * Both used to be typed by hand, so a caster with a Robe of the Archmagi
-   * had a DC two higher than the formula gives. The form's initial state read
-   * that point into the other bonus, so deriving does not take it away.
-   */
+  // The stored spell save DC and attack bonus, by the formulas.
   useEffect(() => {
-    if (!formData.spellcasting) return;
-
-    const dcTotal = fifthEditionSpellSaveDC(formData);
-    const attackTotal = fifthEditionSpellAttackBonus(formData);
-    if (formData.spellcasting.spellSaveDC === dcTotal && formData.spellcasting.spellAttackBonus === attackTotal) return;
-
-    setFormData((prev) => ({
-      ...prev,
-      spellcasting: {
-        ...prev.spellcasting,
-        spellSaveDC: dcTotal,
-        spellAttackBonus: attackTotal,
-      } as FifthEditionSpellcasting,
-    }));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes when a value listed here changes, not on every edit to the form
+    setFormData(withSpellTotals);
   }, [
     formData.proficiencyBonus,
     formData.level,
@@ -1154,14 +1127,14 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
     errors[key] ? <p className="mt-1 text-xs text-danger-ink">{errors[key]}</p> : null;
 
   /**
-   * An ability score and its modifier, in one update. Worked out by the
-   * effect above alone, the modifier lagged the score: leaving the box puts
-   * a score past the bounds back within them, and a Save pressed in that
-   * click went out with the modifier of the score typed. Past the bounds the
-   * box says so at once, and leaving it puts the score back within them.
+   * An ability score, and every number worked out from it, in one update, so
+   * a Save pressed straight from the box sends them all as they now are.
+   * Past the bounds the box says so at once, and leaving it puts the score
+   * back within them.
    */
   const setAbilityScore = (ability: keyof FifthEditionStats, score: number) => {
-    updateField(`stats.${ability}`, { ...formData.stats?.[ability], score, modifier: calculateModifier(score) });
+    clearErrorsAt(`stats.${ability}`);
+    setFormData((prev) => withScoreTotals({ ...prev, stats: { ...prev.stats, [ability]: { ...prev.stats?.[ability], score } } }));
     if (!abilityScoreStored(score)) setErrors((prev) => ({ ...prev, [`stats.${ability}`]: ABILITY_SCORE_BOUNDS }));
   };
 

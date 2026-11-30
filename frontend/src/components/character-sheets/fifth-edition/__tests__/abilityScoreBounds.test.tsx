@@ -19,10 +19,34 @@ vi.mock('@/hooks/queries', () => ({
 
 type ActEnvironment = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
 
-function open() {
+function open(overrides: Record<string, unknown> = {}) {
   const onSave = vi.fn<(data: CharacterData) => Promise<void>>().mockResolvedValue(undefined);
-  render(<FifthEditionCharacterEditor character={fifthEditionCharacter({})} onSave={onSave} onCancel={vi.fn()} />);
+  render(<FifthEditionCharacterEditor character={fifthEditionCharacter(overrides)} onSave={onSave} onCancel={vi.fn()} />);
   return { onSave, strength: screen.getByLabelText('Strength score') };
+}
+
+/**
+ * Type a score, leave the box and press Save as a browser does, with React
+ * scheduling as it does there: the click comes before work React leaves for
+ * later. What Save sent.
+ */
+async function typeAndSave(box: HTMLElement, value: string, onSave: ReturnType<typeof open>['onSave']) {
+  fireEvent.change(box, { target: { value } });
+  (globalThis as ActEnvironment).IS_REACT_ACT_ENVIRONMENT = false;
+  box.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+  // The work React does before the next event: none of it waits for a timer.
+  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  screen.getByRole('button', { name: 'Save' }).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await waitFor(() => expect(onSave).toHaveBeenCalled());
+  return onSave.mock.calls[0][0] as unknown as SavedSheet;
+}
+
+interface SavedSheet {
+  stats: Record<string, { score: number; modifier: number }>;
+  savingThrows: Record<string, { bonus: number }>;
+  skills: Record<string, { bonus: number }>;
+  initiative: number;
+  spellcasting: { spellSaveDC: number; spellAttackBonus: number };
 }
 
 const BOUNDS = `Ability score must be between ${SHEET_ABILITY_SCORE_MIN} and ${SHEET_ABILITY_SCORE_MAX}`;
@@ -47,20 +71,22 @@ describe('a 5E ability score', () => {
     expect(screen.queryAllByText(BOUNDS)).toEqual([]);
   });
 
-  // Events dispatched as a browser does, with React scheduling as it does
-  // there: the click comes before work React leaves for later.
   it('is saved with its own modifier when Save is pressed straight from the box', async () => {
     const { onSave, strength } = open();
-    fireEvent.change(strength, { target: { value: '35' } });
-
-    (globalThis as ActEnvironment).IS_REACT_ACT_ENVIRONMENT = false;
-    strength.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
-    // The work React does before the next event: none of it waits for a timer.
-    for (let i = 0; i < 5; i += 1) await Promise.resolve();
-    screen.getByRole('button', { name: 'Save' }).dispatchEvent(new MouseEvent('click', { bubbles: true }));
-
-    await waitFor(() => expect(onSave).toHaveBeenCalled());
-    const saved = onSave.mock.calls[0][0] as unknown as { stats: Record<string, { score: number; modifier: number }> };
+    const saved = await typeAndSave(strength, '35', onSave);
     expect(saved.stats.strength).toEqual({ score: 30, modifier: 10 });
+  });
+
+  // The totals worked out from a score went out as they were before it.
+  it('is saved with the totals worked out from it when Save is pressed straight from the box', async () => {
+    const { onSave } = open({ spellcasting: { ability: 'Dexterity', spells: [] } });
+    const saved = await typeAndSave(screen.getByLabelText('Dexterity score'), '35', onSave);
+    expect(saved.stats.dexterity).toEqual({ score: 30, modifier: 10 });
+    expect(saved.savingThrows.dexterity.bonus).toBe(10);
+    expect(saved.skills.acrobatics.bonus).toBe(10);
+    expect(saved.skills.stealth.bonus).toBe(10);
+    expect(saved.initiative).toBe(10);
+    expect(saved.spellcasting.spellSaveDC).toBe(20);
+    expect(saved.spellcasting.spellAttackBonus).toBe(12);
   });
 });
