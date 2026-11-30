@@ -41,16 +41,23 @@ export function writersWaitingFor(mapId: string): number {
  * Writers in this process take their turn for each map first (mapTurns), so
  * only one of them per map holds a connection; the advisory lock still
  * covers any other process writing the same database.
+ *
+ * `first` runs in the transaction before any map is locked: a write of a
+ * stat block takes its package's row there (holdToPackage in
+ * services/statBlockInCampaign.ts), as a change of the package takes the
+ * row before the maps, so the two never wait on each other.
  */
 export async function withMapsLocked<T>(
   mapIds: string[],
-  fn: (tx: Prisma.TransactionClient) => Promise<T>
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  first?: (tx: Prisma.TransactionClient) => Promise<void>,
 ): Promise<T> {
   const ids = [...new Set(mapIds)].sort();
   const releases: Array<() => void> = [];
   try {
     for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId));
     return await prisma.$transaction(async (tx) => {
+      if (first !== undefined) await first(tx);
       for (const mapId of ids) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
       }

@@ -17,7 +17,10 @@ import { canReferenceAsset, isTokenPicture } from '../services/permissions';
 import { createCreatureSchema, updateCreatureSchema } from '../validators/creatures';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
-import { campaignSystemOf, statBlockCopyIn, statBlockRequest } from '../services/statBlockInCampaign';
+import {
+  BAD_SYSTEM_CHECKSUM, campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockCopyIn, statBlockRequest,
+} from '../services/statBlockInCampaign';
+import { GAME_SYSTEM_CHANGED, GameSystemChanged } from '../services/gameSystemAccess';
 import { toJson } from '../utils/prisma-json';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
@@ -253,8 +256,13 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
 
     // A stat block names the campaign's own package or none (statBlockInCampaign).
     const campaignSystem = await campaignSystemOf(campaignId);
+    // The package it holds to, as the registry holds it before the stat block is checked by it.
+    const hold = packageHold(campaignSystem);
     // Its game system is one CozyVTT ships, the campaign's own package or none (createCreatureSchema).
     const sent = statBlockRequest(req.body, campaignSystem);
+    if (sent.badChecksum) return res.status(400).json(BAD_SYSTEM_CHECKSUM);
+    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
+    refuseDrawnEarlier(hold, sentBlock, sent.drawnWith, undefined);
     const parsed = createCreatureSchema(campaignSystem).safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -273,8 +281,9 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
-    const template = await prisma.creatureTemplate.create({
-      data: {
+    const template = await prisma.$transaction(async (tx) => {
+      if (labelledFor(hold, sentBlock)) await holdToPackage(tx, hold);
+      return tx.creatureTemplate.create({ data: {
         id: randomUUID(),
         name: data.name,
         gameSystem: data.gameSystem || null,
@@ -291,11 +300,12 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         displayMode: data.displayMode || 'pog',
         createdById: userId,
         campaignId,
-      },
+      } });
     });
 
     return res.status(201).json(template);
   } catch (error) {
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error creating creature template:', error);
@@ -324,7 +334,11 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
     const campaignSystem = await campaignSystemOf(campaignId);
+    const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(req.body, campaignSystem, existing.statBlock);
+    if (sent.badChecksum) return res.status(400).json(BAD_SYSTEM_CHECKSUM);
+    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
+    refuseDrawnEarlier(hold, sentBlock, sent.drawnWith, existing.statBlock);
     const parsed = updateCreatureSchema(campaignSystem).safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -356,9 +370,9 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
-    const updated = await prisma.creatureTemplate.update({
-      where: { id: creatureId },
-      data: {
+    const updated = await prisma.$transaction(async (tx) => {
+      if (labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock)) await holdToPackage(tx, hold);
+      return tx.creatureTemplate.update({ where: { id: creatureId }, data: {
         ...(data.name !== undefined && { name: data.name }),
         ...(data.gameSystem !== undefined && { gameSystem: data.gameSystem }),
         ...(data.challengeRating !== undefined && { challengeRating: data.challengeRating }),
@@ -370,11 +384,12 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
         ...(data.size !== undefined && { size: data.size }),
         ...(data.disposition !== undefined && { disposition: data.disposition }),
         ...(data.displayMode !== undefined && { displayMode: data.displayMode }),
-      },
+      } });
     });
 
     return res.json(updated);
   } catch (error) {
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error updating creature template:', error);
@@ -446,12 +461,16 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
     // Checked as a stat block a request sends; one stored before a check existed is copied without its values,
     // and one naming another package names none (statBlockInCampaign).
     const campaignSystem = await campaignSystemOf(campaignId);
-    const statBlock = statBlockCopyIn(source.statBlock, campaignSystem);
+    const hold = packageHold(campaignSystem);
     // The copy names a system CozyVTT ships, the campaign's own package, or none.
     const gameSystem = source.gameSystem === null || isSupportedGameSystem(source.gameSystem) || source.gameSystem === campaignSystem ? source.gameSystem : null;
 
-    const duplicate = await prisma.creatureTemplate.create({
-      data: {
+    const duplicate = await prisma.$transaction(async (tx) => {
+      // Read again holding the package, so what is copied is the stat block as its last change of the package left it.
+      if (labelledFor(hold, source.statBlock)) await holdToPackage(tx, hold);
+      const fresh = await tx.creatureTemplate.findUnique({ where: { id: creatureId }, select: { statBlock: true } });
+      const statBlock = statBlockCopyIn((fresh ?? source).statBlock, campaignSystem);
+      return tx.creatureTemplate.create({ data: {
         id: randomUUID(),
         name: `${source.name} (Custom)`,
         gameSystem,
@@ -466,11 +485,12 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
         displayMode: source.displayMode,
         createdById: userId,
         campaignId,
-      },
+      } });
     });
 
     return res.status(201).json(duplicate);
   } catch (error) {
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error duplicating creature template:', error);

@@ -1,0 +1,303 @@
+/**
+ * A save of a stat block labelled with its campaign's package holds to the
+ * package as the server has it loaded, as a sheet's save does. On each
+ * route that takes a stat block from a request:
+ *
+ * - one naming the checksum of another definition (`systemChecksum`) is
+ *   refused with 409 GAME_SYSTEM_CHANGED and writes nothing; one naming
+ *   the loaded one is taken; one naming something no checksum can be is
+ *   refused with 400;
+ * - one naming none is refused the same way where it would lose a value:
+ *   one the package has no place for, which its check would drop, or, over
+ *   a stored stat block, a value it leaves out, the lines an update wrote
+ *   after its notes, or a "Values (part N)" trait;
+ * - one whose package row changed after the request was checked (an update
+ *   that committed meanwhile) is refused inside its transaction, as are the
+ *   copies (a duplicate, a copy to another campaign), which read their
+ *   source again holding the package.
+ *
+ * A stat block of a system CozyVTT ships is taken as before, `systemChecksum`
+ * or not.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { randomBytes } from 'crypto';
+import request from 'supertest';
+import { createTestApp } from '../../__tests__/helpers/test-app';
+import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { withCreature } from '../../__tests__/helpers/creaturePackage';
+import { readTokens, toJson } from '../../utils/prisma-json';
+
+jest.setTimeout(60000);
+
+const ID = `guard-${randomBytes(5).toString('hex')}`;
+const STALE = 'f'.repeat(64);
+const NOTES = 'Lurks under the pier.';
+const UPDATE_LINES = 'Values from version 0.9.0 that version 1.0.0 has no place for (2026-11-01):\nHabitat: Under the pier';
+const app = createTestApp();
+
+let gmId: string;
+let gm: ReturnType<typeof request.agent>;
+let loaded = '';
+const campaigns: string[] = [];
+
+type Block = Record<string, unknown>;
+
+const blockOf = (gameSystem: string, more: Block = {}): Block => ({
+  gameSystem,
+  ac: 0,
+  speed: '',
+  abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+  hpMax: 34,
+  notes: NOTES,
+  values: { grit: 61, knack: 42 },
+  ...more,
+});
+
+async function campaignOn(gameSystem: string | null): Promise<string> {
+  const campaign = await prisma.campaign.create({ data: { name: 'Tide Flats', ownerId: gmId, gameSystem, vibeSettings: {} } });
+  await prisma.campaignMembership.create({ data: { userId: gmId, campaignId: campaign.id, role: 'GM', characterIds: [] } });
+  campaigns.push(campaign.id);
+  return campaign.id;
+}
+
+async function mapIn(campaignId: string, tokens: unknown[] = []): Promise<string> {
+  const map = await prisma.map.create({
+    data: {
+      campaignId, name: 'Quay', imageUrl: '/api/assets/maps/placeholder', baseLayerUrl: '/api/assets/maps/placeholder',
+      width: 30, height: 30, gridSize: 50, annotations: toJson([]), wallSegments: toJson([]), tokens: toJson(tokens),
+    },
+  });
+  return map.id;
+}
+
+const tokenOf = (id: string, statBlock: Block | null) => ({
+  id, name: 'Harbour eel', imageUrl: '', position: { x: 2, y: 2 }, size: { width: 1, height: 1 }, layer: 'token',
+  visible: true, rotation: 0, conditions: [], metadata: {}, type: 'npc', controlledBy: null, characterId: null, statBlock,
+});
+
+/** The stat block a map keeps on its one token. */
+async function tokenBlock(mapId: string): Promise<unknown> {
+  const map = await prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
+  return readTokens(map.tokens)[0]?.statBlock ?? null;
+}
+
+interface Written {
+  status: number;
+  body: { code?: string; message?: string };
+  /** The stat block stored now: the one the write made or changed; undefined where a create stored none. */
+  stored: () => Promise<unknown>;
+}
+
+/** A route that writes a stat block a request sends, in campaign `campaignId`; `held` is the stat block stored before, for an update. */
+type Writer = (campaignId: string, body: Block, held: Block) => Promise<Written>;
+
+/** The game system a stat block is labelled with, for its creature's row. */
+const labelOf = (statBlock: unknown): string | null => {
+  const label = typeof statBlock === 'object' && statBlock !== null ? (statBlock as Block).gameSystem : undefined;
+  return typeof label === 'string' ? label : null;
+};
+
+const created = (status: number, body: { id?: string }, read: (id: string) => Promise<unknown>) =>
+  async () => (status === 201 && body.id ? read(body.id) : undefined);
+
+const CREATES: [string, Writer][] = [
+  ['creature create', async (campaignId, body) => {
+    const res = await gm.post(`/api/campaigns/${campaignId}/creatures`).send({ name: 'Harbour eel', gameSystem: labelOf(body.statBlock), ...body });
+    return { status: res.status, body: res.body, stored: created(res.status, res.body, async (id) => (await prisma.creatureTemplate.findUniqueOrThrow({ where: { id } })).statBlock) };
+  }],
+  ['token template create', async (campaignId, body) => {
+    const res = await gm.post(`/api/campaigns/${campaignId}/token-templates`).send({ name: 'Harbour eel', type: 'npc', ...body });
+    return { status: res.status, body: res.body, stored: created(res.status, res.body, async (id) => (await prisma.tokenTemplate.findUniqueOrThrow({ where: { id } })).statBlock) };
+  }],
+  ['token template from a token', async (campaignId, body) => {
+    const res = await gm.post(`/api/campaigns/${campaignId}/token-templates/from-token`).send({ name: 'Harbour eel', type: 'npc', ...body });
+    return { status: res.status, body: res.body, stored: created(res.status, res.body, async (id) => (await prisma.tokenTemplate.findUniqueOrThrow({ where: { id } })).statBlock) };
+  }],
+  ['token create', async (campaignId, body) => {
+    const mapId = await mapIn(campaignId);
+    const res = await gm.post(`/api/campaigns/${campaignId}/maps/${mapId}/tokens`).send({ name: 'Harbour eel', imageUrl: '', position: { x: 2, y: 2 }, type: 'npc', ...body });
+    return { status: res.status, body: res.body, stored: async () => (await tokenBlock(mapId)) ?? undefined };
+  }],
+];
+
+const UPDATES: [string, Writer][] = [
+  ['creature update', async (campaignId, body, held) => {
+    const row = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', gameSystem: labelOf(held), source: 'custom', statBlock: toJson(held), campaignId, createdById: gmId } });
+    const res = await gm.put(`/api/campaigns/${campaignId}/creatures/${row.id}`).send(body);
+    return { status: res.status, body: res.body, stored: async () => (await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: row.id } })).statBlock };
+  }],
+  ['token template update', async (campaignId, body, held) => {
+    const row = await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(held), campaignId, createdById: gmId } });
+    const res = await gm.put(`/api/campaigns/${campaignId}/token-templates/${row.id}`).send(body);
+    return { status: res.status, body: res.body, stored: async () => (await prisma.tokenTemplate.findUniqueOrThrow({ where: { id: row.id } })).statBlock };
+  }],
+  ['token update', async (campaignId, body, held) => {
+    const mapId = await mapIn(campaignId, [tokenOf('eel-1', held)]);
+    const res = await gm.put(`/api/campaigns/${campaignId}/maps/${mapId}/tokens/eel-1`).send(body);
+    return { status: res.status, body: res.body, stored: () => tokenBlock(mapId) };
+  }],
+];
+
+const WRITERS = [...CREATES, ...UPDATES];
+
+const GAME_SYSTEM_CHANGED = { status: 409, code: 'GAME_SYSTEM_CHANGED' };
+const answered = (written: Written) => ({ status: written.status, code: written.body.code });
+
+/** Runs `during` while the package's row says another version was loaded than the registry holds: an update committed after the request was checked. */
+async function rowChangedDuring<T>(during: () => Promise<T>): Promise<T> {
+  const row = await prisma.installedGameSystem.findUniqueOrThrow({ where: { id: ID }, select: { checksum: true } });
+  await prisma.installedGameSystem.update({ where: { id: ID }, data: { checksum: 'e'.repeat(64) } });
+  try {
+    return await during();
+  } finally {
+    await prisma.installedGameSystem.update({ where: { id: ID }, data: { checksum: row.checksum } });
+  }
+}
+
+beforeAll(async () => {
+  await uninstallPackage(ID);
+  loaded = (await installPackage(ID, { change: withCreature() })).checksum;
+  const user = await createTestUser({ displayName: 'Guard GM' });
+  gmId = user.id;
+  gm = request.agent(app);
+  expect((await gm.post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD })).status).toBe(200);
+});
+
+afterAll(async () => {
+  try {
+    await prisma.creatureTemplate.deleteMany({ where: { campaignId: { in: campaigns } } });
+    await prisma.tokenTemplate.deleteMany({ where: { campaignId: { in: campaigns } } });
+    await prisma.campaign.deleteMany({ where: { id: { in: campaigns } } });
+    await uninstallPackage(ID);
+    await cleanupUsers([gmId]);
+  } finally {
+    await prisma.$disconnect();
+  }
+});
+
+describe('a save naming the definition it was drawn with', () => {
+  it.each(WRITERS)('%s: another definition is refused with 409 GAME_SYSTEM_CHANGED, nothing written', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const held = blockOf(ID);
+    const written = await write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: STALE }, held);
+    expect(answered(written)).toEqual(GAME_SYSTEM_CHANGED);
+    expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
+  });
+
+  it.each(WRITERS)('%s: the loaded definition is taken, and the checksum is not stored', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const sent = blockOf(ID, { values: { grit: 70, knack: 42 } });
+    const written = await write(campaignId, { statBlock: sent, systemChecksum: loaded }, blockOf(ID));
+    expect(written.status).toBeLessThan(300);
+    expect(await written.stored()).toMatchObject({ values: { grit: 70, knack: 42 } });
+    expect(await written.stored()).not.toHaveProperty('systemChecksum');
+  });
+
+  it.each(WRITERS)('%s: something no checksum can be is refused with 400', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    for (const bad of ['nope', 7, null, 'F'.repeat(64)]) {
+      const written = await write(campaignId, { statBlock: blockOf(ID), systemChecksum: bad }, blockOf(ID));
+      expect({ status: written.status, message: written.body.message }).toEqual({
+        status: 400, message: 'systemChecksum must be the checksum GET /api/game-systems lists the package by',
+      });
+    }
+  });
+});
+
+describe('a save naming no definition', () => {
+  it.each(WRITERS)('%s: a value the package has no place for is refused with 409, never dropped', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const held = blockOf(ID);
+    for (const values of [{ grit: 61, gone: 5 }, { grit: 61, knacks: [{ id: 'row-a', knack_name: 'Swim', depth: 3 }] }, { grit: 61, senses: { hearing: { keen: 4 } } }]) {
+      const written = await write(campaignId, { statBlock: blockOf(ID, { values }) }, held);
+      expect(answered(written)).toEqual(GAME_SYSTEM_CHANGED);
+    }
+  });
+
+  it.each(UPDATES)('%s: one leaving out a stored value, the lines an update wrote after the notes, or its "Values (part N)" trait is refused with 409', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const overflow = { name: 'Values (part 2)', description: 'Knacks, Swim: Value 906' };
+    const held = blockOf(ID, { notes: `${NOTES}\n\n${UPDATE_LINES}`, traits: [overflow] });
+    const refused: Block[] = [
+      blockOf(ID, { notes: held.notes, traits: [overflow], values: { grit: 61 } }),
+      blockOf(ID, { notes: NOTES, traits: [overflow] }),
+      blockOf(ID, { notes: held.notes, traits: [] }),
+    ];
+    for (const statBlock of refused) {
+      const written = await write(campaignId, { statBlock }, held);
+      expect(answered(written)).toEqual(GAME_SYSTEM_CHANGED);
+      expect(await written.stored()).toEqual(held);
+    }
+  });
+
+  it.each(UPDATES)('%s: one carrying all of it is taken, with its notes and traits changed by hand', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const overflow = { name: 'Values (part 2)', description: 'Knacks, Swim: Value 906' };
+    const held = blockOf(ID, { notes: `${NOTES}\n\n${UPDATE_LINES}`, traits: [overflow] });
+    const sent = blockOf(ID, { notes: `${NOTES}\n\n${UPDATE_LINES}\nCopied back.`, traits: [overflow, { name: 'Bite', description: 'Snaps.' }], values: { grit: 62, knack: 42 } });
+    const written = await write(campaignId, { statBlock: sent }, held);
+    expect(written.status).toBe(200);
+    expect(await written.stored()).toMatchObject({ notes: sent.notes, traits: sent.traits, values: sent.values });
+  });
+
+  it.each(UPDATES)('%s: a change that leaves the stat block alone is taken as it was', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const held = blockOf(ID, { notes: `${NOTES}\n\n${UPDATE_LINES}` });
+    const written = await write(campaignId, { name: 'Pier eel' }, held);
+    expect(written.status).toBe(200);
+    expect(await written.stored()).toEqual(held);
+  });
+});
+
+describe('a save whose package changed after the request was checked', () => {
+  it.each(WRITERS)('%s: is refused with 409 inside its transaction, nothing written', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const held = blockOf(ID);
+    const written = await rowChangedDuring(() => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held));
+    expect(answered(written)).toEqual(GAME_SYSTEM_CHANGED);
+    expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
+  });
+
+  it('a duplicated creature and a token template copied to another campaign are refused the same way, and made otherwise', async () => {
+    const campaignId = await campaignOn(ID);
+    const target = await campaignOn(ID);
+    const creature = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', gameSystem: ID, source: 'custom', statBlock: toJson(blockOf(ID)), campaignId, createdById: gmId } });
+    const template = await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(blockOf(ID)), campaignId, createdById: gmId } });
+    const duplicate = () => gm.post(`/api/campaigns/${campaignId}/creatures/${creature.id}/duplicate`).send({});
+    const copy = () => gm.post(`/api/campaigns/${campaignId}/token-templates/${template.id}/copy-to/${target}`).send({});
+
+    const refused = await rowChangedDuring(async () => [await duplicate(), await copy()]);
+    expect(refused.map((res) => ({ status: res.status, code: res.body.code }))).toEqual([GAME_SYSTEM_CHANGED, GAME_SYSTEM_CHANGED]);
+    expect(await prisma.creatureTemplate.count({ where: { campaignId } })).toBe(1);
+    expect(await prisma.tokenTemplate.count({ where: { campaignId: target } })).toBe(0);
+
+    const made = [await duplicate(), await copy()];
+    expect(made.map((res) => res.status)).toEqual([201, 201]);
+    expect(made.map((res) => res.body.statBlock)).toEqual([blockOf(ID), blockOf(ID)]);
+  });
+
+  it('tokens moved between maps are moved as stored', async () => {
+    const campaignId = await campaignOn(ID);
+    const from = await mapIn(campaignId, [tokenOf('eel-1', blockOf(ID))]);
+    const to = await mapIn(campaignId);
+    const res = await gm.post(`/api/campaigns/${campaignId}/maps/${from}/tokens/move`).send({ tokenIds: ['eel-1'], targetMapId: to });
+    expect(res.status).toBe(200);
+    expect(await tokenBlock(to)).toEqual(blockOf(ID));
+  });
+});
+
+describe('a stat block of a system CozyVTT ships', () => {
+  it.each(WRITERS)('%s: is taken as before, whatever checksum it names', async (_name, write) => {
+    const campaignId = await campaignOn('FIFTH_EDITION');
+    const fifth = (more: Block = {}): Block => ({ ...blockOf('FIFTH_EDITION', { challengeRating: '1/4' }), values: undefined, ...more });
+    const { values: _values, ...held } = fifth();
+    for (const body of [{ statBlock: { ...held, ac: 13 } }, { statBlock: { ...held, ac: 14 }, systemChecksum: STALE }]) {
+      const written = await write(campaignId, body, held);
+      expect(written.status).toBeLessThan(300);
+      expect(await written.stored()).toMatchObject({ gameSystem: 'FIFTH_EDITION', ac: body.statBlock.ac });
+    }
+  });
+});

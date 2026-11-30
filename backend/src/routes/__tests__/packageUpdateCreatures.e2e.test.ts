@@ -7,7 +7,10 @@
  * a creature holds, nothing is lost (every value stored before is kept or
  * found in the notes after), the preview counts what moves, a failure part
  * way changes nothing, and a stat block saved from an editor afterwards is
- * taken as it is.
+ * taken as it is. A stat block written while the update walks the maps is
+ * either refused, a write that holds to the package waiting for the update
+ * and finding it changed, or brought by the update, which goes over the
+ * tables again for what it has not seen.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -119,6 +122,7 @@ async function storedOf(at: Scene) {
 
 /** What a preview or an update answers of creatures when one of each kind has values moved, none cut. */
 const ONE_OF_EACH_MOVED = { creatures: { moved: 1, cut: 0 }, tokenTemplates: { moved: 1, cut: 0 }, tokens: { moved: 1, cut: 0 } };
+const ONE_OF_EACH_MOVED_TWO_TOKENS = { creatures: { moved: 1, cut: 0 }, tokenTemplates: { moved: 1, cut: 0 }, tokens: { moved: 2, cut: 0 } };
 const NONE_MOVED = { creatures: { moved: 0, cut: 0 }, tokenTemplates: { moved: 0, cut: 0 }, tokens: { moved: 0, cut: 0 } };
 
 beforeAll(async () => {
@@ -393,5 +397,108 @@ describe('an installed package the server cannot read, updated with creatures on
       expect(statBlock).toEqual({ ...statBlockOf(at.id, kept), notes: `${NOTES}\n\n${moved('nerve: 283\nhabitat: Under the pier')}` });
       expect(valuesLost(CREATURE_VALUES(), statBlock.values, JSON.stringify(statBlock))).toEqual([]);
     }
+  });
+});
+
+describe('a stat block written while the update walks the maps', () => {
+  const narrowed = (id: string) => fileOf(id, '2.0.0', (creatures) => { creatureField(creatures, 'nerve').max = 200; });
+
+  /** A package with the test creature, a campaign on it, a map holding a token of it, and a second map with none. */
+  async function twoMaps() {
+    const id = `crt-${randomBytes(6).toString('hex')}`;
+    systems.push(id);
+    await installPackage(id, { change: withCreature() });
+    const campaign = await createTestCampaign(gmId, { gameSystem: id, name: 'Quay' });
+    campaigns.push(campaign.id);
+    await prisma.campaignMembership.create({ data: { userId: gmId, campaignId: campaign.id, role: 'GM', characterIds: [] } });
+    const mapOf = async (tokens: unknown[]) => (await prisma.map.create({
+      data: { campaignId: campaign.id, name: 'Quay', imageUrl: '', baseLayerUrl: '', width: 20, height: 20, gridSize: 50, annotations: [], wallSegments: [], tokens: toJson(tokens) },
+    })).id;
+    const first = await mapOf([tokenOf(statBlockOf(id))]);
+    const second = await mapOf([]);
+    return { id, campaignId: campaign.id, first, second };
+  }
+
+  /**
+   * Holds the update's walk at the first row or map it paces (with no sheet,
+   * creature or token template on the package, its first map) until the
+   * answer's `release` is called; `reached` settles once it is held there.
+   */
+  function holdTheWalk() {
+    let release: () => void = () => {};
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let reachedIt: () => void = () => {};
+    const reached = new Promise<void>((resolve) => { reachedIt = resolve; });
+    let held = false;
+    const real = walkPace.paceUntil;
+    jest.spyOn(walkPace, 'paceUntil').mockImplementation((deadline) => {
+      const pace = real(deadline);
+      return {
+        async row() {
+          if (!held) {
+            held = true;
+            reachedIt();
+            await released;
+          }
+          return pace.row();
+        },
+      };
+    });
+    return { reached, release };
+  }
+
+  /** Settles once a statement of this database waits for the share lock of a package's row. */
+  async function waitingForPackageRow(): Promise<void> {
+    for (let tries = 0; tries < 200; tries += 1) {
+      const [{ waiting }] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+        SELECT count(*) AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%InstalledGameSystem%FOR SHARE%'`;
+      if (waiting > 0n) return;
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+    }
+    throw new Error('No write waited for the package row');
+  }
+
+  it('a token put on a map the walk has not reached, from Edit Token\'s route, waits for the update and is refused with 409, nothing written', async () => {
+    const at = await twoMaps();
+    const walk = holdTheWalk();
+    const update = send('put', `${ROOT}/${at.id}`, narrowed(at.id)).then((res) => res);
+    await walk.reached;
+    const posted = gm.post(`/api/campaigns/${at.campaignId}/maps/${at.second}/tokens`)
+      .send({ name: 'Late eel', imageUrl: '', position: { x: 3, y: 3 }, type: 'npc', statBlock: statBlockOf(at.id) }).then((res) => res);
+    await waitingForPackageRow();
+    walk.release();
+
+    const [updated, token] = await Promise.all([update, posted]);
+    expect(updated.status).toBe(200);
+    expect(updated.body).toMatchObject({ creatureTokens: 1, creatureValues: { tokens: { moved: 1, cut: 0 } } });
+    expect({ status: token.status, code: token.body.code }).toEqual({ status: 409, code: 'GAME_SYSTEM_CHANGED' });
+    expect((await prisma.map.findUniqueOrThrow({ where: { id: at.second } })).tokens).toEqual([]);
+  });
+
+  it('a creature, a token template and a token written meanwhile by a write that holds nothing are brought by the update', async () => {
+    const at = await twoMaps();
+    const walk = holdTheWalk();
+    const update = send('put', `${ROOT}/${at.id}`, narrowed(at.id)).then((res) => res);
+    await walk.reached;
+    // As another process writing straight to the database would: no lock of the package's row, none of the map's.
+    // (A creature whose row names the package waits for the update by the row's key; this one's stat block alone names it.)
+    const late = tokenOf(statBlockOf(at.id), 'Late eel');
+    await prisma.map.update({ where: { id: at.second }, data: { tokens: toJson([late]) } });
+    const creature = await prisma.creatureTemplate.create({
+      data: { name: 'Late eel', gameSystem: null, source: 'custom', statBlock: toJson(statBlockOf(at.id)), campaignId: at.campaignId, createdById: gmId },
+    });
+    const template = await prisma.tokenTemplate.create({ data: { name: 'Late eel', type: 'npc', statBlock: toJson(statBlockOf(at.id)), campaignId: at.campaignId, createdById: gmId } });
+    walk.release();
+
+    const updated = await update;
+    expect(updated.status).toBe(200);
+    expect(updated.body).toMatchObject({ creatures: 1, tokenTemplates: 1, creatureTokens: 2, creatureValues: ONE_OF_EACH_MOVED_TWO_TOKENS });
+    const { nerve: _nerve, ...kept } = CREATURE_VALUES();
+    const brought = { ...statBlockOf(at.id, kept), notes: `${NOTES}\n\n${moved('Nerve: 283')}` };
+    const second = await prisma.map.findUniqueOrThrow({ where: { id: at.second } });
+    expect((second.tokens as { statBlock: StatBlock }[])[0].statBlock).toEqual(brought);
+    expect((await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: creature.id } })).statBlock).toEqual(brought);
+    expect((await prisma.tokenTemplate.findUniqueOrThrow({ where: { id: template.id } })).statBlock).toEqual(brought);
   });
 });

@@ -20,17 +20,40 @@
  *   holds them, under the label it is read by, are kept as stored and not
  *   checked: a save from a page that sends them back is not refused for
  *   values it did not change. Changed, they are refused.
+ *
+ * A write of a stat block labelled with its campaign's package holds to
+ * that package, as a sheet's write does (holdToLoadedPackage in
+ * services/gameSystemAccess.ts): in its transaction, before any map's lock,
+ * it takes the package row's share lock (holdToPackage), which an update or
+ * a restore holding the row waits for, and the other way about; and it is
+ * refused with 409 GAME_SYSTEM_CHANGED where the row is no longer the one
+ * the request was checked against. A save sends `systemChecksum`, the
+ * package definition its editor drew the stat block with, and is refused
+ * the same way where that is not the package's now (refuseDrawnEarlier). A
+ * save that names none (a script, an older page) is refused where it would
+ * lose what the stored stat block holds: a value under a part, column or
+ * row the package has no place for, which the check would drop; a value the
+ * stored block holds and the save leaves out; or text an update wrote after
+ * the stored block's notes, or in its "Values (part N)" traits, that the
+ * save does not carry.
  */
 
 import { isDeepStrictEqual } from 'util';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { namesAnotherPackage, statBlockEntry } from '../game-systems/registry';
+import { heldPackage, namesAnotherPackage, statBlockEntry } from '../game-systems/registry';
+import { droppedBy } from '../game-systems/creatureValues';
+import type { SystemPackage } from '../utils/rules/packageDefinition';
+import { PACKAGE_CHECKSUM_PATTERN } from '../validators/game-systems/sheetLimits';
+import { GameSystemChanged } from './gameSystemAccess';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { checksCreatureValues, storedStatBlockCopy } from '../validators/statBlock';
 import { statBlockWithValuesAsText } from './campaignImportContent';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const own = (value: unknown, key: string): value is Record<string, unknown> => isRecord(value) && Object.prototype.hasOwnProperty.call(value, key);
 
 /** The game system of the campaign `campaignId`; null for none, or no such campaign. */
 export async function campaignSystemOf(campaignId: string): Promise<string | null> {
@@ -79,9 +102,105 @@ export function statBlockCopyIn(statBlock: unknown, campaignSystem: string | nul
 export interface StatBlockRequest {
   body: unknown;
   stored<T>(checked: T): T;
+  /** The checksum the request names (`systemChecksum`); undefined where it names none. */
+  drawnWith: string | undefined;
+  /** Whether `systemChecksum` was sent as something no checksum can be. */
+  badChecksum: boolean;
 }
 
-const own = (value: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key);
+/** What a route answers, with 400, for a `systemChecksum` no checksum can be. */
+export const BAD_SYSTEM_CHECKSUM = {
+  error: 'Validation Error',
+  message: 'systemChecksum must be the checksum GET /api/game-systems lists the package by',
+} as const;
+
+/** The checksum a body names, and the body without it, which the stat block's own checks never see. */
+function withoutChecksum(body: Record<string, unknown>): { body: Record<string, unknown>; drawnWith: string | undefined; badChecksum: boolean } {
+  if (!own(body, 'systemChecksum')) return { body, drawnWith: undefined, badChecksum: false };
+  const { systemChecksum, ...rest } = body;
+  const valid = typeof systemChecksum === 'string' && PACKAGE_CHECKSUM_PATTERN.test(systemChecksum);
+  return { body: rest, drawnWith: valid ? systemChecksum : undefined, badChecksum: !valid };
+}
+
+/** What a write of a stat block in a campaign holds to: the package the campaign is on, as the registry held it when the request began. */
+export interface PackageHold {
+  readonly id: string;
+  /** The checksum of the package's row as the registry loaded it. */
+  readonly rowChecksum: string | null;
+  /** The checksum of its definition, which a page names (`systemChecksum`). */
+  readonly checksum: string;
+  readonly definition: SystemPackage;
+}
+
+/** The hold of a campaign on `campaignSystem`: its package where the registry holds one with creatures; null for any other. */
+export function packageHold(campaignSystem: string | null | undefined): PackageHold | null {
+  const held = heldPackage(campaignSystem);
+  if (held === undefined || held.entry.creatures === null) return null;
+  return { id: held.entry.id, rowChecksum: held.rowChecksum, checksum: held.entry.checksum, definition: held.entry.definition };
+}
+
+/** Whether a stat block is labelled with the package of `hold`. */
+export function labelledFor(hold: PackageHold | null, statBlock: unknown): hold is PackageHold {
+  return hold !== null && isRecord(statBlock) && own(statBlock, 'gameSystem') && (normaliseGameSystem(statBlock.gameSystem) ?? statBlock.gameSystem) === hold.id;
+}
+
+/**
+ * Takes the share lock of the package row of `hold` in `tx`, which an update
+ * or a restore holding the row waits for, as they wait for it; to be taken
+ * before any map's lock, as the change takes the row before the maps. Throws
+ * GameSystemChanged, which undoes the transaction, where the row is not the
+ * one the registry held when the request began: such a change was made
+ * since, and the request was checked against the version it replaced.
+ */
+export async function holdToPackage(tx: Prisma.TransactionClient, hold: PackageHold | null): Promise<void> {
+  if (hold === null) return;
+  const rows = await tx.$queryRaw<{ checksum: string | null }[]>`SELECT "checksum" FROM "InstalledGameSystem" WHERE "id" = ${hold.id} FOR SHARE`;
+  if (rows.length === 0 || rows[0].checksum !== hold.rowChecksum) throw new GameSystemChanged();
+}
+
+/**
+ * Takes the share lock of the package row of `hold` in `tx`, before any
+ * map's lock, for a write that carries stat blocks it reads under the map's
+ * lock (a move between maps): a change of the package waits for it, or it
+ * for the change, which leaves the tokens brought before they are read.
+ */
+export async function lockPackageRow(tx: Prisma.TransactionClient, hold: PackageHold | null): Promise<void> {
+  if (hold === null) return;
+  await tx.$queryRaw`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${hold.id} FOR SHARE`;
+}
+
+/** Whether a trait is one an update or a removal wrote values into: "Values (part N)". */
+const valuesTrait = (trait: unknown): boolean => isRecord(trait) && typeof trait.name === 'string' && /^Values \(part \d+\)$/.test(trait.name);
+
+/**
+ * Throws GameSystemChanged where a save's stat block, labelled with the
+ * package of `hold`, was drawn on another version of it: a checksum it
+ * names (`drawnWith`) other than the package's; or, naming none, one that
+ * would lose what the stored stat block (`stored`, of the same package)
+ * holds: a value under a part, column or row the package has no place for
+ * (droppedBy), a value the stored block holds that it leaves out, or text
+ * an update wrote after the stored block's notes, or in its "Values (part
+ * N)" traits, that it does not carry.
+ */
+export function refuseDrawnEarlier(hold: PackageHold | null, sent: unknown, drawnWith: string | undefined, stored: unknown): void {
+  if (!labelledFor(hold, sent)) return;
+  if (drawnWith !== undefined) {
+    if (drawnWith !== hold.checksum) throw new GameSystemChanged();
+    return;
+  }
+  const values = own(sent, 'values') && isRecord(sent.values) ? sent.values : {};
+  if (droppedBy(values, hold.definition)) throw new GameSystemChanged();
+  if (!labelledFor(hold, stored)) return;
+  const storedValues = own(stored, 'values') && isRecord(stored.values) ? stored.values : {};
+  if (Object.keys(storedValues).some((key) => !own(values, key))) throw new GameSystemChanged();
+  const notes = own(sent, 'notes') && typeof sent.notes === 'string' ? sent.notes : '';
+  const storedNotes = own(stored, 'notes') && typeof stored.notes === 'string' ? stored.notes : '';
+  if (storedNotes.length > notes.length && storedNotes.startsWith(notes)) throw new GameSystemChanged();
+  const traits = own(sent, 'traits') && Array.isArray(sent.traits) ? sent.traits : [];
+  const storedTraits = own(stored, 'traits') && Array.isArray(stored.traits) ? stored.traits : [];
+  if (storedTraits.some((trait: unknown) => valuesTrait(trait) && !traits.some((each: unknown) => isDeepStrictEqual(each, trait)))) throw new GameSystemChanged();
+}
+
 
 /** A stat block's label as it is read: an older version's value as its new one; undefined for none. */
 function labelOf(statBlock: Record<string, unknown>): unknown {
@@ -124,9 +243,11 @@ function uncheckedValuesSentBack(raw: unknown, stored: unknown, campaignSystem: 
  * sent back unchanged, which are held back from the check. The body as it
  * is where it sends no stat block.
  */
-export function statBlockRequest(body: unknown, campaignSystem: string | null, stored: unknown = undefined): StatBlockRequest {
+export function statBlockRequest(sentBody: unknown, campaignSystem: string | null, stored: unknown = undefined): StatBlockRequest {
   const asChecked = <T>(checked: T): T => checked;
-  if (!isRecord(body) || !own(body, 'statBlock')) return { body, stored: asChecked };
+  if (!isRecord(sentBody)) return { body: sentBody, stored: asChecked, drawnWith: undefined, badChecksum: false };
+  const { body, drawnWith, badChecksum } = withoutChecksum(sentBody);
+  if (!own(body, 'statBlock')) return { body, stored: asChecked, drawnWith, badChecksum };
   const raw = body.statBlock;
   const kept = isRecord(raw) && !namesAnotherPackage(raw.gameSystem, campaignSystem) ? uncheckedValuesSentBack(raw, stored, campaignSystem) : undefined;
   if (isRecord(raw) && kept !== undefined) {
@@ -134,7 +255,9 @@ export function statBlockRequest(body: unknown, campaignSystem: string | null, s
     return {
       body: { ...body, statBlock: rest },
       stored: <T>(checked: T): T => (isRecord(checked) ? ({ ...checked, values: kept.values } as T) : checked),
+      drawnWith,
+      badChecksum,
     };
   }
-  return { body: { ...body, statBlock: requestedStatBlock(raw, campaignSystem, stored) }, stored: asChecked };
+  return { body: { ...body, statBlock: requestedStatBlock(raw, campaignSystem, stored) }, stored: asChecked, drawnWith, badChecksum };
 }

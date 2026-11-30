@@ -8090,6 +8090,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
   /api/campaigns/{campaignId}/maps/{id}/tokens/{tokenId}:
     put:
@@ -8283,6 +8285,8 @@ paths:
                   type: string
                   enum: [pog, top-down, full-art]
                   description: GM only.
+                systemChecksum:
+                  $ref: '#/components/schemas/StatBlockSystemChecksum'
                 statBlock:
                   type: object
                   nullable: true
@@ -8315,6 +8319,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
     delete:
       tags:
@@ -9366,6 +9372,8 @@ paths:
                   minLength: 1
                   maxLength: 200
                   description: Trimmed.
+                systemChecksum:
+                  $ref: '#/components/schemas/StatBlockSystemChecksum'
                 statBlock:
                   type: object
                   description: >
@@ -9462,6 +9470,8 @@ paths:
               example:
                 error: Forbidden
                 message: You do not have access to that image
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
   /api/campaigns/{campaignId}/creatures/{creatureId}:
     get:
@@ -9527,6 +9537,8 @@ paths:
                   minLength: 1
                   maxLength: 200
                   description: Trimmed.
+                systemChecksum:
+                  $ref: '#/components/schemas/StatBlockSystemChecksum'
                 statBlock:
                   type: object
                   description: >
@@ -9632,6 +9644,8 @@ paths:
               example:
                 error: Not Found
                 message: Creature template not found
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
     delete:
       tags: [Creatures]
@@ -9722,6 +9736,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
   /api/campaigns/{campaignId}/creatures/favorites/list:
     get:
@@ -10040,6 +10056,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
   /api/campaigns/{campaignId}/token-templates/{id}:
     parameters:
@@ -10135,6 +10153,8 @@ paths:
               example:
                 error: Not Found
                 message: Token template not found
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
     delete:
       tags: [Token Templates]
       summary: Delete token template
@@ -10217,6 +10237,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
   /api/campaigns/{campaignId}/token-templates/{id}/copy-to/{targetCampaignId}:
     post:
@@ -10282,6 +10304,8 @@ paths:
               example:
                 error: Not Found
                 message: Token template not found
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
   # ============================================
   # CAMPAIGN EXPORT/IMPORT ENDPOINTS
@@ -15387,6 +15411,23 @@ components:
           default: false
           description: The GM has hidden what this token is. GM only on write; players who do not control it receive it masked (see the schema description).
 
+    StatBlockSystemChecksum:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+      description: >-
+        The `checksum` `GET /api/game-systems` lists the campaign's installed
+        game system package by, for the definition the stat block was drawn
+        with. Optional, and never stored. Where `statBlock` is labelled with
+        the campaign's package and this is not the package's checksum now, as
+        after an administrator updated it, the request answers 409
+        `GAME_SYSTEM_CHANGED` and writes nothing. Without it, a stat block of
+        the package is answered the same where the write would lose a value:
+        one under a key, table column or fixed row the package has no part
+        for, or, over a stored stat block of the package, a value it holds
+        that the request leaves out, the lines an update wrote after its
+        notes, or a trait named "Values (part N)". Anything but 64 lowercase
+        hex digits answers 400. Taken and ignored for a stat block of a
+        system CozyVTT ships, or of none.
     TokenInput:
       type: object
       description: >
@@ -15523,6 +15564,8 @@ components:
         initiative:
           type: number
           nullable: true
+        systemChecksum:
+          $ref: '#/components/schemas/StatBlockSystemChecksum'
         statBlock:
           type: object
           nullable: true
@@ -15834,6 +15877,8 @@ components:
         showHpBar:
           type: boolean
           default: false
+        systemChecksum:
+          $ref: '#/components/schemas/StatBlockSystemChecksum'
         statBlock:
           type: object
           nullable: true
@@ -17009,6 +17054,29 @@ components:
             code: GAME_SYSTEM_CHANGED
             message: This game system was updated while your change was being saved. Nothing was saved. Try again.
 
+    StatBlockGameSystemChanged:
+      description: >-
+        Conflict - The stat block is labelled with the campaign's installed
+        game system package, and was drawn with a definition the package no
+        longer has (`systemChecksum`), would lose a value the request does
+        not carry (see StatBlockSystemChecksum), or an administrator updated
+        or restored the package while the request was being saved. Nothing
+        was written. Read the stat block again as it is stored now, and make
+        the change on it.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [GAME_SYSTEM_CHANGED]
+          example:
+            error: Conflict
+            code: GAME_SYSTEM_CHANGED
+            message: This game system was updated while your change was being saved. Nothing was saved. Try again.
     ServerError:
       description: Internal Server Error - Something went wrong on the server.
       content:

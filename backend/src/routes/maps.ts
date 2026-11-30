@@ -49,7 +49,10 @@ import { sendInitiativeState, resendInitiative } from '../websocket/handlers/ini
 import { currentMapChanged } from '../websocket/handlers/drawings';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
-import { campaignSystemOf, statBlockRequest } from '../services/statBlockInCampaign';
+import {
+  BAD_SYSTEM_CHECKSUM, campaignSystemOf, holdToPackage, labelledFor, lockPackageRow, packageHold, refuseDrawnEarlier, statBlockRequest,
+} from '../services/statBlockInCampaign';
+import { GAME_SYSTEM_CHANGED, GameSystemChanged } from '../services/gameSystemAccess';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
@@ -1467,7 +1470,11 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // arrived. imageUrl is optional: a token without one gets a placeholder.
     // A stat block names the campaign's own package or none (statBlockInCampaign).
     const campaignSystem = await campaignSystemOf(campaignId);
+    const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(tokenData, campaignSystem);
+    if (sent.badChecksum) return res.status(400).json(BAD_SYSTEM_CHECKSUM);
+    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
+    refuseDrawnEarlier(hold, sentBlock, sent.drawnWith, undefined);
     const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
@@ -1626,7 +1633,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
           }
         : { ...newToken, position: clampTokenPosition(requested, size, fresh) };
       return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...tokens, token]) } }), token } };
-    });
+    }, labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined);
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken } = appended.done;
     resendSoonIfCurrent(campaignId, mapId);
@@ -1642,6 +1649,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       map: updatedMap,
     });
   } catch (error) {
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     logger.error('Error adding token', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1799,7 +1807,11 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // create route and the token templates use, and stored as parsed: a
     // position keeps only its square, a rotation is a number of degrees.
     // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
+    const hold = packageHold(map.campaign.gameSystem);
     const sent = statBlockRequest(updates, map.campaign.gameSystem, existingToken.statBlock);
+    if (sent.badChecksum) return res.status(400).json(BAD_SYSTEM_CHECKSUM);
+    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
+    if (updates.statBlock !== undefined) refuseDrawnEarlier(hold, sentBlock, sent.drawnWith, existingToken.statBlock);
     const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
@@ -1902,7 +1914,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       tokens[index] = token;
       const map = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
       return { done: { token, map } };
-    });
+    }, updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined);
     if (!('done' in written)) return sendRefusal(res, written);
     const { token: updatedToken, map: updatedMap } = written.done;
     resendSoonIfCurrent(campaignId, mapId);
@@ -1930,6 +1942,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       map: filterMapData(updatedMap, membership.role, spiritVisible, userId),
     });
   } catch (error) {
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     logger.error('Error updating token', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1960,6 +1973,8 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       return res.status(400).json({ error: 'Validation Error', message: 'The target must be another map' });
     }
     const wanted = new Set(tokenIds);
+    // The campaign's package, taken before the maps: a token moved holding a stat block of it is moved as its last change left it.
+    const hold = packageHold(await campaignSystemOf(campaignId));
 
     const outcome = await withMapsLocked([sourceId, targetMapId], async (tx) => {
       const source = await tx.map.findUnique({ where: { id: sourceId } });
@@ -1991,7 +2006,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         data: { tokens: toJson(targetTokens) },
       });
       return { moved, updatedSource, updatedTarget };
-    });
+    }, hold === null ? undefined : (tx) => lockPackageRow(tx, hold));
     if ('refused' in outcome) {
       return res.status(404).json({ error: 'Not Found', message: outcome.refused });
     }

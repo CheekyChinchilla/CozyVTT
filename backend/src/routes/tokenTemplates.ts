@@ -17,7 +17,10 @@ import {
 } from '../validators/tokenTemplates';
 import { TOKEN_TYPES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
-import { campaignSystemOf, statBlockCopyIn, statBlockRequest } from '../services/statBlockInCampaign';
+import {
+  BAD_SYSTEM_CHECKSUM, campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockCopyIn, statBlockRequest,
+} from '../services/statBlockInCampaign';
+import { GAME_SYSTEM_CHANGED, GameSystemChanged } from '../services/gameSystemAccess';
 import { hitPointsKept } from '../game-systems/registry';
 import { jsonOrNull } from '../utils/prisma-json';
 import { normalizeAssetUrl } from '../utils/asset-urls';
@@ -103,7 +106,11 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
 
     // A stat block names the campaign's own package or none (statBlockInCampaign).
     const campaignSystem = await campaignSystemOf(campaignId);
+    const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(req.body, campaignSystem);
+    if (sent.badChecksum) return res.status(400).json(BAD_SYSTEM_CHECKSUM);
+    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
+    refuseDrawnEarlier(hold, sentBlock, sent.drawnWith, undefined);
     const parsed = CreateTokenTemplateSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -124,8 +131,9 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     if (!(await isTokenPicture(imageUrl))) {
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
-    const template = await prisma.tokenTemplate.create({
-      data: {
+    const template = await prisma.$transaction(async (tx) => {
+      if (labelledFor(hold, sentBlock)) await holdToPackage(tx, hold);
+      return tx.tokenTemplate.create({ data: {
         id: randomUUID(),
         name: data.name,
         imageUrl,
@@ -141,11 +149,12 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         sightRadius: data.sightRadius ?? null,
         createdById: userId,
         campaignId,
-      },
+      } });
     });
 
     return res.status(201).json(template);
   } catch (error) {
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     logger.error('Error creating token template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create token template' });
   }
@@ -167,7 +176,11 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
 
     // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
     const campaignSystem = await campaignSystemOf(campaignId);
+    const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(req.body, campaignSystem, existing.statBlock);
+    if (sent.badChecksum) return res.status(400).json(BAD_SYSTEM_CHECKSUM);
+    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
+    refuseDrawnEarlier(hold, sentBlock, sent.drawnWith, existing.statBlock);
     const parsed = UpdateTokenTemplateSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -189,9 +202,9 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // The hit points it will have, with no temporary ones where the stat block it will have keeps none.
     const nextStatBlock = data.statBlock !== undefined ? sent.stored(data.statBlock) : existing.statBlock;
     const keptHp = hitPointsKept(data.hp !== undefined ? data.hp : existing.hp, campaignSystem, nextStatBlock);
-    const updated = await prisma.tokenTemplate.update({
-      where: { id },
-      data: {
+    const updated = await prisma.$transaction(async (tx) => {
+      if (labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock)) await holdToPackage(tx, hold);
+      return tx.tokenTemplate.update({ where: { id }, data: {
         ...(data.name !== undefined && { name: data.name }),
         ...(nextImageUrl !== undefined && { imageUrl: nextImageUrl }),
         ...(data.type !== undefined && { type: data.type }),
@@ -203,11 +216,12 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         ...(data.showHpBar !== undefined && { showHpBar: data.showHpBar }),
         ...(data.statBlock !== undefined && { statBlock: jsonOrNull(sent.stored(data.statBlock)) }),
         ...(data.sightRadius !== undefined && { sightRadius: data.sightRadius }),
-      },
+      } });
     });
 
     return res.json(updated);
   } catch (error) {
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     logger.error('Error updating token template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update token template' });
   }
@@ -246,7 +260,11 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
     const userId = req.session.userId!;
 
     const campaignSystem = await campaignSystemOf(campaignId);
+    const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(req.body, campaignSystem);
+    if (sent.badChecksum) return res.status(400).json(BAD_SYSTEM_CHECKSUM);
+    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
+    refuseDrawnEarlier(hold, sentBlock, sent.drawnWith, undefined);
     const parsed = SaveTokenAsTemplateSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -267,8 +285,9 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
     if (!(await isTokenPicture(imageUrl))) {
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
-    const template = await prisma.tokenTemplate.create({
-      data: {
+    const template = await prisma.$transaction(async (tx) => {
+      if (labelledFor(hold, sentBlock)) await holdToPackage(tx, hold);
+      return tx.tokenTemplate.create({ data: {
         id: randomUUID(),
         name: data.name,
         imageUrl,
@@ -284,11 +303,12 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
         sightRadius: data.sightRadius ?? null,
         createdById: userId,
         campaignId,
-      },
+      } });
     });
 
     return res.status(201).json(template);
   } catch (error) {
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     logger.error('Error saving token as template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to save token as template' });
   }
@@ -351,11 +371,14 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
 
     // Checked as a stat block a request sends; one stored before a check existed is copied without its values,
     // and one naming a package the target campaign is not on names none (statBlockInCampaign).
-    const statBlock = statBlockCopyIn(source.statBlock, targetCampaign.gameSystem);
+    const hold = packageHold(targetCampaign.gameSystem);
 
-    // Create the copy in the target campaign
-    const copy = await prisma.tokenTemplate.create({
-      data: {
+    // Create the copy in the target campaign, from the source read again holding its package, as the last change of it left it.
+    const copy = await prisma.$transaction(async (tx) => {
+      if (labelledFor(hold, source.statBlock)) await holdToPackage(tx, hold);
+      const fresh = await tx.tokenTemplate.findUnique({ where: { id: source.id }, select: { statBlock: true } });
+      const statBlock = statBlockCopyIn((fresh ?? source).statBlock, targetCampaign.gameSystem);
+      return tx.tokenTemplate.create({ data: {
         id: randomUUID(),
         name: source.name,
         imageUrl,
@@ -370,11 +393,12 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
         sightRadius: source.sightRadius,
         createdById: userId,
         campaignId: targetCampaignId,
-      },
+      } });
     });
 
     return res.status(201).json(copy);
   } catch (error) {
+    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     logger.error('Error copying token template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to copy token template' });
   }
