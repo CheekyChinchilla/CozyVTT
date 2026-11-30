@@ -1,7 +1,10 @@
 /**
  * Campaign Export Service
  * Builds a .cozyvtt ZIP archive containing all campaign data:
- * maps, tokens, creatures (custom only), token templates, and asset files.
+ * maps, tokens, creatures (custom only), token templates, and asset files,
+ * and for a campaign on a game system package, the package's definition as
+ * the server stores it (system-package.json), so another server's
+ * administrator can install it from the archive.
  *
  * The archive is written to the response as it is made, never held whole:
  * a campaign's pictures can be hundreds of megabytes, in a backend that has
@@ -24,7 +27,8 @@ import { readTokens, readJsonObject } from '../utils/prisma-json';
 import { extractAssetId } from '../utils/asset-urls';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
 import { canReadAsset } from './permissions';
-import { IMPORT_LIMITS } from '../validators/campaignImport';
+import { ARCHIVE_PACKAGE_FILE, IMPORT_LIMITS } from '../validators/campaignImport';
+import { isBuiltInSystemId } from '../utils/rules/systemRules';
 import { MAX_EXTENSION_LENGTH, MAX_ORIGINAL_NAME_LENGTH, shortenFileName } from '../validators/assets';
 import { DRAWING_ORDER, campaignGmId, drawingForArchive } from './mapDrawings';
 
@@ -55,6 +59,7 @@ function dataFileLabel(name: string): string {
   if (name.startsWith('creatures/')) return 'creatures';
   if (name.startsWith('token-templates/')) return 'token templates';
   if (name.startsWith('assets/')) return 'picture and sound list';
+  if (name === ARCHIVE_PACKAGE_FILE) return 'game system package';
   return 'settings';
 }
 
@@ -336,6 +341,8 @@ export async function prepareCampaignExport(
   if (tokenTemplatesData.length > 0) {
     dataFiles.push({ name: 'token-templates/templates.json', content: JSON.stringify(tokenTemplatesData, null, 2) });
   }
+  const systemPackage = await storedPackageText(campaign.gameSystem);
+  if (systemPackage !== null) dataFiles.push({ name: ARCHIVE_PACKAGE_FILE, content: systemPackage });
   const assetManifestFile = { name: 'assets/asset-manifest.json', content: JSON.stringify(assetManifest, null, 2) };
 
   // 11. Refuse an archive an import would refuse or cut, before sending any
@@ -412,6 +419,19 @@ export async function prepareCampaignExport(
       });
     },
   };
+}
+
+/**
+ * The definition of the game system package `gameSystem` names, as its row
+ * stores it, written without indentation so it is no larger than the file
+ * the package reader took; null for a system CozyVTT ships, for none, and
+ * for a row that keeps no definition.
+ */
+async function storedPackageText(gameSystem: string | null): Promise<string | null> {
+  if (gameSystem === null || isBuiltInSystemId(gameSystem)) return null;
+  const row = await prisma.installedGameSystem.findUnique({ where: { id: gameSystem }, select: { builtIn: true, definition: true } });
+  if (row === null || row.builtIn || row.definition === null) return null;
+  return JSON.stringify(row.definition);
 }
 
 /** The audio assets a campaign's atmosphere names: its periods' tracks, then its ambient track. */

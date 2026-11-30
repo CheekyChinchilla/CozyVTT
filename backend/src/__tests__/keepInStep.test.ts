@@ -1806,6 +1806,17 @@ describe('the Universal VTT import\'s longest wait', () => {
   });
 });
 
+describe('a game system package taken out of a campaign archive', () => {
+  const ROUTE = '/api/campaigns/import/game-system';
+
+  it('goes through the location nginx gives a campaign archive, with its body limit and time', () => {
+    const conf = read('nginx/locations.conf');
+    const location = nginxLocationFor(conf, ROUTE);
+    expect(location).toEqual(nginxLocationFor(conf, '/api/campaigns/import'));
+    expect(location.body).toMatch(/\bclient_max_body_size\s+512M;/);
+  });
+});
+
 describe('an update, a restore or a removal of a game system package', () => {
   const UPDATE = '/api/admin/game-systems/brine-and-bellows';
 

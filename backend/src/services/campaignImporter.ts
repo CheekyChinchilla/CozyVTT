@@ -73,6 +73,8 @@ import {
 import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtension, storedFileType, ALLOWED_EXTENSIONS, uploadsDirectorySetting } from '../utils/fileUtils';
 import { errorMessage } from '../utils/errors';
 import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
+import { packageEntryOf, readPackageEntry } from './archiveSystemPackage';
+import { PACKAGE_MAX_BYTES } from '../validators/game-systems/sheetLimits';
 import { startsWithMp3Header } from '../middleware/fileValidation';
 import { isPictureAssetType, pictureLimitProblem } from '../utils/pictureLimits';
 import { getCampaignArchiveSizeLimit, megabytes } from '../utils/campaignArchiveSize';
@@ -685,6 +687,36 @@ async function undoImport(campaignId: string): Promise<void> {
     await fs.promises
       .rm(path.resolve(UPLOADS_BASE, typeDir, 'campaigns', campaignId), { recursive: true, force: true })
       .catch(() => undefined);
+  }
+}
+
+/** What the Admin Panel's Game Systems tab is told of an archive that carries no package. */
+export const NO_PACKAGE_IN_ARCHIVE =
+  'This campaign archive carries no game system package. Only an archive exported from a campaign on an installed game system package has one.';
+
+/**
+ * The package file a campaign archive carries, as bytes, for an
+ * administrator to preview and install as they would the file itself.
+ * Nothing else in the archive is read: its directory, within the campaign
+ * import's limits, and that one entry, within the package format's size.
+ * Refuses, with ArchiveRefusedError, an archive the import would refuse
+ * before reading it, one that carries no package file, and a package file
+ * that is too large or cannot be read.
+ */
+export async function packageFileOfArchive(archivePath: string): Promise<Buffer> {
+  const maxSize = await getCampaignArchiveSizeLimit();
+  await checkArchiveSize(archivePath, maxSize);
+  const directory = await openArchiveFile(archivePath, IMPORT_LIMITS.MAX_FILE_COUNT);
+  const entry = packageEntryOf(directory.files);
+  if (entry === undefined) throw new ArchiveRefusedError(NO_PACKAGE_IN_ARCHIVE);
+  const total = new UnpackedTotal(maxSize);
+  try {
+    return await readPackageEntry(archivePath, entry, total);
+  } catch (error) {
+    if (error instanceof ArchiveLimitError && error.limit === 'entry') {
+      throw new ArchiveRefusedError(`The game system package in this archive is larger than ${megabytes(PACKAGE_MAX_BYTES)}, the most a package can be.`);
+    }
+    throw describeLimit(error, entry, total);
   }
 }
 

@@ -83,6 +83,7 @@ const TESTED: Record<string, string> = {
   'PUT /api/campaigns/:campaignId/sessions/:sessionId/end': 'routes/__tests__/sessionLifecycle.e2e.test.ts',
   'GET /api/campaigns/:campaignId/export': 'routes/__tests__/campaignArchiveLimits.e2e.test.ts',
   'POST /api/campaigns/import/preview': 'routes/__tests__/campaignImportBounds.e2e.test.ts',
+  'POST /api/campaigns/import/game-system': 'routes/__tests__/campaignImportGameSystem.e2e.test.ts',
   'POST /api/campaigns/import': 'routes/__tests__/campaignImportAllowlist.e2e.test.ts',
   'GET /api/campaigns/:campaignId/macros': 'routes/__tests__/diceMacros.e2e.test.ts',
   'POST /api/campaigns/:campaignId/macros': 'routes/__tests__/diceMacros.e2e.test.ts',

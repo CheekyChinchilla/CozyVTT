@@ -55,6 +55,14 @@ export const IMPORT_LIMITS = {
   FORMAT_VERSION: 1,
 } as const;
 
+/**
+ * The archive's copy of the game system package its campaign is on, as the
+ * server stored it; an archive of a campaign on no package has none. Only
+ * an administrator's route reads it (services/campaignImporter.ts,
+ * packageFileOfArchive), within the package format's size.
+ */
+export const ARCHIVE_PACKAGE_FILE = 'system-package.json';
+
 // ── Helper sub-schemas ──────────────────────────────────────────────────────
 
 const PositionSchema = z.object({

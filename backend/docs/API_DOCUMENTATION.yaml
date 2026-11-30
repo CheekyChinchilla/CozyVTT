@@ -10284,6 +10284,10 @@ paths:
         its `name`, `description` (`null` when it has none) and `tags` as
         well; another user's USER asset, or a GLOBAL one, that the campaign
         uses has none of those three.
+        An archive of a campaign on a game system package also holds
+        `system-package.json`, the package's definition as the server stores
+        it, written without indentation (at most 1 MB); one of a campaign on
+        a system CozyVTT ships, or on none, holds no such file.
         Each map file (`maps/map-<n>.json`, written without
         indentation) carries the map's drawings in `drawings`, in drawing
         order, each with the `Drawing` fields but `id`, `authorId` and
@@ -10497,6 +10501,107 @@ paths:
               example:
                 error: Too Many Requests
                 message: Another campaign import or export of yours is still running. Wait for it to finish, then try again.
+
+  /api/campaigns/import/game-system:
+    post:
+      tags: [Campaign Export/Import, Admin]
+      summary: Take the game system package out of a campaign archive
+      description: >-
+        Platform ADMIN only, checked before the upload is read. Upload a
+        .cozyvtt archive and get back the game system package file it
+        carries (`system-package.json`, which an export of a campaign on a
+        package writes), as text, to send to
+        `POST /api/admin/game-systems/preview`, `POST /api/admin/game-systems`
+        or `PUT /api/admin/game-systems/{id}` as the file itself. Installs
+        and stores nothing. It sits under `/api/campaigns/import` so that a
+        proxy lets it take an archive's size, which the bundled nginx does.
+        The upload rules, the size setting and the 1,000-file limit are those
+        of the preview route; nothing of the archive is read but its
+        directory and `system-package.json`, which is unpacked through a
+        counter and stopped past 1 MB (1,048,576 bytes), the most a package
+        file may be. It shares the preview's hourly limit of 20 archives
+        opened (`CAMPAIGN_ARCHIVE_RATE_LIMIT`) and the one archive
+        operation at a time. The upload is written to a temporary file,
+        which is removed before the answer is sent.
+      operationId: packageFromCampaignArchive
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: >-
+            The archive's package file, as UTF-8 text. It is not checked here:
+            the package routes read it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [packageFile]
+                properties:
+                  packageFile:
+                    type: string
+        '400':
+          description: >-
+            No file (`Validation Error`), an upload problem (`Upload Error`)
+            as on the preview route, or an archive this route will not read
+            (`Invalid Archive`, the reason in `message`): not a ZIP or
+            damaged, over the size setting, listing more than 1,000 files, a
+            file name longer than 1,024 bytes, no `system-package.json`
+            (`This campaign archive carries no game system package. Only an
+            archive exported from a campaign on an installed game system
+            package has one.`), or one that unpacks to more than 1 MB (`The
+            game system package in this archive is larger than 1 MB, the most
+            a package can be.`), is encrypted or cannot be unpacked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Not signed in. The upload is not read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Signed in, but not a platform administrator. The upload is not read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: The file is over 500 MB (`File Too Large`), as on the preview route.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: >-
+            The caller has opened 20 campaign archives in the last hour, this
+            route and the preview counted together, or already has a campaign
+            export, import or preview running; answered as on the preview
+            route.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: >-
+            The server failed to read the archive for a reason of its own
+            (`Read Failed`). The detail is in the server log.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /api/campaigns/import:
     post:

@@ -807,6 +807,13 @@ Two things to get right when adding a check of this kind:
   the GM's alone (`utils/gmNotes.ts`). Each import, update, restore, enable,
   disable and removal is written to the activity log, and is loaded into the
   registry before the route answers (`services/loadedGameSystems.ts`).
+  `POST /api/campaigns/import/game-system` (`routes/campaigns.ts`), where
+  the Game Systems tab takes the package out of a campaign archive, sits
+  under the campaign import's address so a proxy lets it take an archive's
+  size, and is guarded by `adminOnly` (`requireAuth`, `requireAdmin`)
+  before the upload is read: a GM or a player gets `403` and someone signed
+  out `401`, with nothing of the archive read. It installs nothing; the
+  package it answers is installed only through the routes above.
 - **An account's sign-in lock.** `GET /api/users` (admins only) gives each
   user `signInLockedUntil`, when the account's lock for wrong passwords
   (`accountLoginLimiter`) or wrong sign-in codes (`mfaAccountLimiter`, both in
