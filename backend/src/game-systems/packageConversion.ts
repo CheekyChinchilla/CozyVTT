@@ -55,6 +55,9 @@
 import { cutText } from '../utils/cutText';
 import { creatureValuesAsText } from '../utils/rules/packageCreatures';
 import type { PackageSheetValues } from '../utils/rules/packageSheet';
+import {
+  PACKAGE_RETIRED_KEY, packageRetiredEntry, packageRetiredValues, type PackageRetiredColumn, type PackageRetiredName, type PackageRetiredValue,
+} from '../utils/rules/packageRetired';
 import type {
   PackageColumn, PackageField, PackageListSection, PackageResourceMax, PackageSection, PackageTableSection, SystemPackage,
 } from '../utils/rules/packageDefinition';
@@ -123,7 +126,7 @@ const TEXT_DEPTH = 32;
 /** The keys every sheet keeps beside a package's parts (validators/game-systems/sheetChrome.ts), and the record of retired values. */
 const THEME_COLOR = 'themeColor';
 const PLAYER_NAME = 'playerName';
-const RETIRED = 'retired';
+const RETIRED = PACKAGE_RETIRED_KEY;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -402,15 +405,74 @@ function convertPart(part: Exclude<PackageSection, { type: 'group' }>, values: u
   }
 }
 
-/** The values L1's `retired` record keeps: the open ones as lines of their own section, the GM's to the GM's text. */
-function convertRetired(retired: unknown, into: Converting): void {
+/** What a value the record keeps names an id: a choice's, a column's or a fixed row's label, or the id. */
+const keptName = (names: readonly PackageRetiredName[] | undefined, id: string): string => names?.find((name) => name.id === id)?.label ?? id;
+
+/** A kept cell or single value as text: a choice by its label where `options` names it. */
+const keptText = (value: unknown, options: readonly PackageRetiredName[] | undefined): string =>
+  options === undefined ? valueAsText(value) : optionText(options, value);
+
+/** A kept row's cells, each as its column's label and the cell's value. */
+function keptCells(cells: unknown, columns: readonly PackageRetiredColumn[] | undefined): string {
+  return entriesOf(cells)
+    .filter(([key]) => key !== 'id')
+    .map(([key, cell]) => {
+      const column = columns?.find((each) => each.id === key);
+      return `${column?.label ?? key}: ${keptText(cell, column?.options)}`;
+    })
+    .join(', ');
+}
+
+/**
+ * A value the record keeps, as text, named as the record names it: a
+ * choice by its option's label, a table's rows a line each, by the fixed
+ * row's label or the text the sheet still holds for a row a player added,
+ * and each cell by its column's label.
+ */
+function retiredText(kept: PackageRetiredValue, rowText: (id: unknown) => string): string {
+  const { value } = kept;
+  if (kept.type === 'select') return keptText(value, kept.options);
+  if (kept.type !== 'table') return valueAsText(value);
+  if (Array.isArray(value)) {
+    return value.map((row: unknown, index) => `${rowText(own(row, 'id')) || `Row ${index + 1}`}: ${keptCells(row, kept.columns)}`).join('\n');
+  }
+  return entriesOf(value).map(([rowId, row]) => `${keptName(kept.rows, rowId)}: ${keptCells(row, kept.columns)}`).join('\n');
+}
+
+/** The text the sheet still holds for the row of `id` of the table `partId`: its first text column's. */
+function rowTextOnSheet(definition: SystemPackage, values: Readonly<Record<string, unknown>>, partId: string, id: unknown): string {
+  const rows = own(values, partId);
+  const table = definition.sheet.sections.find((section) => section.type === 'table' && section.id === partId);
+  const firstText = table?.type === 'table' ? table.columns.find((column) => column.type === 'text') : undefined;
+  if (!Array.isArray(rows) || firstText === undefined) return '';
+  const row: unknown = rows.find((each: unknown) => own(each, 'id') === id);
+  const text = own(row, firstText.id);
+  return typeof text === 'string' ? text : '';
+}
+
+/**
+ * The values the sheet's record of values no longer on the sheet keeps
+ * (utils/rules/packageRetired.ts): every value of each part, the latest
+ * first, under the label and the version it was stored under. Each goes to
+ * the GM's text or to a section of its own by its own mark, as a part may
+ * have been the GM's in one version and not in another. An entry not shaped
+ * as the server writes one goes to the GM's text whole.
+ */
+function convertRetired(definition: SystemPackage, values: Readonly<Record<string, unknown>>, into: Converting): void {
   const lines: string[] = [];
-  for (const [key, kept] of entriesOf(retired)) {
-    const label = own(kept, 'label');
-    const text = isRecord(kept) ? valueAsText(own(kept, 'value')) : valueAsText(kept);
-    if (text === '') continue;
-    const line = entry(typeof label === 'string' && label.trim() !== '' ? label : key, text);
-    (own(kept, 'gmOnly') === true ? into.gmOnly : lines).push(line);
+  for (const [partId, stored] of entriesOf(own(values, RETIRED))) {
+    const kept = packageRetiredEntry(stored);
+    if (kept === null) {
+      const text = valueAsText(stored);
+      if (text !== '') into.gmOnly.push(entry(partId, text));
+      continue;
+    }
+    for (const value of packageRetiredValues(kept)) {
+      const text = retiredText(value, (id) => rowTextOnSheet(definition, values, partId, id));
+      if (text === '') continue;
+      const line = entry(`${value.label.trim() === '' ? partId : value.label} (version ${value.version})`, text);
+      (value.gmOnly === true ? into.gmOnly : lines).push(line);
+    }
   }
   if (lines.length > 0) into.blocks.push({ kind: 'text', id: 'retired-values', title: 'Values no longer on the sheet', text: joinEntries(lines) });
 }
@@ -619,7 +681,7 @@ export function sheetToFlexible(
         convertPart(section, values, worked, into);
       }
     }
-    convertRetired(own(values, RETIRED), into);
+    convertRetired(definition, values, into);
 
     const sheet: FlexibleCharacterData = { sections: [] };
     const themeColor = own(values, THEME_COLOR);

@@ -183,7 +183,7 @@ describe('the parts for the GM alone', () => {
   });
 
   it('are the GM\'s when they were retired, and an open retired value has a section of its own', () => {
-    // The record L1 writes on a package sheet: each value a new version had no place for, under its part's id.
+    // The record an update of the package writes on a sheet: each value the new version had no place for, under its part's id.
     const data = {
       ...gmOnlySheet(),
       retired: {
@@ -193,10 +193,47 @@ describe('the parts for the GM alone', () => {
       },
     };
     const { sheet, gmOnly } = converted(entry, data);
-    expect(sheet.sections).toContainEqual({ id: 'retired-values', title: 'Values no longer on the sheet', type: 'text', value: 'Old skill: 45\nOld gear: text Lantern' });
+    expect(sheet.sections).toContainEqual({
+      id: 'retired-values', title: 'Values no longer on the sheet', type: 'text', value: 'Old skill (version 1.0.0): 45\nOld gear (version 1.0.0): text Lantern',
+    });
     expect(JSON.stringify(sheet)).not.toContain('Knows the cove');
-    expect(gmOnly.text).toContain('Old secret: Knows the cove');
+    expect(gmOnly.text).toContain('Old secret (version 1.0.0): Knows the cove');
     expect(gmOnly.values).toBe(4);
+  });
+
+  it('keep every value of a part that left the sheet more than once, each the GM\'s or open by its own mark, and name choices, columns and rows', () => {
+    const at = '2026-11-28T10:00:00.000Z';
+    const data = {
+      ...gmOnlySheet(),
+      retired: {
+        rank: {
+          label: 'Rank', value: 'mate', version: '3.0.0', retiredAt: at, type: 'select', options: [{ id: 'mate', label: 'First mate' }],
+          earlier: [
+            { label: 'Rank', value: 'captain', version: '2.0.0', retiredAt: at, gmOnly: true, type: 'select', options: [{ id: 'captain', label: 'Hidden captain' }] },
+            { label: 'Rank', value: 'hand', version: '1.0.0', retiredAt: at, type: 'select', options: [{ id: 'hand', label: 'Deck hand' }] },
+          ],
+        },
+        old_trades: {
+          label: 'Old trades', value: { caulk: { practised: true, grade: 'fine' } }, version: '1.0.0', retiredAt: at, type: 'table',
+          columns: [{ id: 'practised', label: 'Practised', type: 'boolean' }, { id: 'grade', label: 'Grade', type: 'select', options: [{ id: 'fine', label: 'Fine work' }] }],
+          rows: [{ id: 'caulk', label: 'Caulking' }],
+        },
+      },
+    };
+    const { sheet, gmOnly } = converted(entry, data);
+    expect(sheet.sections).toContainEqual({
+      id: 'retired-values', title: 'Values no longer on the sheet', type: 'text',
+      value: 'Rank (version 3.0.0): First mate\nRank (version 1.0.0): Deck hand\nOld trades (version 1.0.0): Caulking: Practised: Yes, Grade: Fine work',
+    });
+    expect(JSON.stringify(sheet)).not.toMatch(/Hidden captain|captain/);
+    expect(gmOnly.text).toContain('Rank (version 2.0.0): Hidden captain');
+  });
+
+  it('give a record entry not shaped as the server writes one to the GM, whole', () => {
+    const data = { ...gmOnlySheet(), retired: { odd: { label: 'Odd', value: 'Written by hand into the database', gmOnly: 'yes' } } };
+    const { sheet, gmOnly } = converted(entry, data);
+    expect(JSON.stringify(sheet)).not.toContain('Written by hand');
+    expect(gmOnly.text).toContain('Written by hand into the database');
   });
 
   it('go to notes titled with the character\'s name and the package\'s, each within a note\'s limits', () => {
@@ -282,7 +319,7 @@ describe('a sheet of tables beside a great deal of text', () => {
   it('converts within the Flexible limits, every value kept, the values no longer on the sheet and keys of no part among them', () => {
     const data: Json = { name: 'Ledger', mystery: 'kept anyway', retired: { old_skill: { label: 'Old skill', value: 45, version: '1.0.0', retiredAt: '2026-11-28T10:00:00.000Z' } } };
     for (const n of [1, 2, 3]) data[`notes_${n}`] = `Notes${n} `.padEnd(SHEET_LONG_TEXT_MAX, 'n');
-    const markers: string[] = ['Ledger', 'kept anyway', 'Old skill: 45'];
+    const markers: string[] = ['Ledger', 'kept anyway', 'Old skill (version 1.0.0): 45'];
     for (let index = 0; index < 99; index++) {
       data[`t${index}`] = [{ id: 'r1', what: `Rope${index}`, count: 7_100_000 + index }, { id: 'r2', what: `Tar${index}`, count: 7_200_000 + index }];
       markers.push(`Rope${index}`, String(7_100_000 + index), `Tar${index}`, String(7_200_000 + index));
