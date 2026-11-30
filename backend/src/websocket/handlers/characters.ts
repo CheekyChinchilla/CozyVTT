@@ -215,6 +215,11 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
         if (!fresh) return { error: 'Character not found' } as const;
         // A Horror d100 sheet still in the shape before 1.7.0 is converted,
         // and stored converted with its hit points changed.
+        // TODO(play): `character.gameSystem` was read before the lock. A
+        // package removed in between leaves a Flexible sheet here, and a
+        // package resource with a fixed maximum then writes its key into it.
+        // Right: read gameSystem with `fresh` and refuse when it changed, as
+        // PUT /api/characters/:id does; the same in the two handlers below.
         const entry = systemEntry(character.gameSystem);
         const read = entry.sheetConversion?.asRead(fresh.data) ?? fresh.data;
         const applied = applyHpDelta(entry.rules, read, delta);
