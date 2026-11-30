@@ -32,6 +32,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **A creature keeps the game system its stat block was made for.** In a Fantasy d20 or Horror d100 campaign, a creature from **Import 5E SRD** keeps its 5E stat block and editor, and **Roll...** with **Advantage** and **Disadvantage**. It rolls initiative from its Dexterity in a Fantasy d20 campaign, and a plain d20 in Horror d100. One made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
 
+- **The chat's To list goes back to Everyone once a whisper is sent.** The message area is tinted while a whisper is chosen. See [Whispering to one person](docs/USER_GUIDE.md#whispering-to-one-person).
+
 ### Fixed
 
 - **A Fantasy d20 attribute score saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too, a score over 30 included. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
