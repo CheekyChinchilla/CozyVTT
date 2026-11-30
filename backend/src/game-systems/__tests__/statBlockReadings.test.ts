@@ -11,7 +11,7 @@
 import { bytesOf, drop, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readSystemPackage } from '../../validators/systemPackage';
 import { packageEntry } from '../packageEntry';
-import { creatureTemporaryHitPoints, holdPackage, holdPackages, statBlockEntry } from '../registry';
+import { creatureInitiativeIn, creatureTemporaryHitPoints, holdPackage, holdPackages, statBlockEntry } from '../registry';
 import table from './fixtures/statBlockReadings.json';
 
 type State = 'creatures' | 'noCreatures' | 'listed' | 'disabled' | 'absent';
@@ -53,6 +53,16 @@ describe('the entry a stat block is read by on the server', () => {
       ...(row.values ? { values: { knack: 65 } } : {}),
     };
     expect(creatureTemporaryHitPoints(row.campaign, statBlock)).toBe(row.temporary);
+  });
+
+  it.each(table.rows.map((row) => [row.case, row] as const))('settles initiative as the table says: %s', (_case, row) => {
+    hold(row.state as State);
+    const statBlock = {
+      ac: 12, speed: '30 ft.', abilities: { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 10 },
+      ...(row.label !== null ? { gameSystem: row.label } : {}),
+      ...(row.values ? { values: { knack: 65 } } : {}),
+    };
+    expect(creatureInitiativeIn(row.campaign, statBlock)?.label ?? 'plain d20').toBe(row.initiative);
   });
 
   it('says why wherever it answers otherwise than the page', () => {

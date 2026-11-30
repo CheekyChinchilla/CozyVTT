@@ -484,17 +484,28 @@ export function builtInEntries(): readonly BuiltInSystemEntry[] {
 }
 
 /**
- * How a creature's initiative is settled in a campaign of `campaignSystem`:
- * by the rule of the system its stat block is read as (statBlockEntry),
- * where that system's numbers are on the scale of the campaign's (each
- * entry's own `statBlockScale`), and by none otherwise, so it rolls a plain
- * d20. A Horror d100 creature's DEX is a place in a percentile order, which
- * among rolls of a d20 would put it first in every fight, and a d20 roll
- * among DEX places would put a creature last; a 5E creature in a Fantasy
- * d20 campaign keeps its Dexterity modifier.
+ * How a creature's initiative is settled in a campaign of `campaignSystem`,
+ * the one rule initiative.roll asks (the table in
+ * __tests__/fixtures/statBlockReadings.json holds every pair):
+ *
+ * - In a campaign with no system every creature rolls a plain d20, labelled
+ *   or not, as its Flexible characters do.
+ * - A package's own creature rule applies only in a campaign on that
+ *   package; anywhere else its creature rolls a plain d20, never a field's
+ *   number among rolls of a d20.
+ * - Otherwise a creature keeps the rule of the system its stat block is
+ *   read as (statBlockEntry) where that system's numbers are on the scale
+ *   of the campaign's (each entry's own `statBlockScale`), and rolls a
+ *   plain d20 where they are not: a Horror d100 creature's DEX is a place
+ *   in a percentile order, first in every fight among rolls of a d20. So a
+ *   5E creature in a Fantasy d20 campaign keeps its Dexterity modifier.
+ *
+ * Null rolls the plain d20.
  */
 export function creatureInitiativeIn(campaignSystem: string | null | undefined, statBlock: unknown): InitiativeResolution | null {
-  const read = statBlockEntry(campaignSystem, statBlock).rules;
-  if (read.statBlockScale !== systemEntry(campaignSystem).rules.statBlockScale) return null;
-  return read.statBlockInitiative(statBlock);
+  if (campaignSystem === null || campaignSystem === undefined || campaignSystem === '') return null;
+  const read = statBlockEntry(campaignSystem, statBlock);
+  if (read.kind === 'package' && read.id !== campaignSystem) return null;
+  if (read.rules.statBlockScale !== systemEntry(campaignSystem).rules.statBlockScale) return null;
+  return read.rules.statBlockInitiative(statBlock);
 }

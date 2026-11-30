@@ -30,7 +30,7 @@ Game systems and the game master's role are called by their current names throug
 
 - **Changes for scripts and integrations.** See [API changes in Unreleased](docs/api-changes/unreleased.md).
 
-- **A creature keeps the game system its stat block was made for.** In a Fantasy d20 or Horror d100 campaign, a creature from **Import 5E SRD** keeps its 5E stat block and editor, and **Roll...** with **Advantage** and **Disadvantage**. It rolls initiative from its Dexterity in a Fantasy d20 campaign or one with no game system, and a plain d20 in Horror d100. One made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
+- **A creature keeps the game system its stat block was made for.** In a Fantasy d20 or Horror d100 campaign, a creature from **Import 5E SRD** keeps its 5E stat block and editor, and **Roll...** with **Advantage** and **Disadvantage**. It rolls initiative from its Dexterity in a Fantasy d20 campaign, and a plain d20 in Horror d100. One made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
 
 ### Fixed
 

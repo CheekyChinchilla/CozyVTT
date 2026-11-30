@@ -1,21 +1,25 @@
 /**
  * What `initiative.roll` gives a creature's token, from the stat block the
- * server holds, by the rules of the game system the stat block is read as:
- * the one its label names, where the server holds it, and the campaign's
- * where it names none (a 5E stat block in a package campaign, where every
- * creature made before the package had creatures has no label).
+ * server holds, as creatureInitiativeIn (game-systems/registry.ts) settles
+ * it; the table in game-systems/__tests__/fixtures/statBlockReadings.json
+ * holds the rule for every pair, and these hold the live table to it.
  *
- * A Horror d100 creature is placed at its DEX with no dice, as a Horror d100
- * character is, and so is one whose stat block names no system, which was
- * made in its campaign; one with no DEX rolls a plain d20. 5E creatures
- * roll from their Dexterity, and Fantasy d20 creatures a plain d20. A
- * creature whose system rolls on another scale than its campaign's (each
- * system's statBlockScale) rolls a plain d20: a Horror d100 one anywhere
- * but a Horror d100 campaign, and any other in a Horror d100 campaign. A creature of an installed package is settled as
- * the package's `creatures.initiative` says, from the values its stat block
- * keeps: a roll with them in its placeholders (0 for one that gives no
- * whole number), a field's number, or the default roll, which a stat block
- * keeping no values rolls too.
+ * The stat block is read as the system its label names, where the server
+ * holds it, and as the campaign's where it names none (a 5E stat block in
+ * a package campaign, where every creature made before the package had
+ * creatures has no label). A creature keeps that system's rule where its
+ * numbers are on the campaign's scale (each system's statBlockScale): a
+ * Horror d100 creature is placed at its DEX with no dice in a Horror d100
+ * campaign, as a character is, and so is one whose stat block names no
+ * system there; 5E creatures roll from their Dexterity in a 5E, Fantasy
+ * d20 or package campaign; Fantasy d20 creatures roll a plain d20. A
+ * creature on the other scale rolls a plain d20: a Horror d100 one in any
+ * other campaign, and any other in a Horror d100 campaign. A creature of
+ * an installed package is settled as the package's `creatures.initiative`
+ * says only in a campaign on that package: a roll with its values in the
+ * placeholders, each rounded down, a field's number, or the default roll,
+ * which a stat block keeping no values, or values that give a placeholder
+ * no number, rolls too. Labelled with another package, it rolls a plain d20.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -284,10 +288,10 @@ describe("initiative.roll for a creature of an installed package", () => {
     expect(initiative).toBe(5);
   });
 
-  it("reads a stat block labelled with another installed package by that package's rule", async () => {
+  it('rolls a plain d20 for a stat block labelled with another installed package, never that package\'s field number', async () => {
     const { initiative, rolled } = await rollFor(PACKAGE_ROLL, 'package-other-package-block');
-    expect(rolled).toBeNull();
-    expect(initiative).toBe(65);
+    expect(rolled).toMatchObject({ expression: '1d20', result: 5 });
+    expect(initiative).toBe(5);
   });
 
   it('rolls an unlabelled stat block in a package campaign as a 5E one, from its Dexterity', async () => {
