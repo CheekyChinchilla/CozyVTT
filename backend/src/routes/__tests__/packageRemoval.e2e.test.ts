@@ -23,6 +23,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { withGmOnlyParts } from '../../__tests__/helpers/gmOnlyPackage';
 import { heldPackage } from '../../game-systems/registry';
+import { RETIRED_NOT_KEPT } from '../characters';
 import * as conversion from '../../game-systems/packageConversion';
 import { flexibleCharacterDataSchema } from '../../validators/game-systems/flexible.schema';
 import { STAT_BLOCK_LIMITS } from '../../validators/statBlockLimits';
@@ -544,6 +545,24 @@ describe('after the removal', () => {
     const saved = await gm.agent.put(`/api/character-templates/${at.templateId}`).send({ data: { ...(opened.body.data as Sheet), converted: forged } });
     expect(saved.status).toBe(200);
     expect((await prisma.characterTemplate.findUniqueOrThrow({ where: { id: at.templateId } })).data).toMatchObject({ converted: record });
+  });
+
+  it('a converted sheet keeps no values to discard: a discard answers as for a value not kept, whatever the sheet holds under that key', async () => {
+    const at = await scene();
+    expect((await remove(at.system, { confirmId: at.system })).status).toBe(200);
+    // A Flexible sheet keeps keys of its own, so a save may leave one where a package sheet keeps its record.
+    const kept = { motto: { label: 'Motto', value: 'Read the water first.', version: '1.0.0', retiredAt: '2026-11-28T10:00:00.000Z' } };
+    const characterData = (await prisma.character.findUniqueOrThrow({ where: { id: at.characterId } })).data as Sheet;
+    expect((await owner.agent.put(`/api/characters/${at.characterId}`).send({ data: { ...characterData, retired: kept } })).status).toBe(200);
+    const templateData = (await prisma.characterTemplate.findUniqueOrThrow({ where: { id: at.templateId } })).data as Sheet;
+    expect((await gm.agent.put(`/api/character-templates/${at.templateId}`).send({ data: { ...templateData, retired: kept } })).status).toBe(200);
+    const before = [await prisma.character.findUniqueOrThrow({ where: { id: at.characterId } }), await prisma.characterTemplate.findUniqueOrThrow({ where: { id: at.templateId } })];
+
+    for (const [member, path] of [[owner, `/api/characters/${at.characterId}`], [gm, `/api/characters/${at.characterId}`], [gm, `/api/character-templates/${at.templateId}`]] as const) {
+      const res = await member.agent.delete(`${path}/retired/motto`);
+      expect({ path, status: res.status, message: res.body.message }).toEqual({ path, status: 404, message: RETIRED_NOT_KEPT.message });
+    }
+    expect([await prisma.character.findUniqueOrThrow({ where: { id: at.characterId } }), await prisma.characterTemplate.findUniqueOrThrow({ where: { id: at.templateId } })]).toEqual(before);
   });
 
   it('a converted campaign plays as one with no system: a Flexible character joins it', async () => {

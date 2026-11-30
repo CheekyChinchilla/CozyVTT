@@ -856,7 +856,7 @@ Delete a character. Only the owner can delete.
 
 ### `DELETE /api/characters/:id/retired/:partId`
 
-Discard what a character on an installed game system keeps under `partId` in its values no longer on the sheet (`data.retired`), for good. Its owner (not as a spectator) and the GM of its campaign may; the GM's discard takes every value kept for that part, and the owner's leaves a value of a part only the GM reads. Anyone else, and a part with nothing kept, gets `404` "No such value is kept on this sheet."; a `partId` that cannot be a part's id gets `400`. The answer is `{ "message": "Value discarded", "character": … }`, the character as you read it with its new `updatedAt`, so a save sent with that `updatedAt` goes through. The campaign is sent `character.updated` as for a save.
+Discard what a character on an installed game system keeps under `partId` in its values no longer on the sheet (`data.retired`), for good. Its owner (not as a spectator) and the GM of its campaign may; the GM's discard takes every value kept for that part, and the owner's leaves a value of a part only the GM reads. Anyone else, a part with nothing kept, and a character not on an installed game system get `404` "No such value is kept on this sheet."; a `partId` that cannot be a part's id gets `400`. The answer is `{ "message": "Value discarded", "character": … }`, the character as you read it with its new `updatedAt`, so a save sent with that `updatedAt` goes through. The campaign is sent `character.updated` as for a save.
 
 ---
 

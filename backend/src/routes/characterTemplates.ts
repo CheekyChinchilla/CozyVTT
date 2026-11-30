@@ -559,10 +559,13 @@ router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRe
     if (sheetUnavailable(existing.gameSystem)) {
       return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
     }
+    // Only a package's sheet keeps values no longer on it, as for a character.
+    if (systemEntry(existing.gameSystem).kind !== 'package') return res.status(404).json(RETIRED_NOT_KEPT);
     const include = { createdBy: { select: AUTHOR_SELECT } } as const;
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${id} FOR UPDATE`;
-      const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id }, select: { data: true } });
+      const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
+      if (fresh.gameSystem !== existing.gameSystem) return null;
       const discarded = sheetWithoutRetiredEntry(fresh.data, partId, true);
       if (!discarded.found) return null;
       return tx.characterTemplate.update({ where: { id }, data: { data: toJson(discarded.sheet) }, include });

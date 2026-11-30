@@ -1068,11 +1068,17 @@ router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRe
       || (isGm && character.campaignId !== null && (await ownerStillIn(character.userId, character.campaignId))));
     if (!mayDiscard) return res.status(404).json(RETIRED_NOT_KEPT);
     if (sheetUnavailable(character.gameSystem)) return systemNotAvailable(res);
+    // Only a package's sheet keeps values no longer on it. A Flexible sheet,
+    // one converted from a removed package among them, may hold a key of the
+    // same name as a key of its own, which is not discarded here.
+    if (systemEntry(character.gameSystem).kind !== 'package') return res.status(404).json(RETIRED_NOT_KEPT);
 
     const withCampaign = { campaign: { select: { id: true, name: true } } } as const;
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
-      const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true } });
+      const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
+      // Converted meanwhile by the removal of its package: nothing is kept any more.
+      if (fresh.gameSystem !== character.gameSystem) return null;
       const discarded = sheetWithoutRetiredEntry(fresh.data, partId, isGm);
       if (!discarded.found) return null;
       return tx.character.update({ where: { id }, data: { data: toJson(discarded.sheet) }, include: withCampaign });

@@ -5683,8 +5683,10 @@ paths:
         discards the whole entry, its `earlier` values included; anyone
         else only the values they are sent, so a value of a part only the
         GM read stays, and an entry of such values alone is answered as one
-        not kept. Anyone who may not discard, and an entry not kept, is
-        answered 404 "No such value is kept on this sheet." alike. Made
+        not kept. Anyone who may not discard, an entry not kept, and a
+        character not on a package (a Flexible sheet keeps no such record,
+        whatever it holds under `retired`) are answered 404 "No such value
+        is kept on this sheet." alike. Made
         under the row's lock; the answer is the character as the caller
         reads it, with its new `updatedAt`, and the campaign is sent
         `character.updated` as for a save.
@@ -13180,9 +13182,10 @@ paths:
       description: >-
         Discards the whole entry of `partId` from a package template's
         `retired` record. The template's author, a user with the
-        `templateEditor` flag, or a platform ADMIN may; anyone else, and an
-        entry not kept, is answered 404 "No such value is kept on this
-        sheet." alike. A template keeps no value of the GM's. Made under the
+        `templateEditor` flag, or a platform ADMIN may; anyone else, an
+        entry not kept, and a template not on a package are answered 404
+        "No such value is kept on this sheet." alike. A template keeps no
+        value of the GM's. Made under the
         row's lock; the answer is the template as `GET` answers it, with its
         new `updatedAt`.
       operationId: discardCharacterTemplateRetired
