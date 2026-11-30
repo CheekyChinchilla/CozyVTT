@@ -499,12 +499,12 @@ After setting a token's image, you can save it back to the creature template so 
 
 ### Rolling for NPC Tokens
 
-Right-click an NPC token on the map (GM only), or its row in the initiative tracker, and choose **Roll...** to open the NPC roll picker. It surfaces every rollable option from the token's stat block:
+Right-click an NPC token on the map (GM only), or its row in the initiative tracker, and choose **Roll...** to open the NPC roll picker. It surfaces every rollable option from the token's stat block, the attacks and actions first, as they are what a fight reaches for, then the rest:
 
-- **Ability checks** — STR, DEX, CON, INT, WIS, CHA (1d20 + ability modifier)
-- **Saving throws** — all six saves. A proficient save is marked ●, an expert one ◆
-- **Skills** — the skills the stat block records a bonus for, each labelled with the ability it uses. Anything else is covered by the ability checks above
 - **Combat** — attack rolls (`+N to hit` parsed from action descriptions) and damage rolls (every `XdY+Z` expression extracted from each action)
+- **Saving throws** — all six saves. A proficient save is marked ●, an expert one ◆
+- **Skills** — the skills the stat block records a bonus for, each labelled with the ability it uses. Anything else is covered by the ability checks below
+- **Ability checks** — STR, DEX, CON, INT, WIS, CHA (1d20 + ability modifier)
 
 **The creature's game system** is the one its stat block was made for, and it decides the rolls and the roll mode the picker offers. A stat block you make in a campaign is that campaign's game system's, and editing a creature keeps the game system its stat block already names; a creature from **Import 5E SRD** is a 5E one in every campaign, so in a Horror d100 or Fantasy d20 campaign it still offers its 5E rolls with **Advantage** and **Disadvantage**. A stat block that names no game system is the campaign's, and 5E in a campaign with no game system. In a campaign of a game system your administrator installed, a creature is that game system's only when its stat block names it, as every creature made in its editor does; one that names no game system, made there before the game system described its creatures, is a 5E one, and so is a 5E creature from **Import 5E SRD**. One made for a game system that is not available here offers nothing to roll from its stat block, only the custom roll.
 

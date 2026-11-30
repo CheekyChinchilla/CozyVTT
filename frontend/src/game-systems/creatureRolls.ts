@@ -11,7 +11,7 @@
 
 import type { NpcStatBlock } from '@/types';
 import { GameSystem } from '@/types/gameSystem';
-import type { CharacterRolls } from '@/utils/characterRolls';
+import type { CharacterRolls, RollOption } from '@/utils/characterRolls';
 import type { RollMode } from '@/utils/rollModes';
 import { fantasyD20NpcRolls, fifthEditionNpcRolls, horrorD100NpcRolls, noNpcRolls } from '@/utils/npcRolls';
 import { creatureSheetDefinition } from '@/utils/rules/packageCreatures';
@@ -48,6 +48,35 @@ export function creatureRolls(reading: StatBlockReading, statBlock: NpcStatBlock
   if (reading.kind === 'notHeld') return noNpcRolls();
   const creature = creatureSheetDefinition(reading.entry.definition);
   return creature === null ? noNpcRolls() : packageCharacterRolls(creature, reading.entry.creatureSheet, statBlock.values, true);
+}
+
+/** A heading of the Roll list and the rolls under it. */
+export interface CreatureRollSection {
+  title: string;
+  rolls: RollOption[];
+}
+
+/**
+ * The sections of a creature's Roll list in the order it shows them: the
+ * attacks and actions first, as they are what a GM in a fight reaches for,
+ * then the saves, the skills and the rest (the system's own name for its
+ * abilities, the hit dice, and a package's groups in its sheet's order).
+ * A section with no rolls is left out; the rolls are those of
+ * `creatureRolls`, none added or taken away.
+ */
+export function creatureRollSections(reading: StatBlockReading, rolls: CharacterRolls): CreatureRollSection[] {
+  const sections: CreatureRollSection[] = [
+    { title: 'Combat', rolls: rolls.combat },
+    { title: 'Saving Throws', rolls: rolls.savingThrows },
+    { title: 'Skills', rolls: rolls.skills },
+    { title: creatureRollEntry(reading).abilitiesTitle, rolls: rolls.abilities },
+    // Always empty for a creature, as a stat block has no pool to spend, but
+    // listed so a creature's list and a character's name the same categories.
+    { title: 'Hit Dice', rolls: rolls.hitDice },
+    // An installed package's creature rolls, under its sections' titles.
+    ...(rolls.groups ?? []),
+  ];
+  return sections.filter((section) => section.rolls.length > 0);
 }
 
 /**
