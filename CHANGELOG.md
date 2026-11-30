@@ -14,7 +14,7 @@ Game systems and the game master's role are called by their current names throug
 
 ### Added
 
-- **Administrators can add game systems from package files.** In the Admin Panel's **Game Systems** tab, **Preview** shows a package's sheet, from its file or a campaign archive carrying it, before **Import**; **Disable**, **Update** and **Remove** manage it later. GMs run campaigns and creatures on it, and their archives import only where it is installed; players make characters from its starting sheets. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **Administrators can add game systems from package files.** The Admin Panel's **Game Systems** tab previews a package, from its file or a campaign archive carrying it, before **Import**, and can **Disable**, **Update** or **Remove** it. GMs run campaigns on it, whose archives import only where it is installed and enabled; players make characters from it. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
 - **An update of a game system package keeps every value its new version has no place for.** Each is listed under **Values no longer on the sheet** at the foot of the character's sheet, for its owner and the GM, who can discard one they no longer need, and goes back into its field if a later version gives the field back. A sheet left open in an editor during the update lists, when saved, anything typed into a field the new version took away. **Restore version** in the **Game Systems** tab puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
