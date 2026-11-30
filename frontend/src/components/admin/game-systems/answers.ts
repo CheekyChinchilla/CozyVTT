@@ -10,7 +10,7 @@
 
 import { apiErrorMessage } from '@/utils/errors';
 import type {
-  CreaturePartsReport, OverLimitSheet, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved,
+  CreaturePartsReport, CreaturePlace, OverLimitSheet, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved,
   RemovalCounts, RetiredValueCounts, SheetValueMoves, StoredShapeChange,
 } from '@/types/adminGameSystems';
 
@@ -23,6 +23,8 @@ export interface GameSystemRefusal {
   changes: PackageChangeReport | null;
   sheets: { characters: number; characterTemplates: number } | null;
   creatures: CreaturesOnSystem | null;
+  /** Where the first of the creatures an update was refused for are; empty where the answer names none. */
+  creaturePlaces: CreaturePlace[];
   /** What the update would have done to the sheets' values, sent where a sheet's record past its limit held it back. */
   retiredValues: RetiredValueCounts | null;
   /** What is on a system whose removal was refused, as GET .../removal counts it. */
@@ -139,6 +141,25 @@ export function readCreaturesOnSystem(value: Record<string, unknown>): Creatures
   return isCount(creatures) && isCount(tokenTemplates) && isCount(creatureTokens) ? { creatures, tokenTemplates, creatureTokens } : null;
 }
 
+/** The most of the creatures an update was refused for that an answer names (the server's CREATURE_PLACES_LISTED). */
+export const CREATURE_PLACES_SHOWN = 20;
+
+const CREATURE_KINDS: readonly CreaturePlace['kind'][] = ['creature', 'tokenTemplate', 'token'];
+
+function readCreaturePlace(value: unknown): CreaturePlace | null {
+  if (!isRecord(value) || !isText(value.name)) return null;
+  const kind = CREATURE_KINDS.find((known) => known === value.kind);
+  if (kind === undefined) return null;
+  const { campaign } = value;
+  if (campaign === null) return { kind, name: value.name, campaign: null };
+  return isRecord(campaign) && isText(campaign.id) && isText(campaign.name) ? { kind, name: value.name, campaign: { id: campaign.id, name: campaign.name } } : null;
+}
+
+/** Where the creatures an answer names are, at most CREATURE_PLACES_SHOWN of them; none where it names none shaped as the server writes them. */
+export function readCreaturePlaces(value: unknown): CreaturePlace[] {
+  return list(value).slice(0, CREATURE_PLACES_SHOWN).flatMap((place) => readCreaturePlace(place) ?? []);
+}
+
 function readMoves(value: unknown): SheetValueMoves | null {
   if (!isRecord(value)) return null;
   const { moved, back } = value;
@@ -187,6 +208,7 @@ export function readRefusal(err: unknown, fallback: string): GameSystemRefusal {
     changes: readChangeReport(data.changes),
     sheets: isCount(characters) && isCount(characterTemplates) ? { characters, characterTemplates } : null,
     creatures: readCreaturesOnSystem(data),
+    creaturePlaces: readCreaturePlaces(data.creaturePlaces),
     retiredValues: readRetiredValues(data.retiredValues),
     removal: readRemovalCounts(data.counts),
   };

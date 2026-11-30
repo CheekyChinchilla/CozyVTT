@@ -16571,7 +16571,8 @@ components:
         and it would alter what they hold ("This update takes away or
         changes parts of a creature that creatures, token templates or
         tokens with this game system's stat blocks may hold values for.
-        Nothing was changed."); or the installed package cannot be read, so
+        Nothing was changed.", with `creaturePlaces`, where the first 20 of
+        them are); or the installed package cannot be read, so
         the two cannot be compared (`changes: null`, "The installed package
         cannot be read, so what this update would change for the characters,
         templates and creatures on this game system cannot be worked out.
@@ -16613,6 +16614,32 @@ components:
                 allOf:
                   - $ref: '#/components/schemas/GameSystemRetiredValueCounts'
                 nullable: true
+              creaturePlaces:
+                type: array
+                maxItems: 20
+                description: >-
+                  Sent with the creature parts' refusal alone: the first 20
+                  of the creature templates, token templates and tokens
+                  counted, in that order.
+                items:
+                  type: object
+                  required: [kind, name, campaign]
+                  properties:
+                    kind:
+                      type: string
+                      enum: [creature, tokenTemplate, token]
+                    name:
+                      type: string
+                    campaign:
+                      type: object
+                      nullable: true
+                      description: Null for a creature template of no campaign.
+                      required: [id, name]
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
           example:
             error: Conflict
             message: This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.
