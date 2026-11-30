@@ -36,7 +36,7 @@ import { tokenControllerStanding } from '@/utils/tokenCopy';
 import { creatureTemporaryHpShown } from '@/utils/temporaryHp';
 import api from '@/services/api';
 import { useGameStore } from '@/stores/gameStore';
-import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset } from '@/types';
+import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset, GameSystemChangedBroadcast } from '@/types';
 import { TokenType, TokenDisposition, AssetType, AssetScope } from '@/types';
 import { StatBlockViewer, StatBlockEditor } from './npc-stat-blocks';
 import { blankStatBlock } from './npc-stat-blocks/creatureModel';
@@ -52,6 +52,9 @@ import { extractAssetId } from '@/utils/assetUrl';
 
 /** How long typing in the stat block pauses before it is saved. */
 const STAT_BLOCK_SAVE_DELAY_MS = 750;
+
+/** What the editor says when a change to the game system drops a stat block change still waiting to be saved. */
+export const STAT_BLOCK_CHANGE_DROPPED = 'The game system was changed while you were editing this stat block, so your last change was not saved. It now shows the stat block as the change left it: check your change there.';
 
 // ============================================
 // Constants
@@ -343,6 +346,27 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
   // Closing the editor, or opening it on another token, saves what is waiting.
   useEffect(() => flushStatBlock, [token.id, flushStatBlock]);
+
+  // An administrator changed the campaign's game system, and the table reads
+  // the token again as the change left it (CampaignContext): an update may
+  // have written values its new version has no place for into the notes. A
+  // stat block change still waiting to be saved was typed on the stat block
+  // before that, and saving it would write it back over the notes, so it is
+  // dropped and the GM is told.
+  useEffect(() => {
+    if (!socket) return;
+    const handleSystemChanged = (data: GameSystemChangedBroadcast) => {
+      if (data?.campaignId !== campaignId || pendingStatBlock.current === null) return;
+      dropPendingStatBlock();
+      statBlockEdits.current += 1;
+      setStatBlockDraft(null);
+      showToast(STAT_BLOCK_CHANGE_DROPPED, 'warning');
+    };
+    socket.on('gameSystem.changed', handleSystemChanged);
+    return () => {
+      socket.off('gameSystem.changed', handleSystemChanged);
+    };
+  }, [socket, campaignId, dropPendingStatBlock, showToast]);
 
   const handleCreateStatBlock = useCallback(async () => {
     const newBlock = blankStatBlock(campaignSystem);
