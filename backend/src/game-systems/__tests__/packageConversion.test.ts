@@ -24,7 +24,7 @@ import { MAX_REQUEST_BODY_BYTES } from '../../middleware/bodyParsers';
 import { gmOnlyPackageEntry, GM_ONLY_VALUES, gmOnlySheet } from '../../__tests__/helpers/gmOnlyPackage';
 import { largestPackage, largestSheet } from '../../__tests__/helpers/largestPackageSheet';
 import {
-  CONVERTED_SHEET_BYTES_MAX, creatureAsNoSystem, gmNotesFor, sheetToFlexible, type ConvertedRecord, type FlexibleConversion,
+  CONVERTED_SHEET_BYTES_MAX, creatureAsNoSystem, furtherSheets, gmNotesFor, sheetToFlexible, type ConversionOptions, type ConvertedRecord, type FlexibleConversion,
 } from '../packageConversion';
 
 type Json = { [key: string]: JsonValue };
@@ -48,12 +48,12 @@ const record = (entry: PackageSystemEntry = example): ConvertedRecord => ({
   convertedAt: '2026-11-29T12:00:00.000Z',
 });
 
-const asCharacter = { keepPlayerName: true } as const;
+const asCharacter = { keepPlayerName: true, inCampaign: true } as const;
 
-/** The conversion, which the test expects to fit. */
-function converted(entry: PackageSystemEntry, data: unknown, options: { keepPlayerName: boolean } = asCharacter): Extract<FlexibleConversion, { ok: true }> {
+/** The conversion, which the test expects to fit whole on the Flexible sheet. */
+function converted(entry: PackageSystemEntry, data: unknown, options: ConversionOptions = asCharacter): FlexibleConversion {
   const result = sheetToFlexible(entry, data, record(entry), options);
-  if (!result.ok) throw new Error('the sheet did not fit a Flexible sheet');
+  if (result.rest !== '' || result.every) throw new Error('the sheet did not fit a Flexible sheet whole');
   return result;
 }
 
@@ -159,7 +159,7 @@ describe('a sheet of a package, as a Flexible sheet', () => {
   });
 
   it('keeps the player\'s name for a character and leaves it out for a template', () => {
-    expect(converted(example, filled, { keepPlayerName: false }).sheet).not.toHaveProperty('playerName');
+    expect(converted(example, filled, { keepPlayerName: false, inCampaign: false }).sheet).not.toHaveProperty('playerName');
     expect(converted(example, filled).sheet.playerName).toBe('Ines');
   });
 
@@ -177,8 +177,8 @@ describe('a sheet of a package, as a Flexible sheet', () => {
   it('never throws, for a sheet that is no sheet or holds keys every object has', () => {
     for (const data of [null, undefined, 'a sheet', 42, [], [{ name: 'x' }], JSON.parse('{"__proto__": {"name": "x"}, "constructor": 1, "name": "Proto"}') as unknown]) {
       const result = sheetToFlexible(example, data, record(), asCharacter);
-      expect(result.ok).toBe(true);
-      if (result.ok) expect(flexibleCharacterDataSchema.safeParse(result.sheet).success).toBe(true);
+      expect(result.rest).toBe('');
+      expect(flexibleCharacterDataSchema.safeParse(result.sheet).success).toBe(true);
     }
   });
 });
@@ -390,16 +390,173 @@ describe('the size of a converted sheet', () => {
   });
 });
 
-describe('a sheet larger than a Flexible sheet can hold', () => {
-  it('is answered as one that does not fit, never cut', () => {
-    const entry = entryOf((pkg) => {
-      put(pkg, 'sheet.sections', [{ id: 'identity', type: 'group', title: 'Identity', fields: [{ id: 'name', label: 'Name', type: 'text' }, { id: 'aside', label: 'Aside', type: 'longtext' }] }]);
-      for (let index = 0; index < 99; index++) push(pkg, 'sheet.sections', { id: `x${index}`, type: 'longtext', title: `Text ${index}` });
-      for (const key of ['table', 'presets']) drop(pkg, key);
+/** Every text a converted sheet shows, its sections' values one after another. */
+const sheetText = (sheet: FlexibleCharacterData): string =>
+  (sheet.sections ?? []).map((section) => (section.type === 'text' ? section.value : JSON.stringify(section))).join('\n');
+
+/** How many times `needle` is in `text`. */
+const timesIn = (text: string, needle: string): number => text.split(needle).length - 1;
+
+/** A sheet as a Flexible sheet holds it, within its limits and what a save may send. */
+function expectWithinLimits(sheet: FlexibleCharacterData): void {
+  expect(flexibleCharacterDataSchema.safeParse(sheet).data).toEqual(sheet);
+  expect((sheet.sections ?? []).length).toBeLessThanOrEqual(FLEXIBLE_MAX_SECTIONS);
+  expect(bytes(sheet)).toBeLessThanOrEqual(CONVERTED_SHEET_BYTES_MAX);
+}
+
+describe('a sheet whose choices sit under labels much longer than their ids', () => {
+  /**
+   * A package the reader accepts with a free table of 50 choice columns,
+   * each choice stored as a one-letter id under a label of 200 characters,
+   * and a sheet of 900 rows of them: about 453 KB as a request, and a
+   * sheet the package stores, whose labels written out come to some 9 MB.
+   */
+  const LABEL = (column: number): string => `Choice of column ${column} `.padEnd(200, '.');
+  const choices = entryOf((pkg) => {
+    push(pkg, 'sheet.sections', {
+      id: 'picks', type: 'table', title: 'Picks', rows: 'free',
+      columns: Array.from({ length: 50 }, (_, column) => ({ id: `c${column}`, label: `Col ${column}`, type: 'select', options: [{ id: 'a', label: LABEL(column) }, { id: 'b', label: 'Unused' }] })),
     });
-    const data: Json = { name: 'Big', aside: 'a'.repeat(SHEET_LONG_TEXT_MAX) };
-    for (let index = 0; index < 99; index++) data[`x${index}`] = 'b'.repeat(SHEET_LONG_TEXT_MAX);
-    expect(sheetToFlexible(entry, data, record(entry), asCharacter)).toEqual({ ok: false });
+  });
+  const rows = Array.from({ length: 900 }, (_, row): Json => {
+    const cells: Json = { id: `r${row}` };
+    for (let column = 0; column < 50; column++) cells[`c${column}`] = 'a';
+    return cells;
+  });
+  const data: Json = { ...filled, picks: rows };
+
+  it('is a sheet the package stores, within a request\'s body', () => {
+    expect(bytes({ data })).toBeGreaterThan(450_000);
+    expect(bytes({ data })).toBeLessThanOrEqual(MAX_REQUEST_BODY_BYTES);
+    expect(buildSheetSchema(choices.definition).safeParse(data).success).toBe(true);
+  });
+
+  it('fits whole with each choice written as its id and each label once, in a legend', () => {
+    const result = sheetToFlexible(choices, data, record(choices), asCharacter);
+    expect(result.rest).toBe('');
+    expectWithinLimits(result.sheet);
+    const sections = result.sheet.sections ?? [];
+    const legend = sections.find((section) => section.id === 'choice-labels');
+    expect(legend).toMatchObject({ title: 'Choices', type: 'text' });
+    const text = sheetText(result.sheet);
+    for (let column = 0; column < 50; column++) {
+      expect(timesIn(text, LABEL(column))).toBe(1);
+      expect(legend?.type === 'text' && legend.value.includes(`Picks, Col ${column}: a = ${LABEL(column)}`)).toBe(true);
+    }
+    // Only the choices the sheet holds are in the legend.
+    expect(text).not.toContain('Unused');
+    // Every row is kept.
+    expect(timesIn(JSON.stringify(sections.filter((section) => section.id !== 'choice-labels')), '"a"')).toBeGreaterThanOrEqual(900 * 50);
+    // The GM's values stay apart.
+    expect(result.gmOnly.text).toContain('Secretly a smuggler');
+    expect(text).not.toContain('Secretly a smuggler');
+  });
+
+  it('writes choices by their labels wherever that fits', () => {
+    const few = { ...data, picks: rows.slice(0, 3) };
+    const result = sheetToFlexible(choices, few, record(choices), asCharacter);
+    expect((result.sheet.sections ?? []).some((section) => section.id === 'choice-labels')).toBe(false);
+    expect(timesIn(sheetText(result.sheet), LABEL(0))).toBe(3);
+  });
+});
+
+describe('a sheet larger than a Flexible sheet can hold', () => {
+  /** A hundred long texts at their limit: no way of writing them fits one Flexible sheet. */
+  const entry = entryOf((pkg) => {
+    put(pkg, 'sheet.sections', [{ id: 'identity', type: 'group', title: 'Identity', fields: [{ id: 'name', label: 'Name', type: 'text' }, { id: 'aside', label: 'Aside', type: 'longtext' }] }]);
+    for (let index = 0; index < 99; index++) push(pkg, 'sheet.sections', { id: `x${index}`, type: 'longtext', title: `Text ${index}` });
+    for (const key of ['table', 'presets']) drop(pkg, key);
+  });
+  const big: Json = { name: 'Big', aside: 'q'.repeat(SHEET_LONG_TEXT_MAX) };
+  for (let index = 0; index < 99; index++) big[`x${index}`] = 'z'.repeat(SHEET_LONG_TEXT_MAX);
+
+  it('keeps what fits within the limits and answers the rest whole, saying where it goes; nothing is cut', () => {
+    const result = sheetToFlexible(entry, big, record(entry), asCharacter);
+    expect(result.every).toBe(false);
+    expectWithinLimits(result.sheet);
+    const sections = result.sheet.sections ?? [];
+    expect(sections[sections.length - 1]).toEqual({
+      id: 'rest-of-sheet', title: 'The rest of this sheet', type: 'text',
+      value: "This sheet held more than a Flexible sheet can when the game system Brine & Bellows was removed from this server. The campaign's GM keeps the rest of it in a personal note titled with this character's name.",
+    });
+    const all = `${sheetText(result.sheet)}${result.rest}`;
+    expect(timesIn(all, 'q')).toBe(SHEET_LONG_TEXT_MAX);
+    expect(timesIn(all, 'z')).toBe(99 * SHEET_LONG_TEXT_MAX);
+  });
+
+  it('says the rest is on further sheets for a character in no campaign or a template, and they hold it all within the limits, named as the rest', () => {
+    const result = sheetToFlexible(entry, big, record(entry), { keepPlayerName: false, inCampaign: false });
+    const sections = result.sheet.sections ?? [];
+    expect(sections[sections.length - 1]).toMatchObject({ id: 'rest-of-sheet', value: expect.stringContaining('The rest of it is on further sheets named after this one, "(rest of the sheet, part 2)" and on.') });
+    const further = furtherSheets({ name: 'Big', text: result.rest, record: record(entry) });
+    expect(further.length).toBeGreaterThan(8);
+    expect(further.map((each) => each.name).slice(0, 2)).toEqual(['Big (rest of the sheet, part 2)', 'Big (rest of the sheet, part 3)']);
+    for (const each of further) expectWithinLimits(each.sheet);
+    expect(further[0].sheet.sections?.[0]).toMatchObject({
+      title: 'Part 2 of Big',
+      value: 'This sheet holds part 2 of the sheet Big, which held more than a Flexible sheet can when the game system Brine & Bellows was removed from this server.',
+    });
+    const all = [sheetText(result.sheet), ...further.map((each) => sheetText(each.sheet))].join('');
+    expect(timesIn(all, 'z')).toBe(99 * SHEET_LONG_TEXT_MAX);
+  });
+
+  it('gives the campaign GM the rest in notes within a note\'s limits, saying they are values the player could read', () => {
+    const result = sheetToFlexible(entry, big, record(entry), asCharacter);
+    const notes = gmNotesFor({ characterName: 'Big', packageName: 'Brine & Bellows', version: '1.0.0', date: new Date('2026-11-30T00:00:00Z'), text: result.rest, kind: 'rest' });
+    expect(notes[0].title).toBe('Big (Brine & Bellows), rest of the sheet');
+    expect(notes[1].title).toBe('Big (Brine & Bellows), rest of the sheet, part 2');
+    expect(notes[0].content.startsWith("The rest of Big's sheet, which held more than a Flexible sheet can when the game system Brine & Bellows 1.0.0 was removed from this server on 2026-11-30. These are values its player could read on the sheet; none of them was the GM's alone.\n\n")).toBe(true);
+    for (const note of notes) {
+      expect(note.title.length).toBeLessThanOrEqual(MAX_NOTE_TITLE_LENGTH);
+      expect(note.content.length).toBeLessThanOrEqual(MAX_NOTE_CONTENT_LENGTH);
+    }
+    const kept = `${sheetText(result.sheet)}${notes.map((note) => note.content).join('')}`;
+    expect(timesIn(kept, 'z')).toBe(99 * SHEET_LONG_TEXT_MAX);
+  });
+
+  it('with a full record of values no longer on the sheet keeps every one of them, on the sheet or in the rest', () => {
+    const retired: Json = {};
+    const markers: string[] = [];
+    for (let index = 0; bytes(retired) < 1_000_000; index++) {
+      const marker = `Retired${7_300_000 + index}`;
+      markers.push(marker);
+      retired[`old_${index}`] = { label: `Old part ${index}`, value: `${marker} `.padEnd(50_000, 'r'), version: '0.9.0', retiredAt: '2026-11-28T10:00:00.000Z' };
+    }
+    const result = sheetToFlexible(example, { ...filled, story: '§'.repeat(SHEET_LONG_TEXT_MAX), retired }, record(), asCharacter);
+    expectWithinLimits(result.sheet);
+    expect(result.rest).not.toBe('');
+    const all = `${sheetText(result.sheet)}\n${result.rest}`;
+    expect(markers.filter((marker) => !all.includes(marker))).toEqual([]);
+    expect(timesIn(all, '§')).toBe(SHEET_LONG_TEXT_MAX);
+  });
+});
+
+describe('a sheet its definition fails to convert', () => {
+  const failing: PackageSystemEntry = { ...gmOnlyPackageEntry(), sheet: { ...gmOnlyPackageEntry().sheet, over: () => { throw new Error('a fault of the server'); } } };
+  const data = gmOnlySheet();
+
+  it('is converted by the sheet alone: in a campaign, every value goes to the GM and the sheet says so', () => {
+    const result = sheetToFlexible(failing, data, record(failing), asCharacter);
+    expect(result.every).toBe(true);
+    expect(result.rest).toBe('');
+    expect(result.sheet.sections).toEqual([{
+      id: 'values-with-gm', title: 'Values of this sheet', type: 'text',
+      value: "This sheet could not be converted part by part when the game system Brine & Bellows was removed from this server, so which of its values only the GM reads could not be told. The campaign's GM keeps every value of it in a personal note titled with this character's name.",
+    }]);
+    for (const value of ['Maren Tolk', 'Born on the tide flats', 'Skeleton key', 'harbour master']) expect(result.gmOnly.text).toContain(value);
+  });
+
+  it('elsewhere keeps its values as text, labelled by their keys, but for the parts the definition marks for the GM', () => {
+    const result = sheetToFlexible(failing, data, record(failing), { keepPlayerName: false, inCampaign: false });
+    expect(result.every).toBe(false);
+    const open = JSON.stringify(result.sheet);
+    expect(open).toContain('name: Maren Tolk');
+    expect(open).toContain('story: Born on the tide flats');
+    for (const value of ['Skeleton key', 'harbour master']) {
+      expect(open).not.toContain(value);
+      expect(result.gmOnly.text).toContain(value);
+    }
+    expect(result.gmOnly.values).toBe(3);
   });
 });
 

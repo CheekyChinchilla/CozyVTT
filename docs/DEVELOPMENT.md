@@ -951,6 +951,29 @@ tagged, rehearse exactly that:
 Take the rehearsal down afterwards with `docker compose down -v` in that
 checkout, which deletes its database, and `git worktree remove`.
 
+### Changing the package format
+
+An installed game system package is kept in its row as the reader accepted
+it, and read again (`readStoredPackage`) every time the server starts. A row
+the reader refuses leaves its package out of the registry, and every
+character and template on it is sent empty to everyone but the GM until an
+administrator updates or removes it. Both go ahead without the old
+definition: an update moves each value the new version has no place for to
+the sheet's values no longer on the sheet under its stored key, and a
+removal converts by the sheets alone. That keeps nobody stuck, but labels
+and the GM's parts are lost to the comparison, so a release must never make
+the reader refuse what an earlier release stored.
+
+`backend/src/validators/systemPackage/__fixtures__/storedPackage-1.8.0.json`
+is a package as 1.8.0 stored it, in canonical form, and `readStored.test.ts`
+reads it and builds its registry entry. A change to the format, a new
+`cozyVttPackage` number, or a check the reader makes more strictly keeps that
+test passing: the reader goes on accepting the older form (reading a missing
+key as the old default, for example), or a migration rewrites the stored
+rows into the new form in the same release. Never edit the fixture to make
+the test pass; add one for the new format beside it when the format number
+changes.
+
 ---
 
 ## Code Style

@@ -12,6 +12,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import type {
   CreaturePartsReport, CreaturePlace, OverLimitSheet, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved,
   RemovalCounts, RetiredValueCounts, SheetValueMoves, StoredShapeChange,
+  HeavyAccount,
 } from '@/types/adminGameSystems';
 
 /** The most issues a refusal lists (the server's PACKAGE_ISSUES_LISTED). */
@@ -29,6 +30,8 @@ export interface GameSystemRefusal {
   retiredValues: RetiredValueCounts | null;
   /** What is on a system whose removal was refused, as GET .../removal counts it. */
   removal: RemovalCounts | null;
+  /** Who holds the most on the package, sent with a change or a preview that ran out of time; empty where the answer names none. */
+  heaviestAccounts: HeavyAccount[];
 }
 
 /** The creatures, token templates and tokens whose stat block names a system, which an update that changes a creature's stored shape is held back by. */
@@ -191,14 +194,30 @@ export function readRetiredValues(value: unknown): RetiredValueCounts | null {
 /** A removal's counts as sent, or null where any is missing or is no count. The answer is typed whole, so a count added to RemovalCounts must be read here. */
 export function readRemovalCounts(value: unknown): RemovalCounts | null {
   if (!isRecord(value)) return null;
-  const { campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut, tooLarge } = value;
+  const {
+    campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut,
+    restToGmNotes, restToFurtherSheets, everyValueToGmNotes, notesCreated, furtherCharactersCreated, furtherTemplatesCreated,
+  } = value;
   return isCount(campaigns) && isCount(characters) && isCount(characterTemplates) && isCount(creatureTemplates) && isCount(tokenTemplates)
-    && isCount(tokens) && isCount(gmOnlyToNotes) && isCount(gmOnlyDropped) && isCount(creatureValuesCut) && isCount(tooLarge)
-    ? { campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut, tooLarge }
+    && isCount(tokens) && isCount(gmOnlyToNotes) && isCount(gmOnlyDropped) && isCount(creatureValuesCut)
+    && isCount(restToGmNotes) && isCount(restToFurtherSheets) && isCount(everyValueToGmNotes)
+    && isCount(notesCreated) && isCount(furtherCharactersCreated) && isCount(furtherTemplatesCreated)
+    ? {
+      campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut,
+      restToGmNotes, restToFurtherSheets, everyValueToGmNotes, notesCreated, furtherCharactersCreated, furtherTemplatesCreated,
+    }
     : null;
 }
 
 /** What a refusal carries; `fallback` is the message when it carries none (the request never reached the server). */
+/** The accounts a timed-out answer names, each as the server writes one; any other entry left out. */
+function readHeavyAccounts(value: unknown): HeavyAccount[] {
+  return (Array.isArray(value) ? value : []).flatMap((entry: unknown) =>
+    isRecord(entry) && isText(entry.displayName) && isText(entry.email) && isCount(entry.sheets) && isCount(entry.bytes)
+      ? [{ displayName: entry.displayName, email: entry.email, sheets: entry.sheets, bytes: entry.bytes }]
+      : []);
+}
+
 export function readRefusal(err: unknown, fallback: string): GameSystemRefusal {
   const data = body(err);
   const { characters, characterTemplates } = data;
@@ -211,5 +230,6 @@ export function readRefusal(err: unknown, fallback: string): GameSystemRefusal {
     creaturePlaces: readCreaturePlaces(data.creaturePlaces),
     retiredValues: readRetiredValues(data.retiredValues),
     removal: readRemovalCounts(data.counts),
+    heaviestAccounts: readHeavyAccounts(data.heaviestAccounts),
   };
 }

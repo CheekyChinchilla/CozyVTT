@@ -248,7 +248,13 @@ import { HorrorD100SheetSchema } from '../validators/game-systems/horrorD100Shee
 import { PACKAGE_FIELD_ID_PATTERN, PACKAGE_NUMBER_MAX } from '../validators/game-systems/sheetLimits';
 import { PACKAGE_ISSUES_LISTED } from '../validators/systemPackage';
 import { PACKAGE_RESERVED_IDS } from '../validators/systemPackage/schema';
-import { BUNDLED_PROXY_ANSWER_MS, REPLACING_TRANSACTION } from '../services/installedGameSystems';
+import { readStoredPackage } from '../validators/systemPackage/read';
+import { exampleCopy } from '../validators/systemPackage/__fixtures__/refused/cases';
+import { withGmOnlyParts } from './helpers/gmOnlyPackage';
+import { openPartIds, provenOpenPartIds } from '../game-systems/gmOnlyMarks';
+import {
+  BUNDLED_PROXY_ANSWER_MS, HEAVIEST_ACCOUNTS_TRANSACTION, PACKAGE_FILE_READ_MS, REPLACING_LOCK_WAIT_MS, REPLACING_TRANSACTION,
+} from '../services/installedGameSystems';
 import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX } from '../utils/rules/packageSheet';
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
@@ -1525,7 +1531,7 @@ describe('what the administrator\'s game system routes answer, as the server wri
     expect(interfaceFields(client, name)).toEqual(interfaceFields(changes, name));
   });
 
-  it.each(['GameSystemCounts', 'InstalledComparison'])('%s has the same fields on both sides', (name) => {
+  it.each(['GameSystemCounts', 'InstalledComparison', 'HeavyAccount'])('%s has the same fields on both sides', (name) => {
     expect(interfaceFields(client, name)).toEqual(interfaceFields(service, name));
   });
 
@@ -1829,12 +1835,35 @@ describe('a game system package taken out of a campaign archive', () => {
   });
 });
 
+describe('which parts of a package everyone reads, read from its definition and from a stored one the reader refuses', () => {
+  // game-systems/gmOnlyMarks.ts reads the same fact twice: from the definition as read, and from the stored JSON alone.
+  const stored = JSON.parse(read('backend/src/validators/systemPackage/__fixtures__/storedPackage-1.8.0.json')) as unknown;
+  const withGmOnly = exampleCopy();
+  withGmOnlyParts(withGmOnly);
+  it.each([
+    ['the package as 1.8.0 stored it', stored],
+    ['the example package', JSON.parse(JSON.stringify(exampleCopy())) as unknown],
+    ['the example with parts for the GM of every kind', JSON.parse(JSON.stringify(withGmOnly)) as unknown],
+  ])('%s: the parts the stored JSON proves open are those the reader finds open', (_name, raw) => {
+    const readBack = readStoredPackage(raw);
+    if (!readBack.ok) throw new Error('refused');
+    expect([...provenOpenPartIds(raw)].sort()).toEqual([...openPartIds(readBack.definition)].sort());
+    expect([...provenOpenPartIds(raw)].length).toBeGreaterThan(0);
+  });
+});
+
 describe('an update, a restore or a removal of a game system package', () => {
   const UPDATE = '/api/admin/game-systems/brine-and-bellows';
 
-  it('ends, waiting for a connection included, at least ten seconds before nginx stops waiting for the answer', () => {
+  it('ends, on its slowest path, at least two seconds before nginx stops waiting for the answer', () => {
     const proxy = proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), UPDATE));
-    expect(REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + 10_000).toBeLessThanOrEqual(proxy);
+    // An update or a preview of a file: the file read and checked, the wait for a connection, the walk to its deadline
+    // (services/walkPace.ts, checked after each row) and a statement still waiting on a lock then. A restore and a
+    // removal read no file, and every preview reads in a transaction of the same time.
+    // One that ran out of time then counts who holds the most on the package before it answers.
+    const slowest = PACKAGE_FILE_READ_MS + REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + REPLACING_LOCK_WAIT_MS
+      + HEAVIEST_ACCOUNTS_TRANSACTION.maxWait + HEAVIEST_ACCOUNTS_TRANSACTION.timeout;
+    expect(slowest + 2_000).toBeLessThanOrEqual(proxy);
     // The removal is sent to the update's address, and its counts are read in a transaction of the same time.
     for (const also of [`${UPDATE}/restore`, `${UPDATE}/removal`]) expect(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), also))).toBe(proxy);
   });

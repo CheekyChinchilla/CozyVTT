@@ -9,10 +9,14 @@
  *                         the GM alone go to a personal note of the campaign's
  *                         GM, titled with the character's name and the
  *                         package's. A character in no campaign has no GM, and
- *                         its GM-only values are dropped, counted first.
+ *                         its GM-only values are dropped, counted first. What
+ *                         a Flexible sheet cannot hold goes, whole, to another
+ *                         note of the campaign's GM, or for a character in no
+ *                         campaign onto further characters of its owner.
  *   character templates   Flexible sheets with the record; a template never
  *                         keeps GM-only values, and any it holds are dropped,
- *                         counted.
+ *                         counted. What a Flexible sheet cannot hold goes
+ *                         onto further templates of the same author.
  *   campaigns             no game system
  *   creature templates    whose row names the package, or whose stat block is
  *                         labelled with it: the row names no system, and a
@@ -28,15 +32,14 @@
  * was converted is refused when it writes (routes/characters.ts).
  *
  * The same walk counts without writing, for the confirmation, so the counts
- * are what the removal then converts. Rows are read a batch at a time, so a
+ * are what the removal then converts, and the removal counts as it writes. Rows are read a batch at a time, so a
  * server of thousands of characters is never read into memory at once.
  */
 
 import type { Prisma } from '@prisma/client';
-import type { SystemPackage } from '../validators/systemPackage/schema';
-import type { PackageSheet } from '../utils/rules/packageSheet';
 import { toJson } from '../utils/prisma-json';
-import { creatureAsNoSystem, gmNotesFor, sheetToFlexible, type ConvertedRecord } from '../game-systems/packageConversion';
+import type { Pace } from './walkPace';
+import { creatureAsNoSystem, furtherSheets, gmNotesFor, sheetToFlexible, type ConversionSource, type ConvertedRecord } from '../game-systems/packageConversion';
 
 type Db = Prisma.TransactionClient;
 
@@ -57,13 +60,24 @@ export interface RemovalCounts {
   gmOnlyDropped: number;
   /** Creatures, token templates and tokens whose notes cannot hold all their values, which are cut to the notes limit. */
   creatureValuesCut: number;
-  /** Characters and templates that hold more than a Flexible sheet can; while there is one, nothing is removed. */
-  tooLarge: number;
+  /** Characters in a campaign holding more than a Flexible sheet can: the rest of each goes to a note of the campaign's GM. */
+  restToGmNotes: number;
+  /** Characters in no campaign and templates holding more than a Flexible sheet can: the rest of each goes onto further sheets. */
+  restToFurtherSheets: number;
+  /** Characters in a campaign whose sheet could not be converted part by part: every value of each goes to a note of the campaign's GM. */
+  everyValueToGmNotes: number;
+  /** Personal notes the removal writes for the campaigns' GMs: GM-only values, the rest of a sheet, or every value. */
+  notesCreated: number;
+  /** Further characters made for the rest of characters in no campaign. */
+  furtherCharactersCreated: number;
+  /** Further templates made for the rest of templates, which everyone can see. */
+  furtherTemplatesCreated: number;
 }
 
 const NO_COUNTS = (): RemovalCounts => ({
   campaigns: 0, characters: 0, characterTemplates: 0, creatureTemplates: 0, tokenTemplates: 0, tokens: 0,
-  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, tooLarge: 0,
+  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 0,
+  notesCreated: 0, furtherCharactersCreated: 0, furtherTemplatesCreated: 0,
 });
 
 /** Whether anything is on the package: a campaign, a sheet, a creature, a token template or a token. */
@@ -71,11 +85,8 @@ export function anythingOn(counts: RemovalCounts): boolean {
   return counts.campaigns + counts.characters + counts.characterTemplates + counts.creatureTemplates + counts.tokenTemplates + counts.tokens > 0;
 }
 
-/** A package's definition, and its formulas read, which a sheet is converted by. */
-export interface RemovalSource {
-  definition: SystemPackage;
-  sheet: PackageSheet;
-}
+/** What a removal converts by: the package's definition and its formulas, read, or the sheets alone where it cannot be read. */
+export type RemovalSource = ConversionSource;
 
 /** A campaign a removal took off the package, with the settings its open pages are sent again. */
 export interface ConvertedCampaign {
@@ -87,11 +98,11 @@ export interface ConvertedCampaign {
   playersMayDraw: boolean;
 }
 
-/** Thrown inside the removal's transaction for a sheet a Flexible sheet cannot hold, which undoes everything. */
-export class SheetTooLarge extends Error {}
-
 /** How many rows are read at a time. */
 const BATCH = 200;
+
+/** How many characters or templates are read at a time: each sheet can be as large as a request. */
+const SHEET_BATCH = 20;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -102,23 +113,27 @@ function labelledWith(statBlock: unknown, id: string): statBlock is Readonly<Rec
 }
 
 /** A labelled stat block as it is kept once the package is gone, and whether its notes could not hold all its values. */
-function creatureConverted(source: RemovalSource | null, statBlock: Readonly<Record<string, unknown>>): { statBlock: Record<string, unknown>; cut: boolean } | null {
-  return source === null ? null : creatureAsNoSystem(source.definition, statBlock);
+function creatureConverted(source: RemovalSource, statBlock: Readonly<Record<string, unknown>>): { statBlock: Record<string, unknown>; cut: boolean } {
+  return creatureAsNoSystem(source.definition, statBlock);
 }
 
-/** What a removal is to do: count only, or write the conversion with this record. */
-type Walk = { write: false } | { write: true; record: ConvertedRecord; now: Date };
+/** What a removal is to do: count, or write the conversion; either with the record a converted sheet holds, which a count never keeps. */
+interface Walk {
+  write: boolean;
+  record: ConvertedRecord;
+  /** Called before each row and each map (services/walkPace.ts). */
+  pace: Pace;
+}
 
 /**
  * Goes over everything on the package `id`, converting each thing as it
- * goes when `walk.write`, and answers the counts. `source` is null for a
- * package whose stored definition cannot be read: then nothing is converted
- * and only what is on it is counted. A sheet too large for a Flexible sheet
- * is counted, and when writing throws SheetTooLarge.
+ * goes when `walk.write`, and answers the counts. A count converts each sheet as the
+ * removal would, with the same record, so it counts what the removal does.
  */
-async function walkPackage(db: Db, id: string, source: RemovalSource | null, walk: Walk): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[] }> {
+async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[] }> {
   const counts = NO_COUNTS();
-  const write = walk.write;
+  const { write, record, pace } = walk;
+  const now = new Date(record.convertedAt);
 
   // ── Characters ──
   const gms = new Map<string, string>();
@@ -136,55 +151,70 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
 
   let after = '';
   for (;;) {
-    if (write) await db.$queryRaw`SELECT id FROM "Character" WHERE "gameSystem" = ${id} AND id > ${after} ORDER BY id LIMIT ${BATCH} FOR UPDATE`;
+    if (write) await db.$queryRaw`SELECT id FROM "Character" WHERE "gameSystem" = ${id} AND id > ${after} ORDER BY id LIMIT ${SHEET_BATCH} FOR UPDATE`;
     const rows = await db.character.findMany({
-      where: { gameSystem: id, id: { gt: after } }, orderBy: { id: 'asc' }, take: BATCH, select: { id: true, name: true, campaignId: true, data: true },
+      where: { gameSystem: id, id: { gt: after } }, orderBy: { id: 'asc' }, take: SHEET_BATCH, select: { id: true, name: true, userId: true, campaignId: true, data: true },
     });
     if (rows.length === 0) break;
     after = rows[rows.length - 1].id;
-    const notes: Prisma.PersonalNoteCreateManyInput[] = [];
     for (const row of rows) {
+      await pace.row();
       counts.characters++;
-      if (source === null) continue;
-      const result = sheetToFlexible(source, row.data, write ? walk.record : RECORD_FOR_COUNTING, { keepPlayerName: true });
-      if (!result.ok) {
-        counts.tooLarge++;
-        if (write) throw new SheetTooLarge();
+      const { campaignId } = row;
+      const result = sheetToFlexible(source, row.data, record, { keepPlayerName: true, inCampaign: campaignId !== null });
+      if (result.every) counts.everyValueToGmNotes++;
+      else if (campaignId === null) counts.gmOnlyDropped += result.gmOnly.values;
+      else counts.gmOnlyToNotes += result.gmOnly.values;
+      if (result.rest !== '') {
+        if (campaignId === null) counts.restToFurtherSheets++;
+        else counts.restToGmNotes++;
+      }
+      // What this one sheet adds, written before the next is converted, so no more than one sheet's is held at once.
+      if (campaignId === null) {
+        const further = furtherSheets({ name: row.name, text: result.rest, record });
+        counts.furtherCharactersCreated += further.length;
+        if (!write) continue;
+        await db.character.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) } });
+        for (const sheet of further) await db.character.create({ data: { userId: row.userId, name: sheet.name, gameSystem: null, data: toJson(sheet.sheet) } });
         continue;
       }
-      if (row.campaignId === null) counts.gmOnlyDropped += result.gmOnly.values;
-      else counts.gmOnlyToNotes += result.gmOnly.values;
+      const noted = { characterName: row.name, packageName: record.name, version: record.version, date: now };
+      const notes = [
+        ...gmNotesFor({ ...noted, text: result.gmOnly.text, kind: result.every ? 'every' : 'gmOnly' }),
+        ...gmNotesFor({ ...noted, text: result.rest, kind: 'rest' }),
+      ];
+      counts.notesCreated += notes.length;
       if (!write) continue;
       await db.character.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) } });
-      if (row.campaignId === null || result.gmOnly.text === '') continue;
-      const userId = await gmOf(row.campaignId);
-      if (userId === null) continue;
-      const kept = gmNotesFor({ characterName: row.name, packageName: source.definition.name, version: source.definition.version, date: walk.now, text: result.gmOnly.text });
-      for (const note of kept) notes.push({ userId, campaignId: row.campaignId, title: note.title, content: note.content });
+      const userId = await gmOf(campaignId);
+      if (userId === null || notes.length === 0) continue;
+      await db.personalNote.createMany({ data: notes.map((note) => ({ userId, campaignId, title: note.title, content: note.content })) });
     }
-    if (notes.length > 0) await db.personalNote.createMany({ data: notes });
   }
 
   // ── Character templates ──
   after = '';
   for (;;) {
-    if (write) await db.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE "gameSystem" = ${id} AND id > ${after} ORDER BY id LIMIT ${BATCH} FOR UPDATE`;
+    if (write) await db.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE "gameSystem" = ${id} AND id > ${after} ORDER BY id LIMIT ${SHEET_BATCH} FOR UPDATE`;
     const rows = await db.characterTemplate.findMany({
-      where: { gameSystem: id, id: { gt: after } }, orderBy: { id: 'asc' }, take: BATCH, select: { id: true, data: true },
+      where: { gameSystem: id, id: { gt: after } }, orderBy: { id: 'asc' }, take: SHEET_BATCH, select: { id: true, name: true, description: true, createdById: true, data: true },
     });
     if (rows.length === 0) break;
     after = rows[rows.length - 1].id;
     for (const row of rows) {
+      await pace.row();
       counts.characterTemplates++;
-      if (source === null) continue;
-      const result = sheetToFlexible(source, row.data, write ? walk.record : RECORD_FOR_COUNTING, { keepPlayerName: false });
-      if (!result.ok) {
-        counts.tooLarge++;
-        if (write) throw new SheetTooLarge();
-        continue;
-      }
+      const result = sheetToFlexible(source, row.data, record, { keepPlayerName: false, inCampaign: false });
       counts.gmOnlyDropped += result.gmOnly.values;
-      if (write) await db.characterTemplate.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) } });
+      if (result.rest !== '') counts.restToFurtherSheets++;
+      // A template has no campaign and so no GM to keep a note: the rest goes onto further templates of its author, the last resort, named as the rest and counted.
+      const further = furtherSheets({ name: row.name, text: result.rest, record });
+      counts.furtherTemplatesCreated += further.length;
+      if (!write) continue;
+      await db.characterTemplate.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) } });
+      for (const sheet of further) {
+        await db.characterTemplate.create({ data: { name: sheet.name, description: row.description, gameSystem: null, data: toJson(sheet.sheet), createdById: row.createdById } });
+      }
     }
   }
 
@@ -204,6 +234,7 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
     if (rows.length === 0) break;
     after = rows[rows.length - 1].id;
     for (const row of rows) {
+      await pace.row();
       counts.creatureTemplates++;
       const converted = labelledWith(row.statBlock, id) ? creatureConverted(source, row.statBlock) : null;
       if (converted?.cut === true) counts.creatureValuesCut++;
@@ -225,11 +256,12 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
     if (rows.length === 0) break;
     after = rows[rows.length - 1].id;
     for (const row of rows) {
+      await pace.row();
       if (!labelledWith(row.statBlock, id)) continue;
       counts.tokenTemplates++;
       const converted = creatureConverted(source, row.statBlock);
-      if (converted?.cut === true) counts.creatureValuesCut++;
-      if (write && converted !== null) await db.tokenTemplate.update({ where: { id: row.id }, data: { statBlock: toJson(converted.statBlock) } });
+      if (converted.cut) counts.creatureValuesCut++;
+      if (write) await db.tokenTemplate.update({ where: { id: row.id }, data: { statBlock: toJson(converted.statBlock) } });
     }
   }
 
@@ -238,6 +270,7 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
   const maps = await db.$queryRaw<{ id: string }[]>`
     SELECT id FROM "Map" WHERE jsonb_typeof("tokens") = 'array' AND "tokens" @> ${labelled}::jsonb ORDER BY id`;
   for (const { id: mapId } of maps) {
+    await pace.row();
     // The lock every write to a map's tokens takes (utils/mapTokens.ts), so none is lost.
     if (write) await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
     const map = await db.map.findUnique({ where: { id: mapId }, select: { tokens: true } });
@@ -247,7 +280,6 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
       if (!isRecord(token) || !labelledWith(token.statBlock, id)) return token;
       counts.tokens++;
       const converted = creatureConverted(source, token.statBlock);
-      if (converted === null) return token;
       if (converted.cut) counts.creatureValuesCut++;
       changed = true;
       return { ...token, statBlock: converted.statBlock };
@@ -265,22 +297,20 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
   return { counts, campaigns: onPackage };
 }
 
-/** The record a count is converted with: what it says is never kept. */
-const RECORD_FOR_COUNTING: ConvertedRecord = { gameSystem: 'counting', name: '', version: '', convertedAt: new Date(0).toISOString() };
-
-/** What is on the package and what removing it would do, counted without writing. */
-export async function countRemoval(db: Db, id: string, source: RemovalSource | null): Promise<RemovalCounts> {
-  return (await walkPackage(db, id, source, { write: false })).counts;
+/** What is on the package and what removing it would do, counted without writing, each sheet converted with `record` as the removal would. */
+export async function countRemoval(db: Db, id: string, source: RemovalSource, record: ConvertedRecord, pace: Pace): Promise<RemovalCounts> {
+  return (await walkPackage(db, id, source, { write: false, record, pace })).counts;
 }
 
 /**
  * Converts everything on the package, in the transaction `db` holds the
  * package row's lock in, and answers what it converted and the campaigns
- * it took off the package. Throws SheetTooLarge, which undoes everything,
- * for a sheet a Flexible sheet cannot hold.
+ * it took off the package.
  */
-export async function convertForRemoval(db: Db, id: string, source: RemovalSource, record: ConvertedRecord): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[] }> {
-  return walkPackage(db, id, source, { write: true, record, now: new Date(record.convertedAt) });
+export async function convertForRemoval(
+  db: Db, id: string, source: RemovalSource, record: ConvertedRecord, pace: Pace,
+): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[] }> {
+  return walkPackage(db, id, source, { write: true, record, pace });
 }
 
 /** Whether anything names the package or carries a stat block labelled with it, asked of the database alone. */

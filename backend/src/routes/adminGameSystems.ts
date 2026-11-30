@@ -28,7 +28,7 @@ import {
 } from '../validators/installedGameSystems';
 import { packageTooLarge, type PackageIssue } from '../validators/systemPackage/read';
 import {
-  campaignsOn, compareWithInstalled, findGameSystem, importGameSystem, listGameSystems, previewRemoval, previousOf, readPackageFile, removeGameSystem,
+  campaignsOn, compareWithInstalled, findGameSystem, heaviestAccountsOn, importGameSystem, listGameSystems, previewRemoval, previousOf, readPackageFile, removeGameSystem,
   restoreGameSystem, setGameSystemEnabled, updateGameSystem, type AcceptedPackage, type PackageFileResult, type PackageVersion, type RestoreRefusal,
   type UpdateOutcome,
 } from '../services/installedGameSystems';
@@ -38,7 +38,6 @@ import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import { writeAdminLog } from '../services/systemLog';
 import { broadcastToCampaign } from '../websocket/utils';
 import type { CampaignSettingsUpdatedBroadcast } from './campaigns';
-import { errorCode } from '../utils/errors';
 import logger from '../utils/logger';
 
 const router = Router();
@@ -51,12 +50,15 @@ const ALREADY_INSTALLED = { error: 'Conflict', message: 'A game system with this
 const BUSY = { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' } as const;
 /** What a refused update answers, by why it was refused (heldBack in services/installedGameSystems.ts). */
 const UPDATE_REFUSED: Record<UpdateRefusal, string> = {
-  unreadable: 'The installed package cannot be read, so what this update would change for the characters, templates and creatures on this game system cannot be worked out. Nothing was changed.',
   gmOnly: 'This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.',
   creatures: "This update takes away or changes parts of a creature that creatures, token templates or tokens with this game system's stat blocks may hold values for. Nothing was changed.",
   retiredFull: 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.',
 };
 const TIMED_OUT = { error: 'Conflict', message: 'Bringing the characters and character templates on this game system to this version took longer than the server allows. Nothing was changed.' } as const;
+/** What a preview of an update or a restore answers when working out what it would change runs past its time. */
+const PREVIEW_TIMED_OUT = { error: 'Conflict', message: 'Working out what this would change for the characters and character templates on this game system took longer than the server allows. Nothing was changed.' } as const;
+/** What the removal's preview answers when counting what is on the package runs past its time. */
+const REMOVAL_PREVIEW_TIMED_OUT = { error: 'Conflict', message: 'Counting what is on this game system took longer than the server allows.' } as const;
 /** What a restore answers when there is nothing to restore, by why (services/installedGameSystems.ts). */
 const RESTORE_REFUSED: Record<RestoreRefusal['kind'], { error: string; message: string }> = {
   noPrevious: { error: 'Conflict', message: 'This game system has no earlier version to restore. Nothing was changed.' },
@@ -66,15 +68,8 @@ const NO_FILE = { error: 'Validation Error', message: 'Send the package as one f
 /** What a removal answers when something is on the system and the administrator has not confirmed with its id. */
 const IN_USE = 'This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.';
 const WRONG_CONFIRM = { error: 'Validation Error', message: 'The id given to confirm the removal is not this game system\'s id. Nothing was removed.' } as const;
-const UNREADABLE = { error: 'Conflict', message: 'The installed package cannot be read, so what is on this game system cannot be converted. Nothing was removed.' } as const;
-const REMOVAL_TIMED_OUT = { error: 'Service Unavailable', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' } as const;
+const REMOVAL_TIMED_OUT = { error: 'Conflict', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' } as const;
 
-/** What a removal answers while sheets on the system hold more than a Flexible sheet can. */
-function tooLargeMessage(count: number): string {
-  return count === 1
-    ? '1 character or character template on this game system holds more than a Flexible sheet can. Nothing was removed.'
-    : `${count.toLocaleString('en-US')} characters or character templates on this game system hold more than a Flexible sheet can. Nothing was removed.`;
-}
 const NOT_A_PACKAGE = 'This file is not a game system package CozyVTT can read.';
 
 /**
@@ -217,7 +212,7 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
     case 'busy':
       return res.status(409).json(BUSY);
     case 'timedOut':
-      return res.status(409).json(TIMED_OUT);
+      return timedOut(res, id, TIMED_OUT);
     case 'noPrevious':
     case 'previousUnreadable':
       return res.status(409).json(RESTORE_REFUSED[outcome.kind]);
@@ -258,6 +253,16 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
   }
 }
 
+/**
+ * A change or a preview that ran out of time, answered with who holds the
+ * most on the package (heaviestAccountsOn), so the administrator knows whom
+ * to ask; without them where that could not be counted in its time.
+ */
+async function timedOut(res: Response, id: string, answer: { error: string; message: string }): Promise<Response> {
+  const heaviestAccounts = await heaviestAccountsOn(id);
+  return res.status(409).json(heaviestAccounts === null ? answer : { ...answer, heaviestAccounts });
+}
+
 function failed(res: Response, what: string, message: string, error: unknown): Response {
   logger.error(what, { err: error });
   return res.status(500).json({ error: 'Internal Server Error', message });
@@ -293,6 +298,7 @@ router.post('/game-systems/preview', ...takesPackage, async (req, res) => {
     const installed = await compareWithInstalled(file.accepted);
     // The reader lets no file name a system CozyVTT ships; a row that says otherwise is not offered for update.
     if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
+    if (installed === 'timedOut') return await timedOut(res, file.accepted.definition.id, PREVIEW_TIMED_OUT);
     return res.status(200).json({ ok: true, summary: { ...summaryOf(file.accepted), installed } });
   } catch (error) {
     return failed(res, 'Error previewing a game system package', 'Failed to read the package', error);
@@ -372,6 +378,7 @@ router.get('/game-systems/:id/restore', installedPackage, async (req, res) => {
     const installed = await compareWithInstalled(previous);
     if (installed === null) return res.status(404).json(NOT_FOUND);
     if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
+    if (installed === 'timedOut') return await timedOut(res, id, PREVIEW_TIMED_OUT);
     return res.status(200).json({ summary: { ...summaryOf(previous), installed } });
   } catch (error) {
     return failed(res, 'Error previewing a game system restore', 'Failed to read the earlier version', error);
@@ -512,9 +519,9 @@ router.get('/game-systems/:id/removal', installedPackage, async (req, res) => {
     if (id === null) return res.status(404).json(NOT_FOUND);
     const preview = await previewRemoval(id);
     if (preview === null) return res.status(404).json(NOT_FOUND);
+    if (preview === 'timedOut') return await timedOut(res, id, REMOVAL_PREVIEW_TIMED_OUT);
     return res.status(200).json(preview);
   } catch (error) {
-    if (errorCode(error) === 'P2028') return res.status(503).json({ error: 'Service Unavailable', message: 'Counting what is on this game system took longer than the server allows.' });
     return failed(res, 'Error counting what is on a game system', 'Failed to count what is on the game system', error);
   }
 });
@@ -551,12 +558,8 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
       return res.status(409).json(BUSY);
     case 'inUse':
       return res.status(409).json({ error: 'Conflict', message: IN_USE, counts: outcome.counts });
-    case 'unreadable':
-      return res.status(409).json(UNREADABLE);
-    case 'tooLarge':
-      return res.status(409).json({ error: 'Conflict', message: tooLargeMessage(outcome.counts.tooLarge), counts: outcome.counts });
     case 'timedOut':
-      return res.status(503).json(REMOVAL_TIMED_OUT);
+      return timedOut(res, id, REMOVAL_TIMED_OUT);
     case 'removed':
       await writeAdminLog(
         req.session.userId!,

@@ -11,7 +11,7 @@ import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { packageEntry } from '../packageEntry';
 import {
-  SHEET_SCHEMA_CACHE_MAX, buildCreatureValuesSchema, buildSheetSchema, creatureValuesSchemaCacheSize, creatureValuesSchemaOf,
+  SHEET_SCHEMA_CACHE_MAX, buildCreatureValuesSchema, buildSheetSchema, creatureValuesSchemaCacheSize, creatureValuesSchemaOf, packageCell, packagePiece,
   sheetSchemaCacheSize, sheetSchemaOf,
 } from '../packageSchema';
 import { fullCreaturesPackage } from '../../validators/systemPackage/__fixtures__/maximalPackages';
@@ -547,5 +547,32 @@ describe('the schema of a creature\'s values built from a package', () => {
       expect(result.success).toBe(true);
       expect(result.data).toEqual(filledValues);
     });
+  });
+});
+
+describe('the schema of one part or column', () => {
+  // A sheet's values are checked one at a time against their parts (game-systems/retiredValues.ts): each schema is built once a definition.
+  const definition = (() => {
+    const read = readSystemPackage(bytesOf(exampleCopy()));
+    if (!read.ok) throw new Error('refused');
+    return read.definition;
+  })();
+  const sections = definition.sheet.sections;
+  const table = sections.find((section) => section.type === 'table');
+  const group = sections.find((section) => section.type === 'group');
+
+  it('is built once for a part, as a name and as any other part apart', () => {
+    if (group?.type !== 'group') throw new Error('the example has no group');
+    const field = group.fields[0];
+    expect(packagePiece(field, false)).toBe(packagePiece(field, false));
+    expect(packagePiece(field, true)).toBe(packagePiece(field, true));
+    expect(packagePiece(field, true)).not.toBe(packagePiece(field, false));
+  });
+
+  it('is built once for a column, and once for each most rows a table is held to', () => {
+    if (table?.type !== 'table') throw new Error('the example has no table');
+    for (const column of table.columns) expect(packageCell(column)).toBe(packageCell(column));
+    expect(packagePiece(table, false)).toBe(packagePiece(table, false));
+    expect(packagePiece(table, false, 10)).not.toBe(packagePiece(table, false));
   });
 });

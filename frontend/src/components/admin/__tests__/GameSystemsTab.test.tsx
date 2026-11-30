@@ -40,7 +40,8 @@ const counts = (campaigns = 0, characters = 0, characterTemplates = 0, creatures
 /** What GET .../removal counts: nothing, with `change` made. */
 const removalCounts = (change: Partial<RemovalCounts> = {}): RemovalCounts => ({
   campaigns: 0, characters: 0, characterTemplates: 0, creatureTemplates: 0, tokenTemplates: 0, tokens: 0,
-  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, tooLarge: 0, ...change,
+  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 0,
+  notesCreated: 0, furtherCharactersCreated: 0, furtherTemplatesCreated: 0, ...change,
 });
 
 const IN_USE = 'This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.';
@@ -539,21 +540,63 @@ describe('the Game Systems tab', () => {
     expect(adminService.removeGameSystem).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['its package cannot be read', { counts: removalCounts({ characters: 2 }), inUse: true, unreadable: true }, 'The installed package cannot be read, so what is on it cannot be converted. It cannot be removed while anything is on it.'],
-    ['a sheet on it is too large', { counts: removalCounts({ characters: 2, tooLarge: 2 }), inUse: true, unreadable: false }, '2 characters or character templates on it hold more than a Flexible sheet can, so it cannot be removed.'],
-  ])('says why, and offers no Remove, where the server would refuse: %s', async (_why, preview, reason) => {
-    adminService.gameSystemRemoval.mockResolvedValue(preview);
+  it('offers Remove for sheets a Flexible sheet cannot hold whole, and says in words where the rest of each goes', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({
+      counts: removalCounts({ characters: 4, characterTemplates: 1, restToGmNotes: 1, restToFurtherSheets: 2, everyValueToGmNotes: 1, notesCreated: 3, furtherCharactersCreated: 2, furtherTemplatesCreated: 1 }), inUse: true, unreadable: false,
+    });
     renderTab();
     await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
     const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(reason);
-    expect(within(dialog).queryByRole('button', { name: 'Remove' })).toBeNull();
-    expect(within(dialog).queryByRole('textbox')).toBeNull();
+    const said = within(within(dialog).getByRole('list', { name: 'What the removal does' })).getAllByRole('listitem').map((item) => item.textContent);
+    expect(said).toEqual(expect.arrayContaining([
+      "1 character in a campaign holds more than a Flexible sheet can. What does not fit will go to a personal note of the campaign's GM, and the sheet will say so; the player cannot read that note.",
+      '2 characters in no campaign or character templates hold more than a Flexible sheet can. What does not fit will go onto further sheets named after each, "(rest of the sheet, part 2)" and on.',
+      "The removal will write 3 personal notes for the campaigns' GMs.",
+      'It will make 2 further characters for their owners and 1 further character template, which everyone sees in the template list, to hold the rest of sheets too long for one.',
+      "1 character in a campaign cannot be converted part by part, so which values only the GM reads cannot be told. Every value will go to a personal note of the campaign's GM.",
+    ]));
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(within(dialog).getByRole('textbox')).toBeInTheDocument();
+  });
+
+  it('leaves out the lines of sheets too full where there are none', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 2 }), inUse: true, unreadable: false });
+    renderTab();
+    await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    expect(within(dialog).queryByText(/more than a Flexible sheet can/)).toBeNull();
+    expect(within(dialog).queryByText(/part by part/)).toBeNull();
+  });
+
+  it('offers Remove where the installed package cannot be read, and says how what is on it is converted', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 2, everyValueToGmNotes: 2 }), inUse: true, unreadable: true });
+    renderTab();
+    await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    expect(within(dialog).getByText(
+      "The installed package cannot be read, so each value is kept under the name it is stored by. Which values only the GM reads cannot be told for a character in a campaign, so every value of one goes to a personal note of the campaign's GM.",
+    )).toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(within(dialog).getByRole('textbox')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+  });
+
+  it('names the accounts that hold the most when counting runs out of time, and says what to do', async () => {
+    adminService.gameSystemRemoval.mockRejectedValue(refusal(409, {
+      error: 'Conflict', message: 'Counting what is on this game system took longer than the server allows.',
+      heaviestAccounts: [{ displayName: 'Ines', email: 'ines@example.test', sheets: 1000, bytes: 650 * 1024 * 1024 }, { displayName: 'Odd', email: 7 }],
+    }));
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const alert = await within(row).findByRole('alert');
+    expect(alert).toHaveTextContent('These accounts hold the most on this game system. Ask them to trim or delete characters and templates they no longer need, or delete an account in the Users tab, then try again.');
+    const listed = within(within(alert).getByRole('list', { name: 'Accounts that hold the most on this game system' })).getAllByRole('listitem').map((item) => item.textContent);
+    expect(listed).toEqual(['Ines (ines@example.test): 1,000 sheets, 650 MB']);
   });
 
   it('shows the server\'s refusal when what is on the package cannot be counted', async () => {
-    adminService.gameSystemRemoval.mockRejectedValue(refusal(503, { error: 'Service Unavailable', message: 'Counting what is on this game system took longer than the server allows.' }));
+    adminService.gameSystemRemoval.mockRejectedValue(refusal(409, { error: 'Conflict', message: 'Counting what is on this game system took longer than the server allows.' }));
     renderTab();
     const row = await rowOf('Brine & Bellows');
     await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));

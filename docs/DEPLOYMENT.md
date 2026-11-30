@@ -33,6 +33,7 @@ This guide covers deploying CozyVTT to a **production server** using Docker Comp
 - Docker 24+ and Docker Compose v2
 - A domain name pointing to your server's IP (optional for LAN-only use)
 - At least 1 GB RAM; 2 GB recommended for comfortable operation
+- PostgreSQL 13 or newer, only if you use a database server of your own instead of the one the Docker setup runs (which is 15). On an older one the backend does not start, and its log says `CozyVTT needs PostgreSQL 13 or newer`
 
 Once it is built, CozyVTT needs no internet access to run, and visitors' browsers contact no site but yours: the pages, pictures and fonts all come from your own server. Building the images downloads software, and the Creature Library's **Import 5E SRD** button fetches the creatures from Open5e (api.open5e.com) when an administrator presses it; email is sent only through the SMTP server you configure.
 
@@ -786,6 +787,8 @@ node --version
 If it worked, this prints `v26` followed by the rest of the version number, for example `v26.11.1`.
 
 ### 2. Install PostgreSQL 15
+
+CozyVTT needs PostgreSQL 13 or newer, and these steps install 15. On an older server the backend stops before changing anything, and its log says `CozyVTT needs PostgreSQL 13 or newer; this database server runs PostgreSQL` and the version it found.
 
 Ubuntu's own package archive carries a single PostgreSQL version per release (14 on Ubuntu 22.04), so `postgresql-15` comes from the PostgreSQL project's package repository. Add it first:
 
@@ -1695,6 +1698,8 @@ npx prisma migrate deploy
 Then restart the backend the way you run it.
 
 If the migration fails again, take the last lines of the log and open an issue with them. To have a working instance meanwhile, go back to the version you came from, as [Going back to the version you came from](#going-back-to-the-version-you-came-from) describes.
+
+If the log says `CozyVTT needs PostgreSQL 13 or newer`, the backend stopped before running any migration, and nothing was changed: upgrade the database server, then start again.
 
 One message means starting again will not help: `Rows name a game system CozyVTT does not know`, followed by a count for each kind of row. 1.8.0's migration looks for it before it changes anything, so your data is as it was. A campaign, character, template or creature holds a game system that is none of CozyVTT's own, which only an edit made to the database by hand can put there. Open an issue with the message.
 

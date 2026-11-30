@@ -50,12 +50,16 @@ import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
-import { NO_VALUES_MOVED, retireStoredSheets, type RetiredValueCounts } from './retiredSheetValues';
-import { PACKAGE_DESCRIPTION_MAX, PACKAGE_LABEL_MAX, PACKAGE_MAX_AUTHORS } from '../validators/game-systems/sheetLimits';
+import { NO_VALUES_MOVED, retireStoredSheets, type RetiredValueCounts, type SheetChange } from './retiredSheetValues';
+import { PACKAGE_DESCRIPTION_MAX, PACKAGE_LABEL_MAX, PACKAGE_MAX_AUTHORS, SHEET_ID_MAX, SHEET_NAME_MAX } from '../validators/game-systems/sheetLimits';
+import { cutText } from '../utils/cutText';
 import { reloadAfterChange } from './loadedGameSystems';
+import { WalkTimedOut, paceUntil, walkDeadline, type Pace } from './walkPace';
 import {
-  SheetTooLarge, anythingOn, convertForRemoval, countRemoval, somethingOn, type ConvertedCampaign, type RemovalCounts, type RemovalSource,
+  anythingOn, convertForRemoval, countRemoval, somethingOn, type ConvertedCampaign, type RemovalCounts,
 } from './gameSystemRemoval';
+import type { ConversionSource, ConvertedRecord } from '../game-systems/packageConversion';
+import { provenOpenPartIds } from '../game-systems/gmOnlyMarks';
 
 /** How many rows of each kind name a system. */
 export interface GameSystemCounts {
@@ -471,58 +475,112 @@ const NO_CHANGES = (): PackageChangeReport => ({
 });
 
 /**
- * Why an update is refused: the installed package cannot be read, it would
- * let everyone read a part only the GM reads now, alter what a creature
- * stores, or move values into a sheet's record past its limit.
+ * Why an update is refused: it would let everyone read a part only the GM
+ * reads now, alter what a creature stores, or move values into a sheet's
+ * record past its limit.
  */
-export type UpdateRefusal = 'unreadable' | 'gmOnly' | 'creatures' | 'retiredFull';
+export type UpdateRefusal = 'gmOnly' | 'creatures' | 'retiredFull';
 
 /**
- * Why an update with that report is held back while that much is on the
- * system; null when it is not. `retired` is what it does to the sheets'
- * values, once worked out.
+ * What an update is compared against: the report of what it changes, or,
+ * where the installed package cannot be read, the parts its stored
+ * definition proves open (`openBefore`, game-systems/gmOnlyMarks.ts).
  */
-function heldBack(changes: PackageChangeReport | null, stored: StoredOnSystem, retired: RetiredValueCounts | null = null): UpdateRefusal | null {
+type Compared = { changes: PackageChangeReport } | { changes: null; openBefore: ReadonlySet<string> };
+
+/**
+ * Why an update is held back while that much is on the system; null when
+ * it is not. `retired` is what it does to the sheets' values, once worked
+ * out. Where the installed package cannot be read, nothing compares the
+ * two: every value nothing proves open leaves as the GM's
+ * (retireForDefinition), so no part is opened to anyone, and a creature's
+ * values are read by the new version as a creature saved during an update
+ * is.
+ */
+function heldBack(compared: Compared, stored: StoredOnSystem, retired: RetiredValueCounts | null = null): UpdateRefusal | null {
   const sheets = stored.characters + stored.characterTemplates > 0;
   const creatures = (stored.creatures ?? 0) + (stored.tokenTemplates ?? 0) + (stored.creatureTokens ?? 0) > 0;
-  if (changes === null) return sheets || creatures ? 'unreadable' : null;
-  if (sheets && showsGmOnlyValues(changes)) return 'gmOnly';
-  if (creatures && changesStoredCreatures(changes)) return 'creatures';
+  if (compared.changes !== null) {
+    if (sheets && showsGmOnlyValues(compared.changes)) return 'gmOnly';
+    if (creatures && changesStoredCreatures(compared.changes)) return 'creatures';
+  }
   if (retired !== null && retired.overLimit > 0) return 'retiredFull';
   return null;
 }
 
+/** What `next` is compared against for the installed row's stored definition. */
+function comparedWith(definition: Prisma.JsonValue | null, stored: SystemPackage | null, next: SystemPackage): Compared {
+  return stored === null ? { changes: null, openBefore: provenOpenPartIds(definition) } : { changes: packageChanges(stored, next) };
+}
+
 /**
- * What a change from `stored` to `next` does to the sheets on the system,
- * read only; none where nothing on the system holds a sheet or nothing
- * stored changes, and null where the installed package cannot be read.
+ * The change from the installed row's definition (`stored`, null where it
+ * cannot be read) to `next`, as each sheet is brought to it.
  */
-async function retiredValuesOf(db: Db, id: string, stored: SystemPackage | null, next: SystemPackage, onSystem: StoredOnSystem, changes: PackageChangeReport | null): Promise<RetiredValueCounts | null> {
-  if (stored === null || changes === null) return null;
+function sheetChange(row: { version: string | null }, stored: SystemPackage | null, compared: Compared, next: SystemPackage, retiredAt: string): SheetChange {
+  return {
+    before: stored,
+    beforeVersion: stored?.version ?? cutText(row.version ?? '', SHEET_ID_MAX),
+    ...(compared.changes === null ? { openBefore: compared.openBefore } : {}),
+    after: next,
+    retiredAt,
+  };
+}
+
+/**
+ * What a change from the installed definition to `next` does to the sheets
+ * on the system, read only; none where nothing on the system holds a sheet.
+ */
+async function retiredValuesOf(db: Db, id: string, change: SheetChange, onSystem: StoredOnSystem, pace: Pace): Promise<RetiredValueCounts> {
   if (onSystem.characters + onSystem.characterTemplates === 0) return NO_VALUES_MOVED();
-  return retireStoredSheets(db, id, { before: stored, after: next, retiredAt: new Date().toISOString() }, false);
+  return retireStoredSheets(db, id, change, false, pace);
+}
+
+/**
+ * The transaction a preview reads in: one reading of the database, given
+ * the time an update is given, its lock waits bounded as an update's, and
+ * its walk stopped at the transaction's end (`timedOut`).
+ */
+async function readingAsOfNow<T>(read: (tx: Db, pace: Pace) => Promise<T>): Promise<T | 'timedOut'> {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const pace = paceUntil(walkDeadline(REPLACING_TRANSACTION.timeout));
+      await boundLockWaits(tx);
+      return read(tx, pace);
+    }, { ...REPLACING_TRANSACTION, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  } catch (error) {
+    if (error instanceof WalkTimedOut || ranOutOfTime(error) || lockWaitRanOut(error)) return 'timedOut';
+    throw error;
+  }
 }
 
 /**
  * What installing `accepted` would meet: nothing of its id (null), a system
  * CozyVTT ships (`builtIn`), or an installed package and what the file would
- * change of it. Writes nothing.
+ * change of it, worked out by going through every sheet on it as an update
+ * would (readingAsOfNow); `timedOut` when that runs past its time. Writes
+ * nothing.
  */
-export async function compareWithInstalled(accepted: AcceptedPackage): Promise<InstalledComparison | 'builtIn' | null> {
+export async function compareWithInstalled(accepted: AcceptedPackage): Promise<InstalledComparison | 'builtIn' | 'timedOut' | null> {
   const id = accepted.definition.id;
-  const row = await prisma.installedGameSystem.findUnique({
-    where: { id },
-    select: { builtIn: true, enabled: true, version: true, checksum: true, definition: true },
+  return readingAsOfNow(async (tx, pace): Promise<InstalledComparison | 'builtIn' | null> => {
+    const row = await tx.installedGameSystem.findUnique({
+      where: { id },
+      select: { builtIn: true, enabled: true, version: true, checksum: true, definition: true },
+    });
+    if (row === null) return null;
+    if (row.builtIn) return 'builtIn';
+    if (row.checksum === accepted.checksum) {
+      const onSystem = await storedOnSystem(tx, id, NO_CHANGES());
+      return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes: NO_CHANGES(), ...onSystem, retiredValues: NO_VALUES_MOVED(), updateRefused: false, refusal: null };
+    }
+    const stored = storedPackage(row.definition);
+    const compared = comparedWith(row.definition, stored, accepted.definition);
+    const onSystem = await storedOnSystem(tx, id, compared.changes);
+    const retiredValues = await retiredValuesOf(tx, id, sheetChange(row, stored, compared, accepted.definition, new Date().toISOString()), onSystem, pace);
+    const refusal = heldBack(compared, onSystem, retiredValues);
+    return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes: compared.changes, ...onSystem, retiredValues, updateRefused: refusal !== null, refusal };
   });
-  if (row === null) return null;
-  if (row.builtIn) return 'builtIn';
-  const same = row.checksum === accepted.checksum;
-  const stored = same ? null : storedPackage(row.definition);
-  const changes = same ? NO_CHANGES() : stored === null ? null : packageChanges(stored, accepted.definition);
-  const onSystem = await storedOnSystem(prisma, id, changes);
-  const retiredValues = same ? NO_VALUES_MOVED() : await retiredValuesOf(prisma, id, stored, accepted.definition, onSystem, changes);
-  const refusal = heldBack(changes, onSystem, retiredValues);
-  return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes, ...onSystem, retiredValues, updateRefused: refusal !== null, refusal };
 }
 
 /** The version a stored definition gives, as the list reads it; null where it gives none. */
@@ -615,7 +673,8 @@ export const BUNDLED_PROXY_ANSWER_MS = 60_000;
  * The transaction of an update, a restore or a removal of a package: room
  * for the lock's wait, the reading of the installed package and bringing
  * every sheet on the system to the new definition, or converting everything
- * on it. With the wait for a connection it ends 15 seconds inside
+ * on it. With the wait for a connection, and a statement still waiting on
+ * a lock at its end (REPLACING_LOCK_WAIT_MS), it ends 10 seconds inside
  * BUNDLED_PROXY_ANSWER_MS, so the page is told of a change that ran out of
  * time (`timedOut`, nothing kept) and never of a proxy error while it
  * commits. 5,000 characters, every one with values moved, took about 5.5 s
@@ -626,6 +685,101 @@ export const BUNDLED_PROXY_ANSWER_MS = 60_000;
  * for it only as long as it runs.
  */
 export const REPLACING_TRANSACTION = { maxWait: 5_000, timeout: 40_000 } as const;
+
+/**
+ * The longest one statement of an update, a restore or a removal waits for
+ * a lock something else holds (a character a save is writing, a map's
+ * tokens). The database client ends a transaction past its time only at its
+ * next statement, so a statement still waiting then would carry the request
+ * past the proxy; with this bound the whole request ends within
+ * REPLACING_TRANSACTION and one more wait (keepInStep.test.ts holds the sum
+ * inside BUNDLED_PROXY_ANSWER_MS). A wait that runs out ends the change as
+ * one something being saved holds back (`busy`), nothing kept: another
+ * save held the row, and the change can be asked again in a moment.
+ */
+export const REPLACING_LOCK_WAIT_MS = 5_000;
+
+/**
+ * The most reading and checking an uploaded package takes, before an
+ * update's or a preview's transaction starts: the largest files take up to
+ * about 3.3 s with every core busy (adminGameSystems.e2e.test.ts holds a
+ * preview of one under it).
+ */
+export const PACKAGE_FILE_READ_MS = 5_000;
+
+/**
+ * The transaction of the count of who holds the most on a package
+ * (heaviestAccountsOn), after a change ran out of time and before its answer
+ * is sent: a short wait for a connection, and its one statement ended by the
+ * database at HEAVIEST_ACCOUNTS_QUERY_MS.
+ */
+export const HEAVIEST_ACCOUNTS_QUERY_MS = 2_000;
+export const HEAVIEST_ACCOUNTS_TRANSACTION = { maxWait: 500, timeout: HEAVIEST_ACCOUNTS_QUERY_MS + 500 } as const;
+
+/** How many accounts a timeout's answer names. */
+export const HEAVIEST_ACCOUNTS_LISTED = 10;
+
+/** An account holding characters or character templates on a package: how many, and their stored size in bytes. */
+export interface HeavyAccount {
+  displayName: string;
+  email: string;
+  sheets: number;
+  bytes: number;
+}
+
+/**
+ * The accounts that hold the most on the package `id`, by the stored size of
+ * their characters and the templates they made, the largest first: whom an
+ * administrator can ask to trim or delete sheets when a change to the
+ * package runs out of time. One query, in a transaction of its own given
+ * HEAVIEST_ACCOUNTS_QUERY_MS; null when it cannot be answered in that time.
+ * For the administrator's routes alone: it names accounts by their email.
+ */
+export async function heaviestAccountsOn(id: string): Promise<HeavyAccount[] | null> {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${HEAVIEST_ACCOUNTS_QUERY_MS}ms'`);
+      const rows = await tx.$queryRaw<{ displayName: string; email: string; sheets: bigint; bytes: bigint }[]>`
+        SELECT u."displayName", u."email", SUM(held.sheets)::bigint AS sheets, SUM(held.bytes)::bigint AS bytes
+        FROM (
+          SELECT "userId" AS owner, COUNT(*) AS sheets, COALESCE(SUM(pg_column_size("data")), 0) AS bytes
+            FROM "Character" WHERE "gameSystem" = ${id} GROUP BY "userId"
+          UNION ALL
+          SELECT "createdById" AS owner, COUNT(*) AS sheets, COALESCE(SUM(pg_column_size("data")), 0) AS bytes
+            FROM "CharacterTemplate" WHERE "gameSystem" = ${id} AND "createdById" IS NOT NULL GROUP BY "createdById"
+        ) AS held
+        JOIN "User" u ON u."id" = held.owner
+        GROUP BY u."id", u."displayName", u."email"
+        ORDER BY bytes DESC, u."id"
+        LIMIT ${HEAVIEST_ACCOUNTS_LISTED}`;
+      return rows.map((row) => ({ displayName: row.displayName, email: row.email, sheets: Number(row.sheets), bytes: Number(row.bytes) }));
+    }, HEAVIEST_ACCOUNTS_TRANSACTION);
+  } catch {
+    return null;
+  }
+}
+
+/** Bounds every lock wait of the transaction `tx` to REPLACING_LOCK_WAIT_MS, for the rest of it. */
+async function boundLockWaits(tx: Db): Promise<void> {
+  await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${REPLACING_LOCK_WAIT_MS}ms'`);
+}
+
+/** Whether `error` is the database's refusal of a lock wait that ran past lock_timeout (SQLSTATE 55P03). */
+function lockWaitRanOut(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  const look = (value: unknown, depth: number): boolean => {
+    if (depth > 6 || typeof value !== 'object' || value === null || seen.has(value)) return false;
+    seen.add(value);
+    const fields = value as Record<string, unknown>;
+    if (fields.code === '55P03' || fields.originalCode === '55P03') return true;
+    if (typeof fields.message === 'string' && /\b55P03\b|lock timeout/i.test(fields.message)) return true;
+    return look(fields.meta, depth + 1) || look(fields.cause, depth + 1) || look(fields.driverAdapterError, depth + 1);
+  };
+  return look(error, 0);
+}
+
+/** Whether the database client ended a change for running past its time (P2028). Nothing it wrote was kept. */
+const ranOutOfTime = (error: unknown): boolean => errorCode(error) === 'P2028';
 
 /** Thrown inside the transaction to undo what it wrote when a sheet's record would grow past its limit. */
 class RetiredFull extends Error {
@@ -653,6 +807,8 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
   const retiredAt = new Date().toISOString();
   try {
     const outcome = await prisma.$transaction(async (tx): Promise<UpdateOutcome | RestoreRefusal> => {
+      const pace = paceUntil(walkDeadline(REPLACING_TRANSACTION.timeout));
+      await boundLockWaits(tx);
       const lock = await lockSystem(tx, id);
       if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
       const row = await tx.installedGameSystem.findUniqueOrThrow({
@@ -671,18 +827,19 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
           return { kind: 'unchanged', row: unchanged, changes: NO_CHANGES(), ...(await storedOnSystem(tx, id, NO_CHANGES())), retiredValues: NO_VALUES_MOVED() };
         }
       }
+      // An installed package that cannot be read is compared with nothing: each value the new one has no place for leaves under its key.
       const stored = storedPackage(row.definition);
-      const changes = stored === null ? null : packageChanges(stored, definition);
+      const compared = comparedWith(row.definition, stored, definition);
+      const { changes } = compared;
       const onSystem = await storedOnSystem(tx, id, changes);
-      const reason = heldBack(changes, onSystem);
+      const reason = heldBack(compared, onSystem);
       if (reason !== null) {
         const creaturePlacesFound = reason === 'creatures' ? await creaturePlaces(tx, id) : [];
         return { kind: 'refused', reason, changes, ...onSystem, retiredValues: null, creaturePlaces: creaturePlacesFound };
       }
 
-      // An installed package that cannot be read is replaced only with nothing on the system to bring to the new one.
-      const retiredValues = stored === null ? NO_VALUES_MOVED() : await retireStoredSheets(tx, id, { before: stored, after: definition, retiredAt }, true);
-      if (heldBack(changes, onSystem, retiredValues) === 'retiredFull') {
+      const retiredValues = await retireStoredSheets(tx, id, sheetChange(row, stored, compared, definition, retiredAt), true, pace);
+      if (heldBack(compared, onSystem, retiredValues) === 'retiredFull') {
         throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...onSystem, retiredValues, creaturePlaces: [] });
       }
 
@@ -705,8 +862,8 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
     return outcome;
   } catch (error) {
     if (error instanceof RetiredFull) return error.refused;
-    // Ended by the database client for running past its time (P2028): nothing it wrote was kept.
-    if (errorCode(error) === 'P2028') return { kind: 'timedOut' };
+    if (lockWaitRanOut(error)) return { kind: 'busy' };
+    if (error instanceof WalkTimedOut || ranOutOfTime(error)) return { kind: 'timedOut' };
     throw error;
   }
 }
@@ -773,16 +930,33 @@ export interface RemovalPreview {
   counts: RemovalCounts;
   /** Something is on the package, so removing it converts what is on it and needs its id to confirm (anythingOn). */
   inUse: boolean;
-  /** The stored package cannot be read, so what is on it cannot be converted: the GM-only values and creatures cut are not counted. */
+  /**
+   * The stored package cannot be read, so what is on it is converted by the
+   * sheets and stat blocks alone: each value under its stored key, every
+   * value of a character in a campaign to the GM's notes.
+   */
   unreadable: boolean;
 }
 
-/** A stored definition as what a removal converts by: the package and its formulas, read; null when it cannot be read. */
-function removalSource(definition: Prisma.JsonValue | null): RemovalSource | null {
+/**
+ * A stored definition as what a removal converts by: the package and its
+ * formulas, read; or, where it cannot be read, the sheets alone and the
+ * parts it still marks for the GM (UnreadSource in
+ * game-systems/packageConversion.ts).
+ */
+function removalSource(definition: Prisma.JsonValue | null): ConversionSource {
   const stored = storedPackage(definition);
-  if (stored === null) return null;
-  const built = packageEntry(stored);
-  return built.ok ? { definition: built.entry.definition, sheet: built.entry.sheet } : null;
+  const built = stored === null ? null : packageEntry(stored);
+  return built?.ok === true ? { definition: built.entry.definition, sheet: built.entry.sheet } : { definition: null, openIds: provenOpenPartIds(definition) };
+}
+
+/**
+ * The record a sheet converted from the package `id` holds: the package's
+ * name and version, as its row has them, each within what the record keeps
+ * (flexibleConversionRecordSchema); and when.
+ */
+function conversionRecord(id: string, row: { name: string | null; version: string | null }, at: Date): ConvertedRecord {
+  return { gameSystem: id, name: cutText(row.name ?? id, SHEET_NAME_MAX), version: cutText(row.version ?? '', SHEET_ID_MAX), convertedAt: at.toISOString() };
 }
 
 /**
@@ -790,14 +964,14 @@ function removalSource(definition: Prisma.JsonValue | null): RemovalSource | nul
  * reading of the database, as the removal would convert it now. Writes
  * nothing and takes no lock.
  */
-export async function previewRemoval(id: string): Promise<RemovalPreview | null> {
-  return prisma.$transaction(async (tx) => {
-    const row = await tx.installedGameSystem.findUnique({ where: { id }, select: { builtIn: true, definition: true } });
+export async function previewRemoval(id: string): Promise<RemovalPreview | 'timedOut' | null> {
+  return readingAsOfNow(async (tx, pace): Promise<RemovalPreview | null> => {
+    const row = await tx.installedGameSystem.findUnique({ where: { id }, select: { builtIn: true, name: true, version: true, definition: true } });
     if (row === null || row.builtIn) return null;
     const source = removalSource(row.definition);
-    const counts = await countRemoval(tx, id, source);
-    return { counts, inUse: anythingOn(counts), unreadable: source === null };
-  }, { ...REPLACING_TRANSACTION, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    const counts = await countRemoval(tx, id, source, conversionRecord(id, row, new Date()), pace);
+    return { counts, inUse: anythingOn(counts), unreadable: source.definition === null };
+  });
 }
 
 export type RemoveOutcome =
@@ -806,10 +980,6 @@ export type RemoveOutcome =
   | { kind: 'busy' }
   /** Something is on the package, and no conversion was asked for. */
   | { kind: 'inUse'; counts: RemovalCounts }
-  /** Something is on the package, and its stored definition cannot be read to convert it by. */
-  | { kind: 'unreadable' }
-  /** A sheet on it holds more than a Flexible sheet can: nothing was changed. */
-  | { kind: 'tooLarge'; counts: RemovalCounts }
   /** The conversion ran past its time (REPLACING_TRANSACTION): nothing was changed. */
   | { kind: 'timedOut' }
   /** Nothing was on it. */
@@ -829,9 +999,11 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
   if (refused !== null) return refused;
   try {
     const outcome = await prisma.$transaction(async (tx): Promise<RemoveOutcome> => {
+      const pace = paceUntil(walkDeadline(REPLACING_TRANSACTION.timeout));
+      await boundLockWaits(tx);
       const lock = await lockSystem(tx, id);
       if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
-      const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, version: true, checksum: true, definition: true } });
+      const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, name: true, version: true, checksum: true, definition: true } });
       if (row.builtIn) return { kind: 'builtIn' };
       const removed = { version: row.version, checksum: row.checksum };
       if (!(await somethingOn(tx, id))) {
@@ -839,28 +1011,21 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
         return { kind: 'removed', removed };
       }
       const source = removalSource(row.definition);
-      if (!convert) return { kind: 'inUse', counts: await countRemoval(tx, id, source) };
-      if (source === null) return { kind: 'unreadable' };
-      const { definition } = source;
-      const record = { gameSystem: id, name: definition.name, version: definition.version, convertedAt: new Date().toISOString() };
-      const { counts, campaigns } = await convertForRemoval(tx, id, source, record);
+      const record = conversionRecord(id, row, new Date());
+      if (!convert) return { kind: 'inUse', counts: await countRemoval(tx, id, source, record, pace) };
+      const { counts, campaigns } = await convertForRemoval(tx, id, source, record, pace);
       await tx.installedGameSystem.delete({ where: { id } });
       return { kind: 'converted', removed, counts, campaigns };
     }, REPLACING_TRANSACTION);
     if (outcome.kind === 'removed' || outcome.kind === 'converted') await reloadAfterChange(id);
     return outcome;
   } catch (error) {
-    if (error instanceof SheetTooLarge) {
-      const preview = await previewRemoval(id);
-      return preview === null ? { kind: 'notFound' } : { kind: 'tooLarge', counts: preview.counts };
-    }
-    // The database ended the transaction for running past its time: nothing it wrote stays (changeHoldingLock).
-    if (errorCode(error) === 'P2028') return { kind: convert ? 'timedOut' : 'busy' };
-    // The database's own refusal, should a row have come to name the system all the same.
-    if (errorCode(error) === 'P2003') {
-      const preview = await previewRemoval(id);
-      return preview === null ? { kind: 'notFound' } : { kind: 'inUse', counts: preview.counts };
-    }
+    // Out of time, or a lock wait past its bound: nothing it wrote stays.
+    if (lockWaitRanOut(error)) return { kind: 'busy' };
+    if (error instanceof WalkTimedOut || ranOutOfTime(error)) return { kind: convert ? 'timedOut' : 'busy' };
+    // The database's own refusal, should a row have come to name the system all the same: answered at once, as
+    // something being saved is, with no second walk to count it, which could take the request past the proxy.
+    if (errorCode(error) === 'P2003') return { kind: 'busy' };
     throw error;
   }
 }

@@ -67,7 +67,7 @@ interface PackageRow {
 
 function leftOut(id: string, reasons: PackageIssue[]): null {
   // A reason is a place in the definition and a fixed sentence: nothing else of the row is logged.
-  logger.error('An installed game system could not be loaded. Its characters and templates stay closed until it is updated', {
+  logger.error('An installed game system could not be loaded. Its characters and templates stay closed until an administrator updates or removes it, which goes ahead without it', {
     gameSystem: id.slice(0, ID_LOGGED_MAX),
     reasons: reasons.slice(0, REASONS_LOGGED).map(({ path, reason }) => ({ path, reason })),
   });

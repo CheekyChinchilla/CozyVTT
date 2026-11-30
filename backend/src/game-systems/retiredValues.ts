@@ -464,6 +464,13 @@ export interface RetirementInput {
   readonly sheet: unknown;
   /** The definition the sheet was stored under, where the server has it: its labels name what leaves. */
   readonly before: SystemPackage | null;
+  /**
+   * With no `before` because the stored definition cannot be read: the parts
+   * it proves open (provenOpenPartIds in game-systems/gmOnlyMarks.ts). A
+   * character's value of any other key is the GM's: it leaves as the GM's,
+   * and leaves whole where the new version would let everyone read it.
+   */
+  readonly openBefore?: ReadonlySet<string>;
   /** The definition the sheet is to be held to. */
   readonly after: SystemPackage;
   /** The version the sheet was stored under. */
@@ -513,7 +520,9 @@ export function retireForDefinition(input: RetirementInput): RetirementResult {
     }
     const was = beforeParts.get(key);
     const part = afterParts.get(key);
-    const { kept, retired } = splitValue(value, was, part, key === nameField);
+    // A value nothing proves open is the GM's, and never stays under a part everyone reads.
+    const unproven = before === null && input.openBefore !== undefined && input.kind !== 'characterTemplate' && !input.openBefore.has(key);
+    const { kept, retired } = unproven && part !== undefined && part.gmOnly !== true ? RETIRED(value) : splitValue(value, was, part, key === nameField);
     // A value that fits stays as it is, the same value, an empty one too; what is left of one that did not, if anything.
     if (kept === value || (kept !== undefined && !isEmpty(kept))) stays.set(key, kept);
     else dropped = true;
@@ -523,7 +532,8 @@ export function retireForDefinition(input: RetirementInput): RetirementResult {
       continue;
     }
     // Only the GM was sent it where the part was the GM's, or, with no definition to say, where the new one's is.
-    const gmOnly = input.kind !== 'characterTemplate' && (was !== undefined ? was.gmOnly === true : before === null && part?.gmOnly === true);
+    const gmOnly = input.kind !== 'characterTemplate'
+      && (was !== undefined ? was.gmOnly === true : before === null && (part?.gmOnly === true || unproven));
     moved.set(key, retiredValue(key, retired, was, gmOnly, input));
   }
   // What a resource whose current value nothing wrote showed, where it no longer can.

@@ -107,6 +107,21 @@ done
 
 echo "✅ Database connection successful"
 
+# The migrations need PostgreSQL 13 or newer (gen_random_uuid() is built in
+# from 13). On an older server the first start would stop part-way through a
+# migration, and every start after it at "found failed migrations" with no
+# cause, so the version is checked first and named. A check that cannot run
+# at all says nothing here: the migrations then report what is wrong.
+VERSION_CHECK="DO \$\$ BEGIN IF current_setting('server_version_num')::int < 130000 THEN RAISE EXCEPTION 'CozyVTT needs PostgreSQL 13 or newer; this database server runs PostgreSQL %', current_setting('server_version'); END IF; END \$\$;"
+if ! CHECKED=$(echo "$VERSION_CHECK" | ./node_modules/.bin/prisma db execute --stdin 2>&1); then
+  if echo "$CHECKED" | grep -q "CozyVTT needs PostgreSQL 13 or newer"; then
+    echo "❌ Error: $(echo "$CHECKED" | grep -m 1 "CozyVTT needs PostgreSQL 13 or newer" | sed 's/.*\(CozyVTT needs\)/\1/')."
+    echo "   Upgrade the database server to PostgreSQL 13 or newer (the Docker setup runs 15), then start again."
+    echo "   Nothing in the database was changed."
+    exit 1
+  fi
+fi
+
 echo ""
 echo "🔄 Running database migrations..."
 

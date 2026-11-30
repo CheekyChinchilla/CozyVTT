@@ -109,7 +109,7 @@ export interface PackageStartingSheet {
 }
 
 /** Why an update is refused (the server's heldBack): the installed package cannot be read, or it would show players what only the GM reads, alter what a creature stores, or move values into a sheet's record past its limit. */
-export type UpdateRefusal = 'unreadable' | 'gmOnly' | 'creatures' | 'retiredFull';
+export type UpdateRefusal = 'gmOnly' | 'creatures' | 'retiredFull';
 
 /** How many sheets of one table are moved and brought back. */
 export interface SheetValueMoves {
@@ -202,8 +202,8 @@ export interface PackageUpdated {
  * RemovalCounts in services/gameSystemRemoval.ts): the campaigns, sheets
  * and creatures the removal converts, the values for the GM alone it moves
  * to the GM's notes or deletes, the creatures whose notes cannot hold all
- * their values, and the sheets too large for a Flexible sheet, which hold
- * the removal back.
+ * their values, and the sheets a Flexible sheet cannot hold whole, whose
+ * rest goes to a note of the campaign's GM or onto further sheets.
  */
 export interface RemovalCounts {
   campaigns: number;
@@ -215,7 +215,12 @@ export interface RemovalCounts {
   gmOnlyToNotes: number;
   gmOnlyDropped: number;
   creatureValuesCut: number;
-  tooLarge: number;
+  restToGmNotes: number;
+  restToFurtherSheets: number;
+  everyValueToGmNotes: number;
+  notesCreated: number;
+  furtherCharactersCreated: number;
+  furtherTemplatesCreated: number;
 }
 
 /**
@@ -234,4 +239,17 @@ export interface RemovalPreview {
 export interface PackageRemoved {
   message: string;
   counts: RemovalCounts;
+}
+
+/**
+ * An account holding characters or character templates on a package, as a
+ * change or preview that ran out of time names it (`heaviestAccounts`, the
+ * server's HeavyAccount in services/installedGameSystems.ts): its display
+ * name and email, how many sheets, and their stored size in bytes.
+ */
+export interface HeavyAccount {
+  displayName: string;
+  email: string;
+  sheets: number;
+  bytes: number;
 }

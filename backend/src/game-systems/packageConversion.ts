@@ -41,12 +41,26 @@
  * sections are written together, each part under its title; then the stats
  * are written into that text as lines; then the lists are written together;
  * then as few tables as it takes, from the last, are written into the text
- * as lines; then the lists too. A sheet that does not fit even then is
- * answered as not fitting, and nothing is cut. A request stores at most
- * 1 MB, and the largest sheet of the largest package that fits in one
- * converts (src/__tests__/helpers/largestPackageSheet.ts); a sheet near
- * that size whose values sit under long labels can still need more than a
- * save may send.
+ * as lines; then the lists too. A request stores at most 1 MB, and the
+ * largest sheet of the largest package that fits in one converts
+ * (src/__tests__/helpers/largestPackageSheet.ts); a sheet whose values sit
+ * under labels much longer than what it stores (a choice is stored as its
+ * option's id and written as its label) can still need more. Then the
+ * sheet, written all as text, keeps as many text sections as fit, and the
+ * rest (`rest`) goes elsewhere, whole: for a character in a campaign to a
+ * note of the campaign's GM (restNotesFor), for any other sheet onto
+ * further sheets of the same owner (furtherSheets). A section at the end
+ * of the sheet says where. Nothing is cut.
+ *
+ * A sheet whose package's stored definition the server cannot read
+ * (UnreadSource), or that its definition fails to convert, is converted by
+ * the sheet alone: each stored key is the label of its value, written as
+ * text. Which values were the GM's alone is not told by the sheet, so a
+ * character in a campaign keeps none of them: every one goes to the
+ * campaign GM's note, and the sheet says so. Any other sheet keeps as text
+ * only the values of parts the definition proves open (provenOpenPartIds,
+ * openPartIds); every other value is the GM's, and is dropped there as a
+ * GM-only value is.
  *
  * A stored sheet is a stranger's: each object is read through its own keys,
  * and nothing here throws.
@@ -66,6 +80,7 @@ import {
   FLEXIBLE_MAX_FIELDS, FLEXIBLE_MAX_ROWS, FLEXIBLE_MAX_SECTIONS, SHEET_ID_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX,
 } from '../validators/game-systems/sheetLimits';
 import { themeColorSchema } from '../validators/game-systems/sheetChrome';
+import { openPartIds } from './gmOnlyMarks';
 import {
   flexibleConversionRecordSchema, type FlexibleCharacterData, type FlexibleConversionRecord, type FlexibleSection,
 } from '../validators/game-systems/flexible.schema';
@@ -101,10 +116,41 @@ export interface GmOnlyValues {
   values: number;
 }
 
-export type FlexibleConversion =
-  | { ok: true; sheet: FlexibleCharacterData; gmOnly: GmOnlyValues }
-  /** More than a Flexible sheet can hold. */
-  | { ok: false };
+export interface FlexibleConversion {
+  sheet: FlexibleCharacterData;
+  /**
+   * The GM's text. With `every`, it is every value of the sheet: a
+   * character in a campaign converted by the sheet alone, whose GM-only
+   * values cannot be told from the rest.
+   */
+  gmOnly: GmOnlyValues;
+  every: boolean;
+  /** The open values the Flexible sheet could not hold, as text, to go where the sheet says; empty when it holds them all. */
+  rest: string;
+}
+
+/**
+ * What a sheet is converted by when its package's stored definition cannot
+ * be read: the sheet alone, and the ids of the parts that definition proves
+ * open (provenOpenPartIds); every other value is the GM's.
+ */
+export interface UnreadSource {
+  definition: null;
+  openIds: ReadonlySet<string>;
+}
+
+/** What a sheet is converted by: its package's definition and formulas, or, where that cannot be read, the sheet alone. */
+export type ConversionSource = Pick<PackageSystemEntry, 'definition' | 'sheet'> | UnreadSource;
+
+export interface ConversionOptions {
+  /** Keep the player's name the server writes on a character; a template keeps none. */
+  keepPlayerName: boolean;
+  /**
+   * A character in a campaign: what its sheet cannot hold goes to the
+   * campaign GM's note. For any other sheet it goes onto further sheets.
+   */
+  inCampaign: boolean;
+}
 
 type StatsSection = Extract<FlexibleSection, { type: 'stats' }>;
 type ListSection = Extract<FlexibleSection, { type: 'list' }>;
@@ -188,11 +234,25 @@ function optionText(options: readonly { id: string; label: string }[], value: un
   return options.find((option) => option.id === value)?.label ?? value;
 }
 
-/** A value of a field or a column as its part shows it; empty for what holds nothing. */
-function partText(part: PackageField | PackageColumn, value: unknown): string {
+/** A choice as `into` writes choices: by its option's label, or by its id with the label kept in the legend under `where`. */
+function choiceText(into: Converting, where: string, gm: boolean, options: readonly { id: string; label: string }[], value: unknown): string {
+  if (into.choices === null || typeof value !== 'string') return optionText(options, value);
+  const option = options.find((each) => each.id === value);
+  if (option === undefined) return value;
+  let kept = into.choices.get(where);
+  if (kept === undefined) {
+    kept = { gm, labels: new Map() };
+    into.choices.set(where, kept);
+  }
+  kept.labels.set(option.id, option.label);
+  return option.id;
+}
+
+/** A value of a field or a column as its part shows it, a choice as `into` writes choices; empty for what holds nothing. */
+function partText(part: PackageField | PackageColumn, value: unknown, into: Converting, where: string, gm: boolean): string {
   switch (part.type) {
     case 'boolean': return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : valueAsText(value);
-    case 'select': return optionText(part.options, value);
+    case 'select': return choiceText(into, where, gm, part.options, value);
     case 'computed': case 'label': return '';
     default: return valueAsText(value);
   }
@@ -260,26 +320,36 @@ interface Converting {
   blocks: Block[];
   gmOnly: string[];
   other: string[];
+  /**
+   * Null where a choice is written as its option's label. Otherwise each
+   * choice is written as its option's id, and the label each id stands for
+   * is kept here once, by where the choice is ("Title, Label") and whether
+   * that part is the GM's: a sheet whose labels are much longer than its ids
+   * then takes about what it stores (choiceLegend).
+   */
+  choices: Map<string, { gm: boolean; labels: Map<string, string> }> | null;
 }
 
 function convertTable(part: PackageTableSection, stored: unknown, into: Converting): void {
   const valueColumns = part.columns.filter((column) => column.type !== 'label');
   const labelColumns = part.columns.filter((column) => column.type === 'label');
+  /** A row's value cells as text, a column each, written out once a row. */
+  const textsOf = (row: unknown): string[] =>
+    valueColumns.map((column) => partText(column, own(row, column.id), into, `${part.title}, ${column.label}`, part.gmOnly === true));
+  const holds = (texts: readonly string[]): boolean => texts.some((text) => text !== '');
   /** A row's cells as the Flexible table keeps them; a text too long for a cell goes to the other values. */
-  const cellsOf = (row: unknown, rowName: string): Record<string, string> => {
+  const cellsOf = (texts: readonly string[], rowName: string): Record<string, string> => {
     const cells: Record<string, string> = {};
-    for (const column of valueColumns) {
-      const text = partText(column, own(row, column.id));
-      if (text === '') continue;
+    texts.forEach((text, at) => {
+      if (text === '') return;
+      const column = valueColumns[at];
       if (text.length <= SHEET_SHORT_TEXT_MAX) cells[column.id] = text;
       else into.other.push(entry(`${part.title}, ${rowName}, ${column.label}`, text));
-    }
+    });
     return cells;
   };
-  const cellLine = (row: unknown): string => valueColumns.flatMap((column) => {
-    const text = partText(column, own(row, column.id));
-    return text === '' ? [] : [`${column.label} ${text}`];
-  }).join(', ');
+  const cellLine = (texts: readonly string[]): string =>
+    texts.flatMap((text, at) => (text === '' ? [] : [`${valueColumns[at].label} ${text}`])).join(', ');
 
   if (part.rows === 'fixed') {
     const fixedRows = part.fixedRows ?? [];
@@ -290,37 +360,40 @@ function convertTable(part: PackageTableSection, stored: unknown, into: Converti
       });
     if (part.gmOnly === true) {
       const lines = fixedRows.flatMap((fixed) => {
-        const line = cellLine(own(stored, fixed.id));
+        const line = cellLine(textsOf(own(stored, fixed.id)));
         return line === '' ? [] : [`${labelsOf(fixed.labels).join(' ') || fixed.id}: ${line}`];
       });
       if (lines.length > 0) into.gmOnly.push(entry(part.title, lines.join('\n')));
       return;
     }
+    let anyHeld = false;
     const rows: TableRow[] = fixedRows.map((fixed) => {
       const labels: Record<string, string> = {};
       for (const column of labelColumns) {
         const label = own(fixed.labels, column.id);
         if (typeof label === 'string') labels[column.id] = label;
       }
-      return { id: fixed.id, cells: { ...labels, ...cellsOf(own(stored, fixed.id), labelsOf(fixed.labels).join(' ') || fixed.id) } };
+      const texts = textsOf(own(stored, fixed.id));
+      if (holds(texts)) anyHeld = true;
+      return { id: fixed.id, cells: { ...labels, ...cellsOf(texts, labelsOf(fixed.labels).join(' ') || fixed.id) } };
     });
-    const holds = fixedRows.some((fixed) => cellLine(own(stored, fixed.id)) !== '');
-    if (holds) into.blocks.push({ kind: 'table', id: part.id, title: part.title, columns: part.columns.map((column) => ({ id: column.id, name: column.label })), rows });
+    if (anyHeld) into.blocks.push({ kind: 'table', id: part.id, title: part.title, columns: part.columns.map((column) => ({ id: column.id, name: column.label })), rows });
     return;
   }
 
   const storedRows = Array.isArray(stored) ? stored : [];
   if (part.gmOnly === true) {
-    const lines = storedRows.map(cellLine).filter((line) => line !== '');
+    const lines = storedRows.map((row) => cellLine(textsOf(row))).filter((line) => line !== '');
     if (lines.length > 0) into.gmOnly.push(entry(part.title, lines.join('\n')));
     return;
   }
   const seen = new Set<string>();
   const rows: TableRow[] = [];
   storedRows.forEach((row, at) => {
-    if (cellLine(row) === '') return;
+    const texts = textsOf(row);
+    if (!holds(texts)) return;
     const id = uniqueId(own(row, 'id'), `row-${at + 1}`, seen);
-    rows.push({ id, cells: cellsOf(row, `row ${at + 1}`) });
+    rows.push({ id, cells: cellsOf(texts, `row ${at + 1}`) });
   });
   if (rows.length > 0) into.blocks.push({ kind: 'table', id: part.id, title: part.title, columns: valueColumns.map((column) => ({ id: column.id, name: column.label })), rows });
 }
@@ -376,7 +449,7 @@ function convertGroup(section: Extract<PackageSection, { type: 'group' }>, value
       stats.push({ id: field.id, name: field.label, value });
       continue;
     }
-    const text = partText(field, value);
+    const text = partText(field, value, into, `${section.title}, ${field.label}`, field.gmOnly === true);
     if (text === '') continue;
     (field.gmOnly === true ? into.gmOnly : lines).push(entry(field.label, text));
   }
@@ -446,10 +519,10 @@ function retiredText(kept: PackageRetiredValue, rowText: (id: unknown) => string
   return entriesOf(value).map(([rowId, row]) => `${keptName(kept.rows, rowId)}: ${keptCells(row, kept.columns)}`).join('\n');
 }
 
-/** The text the sheet still holds for the row of `id` of the table `partId`: its first text column's. */
-function rowTextOnSheet(definition: SystemPackage, values: Readonly<Record<string, unknown>>, partId: string, id: unknown): string {
+/** The text the sheet still holds for the row of `id` of the table `partId`: its first text column's. None with no definition to say which. */
+function rowTextOnSheet(definition: SystemPackage | null, values: Readonly<Record<string, unknown>>, partId: string, id: unknown): string {
   const rows = own(values, partId);
-  const table = definition.sheet.sections.find((section) => section.type === 'table' && section.id === partId);
+  const table = definition?.sheet.sections.find((section) => section.type === 'table' && section.id === partId);
   const firstText = table?.type === 'table' ? table.columns.find((column) => column.type === 'text') : undefined;
   if (!Array.isArray(rows) || firstText === undefined) return '';
   const row: unknown = rows.find((each: unknown) => own(each, 'id') === id);
@@ -465,7 +538,7 @@ function rowTextOnSheet(definition: SystemPackage, values: Readonly<Record<strin
  * have been the GM's in one version and not in another. An entry not shaped
  * as the server writes one goes to the GM's text whole.
  */
-function convertRetired(definition: SystemPackage, values: Readonly<Record<string, unknown>>, into: Converting): void {
+function convertRetired(definition: SystemPackage | null, values: Readonly<Record<string, unknown>>, into: Converting): void {
   const lines: string[] = [];
   for (const [partId, stored] of entriesOf(own(values, RETIRED))) {
     const kept = packageRetiredEntry(stored);
@@ -582,6 +655,11 @@ function asText(block: Block): string {
  * titled with the titles of the blocks it holds.
  */
 function packedText(blocks: readonly Block[]): TextSection[] {
+  return packedPieces(blocks).pieces.map(({ section }) => section);
+}
+
+/** The blocks written together as text (`whole`), and the sections packedText makes of it, each with where in `whole` it starts. */
+function packedPieces(blocks: readonly Block[]): { whole: string; pieces: { section: TextSection; from: number }[] } {
   let whole = '';
   const starts: { title: string; from: number; to: number }[] = [];
   for (const block of blocks) {
@@ -590,13 +668,13 @@ function packedText(blocks: readonly Block[]): TextSection[] {
     whole += asText(block);
     starts.push({ title: block.title, from, to: whole.length });
   }
-  const sections: TextSection[] = [];
+  const pieces: { section: TextSection; from: number }[] = [];
   for (const { value, from } of whole === '' ? [] : textPieces(whole, SHEET_LONG_TEXT_MAX)) {
     const to = from + value.length;
     const titles = starts.filter((each) => each.from < to && each.to > from).map((each) => each.title);
-    sections.push({ id: `more-text-${sections.length + 1}`, title: joinedTitles(titles), type: 'text', value });
+    pieces.push({ section: { id: `more-text-${pieces.length + 1}`, title: joinedTitles(titles), type: 'text', value }, from });
   }
-  return sections;
+  return { whole, pieces };
 }
 
 /** List blocks written together: each list's entries after an entry holding its title, as many to a section as fit. */
@@ -661,62 +739,229 @@ function heldToLimits(blocks: readonly Block[], fits: (sections: FlexibleSection
   return fits(allText) ? allText : null;
 }
 
+/** Bytes of a value written as JSON. */
+const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
+
+/** The section at the end of a sheet that could not hold all its values, saying where the rest is. */
+function restSection(packageName: string, inCampaign: boolean): TextSection {
+  const where = inCampaign
+    ? "The campaign's GM keeps the rest of it in a personal note titled with this character's name."
+    : 'The rest of it is on further sheets named after this one, "(rest of the sheet, part 2)" and on.';
+  return {
+    id: 'rest-of-sheet',
+    title: 'The rest of this sheet',
+    type: 'text',
+    value: `This sheet held more than a Flexible sheet can when the game system ${packageName} was removed from this server. ${where}`,
+  };
+}
+
+/** The one section of a character in a campaign converted by the sheet alone, every value of which its GM keeps. */
+function everyValueSection(packageName: string): TextSection {
+  return {
+    id: 'values-with-gm',
+    title: 'Values of this sheet',
+    type: 'text',
+    value: `This sheet could not be converted part by part when the game system ${packageName} was removed from this server, so which of its values only the GM reads could not be told. The campaign's GM keeps every value of it in a personal note titled with this character's name.`,
+  };
+}
+
+/** A sheet's parts converted by its package's definition. Throws only for a fault of the server's. */
+function byDefinition(
+  source: Pick<PackageSystemEntry, 'definition' | 'sheet'>, values: Readonly<Record<string, unknown>>, choicesById: boolean,
+): { into: Converting; parts: Set<string> } {
+  const { definition } = source;
+  const worked = source.sheet.over(values);
+  const into: Converting = { blocks: [], gmOnly: [], other: [], choices: choicesById ? new Map() : null };
+  const parts = new Set<string>();
+  for (const section of definition.sheet.sections) {
+    if (section.type === 'group') {
+      for (const field of section.fields) parts.add(field.id);
+      convertGroup(section, values, worked, into);
+    } else {
+      parts.add(section.id);
+      convertPart(section, values, worked, into);
+    }
+  }
+  convertRetired(definition, values, into);
+  return { into, parts };
+}
+
 /**
- * A sheet of the package `source` as a Flexible sheet, with `record` in it,
- * and the values of its parts for the GM alone as text. The player's name
- * the server writes on a character is kept for a character
- * (`keepPlayerName`); a template keeps none. Never throws.
+ * A sheet's values converted by the sheet alone: each stored key the label
+ * of its value, as text; a key `openIds` does not name is the GM's, and so
+ * is a value of the record its own mark gives the GM. With `toGm`, every
+ * value is the GM's.
  */
-export function sheetToFlexible(
-  source: Pick<PackageSystemEntry, 'definition' | 'sheet'>,
-  data: unknown,
-  record: ConvertedRecord,
-  options: { keepPlayerName: boolean },
-): FlexibleConversion {
+function bySheetAlone(values: Readonly<Record<string, unknown>>, openIds: ReadonlySet<string>, toGm: boolean): Converting {
+  const into: Converting = { blocks: [], gmOnly: [], other: [], choices: null };
+  const lines: string[] = [];
+  for (const [key, value] of entriesOf(values)) {
+    if (key === THEME_COLOR || key === PLAYER_NAME || key === RETIRED) continue;
+    const text = valueAsText(value);
+    if (text !== '') (toGm || !openIds.has(key) ? into.gmOnly : lines).push(entry(key, text));
+  }
+  if (lines.length > 0) into.blocks.push({ kind: 'text', id: 'values', title: 'Values', text: joinEntries(lines) });
+  convertRetired(null, values, into);
+  if (toGm) {
+    into.gmOnly.push(...into.blocks.map(asText));
+    into.blocks = [];
+  }
+  return into;
+}
+
+/**
+ * A sheet as a Flexible sheet, with `record` in it, and the values of its
+ * parts for the GM alone as text: converted by `source`'s definition, or by
+ * the sheet alone where it has none or that conversion fails (see the top
+ * of this file). The player's name the server writes on a character is kept
+ * for a character (`keepPlayerName`); a template keeps none. What the
+ * Flexible sheet cannot hold is answered as `rest`, whole, and a section at
+ * the end of the sheet says where it goes (`inCampaign`). Never throws for
+ * a stored sheet, whatever it holds.
+ */
+export function sheetToFlexible(source: ConversionSource, data: unknown, record: ConvertedRecord, options: ConversionOptions): FlexibleConversion {
+  const values: Readonly<Record<string, unknown>> = isRecord(data) ? data : {};
+  const toGm = options.inCampaign;
+  if (source.definition === null) return heldToSheet(bySheetAlone(values, source.openIds, toGm), null, values, record, options, toGm);
   try {
-    const { definition } = source;
-    const values: Readonly<Record<string, unknown>> = isRecord(data) ? data : {};
-    const worked = source.sheet.over(values);
-    const into: Converting = { blocks: [], gmOnly: [], other: [] };
-    const parts = new Set<string>();
-    for (const section of definition.sheet.sections) {
-      if (section.type === 'group') {
-        for (const field of section.fields) parts.add(field.id);
-        convertGroup(section, values, worked, into);
-      } else {
-        parts.add(section.id);
-        convertPart(section, values, worked, into);
+    const { into, parts } = byDefinition(source, values, false);
+    return heldToSheet(into, parts, values, record, options, false, () => byDefinition(source, values, true));
+  } catch {
+    // Converted by the sheet alone, the GM's parts as the definition marks them.
+    return heldToSheet(bySheetAlone(values, openPartIds(source.definition), toGm), null, values, record, options, toGm);
+  }
+}
+
+/** The legend of the choices written by id: a line a part, each id with the label it stands for. */
+function choiceLegend(into: Converting, gm: boolean): string {
+  return joinEntries([...(into.choices ?? [])].filter(([, kept]) => kept.gm === gm).map(([where, kept]) =>
+    entry(where, [...kept.labels].map(([id, label]) => `${id} = ${label}`).join('; '))));
+}
+
+/**
+ * The converted parts held to the Flexible sheet's limits and to what a save
+ * may send, and what does not fit as `rest`. Where the parts do not fit,
+ * `byIds` converts them again with each choice written as its option's id
+ * and one legend of the labels (open parts' in a text section, Choices; the
+ * GM's in the GM's text), which is tried before anything goes to the rest.
+ */
+function heldToSheet(
+  converted: Converting, parts: ReadonlySet<string> | null, values: Readonly<Record<string, unknown>>, record: ConvertedRecord, options: ConversionOptions,
+  every: boolean, byIds?: () => { into: Converting; parts: ReadonlySet<string> },
+): FlexibleConversion {
+  const sheet: FlexibleCharacterData = { sections: [] };
+  const themeColor = own(values, THEME_COLOR);
+  const themeKept = themeColor !== undefined && typeof themeColor === 'string' && themeColorSchema.safeParse(themeColor).success;
+  if (themeKept) sheet.themeColor = themeColor;
+  const playerName = own(values, PLAYER_NAME);
+  if (options.keepPlayerName && typeof playerName === 'string' && playerName !== '' && playerName.length <= SHEET_SHORT_TEXT_MAX) sheet.playerName = playerName;
+
+  /** The blocks of the sheet and the GM's text, once what no part holds is added to them. */
+  const finished = (into: Converting, held: ReadonlySet<string> | null): { blocks: Block[]; gmOnly: GmOnlyValues } => {
+    const other = [...into.other];
+    if (themeColor !== undefined && !themeKept) other.push(entry(THEME_COLOR, valueAsText(themeColor)));
+    // Converted by the sheet alone, every key is already written.
+    if (held !== null) {
+      for (const [key, value] of entriesOf(values)) {
+        if (held.has(key) || key === THEME_COLOR || key === PLAYER_NAME || key === RETIRED) continue;
+        const text = valueAsText(value);
+        if (text !== '') other.push(entry(key, text));
       }
     }
-    convertRetired(definition, values, into);
-
-    const sheet: FlexibleCharacterData = { sections: [] };
-    const themeColor = own(values, THEME_COLOR);
-    if (themeColor !== undefined) {
-      if (typeof themeColor === 'string' && themeColorSchema.safeParse(themeColor).success) sheet.themeColor = themeColor;
-      else into.other.push(entry(THEME_COLOR, valueAsText(themeColor)));
+    const blocks = [...into.blocks];
+    const gmLines = [...into.gmOnly];
+    if (every) gmLines.push(...other);
+    else if (other.length > 0) blocks.push({ kind: 'text', id: 'other-values', title: 'Other values', text: joinEntries(other) });
+    if (into.choices !== null) {
+      const open = choiceLegend(into, false);
+      if (open !== '') blocks.push({ kind: 'text', id: 'choice-labels', title: 'Choices', text: open });
+      const gm = choiceLegend(into, true);
+      if (gm !== '') gmLines.push(entry('Choices', gm));
     }
-    const playerName = own(values, PLAYER_NAME);
-    if (options.keepPlayerName && typeof playerName === 'string' && playerName !== '' && playerName.length <= SHEET_SHORT_TEXT_MAX) sheet.playerName = playerName;
-
-    for (const [key, value] of entriesOf(values)) {
-      if (parts.has(key) || key === THEME_COLOR || key === PLAYER_NAME || key === RETIRED) continue;
-      const text = valueAsText(value);
-      if (text !== '') into.other.push(entry(key, text));
-    }
-    if (into.other.length > 0) into.blocks.push({ kind: 'text', id: 'other-values', title: 'Other values', text: joinEntries(into.other) });
-
-    // Within the Flexible sheet's limits, and within what a save may send, so its owner can save it again.
-    const fits = (sections: FlexibleSection[]): boolean =>
-      sections.length <= FLEXIBLE_MAX_SECTIONS && Buffer.byteLength(JSON.stringify({ ...sheet, sections, [RECORD_KEY]: record })) <= CONVERTED_SHEET_BYTES_MAX;
-    const sections = heldToLimits(into.blocks, fits);
-    if (sections === null) return { ok: false };
+    return { blocks, gmOnly: { text: joinEntries(gmLines), values: into.gmOnly.length } };
+  };
+  const done = (sections: FlexibleSection[], gmOnly: GmOnlyValues, rest: string): FlexibleConversion => {
     sheet.sections = sections;
     sheet[RECORD_KEY] = record;
-    return { ok: true, sheet, gmOnly: { text: joinEntries(into.gmOnly), values: into.gmOnly.length } };
-  } catch {
-    return { ok: false };
+    return { sheet, gmOnly, every, rest };
+  };
+
+  let { blocks, gmOnly } = finished(converted, parts);
+  if (every) return done([everyValueSection(record.name)], gmOnly, '');
+
+  // Within the Flexible sheet's limits, and within what a save may send, so its owner can save it again.
+  const fits = (sections: FlexibleSection[]): boolean =>
+    sections.length <= FLEXIBLE_MAX_SECTIONS && jsonBytes({ ...sheet, sections, [RECORD_KEY]: record }) <= CONVERTED_SHEET_BYTES_MAX;
+  const sections = heldToLimits(blocks, fits);
+  if (sections !== null) return done(sections, gmOnly, '');
+  if (byIds !== undefined) {
+    const again = byIds();
+    ({ blocks, gmOnly } = finished(again.into, again.parts));
+    const byId = heldToLimits(blocks, fits);
+    if (byId !== null) return done(byId, gmOnly, '');
   }
+
+  // Written all as text, as many sections as fit before the one that says where the rest is; the rest from where the first left out starts.
+  const last = restSection(record.name, options.inCampaign);
+  const { whole, pieces } = packedPieces(blocks);
+  let used = jsonBytes({ ...sheet, sections: [last], [RECORD_KEY]: record });
+  const kept: TextSection[] = [];
+  let restFrom = whole.length;
+  for (const { section, from } of pieces) {
+    const added = jsonBytes(section) + ','.length;
+    if (kept.length + 2 > FLEXIBLE_MAX_SECTIONS || used + added > CONVERTED_SHEET_BYTES_MAX) {
+      restFrom = from;
+      break;
+    }
+    kept.push(section);
+    used += added;
+  }
+  const rest = whole.slice(restFrom);
+  return done(rest === '' ? kept : [...kept, last], gmOnly, rest);
+}
+
+/** The name of a further sheet: the sheet's name with its part after it, within a character's or a template's name. */
+const partName = (name: string, part: number): string => {
+  const after = ` (rest of the sheet, part ${part})`;
+  return `${cutText(name, SHEET_NAME_MAX - after.length)}${after}`;
+};
+
+/**
+ * The further sheets the rest of a sheet goes onto (sheetToFlexible's
+ * `rest`), for a character in no campaign or a template: each a Flexible
+ * sheet of the same owner named after it, "(rest of the sheet, part 2)" and on, with the same
+ * record, saying first what it holds, then as many text sections of the
+ * rest as fit within the Flexible sheet's limits and what a save may send.
+ * None for no rest.
+ */
+export function furtherSheets(args: { name: string; text: string; record: ConvertedRecord }): { name: string; sheet: FlexibleCharacterData }[] {
+  const { name, text, record } = args;
+  if (text === '') return [];
+  const made: { name: string; sheet: FlexibleCharacterData }[] = [];
+  const pieces = textPieces(text, SHEET_LONG_TEXT_MAX);
+  let at = 0;
+  while (at < pieces.length) {
+    const part = made.length + 2;
+    const intro: TextSection = {
+      id: 'part-of-sheet',
+      title: `Part ${part} of ${cutText(name, SHEET_NAME_MAX - `Part ${part} of `.length)}`,
+      type: 'text',
+      value: `This sheet holds part ${part} of the sheet ${name}, which held more than a Flexible sheet can when the game system ${record.name} was removed from this server.`,
+    };
+    const sections: TextSection[] = [intro];
+    let used = jsonBytes({ sections, [RECORD_KEY]: record });
+    // At least one piece a sheet: a piece of SHEET_LONG_TEXT_MAX characters is always within what a save may send.
+    while (at < pieces.length) {
+      const section: TextSection = { id: `rest-${sections.length}`, title: numberedTitle('Rest of the sheet', sections.length), type: 'text', value: pieces[at].value };
+      const added = jsonBytes(section) + ','.length;
+      if (sections.length > 1 && (sections.length + 1 > FLEXIBLE_MAX_SECTIONS || used + added > CONVERTED_SHEET_BYTES_MAX)) break;
+      sections.push(section);
+      used += added;
+      at += 1;
+    }
+    made.push({ name: partName(name, part), sheet: { sections, [RECORD_KEY]: record } });
+  }
+  return made;
 }
 
 // ── The record on a Flexible sheet ──────────────────────────────────────────
@@ -754,19 +999,30 @@ export interface GmNote {
   content: string;
 }
 
+/** What a note of the GM's keeps of a character's sheet: its GM-only values, the rest a Flexible sheet could not hold, or every value. */
+export type GmNoteKind = 'gmOnly' | 'rest' | 'every';
+
 /**
- * The notes the GM's values of a character's sheet are kept in: titled
- * with the character's name and the package's, each within a note's limits,
- * from the second on numbered as parts. The first says what they are. None
- * for no text.
+ * The notes the GM keeps a character's values in when its package is
+ * removed: titled with the character's name and the package's (and ", rest
+ * of the sheet" for the rest of a sheet), each within a note's limits, from
+ * the second on numbered as parts. The first says what they hold, whose
+ * values they are, and when they were kept. None for no text.
  */
-export function gmNotesFor(args: { characterName: string; packageName: string; version: string; date: Date; text: string }): GmNote[] {
-  const { characterName, packageName, version, date, text } = args;
+export function gmNotesFor(args: { characterName: string; packageName: string; version: string; date: Date; text: string; kind?: GmNoteKind }): GmNote[] {
+  const { characterName, packageName, version, date, text, kind = 'gmOnly' } = args;
   if (text === '') return [];
   const day = date.toISOString().slice(0, 10);
-  const content = `GM-only values of ${characterName}'s sheet, kept when the game system ${packageName} ${version} was removed from this server on ${day}.\n\n${text}`;
+  const when = `when the game system ${packageName} ${version} was removed from this server on ${day}`;
+  const intro = {
+    gmOnly: `GM-only values of ${characterName}'s sheet, kept ${when}.`,
+    rest: `The rest of ${characterName}'s sheet, which held more than a Flexible sheet can ${when}. These are values its player could read on the sheet; none of them was the GM's alone.`,
+    every: `Every value of ${characterName}'s sheet, kept ${when}. The sheet could not be converted part by part, so which values only the GM read could not be told: some of these its player could read, and some may have been the GM's alone.`,
+  }[kind];
+  const content = `${intro}\n\n${text}`;
+  const marked = kind === 'rest' ? ', rest of the sheet' : '';
   const title = (part: number): string => {
-    const after = part === 1 ? '' : `, part ${part}`;
+    const after = `${marked}${part === 1 ? '' : `, part ${part}`}`;
     const room = MAX_NOTE_TITLE_LENGTH - after.length - ' ()'.length;
     const name = cutText(characterName, Math.max(room - packageName.length, Math.floor(room / 2)));
     return `${name} (${cutText(packageName, room - name.length)})${after}`;
@@ -818,12 +1074,20 @@ export function statBlockWithText(statBlock: Readonly<Record<string, unknown>>, 
 
 /**
  * A stat block labelled with the package as one of no game system: its
- * values written as lines (creatureValuesAsText) after its notes, and into
- * further traits past them (statBlockWithText), and its values and label
- * taken away. `cut` says whether the stat block could not hold them all.
+ * values written as lines (creatureValuesAsText, or each stored key the
+ * label of its value where the package's definition cannot be read) after
+ * its notes, and into further traits past them (statBlockWithText), and its
+ * values and label taken away. `cut` says whether the stat block could not
+ * hold them all.
  */
-export function creatureAsNoSystem(definition: SystemPackage, statBlock: Readonly<Record<string, unknown>>): { statBlock: Record<string, unknown>; cut: boolean } {
+export function creatureAsNoSystem(definition: SystemPackage | null, statBlock: Readonly<Record<string, unknown>>): { statBlock: Record<string, unknown>; cut: boolean } {
   const rest = Object.fromEntries(Object.entries(statBlock).filter(([key]) => key !== 'values' && key !== 'gameSystem'));
-  return statBlockWithText(rest, creatureValuesAsText(definition, statBlock));
+  const text = definition === null
+    ? entriesOf(own(statBlock, 'values')).flatMap(([key, value]) => {
+      const written = valueAsText(value);
+      return written === '' ? [] : [entry(key, written)];
+    }).join('\n')
+    : creatureValuesAsText(definition, statBlock);
+  return statBlockWithText(rest, text);
 }
 

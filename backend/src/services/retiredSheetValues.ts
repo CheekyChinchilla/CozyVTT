@@ -16,6 +16,7 @@ import type { Prisma } from '@prisma/client';
 import { retireForDefinition } from '../game-systems/retiredValues';
 import type { SystemPackage } from '../utils/rules/packageDefinition';
 import { toJson } from '../utils/prisma-json';
+import type { Pace } from './walkPace';
 
 type Db = Prisma.TransactionClient;
 
@@ -86,7 +87,12 @@ async function nextRows(db: Db, table: 'Character' | 'CharacterTemplate', system
 
 /** The change from one version to the next, as each sheet is brought to it. */
 export interface SheetChange {
-  before: SystemPackage;
+  /** The version the sheets were stored under; null where its stored definition cannot be read, and every key the new one does not take leaves under its own name. */
+  before: SystemPackage | null;
+  /** That version's number, as its row has it. */
+  beforeVersion: string;
+  /** With no `before` because the stored definition cannot be read: the parts it proves open (RetirementInput). */
+  openBefore?: ReadonlySet<string>;
   after: SystemPackage;
   /** When the change is made, as an ISO 8601 date and time. */
   retiredAt: string;
@@ -101,15 +107,16 @@ interface FoundOverLimit {
 }
 
 async function oneTable(
-  db: Db, table: 'Character' | 'CharacterTemplate', system: string, change: SheetChange, write: boolean,
+  db: Db, table: 'Character' | 'CharacterTemplate', system: string, change: SheetChange, write: boolean, pace: Pace,
 ): Promise<SheetValueMoves & { overLimit: number; found: FoundOverLimit[] }> {
   const counts = { moved: 0, back: 0, overLimit: 0, found: [] as FoundOverLimit[] };
   let after = '';
   for (;;) {
     const rows = await nextRows(db, table, system, after, write);
     for (const row of rows) {
+      await pace.row();
       const result = retireForDefinition({
-        sheet: row.data, before: change.before, after: change.after, version: change.before.version, retiredAt: change.retiredAt,
+        sheet: row.data, before: change.before, openBefore: change.openBefore, after: change.after, version: change.beforeVersion, retiredAt: change.retiredAt,
         kind: table === 'Character' ? 'character' : 'characterTemplate',
       });
       if (result.kind === 'failed') throw new SheetNotRetired(table, row.id);
@@ -136,11 +143,13 @@ async function oneTable(
  * `change.after`, writing each sheet that changes when `write` is true,
  * and answers how many were moved and brought back. A sheet whose record
  * would grow past its limit is counted and not written; the caller holds
- * the change back for it, and undoes what was written.
+ * the change back for it, and undoes what was written. `pace` is called
+ * before each sheet (services/walkPace.ts), and stops the walk at its
+ * deadline.
  */
-export async function retireStoredSheets(db: Db, system: string, change: SheetChange, write: boolean): Promise<RetiredValueCounts> {
-  const characters = await oneTable(db, 'Character', system, change, write);
-  const characterTemplates = await oneTable(db, 'CharacterTemplate', system, change, write);
+export async function retireStoredSheets(db: Db, system: string, change: SheetChange, write: boolean, pace: Pace): Promise<RetiredValueCounts> {
+  const characters = await oneTable(db, 'Character', system, change, write, pace);
+  const characterTemplates = await oneTable(db, 'CharacterTemplate', system, change, write, pace);
   const found = [...characters.found, ...characterTemplates.found].slice(0, OVER_LIMIT_LISTED);
   const ownerIds = [...new Set(found.flatMap((sheet) => (sheet.owner === null ? [] : [sheet.owner])))];
   const owners = new Map((ownerIds.length === 0 ? [] : await db.user.findMany({

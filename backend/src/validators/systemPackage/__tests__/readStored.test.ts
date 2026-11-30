@@ -5,11 +5,15 @@
  * text has when written out again.
  */
 
+import fs from 'fs';
+import path from 'path';
 import { bytesOf, exampleCopy, REFUSED } from '../__fixtures__/refused/cases';
 import { largePackageFile } from '../__fixtures__/largePackage';
 import type { JsonValue } from '../canonical';
 import { PACKAGE_MAX_BYTES } from '../../game-systems/sheetLimits';
 import { readStoredPackage, readSystemPackage } from '../read';
+import { packageEntry } from '../../../game-systems/packageEntry';
+import { buildSheetSchema } from '../../../game-systems/packageSchema';
 
 const accepted = (bytes: Buffer) => {
   const read = readSystemPackage(bytes);
@@ -77,4 +81,24 @@ it('never throws, and refuses what is no package', () => {
     expect(read.ok).toBe(false);
     if (!read.ok) expect(read.issues.length).toBeGreaterThan(0);
   }
+});
+
+describe('a package as 1.8.0 stored it (__fixtures__/storedPackage-1.8.0.json)', () => {
+  /**
+   * The example package as the first release of the format wrote it into an
+   * installed row, in canonical form. Servers keep such rows for years: a
+   * later reader that refused one would close every sheet on the package at
+   * the upgrade. A change to the format, or to any check the reader makes,
+   * keeps this passing (docs/DEVELOPMENT.md, "Changing the package format").
+   */
+  const stored = JSON.parse(fs.readFileSync(path.join(__dirname, '../__fixtures__/storedPackage-1.8.0.json'), 'utf8')) as unknown;
+
+  it('is still read, and built into a registry entry whose sheets are checked by it', () => {
+    const read = readStoredPackage(stored);
+    if (!read.ok) throw new Error(`a package 1.8.0 stored is refused: ${JSON.stringify(read.issues)}`);
+    expect(read.definition).toMatchObject({ cozyVttPackage: 1, id: 'brine-and-bellows', version: '1.0.0' });
+    const built = packageEntry(read.definition);
+    if (!built.ok) throw new Error(`a package 1.8.0 stored builds no entry: ${JSON.stringify(built.issues)}`);
+    expect(buildSheetSchema(read.definition).safeParse({ name: 'Maren Tolk', grit: 40 }).success).toBe(true);
+  });
 });

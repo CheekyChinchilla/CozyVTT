@@ -27,7 +27,6 @@ import { RETIRED_NOT_KEPT } from '../characters';
 import * as conversion from '../../game-systems/packageConversion';
 import { flexibleCharacterDataSchema } from '../../validators/game-systems/flexible.schema';
 import { STAT_BLOCK_LIMITS } from '../../validators/statBlockLimits';
-import { SHEET_LONG_TEXT_MAX } from '../../validators/game-systems/sheetLimits';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { prisma as appPrisma } from '../../config/database';
 import { toJson } from '../../utils/prisma-json';
@@ -200,12 +199,18 @@ const EXPECTED_COUNTS = {
   gmOnlyToNotes: 3,
   gmOnlyDropped: 4,
   creatureValuesCut: 0,
-  tooLarge: 0,
+  restToGmNotes: 0,
+  restToFurtherSheets: 0,
+  everyValueToGmNotes: 0,
+  notesCreated: 1,
+  furtherCharactersCreated: 0,
+  furtherTemplatesCreated: 0,
 };
 
 const NOTHING = {
   campaigns: 0, characters: 0, characterTemplates: 0, creatureTemplates: 0, tokenTemplates: 0, tokens: 0,
-  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, tooLarge: 0,
+  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 0,
+  notesCreated: 0, furtherCharactersCreated: 0, furtherTemplatesCreated: 0,
 };
 
 const removal = (system: string) => admin.agent.get(`${ROOT}/${system}/removal`);
@@ -446,7 +451,11 @@ describe('a removal that cannot finish changes nothing, and says so', () => {
     try {
       const res = await remove(at.system, { confirmId: at.system });
       expect({ status: res.status, body: res.body }).toEqual({
-        status: 503, body: { error: 'Service Unavailable', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' },
+        status: 409,
+        body: {
+          error: 'Conflict', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.',
+          heaviestAccounts: [expect.objectContaining({ displayName: 'Removal owner', sheets: 2 }), expect.objectContaining({ displayName: 'Removal GM', sheets: 1 })],
+        },
       });
     } finally {
       transaction.mockRestore();
@@ -454,41 +463,116 @@ describe('a removal that cannot finish changes nothing, and says so', () => {
     expect(await storedState(at)).toEqual(before);
   });
 
-  it('an installed package that cannot be read: what is on it cannot be converted', async () => {
+  it('a row that came to name the package all the same: answered at once, with no second walk to count', async () => {
     const at = await scene();
-    await prisma.installedGameSystem.update({ where: { id: at.system }, data: { definition: toJson({ cozyVttPackage: 1, id: at.system }) } });
     const before = await storedState(at);
-    expect((await removal(at.system)).body).toEqual({ counts: { ...EXPECTED_COUNTS, gmOnlyToNotes: 0, gmOnlyDropped: 0 }, inUse: true, unreadable: true });
-    const res = await remove(at.system, { confirmId: at.system });
-    expect({ status: res.status, body: res.body }).toEqual({
-      status: 409, body: { error: 'Conflict', message: 'The installed package cannot be read, so what is on this game system cannot be converted. Nothing was removed.' },
-    });
+    const refused = Object.assign(new Error('Foreign key constraint violated'), { code: 'P2003', meta: {} });
+    const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(refused);
+    try {
+      const res = await remove(at.system, { confirmId: at.system });
+      expect({ status: res.status, body: res.body }).toEqual({
+        status: 409, body: { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' },
+      });
+      expect(transaction).toHaveBeenCalledTimes(1);
+    } finally {
+      transaction.mockRestore();
+    }
     expect(await storedState(at)).toEqual(before);
   });
+});
 
-  it('a sheet that holds more than a Flexible sheet can, which only the database could hold', async () => {
-    const at = await scene();
-    // Every long text of the sheet at its limit, in a sheet no request could carry.
-    const huge: Sheet = { ...sheetWithGmParts(), story: 's'.repeat(SHEET_LONG_TEXT_MAX), debts: 'd'.repeat(SHEET_LONG_TEXT_MAX) };
-    await prisma.character.update({ where: { id: at.loneCharacterId }, data: { data: toJson(huge) } });
-    const real = conversion.sheetToFlexible;
-    const tooLarge = jest.spyOn(conversion, 'sheetToFlexible').mockImplementation((source, data, record, options) => (
-      JSON.stringify(data).length > 2 * SHEET_LONG_TEXT_MAX ? { ok: false } : real(source, data, record, options)
-    ));
-    try {
-      const before = await storedState(at);
-      expect((await removal(at.system)).body.counts).toMatchObject({ tooLarge: 1 });
-      const res = await remove(at.system, { confirmId: at.system });
-      expect(res.status).toBe(409);
-      expect(res.body).toEqual({
-        error: 'Conflict',
-        message: '1 character or character template on this game system holds more than a Flexible sheet can. Nothing was removed.',
-        counts: { ...EXPECTED_COUNTS, gmOnlyDropped: 1, tooLarge: 1 },
-      });
-      expect(await storedState(at)).toEqual(before);
-    } finally {
-      tooLarge.mockRestore();
-    }
+/** A choice stored as a one-letter id, written as a label of 200 characters: the most a label may be. */
+const PICK_LABEL = (column: number): string => `Pick of column ${column} `.padEnd(200, '.');
+
+/** The example with a free table of 50 such choice columns, beside its parts for the GM alone. */
+function withPicks(pkg: Parameters<typeof withGmOnlyParts>[0]): void {
+  withGmOnlyParts(pkg);
+  const sections = (pkg.sheet as { sections: unknown[] }).sections;
+  sections.push({
+    id: 'picks', type: 'table', title: 'Picks', rows: 'free',
+    columns: Array.from({ length: 50 }, (_, column) => ({ id: `c${column}`, label: `Col ${column}`, type: 'select', options: [{ id: 'a', label: PICK_LABEL(column) }] })),
+  });
+}
+
+/** A sheet a player can save on that package: 900 rows of choices, about 453 KB as a request, some 9 MB written out. */
+const pickedSheet = (name: string): Sheet => ({
+  ...sheetWithGmParts(), name,
+  picks: Array.from({ length: 900 }, (_, row) => ({ id: `r${row}`, ...Object.fromEntries(Array.from({ length: 50 }, (__, column) => [`c${column}`, 'a'])) })),
+});
+
+/** A record of values no longer on the sheet near its 1 MB, as many updates leave one, each value starting with a marker of its own. */
+function fullRecord(): { retired: Sheet; markers: string[] } {
+  const retired: Sheet = {};
+  const markers: string[] = [];
+  for (let index = 0; JSON.stringify(retired).length < 1_000_000; index++) {
+    const marker = `Gone${7_400_000 + index}`;
+    markers.push(marker);
+    retired[`old_${index}`] = { label: `Old part ${index}`, value: `${marker} `.padEnd(50_000, 'r'), version: '0.9.0', retiredAt: '2026-11-28T10:00:00.000Z' };
+  }
+  return { retired, markers };
+}
+
+describe('a sheet holding more than a Flexible sheet can', () => {
+  it('a player saves one of choices under long labels, and the removal fits it whole, each choice by its id and each label once', async () => {
+    const system = `rm-${randomBytes(6).toString('hex')}`;
+    systems.push(system);
+    await installPackage(system, { change: withPicks });
+    const made = await owner.agent.post('/api/characters').send({ name: 'Crowded', gameSystem: system, data: pickedSheet('Crowded') });
+    expect(made.status).toBe(201);
+    const counts = { ...NOTHING, characters: 1 };
+    expect((await removal(system)).body).toEqual({ counts, inUse: true, unreadable: false });
+    const res = await remove(system, { confirmId: system });
+    expect({ status: res.status, body: res.body }).toEqual({ status: 200, body: { message: 'Game system removed', counts } });
+    const converted = JSON.stringify((await prisma.character.findUniqueOrThrow({ where: { id: String(made.body.character.id) } })).data);
+    for (const column of [0, 25, 49]) expect(converted.split(PICK_LABEL(column)).length - 1).toBe(1);
+    expect(converted).toContain('"id":"choice-labels"');
+    expect(await prisma.character.count({ where: { userId: owner.id, name: { startsWith: 'Crowded (rest of the sheet' } } })).toBe(0);
+  });
+
+  it('the rest of a sheet with a full record goes, whole, to the GM\'s note or onto further sheets, a row at a time, each counted', async () => {
+    const system = `rm-${randomBytes(6).toString('hex')}`;
+    systems.push(system);
+    await installPackage(system, { change: withGmOnlyParts });
+    const campaign = await createTestCampaign(gm.id, { gameSystem: system, name: 'Long memory table' });
+    campaigns.push(campaign.id);
+    await prisma.campaignMembership.createMany({
+      data: [{ userId: gm.id, campaignId: campaign.id, role: 'GM', characterIds: [] }, { userId: owner.id, campaignId: campaign.id, role: 'PLAYER', characterIds: [] }],
+    });
+    const { retired, markers } = fullRecord();
+    // A story at its 100,000 characters, each two bytes written out, beside the record.
+    const data = (name: string): Sheet => ({ ...sheetWithGmParts(), name, story: '§'.repeat(100_000), retired });
+    const inCampaign = await prisma.character.create({ data: { userId: owner.id, campaignId: campaign.id, name: 'Long', gameSystem: system, data: toJson(data('Long')) } });
+    const lone = await prisma.character.create({ data: { userId: owner.id, name: 'Lone long', gameSystem: system, data: toJson(data('Lone long')) } });
+    const template = await prisma.characterTemplate.create({ data: { name: 'Long template', gameSystem: system, data: toJson({ calling: 'pilot', story: '§'.repeat(100_000), retired }), createdById: gm.id } });
+
+    const preview = (await removal(system)).body as { counts: Record<string, number> };
+    expect(preview.counts).toMatchObject({ characters: 2, characterTemplates: 1, restToGmNotes: 1, restToFurtherSheets: 2 });
+    expect(preview.counts.notesCreated).toBeGreaterThan(1);
+    expect(preview.counts.furtherCharactersCreated).toBeGreaterThan(0);
+    expect(preview.counts.furtherTemplatesCreated).toBeGreaterThan(0);
+    const res = await remove(system, { confirmId: system });
+    expect({ status: res.status, body: res.body }).toEqual({ status: 200, body: { message: 'Game system removed', counts: preview.counts } });
+
+    const notes = await prisma.personalNote.findMany({ where: { campaignId: campaign.id } });
+    expect(notes).toHaveLength(preview.counts.notesCreated);
+    expect(notes.every((note) => note.userId === gm.id)).toBe(true);
+    const restNotes = notes.filter((note) => note.title.startsWith('Long (') && note.title.includes(', rest of the sheet'));
+    const kept = `${JSON.stringify((await prisma.character.findUniqueOrThrow({ where: { id: inCampaign.id } })).data)}${restNotes.map((note) => note.content).join('')}`;
+    expect(markers.filter((marker) => !kept.includes(marker))).toEqual([]);
+
+    const furtherCharacters = await prisma.character.findMany({ where: { userId: owner.id, name: { startsWith: 'Lone long (rest of the sheet, part ' } } });
+    expect(furtherCharacters).toHaveLength(preview.counts.furtherCharactersCreated);
+    const loneText = [JSON.stringify((await prisma.character.findUniqueOrThrow({ where: { id: lone.id } })).data), ...furtherCharacters.map((each) => JSON.stringify(each.data))].join('');
+    expect(markers.filter((marker) => !loneText.includes(marker))).toEqual([]);
+    for (const text of GM_TEXTS) expect(loneText).not.toContain(text);
+
+    const furtherTemplates = await prisma.characterTemplate.findMany({ where: { name: { startsWith: 'Long template (rest of the sheet, part ' } } });
+    expect(furtherTemplates).toHaveLength(preview.counts.furtherTemplatesCreated);
+    expect(furtherTemplates.every((each) => each.createdById === gm.id && each.gameSystem === null)).toBe(true);
+    const part = furtherCharacters[0];
+    const saved = await owner.agent.put(`/api/characters/${part.id}`).send({ data: part.data, updatedAt: part.updatedAt.toISOString() });
+    expect(saved.status).toBe(200);
+    await prisma.characterTemplate.deleteMany({ where: { id: { in: [template.id, ...furtherTemplates.map((each) => each.id)] } } });
   });
 });
 

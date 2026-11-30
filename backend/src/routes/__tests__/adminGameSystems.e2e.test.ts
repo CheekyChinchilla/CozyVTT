@@ -29,6 +29,7 @@ import { canonicalJson, definitionChecksum, packageChecksum } from '../../valida
 import * as reader from '../../validators/systemPackage/read';
 import { PACKAGE_MAX_BYTES } from '../../validators/game-systems/sheetLimits';
 import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
+import { PACKAGE_FILE_READ_MS } from '../../services/installedGameSystems';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { MFA_ENROLMENT_REQUIRED } from '../../middleware/adminMfa';
 import logger from '../../utils/logger';
@@ -348,7 +349,6 @@ describe('a row written by hand', () => {
 describe('POST /api/admin/game-systems/preview', () => {
   it('answers with what the file holds, and installs nothing', async () => {
     const id = newId();
-    const before = await prisma.installedGameSystem.count();
     const res = await send(admin, 'post', `${ROOT}/preview`, fileOf(id));
 
     expect(res.status).toBe(200);
@@ -369,8 +369,8 @@ describe('POST /api/admin/game-systems/preview', () => {
         installed: null,
       },
     });
-    expect(await stored(id)).toBeNull();
-    expect(await prisma.installedGameSystem.count()).toBe(before);
+    // Of its own id: other files install packages of theirs meanwhile.
+    expect(await prisma.installedGameSystem.count({ where: { id } })).toBe(0);
     expect(await logged(id)).toEqual([]);
   });
 
@@ -937,29 +937,14 @@ describe('PUT /api/admin/game-systems/:id', () => {
     expect(await stored(id)).toMatchObject({ checksum, definition: { id, broken: true }, previousDefinition: null });
   });
 
-  it('an installed package that can no longer be read is replaced only while no sheet is on it', async () => {
+  it('an installed package that can no longer be read is replaced with sheets on it, compared with nothing', async () => {
     const id = await imported();
     await prisma.installedGameSystem.update({ where: { id }, data: { definition: { id, broken: true } } });
-    const character = await prisma.character.create({ data: { userId: playerId, name: 'On it', gameSystem: id, data: {} } });
+    await prisma.character.create({ data: { userId: playerId, name: 'On it', gameSystem: id, data: {} } });
 
-    const refused = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, NEXT));
-    expect(refused.status).toBe(409);
-    expect(refused.body).toEqual({
-      error: 'Conflict',
-      message: 'The installed package cannot be read, so what this update would change for the characters, templates and creatures on this game system cannot be worked out. Nothing was changed.',
-      changes: null,
-      characters: 1,
-      characterTemplates: 0,
-      creatures: 0,
-      tokenTemplates: 0,
-      creatureTokens: 0,
-      retiredValues: null,
-    });
-
-    await prisma.character.delete({ where: { id: character.id } });
     const allowed = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, NEXT));
     expect(allowed.status).toBe(200);
-    expect(allowed.body.changes).toBeNull();
+    expect(allowed.body).toMatchObject({ message: 'Game system updated', changes: null, characters: 1 });
     expect((await stored(id))?.previousDefinition).toEqual({ id, broken: true });
   });
 });
@@ -1000,6 +985,8 @@ describe('a file as large as a package can be', () => {
       const grew = process.memoryUsage().heapUsed - heapBefore;
       expect({ step, status: res.status }).toEqual({ step, status });
       expect({ step, inTime: took < TIME_MS, took }).toEqual({ step, inTime: true, took });
+      // A preview with nothing installed is the reading of the file alone, which the time an update is given leaves room for.
+      if (step === 'preview') expect({ step, read: took < PACKAGE_FILE_READ_MS, took }).toEqual({ step, read: true, took });
       expect({ step, inMemory: grew < HEAP_BYTES, grew }).toEqual({ step, inMemory: true, grew });
       bodies[step] = res.body as Json;
     }
@@ -1049,7 +1036,8 @@ const IN_USE = 'This game system is in use. Nothing was removed. To convert ever
 /** The counts of a removal with nothing on the system (packageRemoval.e2e.test.ts has the conversion). */
 const none = {
   campaigns: 0, characters: 0, characterTemplates: 0, creatureTemplates: 0, tokenTemplates: 0, tokens: 0,
-  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, tooLarge: 0,
+  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 0,
+  notesCreated: 0, furtherCharactersCreated: 0, furtherTemplatesCreated: 0,
 };
 
 describe('DELETE /api/admin/game-systems/:id', () => {
@@ -1333,16 +1321,16 @@ describe('what stands in front of the routes', () => {
     expect(await stored(id)).toBeNull();
   });
 
-  it('a removal the database refuses for a row that names the system is answered 409 with the counts, never 500', async () => {
+  it('a removal the database refuses for a row that names the system is answered 409 at once, as something being saved, never 500', async () => {
     const id = await imported();
     const refusal = Object.assign(new Error('Foreign key constraint violated'), { code: 'P2003', meta: { field_name: 'Character_gameSystem_fkey (index)' } });
     const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(refusal);
     try {
       const res = await admin.delete(`${ROOT}/${id}`);
-      // The removal's transaction, then the reading of what is on the system for the answer.
-      expect(transaction).toHaveBeenCalledTimes(2);
+      // The removal's transaction alone: no second one counts what is on the system, which could take the answer past the proxy.
+      expect(transaction).toHaveBeenCalledTimes(1);
       expect(res.status).toBe(409);
-      expect(res.body).toEqual({ error: 'Conflict', message: IN_USE, counts: none });
+      expect(res.body).toEqual({ error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' });
       expect(await stored(id)).not.toBeNull();
     } finally {
       transaction.mockRestore();
@@ -1371,18 +1359,19 @@ describe('a change the database gives no more time', () => {
     await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; }));
     const before = await stored(id);
     const timedOut = () => Object.assign(new Error('Transaction API error: Transaction already closed'), { code: 'P2028', meta: {} });
-    const tooLong = { error: 'Conflict', message: 'Bringing the characters and character templates on this game system to this version took longer than the server allows. Nothing was changed.' };
-    const calls: [string, () => request.Test, object][] = [
-      ['update', () => send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.2.0'; })), tooLong],
-      ['restore', () => admin.post(`${ROOT}/${id}/restore`), tooLong],
-      ['disable', () => admin.patch(`${ROOT}/${id}`).send({ enabled: false }), busy],
-      ['removal', () => admin.delete(`${ROOT}/${id}`), busy],
+    // Nothing is on the package, so the timeout names no account; counting them is a second transaction.
+    const tooLong = { error: 'Conflict', message: 'Bringing the characters and character templates on this game system to this version took longer than the server allows. Nothing was changed.', heaviestAccounts: [] };
+    const calls: [string, () => request.Test, object, number][] = [
+      ['update', () => send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.2.0'; })), tooLong, 2],
+      ['restore', () => admin.post(`${ROOT}/${id}/restore`), tooLong, 2],
+      ['disable', () => admin.patch(`${ROOT}/${id}`).send({ enabled: false }), busy, 1],
+      ['removal', () => admin.delete(`${ROOT}/${id}`), busy, 1],
     ];
-    for (const [name, call, answer] of calls) {
+    for (const [name, call, answer, transactions] of calls) {
       const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(timedOut());
       try {
         const res = await call();
-        expect(transaction).toHaveBeenCalledTimes(1);
+        expect({ name, transactions: transaction.mock.calls.length }).toEqual({ name, transactions });
         expect({ name, status: res.status, body: res.body }).toEqual({ name, status: 409, body: answer });
       } finally {
         transaction.mockRestore();

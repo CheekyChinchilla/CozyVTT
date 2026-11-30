@@ -54,6 +54,7 @@
 import { spawnSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { prisma } from './helpers/db';
 
 const root = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
@@ -397,6 +398,24 @@ describe('the containers', () => {
       expect(appuserPhase.indexOf('rm -rf')).toBeLessThan(appuserPhase.lastIndexOf('exec "$@"'));
       expect(appuserPhase.indexOf('rm -rf')).toBeGreaterThan(0);
     });
+
+    /** The SQL start.sh runs to check the database server's version, as the script writes it. */
+    const versionCheck = (/^VERSION_CHECK="(.*)"$/m.exec(script)?.[1] ?? '').replace(/\\\$/g, '$');
+
+    it('names the PostgreSQL the migrations need before it runs them, and the guide says the same', () => {
+      // gen_random_uuid() is built in from PostgreSQL 13; the migrations call it.
+      expect(versionCheck).toContain("current_setting('server_version_num')::int < 130000");
+      expect(versionCheck).toContain('CozyVTT needs PostgreSQL 13 or newer');
+      expect(appuserPhase.indexOf('VERSION_CHECK')).toBeGreaterThan(0);
+      expect(appuserPhase.indexOf('VERSION_CHECK')).toBeLessThan(appuserPhase.indexOf('prisma migrate deploy'));
+      expect(read('docs/DEPLOYMENT.md')).toContain('PostgreSQL 13 or newer');
+    });
+
+    it('passes the check on the PostgreSQL the tests run on, and refuses an older one by its words', async () => {
+      await expect(prisma.$executeRawUnsafe(versionCheck)).resolves.toBe(0);
+      const newer = versionCheck.replace('< 130000', '< 9990000');
+      await expect(prisma.$executeRawUnsafe(newer)).rejects.toThrow(/CozyVTT needs PostgreSQL 13 or newer; this database server runs PostgreSQL \d+/);
+    });
   });
 
   it.each(['docs/DEPLOYMENT.md', 'backend/DATABASE_MIGRATIONS.md'])(
@@ -414,4 +433,8 @@ describe('the containers', () => {
     expect(readme).toMatch(/master process runs as root/);
     expect(readme).toMatch(/drops every Linux capability except the few its start-up needs/);
   });
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
 });
