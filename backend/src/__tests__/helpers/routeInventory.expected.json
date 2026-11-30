@@ -425,6 +425,22 @@
       ]
     },
     {
+      "method": "GET",
+      "path": "/api/admin/game-systems/:id/restore",
+      "handlers": [
+        "installedPackage",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/game-systems/:id/restore",
+      "handlers": [
+        "installedPackage",
+        "<anonymous>"
+      ]
+    },
+    {
       "method": "PATCH",
       "path": "/api/admin/game-systems/:id",
       "handlers": [
@@ -963,6 +979,14 @@
     },
     {
       "method": "DELETE",
+      "path": "/api/characters/:id/retired/:partId",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/api/characters/:id",
       "handlers": [
         "requireAuth",
@@ -1012,6 +1036,14 @@
     {
       "method": "PUT",
       "path": "/api/character-templates/:id",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/character-templates/:id/retired/:partId",
       "handlers": [
         "requireAuth",
         "<anonymous>"

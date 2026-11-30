@@ -23,6 +23,7 @@ import { characterInCampaign } from '../../utils/characterCampaign';
 import { applyHitPointChange, grantTemporaryHitPoints } from '../../utils/rules/hitPoints';
 import type { SystemRules } from '../../utils/rules/systemRules';
 import { CharacterTemporaryHpSchema, TEMPORARY_HP_PAYLOAD_REFUSAL } from '../../validators/characters';
+import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage } from '../../services/gameSystemAccess';
 
 /** The largest change of hit points one event may make, either way. */
 const MAX_HP_DELTA = 100_000;
@@ -219,6 +220,8 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
         const applied = applyHpDelta(entry.rules, read, delta);
         if ('error' in applied) return applied;
         await tx.character.update({ where: { id: characterId }, data: { data: toJson(applied.data) } });
+        // Written by the package as the registry holds it: one an update has just replaced is not stored.
+        await holdToLoadedPackage(tx, entry);
         return applied;
       });
       if ('error' in outcome) {
@@ -234,6 +237,10 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       });
 
     } catch (error) {
+      if (error instanceof GameSystemChanged) {
+        socket.emit('error', { message: GAME_SYSTEM_CHANGED.message });
+        return;
+      }
       logger.error('character.hp.update failed', { err: error });
       socket.emit('error', { message: 'Failed to update character HP' });
     }
@@ -271,9 +278,11 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
         await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
         const fresh = await tx.character.findUnique({ where: { id: characterId }, select: { data: true } });
         if (!fresh) return { error: 'Character not found' } as const;
-        const taken = takeTemporaryHp(systemEntry(character.gameSystem).rules, fresh.data, temporary);
+        const entry = systemEntry(character.gameSystem);
+        const taken = takeTemporaryHp(entry.rules, fresh.data, temporary);
         if ('error' in taken) return taken;
         await tx.character.update({ where: { id: characterId }, data: { data: toJson(taken.data) } });
+        await holdToLoadedPackage(tx, entry);
         return taken;
       });
       if ('error' in outcome) {
@@ -283,6 +292,10 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
 
       io.to(socket.campaignId).emit('character.hp.updated', { characterId, hp: outcome.hp });
     } catch (error) {
+      if (error instanceof GameSystemChanged) {
+        socket.emit('error', { message: GAME_SYSTEM_CHANGED.message });
+        return;
+      }
       logger.error('character.hp.temporary failed', { err: error });
       socket.emit('error', { message: 'Failed to update character HP' });
     }

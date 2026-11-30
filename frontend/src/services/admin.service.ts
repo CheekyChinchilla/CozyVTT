@@ -17,7 +17,7 @@ import type {
   AdminBackup,
   CreatedBackup,
 } from '@/types';
-import type { AdminGameSystem, PackagePreview, PackageUpdated } from '@/types/adminGameSystems';
+import type { AdminGameSystem, PackagePreview, PackageSummary, PackageUpdated } from '@/types/adminGameSystems';
 
 class AdminService {
   async getStats(): Promise<SystemStats> {
@@ -149,6 +149,15 @@ class AdminService {
 
   async updateGameSystem(id: string, file: File): Promise<PackageUpdated> {
     return api.updateGameSystemPackage(id, file);
+  }
+
+  /** What restoring the version a package's last update replaced would install and change. */
+  async previewGameSystemRestore(id: string): Promise<PackageSummary> {
+    return api.previewGameSystemRestore(id);
+  }
+
+  async restoreGameSystem(id: string): Promise<PackageUpdated> {
+    return api.restoreGameSystem(id);
   }
 
   async setGameSystemEnabled(id: string, enabled: boolean): Promise<{ message: string; system: AdminGameSystem }> {

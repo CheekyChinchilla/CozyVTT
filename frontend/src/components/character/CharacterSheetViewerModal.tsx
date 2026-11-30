@@ -28,7 +28,8 @@ import { secretRoll } from '@/utils/secretRolls';
 // Import editor modal
 import CharacterSheetEditorModal from './CharacterSheetEditorModal';
 import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
-import { errorSummary } from '@/utils/errors';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { useToast } from '@/contexts/ToastContext';
 
 interface CharacterSheetViewerModalProps {
   character: Character;
@@ -82,6 +83,7 @@ export default function CharacterSheetViewerModal({
   const socket = ws?.socket;
   const tableRoll = useTableRoll(socket);
   const rollFeedback = useRollFeedback(socket);
+  const { showToast } = useToast();
   const [character, setCharacter] = useState(initialCharacter);
   const [showEditor, setShowEditor] = useState(false);
   // Roll mode, for every test a click or a tap rolls on this sheet: held
@@ -140,10 +142,12 @@ export default function CharacterSheetViewerModal({
   // Reading someone else's sheet is deliberate — the server lets any campaign
   // member do it. Rolling from it is not: those are their modifiers.
   const canRoll = user ? canRollAsCharacter(user, character, membership) : false;
-  // The values a Horror d100 character held before its sheet was rebuilt are
-  // shown to its owner and to the campaign's GM. The server sends them to
-  // every reader, as it sent the old sheet's, so this decides only what is
-  // shown. The role is read as canEditCharacterIn reads it.
+  // The values a Horror d100 character held before its sheet was rebuilt,
+  // and a package character's values no longer on the sheet, are shown to
+  // its owner and to the campaign's GM. The server sends them to every
+  // reader (a package's values of parts only the GM read to the GM alone),
+  // so this decides only what is shown. The role is read as
+  // canEditCharacterIn reads it.
   const viewerRole = membership?.role ?? campaign?.userRole ?? campaign?.memberships?.find((m) => m.userId === user?.id)?.role;
   const showOriginalValues = character.userId === user?.id || viewerRole === 'GM';
   // An installed package's sheet draws the parts for the GM alone to the
@@ -166,6 +170,18 @@ export default function CharacterSheetViewerModal({
       onCharacterChanged?.(updatedCharacter);
     } catch (error) {
       console.error('Error refreshing character after save:', errorSummary(error));
+    }
+  };
+
+  // Discards a value no longer on the sheet, and shows the sheet as the server answers it.
+  const handleDiscardRetired = async (partId: string) => {
+    try {
+      const { character: answered } = await api.discardCharacterRetired(character.id, partId);
+      setCharacter((previous) => ({ ...answered, user: answered.user ?? previous.user }));
+      onCharacterChanged?.(answered);
+    } catch (error) {
+      console.error('Error discarding a value:', errorSummary(error));
+      showToast(apiErrorMessage(error) || 'The value could not be discarded. Please try again.', 'error');
     }
   };
 
@@ -221,6 +237,8 @@ export default function CharacterSheetViewerModal({
       onSpendHitDie: spendHitDie,
       showOriginalValues,
       readerIsGm,
+      // Whoever may edit the character: its owner and the campaign's GM.
+      onDiscardRetired: canEdit ? handleDiscardRetired : undefined,
     };
     if (isBuiltInOrNoSystem(character.gameSystem)) return renderSheetView(systemEntry(character.gameSystem), sheetProps);
     return <InstalledSystemSheet character={character}>{(entry) => renderSheetView(entry, sheetProps)}</InstalledSystemSheet>;

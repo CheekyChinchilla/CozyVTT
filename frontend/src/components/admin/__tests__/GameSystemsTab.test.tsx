@@ -7,18 +7,23 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { AdminGameSystem, PackageChangeReport, PackageSummary } from '@/types/adminGameSystems';
+import type { AdminGameSystem, InstalledComparison, PackageChangeReport, PackageSummary, RetiredValueCounts } from '@/types/adminGameSystems';
 import { clearInstalledSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage } from '@/test/examplePackage';
 import exampleText from '@/test/fixtures/examplePackage.json?raw';
 import { PACKAGE_MAX_BYTES } from '@/constants/sheetLimits';
 import GameSystemsTab from '../GameSystemsTab';
 
+/** What an update that moves no values answers for them. */
+const NONE_MOVED: RetiredValueCounts = { characters: { moved: 0, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0, overLimitSheets: [] };
+
 const adminService = vi.hoisted(() => ({
   listGameSystems: vi.fn(),
   previewGameSystem: vi.fn(),
   importGameSystem: vi.fn(),
   updateGameSystem: vi.fn(),
+  previewGameSystemRestore: vi.fn(),
+  restoreGameSystem: vi.fn(),
   setGameSystemEnabled: vi.fn(),
   removeGameSystem: vi.fn(),
 }));
@@ -33,7 +38,7 @@ const counts = (campaigns = 0, characters = 0, characterTemplates = 0, creatures
 function builtIn(id: string, inUse = counts()): AdminGameSystem {
   return {
     id, builtIn: true, enabled: true, name: null, version: null, authors: [], licenceName: null, description: null, checksum: null,
-    importedBy: null, importedAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', counts: inUse,
+    importedBy: null, importedAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', counts: inUse, previousVersion: null,
   };
 }
 
@@ -45,7 +50,7 @@ function packageRow(change: Partial<AdminGameSystem> = {}): AdminGameSystem {
     id: EXAMPLE_ID, builtIn: false, enabled: true, name: definition.name, version: definition.version,
     authors: definition.authors ?? [], licenceName: definition.licence.name, description: definition.description ?? null,
     checksum: EXAMPLE_CHECKSUM, importedBy: { id: 'admin-1', displayName: 'Root' },
-    importedAt: '2026-11-14T00:00:00.000Z', updatedAt: '2026-11-14T00:00:00.000Z', counts: counts(1, 3, 2, 0), ...change,
+    importedAt: '2026-11-14T00:00:00.000Z', updatedAt: '2026-11-14T00:00:00.000Z', counts: counts(1, 3, 2, 0), previousVersion: null, ...change,
   };
 }
 
@@ -271,10 +276,10 @@ describe('the Game Systems tab', () => {
       ok: true,
       summary: summary({
         version: '1.1.0',
-        installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: report, characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, updateRefused: true, refusal: 'sheets' },
+        installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: report, characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, updateRefused: true, refusal: 'gmOnly' },
       }),
     });
-    const message = 'This update takes away or changes parts of the sheet that characters or character templates on this game system may hold values for. Nothing was changed.';
+    const message = 'This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.';
     adminService.updateGameSystem.mockRejectedValue(refusal(409, { error: 'Conflict', message, changes: report, characters: 3, characterTemplates: 2 }));
     renderTab();
     const row = await rowOf('Brine & Bellows');
@@ -314,7 +319,7 @@ describe('the Game Systems tab', () => {
         version: '1.1.0',
         installed: {
           version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: creatures,
-          characters: 0, characterTemplates: 0, creatures: 2, tokenTemplates: 0, creatureTokens: 5, updateRefused: true, refusal: 'creatures',
+          characters: 0, characterTemplates: 0, creatures: 2, tokenTemplates: 0, creatureTokens: 5, retiredValues: NONE_MOVED, updateRefused: true, refusal: 'creatures',
         },
       }),
     });
@@ -350,13 +355,14 @@ describe('the Game Systems tab', () => {
       summary: summary({
         installed: {
           version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
-          characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, updateRefused: false, refusal: null,
+          characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, updateRefused: false, refusal: null,
         },
       }),
     });
     adminService.updateGameSystem.mockResolvedValue({
       message: 'This is the package already installed. Nothing was changed.', system: packageRow(),
       changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null,
+      retiredValues: NONE_MOVED,
     });
     renderTab();
     const row = await rowOf('Brine & Bellows');
@@ -467,9 +473,77 @@ describe('the Game Systems tab, sending a file', () => {
     expect(adminService.importGameSystem.mock.calls[0][0]).toBe(again);
   });
 
+  it('says how many characters and templates an update moves values from and brings values back to', async () => {
+    previewOk({
+      version: '1.1.0',
+      installed: {
+        version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [{ id: 'motto', type: 'text', stored: true }], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
+        characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null,
+        retiredValues: { characters: { moved: 3, back: 1 }, characterTemplates: { moved: 1, back: 0 }, overLimit: 0, overLimitSheets: [] }, updateRefused: false, refusal: null,
+      },
+    });
+    adminService.updateGameSystem.mockResolvedValue({
+      message: 'Game system updated', system: packageRow(), changes: null, characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null,
+      retiredValues: { characters: { moved: 3, back: 1 }, characterTemplates: { moved: 1, back: 0 }, overLimit: 0, overLimitSheets: [] },
+    });
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
+    await previewIn(panel, packageFile());
+    const changes = await within(panel).findByRole('region', { name: 'What this file changes' });
+    expect(changes).toHaveTextContent('Values this version has no place for move to Values no longer on the sheet on 3 characters and 1 character template.');
+    expect(changes).toHaveTextContent('Values come back from Values no longer on the sheet on 1 character and 0 character templates.');
+    expect(within(panel).queryByText(/the server would refuse/)).toBeNull();
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Update' }));
+    expect(await within(panel).findByRole('status')).toHaveTextContent('on 3 characters and 1 character template.');
+  });
+
+  /** 22 sheets past their limit, the first two named. */
+  const FULL: RetiredValueCounts = {
+    characters: { moved: 3, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 22,
+    overLimitSheets: [
+      { kind: 'character', id: 'char-1', name: 'Maren Tolk', owner: { displayName: 'Ines', email: 'ines@example.test' } },
+      { kind: 'characterTemplate', id: 'tpl-1', name: 'Full start', owner: null },
+    ],
+  };
+
+  it('says why an update a sheet\'s full record holds back is refused, naming the sheets', async () => {
+    previewOk({
+      version: '1.1.0',
+      installed: {
+        version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [{ id: 'motto', type: 'text', stored: true }], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
+        characters: 3, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null,
+        retiredValues: FULL, updateRefused: true, refusal: 'retiredFull',
+      },
+    });
+    const message = 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.';
+    adminService.updateGameSystem.mockRejectedValue(refusal(409, { error: 'Conflict', message, retiredValues: FULL }));
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
+    await previewIn(panel, packageFile());
+    const changes = await within(panel).findByRole('region', { name: 'What this file changes' });
+    expect(within(panel).getByText(/the server would refuse this update/))
+      .toHaveTextContent('the server would refuse this update: 22 characters and character templates already keep as many values no longer on the sheet as a sheet can.');
+    const listed = within(changes).getByRole('list', { name: 'Sheets that keep as many values no longer on the sheet as they can' });
+    expect(within(listed).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Character: Maren Tolk, owned by Ines (ines@example.test), id char-1',
+      'Character template: Full start, id tpl-1',
+    ]);
+    expect(changes).toHaveTextContent('and 20 more');
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Update' }));
+    const alert = await within(panel).findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(alert).toHaveTextContent('Character: Maren Tolk, owned by Ines (ines@example.test), id char-1');
+  });
+
   it('updates with the bytes it previewed', async () => {
-    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 0, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null, updateRefused: false, refusal: null } });
-    adminService.updateGameSystem.mockResolvedValue({ message: 'Game system updated', system: packageRow(), changes: null, characters: 0, characterTemplates: 0, creatures: 0, tokenTemplates: 0, creatureTokens: 0 });
+    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 0, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, updateRefused: false, refusal: null } });
+    adminService.updateGameSystem.mockResolvedValue({ message: 'Game system updated', system: packageRow(), changes: null, characters: 0, characterTemplates: 0, creatures: 0, tokenTemplates: 0, creatureTokens: 0, retiredValues: NONE_MOVED });
     renderTab();
     const row = await rowOf('Brine & Bellows');
     await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
@@ -494,7 +568,7 @@ describe('the Game Systems tab, sending a file', () => {
 
   it('under Update, says a file of another game system is one, shows nothing of it, and offers no Update', async () => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow(), packageRow({ id: 'tidy-tables', name: 'Tidy Tables' })]);
-    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [{ id: 'spite', type: 'number' }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, updateRefused: true, refusal: 'sheets' } });
+    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [{ id: 'spite', type: 'number' }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, updateRefused: true, refusal: 'gmOnly' } });
     renderTab();
     const row = await rowOf('Tidy Tables');
     await userEvent.click(within(row).getByRole('button', { name: 'Update Tidy Tables' }));
@@ -507,7 +581,7 @@ describe('the Game Systems tab, sending a file', () => {
   });
 
   it('under Import, says a file of an installed game system is installed already, and offers no Import', async () => {
-    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 0, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null, updateRefused: false, refusal: null } });
+    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 0, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, updateRefused: false, refusal: null } });
     renderTab();
     await rowOf('Brine & Bellows');
     await previewIn(importPanel(), packageFile());
@@ -568,5 +642,73 @@ describe('the Game Systems tab after a refusal', () => {
     await userEvent.click(await within(importPanel()).findByRole('button', { name: 'Import' }));
     expect(await within(importPanel()).findByRole('alert')).toHaveTextContent('A game system with this id is already installed. Update it instead.');
     expect(await rowOf('Brine & Bellows')).toBeInTheDocument();
+  });
+});
+
+describe('restoring the version an update replaced', () => {
+  const restoreSummary = (change: Partial<InstalledComparison> = {}): PackageSummary => summary({
+    version: '0.9.0',
+    installed: {
+      version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true,
+      changes: { added: [{ id: 'motto', type: 'text' }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
+      characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null,
+      retiredValues: { characters: { moved: 0, back: 2 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0, overLimitSheets: [] }, updateRefused: false, refusal: null,
+      ...change,
+    },
+  });
+
+  it('is offered once an update has replaced a version, and not before', async () => {
+    adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow(), packageRow({ id: 'tidy-tables', name: 'Tidy Tables', previousVersion: '0.9.0' })]);
+    renderTab();
+    expect(within(await rowOf('Brine & Bellows')).queryByRole('button', { name: /^Restore version/ })).toBeNull();
+    expect(within(await rowOf('Tidy Tables')).getByRole('button', { name: 'Restore version 0.9.0 of Tidy Tables' })).toHaveTextContent('Restore version 0.9.0');
+  });
+
+  it('shows what the restore would change, then restores and says what it did', async () => {
+    adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ previousVersion: '0.9.0' })]);
+    adminService.previewGameSystemRestore.mockResolvedValue(restoreSummary());
+    adminService.restoreGameSystem.mockResolvedValue({
+      message: 'Game system restored', system: packageRow({ version: '0.9.0', previousVersion: '1.0.0' }), changes: null,
+      characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null,
+      retiredValues: { characters: { moved: 0, back: 2 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0, overLimitSheets: [] },
+    });
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Restore version 0.9.0 of Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Restore Brine & Bellows' });
+    expect(adminService.previewGameSystemRestore).toHaveBeenCalledWith(EXAMPLE_ID);
+    const changes = await within(panel).findByRole('region', { name: 'What restoring changes' });
+    expect(changes).toHaveTextContent('Installed: version 1.0.0. Restoring: version 0.9.0.');
+    expect(changes).toHaveTextContent('Added: motto (text)');
+    expect(changes).toHaveTextContent('Values come back from Values no longer on the sheet on 2 characters and 0 character templates.');
+    expect(adminService.restoreGameSystem).not.toHaveBeenCalled();
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Restore' }));
+    expect(adminService.restoreGameSystem).toHaveBeenCalledWith(EXAMPLE_ID);
+    const status = await within(panel).findByRole('status');
+    expect(status).toHaveTextContent('Game system restored');
+    expect(status).toHaveTextContent('on 2 characters and 0 character templates.');
+    await waitFor(() => expect(adminService.listGameSystems).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows the server\'s refusal of the preview or of the restore, as sent', async () => {
+    adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ previousVersion: '0.9.0' })]);
+    adminService.previewGameSystemRestore.mockResolvedValue(restoreSummary({ updateRefused: true, refusal: 'gmOnly', changes: { added: [], removed: [], changed: [], gmOnlyChanged: [{ id: 'debts', gmOnly: false }], creatures: { added: [], removed: [], changed: [] } } }));
+    const message = 'This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.';
+    adminService.restoreGameSystem.mockRejectedValue(refusal(409, { error: 'Conflict', message, characters: 3, characterTemplates: 2 }));
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Restore version 0.9.0 of Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Restore Brine & Bellows' });
+    expect(await within(panel).findByText(/the server would refuse this restore/))
+      .toHaveTextContent('the server would refuse this restore: 3 characters and 2 character templates are on this game system.');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Restore' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(message);
+
+    adminService.previewGameSystemRestore.mockRejectedValue(refusal(409, { error: 'Conflict', message: 'This game system has no earlier version to restore. Nothing was changed.' }));
+    await userEvent.click(within(row).getByRole('button', { name: 'Close' }));
+    await userEvent.click(within(row).getByRole('button', { name: 'Restore version 0.9.0 of Brine & Bellows' }));
+    expect(await within(within(row).getByRole('region', { name: 'Restore Brine & Bellows' })).findByRole('alert'))
+      .toHaveTextContent('This game system has no earlier version to restore. Nothing was changed.');
   });
 });

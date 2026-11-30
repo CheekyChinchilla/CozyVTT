@@ -19,6 +19,7 @@ import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
 import { renderSheetEditor, type SheetEditorProps } from '@/game-systems/sheetWindows';
 import { InstalledSystemSheet } from '../character-sheets/InstalledSystemSheet';
 import { sheetPathLabels } from '../character-sheets/package/pathLabels';
+import { discardKeepsForm, packageStaleSaveKeys } from '../character-sheets/package/staleSaveKeys';
 import { isBuiltInOrNoSystem } from '@/constants/game-systems';
 import { systemEntry } from '@/game-systems/registry';
 import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
@@ -60,6 +61,28 @@ export default function CharacterSheetEditorModal({
   const [loadedAt, setLoadedAt] = useState(character.updatedAt);
   const openedSheetRef = useRef(character.data);
   const staleSave = useStaleSaveReapply();
+  // The character as the last discard here answered it, shown until the one
+  // handed in is as new: a host such as the roster does not load it again.
+  const [discardedTo, setDiscardedTo] = useState<Character | null>(null);
+  const shown = discardedTo !== null && Date.parse(discardedTo.updatedAt) > Date.parse(character.updatedAt) ? discardedTo : character;
+
+  // Discards a value no longer on the sheet. What is typed stays, and the
+  // form goes on from the version answered where that holds what it was
+  // made from.
+  const handleDiscardRetired = async (partId: string) => {
+    try {
+      const { character: answered } = await api.discardCharacterRetired(character.id, partId);
+      if (discardKeepsForm(openedSheetRef.current, answered.data)) {
+        setLoadedAt(answered.updatedAt);
+        openedSheetRef.current = answered.data;
+      }
+      setDiscardedTo(answered);
+      onSaved?.();
+    } catch (error) {
+      console.error('Error discarding a value:', errorSummary(error));
+      showToast(apiErrorMessage(error) || 'The value could not be discarded. Please try again.', 'error');
+    }
+  };
 
   // Handle save. The editors pass a freshly-uploaded token image URL as the
   // third argument — forward it so the character's token actually updates.
@@ -83,6 +106,7 @@ export default function CharacterSheetEditorModal({
           edited: data,
           withNewPicture: tokenImageUrl !== undefined,
           labels: sheetPathLabels(character.gameSystem),
+          sheetKeys: packageStaleSaveKeys(character.gameSystem),
           fetchLatest: async () => (await api.getCharacter(character.id)).character,
           // The sheet behind loads it too, and the Characters page with it.
           onLatest: () => onSaved?.(),
@@ -161,15 +185,17 @@ export default function CharacterSheetEditorModal({
   // with nothing to save.
   const renderCharacterEditor = () => {
     const editorProps: SheetEditorProps = {
-      character,
+      character: shown,
       onSave: handleSave,
       onCancel: handleCancel,
       onDirtyChange: setHasUnsavedChanges,
       onDone: onClose,
       readerIsGm,
+      // The editor is opened only for whoever may edit the character.
+      onDiscardRetired: handleDiscardRetired,
     };
-    if (isBuiltInOrNoSystem(character.gameSystem)) return renderSheetEditor(systemEntry(character.gameSystem), editorProps);
-    return <InstalledSystemSheet character={character}>{(entry) => renderSheetEditor(entry, editorProps)}</InstalledSystemSheet>;
+    if (isBuiltInOrNoSystem(shown.gameSystem)) return renderSheetEditor(systemEntry(shown.gameSystem), editorProps);
+    return <InstalledSystemSheet character={shown}>{(entry) => renderSheetEditor(entry, editorProps)}</InstalledSystemSheet>;
   };
 
   // Portaled to the body, as the sheet it is opened over is (sheetShell.ts).

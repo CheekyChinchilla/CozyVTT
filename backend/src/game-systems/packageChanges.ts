@@ -222,6 +222,8 @@ function sheetChanges(before: SystemPackage, after: SystemPackage): Omit<Package
 /**
  * Whether the update would drop or refuse a value some stored sheet may
  * hold: a part that stored one is gone, or a part's stored shape differs.
+ * Such a value moves to the sheet's record of values no longer on the
+ * sheet when the update is made (retiredValues.ts).
  */
 export function changesStoredSheets(report: PackageChangeReport): boolean {
   return report.changed.length > 0 || report.removed.some((part) => part.stored);

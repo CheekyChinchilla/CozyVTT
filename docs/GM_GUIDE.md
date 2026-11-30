@@ -961,6 +961,10 @@ The notes stay with your campaign. If the character is moved into another campai
 
 **Original values.** A character made before version 1.7.0 was converted to the rebuilt sheet, and the bottom of its **Story** tab lists what it held before: the old characteristics, hit points, Sanity, Luck, MOV and every old skill value. You see it for every such character in your campaign, as its owner does, and nobody can change it, so it settles what a number was when a player asks. **Kept as written**, at its end, lists any value the rebuilt sheet had no place for, exactly as it was typed; the player or you can copy it to where it belongs. See [Horror d100](USER_GUIDE.md#horror-d100).
 
+### Values no longer on the sheet
+
+When your administrator updates a game system they installed, a value a character holds that the new version has no place for, such as a field taken away or a number outside what the field now takes, moves to **Values no longer on the sheet**, at the foot of the character's sheet and of its editor. You see it for every character in your campaign, as its owner does, and nobody can change it. You and its owner can discard one with **Discard** beside its name, which asks first: a discarded value cannot be brought back. A value from a section or field the game system keeps for the GM is shown to you alone, marked **GM only**, only you can discard it, and it is left behind with the GM-only parts when the character moves into another campaign. Copy a value back into its box if it belongs there; if a later version gives the field back, the value goes back into it by itself while the field is empty. See [The sheet of an installed game system](PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
+
 ### Character Assignment
 
 Players assign their own characters to your campaign when they accept an invitation. If a player needs to swap characters (e.g., death, retirement, trying a new one), they can reassign from their Characters page, or you can coordinate with them.

@@ -26,10 +26,11 @@ import { PACKAGE_ID_PATTERN, PACKAGE_MAX_BYTES } from '../validators/game-system
 import { SetGameSystemEnabledSchema, SET_GAME_SYSTEM_ENABLED_MESSAGE } from '../validators/installedGameSystems';
 import { packageTooLarge, type PackageIssue } from '../validators/systemPackage/read';
 import {
-  compareWithInstalled, findGameSystem, importGameSystem, listGameSystems, readPackageFile, removeGameSystem, setGameSystemEnabled,
-  updateGameSystem, type AcceptedPackage, type PackageFileResult, type PackageVersion,
+  compareWithInstalled, findGameSystem, importGameSystem, listGameSystems, previousOf, readPackageFile, removeGameSystem, restoreGameSystem,
+  setGameSystemEnabled, updateGameSystem, type AcceptedPackage, type PackageFileResult, type PackageVersion, type RestoreRefusal, type UpdateOutcome,
 } from '../services/installedGameSystems';
 import type { UpdateRefusal } from '../services/installedGameSystems';
+import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import { writeAdminLog } from '../services/systemLog';
 import logger from '../utils/logger';
 
@@ -44,9 +45,15 @@ const BUSY = { error: 'Conflict', message: 'Something on this game system is bei
 /** What a refused update answers, by why it was refused (heldBack in services/installedGameSystems.ts). */
 const UPDATE_REFUSED: Record<UpdateRefusal, string> = {
   unreadable: 'The installed package cannot be read, so what this update would change for the characters, templates and creatures on this game system cannot be worked out. Nothing was changed.',
-  sheets: 'This update takes away or changes parts of the sheet that characters or character templates on this game system may hold values for. Nothing was changed.',
   gmOnly: 'This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.',
   creatures: "This update takes away or changes parts of a creature that creatures, token templates or tokens with this game system's stat blocks may hold values for. Nothing was changed.",
+  retiredFull: 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.',
+};
+const TIMED_OUT = { error: 'Conflict', message: 'Bringing the characters and character templates on this game system to this version took longer than the server allows. Nothing was changed.' } as const;
+/** What a restore answers when there is nothing to restore, by why (services/installedGameSystems.ts). */
+const RESTORE_REFUSED: Record<RestoreRefusal['kind'], { error: string; message: string }> = {
+  noPrevious: { error: 'Conflict', message: 'This game system has no earlier version to restore. Nothing was changed.' },
+  previousUnreadable: { error: 'Conflict', message: 'The earlier version kept for this game system cannot be read, so it cannot be restored. Nothing was changed.' },
 };
 const NO_FILE = { error: 'Validation Error', message: 'Send the package as one file, in a form field called "file".' } as const;
 const NOT_A_PACKAGE = 'This file is not a game system package CozyVTT can read.';
@@ -169,6 +176,64 @@ const summaryOf = ({ definition, checksum, startingSheets }: AcceptedPackage) =>
 
 const logContext = (id: string, { version, checksum }: PackageVersion) => ({ packageId: id, version, checksum });
 
+/** What an update's or a restore's log line counts of the sheets it brought to the new version. */
+const movedContext = ({ characters, characterTemplates }: RetiredValueCounts) => ({
+  charactersMoved: characters.moved,
+  charactersBack: characters.back,
+  templatesMoved: characterTemplates.moved,
+  templatesBack: characterTemplates.back,
+});
+
+/**
+ * The answer to an update or a restore, and its line in the activity log
+ * once one is made. Both are an update to a definition: a file's, or the
+ * previous one.
+ */
+async function answerReplacement(req: Request, res: Response, id: string, outcome: UpdateOutcome | RestoreRefusal, restoring: boolean): Promise<Response> {
+  switch (outcome.kind) {
+    case 'notFound':
+      return res.status(404).json(NOT_FOUND);
+    case 'builtIn':
+      return res.status(409).json(BUILT_IN);
+    case 'busy':
+      return res.status(409).json(BUSY);
+    case 'timedOut':
+      return res.status(409).json(TIMED_OUT);
+    case 'noPrevious':
+    case 'previousUnreadable':
+      return res.status(409).json(RESTORE_REFUSED[outcome.kind]);
+    case 'refused': {
+      const { reason, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues } = outcome;
+      return res.status(409).json({ error: 'Conflict', message: UPDATE_REFUSED[reason], changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues });
+    }
+    case 'unchanged': {
+      const { row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues } = outcome;
+      return res.status(200).json({ message: 'This is the package already installed. Nothing was changed.', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues });
+    }
+    case 'updated': {
+      const { row, previous, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues } = outcome;
+      await writeAdminLog(
+        req.session.userId!,
+        restoring
+          ? `Restored the game system package ${id} to version ${row.version}, from version ${previous.version}`
+          : `Updated the game system package ${id} from version ${previous.version} to ${row.version}`,
+        'INFO',
+        {
+          ...logContext(id, row),
+          previousVersion: previous.version,
+          previousChecksum: previous.checksum,
+          ...(changes === null ? {} : { added: changes.added.length, removed: changes.removed.length, changed: changes.changed.length }),
+          ...movedContext(retiredValues),
+        }
+      );
+      if (restoring) {
+        return res.status(200).json({ message: 'Game system restored', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues });
+      }
+      return res.status(200).json({ message: 'Game system updated', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues });
+    }
+  }
+}
+
 function failed(res: Response, what: string, message: string, error: unknown): Response {
   logger.error(what, { err: error });
   return res.status(500).json({ error: 'Internal Server Error', message });
@@ -236,10 +301,14 @@ router.post('/game-systems', ...takesPackage, async (req, res) => {
 /**
  * PUT /api/admin/game-systems/:id
  * Replaces an installed package with a new file of the same id, and keeps
- * the definition it replaces. Refused while a character or a character
- * template is on the system and the file would alter what a sheet stores,
- * and while a creature template or a token labelled with it is and the
- * file would alter what a creature stores.
+ * the definition it replaces. Every character and character template on it
+ * is brought to the new version: a value it has no place for moves to the
+ * sheet's values no longer on the sheet, and one kept there that fits
+ * again comes back. Refused while a character or a character template is
+ * on the system and the file would let everyone read a part only the GM
+ * reads, or a sheet's record would grow past its limit; and while a
+ * creature template or a token labelled with it is and the file would
+ * alter what a creature stores.
  */
 router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, res) => {
   try {
@@ -258,40 +327,46 @@ router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, r
       });
     }
 
-    const outcome = await updateGameSystem(id, file.accepted);
-    switch (outcome.kind) {
-      case 'notFound':
-        return res.status(404).json(NOT_FOUND);
-      case 'builtIn':
-        return res.status(409).json(BUILT_IN);
-      case 'busy':
-        return res.status(409).json(BUSY);
-      case 'refused': {
-        const { reason, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens } = outcome;
-        return res.status(409).json({ error: 'Conflict', message: UPDATE_REFUSED[reason], changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens });
-      }
-      case 'unchanged': {
-        const { row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens } = outcome;
-        return res.status(200).json({ message: 'This is the package already installed. Nothing was changed.', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens });
-      }
-      case 'updated': {
-        const { row, previous, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens } = outcome;
-        await writeAdminLog(
-          req.session.userId!,
-          `Updated the game system package ${id} from version ${previous.version} to ${row.version}`,
-          'INFO',
-          {
-            ...logContext(id, row),
-            previousVersion: previous.version,
-            previousChecksum: previous.checksum,
-            ...(changes === null ? {} : { added: changes.added.length, removed: changes.removed.length, changed: changes.changed.length }),
-          }
-        );
-        return res.status(200).json({ message: 'Game system updated', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens });
-      }
-    }
+    return await answerReplacement(req, res, id, await updateGameSystem(id, file.accepted), false);
   } catch (error) {
     return failed(res, 'Error updating a game system package', 'Failed to update the game system', error);
+  }
+});
+
+/**
+ * GET /api/admin/game-systems/:id/restore
+ * What restoring the definition the package's last update replaced would
+ * install and change, as the preview of a file answers it. Writes nothing.
+ */
+router.get('/game-systems/:id/restore', installedPackage, async (req, res) => {
+  try {
+    const id = systemIdOf(req);
+    if (id === null) return res.status(404).json(NOT_FOUND);
+    const previous = await previousOf(id);
+    if (previous === null) return res.status(404).json(NOT_FOUND);
+    if ('kind' in previous) return res.status(409).json(previous.kind === 'builtIn' ? BUILT_IN : RESTORE_REFUSED[previous.kind]);
+    const installed = await compareWithInstalled(previous);
+    if (installed === null) return res.status(404).json(NOT_FOUND);
+    if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
+    return res.status(200).json({ summary: { ...summaryOf(previous), installed } });
+  } catch (error) {
+    return failed(res, 'Error previewing a game system restore', 'Failed to read the earlier version', error);
+  }
+});
+
+/**
+ * POST /api/admin/game-systems/:id/restore
+ * Restores the definition the package's last update replaced, as an update
+ * to it with the same rules and answers, and keeps the one it replaces as
+ * the previous one: a second restore goes forward again.
+ */
+router.post('/game-systems/:id/restore', installedPackage, async (req, res) => {
+  try {
+    const id = systemIdOf(req);
+    if (id === null) return res.status(404).json(NOT_FOUND);
+    return await answerReplacement(req, res, id, await restoreGameSystem(id), true);
+  } catch (error) {
+    return failed(res, 'Error restoring a game system package', 'Failed to restore the game system', error);
   }
 });
 

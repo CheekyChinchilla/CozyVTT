@@ -72,7 +72,7 @@ import type {
   AssignableCampaignRole,
   CampaignDeletionFiles,
 } from '@/types';
-import type { AdminGameSystem, PackagePreview, PackageUpdated } from '@/types/adminGameSystems';
+import type { AdminGameSystem, PackagePreview, PackageSummary, PackageUpdated } from '@/types/adminGameSystems';
 import { withKnownCreatureChoices, withKnownTemplateChoices } from '@/utils/knownChoices';
 import { saveBlob } from '@/utils/download';
 
@@ -560,8 +560,9 @@ class ApiClient {
 
   /** Reads a package file and installs nothing: the issues of a file it refuses, or what the file holds. */
   async previewGameSystemPackage(file: File): Promise<PackagePreview> {
+    // Left to the proxy, as an update is: the server works out what the file does to every sheet on the package.
     const response = await this.client.post<PackagePreview>('/api/admin/game-systems/preview', this.packageForm(file), {
-      headers: { 'Content-Type': 'multipart/form-data' },
+      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0,
     });
     return response.data;
   }
@@ -574,9 +575,21 @@ class ApiClient {
   }
 
   async updateGameSystemPackage(id: string, file: File): Promise<PackageUpdated> {
+    // Left to the proxy: the server brings every sheet on the package to the new version, for up to 45 seconds.
     const response = await this.client.put<PackageUpdated>(`/api/admin/game-systems/${encodeURIComponent(id)}`, this.packageForm(file), {
-      headers: { 'Content-Type': 'multipart/form-data' },
+      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0,
     });
+    return response.data;
+  }
+
+  async previewGameSystemRestore(id: string): Promise<PackageSummary> {
+    const response = await this.client.get<{ summary: PackageSummary }>(`/api/admin/game-systems/${encodeURIComponent(id)}/restore`, { timeout: 0 });
+    return response.data.summary;
+  }
+
+  async restoreGameSystem(id: string): Promise<PackageUpdated> {
+    // Left to the proxy, as an update is.
+    const response = await this.client.post<PackageUpdated>(`/api/admin/game-systems/${encodeURIComponent(id)}/restore`, undefined, { timeout: 0 });
     return response.data;
   }
 
@@ -999,6 +1012,12 @@ class ApiClient {
     return response.data;
   }
 
+  /** Discards for good what a package character keeps under a part id no longer on its sheet; answers the character as this reader reads it. */
+  async discardCharacterRetired(id: string, partId: string): Promise<{ message: string; character: Character }> {
+    const response = await this.client.delete(`/api/characters/${id}/retired/${encodeURIComponent(partId)}`);
+    return response.data;
+  }
+
   async assignCharacterToCampaign(id: string, campaignId: string | null): Promise<{ message: string; character: Character }> {
     const response = await this.client.post(`/api/characters/${id}/assign`, { campaignId });
     return response.data;
@@ -1322,6 +1341,12 @@ class ApiClient {
     }
   ): Promise<CharacterTemplate> {
     const response = await this.client.put(`/api/character-templates/${id}`, data);
+    return response.data;
+  }
+
+  /** Discards for good what a package template keeps under a part id no longer on its sheet; answers the template. */
+  async discardCharacterTemplateRetired(id: string, partId: string): Promise<CharacterTemplate> {
+    const response = await this.client.delete(`/api/character-templates/${id}/retired/${encodeURIComponent(partId)}`);
     return response.data;
   }
 

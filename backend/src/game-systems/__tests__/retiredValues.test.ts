@@ -1,0 +1,446 @@
+/**
+ * What a package sheet keeps when its package changes: each kind of change
+ * an update may make moves the value it gives no place to the sheet's
+ * `retired` record and leaves the field empty, every other value stays the
+ * same value, and a later version that gives the place back brings the
+ * value back. The record is the server's alone: a request's is replaced by
+ * the stored one, and a value only the GM was sent is taken out of anyone
+ * else's copy.
+ */
+
+import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { readSystemPackage } from '../../validators/systemPackage';
+import type { SystemPackage } from '../../validators/systemPackage';
+import type { JsonValue } from '../../validators/systemPackage/canonical';
+import { buildSheetSchema } from '../packageSchema';
+import {
+  PACKAGE_RETIRED_MAX_BYTES, retireForDefinition, sheetKeepingRetired, sheetWithoutGmOnlyRetired, type RetirementResult,
+} from '../retiredValues';
+import { packageRetiredEntries } from '../../utils/rules/packageRetired';
+
+type Json = { [key: string]: JsonValue };
+type Sheet = Record<string, unknown>;
+
+/** The example with `change` made to it, read as a package file is. */
+function packageWith(change: (pkg: Json) => void = () => {}): SystemPackage {
+  const pkg = exampleCopy();
+  change(pkg);
+  const result = readSystemPackage(bytesOf(pkg));
+  if (!result.ok) throw new Error(`refused: ${JSON.stringify(result.issues)}`);
+  return result.definition;
+}
+
+const sections = (pkg: Json): Json[] => (pkg.sheet as Json).sections as Json[];
+
+function part(pkg: Json, id: string): Json {
+  for (const section of sections(pkg)) {
+    if (section.id === id && section.type !== 'group') return section;
+    for (const field of (section.fields as Json[] | undefined) ?? []) if (field.id === id) return field;
+  }
+  throw new Error(`no part ${id}`);
+}
+
+function removePart(pkg: Json, id: string): void {
+  for (const section of sections(pkg)) {
+    const fields = (section.fields as Json[] | undefined) ?? [];
+    const at = fields.findIndex((field) => field.id === id);
+    if (at >= 0) fields.splice(at, 1);
+  }
+  (pkg.sheet as Json).sections = sections(pkg).filter((section) => section.id !== id || section.type === 'group');
+}
+
+/** Grit held to a lower highest value, its default and the presets' grit taken away to stay within it. */
+function narrowGrit(pkg: Json, max: number): void {
+  part(pkg, 'grit').max = max;
+  delete part(pkg, 'grit').default;
+  for (const preset of pkg.presets as Json[]) delete (preset.data as Json).grit;
+}
+
+const V1 = packageWith();
+const AT = '2026-11-29T12:00:00.000Z';
+const LATER = '2026-11-30T09:30:00.000Z';
+
+/** A sheet of the example with every part filled in. */
+const FILLED: Sheet = {
+  themeColor: '#336699',
+  playerName: 'Ines',
+  name: 'Maren Tolk',
+  calling: 'pilot',
+  motto: 'Read the water first.',
+  veteran: true,
+  grit: 40,
+  knack: 65,
+  nerve: 55,
+  strain: { current: 3 },
+  luck: 12,
+  debts: 'Owes the harbourmaster a barrel.',
+  stamina: { current: 6 },
+  trades: { caulk: { value: 40, practised: true }, swim: { value: 25 } },
+  tools: [{ id: 'row-1', tool: 'Adze', condition: 'sound', edge: 3 }, { id: 'row-2', tool: 'Mallet', edge: 1 }],
+  cargo: [{ id: 'entry-1', text: 'Rope', checked: true }, { id: 'entry-2', text: 'Tar' }],
+  story: 'Came ashore in the spring.',
+  gm_notes: 'Owes more than she says.',
+};
+
+/** The sheet `sheet` becomes when the package goes from `before` to `after`. */
+function retire(sheet: unknown, after: SystemPackage, before: SystemPackage | null = V1, retiredAt = AT): RetirementResult {
+  return retireForDefinition({ sheet: structuredClone(sheet), before, after, version: before?.version ?? '0.9.0', retiredAt });
+}
+
+/** The changed sheet `retire` gives; fails the test for any other answer. */
+function changed(sheet: unknown, after: SystemPackage, before: SystemPackage | null = V1, retiredAt = AT): Sheet {
+  const result = retire(sheet, after, before, retiredAt);
+  if (result.kind !== 'changed') throw new Error(`expected a changed sheet, got ${result.kind}`);
+  return result.sheet;
+}
+
+const recordOf = (sheet: Sheet): Record<string, unknown> => sheet.retired as Record<string, unknown>;
+
+/** Each key of `before` that `keys` leaves out holds the same JSON in `after`. */
+function untouchedBut(before: Sheet, after: Sheet, keys: string[]): void {
+  for (const [key, value] of Object.entries(before)) {
+    if (keys.includes(key)) continue;
+    expect({ key, value: JSON.stringify(after[key]) }).toEqual({ key, value: JSON.stringify(value) });
+  }
+}
+
+describe('each kind of change moves the value it gives no place to the record, and leaves the field empty', () => {
+  it('a part taken away', () => {
+    const v2 = packageWith((pkg) => { pkg.version = '2.0.0'; removePart(pkg, 'motto'); });
+    const sheet = changed(FILLED, v2);
+    expect(sheet).not.toHaveProperty('motto');
+    expect(recordOf(sheet)).toEqual({ motto: { label: 'Motto', value: 'Read the water first.', version: '1.0.0', retiredAt: AT, type: 'text' } });
+    untouchedBut(FILLED, sheet, ['motto']);
+  });
+
+  it('a part that becomes a computed field, which stores nothing', () => {
+    const v2 = packageWith((pkg) => {
+      const luck = part(pkg, 'luck');
+      for (const key of Object.keys(luck)) if (!['id', 'label'].includes(key)) delete luck[key];
+      luck.type = 'computed';
+      luck.formula = 'grit';
+    });
+    const sheet = changed(FILLED, v2);
+    expect(sheet).not.toHaveProperty('luck');
+    expect(recordOf(sheet).luck).toEqual({ label: 'Luck', value: 12, version: '1.0.0', retiredAt: AT, type: 'number' });
+  });
+
+  it('a part of another type, even where the value would fit the new one', () => {
+    const toText = packageWith((pkg) => { const luck = part(pkg, 'luck'); delete luck.min; delete luck.max; delete luck.integer; luck.type = 'text'; });
+    expect(recordOf(changed(FILLED, toText)).luck).toMatchObject({ value: 12, type: 'number' });
+
+    const toShortText = packageWith((pkg) => { part(pkg, 'debts').type = 'text'; });
+    const sheet = changed(FILLED, toShortText);
+    expect(sheet).not.toHaveProperty('debts');
+    expect(recordOf(sheet).debts).toMatchObject({ value: 'Owes the harbourmaster a barrel.', type: 'longtext' });
+  });
+
+  it('but a text made a long text keeps its value, which always fits', () => {
+    const toLongText = packageWith((pkg) => { part(pkg, 'motto').type = 'longtext'; });
+    expect(retire(FILLED, toLongText)).toEqual({ kind: 'unchanged' });
+  });
+
+  it('a number outside its new bounds, or no longer whole', () => {
+    const lower = packageWith((pkg) => { narrowGrit(pkg, 30); });
+    const sheet = changed(FILLED, lower);
+    expect(sheet).not.toHaveProperty('grit');
+    expect(recordOf(sheet)).toEqual({ grit: { label: 'Grit', value: 40, version: '1.0.0', retiredAt: AT, type: 'number' } });
+    untouchedBut(FILLED, sheet, ['grit']);
+
+    const whole = packageWith((pkg) => { part(pkg, 'knack').integer = true; });
+    expect(retire({ ...FILLED, knack: 65 }, whole)).toEqual({ kind: 'unchanged' });
+    const halved = changed({ ...FILLED, knack: 64.5 }, whole);
+    expect(halved).not.toHaveProperty('knack');
+    expect(recordOf(halved).knack).toMatchObject({ value: 64.5 });
+  });
+
+  it('a choice no longer offered, kept with its label; a choice still offered stays', () => {
+    const v2 = packageWith((pkg) => { (part(pkg, 'calling').options as Json[]).splice(0, 1); });
+    const sheet = changed({ ...FILLED, calling: 'shipwright' }, v2);
+    expect(sheet).not.toHaveProperty('calling');
+    expect(recordOf(sheet).calling).toEqual({
+      label: 'Calling', value: 'shipwright', version: '1.0.0', retiredAt: AT, type: 'select', options: [{ id: 'shipwright', label: 'Shipwright' }],
+    });
+    expect(retire({ ...FILLED, calling: 'chandler' }, v2)).toEqual({ kind: 'unchanged' });
+  });
+
+  it('a fixed row taken away: its cells leave with the row\'s label', () => {
+    const v2 = packageWith((pkg) => { part(pkg, 'trades').fixedRows = (part(pkg, 'trades').fixedRows as Json[]).filter((row) => row.id !== 'swim'); });
+    const sheet = changed(FILLED, v2);
+    expect(sheet.trades).toEqual({ caulk: { value: 40, practised: true } });
+    expect(recordOf(sheet).trades).toEqual({
+      label: 'Trades', value: { swim: { value: 25 } }, version: '1.0.0', retiredAt: AT, type: 'table',
+      columns: [{ id: 'value', label: 'Value', type: 'number' }],
+      rows: [{ id: 'swim', label: 'Swim' }],
+    });
+    untouchedBut(FILLED, sheet, ['trades']);
+  });
+
+  it('a column taken away, from fixed rows and from rows the player adds', () => {
+    const v2 = packageWith((pkg) => {
+      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised');
+      part(pkg, 'tools').columns = (part(pkg, 'tools').columns as Json[]).filter((column) => column.id !== 'condition');
+    });
+    const sheet = changed(FILLED, v2);
+    expect(sheet.trades).toEqual({ caulk: { value: 40 }, swim: { value: 25 } });
+    expect(sheet.tools).toEqual([{ id: 'row-1', tool: 'Adze', edge: 3 }, { id: 'row-2', tool: 'Mallet', edge: 1 }]);
+    expect(recordOf(sheet).trades).toMatchObject({
+      value: { caulk: { practised: true } }, columns: [{ id: 'practised', label: 'Practised', type: 'boolean' }], rows: [{ id: 'caulk', label: 'Caulk' }],
+    });
+    expect(recordOf(sheet).tools).toEqual({
+      label: 'Tools', value: [{ id: 'row-1', condition: 'sound' }], version: '1.0.0', retiredAt: AT, type: 'table',
+      columns: [{ id: 'condition', label: 'Condition', type: 'select', options: [{ id: 'sound', label: 'Sound' }] }],
+    });
+  });
+
+  it('a column of another type, even where the cell would fit the new one', () => {
+    const v2 = packageWith((pkg) => {
+      const tool = (part(pkg, 'tools').columns as Json[]).find((column) => column.id === 'tool') as Json;
+      tool.type = 'select';
+      tool.options = [{ id: 'adze', label: 'Adze' }];
+    });
+    const sheet = changed({ ...FILLED, tools: [{ id: 'row-1', tool: 'adze', edge: 3 }] }, v2);
+    expect(sheet.tools).toEqual([{ id: 'row-1', edge: 3 }]);
+    expect(recordOf(sheet).tools).toMatchObject({ value: [{ id: 'row-1', tool: 'adze' }], columns: [{ id: 'tool', label: 'Tool', type: 'text' }] });
+  });
+
+  it('a column whose bounds narrow, or a choice taken from a column', () => {
+    const v2 = packageWith((pkg) => {
+      ((part(pkg, 'trades').columns as Json[]).find((column) => column.id === 'value') as Json).max = 30;
+      ((part(pkg, 'tools').columns as Json[]).find((column) => column.id === 'condition') as Json).options = [{ id: 'worn', label: 'Worn' }];
+    });
+    const sheet = changed(FILLED, v2);
+    expect(sheet.trades).toEqual({ caulk: { practised: true }, swim: { value: 25 } });
+    expect(sheet.tools).toEqual([{ id: 'row-1', tool: 'Adze', edge: 3 }, { id: 'row-2', tool: 'Mallet', edge: 1 }]);
+    expect(recordOf(sheet).trades).toMatchObject({ value: { caulk: { value: 40 } } });
+    expect(recordOf(sheet).tools).toMatchObject({ value: [{ id: 'row-1', condition: 'sound' }] });
+  });
+
+  it('a table whose rows change between fixed and free: the whole value leaves', () => {
+    const v2 = packageWith((pkg) => {
+      const trades = part(pkg, 'trades');
+      trades.rows = 'free';
+      delete trades.fixedRows;
+      trades.columns = (trades.columns as Json[]).filter((column) => column.type !== 'label');
+    });
+    const sheet = changed(FILLED, v2);
+    expect(sheet).not.toHaveProperty('trades');
+    expect(recordOf(sheet).trades).toMatchObject({ value: FILLED.trades, rows: [{ id: 'caulk', label: 'Caulk' }, { id: 'swim', label: 'Swim' }] });
+  });
+
+  it('a resource that no longer stores its maximum or its temporary points: those numbers leave, the current value stays', () => {
+    const before = packageWith((pkg) => { delete part(pkg, 'strain').max; part(pkg, 'strain').temporary = true; });
+    const after = packageWith();
+    const sheet = changed({ ...FILLED, strain: { current: 3, maximum: 12, temporary: 2 } }, after, before);
+    expect(sheet.strain).toEqual({ current: 3 });
+    expect(recordOf(sheet).strain).toEqual({ label: 'Strain', value: { maximum: 12, temporary: 2 }, version: '1.0.0', retiredAt: AT, type: 'resource' });
+  });
+
+  it('a list that can no longer be ticked: each tick leaves with its entry\'s id, the text stays', () => {
+    const v2 = packageWith((pkg) => { delete part(pkg, 'cargo').checkable; });
+    const sheet = changed(FILLED, v2);
+    expect(sheet.cargo).toEqual([{ id: 'entry-1', text: 'Rope' }, { id: 'entry-2', text: 'Tar' }]);
+    expect(recordOf(sheet).cargo).toMatchObject({ value: [{ id: 'entry-1', checked: true }], type: 'list' });
+  });
+
+  it('a text that becomes the name: one that cannot be a name leaves, an empty one just goes', () => {
+    const v2 = packageWith((pkg) => { (pkg.sheet as Json).nameField = 'motto'; });
+    expect(retire(FILLED, v2)).toEqual({ kind: 'unchanged' });
+    const long = changed({ ...FILLED, motto: 'w'.repeat(300) }, v2);
+    expect(long).not.toHaveProperty('motto');
+    expect(recordOf(long).motto).toMatchObject({ value: 'w'.repeat(300) });
+    const empty = changed({ ...FILLED, motto: '' }, v2);
+    expect(empty).not.toHaveProperty('motto');
+    expect(empty).not.toHaveProperty('retired');
+  });
+
+  it('a GM-only part taken away: the value is marked as the GM\'s', () => {
+    const v2 = packageWith((pkg) => { removePart(pkg, 'gm_notes'); });
+    expect(recordOf(changed(FILLED, v2)).gm_notes).toEqual({
+      label: "GM's notes", value: 'Owes more than she says.', version: '1.0.0', retiredAt: AT, gmOnly: true, type: 'longtext',
+    });
+  });
+
+  it('on a template, which everyone reads and whose editors discard what it keeps, no value is marked as the GM\'s', () => {
+    const v2 = packageWith((pkg) => { removePart(pkg, 'gm_notes'); });
+    const result = retireForDefinition({ sheet: structuredClone(FILLED), before: V1, after: v2, version: '1.0.0', retiredAt: AT, kind: 'characterTemplate' });
+    if (result.kind !== 'changed') throw new Error(result.kind);
+    expect(recordOf(result.sheet).gm_notes).toEqual({ label: "GM's notes", value: 'Owes more than she says.', version: '1.0.0', retiredAt: AT, type: 'longtext' });
+  });
+
+  it('a key no version names leaves under its own id', () => {
+    const sheet = changed({ ...FILLED, crew: 'Six hands' }, V1);
+    expect(recordOf(sheet).crew).toEqual({ label: 'crew', value: 'Six hands', version: '1.0.0', retiredAt: AT });
+  });
+});
+
+describe('everything that fits stays as it was', () => {
+  it('a version that changes nothing stored leaves the sheet as it is', () => {
+    const v2 = packageWith((pkg) => {
+      pkg.version = '1.1.0';
+      part(pkg, 'motto').label = 'Saying';
+      part(pkg, 'luck').max = 200;
+      (sections(pkg)[0].fields as Json[]).push({ id: 'berth', label: 'Berth', type: 'text' });
+    });
+    expect(retire(FILLED, v2)).toEqual({ kind: 'unchanged' });
+    expect(retire({}, v2)).toEqual({ kind: 'unchanged' });
+  });
+
+  it('every part an update leaves alone holds the same value, an empty one too, and the keys every sheet carries are never touched', () => {
+    const v2 = packageWith((pkg) => { removePart(pkg, 'veteran'); });
+    const sheet = changed({ ...FILLED, motto: '', themeColor: 'not a colour' }, v2);
+    untouchedBut({ ...FILLED, motto: '', themeColor: 'not a colour' }, sheet, ['veteran', 'retired']);
+    expect(sheet.motto).toBe('');
+  });
+
+  it('what is stored is a sheet the new version takes as it is', () => {
+    const v2 = packageWith((pkg) => {
+      removePart(pkg, 'motto');
+      narrowGrit(pkg, 30);
+      delete part(pkg, 'cargo').checkable;
+      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised');
+    });
+    const sheet = changed(FILLED, v2);
+    const { retired: _record, themeColor: _colour, playerName: _player, ...parts } = sheet;
+    expect(buildSheetSchema(v2).parse(parts)).toEqual(parts);
+  });
+
+  it('never throws, whatever the sheet or its record holds', () => {
+    const v2 = packageWith((pkg) => { removePart(pkg, 'motto'); });
+    for (const sheet of [null, 'text', 7, [], { retired: 'nonsense' }, { retired: [1, 2] }, { motto: { deep: [null] }, retired: { motto: { label: 3 } } }]) {
+      expect(() => retire(sheet, v2)).not.toThrow();
+    }
+    expect(retire('text', v2)).toEqual({ kind: 'unchanged' });
+  });
+});
+
+describe('a value the record keeps comes back where a later version gives its place again', () => {
+  const v2 = packageWith((pkg) => { pkg.version = '2.0.0'; removePart(pkg, 'motto'); narrowGrit(pkg, 30); });
+
+  it('on a restore, a part given back takes its value again and the record lets it go', () => {
+    const updated = changed(FILLED, v2);
+    const restored = changed(updated, V1, v2, LATER);
+    expect(restored.motto).toBe('Read the water first.');
+    expect(restored.grit).toBe(40);
+    expect(restored).not.toHaveProperty('retired');
+    expect(restored).toEqual(FILLED);
+  });
+
+  it('not into a field written in meanwhile, which keeps what was written; the earlier value stays in the record', () => {
+    const updated = changed(FILLED, v2);
+    const v3 = packageWith((pkg) => { pkg.version = '3.0.0'; });
+    const written = changed({ ...updated, motto: 'Written after.' }, v3, v2, LATER);
+    expect(written.motto).toBe('Written after.');
+    expect(recordOf(written).motto).toMatchObject({ value: 'Read the water first.', version: '1.0.0' });
+  });
+
+  it('not to a part of another type, nor where the value does not fit', () => {
+    const updated = changed(FILLED, v2);
+    const retyped = packageWith((pkg) => {
+      pkg.version = '3.0.0';
+      const motto = part(pkg, 'motto');
+      motto.type = 'select';
+      motto.options = [{ id: 'steady', label: 'Steady' }];
+      narrowGrit(pkg, 35);
+    });
+    expect(retire(updated, retyped, v2, LATER)).toEqual({ kind: 'unchanged' });
+    expect(Object.keys(recordOf(updated))).toEqual(['motto', 'grit']);
+  });
+
+  it('a text kept when its part left comes back to a long text of its id', () => {
+    const updated = changed(FILLED, v2);
+    const longer = packageWith((pkg) => { pkg.version = '3.0.0'; part(pkg, 'motto').type = 'longtext'; narrowGrit(pkg, 30); });
+    const sheet = changed(updated, longer, v2, LATER);
+    expect(sheet.motto).toBe('Read the water first.');
+    expect(Object.keys(recordOf(sheet))).toEqual(['grit']);
+  });
+
+  it('a value only the GM was sent comes back to a part that is the GM\'s, never to one everyone reads', () => {
+    const away = packageWith((pkg) => { pkg.version = '2.0.0'; removePart(pkg, 'gm_notes'); });
+    const updated = changed(FILLED, away);
+    const open = packageWith((pkg) => { pkg.version = '3.0.0'; delete part(pkg, 'gm_notes').gmOnly; });
+    expect(retire(updated, open, away)).toEqual({ kind: 'unchanged' });
+    const restored = changed(updated, V1, away, LATER);
+    expect(restored.gm_notes).toBe('Owes more than she says.');
+    expect(restored).not.toHaveProperty('retired');
+  });
+
+  it('a table\'s cells and a resource\'s numbers come back piece by piece', () => {
+    const narrower = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised');
+      part(pkg, 'tools').columns = (part(pkg, 'tools').columns as Json[]).filter((column) => column.id !== 'condition');
+      part(pkg, 'strain').max = 10;
+    });
+    const wider = packageWith((pkg) => { delete part(pkg, 'strain').max; });
+    const sheet = { ...FILLED, strain: { current: 3, maximum: 12 } };
+    const updated = changed(sheet, narrower, wider);
+    expect(updated.strain).toEqual({ current: 3 });
+    // A row added meanwhile keeps its cells; the rows kept take their cells back.
+    const played = { ...updated, tools: [...(updated.tools as unknown[]), { id: 'row-3', tool: 'Awl' }], strain: { current: 1 } };
+    const restored = changed(played, wider, narrower, LATER);
+    expect(restored.trades).toEqual(FILLED.trades);
+    expect(restored.tools).toEqual([...(FILLED.tools as unknown[]), { id: 'row-3', tool: 'Awl' }]);
+    expect(restored.strain).toEqual({ current: 1, maximum: 12 });
+    expect(restored).not.toHaveProperty('retired');
+  });
+
+  it('a part that leaves again keeps the value that left before under `earlier`, the latest first', () => {
+    const updated = changed(FILLED, v2);
+    const v3 = packageWith((pkg) => { pkg.version = '3.0.0'; narrowGrit(pkg, 10); removePart(pkg, 'motto'); });
+    const again = changed({ ...updated, grit: 20 }, v3, v2, LATER);
+    expect(recordOf(again).grit).toEqual({
+      label: 'Grit', value: 20, version: '2.0.0', retiredAt: LATER, type: 'number',
+      earlier: [{ label: 'Grit', value: 40, version: '1.0.0', retiredAt: AT, type: 'number' }],
+    });
+    // A restore brings back the latest value that fits, and keeps the other.
+    const restored = changed(again, V1, v3, '2026-12-01T00:00:00.000Z');
+    expect(restored.grit).toBe(20);
+    expect(recordOf(restored).grit).toMatchObject({ value: 40, version: '1.0.0' });
+    expect(recordOf(restored).grit).not.toHaveProperty('earlier');
+  });
+});
+
+describe('the record is bounded', () => {
+  it('a change that would make it larger than its limit is not made, and nothing is dropped', () => {
+    const v2 = packageWith((pkg) => { removePart(pkg, 'story'); });
+    const full = { label: 'Debts', value: 'x'.repeat(PACKAGE_RETIRED_MAX_BYTES - 200), version: '0.9.0', retiredAt: AT };
+    expect(retire({ ...FILLED, retired: { old_debts: full } }, v2)).toEqual({ kind: 'overLimit' });
+    // Without the value that would go over, the same change is made.
+    expect(retire({ ...FILLED, retired: { old_debts: { ...full, value: 'x' } } }, v2).kind).toBe('changed');
+  });
+});
+
+describe('the record is the server\'s', () => {
+  const stored = { name: 'Maren', retired: { motto: { label: 'Motto', value: 'Kept', version: '1.0.0', retiredAt: AT } } };
+
+  it('a save keeps the stored record whatever the request sent, and stores none where the sheet kept none', () => {
+    expect(sheetKeepingRetired({ name: 'Maren', retired: { motto: { label: 'Motto', value: 'Forged', version: '1.0.0', retiredAt: AT } } }, stored))
+      .toEqual(stored);
+    expect(sheetKeepingRetired({ name: 'Maren' }, stored)).toEqual(stored);
+    expect(sheetKeepingRetired({ name: 'Maren', retired: { grit: 1 } }, { name: 'Maren' })).toEqual({ name: 'Maren' });
+    const untouched = { name: 'Maren' };
+    expect(sheetKeepingRetired(untouched, { name: 'Old' })).toBe(untouched);
+  });
+
+  it('anyone but the GM is sent the record without a value only the GM was sent, or an entry nothing says whose it is', () => {
+    const sheet = {
+      name: 'Maren',
+      retired: {
+        motto: { label: 'Motto', value: 'Open', version: '1.0.0', retiredAt: AT },
+        gm_notes: { label: "GM's notes", value: 'Secret', version: '1.0.0', retiredAt: AT, gmOnly: true },
+        mixed: { label: 'Mixed', value: 'Later and open', version: '2.0.0', retiredAt: LATER, earlier: [{ label: 'Mixed', value: 'Secret too', version: '1.0.0', retiredAt: AT, gmOnly: true }] },
+        unreadable: { value: 'Secret, or not' },
+      },
+    };
+    const sent = sheetWithoutGmOnlyRetired(sheet);
+    expect(JSON.stringify(sent)).not.toContain('Secret');
+    expect(packageRetiredEntries(sent).map(([id, entry]) => [id, entry.value])).toEqual([['motto', 'Open'], ['mixed', 'Later and open']]);
+    expect(sheetWithoutGmOnlyRetired({ name: 'Maren', retired: { gm_notes: sheet.retired.gm_notes } })).toEqual({ name: 'Maren' });
+    // Nothing to take out: the same sheet.
+    const open = { name: 'Maren', retired: { motto: sheet.retired.motto } };
+    expect(sheetWithoutGmOnlyRetired(open)).toBe(open);
+    const none = { name: 'Maren' };
+    expect(sheetWithoutGmOnlyRetired(none)).toBe(none);
+  });
+});

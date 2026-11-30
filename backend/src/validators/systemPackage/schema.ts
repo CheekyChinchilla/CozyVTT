@@ -50,6 +50,7 @@ import { RETIRED_GAME_SYSTEM } from '../../legacy/retiredGameSystem';
 import { LEGACY_GAME_SYSTEMS } from '../../legacy/gameSystemAliases';
 import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
 import type { SystemPackage } from '../../utils/rules/packageDefinition';
+import { PACKAGE_RETIRED_KEY } from '../../utils/rules/packageRetired';
 
 export { PACKAGE_RESOURCE_PARTS } from '../../utils/rules/packageSheet';
 
@@ -68,7 +69,7 @@ export const PACKAGE_DICE_CHECKS = ['d20-high', 'd100-under'] as const;
  * `converted`, a Flexible sheet's `sections`, a row's `id`), and beside
  * the names every object answers to.
  */
-export const PACKAGE_RESERVED_IDS: readonly string[] = ['retired', 'converted', 'sections', 'id', 'constructor', 'prototype'];
+export const PACKAGE_RESERVED_IDS: readonly string[] = [PACKAGE_RETIRED_KEY, 'converted', 'sections', 'id', 'constructor', 'prototype'];
 
 
 /**

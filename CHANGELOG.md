@@ -14,7 +14,9 @@ Game systems and the game master's role are called by their current names throug
 
 ### Added
 
-- **Administrators can add game systems from package files.** In the Admin Panel's **Game Systems** tab, **Preview** shows a package's sheet before **Import**; **Disable**, **Update** and **Remove** manage it later, and an update that would change what stored characters or creatures hold is refused. GMs choose it in **Create Campaign** and list, edit, place and export its creatures; players make characters from its starting sheets. The table offers their rolls, hit points, initiative and conditions. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **Administrators can add game systems from package files.** In the Admin Panel's **Game Systems** tab, **Preview** shows a package's sheet before **Import**; **Disable**, **Update** and **Remove** manage it later, and an update that would change what stored creatures hold is refused. GMs choose it in **Create Campaign** and list, edit, place and export its creatures; players make characters from its starting sheets. The table offers their rolls, hit points, initiative and conditions. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+
+- **An update of a game system package keeps every value its new version has no place for.** Each is listed under **Values no longer on the sheet** at the foot of the character's sheet, for its owner and the GM, who can discard one they no longer need, and goes back into its field if a later version gives the field back. **Restore version** in the **Game Systems** tab puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
 - **Deleting a campaign can delete the files only it uses.** The last confirmation lists them, with a box to delete them along with the campaign; left unticked, every file moves to its uploader's personal library as before. See [Campaign Settings](docs/GM_GUIDE.md#campaign-settings).
 

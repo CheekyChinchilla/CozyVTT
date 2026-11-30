@@ -55,6 +55,16 @@ describe('a package character file in the import window', () => {
     await waitFor(() => expect(onImport).toHaveBeenCalledWith({ name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, data: { grit: 40 } }));
   });
 
+  it('sends no values no longer on the sheet that the file holds, which the server would not store', async () => {
+    h.reply = () => Promise.resolve([...BUILT_IN_ROWS, exampleRow()]);
+    const onImport = vi.fn().mockResolvedValue(undefined);
+    render(<ImportCharacterModal onClose={vi.fn()} onImport={onImport} existingCharacterNames={[]} />);
+    choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage(), data: { grit: 40, retired: { motto: { label: 'Motto', value: 'Read the water first.', version: '1.0.0', retiredAt: '2026-11-29T12:00:00.000Z', type: 'text' } } } });
+    expect(await screen.findByText('Character Loaded Successfully')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Import/ }));
+    await waitFor(() => expect(onImport).toHaveBeenCalledWith({ name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, data: { grit: 40 } }));
+  });
+
   it('previews a file of another version with a line saying so', async () => {
     h.reply = () => Promise.resolve([...BUILT_IN_ROWS, exampleRow({ version: '1.1.0', checksum: 'b'.repeat(64) })]);
     render(<ImportCharacterModal onClose={vi.fn()} onImport={vi.fn()} existingCharacterNames={[]} />);

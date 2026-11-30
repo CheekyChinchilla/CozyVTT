@@ -12,6 +12,7 @@
 import { createElement, lazy, type ComponentType, type ReactNode } from 'react';
 import { GameSystem } from '@/types/gameSystem';
 import type { CharacterSheetProps } from '@/components/character-sheets/types';
+import type { DiscardRetired } from '@/components/character-sheets/package/RetiredValues';
 import { FlexibleCharacterSheet } from '@/components/character-sheets/FlexibleCharacterSheet';
 import type { SystemEntry } from './entry';
 
@@ -31,6 +32,8 @@ export interface SheetPageProps extends CharacterSheetProps {
    * parts for the GM alone.
    */
   readerIsGm?: boolean;
+  /** Discards a value an installed package's sheet keeps no longer on it; absent for a reader who may not. */
+  onDiscardRetired?: DiscardRetired;
 }
 
 /**
@@ -38,10 +41,10 @@ export interface SheetPageProps extends CharacterSheetProps {
  * own, the Flexible one for none, and a package's laid out by its
  * definition, which the entry must hold.
  */
-export function renderSheetPage(entry: SystemEntry, { readerIsGm = false, ...props }: SheetPageProps): ReactNode {
+export function renderSheetPage(entry: SystemEntry, { readerIsGm = false, onDiscardRetired, ...props }: SheetPageProps): ReactNode {
   switch (entry.kind) {
     case 'builtIn': return createElement(SHEET_PAGES[entry.id], props);
     case 'none': return createElement(FlexibleCharacterSheet, props);
-    case 'package': return <PackageCharacterSheet {...props} entry={entry} readerIsGm={readerIsGm} />;
+    case 'package': return <PackageCharacterSheet {...props} entry={entry} readerIsGm={readerIsGm} onDiscardRetired={onDiscardRetired} />;
   }
 }

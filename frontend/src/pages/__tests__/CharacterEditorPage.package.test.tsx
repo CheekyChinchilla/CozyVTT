@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   getCharacter: vi.fn(),
   updateCharacter: vi.fn(),
   getGameSystemDefinition: vi.fn(),
+  discardRetired: vi.fn(),
 }));
 
 vi.mock('@/hooks/queries', async (importOriginal) => ({
@@ -33,6 +34,7 @@ vi.mock('@/services/character.service', () => ({
   default: {
     getCharacter: (id: string) => h.getCharacter(id),
     updateCharacter: (id: string, body: unknown) => h.updateCharacter(id, body),
+    discardRetired: (id: string, partId: string) => h.discardRetired(id, partId),
     exportCharacterJSON: vi.fn(),
   },
 }));
@@ -113,4 +115,20 @@ it('names a field by its label when a save is stale', async () => {
   const dialog = await screen.findByRole('dialog', { name: 'This character has changed' });
   expect(within(dialog).getByText('Sailed through a great storm:')).toBeInTheDocument();
   expect(within(dialog).queryByText('Veteran:')).toBeNull();
+});
+
+it('discards a value no longer on the sheet, and the editor\'s next save goes on the version the discard answered', async () => {
+  const kept = { grit: { label: 'Grit', value: 40, version: '1.0.0', retiredAt: '2026-11-29T12:00:00.000Z', type: 'number' } };
+  h.getCharacter.mockResolvedValue(stored(null, { name: 'Wren Tallow', motto: 'Steady', retired: kept }));
+  h.discardRetired.mockResolvedValue(stored(null, { name: 'Wren Tallow', motto: 'Steady' }, '2026-01-01T00:00:07.000Z'));
+  h.updateCharacter.mockImplementation(async (_id: string, body: { data: CharacterData }) => ({ ...stored(null, body.data as Record<string, unknown>), updatedAt: '2026-01-01T00:00:09.000Z' }));
+  const motto = await openPage();
+  fireEvent.click(screen.getByRole('button', { name: 'Discard Grit' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard this value' })).getByRole('button', { name: 'Discard' }));
+  await vi.waitFor(() => expect(h.discardRetired).toHaveBeenCalledWith('char-1', 'grit'));
+  await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Values no longer on the sheet' })).toBeNull());
+  fireEvent.change(motto, { target: { value: 'Mind the tide.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await vi.waitFor(() => expect(h.updateCharacter).toHaveBeenCalled());
+  expect((h.updateCharacter.mock.calls[0][1] as { updatedAt?: string }).updatedAt).toBe('2026-01-01T00:00:07.000Z');
 });

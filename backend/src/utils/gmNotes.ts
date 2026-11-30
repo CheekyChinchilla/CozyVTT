@@ -21,6 +21,13 @@
  * route and handler that would change, copy or move such a sheet refuses
  * first (`sheetUnavailable`).
  *
+ * A package sheet's record of values no longer on the sheet
+ * (game-systems/retiredValues.ts) keeps a value of a GM-only part marked
+ * as the GM's, and the same rules apply to it: everyone but the GM is sent
+ * the record without it, and it is cleared where the GM-only parts are. A
+ * save keeps the record as stored whoever saves, so it is kept across a
+ * player's save as the GM-only parts are.
+ *
  * They stay inside the stored sheet, so the schema, exports and imports
  * are unchanged. A database backup keeps them; a campaign export carries no
  * character sheets.
@@ -28,6 +35,7 @@
 
 import type { Prisma } from '@prisma/client';
 import { systemEntry, systemIsHeld, type SystemEntry } from '../game-systems/registry';
+import { sheetWithoutGmOnlyRetired } from '../game-systems/retiredValues';
 import { prisma } from '../config/database';
 import { toJson } from './prisma-json';
 
@@ -63,11 +71,21 @@ function sheetOf(entries: [string, unknown][]): Sheet {
   return Object.fromEntries(entries);
 }
 
-/** The sheet with every GM-only key it holds taken out; any other sheet as it is, the same value. */
-export function sheetWithoutGmNotes<T>(system: SheetSystem, data: T): T {
-  const keys = entryOf(system).rules.gmOnlyFields;
+/** The sheet with every key in `keys` it holds taken out; any other sheet as it is, the same value. */
+function withoutKeys<T>(keys: readonly string[], data: T): T {
   if (!isPlainObject(data) || !keys.some((key) => holds(data, key))) return data;
   return sheetOf(Object.entries(data).filter(([key]) => !keys.includes(key))) as T;
+}
+
+/**
+ * The sheet with every GM-only key it holds taken out, and for a package's
+ * sheet every value of its record of values no longer on the sheet that
+ * only the GM was sent; any other sheet as it is, the same value.
+ */
+export function sheetWithoutGmNotes<T>(system: SheetSystem, data: T): T {
+  const entry = entryOf(system);
+  const without = withoutKeys(entry.rules.gmOnlyFields, data);
+  return entry.kind === 'package' ? sheetWithoutGmOnlyRetired(without) : without;
 }
 
 /**
@@ -79,7 +97,8 @@ export function sheetKeepingGmNotes(system: SheetSystem, incoming: unknown, stor
   const entry = entryOf(system);
   const keys = entry.rules.gmOnlyFields;
   if (keys.length === 0 || !isPlainObject(incoming)) return incoming;
-  const without = sheetWithoutGmNotes(entry, incoming);
+  // The record of values no longer on the sheet is the stored one on every save (sheetKeepingRetired).
+  const without = withoutKeys(keys, incoming);
   if (!isPlainObject(stored)) return without;
   const kept = Object.entries(stored).filter(([key]) => keys.includes(key));
   if (kept.length === 0) return without;
@@ -114,6 +133,8 @@ export function characterForReader<C extends { gameSystem: string | null; data: 
   const character = data === stored.data ? stored : { ...stored, data };
   const keys = entry.rules.gmOnlyFields;
   const sheet = character.data;
+  // A package's record may keep the GM's values of a part that is no GM's, or no part, now.
+  if (!isGm && entry.kind === 'package') return { ...character, data: sheetWithoutGmNotes(entry, character.data) };
   if (keys.length === 0 || !isPlainObject(sheet)) return character;
   if (!isGm) return { ...character, data: sheetWithoutGmNotes(entry, character.data) };
   if (entry.kind === 'package') return character;
@@ -170,7 +191,7 @@ export async function isGmOf(userId: string, campaignId: string | null): Promise
   return membership?.role === 'GM';
 }
 
-/** Whether a game system's sheets have any GM-only key at all. */
+/** Whether a game system's sheets have any GM-only key at all; a package's record of values no longer on the sheet aside. */
 export function hasGmNotes(system: SheetSystem): boolean {
   return entryOf(system).rules.gmOnlyFields.length > 0;
 }

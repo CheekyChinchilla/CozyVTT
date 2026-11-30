@@ -39,6 +39,8 @@ export interface AdminGameSystem {
   importedAt: string;
   updatedAt: string;
   counts: GameSystemCounts;
+  /** The version of the definition its last update replaced, which a restore puts back; null before any update and for a system CozyVTT ships. */
+  previousVersion: string | null;
 }
 
 /** Where in a refused file, and why. An empty path is the file as a whole. */
@@ -101,8 +103,35 @@ export interface PackageStartingSheet {
   data: Record<string, unknown>;
 }
 
-/** Why an update is refused (the server's heldBack): the installed package cannot be read, or it would alter what a sheet stores, show players what only the GM reads, or alter what a creature stores. */
-export type UpdateRefusal = 'unreadable' | 'sheets' | 'gmOnly' | 'creatures';
+/** Why an update is refused (the server's heldBack): the installed package cannot be read, or it would show players what only the GM reads, alter what a creature stores, or move values into a sheet's record past its limit. */
+export type UpdateRefusal = 'unreadable' | 'gmOnly' | 'creatures' | 'retiredFull';
+
+/** How many sheets of one table are moved and brought back. */
+export interface SheetValueMoves {
+  /** Sheets with values moved to "Values no longer on the sheet". */
+  moved: number;
+  /** Sheets with values brought back from there. */
+  back: number;
+}
+
+/** A character or character template whose record would grow past its limit. */
+export interface OverLimitSheet {
+  kind: 'character' | 'characterTemplate';
+  id: string;
+  name: string;
+  /** A character's owner; null for a template, and for a character whose owner is gone. */
+  owner: { displayName: string; email: string } | null;
+}
+
+/** What a new version of a package does to the values its sheets hold (the server's services/retiredSheetValues.ts). */
+export interface RetiredValueCounts {
+  characters: SheetValueMoves;
+  characterTemplates: SheetValueMoves;
+  /** Characters and character templates whose record would grow past its limit; one is enough to hold the change back. */
+  overLimit: number;
+  /** The first OVER_LIMIT_LISTED of them, the characters first, each by id. */
+  overLimitSheets: OverLimitSheet[];
+}
 
 /** What a file would change for the installed package of its id. `changes` is null when the installed package cannot be read. */
 export interface InstalledComparison {
@@ -115,6 +144,7 @@ export interface InstalledComparison {
   creatures: number | null;
   tokenTemplates: number | null;
   creatureTokens: number | null;
+  retiredValues: RetiredValueCounts | null;
   updateRefused: boolean;
   refusal: UpdateRefusal | null;
 }
@@ -136,7 +166,7 @@ export interface PackageSummary {
 /** What POST /api/admin/game-systems/preview answers: a file it refused, or what the file holds. */
 export type PackagePreview = { ok: false; issues: PackageIssue[] } | { ok: true; summary: PackageSummary };
 
-/** What PUT /api/admin/game-systems/:id answers, for an update made and for the file already installed. */
+/** What PUT /api/admin/game-systems/:id and POST /api/admin/game-systems/:id/restore answer, for an update or a restore made and for the package already installed. */
 export interface PackageUpdated {
   message: string;
   system: AdminGameSystem;
@@ -146,4 +176,5 @@ export interface PackageUpdated {
   creatures: number | null;
   tokenTemplates: number | null;
   creatureTokens: number | null;
+  retiredValues: RetiredValueCounts;
 }

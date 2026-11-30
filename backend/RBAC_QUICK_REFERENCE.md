@@ -114,6 +114,17 @@ alone. A GM-only computed field is neither stored nor sent: the page works it
 out for the GM from the sheet and the package, which every reader holds, so
 one that reads only open parts is kept from players by the page alone.
 
+A package sheet's values no longer on the sheet (its `retired` record) follow
+the same rules: a value of a part only the GM read is marked `gmOnly` and sent
+to the GM alone. Discarding an entry, `DELETE /api/characters/:id/retired/:partId`,
+is for whoever may save the sheet: its owner (not as a spectator) and the GM
+of its campaign. The owner's discard leaves the values only the GM read; the
+GM's takes the whole entry. `DELETE /api/character-templates/:id/retired/:partId`
+is for whoever may edit the template (its author, an admin, a template
+editor), and takes the whole entry: a template keeps no value of the GM's.
+Anyone else, and an entry not kept, is answered `404` alike, so nobody learns
+that an entry is there.
+
 A character of an installed game system the registry does not hold
 (`systemIsHeld`) has no list of such keys, so its sheet is sent to the GM of
 its campaign alone and empty to anyone else, the owner included, and a
@@ -772,23 +783,26 @@ Two things to get right when adding a check of this kind:
   out. The delete looks each name up in a fresh scan, so a name outside the
   asset folders reaches nothing, and writes what it deleted to the activity
   log.
-- **Game system packages.** The six routes under `/api/admin/game-systems`
-  (list, `POST /preview`, import, `PUT /:id`, `PATCH /:id`, `DELETE /:id`) sit
+- **Game system packages.** The eight routes under `/api/admin/game-systems`
+  (list, `POST /preview`, import, `PUT /:id`, `GET /:id/restore`,
+  `POST /:id/restore`, `PATCH /:id`, `DELETE /:id`) sit
   in `routes/adminGameSystems.ts`, mounted under `/api/admin` and guarded by
   `requireAuth` and `requireAdmin` ahead of everything else, the upload
   included, as every `/api/admin` route is; the two-factor gate covers them
   too. A GM, a player or a spectator gets `403`, someone signed out `401`,
   and none of them has a file read. No campaign role reaches them: a GM
   cannot install a game system. A system CozyVTT ships is never updated,
-  disabled or removed (`409`). An update is refused while a character or a
-  character template is on the system and the new file would alter what a
-  sheet stores or let everyone read a part only the GM reads now, and a
-  removal while anything names the system
-  (`services/installedGameSystems.ts`); both decide holding the row's lock,
-  so nothing comes to name the system in between. Each import, update,
-  enable, disable and removal is written to the activity log, and is loaded
-  into the registry before the route answers
-  (`services/loadedGameSystems.ts`).
+  disabled or removed (`409`). An update, and a restore of the definition an
+  update replaced, bring every character and character template on the
+  system to the new definition in their transaction, and are refused while a
+  sheet is on the system and the new definition would let everyone read a
+  part only the GM reads now; a removal is refused while anything names the
+  system (`services/installedGameSystems.ts`). Each decides holding the
+  row's lock, so nothing comes to name the system in between. A value of a
+  part only the GM read that leaves a sheet stays the GM's alone
+  (`utils/gmNotes.ts`). Each import, update, restore, enable, disable and
+  removal is written to the activity log, and is loaded into the registry
+  before the route answers (`services/loadedGameSystems.ts`).
 - **An account's sign-in lock.** `GET /api/users` (admins only) gives each
   user `signInLockedUntil`, when the account's lock for wrong passwords
   (`accountLoginLimiter`) or wrong sign-in codes (`mfaAccountLimiter`, both in

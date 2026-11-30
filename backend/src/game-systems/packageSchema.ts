@@ -65,7 +65,8 @@ export interface PackageSheetSchema {
 }
 
 /** The id a sheet gives a row or a list entry. */
-const rowId = z.string().min(1).max(SHEET_ID_MAX);
+export const PACKAGE_ROW_ID = z.string().min(1).max(SHEET_ID_MAX);
+const rowId = PACKAGE_ROW_ID;
 
 
 const boolean = z.boolean();
@@ -88,7 +89,7 @@ function resource(part: { max?: PackageResourceMax; temporary?: boolean }): z.Zo
 }
 
 /** What a cell of a column stores; null for a label column, whose text is the package's. */
-function cell(column: PackageColumn): z.ZodType | null {
+export function packageCell(column: PackageColumn): z.ZodType | null {
   switch (column.type) {
     case 'label': return null;
     case 'text': return sheetShortTextSchema;
@@ -101,7 +102,7 @@ function cell(column: PackageColumn): z.ZodType | null {
 function table(part: PackageTableSection, mostRows: number): SheetPiece {
   const cells: [string, z.ZodType][] = [];
   for (const column of part.columns) {
-    const stored = cell(column);
+    const stored = packageCell(column);
     if (stored !== null) cells.push([column.id, stored.optional()]);
   }
   if (part.rows === 'free') {
@@ -120,7 +121,7 @@ const value = (schema: z.ZodType): SheetPiece => ({ kind: 'value', schema });
  * How a part's key is checked; null for a computed field, which is never
  * stored. A table whose rows are added holds at most `mostRows`.
  */
-function piece(part: PackageField | Exclude<PackageSection, { type: 'group' }>, isName: boolean, mostRows = FLEXIBLE_MAX_ROWS): SheetPiece | null {
+export function packagePiece(part: PackageField | Exclude<PackageSection, { type: 'group' }>, isName: boolean, mostRows = FLEXIBLE_MAX_ROWS): SheetPiece | null {
   switch (part.type) {
     // The name is held as every sheet's is: it is copied to the character's own name column.
     case 'text': return value(isName ? sheetCharacterNameSchema : sheetShortTextSchema);
@@ -143,7 +144,7 @@ export function sheetSchemaOf(definition: SystemPackage): PackageSheetSchema {
   const pieces = new Map<string, SheetPiece>();
   for (const [key, schema] of Object.entries(SHEET_CHROME)) pieces.set(key, value(schema));
   const take = (part: PackageField | Exclude<PackageSection, { type: 'group' }>): void => {
-    const made = piece(part, part.id === definition.sheet.nameField);
+    const made = packagePiece(part, part.id === definition.sheet.nameField);
     // The first of an id is the one a sheet holds; a package that is read has each once.
     if (made !== null && !pieces.has(part.id)) pieces.set(part.id, made);
   };
@@ -220,7 +221,7 @@ export function creatureValuesSchemaOf(definition: SystemPackage): z.ZodType | n
   if (sections === undefined) return null;
   const pieces = new Map<string, SheetPiece>();
   const take = (part: PackageField | Exclude<PackageSection, { type: 'group' }>): void => {
-    const made = piece(part, false, PACKAGE_MAX_CREATURE_ROWS);
+    const made = packagePiece(part, false, PACKAGE_MAX_CREATURE_ROWS);
     // The first of an id is the one a creature holds; a package that is read has each once.
     if (made !== null && !pieces.has(part.id)) pieces.set(part.id, made);
   };

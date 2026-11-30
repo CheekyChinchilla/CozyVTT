@@ -10,7 +10,8 @@
 
 import { apiErrorMessage } from '@/utils/errors';
 import type {
-  CreaturePartsReport, GameSystemCounts, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved, StoredShapeChange,
+  CreaturePartsReport, GameSystemCounts, OverLimitSheet, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved,
+  RetiredValueCounts, SheetValueMoves, StoredShapeChange,
 } from '@/types/adminGameSystems';
 
 /** The most issues a refusal lists (the server's PACKAGE_ISSUES_LISTED). */
@@ -22,6 +23,8 @@ export interface GameSystemRefusal {
   changes: PackageChangeReport | null;
   sheets: { characters: number; characterTemplates: number } | null;
   creatures: CreaturesOnSystem | null;
+  /** What the update would have done to the sheets' values, sent where a sheet's record past its limit held it back. */
+  retiredValues: RetiredValueCounts | null;
   counts: GameSystemCounts | null;
 }
 
@@ -135,6 +138,34 @@ export function readCreaturesOnSystem(value: Record<string, unknown>): Creatures
   return isCount(creatures) && isCount(tokenTemplates) && isCount(creatureTokens) ? { creatures, tokenTemplates, creatureTokens } : null;
 }
 
+function readMoves(value: unknown): SheetValueMoves | null {
+  if (!isRecord(value)) return null;
+  const { moved, back } = value;
+  return isCount(moved) && isCount(back) ? { moved, back } : null;
+}
+
+/** The most of the sheets past their limit an answer names (the server's OVER_LIMIT_LISTED). */
+export const OVER_LIMIT_SHOWN = 20;
+
+function readOverLimitSheet(value: unknown): OverLimitSheet | null {
+  if (!isRecord(value) || (value.kind !== 'character' && value.kind !== 'characterTemplate') || !isText(value.id) || !isText(value.name)) return null;
+  const owner = isRecord(value.owner) && isText(value.owner.displayName) && isText(value.owner.email)
+    ? { displayName: value.owner.displayName, email: value.owner.email }
+    : null;
+  return { kind: value.kind, id: value.id, name: value.name, owner };
+}
+
+/** What an answer says a new version does to the sheets' values, or null where it says nothing shaped as the server writes it. */
+export function readRetiredValues(value: unknown): RetiredValueCounts | null {
+  if (!isRecord(value)) return null;
+  const characters = readMoves(value.characters);
+  const characterTemplates = readMoves(value.characterTemplates);
+  const { overLimit } = value;
+  if (characters === null || characterTemplates === null || !isCount(overLimit)) return null;
+  const overLimitSheets = list(value.overLimitSheets).slice(0, OVER_LIMIT_SHOWN).flatMap((sheet) => readOverLimitSheet(sheet) ?? []);
+  return { characters, characterTemplates, overLimit, overLimitSheets };
+}
+
 function readCounts(value: unknown): GameSystemCounts | null {
   if (!isRecord(value)) return null;
   const { campaigns, characters, characterTemplates, creatures } = value;
@@ -153,6 +184,7 @@ export function readRefusal(err: unknown, fallback: string): GameSystemRefusal {
     changes: readChangeReport(data.changes),
     sheets: isCount(characters) && isCount(characterTemplates) ? { characters, characterTemplates } : null,
     creatures: readCreaturesOnSystem(data),
+    retiredValues: readRetiredValues(data.retiredValues),
     counts: readCounts(data.counts),
   };
 }

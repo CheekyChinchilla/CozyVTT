@@ -25,6 +25,7 @@ import { CharacterSheetRouter } from '@/components/character-sheets/CharacterShe
 import { isStaleCharacterSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
 import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
+import { discardKeepsForm, packageStaleSaveKeys } from '@/components/character-sheets/package/staleSaveKeys';
 
 interface CharacterTemplateEditorModalProps {
   template: CharacterTemplate;
@@ -83,6 +84,23 @@ export default function CharacterTemplateEditorModal({
     tokenImageUrl: template.tokenImageUrl,
     createdAt: template.createdAt,
     updatedAt: template.updatedAt,
+  };
+
+  // Discards a value no longer on the sheet. What is typed stays, and the
+  // sheet's form goes on from the version answered where that holds what
+  // it was made from.
+  const handleDiscardRetired = async (partId: string) => {
+    try {
+      const answered = await api.discardCharacterTemplateRetired(template.id, partId);
+      if (discardKeepsForm(openedSheetRef.current, answered.data)) {
+        setLoadedAt(answered.updatedAt);
+        openedSheetRef.current = answered.data as CharacterData;
+      }
+      setTemplate(answered);
+      onSaved();
+    } catch (err) {
+      showToast(apiErrorMessage(err) || 'The value could not be discarded. Please try again.', 'error');
+    }
   };
 
   const handleSaveDetails = async () => {
@@ -156,6 +174,7 @@ export default function CharacterTemplateEditorModal({
           withNewPicture: false,
           subject: 'template',
           labels: sheetPathLabels(template.gameSystem),
+          sheetKeys: packageStaleSaveKeys(template.gameSystem),
           fetchLatest: () => api.getCharacterTemplate(template.id),
           save: (merged, updatedAt) => api.updateCharacterTemplate(template.id, { data: merged, updatedAt }),
         });
@@ -245,6 +264,8 @@ export default function CharacterTemplateEditorModal({
             allowTokenPicture={false}
             // A template is in no campaign, so it has no GM to draw the GM's parts for.
             readerIsGm={false}
+            // The window is opened only for whoever may edit the template.
+            onDiscardRetired={handleDiscardRetired}
             isTemplate
           />
         </div>
