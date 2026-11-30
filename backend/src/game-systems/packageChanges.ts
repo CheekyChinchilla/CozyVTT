@@ -172,7 +172,10 @@ function shapeChanges(before: SheetPart, after: SheetPart, becomesName: boolean)
       const is = packageResourceStores(after);
       const gained = [...is].filter((name) => !was.has(name));
       const lost = [...was].filter((name) => !is.has(name));
-      return gained.length > 0 || lost.length > 0 ? [{ kind: 'resourceParts', gained, lost }] : [];
+      const changes: StoredShapeChange[] = gained.length > 0 || lost.length > 0 ? [{ kind: 'resourceParts', gained, lost }] : [];
+      // A current value below zero no longer fits.
+      if (before.belowZero === true && after.belowZero !== true) changes.push({ kind: 'bounds' });
+      return changes;
     }
     case 'list':
       return after.type === 'list' && before.checkable === true && after.checkable !== true ? [{ kind: 'checkableRemoved' }] : [];

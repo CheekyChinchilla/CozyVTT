@@ -241,6 +241,17 @@ describe('the editor of an installed game system\'s sheet', () => {
     expect((second.tools as Sheet[])[0].edge).toBe(20);
   });
 
+  it('takes hit points below zero where the resource says belowZero, and nowhere else', async () => {
+    const below = examplePackage();
+    below.sheet.sections[3] = { ...below.sheet.sections[3], belowZero: true } as SystemPackage['sheet']['sections'][number];
+    const { onSave } = edit(FILLED, {}, below);
+    type(number('Stamina, current'), '-3');
+    type(number('Strain, current'), '-1');
+    expect(number('Stamina, current')).not.toHaveAttribute('aria-invalid');
+    expect(number('Strain, current')).toHaveAttribute('aria-invalid', 'true');
+    expect(await saved(onSave)).toMatchObject({ stamina: { current: -3 }, strain: { current: 5 } });
+  });
+
   it('takes a number away when its box is emptied', async () => {
     const { onSave } = edit();
     type(number('Grit'), '');

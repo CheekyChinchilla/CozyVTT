@@ -36,7 +36,7 @@
 
 import type { z } from 'zod';
 import type { PackageColumn, PackageField, PackageSection, PackageTableSection, SystemPackage } from '../utils/rules/packageDefinition';
-import { PACKAGE_RESOURCE_NUMBER, buildPackageSheet, packageNumberFits, packageResourceStores, type PackageSheet } from '../utils/rules/packageSheet';
+import { buildPackageSheet, packageNumberFits, packageResourcePartBounds, packageResourceStores, type PackageSheet } from '../utils/rules/packageSheet';
 import {
   PACKAGE_RETIRED_KEY, packageRetiredEntry, packageRetiredValues,
   type PackageRetiredColumn, type PackageRetiredName, type PackageRetiredValue,
@@ -133,7 +133,7 @@ function splitResource(value: unknown, part: Extract<SheetPart, { type: 'resourc
   const kept: [string, unknown][] = [];
   const retired: [string, unknown][] = [];
   for (const [key, number] of Object.entries(value)) {
-    (stores.has(key) && packageNumberFits(number, PACKAGE_RESOURCE_NUMBER) ? kept : retired).push([key, number]);
+    (stores.has(key) && packageNumberFits(number, packageResourcePartBounds(part, key)) ? kept : retired).push([key, number]);
   }
   return retired.length === 0 ? KEPT(value) : { kept: objectOf(kept), retired: objectOf(retired) };
 }
@@ -322,7 +322,7 @@ function resourceBack(value: unknown, current: unknown, part: Extract<SheetPart,
   const back: [string, unknown][] = [];
   const left: [string, unknown][] = [];
   for (const [key, number] of Object.entries(value)) {
-    (stores.has(key) && !holds(now, key) && packageNumberFits(number, PACKAGE_RESOURCE_NUMBER) ? back : left).push([key, number]);
+    (stores.has(key) && !holds(now, key) && packageNumberFits(number, packageResourcePartBounds(part, key)) ? back : left).push([key, number]);
   }
   if (back.length === 0) return NOT_BACK(value);
   return { placed: objectOf([...Object.entries(now), ...back]), remaining: left.length === 0 ? undefined : objectOf(left) };

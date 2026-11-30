@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, dicePlaceholders,
-  diceWithPlaceholders, diceWithValues, packageNumberBounds, packageNumberFits, packageResourceReads, packageResourceStores,
+  diceWithPlaceholders, diceWithValues, packageHitPoints, packageNumberBounds, packageNumberFits, packageResourcePartBounds, packageResourceReads,
+  packageResourceStores,
 } from '../rules/packageSheet';
 import type { PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
 import type { PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
@@ -1254,5 +1255,23 @@ describe('the placeholders of a roll\'s dice', () => {
       expect(tidied).not.toContain('{');
       expect(rollDice(tidied).total).toBe(rollDice(source.replace(/\{low\}/g, '-3')).total);
     }
+  });
+});
+
+describe('a resource that may go below zero', () => {
+  const sheetWith = (belowZero: boolean): SystemPackage => pkg([
+    group('wear', [{ id: 'stamina', label: 'Stamina', type: 'resource', max: 10, belowZero }, computed('left', 'stamina.current')]),
+  ], { table: { hitPoints: 'stamina' } });
+
+  it('holds a current value below zero where it says belowZero, and its hit points then do not stop at 0', () => {
+    expect(packageResourcePartBounds({ belowZero: true }, 'current')).toEqual({ min: -PACKAGE_SHEET_NUMBER_MAX, max: PACKAGE_SHEET_NUMBER_MAX, integer: true });
+    expect(packageResourcePartBounds({ belowZero: true }, 'maximum')).toBe(PACKAGE_RESOURCE_NUMBER);
+    expect(packageResourcePartBounds({}, 'current')).toBe(PACKAGE_RESOURCE_NUMBER);
+    const below = sheetWith(true);
+    const stops = sheetWith(false);
+    expect(built(below).compute({ stamina: { current: -3 } }).get('left')).toBe(-3);
+    expect(built(stops).compute({ stamina: { current: -3 } }).get('left')).toBeNull();
+    expect(packageHitPoints(below, built(below)).hitPoints).toEqual({ field: 'stamina', temporary: false, stopsAtZero: false });
+    expect(packageHitPoints(stops, built(stops)).hitPoints).toEqual({ field: 'stamina', temporary: false, stopsAtZero: true });
   });
 });

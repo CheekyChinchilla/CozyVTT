@@ -16,7 +16,7 @@ Game systems and the game master's role are called by their current names throug
 
 - **Administrators can add game systems from package files.** The Admin Panel's **Game Systems** tab previews a package, from its file or from a campaign archive carrying it, before **Import**, and can **Disable**, **Update** or **Remove** it; a refused file's issues name the section and part by title, or the line and column of a JSON mistake. **About CozyVTT** shows each enabled package's licence. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
-- **Campaigns, characters and creatures can be on an installed game system.** Its sheets roll at the table, with each roll's target in the dice log, and follow its hit points, initiative and conditions. Campaign archives and character files import only where the package is installed and enabled. See [The sheet of an installed game system](docs/PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
+- **Campaigns, characters and creatures can be on an installed game system.** Its sheets roll at the table, with each roll's target in the dice log, and follow its hit points (below 0 where the package says so), initiative and conditions. Campaign archives and character files import only where the package is installed and enabled. See [The sheet of an installed game system](docs/PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
 
 - **An update of a game system package keeps every value its new version has no place for.** Each moves to **Values no longer on the sheet**, where the character's owner and GM can discard it, and goes back if a later version gives its field back. **Restore version** puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 

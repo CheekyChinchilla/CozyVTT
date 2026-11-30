@@ -295,6 +295,17 @@ describe('readSystemPackage', () => {
     expect(read.canonical).toBe(canonicalJson(read.definition as unknown as JsonValue));
   });
 
+  it('lets the resource table.hitPoints names go below zero, and no other', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.3.belowZero', true);
+    expect(accepted(bytesOf(pkg)).definition.sheet.sections[3]).toMatchObject({ id: 'stamina', belowZero: true });
+    put(pkg, 'sheet.sections.2.fields.0.belowZero', true);
+    expect(readSystemPackage(bytesOf(pkg))).toEqual({
+      ok: false,
+      issues: [{ path: 'sheet.sections.2.fields.0.belowZero', reason: 'Only the resource table.hitPoints names can go below zero.' }],
+    });
+  });
+
   it('lets a roll read a field named adv or dis', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.1.fields.5.id', 'adv');

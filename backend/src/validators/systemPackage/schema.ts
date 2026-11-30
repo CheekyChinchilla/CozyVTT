@@ -250,6 +250,7 @@ const resourceField = z.strictObject({
   type: z.literal('resource'),
   max: resourceMax.optional(),
   temporary: z.boolean().optional(),
+  belowZero: z.boolean().optional(),
 });
 
 const field = z.discriminatedUnion(
@@ -337,6 +338,7 @@ const resourceSection = z.strictObject({
   type: z.literal('resource'),
   max: resourceMax.optional(),
   temporary: z.boolean().optional(),
+  belowZero: z.boolean().optional(),
 });
 
 const sectionOf = <G extends z.core.$ZodTypeDiscriminable, T extends z.core.$ZodTypeDiscriminable>(group: G, table: T) =>

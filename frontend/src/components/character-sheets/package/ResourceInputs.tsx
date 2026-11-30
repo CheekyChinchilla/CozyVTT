@@ -1,7 +1,8 @@
 /**
  * The boxes of a resource of an installed game system's sheet, a field's or
  * a section's: one for each part the sheet stores (packageResourceStores),
- * each a whole number from 0 up. Its current value always; its maximum only
+ * each a whole number from 0 up, the current value of hit points that go
+ * below zero (`belowZero`) below it too. Its current value always; its maximum only
  * where the package gives none, and otherwise the package's number, or what
  * its formula comes to, read out beside the current value; its temporary
  * points where it has them. The shared bar shows how much is left. A current
@@ -11,7 +12,7 @@
 
 import React from 'react';
 import type { PackageResourceField, PackageResourceSection } from '@/utils/rules/packageDefinition';
-import { PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, packageResourceStores } from '@/utils/rules/packageSheet';
+import { PACKAGE_RESOURCE_PARTS, packageResourcePartBounds, packageResourceStores } from '@/utils/rules/packageSheet';
 import { currentOrMaximum } from '@/utils/rules/hitPoints';
 import { ResourceBar } from '../ResourceBar';
 import { PackageNumberInput } from './PackageNumberInput';
@@ -44,7 +45,7 @@ export const ResourceInputs: React.FC<ResourceInputsProps> = ({ resource, label,
             <PackageNumberInput
               aria-label={`${label}, ${part}`}
               value={part === 'current' ? current : parts.get(part)}
-              bounds={PACKAGE_RESOURCE_NUMBER}
+              bounds={packageResourcePartBounds(resource, part)}
               onChange={(next) => editing.change(resource.id, (stored) => withKey(stored, part, next))}
               className={BOX}
             />

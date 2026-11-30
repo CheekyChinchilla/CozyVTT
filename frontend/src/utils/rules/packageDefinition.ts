@@ -86,6 +86,8 @@ export interface PackageResourceField extends FieldBase {
   type: 'resource';
   max?: PackageResourceMax;
   temporary?: boolean;
+  /** The resource table.hitPoints names only: damage takes its current value below 0. */
+  belowZero?: boolean;
 }
 
 /** One entry of a group. */
@@ -179,6 +181,8 @@ export interface PackageResourceSection extends SectionBase {
   gmOnly?: boolean;
   max?: PackageResourceMax;
   temporary?: boolean;
+  /** As a resource field's. */
+  belowZero?: boolean;
 }
 
 export type PackageSection =

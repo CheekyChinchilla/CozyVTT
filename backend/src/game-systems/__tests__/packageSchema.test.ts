@@ -223,6 +223,14 @@ describe('the sheet schema built from a package', () => {
     });
   });
 
+  it('stores hit points below zero only for a resource that says belowZero', () => {
+    expect(refusedAt({ stamina: { current: -3 } })).toEqual(['stamina.current']);
+    const below = sheetSchemaOf(packageWith((pkg) => put(pkg, 'sheet.sections.3.belowZero', true)).definition).schema;
+    expect(stored({ stamina: { current: -3 } }, below)).toEqual({ stamina: { current: -3 } });
+    expect(refusedAt({ stamina: { current: -PACKAGE_SHEET_NUMBER_MAX - 1 } }, below)).toEqual(['stamina.current']);
+    expect(refusedAt({ stamina: { current: -2.5 } }, below)).toEqual(['stamina.current']);
+  });
+
   it('stores a number exactly when a formula would read it', () => {
     const fields = definition.sheet.sections.flatMap((section) => (section.type === 'group' ? section.fields : []));
     const samples = [-1, 0, 0.5, 1, 1.5, 50, 98.5, 99, 99.5, 100, 1e9, -1e9, NaN, Infinity, '5', null, true];
