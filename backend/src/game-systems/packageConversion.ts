@@ -858,13 +858,10 @@ function heldToSheet(
   return done(rest === '' ? kept : [...kept, last], rest);
 }
 
-/** The longest name of a character or a template (validators/characters.ts, validators/characterTemplates.ts). */
-const SHEET_ROW_NAME_MAX = 200;
-
 /** The name of a further sheet: the sheet's name with its part after it, within a character's or a template's name. */
 const partName = (name: string, part: number): string => {
   const after = ` (part ${part})`;
-  return `${cutText(name, SHEET_ROW_NAME_MAX - after.length)}${after}`;
+  return `${cutText(name, SHEET_NAME_MAX - after.length)}${after}`;
 };
 
 /**
