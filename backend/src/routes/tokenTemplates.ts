@@ -18,7 +18,7 @@ import {
 import { TOKEN_TYPES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, refuseLosing, statBlockConflict, GUARDED_TRANSACTION_MS, statBlockCopyIn, statBlockRequest,
+  campaignSystemOf, drawnOnRefused, labelledFor, packageHold, refuseDrawnEarlier, refuseLosing, statBlockConflict, statBlockCopyIn, statBlockRequest, writeHolding,
 } from '../services/statBlockInCampaign';
 import { hitPointsKept } from '../game-systems/registry';
 import { jsonOrNull } from '../utils/prisma-json';
@@ -107,7 +107,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const campaignSystem = await campaignSystemOf(campaignId);
     const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(req.body, campaignSystem);
-    if (sent.refused !== null) return res.status(400).json(sent.refused);
+    const refusedField = drawnOnRefused(sent, hold);
+    if (refusedField !== null) return res.status(400).json(refusedField);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
     refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const parsed = CreateTokenTemplateSchema.safeParse(sent.body);
@@ -130,9 +131,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     if (!(await isTokenPicture(imageUrl))) {
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
-    const template = await prisma.$transaction(async (tx) => {
-      if (labelledFor(hold, sentBlock)) await holdToPackage(tx, hold);
-      return tx.tokenTemplate.create({ data: {
+    const template = await writeHolding(hold, labelledFor(hold, sentBlock), async (db) => {
+      return db.tokenTemplate.create({ data: {
         id: randomUUID(),
         name: data.name,
         imageUrl,
@@ -149,7 +149,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         createdById: userId,
         campaignId,
       } });
-    }, { timeout: GUARDED_TRANSACTION_MS });
+    });
 
     return res.status(201).json(template);
   } catch (error) {
@@ -178,7 +178,8 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     const campaignSystem = await campaignSystemOf(campaignId);
     const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(req.body, campaignSystem, existing.statBlock);
-    if (sent.refused !== null) return res.status(400).json(sent.refused);
+    const refusedField = drawnOnRefused(sent, hold);
+    if (refusedField !== null) return res.status(400).json(refusedField);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
     refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const parsed = UpdateTokenTemplateSchema.safeParse(sent.body);
@@ -202,14 +203,13 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // The hit points it will have, with no temporary ones where the stat block it will have keeps none.
     const nextStatBlock = data.statBlock !== undefined ? sent.stored(data.statBlock) : existing.statBlock;
     const keptHp = hitPointsKept(data.hp !== undefined ? data.hp : existing.hp, campaignSystem, nextStatBlock);
-    const updated = await prisma.$transaction(async (tx) => {
-      if (labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock)) {
-        await holdToPackage(tx, hold);
+    const updated = await writeHolding(hold, labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock), async (db) => {
+      if (labelledFor(hold, sentBlock)) {
         // What it would lose, of the stat block as it is now that nothing can change it but this save.
-        const now = await tx.tokenTemplate.findUnique({ where: { id }, select: { statBlock: true } });
+        const now = await db.tokenTemplate.findUnique({ where: { id }, select: { statBlock: true } });
         refuseLosing(hold, sentBlock, sent.drawn, now?.statBlock);
       }
-      return tx.tokenTemplate.update({ where: { id }, data: {
+      return db.tokenTemplate.update({ where: { id }, data: {
         ...(data.name !== undefined && { name: data.name }),
         ...(nextImageUrl !== undefined && { imageUrl: nextImageUrl }),
         ...(data.type !== undefined && { type: data.type }),
@@ -222,7 +222,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         ...(data.statBlock !== undefined && { statBlock: jsonOrNull(sent.stored(data.statBlock)) }),
         ...(data.sightRadius !== undefined && { sightRadius: data.sightRadius }),
       } });
-    }, { timeout: GUARDED_TRANSACTION_MS });
+    });
 
     return res.json(updated);
   } catch (error) {
@@ -268,7 +268,8 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
     const campaignSystem = await campaignSystemOf(campaignId);
     const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(req.body, campaignSystem);
-    if (sent.refused !== null) return res.status(400).json(sent.refused);
+    const refusedField = drawnOnRefused(sent, hold);
+    if (refusedField !== null) return res.status(400).json(refusedField);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
     refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const parsed = SaveTokenAsTemplateSchema.safeParse(sent.body);
@@ -291,9 +292,8 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
     if (!(await isTokenPicture(imageUrl))) {
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
-    const template = await prisma.$transaction(async (tx) => {
-      if (labelledFor(hold, sentBlock)) await holdToPackage(tx, hold);
-      return tx.tokenTemplate.create({ data: {
+    const template = await writeHolding(hold, labelledFor(hold, sentBlock), async (db) => {
+      return db.tokenTemplate.create({ data: {
         id: randomUUID(),
         name: data.name,
         imageUrl,
@@ -310,7 +310,7 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
         createdById: userId,
         campaignId,
       } });
-    }, { timeout: GUARDED_TRANSACTION_MS });
+    });
 
     return res.status(201).json(template);
   } catch (error) {
@@ -381,11 +381,11 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
     const hold = packageHold(targetCampaign.gameSystem);
 
     // Create the copy in the target campaign, from the source read again holding its package, as the last change of it left it.
-    const copy = await prisma.$transaction(async (tx) => {
-      if (labelledFor(hold, source.statBlock)) await holdToPackage(tx, hold);
-      const fresh = await tx.tokenTemplate.findUnique({ where: { id: source.id }, select: { statBlock: true } });
+    const sourceLabelled = labelledFor(hold, source.statBlock);
+    const copy = await writeHolding(hold, sourceLabelled, async (db) => {
+      const fresh = sourceLabelled ? await db.tokenTemplate.findUnique({ where: { id: source.id }, select: { statBlock: true } }) : null;
       const statBlock = statBlockCopyIn((fresh ?? source).statBlock, targetCampaign.gameSystem);
-      return tx.tokenTemplate.create({ data: {
+      return db.tokenTemplate.create({ data: {
         id: randomUUID(),
         name: source.name,
         imageUrl,
@@ -401,7 +401,7 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
         createdById: userId,
         campaignId: targetCampaignId,
       } });
-    }, { timeout: GUARDED_TRANSACTION_MS });
+    });
 
     return res.status(201).json(copy);
   } catch (error) {

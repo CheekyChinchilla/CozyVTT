@@ -232,6 +232,28 @@ export async function holdToPackage(tx: Prisma.TransactionClient, hold: PackageH
 }
 
 /**
+ * Runs `write` as a write of a stat block: where it is `labelled` with the
+ * package of `hold` (the stat block sent, or the one stored), in a
+ * transaction given GUARDED_TRANSACTION_MS that first holds to the package
+ * (holdToPackage); otherwise as any other write, with no transaction, lock
+ * or refusal of the package's.
+ */
+export function writeHolding<T>(hold: PackageHold | null, labelled: boolean, write: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  if (hold === null || !labelled) return write(prisma);
+  return prisma.$transaction(async (tx) => {
+    await holdToPackage(tx, hold);
+    return write(tx);
+  }, { timeout: GUARDED_TRANSACTION_MS });
+}
+
+/** The 400 answer for a `systemChecksum` or `drawnFrom` no such text can be, where the save's stat block is one they are read for (labelled with the package of `hold`); null otherwise, where they are not read. */
+export function drawnOnRefused(sent: StatBlockRequest, hold: PackageHold | null): typeof BAD_SYSTEM_CHECKSUM | typeof BAD_DRAWN_FROM | null {
+  if (sent.refused === null) return null;
+  const sentBlock = isRecord(sent.body) ? sent.body.statBlock : undefined;
+  return labelledFor(hold, sentBlock) ? sent.refused : null;
+}
+
+/**
  * Takes the share lock of the package row of `hold` in `tx`, before any
  * map's lock, for a write that carries stat blocks it reads under the map's
  * lock (a move between maps): a change of the package waits for it, or it

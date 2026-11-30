@@ -18,7 +18,7 @@ import { createCreatureSchema, updateCreatureSchema } from '../validators/creatu
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, refuseLosing, statBlockConflict, GUARDED_TRANSACTION_MS, statBlockCopyIn, statBlockRequest,
+  campaignSystemOf, drawnOnRefused, labelledFor, packageHold, refuseDrawnEarlier, refuseLosing, statBlockConflict, statBlockCopyIn, statBlockRequest, writeHolding,
 } from '../services/statBlockInCampaign';
 import { toJson } from '../utils/prisma-json';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
@@ -259,7 +259,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const hold = packageHold(campaignSystem);
     // Its game system is one CozyVTT ships, the campaign's own package or none (createCreatureSchema).
     const sent = statBlockRequest(req.body, campaignSystem);
-    if (sent.refused !== null) return res.status(400).json(sent.refused);
+    const refusedField = drawnOnRefused(sent, hold);
+    if (refusedField !== null) return res.status(400).json(refusedField);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
     refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const parsed = createCreatureSchema(campaignSystem).safeParse(sent.body);
@@ -280,9 +281,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
-    const template = await prisma.$transaction(async (tx) => {
-      if (labelledFor(hold, sentBlock)) await holdToPackage(tx, hold);
-      return tx.creatureTemplate.create({ data: {
+    const template = await writeHolding(hold, labelledFor(hold, sentBlock), async (db) => {
+      return db.creatureTemplate.create({ data: {
         id: randomUUID(),
         name: data.name,
         gameSystem: data.gameSystem || null,
@@ -300,7 +300,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         createdById: userId,
         campaignId,
       } });
-    }, { timeout: GUARDED_TRANSACTION_MS });
+    });
 
     return res.status(201).json(template);
   } catch (error) {
@@ -336,7 +336,8 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
     const campaignSystem = await campaignSystemOf(campaignId);
     const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(req.body, campaignSystem, existing.statBlock);
-    if (sent.refused !== null) return res.status(400).json(sent.refused);
+    const refusedField = drawnOnRefused(sent, hold);
+    if (refusedField !== null) return res.status(400).json(refusedField);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
     refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const parsed = updateCreatureSchema(campaignSystem).safeParse(sent.body);
@@ -370,14 +371,13 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
-      if (labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock)) {
-        await holdToPackage(tx, hold);
+    const updated = await writeHolding(hold, labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock), async (db) => {
+      if (labelledFor(hold, sentBlock)) {
         // What it would lose, of the stat block as it is now that nothing can change it but this save.
-        const now = await tx.creatureTemplate.findUnique({ where: { id: creatureId }, select: { statBlock: true } });
+        const now = await db.creatureTemplate.findUnique({ where: { id: creatureId }, select: { statBlock: true } });
         refuseLosing(hold, sentBlock, sent.drawn, now?.statBlock);
       }
-      return tx.creatureTemplate.update({ where: { id: creatureId }, data: {
+      return db.creatureTemplate.update({ where: { id: creatureId }, data: {
         ...(data.name !== undefined && { name: data.name }),
         ...(data.gameSystem !== undefined && { gameSystem: data.gameSystem }),
         ...(data.challengeRating !== undefined && { challengeRating: data.challengeRating }),
@@ -390,7 +390,7 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
         ...(data.disposition !== undefined && { disposition: data.disposition }),
         ...(data.displayMode !== undefined && { displayMode: data.displayMode }),
       } });
-    }, { timeout: GUARDED_TRANSACTION_MS });
+    });
 
     return res.json(updated);
   } catch (error) {
@@ -471,12 +471,12 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
     // The copy names a system CozyVTT ships, the campaign's own package, or none.
     const gameSystem = source.gameSystem === null || isSupportedGameSystem(source.gameSystem) || source.gameSystem === campaignSystem ? source.gameSystem : null;
 
-    const duplicate = await prisma.$transaction(async (tx) => {
+    const sourceLabelled = labelledFor(hold, source.statBlock);
+    const duplicate = await writeHolding(hold, sourceLabelled, async (db) => {
       // Read again holding the package, so what is copied is the stat block as its last change of the package left it.
-      if (labelledFor(hold, source.statBlock)) await holdToPackage(tx, hold);
-      const fresh = await tx.creatureTemplate.findUnique({ where: { id: creatureId }, select: { statBlock: true } });
+      const fresh = sourceLabelled ? await db.creatureTemplate.findUnique({ where: { id: creatureId }, select: { statBlock: true } }) : null;
       const statBlock = statBlockCopyIn((fresh ?? source).statBlock, campaignSystem);
-      return tx.creatureTemplate.create({ data: {
+      return db.creatureTemplate.create({ data: {
         id: randomUUID(),
         name: `${source.name} (Custom)`,
         gameSystem,
@@ -492,7 +492,7 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
         createdById: userId,
         campaignId,
       } });
-    }, { timeout: GUARDED_TRANSACTION_MS });
+    });
 
     return res.status(201).json(duplicate);
   } catch (error) {

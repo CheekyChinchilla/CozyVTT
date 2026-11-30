@@ -41,6 +41,7 @@ import { readTokens, toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import * as statBlockInCampaign from '../../services/statBlockInCampaign';
 import { withMapsLocked } from '../../utils/mapTokens';
+import { prisma as appPrisma } from '../../config/database';
 
 jest.setTimeout(60000);
 
@@ -360,7 +361,8 @@ describe('a save meeting a change of the package being made', () => {
     const campaignId = await campaignOn(ID);
     const held = before();
     const deadlock = Object.assign(new Error('Raw query failed. Code: `40P01`. Message: `deadlock detected`'), { code: 'P2010', meta: { code: '40P01', message: 'deadlock detected' } });
-    jest.spyOn(statBlockInCampaign, 'holdToPackage').mockRejectedValue(deadlock);
+    // The database's answer to the write's transaction, as it ends a wait as a deadlock.
+    jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(deadlock);
     const written = await write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held);
     expect({ status: written.status, message: written.body.message }).toEqual(BUSY);
     expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
@@ -521,15 +523,50 @@ describe('a save whose package changed after the request was checked', () => {
   });
 });
 
-describe('a stat block of a system CozyVTT ships', () => {
-  it.each(WRITERS)('%s: is taken as before, whatever checksum it names', async (_name, write) => {
+describe('a stat block of a system CozyVTT ships, or of none', () => {
+  const fifth = (): Block => {
+    const { values: _values, ...block } = blockOf('FIFTH_EDITION', { challengeRating: '1/4' });
+    return block;
+  };
+  const unlabelled = (): Block => {
+    const { values: _values, gameSystem: _label, ...block } = blockOf(ID);
+    return block;
+  };
+
+  it.each(WRITERS)('%s: is taken as before, whatever checksum or fingerprint it names, or none can be', async (_name, write) => {
     const campaignId = await campaignOn('FIFTH_EDITION');
-    const fifth = (more: Block = {}): Block => ({ ...blockOf('FIFTH_EDITION', { challengeRating: '1/4' }), values: undefined, ...more });
-    const { values: _values, ...held } = fifth();
-    for (const body of [{ statBlock: { ...held, ac: 13 } }, { statBlock: { ...held, ac: 14 }, systemChecksum: STALE }]) {
+    const held = fifth();
+    for (const body of [
+      { statBlock: { ...held, ac: 13 } },
+      { statBlock: { ...held, ac: 14 }, systemChecksum: STALE },
+      { statBlock: { ...held, ac: 15 }, systemChecksum: 'nope', drawnFrom: 7 },
+    ]) {
       const written = await write(campaignId, body, held);
       expect(written.status).toBeLessThan(300);
       expect(await written.stored()).toMatchObject({ gameSystem: 'FIFTH_EDITION', ac: body.statBlock.ac });
     }
+  });
+
+  it.each(CREATES.concat(UPDATES).filter(([name]) => name !== 'token create' && name !== 'token update'))('%s: is written with no transaction or lock of the package\'s, in a campaign on the package too', async (_name, write) => {
+    for (const [system, block] of [['FIFTH_EDITION', fifth()], [ID, unlabelled()]] as const) {
+      const campaignId = await campaignOn(system);
+      const transactions = jest.spyOn(appPrisma, '$transaction');
+      const holds = jest.spyOn(statBlockInCampaign, 'holdToPackage');
+      const written = await write(campaignId, { statBlock: { ...block, ac: 16 }, systemChecksum: 'nope' }, block);
+      expect(written.status).toBeLessThan(300);
+      expect({ transactions: transactions.mock.calls.length, holds: holds.mock.calls.length }).toEqual({ transactions: 0, holds: 0 });
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('tokens of no package moved between maps of a campaign on the package take no lock of the package\'s', async () => {
+    const campaignId = await campaignOn(ID);
+    const from = await mapIn(campaignId, [tokenOf('crate-1', unlabelled())]);
+    const to = await mapIn(campaignId);
+    const locks = jest.spyOn(statBlockInCampaign, 'lockPackageRow');
+    const res = await gm.post(`/api/campaigns/${campaignId}/maps/${from}/tokens/move`).send({ tokenIds: ['crate-1'], targetMapId: to });
+    expect(res.status).toBe(200);
+    expect(locks).not.toHaveBeenCalled();
+    expect(await tokenBlock(to)).toEqual(unlabelled());
   });
 });

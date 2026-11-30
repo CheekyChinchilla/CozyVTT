@@ -50,7 +50,7 @@ import { currentMapChanged } from '../websocket/handlers/drawings';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, lockPackageRow, packageHold, refuseDrawnEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
+  campaignSystemOf, holdToPackage, labelledFor, lockPackageRow, packageHold, drawnOnRefused, refuseDrawnEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
@@ -1471,7 +1471,8 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     const campaignSystem = await campaignSystemOf(campaignId);
     const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(tokenData, campaignSystem);
-    if (sent.refused !== null) return res.status(400).json(sent.refused);
+    const refusedField = drawnOnRefused(sent, hold);
+    if (refusedField !== null) return res.status(400).json(refusedField);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
     refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const shapes = validateTokenShapes(sent.body);
@@ -1809,7 +1810,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
     const hold = packageHold(map.campaign.gameSystem);
     const sent = statBlockRequest(updates, map.campaign.gameSystem, existingToken.statBlock);
-    if (sent.refused !== null) return res.status(400).json(sent.refused);
+    const refusedField = drawnOnRefused(sent, hold);
+    if (refusedField !== null) return res.status(400).json(refusedField);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
     if (updates.statBlock !== undefined) refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const shapes = validateTokenShapes(sent.body);
@@ -1976,8 +1978,10 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       return res.status(400).json({ error: 'Validation Error', message: 'The target must be another map' });
     }
     const wanted = new Set(tokenIds);
-    // The campaign's package, taken before the maps: a token moved holding a stat block of it is moved as its last change left it.
+    // The campaign's package, taken before the maps where a token moved holds a stat block of it, which is then moved as its last change left it.
     const hold = packageHold(await campaignSystemOf(campaignId));
+    const before = hold === null ? null : await prisma.map.findUnique({ where: { id: sourceId }, select: { tokens: true } });
+    const movesLabelled = before !== null && readTokens(before.tokens).some((token) => wanted.has(token.id) && labelledFor(hold, token.statBlock));
 
     const outcome = await withMapsLocked([sourceId, targetMapId], async (tx) => {
       const source = await tx.map.findUnique({ where: { id: sourceId } });
@@ -2009,7 +2013,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         data: { tokens: toJson(targetTokens) },
       });
       return { moved, updatedSource, updatedTarget };
-    }, hold === null ? undefined : (tx) => lockPackageRow(tx, hold), GUARDED_TRANSACTION_MS);
+    }, movesLabelled ? (tx) => lockPackageRow(tx, hold) : undefined, GUARDED_TRANSACTION_MS);
     if ('refused' in outcome) {
       return res.status(404).json({ error: 'Not Found', message: outcome.refused });
     }

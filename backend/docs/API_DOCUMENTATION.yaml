@@ -15435,8 +15435,9 @@ components:
         `drawnFrom` is the stored one's fingerprint, a value it holds that
         the request leaves out, the lines an update wrote after its notes,
         or a trait named "Values (part N)". Anything but 64 lowercase hex
-        digits answers 400. Taken and ignored for a stat block of a system
-        CozyVTT ships, or of none.
+        digits answers 400 where the stat block sent is labelled with the
+        campaign's package. Not read, and taken as nothing, for a stat block
+        of a system CozyVTT ships, or of none.
     StatBlockDrawnFrom:
       type: string
       pattern: '^[0-9a-f]{14}$'
@@ -15447,7 +15448,7 @@ components:
         in order. Optional, and never stored. A save drawn from the stat
         block as stored now may leave out what it holds (see
         StatBlockSystemChecksum); anything but 14 lowercase hex digits
-        answers 400.
+        answers 400 where it is read, as StatBlockSystemChecksum is.
     TokenInput:
       type: object
       description: >
