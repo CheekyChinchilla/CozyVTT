@@ -32,6 +32,7 @@ If applicable, add screenshots to help explain your problem. For an error on a p
  - How it runs: [Docker Compose (the default), or installed without Docker]
  - What is in front of it: [the bundled nginx alone, Cloudflare Tunnel, Traefik, Caddy or another proxy; plain HTTP or HTTPS]
  - Did it work in an earlier version? [which one]
+ - Game system of the campaign or character: [5E (SRD 5.1), Fantasy d20 (ORC), Horror d100, Flexible (no system), or a game system package; for a package, its name and version as **Admin Panel → Game Systems** shows them, and its id, the `"id"` near the top of the package file, such as Brine & Bellows 1.0.0, `brine-and-bellows`]
 
 **Your computer**
  - OS: [e.g. Windows 11, macOS, iOS]
