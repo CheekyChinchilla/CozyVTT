@@ -73,6 +73,15 @@ it('shows the sheet as stored, naming a template and saving nothing, when the se
   expect(h.updateCharacterTemplate).not.toHaveBeenCalled();
 });
 
+it('names the game system and the version of the package the sheet was drawn with in each save', async () => {
+  h.updateCharacterTemplate.mockImplementation(async (_id: string, body: { data: Record<string, unknown> }) => template(body.data, '2026-01-01T00:00:09.000Z'));
+  open();
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Motto' }), { target: { value: 'Mind the tide.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await vi.waitFor(() => expect(h.updateCharacterTemplate).toHaveBeenCalled());
+  expect(h.updateCharacterTemplate.mock.calls[0][1]).toMatchObject({ gameSystem: EXAMPLE_ID, systemChecksum: EXAMPLE_CHECKSUM });
+});
+
 it('names a field by its label when a save is stale', async () => {
   h.updateCharacterTemplate.mockRejectedValueOnce(STALE);
   h.getCharacterTemplate.mockResolvedValue(template({ name: 'Harbour pilot', motto: 'Read the water' }, '2026-01-01T00:00:05.000Z'));

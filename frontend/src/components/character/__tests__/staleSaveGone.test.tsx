@@ -29,15 +29,20 @@ beforeEach(() => {
   h.definition = () => Promise.resolve({ id: EXAMPLE_ID, checksum: EXAMPLE_CHECKSUM, definition: withoutMotto() });
 });
 
-function Host({ save }: { save: (data: CharacterData, updatedAt: string) => Promise<{ data: unknown; updatedAt: string }> }) {
+function Host({ save }: { save: (data: CharacterData, updatedAt: string) => Promise<{ data: unknown; updatedAt: string; gameSystem: string }> }) {
   const { reapply, dialog } = useStaleSaveReapply();
   const go = () => {
     void reapply({
       opened: { name: 'Wren', motto: 'Steady' } as unknown as CharacterData,
       edited: { name: 'Wren Tallow', motto: 'Mind the tide.\nAlways keep a line ashore.' } as unknown as CharacterData,
       withNewPicture: false,
+      gameSystem: EXAMPLE_ID,
       sheetKeys: packageStaleSaveKeys(EXAMPLE_ID),
-      fetchLatest: async () => ({ data: { name: 'Wren', retired: { motto: { label: 'Motto', value: 'Steady', version: '1.0.0', retiredAt: '2026-11-29T12:00:00.000Z' } } }, updatedAt: '2026-01-01T00:00:05.000Z' }),
+      fetchLatest: async () => ({
+        data: { name: 'Wren', retired: { motto: { label: 'Motto', value: 'Steady', version: '1.0.0', retiredAt: '2026-11-29T12:00:00.000Z' } } },
+        updatedAt: '2026-01-01T00:00:05.000Z',
+        gameSystem: EXAMPLE_ID,
+      }),
       save,
     });
   };
@@ -50,7 +55,7 @@ function Host({ save }: { save: (data: CharacterData, updatedAt: string) => Prom
 }
 
 it('lists a value typed into a field the package no longer has, in full, and saves the rest without it', async () => {
-  const save = vi.fn(async (data: CharacterData, updatedAt: string) => ({ data: data as unknown, updatedAt }));
+  const save = vi.fn(async (data: CharacterData, updatedAt: string) => ({ data: data as unknown, updatedAt, gameSystem: EXAMPLE_ID }));
   render(<Host save={save} />);
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   const dialog = await screen.findByRole('dialog', { name: 'This character has changed' });
@@ -67,5 +72,6 @@ it('without the package\'s definition, still leaves out the record and lists not
   const keys = await packageStaleSaveKeys(EXAMPLE_ID)?.({ name: 'Wren' });
   expect(keys?.serverKeeps.has('retired')).toBe(true);
   expect(keys?.onSheet).toBeUndefined();
+  expect(keys?.version).toBeUndefined();
   expect(packageStaleSaveKeys('FIFTH_EDITION')).toBeUndefined();
 });

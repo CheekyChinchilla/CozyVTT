@@ -1288,6 +1288,13 @@ export interface UpdateCharacterRequest {
    * save with 409 if the character has changed since.
    */
   updatedAt?: string;
+  /**
+   * The game system the sheet was drawn on, and for an installed package the
+   * checksum of the definition it was drawn with. The server refuses the save
+   * with 409 GAME_SYSTEM_CHANGED if the package was removed or updated since.
+   */
+  gameSystem?: SystemId | null;
+  systemChecksum?: string;
 }
 
 // Map
@@ -1562,6 +1569,22 @@ export interface CampaignSettingsUpdatedBroadcast {
   chatCooldownEnabled: boolean;
   chatCooldownSeconds: number;
   playersMayDraw: boolean;
+}
+
+/** What happened to a game system package, as `gameSystem.changed` says. */
+export type GameSystemChange = 'removed' | 'updated' | 'restored';
+
+/**
+ * An administrator changed the game system package a campaign is on, or
+ * was on until it was removed (`gameSystem.changed`): the page reads again
+ * what the package decides. The server declares the same fields
+ * (backend/src/routes/adminGameSystems.ts; keepInStep.test.ts).
+ */
+export interface GameSystemChangedBroadcast {
+  campaignId: string;
+  /** The package's id. */
+  gameSystem: string;
+  change: GameSystemChange;
 }
 
 // Atmosphere Events

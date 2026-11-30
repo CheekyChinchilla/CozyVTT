@@ -5,9 +5,8 @@
  */
 
 import React, { useEffect, useEffectEvent, useState } from 'react';
-import type { CharacterData } from '@/types';
 import type { PackageSystemEntry } from '@/game-systems/entry';
-import type { CharacterSheetProps } from '../types';
+import type { CharacterSheetProps, SheetSave } from '../types';
 import type { DiscardRetired } from './RetiredValues';
 import { PackageSheetView } from './PackageSheetView';
 import { PackageSheetEditor } from './PackageSheetEditor';
@@ -48,8 +47,8 @@ export const PackageCharacterSheet: React.FC<PackageCharacterSheetProps> = ({
 
   // Saving leaves edit mode only through the editor's onDone, so what was
   // typed while the save was in flight is not thrown away.
-  const handleSave = async (data: CharacterData, showToast?: boolean, tokenImageUrl?: string) => {
-    if (onSave) await onSave(data, showToast, tokenImageUrl);
+  const handleSave: SheetSave = async (data, showToast, tokenImageUrl, systemChecksum) => {
+    if (onSave) await onSave(data, showToast, tokenImageUrl, systemChecksum);
   };
 
   if (currentMode === 'edit') {

@@ -21,6 +21,7 @@ import request from 'supertest';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createWsTestServer, waitForEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import type { GameSystemChangedBroadcast } from '../adminGameSystems';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
@@ -472,6 +473,39 @@ describe('restoring the previous version', () => {
       expect((await member.agent.post(`${ROOT}/${id}/restore`)).status).toBe(403);
     }
     expect((await request(app).post(`${ROOT}/${id}/restore`)).status).toBe(401);
+  });
+});
+
+describe('the open pages of the campaigns on the package', () => {
+  it('are told of an update and of a restore, each campaign on it and no other', async () => {
+    const id = await imported();
+    const onIt = await createTestCampaign(gm.id, { name: 'On the package', gameSystem: id });
+    campaigns.push(onIt.id);
+    await prisma.campaignMembership.create({ data: { userId: gm.id, campaignId: onIt.id, role: 'GM', characterIds: [] } });
+    const cookie = await server.loginAs(gm.id);
+    const atIt = await server.connectAndAuth(cookie, onIt.id);
+    const elsewhere = await server.connectAndAuth(cookie, campaignId);
+    const heardElsewhere: unknown[] = [];
+    elsewhere.on('gameSystem.changed', (event: unknown) => heardElsewhere.push(event));
+    try {
+      const updated = waitForEvent<GameSystemChangedBroadcast>(atIt, 'gameSystem.changed');
+      expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2))).status).toBe(200);
+      expect(await updated).toEqual({ campaignId: onIt.id, gameSystem: id, change: 'updated' });
+
+      const restored = waitForEvent<GameSystemChangedBroadcast>(atIt, 'gameSystem.changed');
+      expect((await admin.agent.post(`${ROOT}/${id}/restore`)).status).toBe(200);
+      expect(await restored).toEqual({ campaignId: onIt.id, gameSystem: id, change: 'restored' });
+
+      // The same file again changes nothing, and tells nobody. Anything sent goes before the answer.
+      const heardAfter: unknown[] = [];
+      atIt.on('gameSystem.changed', (event: unknown) => heardAfter.push(event));
+      expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id))).body.message).toBe('This is the package already installed. Nothing was changed.');
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+      expect({ heardAfter, heardElsewhere }).toEqual({ heardAfter: [], heardElsewhere: [] });
+    } finally {
+      atIt.disconnect();
+      elsewhere.disconnect();
+    }
   });
 });
 

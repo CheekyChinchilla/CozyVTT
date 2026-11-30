@@ -24,7 +24,7 @@ import { isBuiltInOrNoSystem } from '@/constants/game-systems';
 import { systemEntry } from '@/game-systems/registry';
 import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
-import { isStaleCharacterSave } from '@/utils/staleCharacter';
+import { isOutdatedSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
 import { isSignedOutSave, SIGNED_OUT_NOT_SAVED } from '@/utils/signedOut';
 import { reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
@@ -87,31 +87,35 @@ export default function CharacterSheetEditorModal({
   // Handle save. The editors pass a freshly-uploaded token image URL as the
   // third argument — forward it so the character's token actually updates.
   // (Omit it when undefined so an edit that didn't touch the token keeps the
-  // existing image.)
-  const handleSave = async (data: CharacterData, _showToast?: boolean, tokenImageUrl?: string) => {
+  // existing image.) A package's sheet passes the checksum of the definition
+  // it was drawn with as the fourth, which the save names with the system.
+  const handleSave = async (data: CharacterData, _showToast?: boolean, tokenImageUrl?: string, systemChecksum?: string) => {
     const picture = tokenImageUrl !== undefined ? { tokenImageUrl } : {};
+    const { gameSystem } = shown;
     try {
       setSaving(true);
       let saved: Character;
       let carriedOver = false;
       try {
-        ({ character: saved } = await api.updateCharacter(character.id, { data, updatedAt: loadedAt, ...picture }));
+        ({ character: saved } = await api.updateCharacter(character.id, { data, updatedAt: loadedAt, gameSystem, systemChecksum, ...picture }));
       } catch (error) {
-        // Saving over a newer version would undo it. The editor stays open,
-        // the player's changes are carried onto the newest version, and that
-        // is saved once they say so.
-        if (!isStaleCharacterSave(error)) throw error;
+        // Saving over a newer version, or one of the game system the sheet
+        // was not drawn with, would undo it. The editor stays open, the
+        // player's changes are carried onto the newest version, and that is
+        // saved once they say so.
+        if (!isOutdatedSave(error)) throw error;
         const stored = await staleSave.reapply({
           opened: openedSheetRef.current,
           edited: data,
           withNewPicture: tokenImageUrl !== undefined,
-          labels: sheetPathLabels(character.gameSystem),
-          sheetKeys: packageStaleSaveKeys(character.gameSystem),
+          gameSystem,
+          labels: sheetPathLabels(gameSystem),
+          sheetKeys: packageStaleSaveKeys(gameSystem),
           fetchLatest: async () => (await api.getCharacter(character.id)).character,
           // The sheet behind loads it too, and the Characters page with it.
           onLatest: () => onSaved?.(),
-          save: async (merged, updatedAt) =>
-            (await api.updateCharacter(character.id, { data: merged, updatedAt, ...picture })).character,
+          save: async (merged, updatedAt, systemVersion) =>
+            (await api.updateCharacter(character.id, { data: merged, updatedAt, gameSystem, systemChecksum: systemVersion ?? systemChecksum, ...picture })).character,
         });
         if (!stored) throw error;
         saved = stored;
@@ -145,7 +149,7 @@ export default function CharacterSheetEditorModal({
       }
 
       // The player chose to keep editing; the dialog has said why.
-      if (isStaleCharacterSave(error)) throw error;
+      if (isOutdatedSave(error)) throw error;
 
       // Say which boxes the server refused, so the player knows what to fix.
       const validationErrors = apiValidationIssues(error);

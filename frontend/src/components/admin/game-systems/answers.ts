@@ -2,7 +2,7 @@
  * What the administrator's game system routes send with a refusal, read off
  * a caught error without trusting its shape: the message, a refused file's
  * issues, an update's change report and the sheets and creatures on the
- * system, and what is on a system that cannot be removed.
+ * system, and what is on a system whose removal was refused.
  *
  * Anything not shaped as the server writes it is left out, so a malformed
  * answer shows less and never breaks the tab.
@@ -10,8 +10,8 @@
 
 import { apiErrorMessage } from '@/utils/errors';
 import type {
-  CreaturePartsReport, GameSystemCounts, OverLimitSheet, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved,
-  RetiredValueCounts, SheetValueMoves, StoredShapeChange,
+  CreaturePartsReport, OverLimitSheet, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved,
+  RemovalCounts, RetiredValueCounts, SheetValueMoves, StoredShapeChange,
 } from '@/types/adminGameSystems';
 
 /** The most issues a refusal lists (the server's PACKAGE_ISSUES_LISTED). */
@@ -25,7 +25,8 @@ export interface GameSystemRefusal {
   creatures: CreaturesOnSystem | null;
   /** What the update would have done to the sheets' values, sent where a sheet's record past its limit held it back. */
   retiredValues: RetiredValueCounts | null;
-  counts: GameSystemCounts | null;
+  /** What is on a system whose removal was refused, as GET .../removal counts it. */
+  removal: RemovalCounts | null;
 }
 
 /** The creatures, token templates and tokens whose stat block names a system, which an update that changes a creature's stored shape is held back by. */
@@ -166,11 +167,13 @@ export function readRetiredValues(value: unknown): RetiredValueCounts | null {
   return { characters, characterTemplates, overLimit, overLimitSheets };
 }
 
-function readCounts(value: unknown): GameSystemCounts | null {
+/** A removal's counts as sent, or null where any is missing or is no count. The answer is typed whole, so a count added to RemovalCounts must be read here. */
+export function readRemovalCounts(value: unknown): RemovalCounts | null {
   if (!isRecord(value)) return null;
-  const { campaigns, characters, characterTemplates, creatures } = value;
-  return isCount(campaigns) && isCount(characters) && isCount(characterTemplates) && isCount(creatures)
-    ? { campaigns, characters, characterTemplates, creatures }
+  const { campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut, tooLarge } = value;
+  return isCount(campaigns) && isCount(characters) && isCount(characterTemplates) && isCount(creatureTemplates) && isCount(tokenTemplates)
+    && isCount(tokens) && isCount(gmOnlyToNotes) && isCount(gmOnlyDropped) && isCount(creatureValuesCut) && isCount(tooLarge)
+    ? { campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut, tooLarge }
     : null;
 }
 
@@ -185,6 +188,6 @@ export function readRefusal(err: unknown, fallback: string): GameSystemRefusal {
     sheets: isCount(characters) && isCount(characterTemplates) ? { characters, characterTemplates } : null,
     creatures: readCreaturesOnSystem(data),
     retiredValues: readRetiredValues(data.retiredValues),
-    counts: readCounts(data.counts),
+    removal: readRemovalCounts(data.counts),
   };
 }

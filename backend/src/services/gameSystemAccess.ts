@@ -12,7 +12,8 @@
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { heldPackage, type HeldPackage, type SystemEntry } from '../game-systems/registry';
+import { heldPackage, systemEntry, type HeldPackage, type SystemEntry } from '../game-systems/registry';
+import { convertedFrom } from '../game-systems/packageConversion';
 
 /** What the reader is known by: their id, and their platform role as their session holds it. */
 export interface SystemReader {
@@ -41,6 +42,42 @@ export const GAME_SYSTEM_CHANGED = {
   code: 'GAME_SYSTEM_CHANGED',
   message: 'This game system was updated while your change was being saved. Nothing was saved. Try again.',
 } as const;
+
+/**
+ * What a save answers, with 409, when its sheet was drawn on a game system
+ * package that was removed after the page opened it, or with a version an
+ * update has replaced since. The code is GAME_SYSTEM_CHANGED's.
+ */
+export const DRAWN_ON_AN_EARLIER_SYSTEM = {
+  error: 'Conflict',
+  code: GAME_SYSTEM_CHANGED.code,
+  message: 'The game system of this sheet was updated or removed after it was opened. Nothing was saved. Open the sheet again to go on.',
+} as const;
+
+/** A stored character or template, as far as what its sheet was drawn on is concerned. */
+interface DrawnRow {
+  gameSystem: string | null;
+  data: Prisma.JsonValue;
+}
+
+/**
+ * Whether a save's sheet was drawn on what the row is on now, by what the
+ * save names: the system (undefined when it names none) and, for a package,
+ * the checksum of the definition (undefined when it names none).
+ * `earlier` when it names the package the row was converted from when that
+ * package was removed, or a checksum other than the loaded package's: the
+ * page opened the sheet before the change. `anotherSystem` when it names a
+ * system the row was never on, which no save may change. `current`
+ * otherwise, and for whatever the save leaves out.
+ */
+export function drawnOn(row: DrawnRow, gameSystem: string | null | undefined, checksum: string | undefined): 'current' | 'earlier' | 'anotherSystem' {
+  if (gameSystem !== undefined && gameSystem !== row.gameSystem) {
+    return row.gameSystem === null && gameSystem !== null && convertedFrom(row.data) === gameSystem ? 'earlier' : 'anotherSystem';
+  }
+  if (checksum === undefined) return 'current';
+  const entry = systemEntry(row.gameSystem);
+  return entry.kind === 'package' && entry.checksum !== checksum ? 'earlier' : 'current';
+}
 
 /** Thrown inside a transaction to undo a write made on a package that was replaced meanwhile. */
 export class GameSystemChanged extends Error {}

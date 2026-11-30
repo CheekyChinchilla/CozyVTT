@@ -10,6 +10,8 @@ import { packageEntry } from '../../game-systems/packageEntry';
 import { readSystemPackage } from '../../validators/systemPackage';
 import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { SHEET_SHORT_TEXT_MAX, PACKAGE_MAX_CREATURE_ROWS } from '../../validators/game-systems/sheetLimits';
+import { STAT_BLOCK_LIMITS } from '../../validators/statBlockLimits';
+import { MAX_STAT_BLOCK_LENGTH } from '../../validators/statBlock';
 
 const PACKAGE = 'brine-and-bellows';
 
@@ -66,5 +68,19 @@ describe('a package creature\'s values in an archive', () => {
     expect(row?.statBlock).not.toHaveProperty('values');
     expect(row?.statBlock).not.toHaveProperty('gameSystem');
     expect((row?.statBlock as { notes: string }).notes).toMatch(/^grit: 60\nknacks: knack_name x/);
+  });
+
+  it('keep what the notes cannot hold in further traits, when they name a package the server does not hold', () => {
+    const report = new ImportReport();
+    const values: Record<string, string> = {};
+    for (let index = 0; index < 40; index++) values[`trait_${index}`] = `T${7_400_000 + index} `.padEnd(900, 'w');
+    const row = prepareCreature({ name: 'Harbour eel', statBlock: { ...statBlock(), gameSystem: 'not-installed', values } }, context(report));
+    const kept = row?.statBlock as { notes: string; traits: { name: string; description: string }[] };
+    expect(kept.notes.length).toBeLessThanOrEqual(STAT_BLOCK_LIMITS.maxNotesLength);
+    expect(kept.traits.map((trait) => trait.name)).toEqual(kept.traits.map((_, index) => `Values (part ${index + 2})`));
+    const written = JSON.stringify(kept);
+    expect(Array.from({ length: 40 }, (_, index) => `T${7_400_000 + index}`).filter((marker) => !written.includes(marker))).toEqual([]);
+    expect(written.length).toBeLessThanOrEqual(MAX_STAT_BLOCK_LENGTH);
+    expect(report.result().warnings.join('\n')).toContain('its values were written into its notes and traits');
   });
 });

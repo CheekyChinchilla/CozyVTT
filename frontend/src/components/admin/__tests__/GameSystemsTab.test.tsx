@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { AdminGameSystem, InstalledComparison, PackageChangeReport, PackageSummary, RetiredValueCounts } from '@/types/adminGameSystems';
+import type { AdminGameSystem, InstalledComparison, PackageChangeReport, PackageSummary, RemovalCounts, RetiredValueCounts } from '@/types/adminGameSystems';
 import { clearInstalledSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage } from '@/test/examplePackage';
 import exampleText from '@/test/fixtures/examplePackage.json?raw';
@@ -25,6 +25,7 @@ const adminService = vi.hoisted(() => ({
   previewGameSystemRestore: vi.fn(),
   restoreGameSystem: vi.fn(),
   setGameSystemEnabled: vi.fn(),
+  gameSystemRemoval: vi.fn(),
   removeGameSystem: vi.fn(),
 }));
 vi.mock('@/services/admin.service', () => ({ adminService }));
@@ -34,6 +35,14 @@ const showToast = vi.hoisted(() => vi.fn());
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 
 const counts = (campaigns = 0, characters = 0, characterTemplates = 0, creatures = 0) => ({ campaigns, characters, characterTemplates, creatures });
+
+/** What GET .../removal counts: nothing, with `change` made. */
+const removalCounts = (change: Partial<RemovalCounts> = {}): RemovalCounts => ({
+  campaigns: 0, characters: 0, characterTemplates: 0, creatureTemplates: 0, tokenTemplates: 0, tokens: 0,
+  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, tooLarge: 0, ...change,
+});
+
+const IN_USE = 'This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.';
 
 function builtIn(id: string, inUse = counts()): AdminGameSystem {
   return {
@@ -75,11 +84,11 @@ function refusal(status: number, data: Record<string, unknown>) {
 
 const packageFile = (text = exampleText, name = 'brine.json') => new File([text], name, { type: 'application/json' });
 
-function renderTab() {
+function renderTab(onOpenBackups?: () => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <GameSystemsTab />
+      <GameSystemsTab onOpenBackups={onOpenBackups} />
     </QueryClientProvider>
   );
 }
@@ -375,42 +384,129 @@ describe('the Game Systems tab', () => {
     expect(await within(panel).findByRole('status')).toHaveTextContent('This is the package already installed. Nothing was changed.');
   });
 
-  it('offers Remove only while nothing is on a package, and shows what is on it otherwise', async () => {
-    adminService.listGameSystems.mockResolvedValue([
-      ...BUILT_INS,
-      packageRow(),
-      packageRow({ id: 'tidy-tables', name: 'Tidy Tables', counts: counts() }),
-    ]);
+  it('offers Remove on every package, and asks the server what is on it before anything is asked of the administrator', async () => {
+    adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow(), packageRow({ id: 'tidy-tables', name: 'Tidy Tables', counts: counts() })]);
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ campaigns: 1, characters: 3, characterTemplates: 2 }), inUse: true, unreadable: false });
     renderTab();
     const used = await rowOf('Brine & Bellows');
-    expect(within(used).queryByRole('button', { name: /Remove/ })).toBeNull();
-    expect(within(used).getByText(/Remove is offered once/)).toBeInTheDocument();
     expect(shown(used, 'Campaigns')).toBe('1');
-
-    const unused = await rowOf('Tidy Tables');
-    expect(within(unused).getByRole('button', { name: 'Remove Tidy Tables' })).toBeInTheDocument();
+    expect(within(await rowOf('Tidy Tables')).getByRole('button', { name: 'Remove Tidy Tables' })).toBeInTheDocument();
+    await userEvent.click(within(used).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    expect(await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' })).toBeInTheDocument();
+    expect(adminService.gameSystemRemoval).toHaveBeenCalledWith(EXAMPLE_ID);
+    expect(adminService.removeGameSystem).not.toHaveBeenCalled();
   });
 
-  it('removes a package nothing is on once asked, and shows the counts when the server finds something on it', async () => {
+  it('removes a package nothing is on after a plain question, and shows what the server found on it when something came meanwhile', async () => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ counts: counts() })]);
-    adminService.removeGameSystem.mockRejectedValueOnce(refusal(409, {
-      error: 'Conflict', message: 'This game system is still in use. Nothing was removed.', counts: counts(1, 0, 0, 0),
-    }));
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts(), inUse: false, unreadable: false });
+    adminService.removeGameSystem.mockRejectedValueOnce(refusal(409, { error: 'Conflict', message: IN_USE, counts: removalCounts({ campaigns: 1 }) }));
     renderTab();
     const row = await rowOf('Brine & Bellows');
     await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    const asked = await screen.findByRole('dialog', { name: 'Remove game system' });
+    expect(asked).toHaveTextContent('Nothing is on it');
+    await userEvent.click(within(asked).getByRole('button', { name: 'Remove' }));
     const alert = await within(row).findByRole('alert');
-    expect(alert).toHaveTextContent('This game system is still in use. Nothing was removed.');
-    expect(alert).toHaveTextContent('Campaigns: 1');
+    expect(alert).toHaveTextContent(IN_USE);
+    expect(alert).toHaveTextContent('1 campaign will have no game system');
+    expect(adminService.removeGameSystem).toHaveBeenLastCalledWith(EXAMPLE_ID);
 
     adminService.removeGameSystem.mockImplementation(async () => {
       adminService.listGameSystems.mockResolvedValue(BUILT_INS);
+      return null;
     });
     await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Remove game system' })).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Brine & Bellows' })).toBeNull());
     expect(adminService.removeGameSystem).toHaveBeenLastCalledWith(EXAMPLE_ID);
+    expect(showToast).toHaveBeenCalledWith('Game system removed', 'success');
+  });
+
+  it('confirms the removal of a package in use with every count in words, a backup first, and its id typed', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({
+      counts: removalCounts({ campaigns: 1, characters: 3, characterTemplates: 2, creatureTemplates: 4, tokenTemplates: 1, tokens: 6, gmOnlyToNotes: 2, gmOnlyDropped: 1, creatureValuesCut: 1 }),
+      inUse: true,
+      unreadable: false,
+    });
+    adminService.removeGameSystem.mockImplementation(async () => {
+      adminService.listGameSystems.mockResolvedValue(BUILT_INS);
+      return { message: 'Game system removed', counts: removalCounts({ campaigns: 1 }) };
+    });
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    const said = within(within(dialog).getByRole('list', { name: 'What the removal does' })).getAllByRole('listitem').map((item) => item.textContent);
+    expect(said).toEqual([
+      '1 campaign will have no game system, and go on as before.',
+      '3 characters and 2 character templates will become Flexible sheets holding every value; worked-out values and roll buttons are not kept.',
+      '4 creatures, 1 token template and 6 tokens will name no game system, with their values written into their notes, and past them into further traits.',
+      '2 values only the GM reads will go to the notes of the GM of the character\'s campaign.',
+      '1 value only the GM reads will be deleted: they are on characters in no campaign, or on templates, so there is no GM to keep them.',
+      '1 creature, token template or token holds more values than its stat block has room for, even past its notes, so what does not fit will be cut.',
+    ]);
+    expect(dialog).toHaveTextContent('Download a backup first: a removal cannot be undone, and a backup is the only way back.');
+
+    const removeButton = within(dialog).getByRole('button', { name: 'Remove' });
+    expect(removeButton).toBeDisabled();
+    const box = within(dialog).getByRole('textbox', { name: `Type ${EXAMPLE_ID} to confirm:` });
+    await userEvent.type(box, `${EXAMPLE_ID}x`);
+    expect(removeButton).toBeDisabled();
+    // Compared exactly, as the server compares confirmId.
+    await userEvent.clear(box);
+    await userEvent.type(box, ` ${EXAMPLE_ID} `);
+    expect(removeButton).toBeDisabled();
+    await userEvent.clear(box);
+    await userEvent.type(box, EXAMPLE_ID);
+    expect(removeButton).toBeEnabled();
+    await userEvent.click(removeButton);
+    expect(adminService.removeGameSystem).toHaveBeenCalledWith(EXAMPLE_ID, EXAMPLE_ID);
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Brine & Bellows' })).toBeNull());
+    expect(showToast).toHaveBeenCalledWith('Game system removed, and what was on it converted', 'success');
+  });
+
+  it('asks for the id where the server says something is on the package, whatever the counts say', async () => {
+    // The server alone decides what counts as in use; the page reads its answer.
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts(), inUse: true, unreadable: false });
+    renderTab();
+    await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    expect(await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Remove game system' })).toBeNull();
+  });
+
+  it('offers a way to the Backups tab from the confirmation, which closes it', async () => {
+    const onOpenBackups = vi.fn();
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 1 }), inUse: true, unreadable: false });
+    renderTab(onOpenBackups);
+    await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open Backups' }));
+    expect(onOpenBackups).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Remove Brine & Bellows' })).toBeNull());
+    expect(adminService.removeGameSystem).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['its package cannot be read', { counts: removalCounts({ characters: 2 }), inUse: true, unreadable: true }, 'The installed package cannot be read, so what is on it cannot be converted. It cannot be removed while anything is on it.'],
+    ['a sheet on it is too large', { counts: removalCounts({ characters: 2, tooLarge: 2 }), inUse: true, unreadable: false }, '2 characters or character templates on it hold more than a Flexible sheet can, so it cannot be removed.'],
+  ])('says why, and offers no Remove, where the server would refuse: %s', async (_why, preview, reason) => {
+    adminService.gameSystemRemoval.mockResolvedValue(preview);
+    renderTab();
+    await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(reason);
+    expect(within(dialog).queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(within(dialog).queryByRole('textbox')).toBeNull();
+  });
+
+  it('shows the server\'s refusal when what is on the package cannot be counted', async () => {
+    adminService.gameSystemRemoval.mockRejectedValue(refusal(503, { error: 'Service Unavailable', message: 'Counting what is on this game system took longer than the server allows.' }));
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    expect(await within(row).findByRole('alert')).toHaveTextContent('Counting what is on this game system took longer than the server allows.');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
@@ -600,19 +696,19 @@ describe('the Game Systems tab, sending a file', () => {
 });
 
 describe('the Game Systems tab after a refusal', () => {
-  it('fetches the list again after a removal refused for what is on the package, so the row shows it and offers Remove no more', async () => {
+  it('fetches the list again after a removal refused for what is on the package, so the row shows it', async () => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ counts: counts() })]);
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts(), inUse: false, unreadable: false });
     adminService.removeGameSystem.mockImplementation(async () => {
       adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ counts: counts(1, 0, 0, 0) })]);
-      throw refusal(409, { error: 'Conflict', message: 'This game system is still in use. Nothing was removed.', counts: counts(1, 0, 0, 0) });
+      throw refusal(409, { error: 'Conflict', message: IN_USE, counts: removalCounts({ campaigns: 1 }) });
     });
     renderTab();
     const row = await rowOf('Brine & Bellows');
     await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Remove game system' })).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(shown(row, 'Campaigns')).toBe('1'));
-    expect(within(row).queryByRole('button', { name: /Remove/ })).toBeNull();
-    expect(within(row).getByRole('alert')).toHaveTextContent('This game system is still in use. Nothing was removed.');
+    expect(within(row).getByRole('alert')).toHaveTextContent(IN_USE);
     await waitFor(() => expect(listGameSystems).toHaveBeenCalled());
   });
 

@@ -106,6 +106,16 @@ it('draws no GM\'s parts for a character in no campaign', async () => {
   expect(screen.queryByRole('textbox', { name: 'GM\'s notes' })).toBeNull();
 });
 
+it('names the game system and the version of the package the sheet was drawn with in each save', async () => {
+  h.getCharacter.mockResolvedValue(stored(null));
+  h.updateCharacter.mockImplementation(async (_id: string, body: { data: CharacterData }) => ({ ...stored(null, body.data as Record<string, unknown>), updatedAt: '2026-01-01T00:00:09.000Z' }));
+  const motto = await openPage();
+  fireEvent.change(motto, { target: { value: 'Mind the tide.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await vi.waitFor(() => expect(h.updateCharacter).toHaveBeenCalled());
+  expect(h.updateCharacter.mock.calls[0][1]).toMatchObject({ gameSystem: EXAMPLE_ID, systemChecksum: EXAMPLE_CHECKSUM });
+});
+
 it('names a field by its label when a save is stale', async () => {
   h.getCharacter.mockResolvedValueOnce(stored(null)).mockResolvedValue(stored(null, { name: 'Wren Tallow', motto: 'Read the water' }, '2026-01-01T00:00:05.000Z'));
   h.updateCharacter.mockRejectedValueOnce(STALE);

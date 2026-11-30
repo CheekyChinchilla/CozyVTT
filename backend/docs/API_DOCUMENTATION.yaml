@@ -5495,8 +5495,25 @@ paths:
                 gameSystem:
                   type: string
                   nullable: true
-                  deprecated: true
-                  description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. Optional. If sent it must equal the character's current gameSystem (null for a flexible character), or the request answers 400. It is never written.
+                  description: >-
+                    The game system the sheet was drawn on: one of
+                    `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, null for a
+                    Flexible character, or a package's id, installed or not.
+                    Optional. The package a Flexible character was converted
+                    from when that package was removed (its
+                    `data.converted.gameSystem`) answers 409
+                    `GAME_SYSTEM_CHANGED`; any other system than the
+                    character's answers 400, since a character keeps its
+                    system. It is never written.
+                systemChecksum:
+                  type: string
+                  pattern: '^[0-9a-f]{64}$'
+                  description: >-
+                    The `checksum` `GET /api/game-systems` lists the character's
+                    installed game system package by, as the sheet was drawn
+                    with it. Optional, and read only with `data` on a package
+                    character: another checksum, as after an administrator
+                    updated the package, answers 409 `GAME_SYSTEM_CHANGED`.
                 updatedAt:
                   type: string
                   format: date-time
@@ -5517,10 +5534,12 @@ paths:
         '400':
           description: >-
             The body fails its shape check (`name` empty or over 200
-            characters, an unknown `gameSystem`, an `updatedAt` that is not a
-            UTC ISO timestamp ending in `Z`), answered with `message` alone;
-            `gameSystem` differs from the character's, answered with `error:
-            Bad Request`; or `data` does not match the game system's sheet
+            characters, a `gameSystem` no system or package id can be, a
+            `systemChecksum` that is not 64 lowercase hex digits, an
+            `updatedAt` that is not a UTC ISO timestamp ending in `Z`),
+            answered with `message` alone; `gameSystem` names a system the
+            character was never on, answered with `error: Bad Request`; or
+            `data` does not match the game system's sheet
             schema (message `Character data does not match game system
             schema`), or for a Flexible character the `FlexibleCharacterData`
             layout (message `Character data does not match the Flexible sheet
@@ -5567,12 +5586,21 @@ paths:
                 message: Character not found
         '409':
           description: >-
-            The character changed after the `updatedAt` sent (`code:
-            CHARACTER_CHANGED`), or an administrator replaced its game system
-            package while the save was being made (`code:
-            GAME_SYSTEM_CHANGED`, "This game system was updated while your
-            change was being saved. Nothing was saved. Try again."). Nothing
-            was saved; load the character again and reapply the change.
+            The sheet was drawn on a game system package an administrator has
+            since removed, or with a version of it an update has since
+            replaced, by the `gameSystem` and `systemChecksum` sent (`code:
+            GAME_SYSTEM_CHANGED`, "The game system of this sheet was updated
+            or removed after it was opened. Nothing was saved. Open the sheet
+            again to go on.", answered before `updatedAt` is compared); the
+            character changed after the `updatedAt` sent, or, with or without
+            `updatedAt`, it is no longer on the game system its sheet was
+            checked against: an administrator removed the package it was on,
+            converting it to a Flexible sheet (`code: CHARACTER_CHANGED`); or
+            an administrator replaced its game system package while the save
+            was being made (`code: GAME_SYSTEM_CHANGED`, "This game system was
+            updated while your change was being saved. Nothing was saved. Try
+            again."). Nothing was saved; load the character again and reapply
+            the change.
           content:
             application/json:
               schema:
@@ -5655,8 +5683,10 @@ paths:
         discards the whole entry, its `earlier` values included; anyone
         else only the values they are sent, so a value of a part only the
         GM read stays, and an entry of such values alone is answered as one
-        not kept. Anyone who may not discard, and an entry not kept, is
-        answered 404 "No such value is kept on this sheet." alike. Made
+        not kept. Anyone who may not discard, an entry not kept, and a
+        character not on a package (a Flexible sheet keeps no such record,
+        whatever it holds under `retired`) are answered 404 "No such value
+        is kept on this sheet." alike. Made
         under the row's lock; the answer is the character as the caller
         reads it, with its new `updatedAt`, and the campaign is sent
         `character.updated` as for a save.
@@ -12362,12 +12392,15 @@ paths:
           still being saved that names the system; if it has not finished
           they answer 409 "Something on this game system is being saved
           right now. Nothing was changed. Try again in a moment." and
-          change nothing. An enable, a disable or a removal the database
-          does not finish in 33 seconds is answered the same way; an update
-          or restore not finished in 40 seconds (after up to 5 seconds'
-          wait for a connection) is answered 409 "Bringing the
-          characters and character templates on this game system to this
-          version took longer than the server allows. Nothing was changed."
+          change nothing. An enable, a disable, or a removal with no
+          `confirmId`, that the database does not finish in 33 seconds (40
+          for a removal) is answered the same way; a removal with
+          `confirmId` not finished in its time is answered 503 (see its
+          answers); an update or restore not finished in 40 seconds (after
+          up to 5 seconds' wait for a connection) is answered 409 "Bringing
+          the characters and character templates on this game system to
+          this version took longer than the server allows. Nothing was
+          changed."
         schema:
           type: string
           example: brine-and-bellows
@@ -12573,15 +12606,79 @@ paths:
       summary: Remove a game system package
       operationId: adminRemoveGameSystem
       description: >-
-        Removes a package that no campaign, character, character template or
-        creature names. While anything names it the answer is 409 with the
-        four counts, and nothing is removed. A system CozyVTT ships is
-        answered 409. Logged to SystemLog with the id, version and checksum.
+        Removes a package. One that nothing is on (no campaign, character,
+        character template, creature template, token template or token
+        labelled with it) is removed with no body needed, as before:
+        `confirmId` is not needed, and its own id is taken. One that
+        something is on is refused with 409 and every count
+        (`GET /api/admin/game-systems/{id}/removal` answers the same counts
+        without asking to remove), unless the body's `confirmId` is the
+        package's id. Then everything on it is converted in one transaction,
+        holding the package row's lock, and the row is removed: characters
+        and character templates become Flexible sheets holding every value
+        they held (numbers and resources as stats, texts as text, lists as
+        lists, tables as tables; computed values, formulas and rolls are
+        not kept), each with a `converted` record (the package's id, name
+        and version, and when); the parts for the GM alone of a character in
+        a campaign go to a personal note of that campaign's GM, titled with
+        the character's name and the package's name, and those of a
+        character in no campaign, and any a template holds, are deleted;
+        campaigns have no game system; creature templates, token templates
+        and tokens labelled with the package name no game system, their
+        values written into their stat block's notes and, past the notes'
+        5,000 characters, into further traits named Values (part 2) and on
+        (cut only past 50 traits or 64 KB), and a creature template's row
+        names none. Once the
+        removal is committed, each converted campaign's connected members
+        are sent `campaign.settings.updated` with `gameSystem: null`, then
+        `gameSystem.changed` with the package's id and `change: removed`. A
+        refusal, a failure or a timeout part-way changes nothing. The
+        conversion is given 40 seconds, inside the 60 seconds the bundled
+        nginx gives a request. Logged to SystemLog with the id, version and
+        checksum, and with every count when something was converted. A
+        system CozyVTT ships is answered 409.
       security:
         - cookieAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirmId:
+                  type: string
+                  description: The package's own id, which confirms the conversion of what is on it. Not needed for a package nothing is on. Any other key is ignored.
+                  example: brine-and-bellows
       responses:
+        '200':
+          description: Something was on the package; it was converted, and the package removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, counts]
+                properties:
+                  message:
+                    type: string
+                    example: Game system removed
+                  counts:
+                    $ref: '#/components/schemas/GameSystemRemovalCounts'
         '204':
-          description: Removed
+          description: Nothing was on the package, and it was removed.
+        '400':
+          description: >-
+            `confirmId` is not text ("Send the id of the game system to
+            confirm the removal as confirmId, as text."), or is not the
+            package's id ("The id given to confirm the removal is not this
+            game system's id. Nothing was removed."). Nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Validation Error
+                message: The id given to confirm the removal is not this game system's id. Nothing was removed.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -12597,11 +12694,19 @@ paths:
                 message: Game system not found
         '409':
           description: >-
-            Something still names the system (with `counts`); or it is one
+            Something is on the package and no `confirmId` was sent ("This
+            game system is in use. Nothing was removed. To convert everything
+            on it and remove it, send its id as confirmId.", with `counts`);
+            a character or character template on it holds more than a
+            Flexible sheet can ("1 character or character template on this
+            game system holds more than a Flexible sheet can. Nothing was
+            removed.", or the number of them, with `counts`); the installed
+            package cannot be read, so nothing on it can be converted ("The
+            installed package cannot be read, so what is on this game system
+            cannot be converted. Nothing was removed."); the system is one
             CozyVTT ships ("This game system is part of CozyVTT and cannot
-            be changed or removed.", with no `counts`); or something that
-            names the system is still being saved (see the `id` parameter,
-            with no `counts`).
+            be changed or removed."); or something that names the system is
+            still being saved (see the `id` parameter). Nothing is changed.
           content:
             application/json:
               schema:
@@ -12613,15 +12718,107 @@ paths:
                   message:
                     type: string
                   counts:
-                    $ref: '#/components/schemas/GameSystemCounts'
+                    $ref: '#/components/schemas/GameSystemRemovalCounts'
               example:
                 error: Conflict
-                message: This game system is still in use. Nothing was removed.
+                message: This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.
                 counts:
                   campaigns: 1
                   characters: 4
                   characterTemplates: 0
-                  creatures: 0
+                  creatureTemplates: 2
+                  tokenTemplates: 0
+                  tokens: 3
+                  gmOnlyToNotes: 2
+                  gmOnlyDropped: 0
+                  creatureValuesCut: 0
+                  tooLarge: 0
+        '500':
+          description: Unexpected server error. The removal is one transaction, so nothing was changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Internal Server Error
+                message: Failed to remove the game system. Nothing was changed.
+        '503':
+          description: >-
+            The conversion of what is on the package ran past the 40
+            seconds it is given ("Converting what is on this game system
+            took longer than the server allows. Nothing was changed.").
+            Nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: Converting what is on this game system took longer than the server allows. Nothing was changed.
+
+  /api/admin/game-systems/{id}/removal:
+    get:
+      tags: [Admin]
+      summary: What removing a game system package would convert
+      operationId: adminGameSystemRemoval
+      description: >-
+        Every count the removal's confirmation shows: what is on the
+        package, and what removing it would do with values the conversion
+        cannot keep where they were (see
+        `DELETE /api/admin/game-systems/{id}`). Counted by going through
+        everything on it as the removal would, in one reading of the
+        database; nothing is written and no lock is taken. `unreadable` is
+        true when the installed package cannot be read: what is on it is
+        counted, the rest is 0, and it cannot be removed while anything is
+        on it.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The package's id. An id that is not installed is answered 404, and a system CozyVTT ships 409.
+          schema:
+            type: string
+            example: brine-and-bellows
+      responses:
+        '200':
+          description: The counts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [counts, inUse, unreadable]
+                properties:
+                  counts:
+                    $ref: '#/components/schemas/GameSystemRemovalCounts'
+                  inUse:
+                    type: boolean
+                    description: Something is on the package (any of the first six counts above 0), so removing it converts what is on it and needs `confirmId`.
+                  unreadable:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No game system of that id is installed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Not Found
+                message: Game system not found
+        '409':
+          description: The system is one CozyVTT ships.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                message: This game system is part of CozyVTT and cannot be changed or removed.
         '500':
           description: Unexpected server error.
           content:
@@ -12630,7 +12827,16 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to remove the game system
+                message: Failed to count what is on the game system
+        '503':
+          description: Counting ran past the 40 seconds it is given.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: Counting what is on this game system took longer than the server allows.
 
   /api/admin/game-systems/{id}/restore:
     parameters:
@@ -12976,9 +13182,10 @@ paths:
       description: >-
         Discards the whole entry of `partId` from a package template's
         `retired` record. The template's author, a user with the
-        `templateEditor` flag, or a platform ADMIN may; anyone else, and an
-        entry not kept, is answered 404 "No such value is kept on this
-        sheet." alike. A template keeps no value of the GM's. Made under the
+        `templateEditor` flag, or a platform ADMIN may; anyone else, an
+        entry not kept, and a template not on a package are answered 404
+        "No such value is kept on this sheet." alike. A template keeps no
+        value of the GM's. Made under the
         row's lock; the answer is the template as `GET` answers it, with its
         new `updatedAt`.
       operationId: discardCharacterTemplateRetired
@@ -13086,8 +13293,13 @@ paths:
         The template's author, a user with the `templateEditor` flag, or a
         platform ADMIN; anyone else gets 403. At least one of `name`,
         `description`, `data` and `tokenImageUrl` must be sent, or the answer
-        is 400; other keys, `gameSystem` included, are ignored, since a
-        template's game system is fixed at creation. `data` replaces the
+        is 400; other keys are ignored. A template's game system is fixed at
+        creation: `gameSystem` and `systemChecksum`, which name what the
+        sheet was drawn on, are answered as on `PUT /api/characters/{id}`,
+        409 `GAME_SYSTEM_CHANGED` for a sheet drawn on a package since
+        removed or with a version since replaced, and 400 "Cannot change the
+        game system of a template. Create a new template instead." for a
+        system the template was never on. `data` replaces the
         whole sheet; it is checked against the template's game system (after
         moving sheet fields from before version 1.3.0 to their current names),
         or against `FlexibleCharacterData` if it has none, and stored as
@@ -13106,9 +13318,9 @@ paths:
         timestamp ending in `Z`, to have the save refused with 409 if the
         template has changed since, checked before the sheet is; of two
         saves sent with the same `updatedAt`, only one goes through. Without it the save is made
-        whatever changed in between. `updatedAt` alone does not count as a
-        field to change. A 200 response carries the new `updatedAt` for the
-        next save.
+        whatever changed in between. `updatedAt`, `gameSystem` and
+        `systemChecksum` do not count as fields to change. A 200 response
+        carries the new `updatedAt` for the next save.
       operationId: updateCharacterTemplate
       security:
         - cookieAuth: []
@@ -13140,6 +13352,14 @@ paths:
                   type: string
                   nullable: true
                   maxLength: 500
+                gameSystem:
+                  type: string
+                  nullable: true
+                  description: The game system the sheet was drawn on, as on `PUT /api/characters/{id}`. Optional; never written.
+                systemChecksum:
+                  type: string
+                  pattern: '^[0-9a-f]{64}$'
+                  description: The checksum of the package definition the sheet was drawn with, as on `PUT /api/characters/{id}`. Optional.
                 updatedAt:
                   type: string
                   format: date-time
@@ -13183,11 +13403,16 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: >-
-            The template changed after the `updatedAt` sent (`code:
-            TEMPLATE_CHANGED`), or an administrator replaced its game system
-            package while the save was being made (`code:
-            GAME_SYSTEM_CHANGED`). Nothing was saved; load the template again
-            and reapply the change.
+            The sheet was drawn on a package since removed or with a version
+            since replaced (`code: GAME_SYSTEM_CHANGED`, before `updatedAt` is
+            compared); the template changed after the `updatedAt` sent, or,
+            with or without `updatedAt`, it is no longer on the game system
+            its sheet was checked against (an administrator removed the
+            package it was on, converting it to a Flexible sheet), or it was
+            deleted meanwhile (`code: TEMPLATE_CHANGED`); or an administrator
+            replaced its game system package while the save was being made
+            (`code: GAME_SYSTEM_CHANGED`). Nothing was saved; load the
+            template again and reapply the change.
           content:
             application/json:
               schema:
@@ -14593,10 +14818,24 @@ components:
       type: object
       description: >-
         The sheet of a character or template with no game system. Keys other
-        than `sections` are stored as sent. A sheet stored before these limits
-        existed still loads; a save over one is refused with 400.
+        than `sections` and `converted` are stored as sent. A sheet stored
+        before these limits existed still loads; a save over one is refused
+        with 400. `converted` is written by the server alone, on a sheet it
+        converted when an administrator removed the game system package the
+        sheet was on: a new character or template stores none whatever the
+        request sends, and a save keeps the stored one, or stores none where
+        the stored sheet has none. What a request sends there, of any shape,
+        is left out before the sheet is checked.
       additionalProperties: true
       properties:
+        converted:
+          type: object
+          required: [gameSystem, name, version, convertedAt]
+          properties:
+            gameSystem: { type: string, minLength: 1, maxLength: 100, description: The removed package's id. }
+            name: { type: string, maxLength: 200 }
+            version: { type: string, maxLength: 100 }
+            convertedAt: { type: string, maxLength: 40, description: When it was converted, as an ISO timestamp the server writes. }
         sections:
           type: array
           maxItems: 100
@@ -15757,6 +15996,43 @@ components:
           type: integer
         creatures:
           type: integer
+
+    GameSystemRemovalCounts:
+      type: object
+      description: >-
+        What is on a game system package, and what removing it does with
+        it. The first six say what is on it; the removal converts each of
+        them. The rest say what happens to values the conversion cannot keep
+        where they were.
+      required: [campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut, tooLarge]
+      properties:
+        campaigns:
+          type: integer
+        characters:
+          type: integer
+        characterTemplates:
+          type: integer
+        creatureTemplates:
+          type: integer
+          description: Creature templates whose row names the package, or whose stat block is labelled with it.
+        tokenTemplates:
+          type: integer
+          description: Token templates whose stat block is labelled with the package.
+        tokens:
+          type: integer
+          description: Tokens on any map, in any campaign, whose stat block is labelled with the package.
+        gmOnlyToNotes:
+          type: integer
+          description: Parts for the GM alone that hold a value, on characters in a campaign; each goes to a personal note of that campaign's GM.
+        gmOnlyDropped:
+          type: integer
+          description: Parts for the GM alone that hold a value, on characters in no campaign and on character templates; these are deleted.
+        creatureValuesCut:
+          type: integer
+          description: Creatures, token templates and tokens whose stat block cannot hold all their values, which are written past the notes into further traits named Values (part 2) and on; only past 50 traits or 64 KB is anything cut.
+        tooLarge:
+          type: integer
+          description: Characters and character templates holding more than a Flexible sheet can, within its 100 sections and the 1 MB (less 16 KB) a save of it may send; while there is one, nothing is removed.
 
     ListedGameSystem:
       type: object

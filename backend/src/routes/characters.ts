@@ -27,6 +27,7 @@ import {
 import { resendInitiative } from '../websocket/handlers/initiative';
 import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
+import { flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { cutText } from '../utils/cutText';
 import { readTokens, toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
@@ -38,7 +39,7 @@ import { getCharacterTemplate } from '../utils/character-templates';
 import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templates';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { heldPackage, systemEntry, systemIsOffered } from '../game-systems/registry';
-import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
+import { DRAWN_ON_AN_EARLIER_SYSTEM, GAME_SYSTEM_CHANGED, GameSystemChanged, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 
@@ -288,8 +289,10 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       sheetData = validationResult.data;
     } else if (data !== undefined) {
       // A Flexible sheet, checked as sent: the identity step above would turn
-      // a string or a list into an object before it could be refused.
-      const flexible = validateFlexibleSheet(data);
+      // a string or a list into an object before it could be refused. A
+      // record of a conversion is written by the server alone, so what the
+      // request holds there is left out before it is checked.
+      const flexible = validateFlexibleSheet(flexibleWithoutRecord(data));
       if (!flexible.success) {
         return res.status(400).json({
           error: 'Validation Error',
@@ -651,7 +654,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
         message: parsed.error.issues[0]?.message ?? 'Invalid character data',
       });
     }
-    const { name, data, tokenImageUrl, gameSystem, updatedAt: loadedAt } = parsed.data;
+    const { name, data, tokenImageUrl, gameSystem, systemChecksum, updatedAt: loadedAt } = parsed.data;
 
     // Find character first to check authorization
     const character = await prisma.character.findUnique({
@@ -701,14 +704,21 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       });
     }
 
-    // Prevent changing gameSystem after creation. Checked after the permission
-    // check, so the answer tells a stranger nothing about the character.
-    if (gameSystem !== undefined && gameSystem !== character.gameSystem) {
+    // A save names the game system its sheet was drawn on, and for a package
+    // the version of the definition. Checked after the permission check, so
+    // the answer tells a stranger nothing about the character. A sheet drawn
+    // before an administrator removed or updated its package is answered as
+    // such, for the page to carry its changes over or open the sheet again;
+    // naming a system the character was never on is a change of system,
+    // which no save makes. The version matters only to a sheet sent.
+    const drawn = drawnOn(character, gameSystem, data === undefined ? undefined : systemChecksum);
+    if (drawn === 'anotherSystem') {
       return res.status(400).json({
         error: 'Bad Request',
         message: 'Cannot change game system after character creation. Create a new character instead.',
       });
     }
+    if (drawn === 'earlier') return res.status(409).json(DRAWN_ON_AN_EARLIER_SYSTEM);
 
     // A sheet the server cannot read is not replaced, by the GM either. The
     // name and the picture are the row's own and may still change.
@@ -738,7 +748,10 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     // A Horror d100 sheet in the shape before 1.7.0, from a tab opened
     // before the upgrade or a script, is converted to the rebuilt sheet first.
     let sheetData: unknown = data;
-    const sent = conversion?.asSent(data) ?? data;
+    // A Flexible sheet's record of a conversion is the server's: what the
+    // request holds there is left out before the sheet is checked, and the
+    // stored one put back below.
+    const sent = conversion?.asSent(data) ?? (sheetSystem === null ? flexibleWithoutRecord(data) : data);
     if (data !== undefined) {
       const validationResult = validateStoredSheet(sheetSystem, migrateLegacySheetFields(sheetSystem, sent));
       if (!validationResult.success) {
@@ -761,11 +774,15 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     // A save by anyone but the GM keeps the GM's Notes as stored,
     // whatever it sent for them.
     const keepsGmNotes = data !== undefined && !isGm && hasGmNotes(character.gameSystem);
-    // Every save keeps the stored conversion record, and a package sheet's
-    // record of values no longer on the sheet, whoever saves and whatever the
-    // request sent for it, and writes none the stored sheet does not have.
+    // Every save keeps the stored conversion record (an older version's,
+    // legacy/sheetConversion.ts, or a Flexible sheet's from a removed game
+    // system package, game-systems/packageConversion.ts), and a package
+    // sheet's record of values no longer on the sheet, whoever saves and
+    // whatever the request sent for it, and writes none the stored sheet does
+    // not have.
     const sheetToStore = (storedData: Prisma.JsonValue) => {
-      const withRecord = conversion?.keepingRecord(sheetData, storedData) ?? sheetData;
+      const withRecord = conversion?.keepingRecord(sheetData, storedData)
+        ?? (sheetSystem === null ? flexibleKeepingRecord(sheetData, storedData) : sheetData);
       const withNotes = keepsGmNotes ? sheetKeepingGmNotes(character.gameSystem, withRecord, storedData) : withRecord;
       return isPackageSheet ? sheetKeepingRetired(withNotes, storedData) : withNotes;
     };
@@ -801,6 +818,11 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     }
 
     const withCampaign = { campaign: { select: { id: true, name: true } } } as const;
+    // Each write is made only while the character is on the game system its
+    // sheet was checked against: an administrator removing the system
+    // converts it to a Flexible sheet, and a save of the old sheet that
+    // reached the write after that is refused, as a stale one is.
+    const stillOnSystem = { id, gameSystem: character.gameSystem };
     let updatedCharacter;
     if (loadedAt !== undefined) {
       // Saved only if the character is still the version the caller loaded.
@@ -809,14 +831,13 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       // put the old number back on its next save.
       const count = await prisma.$transaction(async (tx) => {
         const written = await tx.character.updateMany({
-          where: { id, updatedAt: new Date(loadedAt) },
+          where: { ...stillOnSystem, updatedAt: new Date(loadedAt) },
           data: updateData,
         });
         if (written.count > 0 && isPackageSheet) await holdToLoadedPackage(tx, entry);
         return written.count;
       });
-      if (count === 0) return characterChanged(res);
-      updatedCharacter = await prisma.character.findUniqueOrThrow({ where: { id }, include: withCampaign });
+      updatedCharacter = count === 0 ? null : await prisma.character.findUniqueOrThrow({ where: { id }, include: withCampaign });
     } else if (keepsGmNotes || isPackageSheet || (data !== undefined && conversion !== null)) {
       // Saved whatever changed in between, so the GM's notes and the records
       // kept are the ones stored at the moment of the write, under the row's
@@ -824,7 +845,8 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       // its package landing after the read above is not put back.
       updatedCharacter = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
-        const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true } });
+        const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
+        if (fresh.gameSystem !== character.gameSystem) return null;
         const written = await tx.character.update({
           where: { id },
           data: data === undefined ? updateData : { ...updateData, data: toJson(sheetToStore(fresh.data)) },
@@ -834,12 +856,10 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
         return written;
       });
     } else {
-      updatedCharacter = await prisma.character.update({
-        where: { id },
-        data: updateData,
-        include: withCampaign,
-      });
+      const { count } = await prisma.character.updateMany({ where: stillOnSystem, data: updateData });
+      updatedCharacter = count === 0 ? null : await prisma.character.findUniqueOrThrow({ where: { id }, include: withCampaign });
     }
+    if (updatedCharacter === null) return characterChanged(res);
 
     // A map token stores its own COPY of the character's image, taken when it
     // was placed — there is no Token table, tokens live as JSON on the map. So
@@ -1048,11 +1068,17 @@ router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRe
       || (isGm && character.campaignId !== null && (await ownerStillIn(character.userId, character.campaignId))));
     if (!mayDiscard) return res.status(404).json(RETIRED_NOT_KEPT);
     if (sheetUnavailable(character.gameSystem)) return systemNotAvailable(res);
+    // Only a package's sheet keeps values no longer on it. A Flexible sheet,
+    // one converted from a removed package among them, may hold a key of the
+    // same name as a key of its own, which is not discarded here.
+    if (systemEntry(character.gameSystem).kind !== 'package') return res.status(404).json(RETIRED_NOT_KEPT);
 
     const withCampaign = { campaign: { select: { id: true, name: true } } } as const;
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
-      const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true } });
+      const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
+      // Converted meanwhile by the removal of its package: nothing is kept any more.
+      if (fresh.gameSystem !== character.gameSystem) return null;
       const discarded = sheetWithoutRetiredEntry(fresh.data, partId, isGm);
       if (!discarded.found) return null;
       return tx.character.update({ where: { id }, data: { data: toJson(discarded.sheet) }, include: withCampaign });

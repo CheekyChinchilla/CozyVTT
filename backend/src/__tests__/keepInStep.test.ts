@@ -486,6 +486,20 @@ describe('campaign.settings.updated, which the server sends and the client reads
   });
 });
 
+describe('gameSystem.changed, which the server sends and the client reads', () => {
+  const client = read('frontend/src/types/index.ts');
+  const server = read('backend/src/routes/adminGameSystems.ts');
+
+  it('has the same fields on both sides', () => {
+    expect(interfaceFields(client, 'GameSystemChangedBroadcast')).toEqual(interfaceFields(server, 'GameSystemChangedBroadcast'));
+  });
+
+  it('names the same changes on both sides', () => {
+    const line = (source: string) => /export type GameSystemChange = .*;/.exec(source)?.[0] ?? 'missing';
+    expect(line(client)).toBe(line(server));
+  });
+});
+
 describe('chat.message, which the client sends and the server checks', () => {
   const fields = interfaceFields(read('frontend/src/types/index.ts'), 'ChatMessageEvent');
 
@@ -1507,6 +1521,11 @@ describe('what the administrator\'s game system routes answer, as the server wri
     expect(interfaceFields(client, name)).toEqual(interfaceFields(read('backend/src/services/retiredSheetValues.ts'), name));
   });
 
+  it.each(['RemovalCounts', 'RemovalPreview'])('%s, what a removal counts, has the same fields on both sides', (name) => {
+    const removal = read('backend/src/services/gameSystemRemoval.ts');
+    expect(interfaceFields(client, name)).toEqual(interfaceFields(name === 'RemovalCounts' ? removal : service, name));
+  });
+
   it('has the same kinds of change to a part, each with the same fields', () => {
     const members = (source: string) => {
       const m = /export type StoredShapeChange =([\s\S]*?\});\n/.exec(source);
@@ -1787,13 +1806,14 @@ describe('the Universal VTT import\'s longest wait', () => {
   });
 });
 
-describe('an update or a restore of a game system package', () => {
+describe('an update, a restore or a removal of a game system package', () => {
   const UPDATE = '/api/admin/game-systems/brine-and-bellows';
 
   it('ends, waiting for a connection included, at least ten seconds before nginx stops waiting for the answer', () => {
     const proxy = proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), UPDATE));
     expect(REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + 10_000).toBeLessThanOrEqual(proxy);
-    expect(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), `${UPDATE}/restore`))).toBe(proxy);
+    // The removal is sent to the update's address, and its counts are read in a transaction of the same time.
+    for (const also of [`${UPDATE}/restore`, `${UPDATE}/removal`]) expect(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), also))).toBe(proxy);
   });
 
   it('names the proxy\'s time as the bundled nginx gives it', () => {

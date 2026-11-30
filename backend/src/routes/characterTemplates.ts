@@ -29,8 +29,9 @@ import {
   sheetWithoutPlayerName,
 } from '../validators/game-systems';
 import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
+import { flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
-import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
+import { DRAWN_ON_AN_EARLIER_SYSTEM, GAME_SYSTEM_CHANGED, GameSystemChanged, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 import { RETIRED_NOT_KEPT, RETIRED_PART_REFUSED } from './characters';
@@ -211,7 +212,10 @@ function validateSheet(
   data: unknown
 ): { ok: true; data: unknown } | { ok: false; message: string; issues?: unknown[] } {
   if (gameSystem === null || gameSystem === undefined) {
-    const flexible = validateFlexibleSheet(data === undefined ? {} : data);
+    // A record of a conversion is written by the server alone, so what the
+    // request holds there is left out before it is checked; an update puts
+    // back the stored one.
+    const flexible = validateFlexibleSheet(flexibleWithoutRecord(data === undefined ? {} : data));
     if (flexible.success) return { ok: true, data: flexible.data };
     return {
       ok: false,
@@ -428,6 +432,14 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       });
     }
 
+    // A save drawn on a game system or a version the template is no longer
+    // on, or naming one it was never on, is answered as a character's is.
+    const drawn = drawnOn(existing, data.gameSystem, data.data === undefined ? undefined : data.systemChecksum);
+    if (drawn === 'anotherSystem') {
+      return res.status(400).json({ error: 'Bad Request', message: 'Cannot change the game system of a template. Create a new template instead.' });
+    }
+    if (drawn === 'earlier') return res.status(409).json(DRAWN_ON_AN_EARLIER_SYSTEM);
+
     // A save of a version that has changed since it was loaded is answered
     // as one before its sheet is checked, as a character's is. The write
     // checks the version again.
@@ -456,7 +468,8 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
           validationErrors: sheet.issues,
         });
       }
-      sheetData = entry.sheetConversion?.keepingRecord(sheet.data, existing.data) ?? sheet.data;
+      sheetData = entry.sheetConversion?.keepingRecord(sheet.data, existing.data)
+        ?? (existing.gameSystem === null ? flexibleKeepingRecord(sheet.data, existing.data) : sheet.data);
     }
     /** The sheet stored with the record of the row as it is at the write. */
     const sheetToStore = (stored: Prisma.JsonValue): unknown => (isPackageSheet ? sheetKeepingRetired(sheetData, stored) : sheetData);
@@ -477,6 +490,10 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       ...(imageUrl !== undefined && { tokenImageUrl: imageUrl }),
     };
     const include = { createdBy: { select: AUTHOR_SELECT } } as const;
+    // Written only while the template is on the game system its sheet was
+    // checked against: one an administrator converted meanwhile, removing
+    // its game system, is not overwritten with the old sheet.
+    const stillOnSystem = { id: req.params.id, gameSystem: existing.gameSystem };
 
     const loadedAt = data.updatedAt;
     if (loadedAt !== undefined) {
@@ -486,7 +503,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       // people editing a template put back everything the earlier one saved.
       const count = await prisma.$transaction(async (tx) => {
         const written = await tx.characterTemplate.updateMany({
-          where: { id: req.params.id, updatedAt: new Date(loadedAt) },
+          where: { ...stillOnSystem, updatedAt: new Date(loadedAt) },
           data: changes,
         });
         if (written.count > 0 && isPackageSheet) await holdToLoadedPackage(tx, entry);
@@ -498,19 +515,22 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
 
     if (isPackageSheet) {
       // The record as the row holds it at the write, under the row's lock:
-      // an update of the package landing after the read above is not put back.
+      // an update of the package landing after the read above is not put
+      // back, and a template converted meanwhile is not written over.
       const updated = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${req.params.id} FOR UPDATE`;
-        const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, select: { data: true } });
+        const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, select: { data: true, gameSystem: true } });
+        if (fresh.gameSystem !== existing.gameSystem) return null;
         const written = await tx.characterTemplate.update({ where: { id: req.params.id }, data: { ...changes, data: toJson(sheetToStore(fresh.data)) }, include });
         await holdToLoadedPackage(tx, entry);
         return written;
       });
-      return res.json(servedTemplate(updated));
+      return updated === null ? res.status(409).json(TEMPLATE_CHANGED) : res.json(servedTemplate(updated));
     }
 
-    const updated = await prisma.characterTemplate.update({ where: { id: req.params.id }, data: changes, include });
-    return res.json(servedTemplate(updated));
+    const { count } = await prisma.characterTemplate.updateMany({ where: stillOnSystem, data: changes });
+    if (count === 0) return res.status(409).json(TEMPLATE_CHANGED);
+    return res.json(servedTemplate(await prisma.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, include })));
   } catch (error) {
     if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     logger.error('Error updating character template', { err: error });
@@ -539,10 +559,13 @@ router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRe
     if (sheetUnavailable(existing.gameSystem)) {
       return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
     }
+    // Only a package's sheet keeps values no longer on it, as for a character.
+    if (systemEntry(existing.gameSystem).kind !== 'package') return res.status(404).json(RETIRED_NOT_KEPT);
     const include = { createdBy: { select: AUTHOR_SELECT } } as const;
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${id} FOR UPDATE`;
-      const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id }, select: { data: true } });
+      const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
+      if (fresh.gameSystem !== existing.gameSystem) return null;
       const discarded = sheetWithoutRetiredEntry(fresh.data, partId, true);
       if (!discarded.found) return null;
       return tx.characterTemplate.update({ where: { id }, data: { data: toJson(discarded.sheet) }, include });

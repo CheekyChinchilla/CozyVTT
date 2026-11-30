@@ -25,7 +25,7 @@ import { isSupportedOrNoSystem } from '@/constants/game-systems';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
-import { isStaleCharacterSave } from '@/utils/staleCharacter';
+import { isOutdatedSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from '@/components/character/StaleSaveDialog';
 import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
 import { discardKeepsForm, packageStaleSaveKeys } from '@/components/character-sheets/package/staleSaveKeys';
@@ -139,12 +139,15 @@ export default function CharacterEditorPage() {
   // ============================================
 
   const handleSave = useCallback(
-    async (data: CharacterData, doShowToast = true, tokenImageUrl?: string) => {
+    async (data: CharacterData, doShowToast = true, tokenImageUrl?: string, systemChecksum?: string) => {
       if (!character) return;
       const editingFrom = editingFromRef.current ?? character;
       // Only a newly uploaded picture. Sending back the one this page loaded
       // would put it back if it had been changed since.
       const picture = tokenImageUrl !== undefined ? { tokenImageUrl } : {};
+      // What the sheet was drawn on: its game system, and for a package the
+      // checksum of the definition, which its sheet passes.
+      const { gameSystem } = character;
 
       try {
         setSaving(true);
@@ -165,27 +168,33 @@ export default function CharacterEditorPage() {
             // The version the sheet was opened on, so a save made after the
             // character changed elsewhere is refused and cannot undo that change.
             updatedAt: editingFrom.updatedAt,
+            gameSystem,
+            systemChecksum,
             ...picture,
           });
         } catch (err: unknown) {
           // This page has no live connection, so hit points changed at the
-          // table since it opened make its save stale. The editor stays as it
-          // is, the user's changes are carried onto the newest version, and
-          // that is saved once they say so.
-          if (!isStaleCharacterSave(err)) throw err;
+          // table since it opened make its save stale, as an administrator
+          // updating its game system does. The editor stays as it is, the
+          // user's changes are carried onto the newest version, and that is
+          // saved once they say so.
+          if (!isOutdatedSave(err)) throw err;
           const stored = await reapplyStaleSave({
             opened: editingFrom.data,
             edited: data,
             withNewPicture: tokenImageUrl !== undefined,
-            labels: sheetPathLabels(character.gameSystem),
-            sheetKeys: packageStaleSaveKeys(character.gameSystem),
+            gameSystem,
+            labels: sheetPathLabels(gameSystem),
+            sheetKeys: packageStaleSaveKeys(gameSystem),
             fetchLatest: () => characterService.getCharacter(character.id),
             onLatest: (latest) => {
               setCharacter(latest);
               storeCharacterInList(queryClient, latest);
             },
-            save: (merged, updatedAt) =>
-              characterService.updateCharacter(character.id, { data: merged, updatedAt, ...picture }),
+            save: (merged, updatedAt, systemVersion) =>
+              characterService.updateCharacter(character.id, {
+                data: merged, updatedAt, gameSystem, systemChecksum: systemVersion ?? systemChecksum, ...picture,
+              }),
           });
           if (!stored) throw err;
           updated = stored;
@@ -220,7 +229,7 @@ export default function CharacterEditorPage() {
         }
 
         // The user chose to keep editing; the dialog has said why.
-        if (isStaleCharacterSave(err)) throw err;
+        if (isOutdatedSave(err)) throw err;
 
         // Said in a toast, and thrown on so the sheet stays in edit mode with
         // everything typed into it. This used to set the page's load error,
@@ -268,10 +277,10 @@ export default function CharacterEditorPage() {
   // ============================================
 
   const handleSheetSave = useCallback(
-    async (data: CharacterData, showToast?: boolean, tokenImageUrl?: string) => {
+    async (data: CharacterData, showToast?: boolean, tokenImageUrl?: string, systemChecksum?: string) => {
       // Save immediately when user clicks save in character sheet
       // Pass tokenImageUrl through so token images are persisted
-      await handleSave(data, showToast ?? true, tokenImageUrl);
+      await handleSave(data, showToast ?? true, tokenImageUrl, systemChecksum);
     },
     [handleSave]
   );

@@ -30,7 +30,8 @@
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Save, Upload, User, X } from 'lucide-react';
-import type { Character, CharacterData } from '@/types';
+import type { Character } from '@/types';
+import type { SheetSave } from '../types';
 import type { PackageSystemEntry } from '@/game-systems/entry';
 import type { PackageSection, SystemPackage } from '@/utils/rules/packageDefinition';
 import type { PackageSheet } from '@/utils/rules/packageSheet';
@@ -53,7 +54,7 @@ interface PackageSheetEditorProps {
   character: Character;
   /** The entry of the character's game system, with its definition held. */
   entry: PackageSystemEntry;
-  onSave: (data: CharacterData, showToast?: boolean, tokenImageUrl?: string) => Promise<void>;
+  onSave: SheetSave;
   onCancel: () => void;
   /** Told whenever the sheet gains or loses unsaved changes. */
   onDirtyChange?: (dirty: boolean) => void;
@@ -202,7 +203,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
       }
 
       // What the editor holds is what is sent, but never a key it does not send.
-      await onSave(sheetSent(definition, savedSheet, shown), true, newTokenImageUrl);
+      await onSave(sheetSent(definition, savedSheet, shown), true, newTokenImageUrl, entry.checksum);
 
       // A picture that went up with this save is on the character now. Leave
       // the editor only if nothing else was changed while the save was in

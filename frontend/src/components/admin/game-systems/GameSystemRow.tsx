@@ -3,8 +3,10 @@
  * licence, and how many campaigns, characters, templates and creatures are
  * on it. A system CozyVTT ships is marked as part of CozyVTT and has no
  * controls. A package has Disable or Enable, Update, Restore version X once
- * an update has replaced a version, and Remove, which is offered only while
- * nothing is on it.
+ * an update has replaced a version, and Remove. Remove first asks the
+ * server what is on the package: one nothing is on is removed after a plain
+ * question, one that something is on only after the administrator types its
+ * id (RemovalDialog), and its conversion is the server's.
  *
  * A package's name, authors, licence and description are its author's text,
  * shown as text or in a control's accessible name.
@@ -17,13 +19,12 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useToast } from '@/contexts/ToastContext';
 import { adminService } from '@/services/admin.service';
 import { gameSystemName } from '@/constants/game-systems';
-import type { AdminGameSystem, GameSystemCounts } from '@/types/adminGameSystems';
+import type { AdminGameSystem, RemovalPreview } from '@/types/adminGameSystems';
 import { readRefusal, type GameSystemRefusal } from './answers';
 import { PackageFilePanel, listIsStale } from './PackageFilePanel';
 import { COUNT_LABELS, RefusalNotice } from './RefusalNotice';
 import { RestorePanel } from './RestorePanel';
-
-const nothingOn = (counts: GameSystemCounts) => COUNT_LABELS.every(([key]) => counts[key] === 0);
+import { RemovalDialog } from './RemovalDialog';
 
 function Detail({ label, value }: { label: string; value: string }) {
   return (
@@ -34,13 +35,21 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function GameSystemRow({ system, onChanged }: { system: AdminGameSystem; onChanged: (id: string) => void }) {
+interface GameSystemRowProps {
+  system: AdminGameSystem;
+  onChanged: (id: string) => void;
+  /** Opens the Admin Panel's Backups tab, which the removal's confirmation offers. */
+  onOpenBackups?: () => void;
+}
+
+export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRowProps) {
   const { showToast } = useToast();
-  const [busy, setBusy] = useState<'enable' | 'remove' | null>(null);
+  const [busy, setBusy] = useState<'enable' | 'counting' | 'remove' | null>(null);
   const [refusal, setRefusal] = useState<GameSystemRefusal | null>(null);
   const [updating, setUpdating] = useState(false);
   const [restoring, setRestoring] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
+  /** What the server said is on the package, while its removal is being confirmed. */
+  const [removal, setRemoval] = useState<RemovalPreview | null>(null);
   const name = system.builtIn ? gameSystemName(system.id) : system.name ?? system.id;
 
   const setEnabled = async (enabled: boolean) => {
@@ -58,20 +67,42 @@ export function GameSystemRow({ system, onChanged }: { system: AdminGameSystem; 
     }
   };
 
-  const remove = async () => {
-    setConfirmRemove(false);
+  /** Asks the server what is on the package, then asks the administrator. */
+  const askToRemove = async () => {
     setRefusal(null);
-    setBusy('remove');
+    setBusy('counting');
     try {
-      await adminService.removeGameSystem(system.id);
-      showToast('Game system removed', 'success');
-      onChanged(system.id);
+      setRemoval(await adminService.gameSystemRemoval(system.id));
     } catch (err) {
-      setRefusal(readRefusal(err, 'Failed to remove the game system'));
+      setRefusal(readRefusal(err, 'Failed to count what is on the game system'));
       if (listIsStale(err)) onChanged(system.id);
     } finally {
       setBusy(null);
     }
+  };
+
+  const remove = async () => {
+    if (removal === null) return;
+    const convert = removal.inUse;
+    setRefusal(null);
+    setBusy('remove');
+    try {
+      await (convert ? adminService.removeGameSystem(system.id, system.id) : adminService.removeGameSystem(system.id));
+      setRemoval(null);
+      showToast(convert ? 'Game system removed, and what was on it converted' : 'Game system removed', 'success');
+      onChanged(system.id);
+    } catch (err) {
+      setRemoval(null);
+      setRefusal(readRefusal(err, 'Failed to remove the game system'));
+      onChanged(system.id);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const openBackups = onOpenBackups === undefined ? undefined : () => {
+    setRemoval(null);
+    onOpenBackups();
   };
 
   return (
@@ -135,19 +166,15 @@ export function GameSystemRow({ system, onChanged }: { system: AdminGameSystem; 
               {`Restore version ${system.previousVersion}`}
             </Button>
           )}
-          {nothingOn(system.counts) ? (
-            <Button
-              onClick={() => setConfirmRemove(true)}
-              disabled={busy !== null}
-              aria-label={`Remove ${name}`}
-              variant="danger" className="flex items-center gap-1.5 text-xs py-1 px-2"
-            >
-              {busy === 'remove' ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Trash2 className="w-3 h-3" aria-hidden="true" />}
-              Remove
-            </Button>
-          ) : (
-            <span className="text-xs text-warm-gray">Remove is offered once no campaign, character, template or creature is on it.</span>
-          )}
+          <Button
+            onClick={() => { void askToRemove(); }}
+            disabled={busy !== null}
+            aria-label={`Remove ${name}`}
+            variant="danger" className="flex items-center gap-1.5 text-xs py-1 px-2"
+          >
+            {busy === 'counting' || busy === 'remove' ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Trash2 className="w-3 h-3" aria-hidden="true" />}
+            Remove
+          </Button>
         </div>
       )}
 
@@ -168,13 +195,25 @@ export function GameSystemRow({ system, onChanged }: { system: AdminGameSystem; 
       )}
 
       <ConfirmDialog
-        isOpen={confirmRemove}
+        isOpen={removal !== null && !removal.inUse}
         title="Remove game system"
         message={`${name} is removed from this server. Nothing is on it, so no campaign, character, template or creature changes. Its file can be imported again later.`}
         confirmLabel="Remove"
+        isLoading={busy === 'remove'}
         onConfirm={() => { void remove(); }}
-        onCancel={() => setConfirmRemove(false)}
+        onCancel={() => setRemoval(null)}
       />
+      {removal !== null && removal.inUse && (
+        <RemovalDialog
+          name={name}
+          id={system.id}
+          preview={removal}
+          busy={busy === 'remove'}
+          onConfirm={() => { void remove(); }}
+          onCancel={() => setRemoval(null)}
+          onOpenBackups={openBackups}
+        />
+      )}
     </li>
   );
 }

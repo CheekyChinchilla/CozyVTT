@@ -8,6 +8,7 @@ import {
   useContext,
   useState,
   useEffect,
+  useEffectEvent,
   useCallback,
   useMemo,
   useRef,
@@ -18,7 +19,9 @@ import campaignService from '@/services/campaign.service';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGameStore } from '@/stores/gameStore';
-import type { Campaign, CampaignRole, CampaignStatus, CampaignMap, VibeSettings, CharacterHpUpdatedBroadcast, GmTransferredBroadcast, MemberRoleChangedBroadcast, VibeSettingsUpdatedBroadcast, CampaignSettingsUpdatedBroadcast } from '@/types';
+import type { Campaign, CampaignRole, CampaignStatus, CampaignMap, VibeSettings, CharacterHpUpdatedBroadcast, GmTransferredBroadcast, MemberRoleChangedBroadcast, VibeSettingsUpdatedBroadcast, CampaignSettingsUpdatedBroadcast, GameSystemChangedBroadcast } from '@/types';
+import { queryClient } from '@/lib/queryClient';
+import { refetchGameSystems } from '@/hooks/queries';
 import socketClient from '@/services/socket';
 import { apiErrorMessage, apiErrorStatus, errorSummary } from '@/utils/errors';
 import { withMemberRole } from '@/utils/campaignRoles';
@@ -680,6 +683,37 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
       socketClient.off('vibe.settings.updated', handleVibeSettings);
     };
   }, [updateVibeSettings]);
+
+  // An administrator changed the game system package the campaign is on,
+  // or was on: removing it converts the campaign's characters to Flexible
+  // sheets and takes its creatures off it. The page reads again what the
+  // package decided: the list of game systems and the package's definition,
+  // the campaign with its game system and characters, and the map on screen
+  // (a map being prepared as well as the table's), so no token or character
+  // keeps what the page loaded.
+  const followSystemChange = useEffectEvent((change: GameSystemChangedBroadcast) => {
+    void refetchGameSystems(queryClient, change.gameSystem);
+    void refreshCurrentMap();
+    rereadCampaign(change.campaignId)
+      .then((fresh) => {
+        if (!fresh) return;
+        setCampaign((prev) => (prev && prev.id === fresh.id
+          ? { ...prev, gameSystem: fresh.gameSystem, memberships: fresh.memberships, characters: fresh.characters ?? prev.characters }
+          : prev));
+      })
+      .catch((err: unknown) => console.error('[CampaignContext] Failed to read the campaign again after its game system changed:', errorSummary(err)));
+  });
+
+  useEffect(() => {
+    const handleSystemChanged = (data: GameSystemChangedBroadcast) => {
+      if (shownCampaignId.current !== data?.campaignId) return;
+      followSystemChange(data);
+    };
+    socketClient.on('gameSystem.changed', handleSystemChanged);
+    return () => {
+      socketClient.off('gameSystem.changed', handleSystemChanged);
+    };
+  }, []);
 
   // The GM saved Campaign Settings. A player at the table takes them without a
   // reload: the chat box's cooldown, the campaign's name and description, and

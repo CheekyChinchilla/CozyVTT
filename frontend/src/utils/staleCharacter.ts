@@ -13,6 +13,12 @@
  * made on it, and nothing was saved. It is no stale save, and nothing is
  * carried over: the page shows the server's message and fetches the systems
  * again (`refetchGameSystemsAfterRefusal` in hooks/queries).
+ *
+ * A save of a sheet answered GAME_SYSTEM_CHANGED was drawn on a package
+ * removed or updated since the editor opened it. The editors take it as
+ * they take a stale save (`isOutdatedSave`): the newest version is fetched,
+ * and the changes are carried onto it when it is still on the same game
+ * system, or the editor says the system changed and saves nothing.
  */
 
 import { apiErrorCode, apiErrorStatus } from './errors';
@@ -27,4 +33,9 @@ export function isGameSystemChanged(err: unknown): boolean {
 
 export function isStaleCharacterSave(err: unknown): boolean {
   return apiErrorStatus(err) === 409 && !isGameSystemChanged(err);
+}
+
+/** Whether a save of a sheet was refused for being made from an older version of the sheet, or of its game system. */
+export function isOutdatedSave(err: unknown): boolean {
+  return isStaleCharacterSave(err) || isGameSystemChanged(err);
 }

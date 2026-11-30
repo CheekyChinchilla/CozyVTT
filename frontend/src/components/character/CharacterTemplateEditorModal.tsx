@@ -22,7 +22,7 @@ import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import { Input, Textarea } from '@/components/ui/Input';
 import { CharacterSheetRouter } from '@/components/character-sheets/CharacterSheetRouter';
-import { isStaleCharacterSave } from '@/utils/staleCharacter';
+import { isOutdatedSave, isStaleCharacterSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
 import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
 import { discardKeepsForm, packageStaleSaveKeys } from '@/components/character-sheets/package/staleSaveKeys';
@@ -157,26 +157,32 @@ export default function CharacterTemplateEditorModal({
    * edits; caught here, the sheet took it as saved, went back to its view of
    * the unchanged template and lost them.
    */
-  const handleSheetSave = async (data: CharacterData, _showToast?: boolean, tokenImageUrl?: string) => {
+  const handleSheetSave = async (data: CharacterData, _showToast?: boolean, tokenImageUrl?: string, systemChecksum?: string) => {
     let saved: CharacterTemplate;
     let carriedOver = false;
+    // What the sheet was drawn on: its game system, and for a package the
+    // checksum of the definition, which its sheet passes.
+    const { gameSystem } = template;
     try {
       try {
-        saved = await api.updateCharacterTemplate(template.id, { data, updatedAt: loadedAt });
+        saved = await api.updateCharacterTemplate(template.id, { data, updatedAt: loadedAt, gameSystem, systemChecksum });
       } catch (error) {
-        // Saving over someone else's newer version would undo it. The sheet
+        // Saving over someone else's newer version, or one of the game
+        // system the sheet was not drawn with, would undo it. The sheet
         // stays in its editor, the changes are carried onto the newest
         // version, and that is saved once the user says so.
-        if (!isStaleCharacterSave(error)) throw error;
+        if (!isOutdatedSave(error)) throw error;
         const stored = await staleSave.reapply({
           opened: openedSheetRef.current,
           edited: data,
           withNewPicture: false,
           subject: 'template',
-          labels: sheetPathLabels(template.gameSystem),
-          sheetKeys: packageStaleSaveKeys(template.gameSystem),
+          gameSystem,
+          labels: sheetPathLabels(gameSystem),
+          sheetKeys: packageStaleSaveKeys(gameSystem),
           fetchLatest: () => api.getCharacterTemplate(template.id),
-          save: (merged, updatedAt) => api.updateCharacterTemplate(template.id, { data: merged, updatedAt }),
+          save: (merged, updatedAt, systemVersion) =>
+            api.updateCharacterTemplate(template.id, { data: merged, updatedAt, gameSystem, systemChecksum: systemVersion ?? systemChecksum }),
         });
         if (!stored) throw error;
         saved = stored;
@@ -184,7 +190,7 @@ export default function CharacterTemplateEditorModal({
       }
     } catch (err) {
       // The user chose to keep editing; the dialog has said why.
-      if (isStaleCharacterSave(err)) throw err;
+      if (isOutdatedSave(err)) throw err;
       // Name each box the server refused, as the character editors do, so
       // whoever is over a limit knows what to shorten.
       showToast(

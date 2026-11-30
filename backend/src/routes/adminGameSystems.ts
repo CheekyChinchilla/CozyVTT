@@ -23,15 +23,22 @@ import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipa
 import { oneAtATime } from '../utils/oneAtATime';
 import { isBuiltInSystemId } from '../utils/rules/systemRules';
 import { PACKAGE_ID_PATTERN, PACKAGE_MAX_BYTES } from '../validators/game-systems/sheetLimits';
-import { SetGameSystemEnabledSchema, SET_GAME_SYSTEM_ENABLED_MESSAGE } from '../validators/installedGameSystems';
+import {
+  RemoveGameSystemSchema, REMOVE_GAME_SYSTEM_MESSAGE, SetGameSystemEnabledSchema, SET_GAME_SYSTEM_ENABLED_MESSAGE,
+} from '../validators/installedGameSystems';
 import { packageTooLarge, type PackageIssue } from '../validators/systemPackage/read';
 import {
-  compareWithInstalled, findGameSystem, importGameSystem, listGameSystems, previousOf, readPackageFile, removeGameSystem, restoreGameSystem,
-  setGameSystemEnabled, updateGameSystem, type AcceptedPackage, type PackageFileResult, type PackageVersion, type RestoreRefusal, type UpdateOutcome,
+  campaignsOn, compareWithInstalled, findGameSystem, importGameSystem, listGameSystems, previewRemoval, previousOf, readPackageFile, removeGameSystem,
+  restoreGameSystem, setGameSystemEnabled, updateGameSystem, type AcceptedPackage, type PackageFileResult, type PackageVersion, type RestoreRefusal,
+  type UpdateOutcome,
 } from '../services/installedGameSystems';
+import type { ConvertedCampaign } from '../services/gameSystemRemoval';
 import type { UpdateRefusal } from '../services/installedGameSystems';
 import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import { writeAdminLog } from '../services/systemLog';
+import { broadcastToCampaign } from '../websocket/utils';
+import type { CampaignSettingsUpdatedBroadcast } from './campaigns';
+import { errorCode } from '../utils/errors';
 import logger from '../utils/logger';
 
 const router = Router();
@@ -56,6 +63,18 @@ const RESTORE_REFUSED: Record<RestoreRefusal['kind'], { error: string; message: 
   previousUnreadable: { error: 'Conflict', message: 'The earlier version kept for this game system cannot be read, so it cannot be restored. Nothing was changed.' },
 };
 const NO_FILE = { error: 'Validation Error', message: 'Send the package as one file, in a form field called "file".' } as const;
+/** What a removal answers when something is on the system and the administrator has not confirmed with its id. */
+const IN_USE = 'This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.';
+const WRONG_CONFIRM = { error: 'Validation Error', message: 'The id given to confirm the removal is not this game system\'s id. Nothing was removed.' } as const;
+const UNREADABLE = { error: 'Conflict', message: 'The installed package cannot be read, so what is on this game system cannot be converted. Nothing was removed.' } as const;
+const REMOVAL_TIMED_OUT = { error: 'Service Unavailable', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' } as const;
+
+/** What a removal answers while sheets on the system hold more than a Flexible sheet can. */
+function tooLargeMessage(count: number): string {
+  return count === 1
+    ? '1 character or character template on this game system holds more than a Flexible sheet can. Nothing was removed.'
+    : `${count.toLocaleString('en-US')} characters or character templates on this game system hold more than a Flexible sheet can. Nothing was removed.`;
+}
 const NOT_A_PACKAGE = 'This file is not a game system package CozyVTT can read.';
 
 /**
@@ -226,6 +245,7 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
           ...movedContext(retiredValues),
         }
       );
+      await tellCampaignsOn(id, restoring ? 'restored' : 'updated');
       if (restoring) {
         return res.status(200).json({ message: 'Game system restored', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues });
       }
@@ -403,37 +423,153 @@ router.patch('/game-systems/:id', installedPackage, async (req, res) => {
   }
 });
 
+/** What happened to a game system package, as `gameSystem.changed` says. */
+export type GameSystemChange = 'removed' | 'updated' | 'restored';
+
 /**
- * DELETE /api/admin/game-systems/:id
- * Removes a package that no campaign, character, character template or
- * creature names.
+ * `gameSystem.changed`: what happened to the game system package a campaign
+ * is on, or was on until it was removed, sent to that campaign's open
+ * pages, which read again what the package decides (the campaign, its
+ * roster, the map on screen and an open sheet). The frontend declares the
+ * same fields (keepInStep.test.ts).
  */
-router.delete('/game-systems/:id', installedPackage, async (req, res) => {
+export interface GameSystemChangedBroadcast {
+  campaignId: string;
+  /** The package's id. */
+  gameSystem: string;
+  change: GameSystemChange;
+}
+
+/** A campaign whose open pages are told of a change, with its Campaign Settings as stored when the change altered them. */
+interface TableToTell {
+  campaignId: string;
+  settings: CampaignSettingsUpdatedBroadcast | null;
+}
+
+/**
+ * Tells each campaign's open pages what happened to the package
+ * `gameSystem`: its settings first where the change altered them (a removal
+ * leaves the campaign with no game system), then `gameSystem.changed`. The
+ * change stands whatever happens here, so a failure is logged and nothing
+ * else.
+ */
+function tellTables(gameSystem: string, change: GameSystemChange, tables: readonly TableToTell[]): void {
+  for (const { campaignId, settings } of tables) {
+    try {
+      if (settings !== null) broadcastToCampaign(campaignId, 'campaign.settings.updated', settings);
+      const changed: GameSystemChangedBroadcast = { campaignId, gameSystem, change };
+      broadcastToCampaign(campaignId, 'gameSystem.changed', changed);
+    } catch (error) {
+      logger.warn('A campaign was not told at the table of a change to its game system; the change stands', { err: error, campaignId, change });
+    }
+  }
+}
+
+/**
+ * Tells the open pages of every campaign on the package `gameSystem` that
+ * it was updated or restored, which leaves each campaign's settings as
+ * they were. The change stands whatever happens here.
+ */
+async function tellCampaignsOn(gameSystem: string, change: Exclude<GameSystemChange, 'removed'>): Promise<void> {
+  let campaigns: string[];
+  try {
+    campaigns = await campaignsOn(gameSystem);
+  } catch (error) {
+    logger.warn('The campaigns on a game system were not told at the table of a change to it; the change stands', { err: error, gameSystem, change });
+    return;
+  }
+  tellTables(gameSystem, change, campaigns.map((campaignId) => ({ campaignId, settings: null })));
+}
+
+/** The campaigns a removal took off its package, each with its settings as they now are. */
+function removedFrom(campaigns: readonly ConvertedCampaign[]): TableToTell[] {
+  return campaigns.map((campaign) => ({
+    campaignId: campaign.id,
+    settings: {
+      campaignId: campaign.id,
+      name: campaign.name,
+      description: campaign.description,
+      gameSystem: null,
+      chatCooldownEnabled: campaign.chatCooldownEnabled,
+      chatCooldownSeconds: campaign.chatCooldownSeconds,
+      playersMayDraw: campaign.playersMayDraw,
+    },
+  }));
+}
+
+/**
+ * GET /api/admin/game-systems/:id/removal
+ * What is on a package, and what removing it would do: every count the
+ * confirmation shows. Writes nothing.
+ */
+router.get('/game-systems/:id/removal', installedPackage, async (req, res) => {
   try {
     const id = systemIdOf(req);
     if (id === null) return res.status(404).json(NOT_FOUND);
-
-    const outcome = await removeGameSystem(id);
-    switch (outcome.kind) {
-      case 'notFound':
-        return res.status(404).json(NOT_FOUND);
-      case 'builtIn':
-        return res.status(409).json(BUILT_IN);
-      case 'busy':
-        return res.status(409).json(BUSY);
-      case 'inUse':
-        return res.status(409).json({ error: 'Conflict', message: 'This game system is still in use. Nothing was removed.', counts: outcome.counts });
-      case 'removed':
-        await writeAdminLog(
-          req.session.userId!,
-          `Removed the game system package ${id}, version ${outcome.removed.version}`,
-          'WARNING',
-          logContext(id, outcome.removed)
-        );
-        return res.status(204).send();
-    }
+    const preview = await previewRemoval(id);
+    if (preview === null) return res.status(404).json(NOT_FOUND);
+    return res.status(200).json(preview);
   } catch (error) {
-    return failed(res, 'Error removing a game system', 'Failed to remove the game system', error);
+    if (errorCode(error) === 'P2028') return res.status(503).json({ error: 'Service Unavailable', message: 'Counting what is on this game system took longer than the server allows.' });
+    return failed(res, 'Error counting what is on a game system', 'Failed to count what is on the game system', error);
+  }
+});
+
+/**
+ * DELETE /api/admin/game-systems/:id
+ * Body: { confirmId }, the system's own id, when something is on it.
+ * Removes a package. One nothing is on goes, with no body needed. One that
+ * a campaign, a character, a template, a creature or a token is on is
+ * refused with what is on it, unless confirmId is its id: then everything
+ * on it is converted, in one transaction, and it goes.
+ */
+router.delete('/game-systems/:id', installedPackage, async (req, res) => {
+  const id = systemIdOf(req);
+  if (id === null) return res.status(404).json(NOT_FOUND);
+  const body = RemoveGameSystemSchema.safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: 'Validation Error', message: REMOVE_GAME_SYSTEM_MESSAGE });
+  const { confirmId } = body.data;
+  if (confirmId !== undefined && confirmId !== id) return res.status(400).json(WRONG_CONFIRM);
+
+  let outcome: Awaited<ReturnType<typeof removeGameSystem>>;
+  try {
+    outcome = await removeGameSystem(id, confirmId === id);
+  } catch (error) {
+    // Everything is done in one transaction, which a failure undoes.
+    return failed(res, 'Error removing a game system', 'Failed to remove the game system. Nothing was changed.', error);
+  }
+  switch (outcome.kind) {
+    case 'notFound':
+      return res.status(404).json(NOT_FOUND);
+    case 'builtIn':
+      return res.status(409).json(BUILT_IN);
+    case 'busy':
+      return res.status(409).json(BUSY);
+    case 'inUse':
+      return res.status(409).json({ error: 'Conflict', message: IN_USE, counts: outcome.counts });
+    case 'unreadable':
+      return res.status(409).json(UNREADABLE);
+    case 'tooLarge':
+      return res.status(409).json({ error: 'Conflict', message: tooLargeMessage(outcome.counts.tooLarge), counts: outcome.counts });
+    case 'timedOut':
+      return res.status(503).json(REMOVAL_TIMED_OUT);
+    case 'removed':
+      await writeAdminLog(
+        req.session.userId!,
+        `Removed the game system package ${id}, version ${outcome.removed.version}`,
+        'WARNING',
+        logContext(id, outcome.removed)
+      );
+      return res.status(204).send();
+    case 'converted':
+      await writeAdminLog(
+        req.session.userId!,
+        `Removed the game system package ${id}, version ${outcome.removed.version}, and converted what was on it`,
+        'WARNING',
+        { ...logContext(id, outcome.removed), ...outcome.counts }
+      );
+      tellTables(id, 'removed', removedFrom(outcome.campaigns));
+      return res.status(200).json({ message: 'Game system removed', counts: outcome.counts });
   }
 });
 

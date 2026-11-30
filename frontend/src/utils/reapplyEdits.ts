@@ -134,6 +134,11 @@ export interface SheetKeys {
    * otherwise drop with no word.
    */
   readonly onSheet?: (key: string) => boolean;
+  /**
+   * The version of the game system that said this, which a save of the
+   * merged sheet names: the checksum of an installed package's definition.
+   */
+  readonly version?: string;
 }
 
 /** `value` without the top-level keys in `keys`; anything that is no object as it is. */

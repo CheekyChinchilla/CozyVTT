@@ -6,8 +6,8 @@
  * now on the server has no part for, and the newest stored sheet does not
  * hold, is no longer on the sheet: a change to it is listed apart and not
  * sent. The definition is fetched afresh for this, since the page may still
- * hold the version an update replaced; where it cannot be had, only the
- * record is left out.
+ * hold the version an update replaced, and the save of the merged sheet
+ * names its checksum; where it cannot be had, only the record is left out.
  */
 
 import { sameValue, type SheetKeys } from '@/utils/reapplyEdits';
@@ -42,7 +42,7 @@ export function packageStaleSaveKeys(gameSystem: string | null | undefined): ((l
       const parts = storedPartIds(reply.definition);
       if (parts === null) return { serverKeeps: SERVER_KEEPS };
       const held = ownKeys(latest);
-      return { serverKeeps: SERVER_KEEPS, onSheet: (key) => parts.has(key) || held.has(key) };
+      return { serverKeeps: SERVER_KEEPS, onSheet: (key) => parts.has(key) || held.has(key), version: reply.checksum };
     } catch {
       return { serverKeeps: SERVER_KEEPS };
     }

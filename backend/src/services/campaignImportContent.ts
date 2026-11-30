@@ -15,8 +15,9 @@
  * A stat block of a creature of a game system package keeps its label and
  * values when that package is installed here and the values fit it. One
  * whose package is not installed, or whose values it refuses, arrives
- * naming no game system, its values written into its notes
- * (statBlockWithValuesAsText), and the import says so.
+ * naming no game system, its values written into its notes and, past
+ * them, into further traits (statBlockWithValuesAsText), and the import
+ * says so.
  */
 
 import { randomUUID } from 'crypto';
@@ -41,7 +42,8 @@ import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { isSupportedGameSystem } from '../game-systems';
 import { heldPackage, statBlockEntry } from '../game-systems/registry';
 import { creatureValuesAsText } from '../utils/rules/packageCreatures';
-import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
+import { statBlockWithText } from '../game-systems/packageConversion';
+import { MAX_STAT_BLOCK_LENGTH } from '../validators/statBlock';
 import { PACKAGE_ID_PATTERN, PACKAGE_MAX_CREATURE_ROWS } from '../validators/game-systems/sheetLimits';
 
 // ── The report ──────────────────────────────────────────────────────────────
@@ -209,16 +211,21 @@ function storedValuesAsText(values: Record<string, unknown>, limit: number): str
   return lines.join('\n');
 }
 
-/** Why a stat block's values were written into its notes, for the report. */
-type ValuesAsText = { kind: 'notInstalled' | 'doNotFit'; system: string } | { kind: 'noPlace' };
+/**
+ * Why a stat block's values were written into its notes, for the report,
+ * whether they went on into its traits, and whether the stat block could
+ * not hold them all.
+ */
+type ValuesAsText = ({ kind: 'notInstalled' | 'doNotFit'; system: string } | { kind: 'noPlace' }) & { inTraits: boolean; cut: boolean };
 
 /**
  * A stat block whose values the app cannot keep as they are, as one that
  * keeps them as text: `values` taken out and written into its notes after
- * what they held, and a label naming a package taken away, so the stat
- * block names no game system. The values are written under the package's
- * labels where the package is installed here (creatureValuesAsText), and
- * by their stored keys where it is not. The notes are cut to their limit.
+ * what they held, and into further traits past them (statBlockWithText in
+ * game-systems/packageConversion.ts), and a label naming a package taken
+ * away, so the stat block names no game system. The values are written
+ * under the package's labels where the package is installed here
+ * (creatureValuesAsText), and by their stored keys where it is not.
  */
 export function statBlockWithValuesAsText(statBlock: Record<string, unknown>): { statBlock: Record<string, unknown>; why: ValuesAsText } {
   const label = statBlock.gameSystem;
@@ -227,33 +234,32 @@ export function statBlockWithValuesAsText(statBlock: Record<string, unknown>): {
   // Read as the table reads it (statBlockEntry): a package's creature only where its label names a package held with creatures.
   const read = statBlockEntry(null, statBlock);
   const definition = read.kind === 'package' ? read.definition : undefined;
-  const max = STAT_BLOCK_LIMITS.maxNotesLength;
   // Lists cut to what a creature keeps, so a long one in the archive costs no more.
   const cutValues = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Array.isArray(value) ? value.slice(0, PACKAGE_MAX_CREATURE_ROWS) : value]));
   const text = definition !== undefined
     ? creatureValuesAsText(definition, { gameSystem: label, values: cutValues })
-    : storedValuesAsText(values, max);
-  const before = typeof statBlock.notes === 'string' ? statBlock.notes : '';
-  const notes = cutText([before, text].filter((part) => part !== '').join('\n\n'), max);
-  const { values: _values, gameSystem: _label, notes: _notes, ...rest } = statBlock;
+    : storedValuesAsText(values, MAX_STAT_BLOCK_LENGTH);
+  const { values: _values, gameSystem: _label, ...rest } = statBlock;
+  const before = Array.isArray(rest.traits) ? rest.traits.length : 0;
+  const written = statBlockWithText({ ...rest, ...(builtIn && label !== undefined ? { gameSystem: label } : {}) }, text);
+  const after = written.statBlock.traits;
+  const where = { inTraits: Array.isArray(after) && after.length > before, cut: written.cut };
   const why: ValuesAsText = builtIn || typeof label !== 'string'
-    ? { kind: 'noPlace' }
-    : { kind: heldPackage(label) === undefined ? 'notInstalled' : 'doNotFit', system: label };
-  return {
-    statBlock: { ...rest, ...(builtIn && label !== undefined ? { gameSystem: label } : {}), ...(notes === '' ? {} : { notes }) },
-    why,
-  };
+    ? { kind: 'noPlace', ...where }
+    : { kind: heldPackage(label) === undefined ? 'notInstalled' : 'doNotFit', system: label, ...where };
+  return { statBlock: written.statBlock, why };
 }
 
 /** What the report says of an item whose stat block's values were written into its notes. */
 function valuesAsTextSentence(why: ValuesAsText): string {
+  const into = `${why.inTraits ? 'its notes and traits' : 'its notes'}${why.cut ? ', as far as the stat block holds them' : ''}`;
   switch (why.kind) {
     case 'notInstalled':
-      return `"${label(why.system, '')}", the game system its stat block names, is not installed here, so its stat block names none and its values were written into its notes.`;
+      return `"${label(why.system, '')}", the game system its stat block names, is not installed here, so its stat block names none and its values were written into ${into}.`;
     case 'doNotFit':
-      return `its values do not fit "${label(why.system, '')}" as it is installed here, so its stat block names no game system and its values were written into its notes.`;
+      return `its values do not fit "${label(why.system, '')}" as it is installed here, so its stat block names no game system and its values were written into ${into}.`;
     case 'noPlace':
-      return 'its stat block held values its game system has no place for, so they were written into its notes.';
+      return `its stat block held values its game system has no place for, so they were written into ${into}.`;
   }
 }
 

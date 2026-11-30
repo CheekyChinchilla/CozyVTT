@@ -29,6 +29,7 @@ import type {
   CharacterSummary,
   CreateCharacterRequest,
   UpdateCharacterRequest,
+  SystemId,
   Asset,
   AssetListResponse,
   CampaignMap,
@@ -72,7 +73,7 @@ import type {
   AssignableCampaignRole,
   CampaignDeletionFiles,
 } from '@/types';
-import type { AdminGameSystem, PackagePreview, PackageSummary, PackageUpdated } from '@/types/adminGameSystems';
+import type { AdminGameSystem, PackagePreview, PackageRemoved, PackageSummary, PackageUpdated, RemovalPreview } from '@/types/adminGameSystems';
 import { withKnownCreatureChoices, withKnownTemplateChoices } from '@/utils/knownChoices';
 import { saveBlob } from '@/utils/download';
 
@@ -598,8 +599,23 @@ class ApiClient {
     return response.data;
   }
 
-  async removeGameSystem(id: string): Promise<void> {
-    await this.client.delete(`/api/admin/game-systems/${encodeURIComponent(id)}`);
+  /** What is on a package, and what removing it would do with it. Writes nothing. */
+  async gameSystemRemoval(id: string): Promise<RemovalPreview> {
+    const response = await this.client.get<RemovalPreview>(`/api/admin/game-systems/${encodeURIComponent(id)}/removal`, { timeout: 0 });
+    return response.data;
+  }
+
+  /**
+   * Removes a package. `confirmId`, the package's id, converts what is on
+   * it first; a package nothing is on needs none. Answers what was
+   * converted, or null when nothing was on it.
+   */
+  async removeGameSystem(id: string, confirmId?: string): Promise<PackageRemoved | null> {
+    const response = await this.client.delete<PackageRemoved | ''>(`/api/admin/game-systems/${encodeURIComponent(id)}`, {
+      ...(confirmId === undefined ? {} : { data: { confirmId } }),
+      timeout: 0,
+    });
+    return response.status === 200 && typeof response.data === 'object' ? response.data : null;
   }
 
   // ============================================
@@ -1338,6 +1354,9 @@ class ApiClient {
       data?: unknown;
       /** The version this save was made from; the server answers 409 if the template has changed since. */
       updatedAt?: string;
+      /** What the sheet was drawn on, as UpdateCharacterRequest's. */
+      gameSystem?: SystemId | null;
+      systemChecksum?: string;
     }
   ): Promise<CharacterTemplate> {
     const response = await this.client.put(`/api/character-templates/${id}`, data);
