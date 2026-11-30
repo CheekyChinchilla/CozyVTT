@@ -49,7 +49,7 @@ import { TableEditor } from './sections/TableEditor';
 import { ListSectionEditor } from './sections/ListSectionEditor';
 import { LongTextSectionEditor } from './sections/LongTextSectionEditor';
 import { ResourceSectionEditor } from './sections/ResourceSectionEditor';
-import { RetiredValues, type DiscardRetired } from './RetiredValues';
+import { RetiredNotice, RetiredValues, type DiscardRetired } from './RetiredValues';
 
 interface PackageSheetEditorProps {
   character: Character;
@@ -134,6 +134,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
   const { data: serverConfig } = useServerConfigQuery();
   const tokenInputId = useId();
   const linkPrefix = useId();
+  const retiredId = useId();
 
   // Unsaved means the sheet differs from what it opened with or was last
   // saved as, or a new token picture is waiting to be uploaded.
@@ -268,9 +269,10 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
       </div>
 
       <div className="space-y-4">
+        <RetiredNotice sheet={character.data} readerIsGm={readerIsGm} targetId={retiredId} />
         {links && <SectionLinks sections={drawn} prefix={linkPrefix} />}
         {drawn.map((section, index) => (links ? <Anchored key={section.id} id={anchorId(linkPrefix, index)}>{sectionEditor(section, editing)}</Anchored> : sectionEditor(section, editing)))}
-        <RetiredValues sheet={character.data} definition={definition} readerIsGm={readerIsGm} onDiscard={onDiscardRetired} />
+        <RetiredValues anchorId={retiredId} sheet={character.data} definition={definition} readerIsGm={readerIsGm} onDiscard={onDiscardRetired} />
       </div>
     </div>
   );

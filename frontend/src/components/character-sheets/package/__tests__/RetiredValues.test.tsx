@@ -5,7 +5,7 @@
  * value only the GM read marked so; shown in the read-only sheet where its
  * host says, and always in the editor; nothing shown without a record.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Character, CharacterData } from '@/types';
 import type { PackageSystemEntry } from '@/game-systems/entry';
@@ -179,5 +179,66 @@ describe('on the sheet', () => {
 
     render(<PackageSheetEditor character={character()} entry={held} onSave={vi.fn()} onCancel={vi.fn()} />);
     expect(panel()).toHaveTextContent('Read the water first.');
+  });
+});
+
+describe('the notice at the top of the sheet', () => {
+  const NOTICE = 'Some values on this sheet no longer have a place on it.';
+  const link = () => screen.getByRole('button', { name: 'See Values no longer on the sheet' });
+
+  /** A sheet whose record holds only the GM's notes, which a reader who is not the GM never sees. */
+  const GM_ONLY_SHEET = {
+    name: 'Wren Tallow',
+    retired: { gm_notes: SHEET.retired.gm_notes },
+  };
+
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+
+  it('is shown above the sections of the read-only sheet and the editor, with a link that scrolls to the panel and focuses it', () => {
+    const held = entry();
+    const { unmount } = render(<PackageSheetView character={character()} entry={held} showRetiredValues />);
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+    const target = panel().parentElement;
+    expect(target).not.toBeNull();
+    fireEvent.click(link());
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect((Element.prototype.scrollIntoView as ReturnType<typeof vi.fn>).mock.contexts[0]).toBe(target);
+    expect(target).toHaveFocus();
+    // Above the first section.
+    expect(screen.getByText(NOTICE).compareDocumentPosition(screen.getByRole('heading', { name: 'Identity' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    unmount();
+
+    render(<PackageSheetEditor character={character()} entry={held} onSave={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+    expect(link()).toBeInTheDocument();
+  });
+
+  it('is not shown where the panel is not, or where the record holds nothing the reader can see', () => {
+    const held = entry();
+    const notShown = render(<PackageSheetView character={character()} entry={held} />);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    notShown.unmount();
+
+    const none = render(<PackageSheetView character={character({ name: 'Wren Tallow' })} entry={held} showRetiredValues readerIsGm />);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    none.unmount();
+
+    // A player is shown nothing of the GM's notes, so no notice either; the GM is shown both.
+    const player = render(<PackageSheetView character={character(GM_ONLY_SHEET)} entry={held} showRetiredValues />);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Values no longer on the sheet' })).toBeNull();
+    player.unmount();
+    render(<PackageSheetView character={character(GM_ONLY_SHEET)} entry={held} showRetiredValues readerIsGm />);
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+  });
+
+  it('is not shown in the editor to a player whose sheet holds only the GM\'s values', () => {
+    render(<PackageSheetEditor character={character(GM_ONLY_SHEET)} entry={entry()} onSave={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.queryByText(NOTICE)).toBeNull();
   });
 });
