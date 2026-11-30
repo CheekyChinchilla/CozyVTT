@@ -20,6 +20,7 @@
 import type { SystemId } from '@/types';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
 import { systemEntry, type SystemEntry } from '@/game-systems/registry';
+import { conditionKey } from './rules/conditionNames';
 
 // The lists themselves are in game-systems/conditionLists.ts, which the
 // registry's entries read; every sheet and editor takes them from here.
@@ -84,15 +85,13 @@ export const CONDITION_ABBREVIATIONS: ReadonlyMap<string, string> = new Map(Obje
 
 /**
  * The name a condition or an effect is known by, however it was typed or
- * stored: trimmed, in lower case, with a curly or a modifier-letter
- * apostrophe (’ ‘ ʼ, as iOS and iPadOS type one) made straight. The badge
- * table is keyed by it, and the token editor matches a typed or stored name
- * to its listed spelling with it, so "Hunter’s Mark" and "hunter's mark" are
- * the listed Hunter's Mark.
+ * stored (utils/rules/conditionNames.ts, which the server's package reader
+ * compares a package's conditions by too). The badge table is keyed by it,
+ * and the token editor matches a typed or stored name to its listed
+ * spelling with it, so "Hunter’s Mark" and "hunter's mark" are the listed
+ * Hunter's Mark.
  */
-export function conditionKey(name: string): string {
-  return name.trim().toLowerCase().replace(/[\u2018\u2019\u02BC]/g, "'");
-}
+export { conditionKey };
 
 /** Each held package definition's badge codes, by condition key, worked out once. */
 const packageCodes = new WeakMap<SystemPackage, ReadonlyMap<string, string>>();

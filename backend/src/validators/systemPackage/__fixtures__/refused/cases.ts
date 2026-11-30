@@ -514,6 +514,12 @@ export const REFUSED: RefusedCase[] = [
   changed('two conditions of one name', (pkg) => push(pkg, 'table.conditions', { name: 'SOAKED', abbreviation: 'S2' }), [
     ['table.conditions.3.name', 'An earlier condition has this name.'],
   ]),
+  changed('two conditions of one name but for the kind of apostrophe', (pkg) => {
+    push(pkg, 'table.conditions', { name: "Tide's Grip", abbreviation: 'TG' });
+    push(pkg, 'table.conditions', { name: 'Tide\u2019s grip', abbreviation: 'T2' });
+  }, [
+    ['table.conditions.4.name', 'An earlier condition has this name.'],
+  ]),
   changed('dangling nameField', (pkg) => put(pkg, 'sheet.nameField', 'title'), [['sheet.nameField', 'This names no text field of the sheet.']]),
   changed('nameField names a number', (pkg) => put(pkg, 'sheet.nameField', 'grit'), [['sheet.nameField', 'This names no text field of the sheet.']]),
   changed('nameField for the GM only', (pkg) => put(pkg, 'sheet.sections.0.fields.0.gmOnly', true), [

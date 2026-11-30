@@ -19,6 +19,7 @@ import {
   PACKAGE_MAX_OPTIONS_TOTAL,
 } from '../game-systems/sheetLimits';
 import { parseDiceExpression } from '../../utils/dice-parser';
+import { conditionKey } from '../../utils/rules/conditionNames';
 import { packageIdProblem, type PackageColumn, type PackageOption, type PackageTableSection, type SystemPackage } from './schema';
 import { dicePlaceholders, diceWithPlaceholders, packageResourceReads } from '../../utils/rules/packageSheet';
 import { Issues, pathText, type PackageIssue, type PackagePath } from './issues';
@@ -127,15 +128,12 @@ function checkIds(definition: SystemPackage, issues: Issues): void {
     if (presets.has(preset.name)) issues.add(['presets', index, 'name'], 'An earlier preset has this name.');
     presets.add(preset.name);
   });
-  // Two conditions that differ only in letter case would read as one on a token.
-  // TODO(packages): names are compared trimmed and in lower case only, while
-  // the page matches a condition by conditionKey (frontend/src/utils/conditions.ts),
-  // which also makes a curly or modifier-letter apostrophe straight, so
-  // "Tide's Grip" and "Tide’s Grip" both import and read as one condition in
-  // the token editor and on its badge. Compare by the same key as the page.
+  // Two conditions that differ only in letter case or in the kind of
+  // apostrophe would read as one on a token: names are compared by the key
+  // the page matches a condition by.
   const conditions = new Set<string>();
   (definition.table?.conditions ?? []).forEach((condition, index) => {
-    const name = condition.name.trim().toLowerCase();
+    const name = conditionKey(condition.name);
     if (conditions.has(name)) issues.add(['table', 'conditions', index, 'name'], 'An earlier condition has this name.');
     conditions.add(name);
   });
