@@ -116,11 +116,16 @@ export function useFocusTrap(isOpen: boolean, onClose?: () => void, options: Foc
     previousFocusRef.current = nothingFocused && last !== null && last.isConnected && !containerRef.current?.contains(last) ? last : active;
 
     // Focus the marked field, or else the first focusable element, after the
-    // DOM has settled
+    // DOM has settled. Where the focus has moved into the dialog since it
+    // opened, the user put it there before the frame came (a slow device, a
+    // large sheet), and it stays: moving it would send what they type next
+    // somewhere else.
+    const focusedAtOpen = document.activeElement;
     const frame = requestAnimationFrame(() => {
       const container = containerRef.current;
       if (!container) return;
-      if (keepFocusInsideRef.current && container.contains(document.activeElement)) return;
+      const focused = document.activeElement;
+      if (container.contains(focused) && (keepFocusInsideRef.current || focused !== focusedAtOpen)) return;
 
       const first =
         container.querySelector<HTMLElement>('[data-autofocus]') ??

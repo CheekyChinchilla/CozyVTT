@@ -48,6 +48,8 @@ Game systems and the game master's role are called by their current names throug
 
 ### Fixed
 
+- **A field you tap while a window is still opening keeps the focus.** On a slow device the window could move the focus to its first button a moment later, sending what you typed there.
+
 - **A Fantasy d20 attribute score saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too, a score over 30 included. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
 
 - **After a reconnect, the roster and the map's hit point bars show each character's hit points as they are now.** A change to hit points made while the roster is being read stays on screen. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
