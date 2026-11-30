@@ -157,6 +157,11 @@ export function partsShown(definition: SystemPackage, stored: ReadonlyMap<string
   };
 }
 
+/** The sections a reader is shown, in order: a group is drawn when any of its fields is, any other section when it is. */
+export function sectionsDrawn(sections: readonly PackageSection[], shown: (part: SheetPart) => boolean): PackageSection[] {
+  return sections.filter((section) => (section.type === 'group' ? section.fields.some(shown) : shown(section)));
+}
+
 /** A sheet as its parts are drawn from it. */
 export interface SheetReading {
   /** The stored sheet, by its own keys. */
