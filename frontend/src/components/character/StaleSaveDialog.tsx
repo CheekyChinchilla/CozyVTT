@@ -30,7 +30,9 @@ import {
   type Reapplied,
   type SheetKeys,
 } from '@/utils/reapplyEdits';
-import { isOutdatedSave } from '@/utils/staleCharacter';
+import { isGameSystemChanged, isOutdatedSave } from '@/utils/staleCharacter';
+import { refetchGameSystems } from '@/hooks/queries';
+import { queryClient } from '@/lib/queryClient';
 
 /** What was saved: a character, or a template's sheet. */
 export type StaleSaveSubject = 'character' | 'template';
@@ -211,6 +213,8 @@ interface Versioned {
 }
 
 export interface StaleSaveRequest<T extends Versioned> {
+  /** The server's answer to the refused save. */
+  refused: unknown;
   /** The sheet as the editor opened it: what the user's changes are measured from. */
   opened: CharacterData;
   /** What the refused save sent. */
@@ -270,6 +274,11 @@ export function useStaleSaveReapply() {
   const reapply = useCallback(async <T extends Versioned>(request: StaleSaveRequest<T>): Promise<T | null> => {
     let opened = request.opened;
     let edited = request.edited;
+    // A save drawn on a version of the game system an administrator has
+    // replaced: the page reads the list and the definition again, so the
+    // sheet is drawn on the new version and its next save names it. A page
+    // in a campaign is told by gameSystem.changed; any other page by this.
+    if (isGameSystemChanged(request.refused)) void refetchGameSystems(queryClient, request.gameSystem);
     for (;;) {
       const latest = await request.fetchLatest();
       if (latest.gameSystem !== request.gameSystem) {
@@ -308,6 +317,7 @@ export function useStaleSaveReapply() {
         return await request.save(merged, latest.updatedAt, keys?.version);
       } catch (error) {
         if (!isOutdatedSave(error)) throw error;
+        if (isGameSystemChanged(error)) void refetchGameSystems(queryClient, request.gameSystem);
         opened = latest.data as CharacterData;
         edited = merged;
       }

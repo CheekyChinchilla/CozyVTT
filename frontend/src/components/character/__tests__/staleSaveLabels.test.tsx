@@ -15,6 +15,7 @@ function Host({ labels }: { labels?: PathLabel }) {
   const { reapply, dialog } = useStaleSaveReapply();
   const go = () => {
     void reapply({
+      refused: null,
       opened: { veteran: false, motto: 'Steady' } as unknown as CharacterData,
       edited: { veteran: true, motto: 'Steady' } as unknown as CharacterData,
       withNewPicture: false,

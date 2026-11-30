@@ -55,6 +55,7 @@
 import { cutText } from '../utils/cutText';
 import { creatureValuesAsText } from '../utils/rules/packageCreatures';
 import type { PackageSheetValues } from '../utils/rules/packageSheet';
+import { currentOrMaximum } from '../utils/rules/hitPoints';
 import {
   PACKAGE_RETIRED_KEY, packageRetiredEntry, packageRetiredValues, type PackageRetiredColumn, type PackageRetiredName, type PackageRetiredValue,
 } from '../utils/rules/packageRetired';
@@ -204,15 +205,19 @@ interface ResourceNumbers {
   temporary: number | null;
 }
 
-/** The numbers of the resource `id` on the sheet, or null when the sheet keeps none of them. */
+/**
+ * The numbers of the resource `id` on the sheet, or null when it has none:
+ * a current value nothing wrote is its maximum (currentOrMaximum), as the
+ * sheet shows it.
+ */
 function resourceNumbers(id: string, part: { max?: PackageResourceMax }, value: unknown, worked: PackageSheetValues): ResourceNumbers | null {
-  const current = own(value, 'current');
   const temporary = own(value, 'temporary');
   const storedMaximum = own(value, 'maximum');
-  if (!finite(current) && !finite(temporary) && !finite(storedMaximum)) return null;
   // The package's number or what its formula comes to; the sheet's own where the package gives none.
   const maximum = part.max === undefined ? (finite(storedMaximum) ? storedMaximum : null) : worked.maximum(id);
-  return { current: finite(current) ? current : null, maximum, temporary: finite(temporary) ? temporary : null };
+  const current = currentOrMaximum(own(value, 'current'), maximum);
+  if (current === null && !finite(temporary) && maximum === null) return null;
+  return { current, maximum, temporary: finite(temporary) ? temporary : null };
 }
 
 function resourceText({ current, maximum, temporary }: ResourceNumbers): string {
@@ -358,7 +363,8 @@ function convertGroup(section: Extract<PackageSection, { type: 'group' }>, value
   for (const field of section.fields) {
     if (field.type === 'computed') continue;
     const value = own(values, field.id);
-    if (value === undefined) continue;
+    // An open resource nothing is written in still has its maximum; a GM-only one holds nothing of the GM's.
+    if (value === undefined && (field.type !== 'resource' || field.gmOnly === true)) continue;
     if (field.type === 'resource') {
       const numbers = resourceNumbers(field.id, field, value, worked);
       if (numbers !== null) {
@@ -380,7 +386,8 @@ function convertGroup(section: Extract<PackageSection, { type: 'group' }>, value
 
 function convertPart(part: Exclude<PackageSection, { type: 'group' }>, values: unknown, worked: PackageSheetValues, into: Converting): void {
   const value = own(values, part.id);
-  if (value === undefined) return;
+  // An open resource nothing is written in still has its maximum; a GM-only one holds nothing of the GM's.
+  if (value === undefined && (part.type !== 'resource' || part.gmOnly === true)) return;
   switch (part.type) {
     case 'table': convertTable(part, value, into); return;
     case 'list': convertList(part, value, into); return;

@@ -13,6 +13,7 @@ import { buildCreatureValuesSchema, buildSheetSchema } from '../packageSchema';
 import { creatureSheetDefinition } from '../../utils/rules/packageCreatures';
 import { NO_SYSTEM, builtInEntries, systemEntry, type PackageSystemEntry, type SystemEntry } from '../registry';
 import { parseDiceExpression } from '../../utils/dice-parser';
+import { extractCharacterHp } from '../../utils/characterHp';
 
 /** The example with `change` made to it, read as a package file is. */
 function packageWith(change: (pkg: { [key: string]: JsonValue }) => void = () => {}): { definition: SystemPackage; checksum: string } {
@@ -131,6 +132,30 @@ describe('the registry entry of a package', () => {
       expect(typed.rules.hitPointMaximum({ stamina: { current: 6 } })).toBeNull();
       expect(typed.rules.hitPointMaximum({ stamina: { maximum: '14' } })).toBeNull();
     });
+
+    it('read the same on the roster and the token bar as on the sheet, from every starting sheet and with nothing written', () => {
+      const shapes = [
+        entry,
+        entryOf((pkg) => put(pkg, 'table.hitPoints', 'strain')),
+        entryOf((pkg) => put(pkg, 'sheet.sections.3', { id: 'stamina', type: 'resource', title: 'Stamina', temporary: true })),
+      ];
+      const sheets: Record<string, unknown>[] = [
+        {}, { grit: 40, nerve: 55 }, { grit: 40, nerve: 55, stamina: {} }, { stamina: { maximum: 12 } },
+        { grit: 40, nerve: 55, stamina: { current: 3 }, strain: { current: 2 } }, pilot,
+      ];
+      for (const each of shapes) {
+        const field = each.rules.hitPoints?.field ?? '';
+        for (const data of [...sheets, ...each.templates.all().map((template) => template.data)]) {
+          const hp = extractCharacterHp(each.rules, data);
+          const onSheet = each.sheet.over(data).value(`${field}.current`);
+          expect([data, hp === null ? null : hp.current]).toEqual([data, hp === null ? null : onSheet]);
+        }
+      }
+      // A new harbour pilot has Stamina 9 of 9 everywhere.
+      const harbourPilot = entry.templates.get('pilot').data;
+      expect(extractCharacterHp(entry.rules, harbourPilot)).toEqual({ current: 9, max: 9, temp: 0 });
+      expect(entry.sheet.over(harbourPilot).value('stamina.current')).toBe(9);
+    });
   });
 
   describe('initiative', () => {
@@ -141,14 +166,21 @@ describe('the registry entry of a package', () => {
       expect(several.rules.characterInitiative(pilot)).toEqual({ kind: 'roll', expression: '2d6kh1 + 6 - 2 + 5 + 6', label: '2d6kh1 + 6 - 2 + 5 + 6' });
     });
 
-    it('by roll: a placeholder with no whole number counts as 0, which the package was checked to roll with', () => {
-      expect(entry.rules.characterInitiative({})).toEqual({ kind: 'roll', expression: '1d10 + 0', label: '1d10 + 0' });
-      expect(entry.rules.characterInitiative({ knack: 'quick' })).toEqual({ kind: 'roll', expression: '1d10 + 0', label: '1d10 + 0' });
+    it('by roll: a placeholder is its number rounded down, as the sheet\'s roll button reads it', () => {
       const halves = entryOf((pkg) => {
         put(pkg, 'sheet.sections.1.fields.4.formula', 'knack / 10');
       });
-      expect(halves.rules.characterInitiative(pilot)).toEqual({ kind: 'roll', expression: '1d10 + 0', label: '1d10 + 0' });
+      // knack 65 is 6.5 tenths.
+      expect(halves.rules.characterInitiative(pilot)).toEqual({ kind: 'roll', expression: '1d10 + 6', label: '1d10 + 6' });
+      expect(halves.sheet.over(pilot).placeholder('knack_tens')).toBe(6);
       expect(halves.rules.characterInitiative({ knack: 70 })).toEqual({ kind: 'roll', expression: '1d10 + 7', label: '1d10 + 7' });
+      const below = entryOf((pkg) => put(pkg, 'sheet.sections.1.fields.4.formula', '(knack - 100) / 10'));
+      expect(below.rules.characterInitiative(pilot)).toEqual({ kind: 'roll', expression: '1d10 - 4', label: '1d10 - 4' });
+    });
+
+    it('by roll: nothing applies where a placeholder has no number, so a plain d20 is rolled and never a 0 in its place', () => {
+      expect(entry.rules.characterInitiative({})).toBeNull();
+      expect(entry.rules.characterInitiative({ knack: 'quick' })).toBeNull();
     });
 
     it('by roll: a number below zero is written as a subtraction, which the dice roller takes', () => {
@@ -304,10 +336,10 @@ describe('the registry entry of a package', () => {
 
     it('are the package\'s presets, each begun from the fields\' defaults', () => {
       expect(entry.templates.all()).toEqual([
-        { key: 'blank', name: 'Blank sheet', description: '', gameSystem: 'brine-and-bellows', data: defaults },
+        { key: 'blank', name: 'Blank sheet', description: '', gameSystem: 'brine-and-bellows', data: { ...defaults, strain: { current: 0 } } },
         {
           key: 'pilot', name: 'Harbour pilot', description: 'Quick hands and a steady eye for weather.', gameSystem: 'brine-and-bellows',
-          data: { ...defaults, calling: 'pilot', grit: 40, knack: 65, nerve: 55 },
+          data: { ...defaults, calling: 'pilot', grit: 40, knack: 65, nerve: 55, strain: { current: 0 } },
         },
       ]);
     });

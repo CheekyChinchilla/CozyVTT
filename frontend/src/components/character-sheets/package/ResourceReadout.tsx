@@ -3,14 +3,16 @@
  * section's: its current value against its maximum, the shared bar, and
  * its temporary points where it has them.
  *
- * The current value and the temporary points are shown as stored. The
- * maximum is the shared rules' reading: the package's number, what its
- * formula comes to, or the number the sheet stores where the package gives
- * none.
+ * The temporary points are shown as stored. The maximum is the shared
+ * rules' reading: the package's number, what its formula comes to, or the
+ * number the sheet stores where the package gives none; the current value
+ * is the number stored, or that maximum where none is (currentOrMaximum),
+ * as the server reads hit points for the roster and the token's bar.
  */
 
 import React from 'react';
 import type { PackageResourceField, PackageResourceSection } from '@/utils/rules/packageDefinition';
+import { currentOrMaximum } from '@/utils/rules/hitPoints';
 import { ResourceBar } from '../ResourceBar';
 import { numberText, ownKeys, storedNumber, type SheetReading } from './sheetValues';
 
@@ -21,8 +23,8 @@ interface ResourceReadoutProps {
 
 export const ResourceReadout: React.FC<ResourceReadoutProps> = ({ resource, reading }) => {
   const parts = ownKeys(reading.stored.get(resource.id));
-  const current = storedNumber(parts.get('current'));
   const maximum = reading.values.maximum(resource.id);
+  const current = currentOrMaximum(parts.get('current'), maximum);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">

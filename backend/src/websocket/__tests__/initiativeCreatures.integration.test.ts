@@ -1,19 +1,25 @@
 /**
  * What `initiative.roll` gives a creature's token, from the stat block the
- * server holds, by the rules of the game system the stat block is read as:
- * the one its label names, where the server holds it, and the campaign's
- * where it names none (a 5E stat block in a package campaign, where every
- * creature made before the package had creatures has no label).
+ * server holds, as creatureInitiativeIn (game-systems/registry.ts) settles
+ * it; the table in game-systems/__tests__/fixtures/statBlockReadings.json
+ * holds the rule for every pair, and these hold the live table to it.
  *
- * A Horror d100 creature is placed at its DEX with no dice, as a Horror d100
- * character is, and so is one whose stat block names no system, which was
- * made in its campaign; one with no DEX rolls a plain d20. 5E creatures
- * roll from their Dexterity, in a campaign of any system, and Fantasy d20
- * creatures a plain d20. A creature of an installed package is settled as
- * the package's `creatures.initiative` says, from the values its stat block
- * keeps: a roll with them in its placeholders (0 for one that gives no
- * whole number), a field's number, or the default roll, which a stat block
- * keeping no values rolls too.
+ * The stat block is read as the system its label names, where the server
+ * holds it, and as the campaign's where it names none (a 5E stat block in
+ * a package campaign, where every creature made before the package had
+ * creatures has no label). A creature keeps that system's rule where its
+ * numbers are on the campaign's scale (each system's statBlockScale): a
+ * Horror d100 creature is placed at its DEX with no dice in a Horror d100
+ * campaign, as a character is, and so is one whose stat block names no
+ * system there; 5E creatures roll from their Dexterity in a 5E, Fantasy
+ * d20 or package campaign; Fantasy d20 creatures roll a plain d20. A
+ * creature on the other scale rolls a plain d20: a Horror d100 one in any
+ * other campaign, and any other in a Horror d100 campaign. A creature of
+ * an installed package is settled as the package's `creatures.initiative`
+ * says only in a campaign on that package: a roll with its values in the
+ * placeholders, each rounded down, a field's number, or the default roll,
+ * which a stat block keeping no values, or values that give a placeholder
+ * no number, rolls too. Labelled with another package, it rolls a plain d20.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -65,15 +71,19 @@ const TOKENS: Record<string, { id: string; statBlock?: Record<string, unknown> }
     { id: 'd100-no-dex', statBlock: statBlock({ gameSystem: 'HORROR_D100', abilities: { str: 50 } }) },
     { id: 'd100-no-stat-block' },
     { id: 'd100-unheld-package-block', statBlock: statBlock({ gameSystem: 'no-such-package', abilities: scores(70) }) },
+    { id: 'd100-fantasy-block', statBlock: statBlock({ gameSystem: 'FANTASY_D20', abilities: fifthEditionScores }) },
+    { id: 'd100-package-block', statBlock: { ac: 0, speed: '', abilities: scores(10), gameSystem: PACKAGE_ROLL, values: { knack: 65 } } },
   ],
   FIFTH_EDITION: [
     { id: 'fifth-creature', statBlock: statBlock({ gameSystem: 'FIFTH_EDITION', abilities: fifthEditionScores }) },
     { id: 'fifth-older-label', statBlock: statBlock({ gameSystem: OLDER_FIFTH_EDITION, abilities: fifthEditionScores }) },
     { id: 'fifth-d100-block', statBlock: statBlock({ gameSystem: 'HORROR_D100', abilities: scores(70) }) },
+    { id: 'fifth-unlabelled-block', statBlock: statBlock({ abilities: fifthEditionScores }) },
   ],
   FANTASY_D20: [
     { id: 'fantasy-creature', statBlock: statBlock({ gameSystem: 'FANTASY_D20', abilities: fifthEditionScores }) },
     { id: 'fantasy-fifth-edition-block', statBlock: statBlock({ gameSystem: 'FIFTH_EDITION', abilities: fifthEditionScores }) },
+    { id: 'fantasy-d100-block', statBlock: statBlock({ gameSystem: 'HORROR_D100', abilities: scores(70) }) },
   ],
   [PACKAGE_ROLL]: [
     { id: 'package-creature', statBlock: packageBlock(PACKAGE_ROLL, { grit: 40, knack: 65, nerve: 55 }) },
@@ -83,6 +93,7 @@ const TOKENS: Record<string, { id: string; statBlock?: Record<string, unknown> }
     { id: 'package-fifth-edition-block', statBlock: statBlock({ gameSystem: 'FIFTH_EDITION', abilities: fifthEditionScores }) },
     { id: 'package-unlabelled-block', statBlock: statBlock({ abilities: fifthEditionScores }) },
     { id: 'package-other-package-block', statBlock: packageBlock(PACKAGE_FIELD, { knack: 65 }) },
+    { id: 'package-d100-block', statBlock: statBlock({ gameSystem: 'HORROR_D100', abilities: scores(70) }) },
   ],
   [PACKAGE_FIELD]: [
     { id: 'package-field', statBlock: packageBlock(PACKAGE_FIELD, { knack: 65 }) },
@@ -182,10 +193,14 @@ describe('initiative.roll for a creature in a Horror d100 campaign', () => {
     expect(stored).toBe(1);
   });
 
-  it('rolls a 5E creature from its Dexterity, as in a 5E campaign', async () => {
-    const { initiative, rolled, stored } = await rollFor('HORROR_D100', 'd100-fifth-edition-block');
-    expect(rolled).toMatchObject({ expression: '1d20+2', result: 7 });
-    expect(initiative).toBe(7);
+  it.each([
+    ['a 5E creature', 'd100-fifth-edition-block'],
+    ['a Fantasy d20 creature', 'd100-fantasy-block'],
+    ['a creature of an installed package', 'd100-package-block'],
+  ])('rolls a plain d20 for %s, whose system rolls on another scale', async (_label, tokenId) => {
+    const { initiative, rolled, stored } = await rollFor('HORROR_D100', tokenId);
+    expect(rolled).toMatchObject({ expression: '1d20', result: 5 });
+    expect(initiative).toBe(5);
     expect(stored).toBe(1);
   });
 });
@@ -200,11 +215,21 @@ describe('initiative.roll for a creature in the other systems', () => {
     expect(initiative).toBe(7);
   });
 
-  it('places a Horror d100 creature in a 5E campaign at its DEX, as in a Horror d100 campaign', async () => {
-    const { initiative, rolled, stored } = await rollFor('FIFTH_EDITION', 'fifth-d100-block');
-    expect(rolled).toBeNull();
-    expect(initiative).toBe(70);
-    expect(stored).toBe(0);
+  it.each([
+    ['5E', 'FIFTH_EDITION', 'fifth-d100-block'],
+    ['Fantasy d20', 'FANTASY_D20', 'fantasy-d100-block'],
+    ['package', PACKAGE_ROLL, 'package-d100-block'],
+  ])('rolls a plain d20 for a Horror d100 creature in a %s campaign, whose rolls are on another scale', async (_label, system, tokenId) => {
+    const { initiative, rolled, stored } = await rollFor(system, tokenId);
+    expect(rolled).toMatchObject({ expression: '1d20', result: 5 });
+    expect(initiative).toBe(5);
+    expect(stored).toBe(1);
+  });
+
+  it('rolls a creature that names no system in a 5E campaign from its Dexterity', async () => {
+    const { initiative, rolled } = await rollFor('FIFTH_EDITION', 'fifth-unlabelled-block');
+    expect(rolled).toMatchObject({ expression: '1d20+2', result: 7 });
+    expect(initiative).toBe(7);
   });
 
   it('rolls a 5E creature in a Fantasy d20 campaign from its Dexterity', async () => {
@@ -229,10 +254,10 @@ describe("initiative.roll for a creature of an installed package", () => {
     expect(stored).toBe(1);
   });
 
-  it("puts 0 in a placeholder that values out of the package's bounds give no number for", async () => {
+  it("rolls a plain d20 where values out of the package's bounds give a placeholder no number", async () => {
     const { initiative, rolled } = await rollFor(PACKAGE_ROLL, 'package-out-of-bounds');
-    expect(rolled).toMatchObject({ expression: '1d10 + 0', result: 3 });
-    expect(initiative).toBe(3);
+    expect(rolled).toMatchObject({ expression: '1d20', result: 5 });
+    expect(initiative).toBe(5);
   });
 
   it.each([
@@ -263,10 +288,10 @@ describe("initiative.roll for a creature of an installed package", () => {
     expect(initiative).toBe(5);
   });
 
-  it("reads a stat block labelled with another installed package by that package's rule", async () => {
+  it('rolls a plain d20 for a stat block labelled with another installed package, never that package\'s field number', async () => {
     const { initiative, rolled } = await rollFor(PACKAGE_ROLL, 'package-other-package-block');
-    expect(rolled).toBeNull();
-    expect(initiative).toBe(65);
+    expect(rolled).toMatchObject({ expression: '1d20', result: 5 });
+    expect(initiative).toBe(5);
   });
 
   it('rolls an unlabelled stat block in a package campaign as a 5E one, from its Dexterity', async () => {

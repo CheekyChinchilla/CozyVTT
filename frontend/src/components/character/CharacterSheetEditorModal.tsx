@@ -105,6 +105,7 @@ export default function CharacterSheetEditorModal({
         // saved once they say so.
         if (!isOutdatedSave(error)) throw error;
         const stored = await staleSave.reapply({
+          refused: error,
           opened: openedSheetRef.current,
           edited: data,
           withNewPicture: tokenImageUrl !== undefined,

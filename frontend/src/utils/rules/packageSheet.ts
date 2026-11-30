@@ -14,8 +14,9 @@
  * ---------------------------------------------------------------------------
  * The server works a sheet's values out by this file and the page shows them
  * by it, so the two cannot disagree. It imports the formula language
- * (../formula) and the package's type, by paths that are the same in both
- * projects, and nothing else. keepInStep.test.ts compares the two copies.
+ * (../formula), the package's type and the rule a current value is read by
+ * (./hitPoints), by paths that are the same in both projects, and nothing
+ * else. keepInStep.test.ts compares the two copies.
  *
  * A package's formulas and a sheet's values are both written by a stranger.
  * A name from either is looked up in a Map and nowhere else: the parts of
@@ -27,11 +28,15 @@
  *
  * A value a formula reads is the stored value when it is of the right kind
  * and within its field's bounds, and null otherwise; a formula over null
- * comes to null.
+ * comes to null. A resource's current value that holds no number reads as
+ * its maximum (currentOrMaximum in ./hitPoints, the rule the server's hit
+ * points read it by), so a formula reading it is worked out after that
+ * maximum.
  */
 
-import { FORMULA_WORDS, evaluateFormula, formulaMayBeText, formulaReferences, orderFormulas, parseFormula } from '../formula';
-import type { Formula, FormulaScope, FormulaTextSources, FormulaValue } from '../formula';
+import { FORMULA_WORDS, evaluateFormula, formulaMayBeNumber, formulaMayBeText, formulaReferences, orderFormulas, parseFormula } from '../formula';
+import type { Formula, FormulaNumberSources, FormulaScope, FormulaTextSources, FormulaValue } from '../formula';
+import { currentOrMaximum } from './hitPoints';
 import type {
   PackageColumn, PackageField, PackageLookupRow, PackageResourceMax, PackageSection, PackageTableSection, SystemPackage,
 } from './packageDefinition';
@@ -143,6 +148,22 @@ export function diceWithValues(source: string, valueOf: (placeholder: string) =>
   });
 }
 
+/**
+ * A dice text with the number `valueOf` gives for each placeholder in its
+ * place (diceWithValues), or null where one stands for no number: the
+ * sheet's roll buttons and initiative fill a roll by this, so a roll that
+ * needs a number the sheet does not have is none, in both.
+ */
+export function diceFilled(source: string, valueOf: (placeholder: string) => number | null): string | null {
+  const numbers = new Map<string, number>();
+  for (const placeholder of dicePlaceholders(source)) {
+    const value = valueOf(placeholder);
+    if (value === null) return null;
+    numbers.set(placeholder, value);
+  }
+  return diceWithValues(source, (placeholder) => numbers.get(placeholder) ?? 0);
+}
+
 /** A character's sheet as stored: one object keyed by the ids of the package's parts. */
 export type PackageSheetData = Readonly<Record<string, unknown>>;
 
@@ -178,7 +199,9 @@ export interface PackageSheetValues {
   /**
    * The number a placeholder of a roll's dice stands for, by what is written
    * between its braces; `row` names the row being rolled, whose number
-   * columns it may read. A whole number, or null. It names what the package
+   * columns it may read. A whole number: a number with a fraction rounded
+   * down, as `floor` does, so the sheet's roll buttons and initiative read
+   * one number; null where there is none. It names what the package
    * reader lets a placeholder name: a number or computed field, a part of
    * a resource, or a number column of the row; never a cell of a table.
    */
@@ -219,6 +242,12 @@ export interface PackageSheet {
   maximum(resource: string, data: PackageSheetData): number | null;
   /** Whether the value under a key of `order` can be a text. */
   mayBeText(reference: string): boolean;
+  /**
+   * Whether the value under a key of `order` can be a number: false for a
+   * formula that can only come to true or false, or only to text. True for
+   * any other name.
+   */
+  mayBeNumber(reference: string): boolean;
   /**
    * How many references this holds the reading of: those the package's own
    * formulas name, and no other, whatever it has been asked since.
@@ -308,8 +337,13 @@ const REASONS = {
   word: 'A formula reads and, or and not as words of its own, so no section, field, column, fixed row or lookup can have one as its id.',
   long: 'A name in this formula is longer than an id can be, so it names nothing.',
   itself: 'This formula reads its own value.',
+  ownCurrent: 'A maximum cannot read its own resource\'s current value, which reads as the maximum until one is written.',
+  ownCurrentCircle: (formulas: readonly string[]) =>
+    `A maximum cannot read its own resource's current value, which reads as the maximum until one is written; these do, through each other: ${namedFew(formulas)}.`,
   targetText: 'This formula can come to text, and a target is a number.',
   maximumText: 'This formula can come to text, and a maximum is a number.',
+  targetBoolean: 'This formula can only come to true or false, and a target is a number.',
+  maximumBoolean: 'This formula can only come to true or false, and a maximum is a number.',
   unknown: (reference: string) => `"${reference}" names no part of the sheet.`,
   kind: (reference: string) => `"${reference}" is no number, checkbox or computed field, so a formula cannot read it.`,
   resource: (reference: string) => `"${reference}" is a resource, which a formula reads by a part, such as ${reference}.current.`,
@@ -322,11 +356,15 @@ const REASONS = {
 /** The most formulas of a circle a reason names. */
 const CIRCLE_NAMED = 6;
 
+/** The first few of `keys`, and how many more. */
+function namedFew(keys: readonly string[]): string {
+  const more = keys.length - CIRCLE_NAMED;
+  return `${keys.slice(0, CIRCLE_NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
+
 function circleReason(cycle: readonly string[]): string {
   if (cycle.length === 1) return REASONS.itself;
-  const more = cycle.length - CIRCLE_NAMED;
-  const named = cycle.slice(0, CIRCLE_NAMED).join(', ');
-  return `These formulas read each other in a circle: ${named}${more > 0 ? ` and ${more} more` : ''}.`;
+  return `These formulas read each other in a circle: ${namedFew(cycle)}.`;
 }
 
 /**
@@ -408,7 +446,21 @@ function rowOf(sheet: Sheet, id: string, table: TablePart, row: unknown): Readon
   return null;
 }
 
-function build(definition: SystemPackage, limit: number): PackageSheetResult {
+/** How a package is read: as a file is when it is imported or updated, or as an installed one is. */
+export interface PackageSheetOptions {
+  /** The most issues a refusal lists. */
+  issues?: number;
+  /**
+   * Read as a package already installed (the server's readStoredPackage
+   * says why), which none of these refuses: a maximum that reads its own
+   * resource's current value, or maximums that read each other's, read
+   * the current value as stored; and a maximum or a target that can only
+   * come to true or false comes to no number.
+   */
+  stored?: boolean;
+}
+
+function build(definition: SystemPackage, limit: number, stored: boolean): PackageSheetResult {
   const issues: PackageSheetIssue[] = [];
   const add = (path: PackageSheetPath, reason: string): void => {
     if (issues.length < limit) issues.push({ path, reason });
@@ -498,14 +550,24 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
 
     if (names.length === 2) {
       if (part?.kind !== 'resource' || !part.reads.has(second)) return { ok: false, reason: REASONS.part(reference) };
-      // A part the sheet stores: the current value, temporary points, and a maximum the package does not give.
-      if (second !== 'maximum' || part.maximum === 'stored') {
-        return { ok: true, gmOnly: part.gmOnly, read: (sheet) => numberOrNull(mapOf(sheet, sheet.top.get(first))?.get(second), PACKAGE_RESOURCE_NUMBER) };
-      }
+      const stored = (sheet: Sheet, name: string): unknown => mapOf(sheet, sheet.top.get(first))?.get(name);
       const { fixed } = part;
-      return part.maximum === 'formula'
-        ? { ok: true, gmOnly: part.gmOnly, read: (sheet) => sheet.computed.get(reference) ?? null }
-        : { ok: true, gmOnly: part.gmOnly, read: () => fixed };
+      const maximumKey = `${first}.maximum`;
+      const maximum: (sheet: Sheet) => number | null = part.maximum === 'fixed'
+        ? () => fixed
+        : part.maximum === 'formula'
+          ? (sheet) => {
+            const value = sheet.computed.get(maximumKey);
+            return typeof value === 'number' ? value : null;
+          }
+          : (sheet) => numberOrNull(stored(sheet, 'maximum'), PACKAGE_RESOURCE_NUMBER);
+      const read: Read = second === 'maximum'
+        ? maximum
+        // The current value, as written, or the maximum where none is.
+        : second === 'current'
+          ? (sheet) => numberOrNull(currentOrMaximum(stored(sheet, 'current'), maximum(sheet)), PACKAGE_RESOURCE_NUMBER)
+          : (sheet) => numberOrNull(stored(sheet, second), PACKAGE_RESOURCE_NUMBER);
+      return { ok: true, gmOnly: part.gmOnly, read };
     }
 
     const column = names.length === 3 && part?.kind === 'table' && part.fixed && part.rows.has(second) ? part.columns.get(third) : undefined;
@@ -566,10 +628,32 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     keyed.set(each.key, each.formula);
     siteOf.set(each.key, each);
   }
-  const ordered = orderFormulas(keyed);
-  if (!ordered.ok) add(siteOf.get(ordered.cycle[0])?.path ?? [], circleReason(ordered.cycle));
+  // A current value nothing is written in reads as its maximum, so whatever
+  // reads it is worked out after a maximum a formula gives: it is ordered
+  // as a formula of its own that reads the maximum, and worked out by none.
+  const ownFormulas = new Map(keyed);
+  for (const each of sites) {
+    if (each.kind !== 'maximum' || each.formula === null || keyed.has(`${each.owner}.current`)) continue;
+    if (each.readers.has(`${each.owner}.current`)) {
+      if (!stored) add(each.path, REASONS.ownCurrent);
+      continue;
+    }
+    const current = parseFormula(`${each.owner}.maximum`);
+    if (current.ok) keyed.set(`${each.owner}.current`, current.formula);
+  }
+  let ordered = orderFormulas(keyed);
+  // An installed package whose maximums read each other's current values is
+  // ordered by its own formulas alone, as when it was installed.
+  if (!ordered.ok && stored) ordered = orderFormulas(ownFormulas);
+  if (!ordered.ok) {
+    const named = ordered.cycle.filter((key) => siteOf.has(key));
+    const first = named[0];
+    // A circle closed only by a current value that reads as its maximum names the formulas the package wrote.
+    const reason = named.length < ordered.cycle.length ? REASONS.ownCurrentCircle(named) : circleReason(ordered.cycle);
+    add(siteOf.get(first ?? '')?.path ?? [], reason);
+  }
   if (issues.length > 0 || !ordered.ok) return { ok: false, issues };
-  const order: readonly string[] = Object.freeze([...ordered.order]);
+  const order: readonly string[] = Object.freeze(ordered.order.filter((key) => siteOf.has(key)));
 
   // ── What may come to text, and what reads what is the GM's ──
   const text = new Set<string>();
@@ -578,11 +662,35 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     const formula = keyed.get(key);
     if (formula !== undefined && formulaMayBeText(formula, textSources)) text.add(key);
   }
+  // The computed fields that can come to no number: only to true or false, or only to text.
+  const noNumber = new Set<string>();
+  const numberSources = (own: TablePart | null): FormulaNumberSources => ({
+    field: (reference) => {
+      const names = reference.split('.');
+      const part = parts.get(names[0]);
+      if (names.length === 1) {
+        const column = own?.columns.get(names[0]);
+        if (column !== undefined && column.kind !== 'other') return column.kind === 'number';
+        if (part?.kind === 'boolean') return false;
+        return part?.kind !== 'computed' || !noNumber.has(names[0]);
+      }
+      // A cell of a table with fixed rows; a part of a resource is always a number.
+      return names.length !== 3 || part?.kind !== 'table' || part.columns.get(names[2])?.kind !== 'boolean';
+    },
+    lookup: (table) => (lookups.get(table) ?? []).some((row) => typeof row[2] === 'number'),
+  });
+  for (const key of order) {
+    const formula = keyed.get(key);
+    if (formula !== undefined && !formulaMayBeNumber(formula, numberSources(null))) noNumber.add(key);
+  }
   for (const each of sites) {
     if (!each.gmOnly) for (const reference of each.gmReads) add(each.path, REASONS.gmOnly(reference));
     if (each.formula === null) continue;
+    const isTarget = each.kind === 'target' || each.kind === 'rowTarget';
     if (each.kind === 'maximum' && formulaMayBeText(each.formula, textSources)) add(each.path, REASONS.maximumText);
-    if ((each.kind === 'target' || each.kind === 'rowTarget') && formulaMayBeText(each.formula, textSources)) add(each.path, REASONS.targetText);
+    else if (!stored && each.kind === 'maximum' && !formulaMayBeNumber(each.formula, numberSources(null))) add(each.path, REASONS.maximumBoolean);
+    if (isTarget && formulaMayBeText(each.formula, textSources)) add(each.path, REASONS.targetText);
+    else if (!stored && isTarget && !formulaMayBeNumber(each.formula, numberSources(each.table))) add(each.path, REASONS.targetBoolean);
   }
   if (issues.length > 0) return { ok: false, issues };
 
@@ -674,7 +782,8 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
           // A placeholder names a field, a part of a resource or a column of its row; a cell of a table is a formula's to read.
           if (typeof reference !== 'string' || reference.split('.').length > 2) return null;
           const value = valueAt(reference, row);
-          return typeof value === 'number' && Number.isInteger(value) ? value : null;
+          // Rounded down, and a zero below zero is plain zero.
+          return typeof value === 'number' ? Math.floor(value) + 0 : null;
         } catch {
           return null;
         }
@@ -713,6 +822,7 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     value: (reference, data, row) => over(data).value(reference, row),
     maximum: (resource, data) => over(data).maximum(resource),
     mayBeText: (reference) => text.has(reference),
+    mayBeNumber: (reference) => !noNumber.has(reference),
     remembered: () => shared.size,
   };
   return { ok: true, sheet: Object.freeze(made) };
@@ -728,17 +838,19 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
  * section, field, column, fixed row or lookup named `and`, `or` or `not`;
  * formulas that read each other in a circle; a formula that reads a part
  * for the GM only from a part that is not; and a target or a maximum that
- * can come to text. At most `issues` are listed, and never fewer than one.
+ * can come to text, or can only come to true or false. At most `issues`
+ * are listed, and never fewer than one. Read as an installed package
+ * (`stored`), it refuses none of the rules PackageSheetOptions names.
  *
  * It never throws: a value that is no package is answered as one that could
  * not be read.
  */
-export function buildPackageSheet(definition: SystemPackage, options: { issues?: number } = {}): PackageSheetResult {
+export function buildPackageSheet(definition: SystemPackage, options: PackageSheetOptions = {}): PackageSheetResult {
   try {
     // A limit below one, or that is no number, is one: a refused formula is never passed for want of room to list it.
     const { issues } = options;
     const limit = issues === undefined ? PACKAGE_SHEET_ISSUES_LISTED : typeof issues === 'number' && issues >= 1 ? Math.floor(issues) : 1;
-    return build(definition, limit);
+    return build(definition, limit, options.stored === true);
   } catch {
     return { ok: false, issues: [{ path: [], reason: REASONS.unreadable }] };
   }

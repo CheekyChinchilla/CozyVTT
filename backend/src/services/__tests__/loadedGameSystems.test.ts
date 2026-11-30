@@ -121,6 +121,42 @@ describe('loading at start', () => {
   });
 });
 
+describe('a row installed before a rule of the reader was added', () => {
+  /** A row holding the example with `change` made to it, stored as an older version stored it: the file reader would refuse it now. */
+  async function storeOlder(id: string, change: (pkg: Pkg) => void): Promise<void> {
+    const pkg = exampleCopy();
+    put(pkg, 'id', id);
+    change(pkg);
+    expect(readSystemPackage(bytesOf(pkg)).ok).toBe(false);
+    await db.installedGameSystem.create({
+      data: { id, builtIn: false, enabled: true, name: 'Older', version: '1.0.0', definition: toJson(pkg), checksum: 'b'.repeat(64) },
+    });
+  }
+
+  it('is held, and its sheets stay open, whatever a later rule refuses in a file', async () => {
+    // A maximum that reads its own current value; one that can only come to true or false; a target that can only come to true or false.
+    await storeOlder('own-current', (pkg) => put(pkg, 'sheet.sections.3.max.formula', 'floor((grit + nerve) / 10) + stamina.current'));
+    await storeOlder('true-maximum', (pkg) => put(pkg, 'sheet.sections.3.max.formula', 'grit > nerve'));
+    await storeOlder('true-target', (pkg) => put(pkg, 'sheet.sections.1.fields.0.roll.target', 'grit > 40'));
+    await storeOlder('true-placeholder', (pkg) => put(pkg, 'sheet.sections.1.fields.4.formula', 'knack > 50'));
+
+    const loaded = await loadInstalledSystems(db);
+
+    expect(loaded).toEqual({ held: ['own-current', 'true-maximum', 'true-placeholder', 'true-target'], leftOut: [] });
+    for (const id of loaded.held) expect(sheetUnavailable(id)).toBe(false);
+    const pilot = { grit: 40, nerve: 55, knack: 65 };
+    // The current value is read as stored where the maximum reads it: 9 and 6.
+    const own = systemEntry('own-current');
+    expect(own.rules.hitPointMaximum({ ...pilot, stamina: { current: 6 } })).toBe(15);
+    // A maximum of true or false is none, so no hit points are tracked; a target of true or false is none.
+    expect(systemEntry('true-maximum').rules.hitPointMaximum(pilot)).toBeNull();
+    const target = systemEntry('true-target');
+    expect(target.kind === 'package' ? target.sheet.over(pilot).rollTarget('grit') : 'not a package').toBeNull();
+    // A placeholder of true or false is none, so initiative rolls the default.
+    expect(systemEntry('true-placeholder').rules.characterInitiative(pilot)).toBeNull();
+  });
+});
+
 describe('a row that cannot be read as a package', () => {
   const cases: { name: string; write: (id: string) => Promise<unknown> }[] = [
     {

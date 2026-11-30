@@ -37,8 +37,16 @@ it('reads a package whose file was at the limit and whose text is longer written
   if (fromRow.ok) expect(fromRow.checksum).toBe(fromFile.checksum);
 });
 
-it('refuses whatever the reader refuses in a file once it is parsed', () => {
+/**
+ * What a rule added after a package could be installed refuses: such a rule
+ * applies to imports and updates only, never to a stored package.
+ */
+const addedLater = (reason: string): boolean =>
+  reason.includes('can only come to true or false') || reason.startsWith('A maximum cannot read its own resource\'s current value');
+
+it('refuses whatever the reader refuses in a file once it is parsed, but for a rule added after a package could be installed', () => {
   let tried = 0;
+  let later = 0;
   for (const refused of REFUSED) {
     let parsed: unknown;
     try {
@@ -51,9 +59,12 @@ it('refuses whatever the reader refuses in a file once it is parsed', () => {
     if (refused.bytes.length > PACKAGE_MAX_BYTES || refused.textOnly) continue;
     tried++;
     const read = readStoredPackage(parsed);
-    expect({ name: refused.name, ok: read.ok }).toEqual({ name: refused.name, ok: false });
+    const stored = refused.issues.every((issue) => addedLater(issue.reason));
+    if (stored) later++;
+    expect({ name: refused.name, ok: read.ok }).toEqual({ name: refused.name, ok: stored });
   }
   expect(tried).toBeGreaterThan(50);
+  expect(later).toBe(8);
 });
 
 it('never throws, and refuses what is no package', () => {

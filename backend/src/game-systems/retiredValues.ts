@@ -7,7 +7,9 @@
  * `retired` (utils/rules/packageRetired.ts, which the page reads too) every
  * value an update or a restore of its package gave no place: a part taken
  * away, a part of another type (but for a text made a long text, whose
- * every value fits), a number outside its new bounds or no longer whole, a choice no longer offered, a table's cell or row the new
+ * every value fits, and a long text made a text, which keeps what fits and
+ * whose whole value goes to the record where any is cut), a number outside
+ * its new bounds or no longer whole, a choice no longer offered, a table's cell or row the new
  * version has no place for (a fixed row taken away, a column taken away or
  * of another type), a resource's maximum or temporary points it no longer
  * stores, a list's tick it no longer keeps. The field, or the piece of it,
@@ -34,13 +36,14 @@
 
 import type { z } from 'zod';
 import type { PackageColumn, PackageField, PackageSection, PackageTableSection, SystemPackage } from '../utils/rules/packageDefinition';
-import { PACKAGE_RESOURCE_NUMBER, packageNumberFits, packageResourceStores } from '../utils/rules/packageSheet';
+import { PACKAGE_RESOURCE_NUMBER, buildPackageSheet, packageNumberFits, packageResourceStores, type PackageSheet } from '../utils/rules/packageSheet';
 import {
   PACKAGE_RETIRED_KEY, packageRetiredEntry, packageRetiredValues,
   type PackageRetiredColumn, type PackageRetiredName, type PackageRetiredValue,
 } from '../utils/rules/packageRetired';
 import { SHEET_CHROME } from '../validators/game-systems/sheetChrome';
-import { FLEXIBLE_MAX_ROWS, SHEET_LIST_MAX } from '../validators/game-systems/sheetLimits';
+import { FLEXIBLE_MAX_ROWS, SHEET_LIST_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX } from '../validators/game-systems/sheetLimits';
+import { cutText } from '../utils/cutText';
 import { sheetShortTextSchema } from '../validators/game-systems/sheetText';
 import { PACKAGE_ROW_ID, buildSheetSchema, packageCell, packagePiece } from './packageSchema';
 
@@ -212,9 +215,24 @@ function splitTable(value: unknown, after: PackageTableSection, before: PackageT
   return retired.length === 0 ? KEPT(value) : { kept: objectOf(kept), retired: objectOf(retired) };
 }
 
+/**
+ * A long text made a text, which is one line: a text of one line that fits
+ * stays as it is; any other keeps its first line, cut to what the text
+ * takes, and the whole of it leaves for the record, so nothing is lost.
+ */
+function splitLongText(value: unknown, after: SheetPart, isName: boolean): Split {
+  const piece = packagePiece(after, isName);
+  if (typeof value !== 'string' || piece === null) return RETIRED(value);
+  const firstLine = value.split(/\r\n|\r|\n/, 1)[0] ?? '';
+  const kept = cutText(firstLine, isName ? SHEET_NAME_MAX : SHEET_SHORT_TEXT_MAX);
+  if (kept === value) return fits(piece.schema, value) ? KEPT(value) : RETIRED(value);
+  return kept !== '' && fits(piece.schema, kept) ? { kept, retired: value } : RETIRED(value);
+}
+
 /** What of a stored value stays under `after`'s part of its id, and what leaves. */
 function splitValue(value: unknown, before: SheetPart | undefined, after: SheetPart | undefined, isName: boolean): Split {
   if (after === undefined || after.type === 'computed') return RETIRED(value);
+  if (before?.type === 'longtext' && after.type === 'text') return splitLongText(value, after, isName);
   if (before !== undefined && !typeKeepsValues(before.type, after.type)) return RETIRED(value);
   switch (after.type) {
     case 'resource':
@@ -404,6 +422,42 @@ function valueBack(kept: PackageRetiredValue, current: unknown, part: SheetPart 
   }
 }
 
+/** The formulas of each definition a sheet was stored under, read once for every sheet of it. */
+const sheetsRead = new WeakMap<SystemPackage, PackageSheet | null>();
+
+function formulasOf(definition: SystemPackage): PackageSheet | null {
+  if (!sheetsRead.has(definition)) {
+    const built = buildPackageSheet(definition, { stored: true });
+    sheetsRead.set(definition, built.ok ? built.sheet : null);
+  }
+  return sheetsRead.get(definition) ?? null;
+}
+
+/**
+ * The current value a sheet showed for each resource whose current value
+ * nothing wrote and whose maximum the package gave, where the new version
+ * takes the resource away or has the player type its maximum: it read as
+ * that maximum (currentOrMaximum), and goes to the record as the current
+ * value, as a removal of the package keeps it, so nothing the sheet showed
+ * is lost. By the id of the resource.
+ */
+function shownCurrents(sheet: Readonly<Record<string, unknown>>, before: Map<string, SheetPart>, after: Map<string, SheetPart>, definition: SystemPackage): Map<string, number> {
+  const shown = new Map<string, number>();
+  let formulas: PackageSheet | null | undefined;
+  for (const [id, part] of before) {
+    if (part.type !== 'resource' || part.max === undefined) continue;
+    const next = after.get(id);
+    if (next?.type === 'resource' && next.max !== undefined) continue;
+    const stored = holds(sheet, id) ? sheet[id] : undefined;
+    if (stored !== undefined && !isObject(stored)) continue;
+    if (stored !== undefined && holds(stored, 'current') && stored.current !== undefined) continue;
+    formulas ??= formulasOf(definition);
+    const maximum = formulas?.maximum(id, sheet) ?? null;
+    if (maximum !== null) shown.set(id, maximum);
+  }
+  return shown;
+}
+
 /** What one sheet is to hold under a package's new version. */
 export interface RetirementInput {
   /** The sheet as stored. */
@@ -471,6 +525,16 @@ export function retireForDefinition(input: RetirementInput): RetirementResult {
     // Only the GM was sent it where the part was the GM's, or, with no definition to say, where the new one's is.
     const gmOnly = input.kind !== 'characterTemplate' && (was !== undefined ? was.gmOnly === true : before === null && part?.gmOnly === true);
     moved.set(key, retiredValue(key, retired, was, gmOnly, input));
+  }
+  // What a resource whose current value nothing wrote showed, where it no longer can.
+  if (before !== null) {
+    for (const [id, current] of shownCurrents(sheet, beforeParts, afterParts, before)) {
+      const was = beforeParts.get(id);
+      const kept = moved.get(id);
+      const gmOnly = input.kind !== 'characterTemplate' && was?.gmOnly === true;
+      if (kept === undefined) moved.set(id, retiredValue(id, { current }, was, gmOnly, input));
+      else if (isObject(kept.value)) moved.set(id, { ...kept, value: { ...kept.value, current } });
+    }
   }
 
   // What the record kept before this change comes back where it fits again.

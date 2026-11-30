@@ -396,8 +396,8 @@ describe('the package authors\' guide', () => {
 
     it('says a starting sheet begins with the defaults, as the starting sheets do', () => {
       expect(section('## Presets')).toContain('A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset\'s `data`');
-      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50 });
-      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55 });
+      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50, strain: { current: 0 } });
+      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55, strain: { current: 0 } });
     });
 
     it('says a package with no preset named blank still has a blank starting sheet, as it does', () => {
@@ -436,9 +436,10 @@ describe('the package authors\' guide', () => {
       expect(made.ok && made.entry.rules.characterInitiative({ nerve: 55.5 })).toBeNull();
     });
 
-    it('says a placeholder with no whole number counts as 0 in the initiative roll, as it does', () => {
-      expect(section('## What the table needs: `table`')).toContain('In the roll, a placeholder that has no whole number on a character\'s sheet counts as 0.');
-      expect(entry().rules.characterInitiative({})).toMatchObject({ kind: 'roll', expression: '1d10 + 0' });
+    it('says a placeholder is rounded down, and one with no number rolls a plain d20, in the initiative roll, as it does', () => {
+      expect(section('## What the table needs: `table`')).toContain('In the roll, each placeholder\'s number is rounded down, and a placeholder with no number on a character\'s sheet makes the character roll a plain d20.');
+      expect(section('## Rolls')).toContain('A number with a fraction is rounded down, as `floor` does, on the sheet\'s roll button and in initiative alike');
+      expect(entry().rules.characterInitiative({})).toBeNull();
       expect(entry().rules.characterInitiative({ knack: 65 })).toMatchObject({ kind: 'roll', expression: '1d10 + 6' });
     });
 

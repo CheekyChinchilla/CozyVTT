@@ -18,7 +18,7 @@
 
 import { parseDiceExpression } from '../dice-parser';
 import type { InitiativeResolution } from './initiative';
-import { diceWithValues, type PackageSheet } from './packageSheet';
+import { diceFilled, type PackageSheet } from './packageSheet';
 import type { PackageField, PackageSection, SystemPackage } from './packageDefinition';
 
 type SheetPart = PackageField | Exclude<PackageSection, { type: 'group' }>;
@@ -36,8 +36,9 @@ const isSheet = (data: unknown): data is Record<string, unknown> => typeof data 
  * A package character's initiative, from its sheet, as `sheet` (the
  * package's formulas, read) works the numbers out. Null where the package
  * gives no rule, and where the sheet's numbers give no answer: a field
- * that holds no whole number the tracker can hold, or a roll past the dice
- * roller's limits. Null rolls the default, as for no game system.
+ * that holds no whole number the tracker can hold, a placeholder of the
+ * roll with no number, or a roll past the dice roller's limits. Null rolls
+ * the default, as for no game system.
  */
 export function packageInitiative(definition: SystemPackage, sheet: PackageSheet): (data: unknown) => InitiativeResolution | null {
   const initiative = definition.table?.initiative;
@@ -61,10 +62,12 @@ export function packageInitiative(definition: SystemPackage, sheet: PackageSheet
 
   return (data) => {
     if (!isSheet(data)) return null;
-    // A placeholder with no whole number counts as 0: the package was read
-    // with 0 in each, so the roll that makes is one the dice roller takes.
+    // Each placeholder's number as the sheet's roll buttons read it, rounded
+    // down. One with no number leaves no roll, as on the sheet: nothing
+    // applies, and the default is rolled, never a 0 in its place.
     const values = sheet.over(data);
-    const expression = diceWithValues(initiative.expression, (placeholder) => values.placeholder(placeholder) ?? 0);
+    const expression = diceFilled(initiative.expression, (placeholder) => values.placeholder(placeholder));
+    if (expression === null) return null;
     try {
       parseDiceExpression(expression);
     } catch {

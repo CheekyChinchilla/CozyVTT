@@ -54,6 +54,8 @@ const refusals = (fields: PackageField[], more: Partial<SystemPackage> = {}): [s
 
 const FIELD = 'sheet.sections.1.fields';
 
+const OWN_CURRENT = 'A maximum cannot read its own resource\'s current value, which reads as the maximum until one is written';
+
 /** A small game: three numbers, values worked out from them, a resource, two tables and a lookup. */
 const game = (): SystemPackage => pkg([
   group('stats', [
@@ -144,9 +146,10 @@ describe('buildPackageSheet', () => {
     expect(values({ grit: { valueOf: () => 41 } }).grit_half).toBeNull();
     expect(values({ grit: NaN }).grit_half).toBeNull();
     expect(values({ grit: Infinity }).grit_half).toBeNull();
-    expect(values({ strain: 4 }).spare).toBeNull();
-    expect(values({ strain: { current: '4' } }).spare).toBeNull();
-    expect(values({ strain: [4] }).spare).toBeNull();
+    // A resource's current value that holds no number reads as its maximum: Strain's 10 less 10, plus Stamina's 10.
+    expect(values({ strain: 4 }).spare).toBe(10);
+    expect(values({ strain: { current: '4' } }).spare).toBe(10);
+    expect(values({ strain: [4] }).spare).toBe(10);
     expect(values({ trades: [] }).best_trade).toBeNull();
     expect(values({ trades: { caulk: { value: '30' }, rig: { value: 55 } } }).best_trade).toBeNull();
     expect(values({ trades: { caulk: { value: 30 }, rig: { value: 55, practised: 1 } } }).practised_rig).toBeNull();
@@ -188,12 +191,13 @@ describe('buildPackageSheet', () => {
     expect(found(7.5)).toBe(1);
   });
 
-  it('takes a formula maximum that is no number as no maximum', () => {
+  it('takes a formula maximum that comes to no number as no maximum', () => {
     const made = built(pkg([
-      group('stats', [number('grit')]),
-      { id: 'stamina', type: 'resource', title: 'Stamina', max: { formula: 'grit > 3' } },
+      group('stats', [number('grit'), { id: 'veteran', label: 'Veteran', type: 'boolean' }]),
+      { id: 'stamina', type: 'resource', title: 'Stamina', max: { formula: 'if(veteran, grit > 3, 4)' } },
     ]));
-    expect(made.compute({ grit: 5 }).get('stamina.maximum')).toBeNull();
+    expect(made.compute({ grit: 5, veteran: true }).get('stamina.maximum')).toBeNull();
+    expect(made.compute({ grit: 5, veteran: false }).get('stamina.maximum')).toBe(4);
   });
 
   it('accepts a package with no formula at all', () => {
@@ -485,6 +489,62 @@ describe('buildPackageSheet', () => {
       });
     });
 
+    describe('a formula that can only come to true or false where a number is needed', () => {
+      it('as a roll\'s target, directly, through a computed field and from a checkbox column', () => {
+        const reason = 'This formula can only come to true or false, and a target is a number.';
+        expect(issuesOf(pkg([
+          group('stats', [
+            number('grit', { roll: { dice: '1d20', target: 'grit > 40' } }),
+            { id: 'veteran', label: 'Veteran', type: 'boolean' },
+            computed('tough', 'grit > 50 and veteran', { roll: { dice: '1d20', target: 'tough' } }),
+            number('knack', { roll: { dice: '1d20', target: 'if(knack > 1, tough, not veteran)' } }),
+            number('nerve', { roll: { dice: '1d20', target: 'if(nerve > 1, tough, nerve)' } }),
+          ]),
+          {
+            id: 'tools', type: 'table', title: 'Tools', rows: 'free',
+            columns: [{ id: 'edge', label: 'Edge', type: 'number' }, { id: 'sharp', label: 'Sharp', type: 'boolean' }],
+            rowRoll: { dice: '1d6', target: 'sharp' },
+          },
+        ])).map((issue) => [issue.path.join('.'), issue.reason])).toEqual([
+          [`${FIELD}.0.roll.target`, reason],
+          [`${FIELD}.2.roll.target`, reason],
+          [`${FIELD}.3.roll.target`, reason],
+          ['sheet.sections.2.rowRoll.target', reason],
+        ]);
+      });
+
+      it('as a resource\'s maximum', () => {
+        expect(refusals([
+          number('grit'),
+          { id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'grit > 3 or grit < 1' } },
+          { id: 'luck', label: 'Luck', type: 'resource', max: { formula: 'if(grit > 3, grit, 3)' } },
+        ])).toEqual([[`${FIELD}.1.max.formula`, 'This formula can only come to true or false, and a maximum is a number.']]);
+      });
+
+      it('in none of these places in a package already installed, where it comes to no number', () => {
+        const stored = buildPackageSheet(pkg([group('stats', [
+          number('grit', { roll: { dice: '1d20', target: 'grit > 40' } }),
+          { id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'grit > 3' } },
+        ])]), { stored: true });
+        if (!stored.ok) throw new Error(`refused: ${JSON.stringify(stored.issues)}`);
+        expect(stored.sheet.rollTarget('grit', { grit: 50 })).toBeNull();
+        expect(stored.sheet.maximum('strain', { grit: 50 })).toBeNull();
+      });
+
+      it('and says of each computed field whether it can come to a number', () => {
+        const made = built(pkg([group('stats', [
+          number('grit'),
+          { id: 'veteran', label: 'Veteran', type: 'boolean' },
+          computed('tough', 'grit > 50'),
+          computed('again', 'if(veteran, tough, not tough)'),
+          computed('either', 'if(veteran, tough, grit)'),
+          computed('plain', 'veteran'),
+        ])]));
+        expect(['tough', 'again', 'either', 'plain', 'grit', 'veteran', 'nothing', 'constructor'].map((key) => made.mayBeNumber(key)))
+          .toEqual([false, false, true, false, true, true, true, true]);
+      });
+    });
+
     it('lists no more issues than the most a refusal lists', () => {
       const fields = Array.from({ length: 80 }, (_, index) => computed(`f${index}`, `heft_${index} + (`));
       expect(issuesOf(pkg([group('stats', fields)]))).toHaveLength(PACKAGE_SHEET_ISSUES_LISTED);
@@ -590,8 +650,13 @@ describe('buildPackageSheet', () => {
 
     it('is null where the formula comes to no number', () => {
       expect(made.rollTarget('grit', {})).toBeNull();
-      const odd = built(pkg([group('stats', [number('grit', { roll: { dice: '1d20', target: 'grit > 3' } }), number('n', { roll: { dice: '1d20', target: '1 / n' } })])]));
-      expect(odd.rollTarget('grit', { grit: 5 })).toBeNull();
+      const odd = built(pkg([group('stats', [
+        { id: 'veteran', label: 'Veteran', type: 'boolean' },
+        number('grit', { roll: { dice: '1d20', target: 'if(veteran, grit > 3, grit)' } }),
+        number('n', { roll: { dice: '1d20', target: '1 / n' } }),
+      ])]));
+      expect(odd.rollTarget('grit', { grit: 5, veteran: false })).toBe(5);
+      expect(odd.rollTarget('grit', { grit: 5, veteran: true })).toBeNull();
       expect(odd.rollTarget('n', { n: 0 })).toBeNull();
       expect(odd.rollTarget('n', { n: 4 })).toBe(0.25);
     });
@@ -616,14 +681,17 @@ describe('buildPackageSheet', () => {
       expect(made.placeholder('knack_tens', sheet, { table: 'tools', row: 'row-2' })).toBe(6);
     });
 
-    it('is null for a value that is no whole number', () => {
-      expect(made.placeholder('grit', { ...sheet, grit: 41.5 })).toBeNull();
+    it('is a number with a fraction rounded down, as floor does, and null for what is no number', () => {
+      expect(made.placeholder('grit', { ...sheet, grit: 41.5 })).toBe(41);
       expect(made.placeholder('rank', sheet)).toBeNull();
       expect(made.placeholder('veteran', sheet)).toBeNull();
       expect(made.placeholder('grit', {})).toBeNull();
       const halves = built(pkg([group('stats', [number('grit'), computed('half', 'grit / 2')])]));
       expect(halves.placeholder('half', { grit: 4 })).toBe(2);
-      expect(halves.placeholder('half', { grit: 5 })).toBeNull();
+      expect(halves.placeholder('half', { grit: 5 })).toBe(2);
+      expect(halves.placeholder('half', { grit: -5 })).toBe(-3);
+      expect(Object.is(halves.placeholder('half', { grit: -0.5 }), -1)).toBe(true);
+      expect(Object.is(halves.placeholder('half', { grit: 0.5 }), 0)).toBe(true);
     });
 
     it('is null for what the sheet has no number for', () => {
@@ -665,10 +733,12 @@ describe('buildPackageSheet', () => {
       expect(made.value(7 as unknown as string, sheet)).toBeNull();
     });
 
-    it('is what a placeholder stands for, where that is a whole number', () => {
-      for (const reference of ['grit', 'knack_tens', 'strain.current', 'stamina.maximum', 'rank', 'veteran', 'heft']) {
-        const value = made.value(reference, sheet);
-        expect(made.placeholder(reference, sheet)).toBe(typeof value === 'number' && Number.isInteger(value) ? value : null);
+    it('is what a placeholder stands for, rounded down, where it is a number', () => {
+      for (const data of [sheet, { ...sheet, grit: 41.5 }]) {
+        for (const reference of ['grit', 'knack_tens', 'strain.current', 'stamina.maximum', 'rank', 'veteran', 'heft']) {
+          const value = made.value(reference, data);
+          expect(made.placeholder(reference, data)).toBe(typeof value === 'number' ? Math.floor(value) : null);
+        }
       }
     });
   });
@@ -784,6 +854,69 @@ describe('buildPackageSheet', () => {
     });
   });
 
+  describe('a resource\'s current value that is not written', () => {
+    const made = built(game());
+
+    it('reads as its maximum: the package\'s number, what its formula comes to, or the one the sheet stores', () => {
+      expect(made.value('strain.current', {})).toBe(10);
+      expect(made.value('stamina.current', { grit: 41, knack: 65 })).toBe(10);
+      expect(made.value('luck.current', { luck: { maximum: 5 } })).toBe(5);
+      expect(made.placeholder('strain.current', {})).toBe(10);
+      expect(made.placeholder('stamina.current', { grit: 41, knack: 65, stamina: {} })).toBe(10);
+      // Strain's maximum less its current value, plus Stamina's maximum.
+      expect(made.compute({ grit: 41, knack: 65 }).get('spare')).toBe(10);
+    });
+
+    it('reads as nothing where there is no maximum either', () => {
+      expect(made.value('luck.current', {})).toBeNull();
+      expect(made.value('stamina.current', {})).toBeNull();
+    });
+
+    it('is read as written once it is, and a written value outside a resource\'s numbers reads as nothing', () => {
+      expect(made.value('strain.current', { strain: { current: 0 } })).toBe(0);
+      expect(made.value('strain.current', { strain: { current: -1 } })).toBeNull();
+      expect(made.value('strain.current', { strain: { current: 4.5 } })).toBeNull();
+    });
+
+    it('is worked out after the maximum it reads as, whatever order the package writes them in', () => {
+      const early = built(pkg([
+        group('stats', [number('grit'), computed('wounded', 'stamina.current < 5'), computed('left', 'stamina.current')]),
+        { id: 'stamina', type: 'resource', title: 'Stamina', max: { formula: 'floor(grit / 10)' } },
+      ]));
+      expect(early.order.indexOf('stamina.maximum')).toBeLessThan(early.order.indexOf('wounded'));
+      expect(early.order).not.toContain('stamina.current');
+      expect(Object.fromEntries(early.compute({ grit: 41 }))).toEqual({ 'stamina.maximum': 4, wounded: true, left: 4 });
+      expect(Object.fromEntries(early.compute({ grit: 41, stamina: { current: 1 } }))).toEqual({ 'stamina.maximum': 4, wounded: true, left: 1 });
+    });
+
+    it('is refused in its own maximum\'s formula, and in a circle of maximums', () => {
+      expect(refusals([{ id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'strain.current + 1' } }])).toEqual([
+        [`${FIELD}.0.max.formula`, 'A maximum cannot read its own resource\'s current value, which reads as the maximum until one is written.'],
+      ]);
+      expect(refusals([
+        { id: 'a', label: 'A', type: 'resource', max: { formula: 'b.current' } },
+        { id: 'b', label: 'B', type: 'resource', max: { formula: 'a.current' } },
+      ])).toEqual([[`${FIELD}.0.max.formula`, `${OWN_CURRENT}; these do, through each other: a.maximum, b.maximum.`]]);
+      expect(refusals([
+        number('grit'),
+        { id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'grit + left' } },
+        computed('left', 'strain.current - 1'),
+      ])).toEqual([[`${FIELD}.1.max.formula`, `${OWN_CURRENT}; these do, through each other: strain.maximum, left.`]]);
+    });
+
+    it('is read as stored, and refused nowhere, in a package already installed', () => {
+      const own = buildPackageSheet(pkg([group('stats', [
+        number('grit'),
+        { id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'grit + strain.current' } },
+        { id: 'a', label: 'A', type: 'resource', max: { formula: 'b.current + 1' } },
+        { id: 'b', label: 'B', type: 'resource', max: { formula: 'a.current + 1' } },
+      ])]), { stored: true });
+      if (!own.ok) throw new Error(`refused: ${JSON.stringify(own.issues)}`);
+      expect(own.sheet.maximum('strain', { grit: 5, strain: { current: 2 } })).toBe(7);
+      expect(own.sheet.maximum('b', { a: { current: 3 } })).toBe(4);
+    });
+  });
+
   describe('a sheet worked out once', () => {
     const made = built(game());
 
@@ -847,7 +980,8 @@ describe('buildPackageSheet', () => {
       ) as Record<string, unknown>;
       expect(Object.fromEntries(made.compute(hostile))).toEqual(Object.fromEntries(made.compute({})));
       expect(made.placeholder('grit', hostile)).toBeNull();
-      expect(made.placeholder('strain.current', hostile)).toBeNull();
+      // Strain's current value is not written in its own keys, so it reads as Strain's maximum.
+      expect(made.placeholder('strain.current', hostile)).toBe(10);
       expect(made.rollTarget('trades', hostile, 'caulk')).toBeNull();
       expect(made.rollTarget('trades', hostile, 'constructor')).toBeNull();
     });
@@ -856,8 +990,9 @@ describe('buildPackageSheet', () => {
       const made = built(game());
       const inherited = Object.create({ grit: 41, knack: 65, strain: { current: 4 } }) as Record<string, unknown>;
       expect(made.compute(inherited).get('grit_half')).toBeNull();
+      // An inherited current value is none written: it reads as the maximum, 10 less 10, plus Stamina's 10.
       const block = Object.create({ current: 4 }) as Record<string, unknown>;
-      expect(made.compute({ ...sheet, strain: block }).get('spare')).toBeNull();
+      expect(made.compute({ ...sheet, strain: block }).get('spare')).toBe(10);
       const marked = Object.prototype as unknown as Record<string, unknown>;
       marked.grit = 41;
       marked.current = 4;
@@ -913,7 +1048,8 @@ describe('buildPackageSheet', () => {
         expect(made.placeholder('grit', data)).toBeNull();
         expect(made.placeholder('edge', data, { table: 'tools', row: 'row-1' })).toBeNull();
       }
-      expect(made.compute({ ...sheet, strain: throwing }).get('spare')).toBeNull();
+      // A resource that cannot be read has no current value written, so it reads as its maximum.
+      expect(made.compute({ ...sheet, strain: throwing }).get('spare')).toBe(10);
       expect(made.rollTarget('tools', { ...sheet, tools: [throwing, proxy, null, 7] }, 'row-1')).toBeNull();
       expect(made.placeholder(7 as unknown as string, sheet)).toBeNull();
       expect(made.rollTarget(null as unknown as string, sheet)).toBeNull();

@@ -457,6 +457,16 @@ describe('each kind of box', () => {
     expect(await saved(onSave)).toMatchObject({ reserve: { current: 2, maximum: 8, temporary: 1 }, stamina: { current: 7 } });
   });
 
+  it('shows a current value nothing is written in yet as the maximum, and writes nothing until it is changed', async () => {
+    const { onSave } = edit({ grit: 40, nerve: 55 });
+    expect(number('Stamina, current')).toHaveValue(9);
+    expect(number('Strain, current')).toHaveValue(10);
+    expect(region('Stamina').querySelector<HTMLElement>('.rounded-full > div')?.style.width).toBe('100%');
+    expect(await saved(onSave)).toEqual({ grit: 40, nerve: 55 });
+    type(number('Stamina, current'), '6');
+    expect(await saved(onSave, 2)).toEqual({ grit: 40, nerve: 55, stamina: { current: 6 } });
+  });
+
   it('edits the cells of a table\'s fixed rows by their labels, and keeps the rest of the table', async () => {
     const { onSave } = edit();
     const trades = region('Trades');

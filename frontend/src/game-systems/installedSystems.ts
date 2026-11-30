@@ -87,9 +87,10 @@ export function holdListedSystems(rows: readonly ListedGameSystem[]): void {
 
 /** A definition with its formulas and its creatures' read; null when either cannot be. */
 function readDefinition(checksum: string, definition: SystemPackage): HeldDefinition | null {
-  const built = buildPackageSheet(definition);
+  // Read as the server reads an installed package, which holds an import or an update to every rule first.
+  const built = buildPackageSheet(definition, { stored: true });
   if (!built.ok) return null;
-  const creatures = buildCreatureSheet(definition);
+  const creatures = buildCreatureSheet(definition, { stored: true });
   if (creatures !== null && !creatures.ok) return null;
   return { checksum, definition, sheet: built.sheet, creatureSheet: creatures?.sheet ?? null };
 }

@@ -33,6 +33,7 @@ function Host({ save }: { save: (data: CharacterData, updatedAt: string) => Prom
   const { reapply, dialog } = useStaleSaveReapply();
   const go = () => {
     void reapply({
+      refused: null,
       opened: { name: 'Wren', motto: 'Steady' } as unknown as CharacterData,
       edited: { name: 'Wren Tallow', motto: 'Mind the tide.\nAlways keep a line ashore.' } as unknown as CharacterData,
       withNewPicture: false,

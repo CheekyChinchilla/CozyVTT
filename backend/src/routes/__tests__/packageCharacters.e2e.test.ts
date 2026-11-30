@@ -415,7 +415,7 @@ describe('the starting sheets of a package', () => {
       const blank = await player.agent.get(`/api/characters/templates/${WITH_DEFAULT}/blank`);
       expect(blank.status).toBe(200);
       expect(blank.body).toEqual({
-        message: 'Template retrieved successfully', name: 'Blank sheet', description: '', gameSystem: WITH_DEFAULT, data: { grit: 50, knack: 50, nerve: 50, luck: 3 },
+        message: 'Template retrieved successfully', name: 'Blank sheet', description: '', gameSystem: WITH_DEFAULT, data: { grit: 50, knack: 50, nerve: 50, luck: 3, strain: { current: 0 } },
       });
       const pilot = await player.agent.get(`/api/characters/templates/${WITH_DEFAULT}/pilot`);
       expect(pilot.status).toBe(200);
@@ -424,7 +424,7 @@ describe('the starting sheets of a package', () => {
         name: 'Harbour pilot',
         description: 'Quick hands and a steady eye for weather.',
         gameSystem: WITH_DEFAULT,
-        data: { grit: 40, knack: 65, nerve: 55, luck: 3, calling: 'pilot' },
+        data: { grit: 40, knack: 65, nerve: 55, luck: 3, calling: 'pilot', strain: { current: 0 } },
       });
       // A character made from it passes the package's schema.
       const made = await player.agent.post('/api/characters').send({ name: 'Maren Tolk', gameSystem: WITH_DEFAULT, data: pilot.body.data });

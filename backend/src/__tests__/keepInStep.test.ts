@@ -1387,6 +1387,18 @@ describe('the formula evaluator', () => {
   });
 });
 
+describe('a condition\'s name, as both projects compare it', () => {
+  it('is read by the same file in the browser and on the server, which imports nothing', () => {
+    expect(read('frontend/src/utils/rules/conditionNames.ts')).toBe(read('backend/src/utils/rules/conditionNames.ts'));
+    expect(read('backend/src/utils/rules/conditionNames.ts')).not.toMatch(/^\s*import\b|\brequire\(|\bimport\(/m);
+  });
+
+  it('is the one the page matches a condition by, and the package reader compares a package\'s by', () => {
+    expect(read('frontend/src/utils/conditions.ts')).toMatch(/^import \{ conditionKey \} from '\.\/rules\/conditionNames';$/m);
+    expect(read('backend/src/validators/systemPackage/check.ts')).toMatch(/^import \{ conditionKey \} from '\.\.\/\.\.\/utils\/rules\/conditionNames';$/m);
+  });
+});
+
 describe('a game system package, as both projects describe it', () => {
   it('has its type in the same file in the browser and on the server', () => {
     expect(read('frontend/src/utils/rules/packageDefinition.ts')).toBe(read('backend/src/utils/rules/packageDefinition.ts'));
@@ -1400,9 +1412,9 @@ describe('a game system package, as both projects describe it', () => {
     expect(read('frontend/src/utils/rules/packageSheet.ts')).toBe(read('backend/src/utils/rules/packageSheet.ts'));
   });
 
-  it('has that file import the formula language and the type alone, by paths both projects have', () => {
+  it('has that file import the formula language, the type and the rule a current value is read by alone, by paths both projects have', () => {
     const imports = [...read('backend/src/utils/rules/packageSheet.ts').matchAll(/^import\b[^;]*?from '([^']+)';/gms)].map((match) => match[1]);
-    expect([...new Set(imports)].sort()).toEqual(['../formula', './packageDefinition']);
+    expect([...new Set(imports)].sort()).toEqual(['../formula', './hitPoints', './packageDefinition']);
     expect(read('backend/src/utils/rules/packageSheet.ts')).not.toMatch(/\brequire\(|\bimport\(/);
   });
 

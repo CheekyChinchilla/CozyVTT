@@ -558,9 +558,6 @@ export function drawTokens(
       const overflow = token.conditions.length - shown.length;
       const conditionSystem = state.conditionSystem;
       const labels: string[] = shown.map((c) => (conditionSystem ? conditionAbbreviation(String(c), conditionSystem) : conditionAbbreviation(String(c))));
-      // TODO(play): a condition's code that starts with "+" (a typed "+2 AC")
-      // is drawn grey like the overflow count; the count is the last badge, so
-      // tell them apart by their place in the row.
       if (overflow > 0) labels.push(`+${overflow}`);
 
       // Sized in screen pixels above 1x zoom and held constant below it, the
@@ -608,9 +605,12 @@ export function drawTokens(
         } else {
           ctx.rect(bx, badgeY, width, badgeH);
         }
-        // The overflow marker is deliberately quieter than a real condition —
-        // it is a count, not something happening to the creature.
-        ctx.fillStyle = label.startsWith('+')
+        // The count of conditions not shown, the badge after the shown ones,
+        // is quieter than a condition: it is a count, not something
+        // happening to the creature. A condition's code may start with "+"
+        // too ("+2 AC"), so the count is told apart by its place.
+        const isCount = ci >= shown.length;
+        ctx.fillStyle = isCount
           ? 'rgba(120, 113, 108, 0.95)'
           : 'rgba(245, 158, 11, 0.96)';
         ctx.fill();
@@ -620,7 +620,7 @@ export function drawTokens(
 
         // Dark ink on amber rather than white: at this size white on amber is
         // the low-contrast pairing that made the old badges hard to read.
-        ctx.fillStyle = label.startsWith('+') ? '#f5f5f4' : '#2b2115';
+        ctx.fillStyle = isCount ? '#f5f5f4' : '#2b2115';
         const textX = bx + width / 2;
         const textY = badgeY + badgeH / 2 + fontSize * 0.04;
         if (past === null) ctx.fillText(label, textX, textY);

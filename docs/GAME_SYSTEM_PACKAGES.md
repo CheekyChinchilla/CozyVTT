@@ -154,7 +154,7 @@ A field is one entry of a `group`. Every field has an `id`, a `label` (up to 200
 | `boolean` | A checkbox | |
 | `select` | A choice from a list | `options` (required): 1 to 200 choices, each written as `{ "id": "pilot", "label": "Pilot" }`. The label, up to 200 characters, is what people read; the id is what a sheet holds for the choice. |
 | `computed` | A number or text worked out from other fields, which the player cannot type into | `formula` (required): a [formula](#formulas). `roll`: a [roll button](#rolls). |
-| `resource` | A value that is spent and regained | `max`: the maximum, as a whole number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. A resource's numbers are whole: what a `max` formula comes to is rounded down, and if that is less than 0 or more than 999,999,999 there is no maximum. `temporary`: `true` if the resource also has temporary points. |
+| `resource` | A value that is spent and regained | `max`: the maximum, as a whole number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. A resource's numbers are whole: what a `max` formula comes to is rounded down, and if that is less than 0 or more than 999,999,999 there is no maximum. `temporary`: `true` if the resource also has temporary points. A current value nothing has written yet, as on a new character, reads as the maximum: on the sheet, in a formula or a placeholder, on the roster and on the token's bar. A resource has no default value, so one that counts up from 0, such as strain, needs `{ "current": 0 }` in every [preset](#presets), the blank one included. A `max` formula cannot read its own resource's current value. |
 
 Every field may also have `"gmOnly": true`, which marks it as for the GM alone.
 
@@ -233,9 +233,9 @@ A **placeholder** in the dice text stands for a number from the character's shee
 | `{stamina.current}` | A part of the resource `stamina`: `current`; `maximum`, whether the package gives it or the player types it; `temporary` if the resource has `"temporary": true` |
 | `{edge}` in a `rowRoll` | The value of the `number` column `edge` in the row being rolled |
 
-A placeholder cannot name a `computed` field that can come to text (see [Text from a lookup](#text-from-a-lookup)).
+A placeholder cannot name a `computed` field that can come to text, or only to true or false (see [Text from a lookup](#text-from-a-lookup)).
 
-A placeholder stands for a whole number of its own: it has an operator or nothing on each side. `1d20 + {grit}` is right; `{grit}d6` and `1d{grit}` are not. The dice text must also be one the dice roller would take if every placeholder were 0, so `1d20 / {grit}` is not allowed, because it could divide by zero.
+A placeholder stands for a whole number of its own: it has an operator or nothing on each side. A number with a fraction is rounded down, as `floor` does, on the sheet's roll button and in initiative alike, so `{grit_half}` stands for 20 where `grit_half` comes to 20.5, and -3 where it comes to -2.5. Where a placeholder has no number on the sheet, the roll has no button, and initiative rolls a plain d20. `1d20 + {grit}` is right; `{grit}d6` and `1d{grit}` are not. The dice text must also be one the dice roller would take if every placeholder were 0, so `1d20 / {grit}` is not allowed, because it could divide by zero.
 
 A number below zero after a `+` or a `-` is written as a subtraction or an addition, which comes to the same total: with `grit` at -3, `1d20 + {grit}` rolls `1d20 - 3`, and `1d20 - {grit}` rolls `1d20 + 3`. The dice log shows the roll written that way.
 
@@ -347,14 +347,16 @@ Three things do not pass the lack of an answer on. `if` works out only the branc
 
 A [lookup](#lookups) may give text, so a computed field may come to text, as `strain_level` does in the example. Text can be passed on by `if` and by naming the field in another formula, and nothing else: arithmetic or a comparison on it has no answer.
 
-A number is needed in four places, so a formula that can come to text is refused in each:
+A number is needed in four places, so a formula that can come to text is refused in each, and so is one that can only come to true or false: a comparison, `and`, `or`, `not`, a checkbox, or an `if` whose two branches are among these, such as `grit > 40`:
 
 | Place | What is refused |
 |---|---|
-| The `target` of a `roll` or `rowRoll` | A target that can come to text |
-| The `max` of a resource | A maximum that can come to text |
-| A placeholder in a roll's `dice`, the initiative roll included | A placeholder for a computed field that can come to text |
-| `table.initiative`, as `{ "kind": "field", ... }` | A computed field that can come to text |
+| The `target` of a `roll` or `rowRoll` | A target that can come to text, or only to true or false |
+| The `max` of a resource | A maximum that can come to text, or only to true or false |
+| A placeholder in a roll's `dice`, the initiative roll included | A placeholder for a computed field that can come to text, or only to true or false |
+| `table.initiative`, as `{ "kind": "field", ... }` | A computed field that can come to text, or only to true or false |
+
+A package installed before CozyVTT refused a formula of only true or false, or a maximum that reads its own resource's current value, keeps working: such a check is made when a file is imported or updated, never on a package already installed, where the formula gives no number and the current value is read as stored.
 
 ## What the table needs: `table`
 
@@ -363,8 +365,8 @@ The optional `table` key tells CozyVTT what the game table needs to know about a
 | Key | What it holds |
 |---|---|
 | `hitPoints` | The id of the `resource` that is the character's hit points, whatever your game calls them. |
-| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field, which settles a character's turn only when it is a whole number; `{ "kind": "none" }` when the package gives no initiative rule. In the roll, a placeholder that has no whole number on a character's sheet counts as 0. |
-| `conditions` | The game's conditions: a list of up to 100 objects, each with a `name` (up to 60 characters) and an `abbreviation` (up to 4 characters). No two names are the same, whatever their letter case. At the table, the GM's token editor offers the names in a campaign of your game, and a token's badge shows the abbreviation, so keep it short enough to read at a glance. A condition is only a name: CozyVTT applies no rule for it, and the GM can still type any condition the list leaves out, which shows by its first two letters. |
+| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field, which settles a character's turn only when it is a whole number; `{ "kind": "none" }` when the package gives no initiative rule. In the roll, each placeholder's number is rounded down, and a placeholder with no number on a character's sheet makes the character roll a plain d20. |
+| `conditions` | The game's conditions: a list of up to 100 objects, each with a `name` (up to 60 characters) and an `abbreviation` (up to 4 characters). No two names are the same, whatever their letter case, spaces at either end or kind of apostrophe (' or ’). At the table, the GM's token editor offers the names in a campaign of your game, and a token's badge shows the abbreviation, so keep it short enough to read at a glance. A condition is only a name: CozyVTT applies no rule for it, and the GM can still type any condition the list leaves out, which shows by its first two letters. |
 
 ## Lookups
 
@@ -393,7 +395,7 @@ A preset is a starting sheet a new character can begin from. `presets` is a list
 | `description` | | A line about it. Up to 1,000 characters. |
 | `data` | required | An object with the values the sheet starts with; see below. `{}` gives no values. |
 
-A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset's `data`, so a preset only has to hold what differs. A package with no preset named `blank` still has a blank starting sheet: one that holds the defaults and nothing else.
+A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset's `data`, so a preset only has to hold what differs. A package with no preset named `blank` still has a blank starting sheet: one that holds the defaults and nothing else, so every resource on it starts full. A package with a resource that counts up from 0 needs a preset named `blank` that writes `{ "current": 0 }` for it, and so does every other preset, as the example's do.
 
 ### What a preset's `data` holds
 
@@ -473,7 +475,7 @@ A creature's values are kept in its stat block, under the ids of its parts, as a
 
 A package without `creatures` is never refused for lacking it: the creatures of a campaign of your game are written and rolled as those of a campaign with no game system are.
 
-CozyVTT checks the block when the package is installed and keeps a creature's values when they are sent. The GM's creature editors (the Creature Library's form, **Edit Token** and a token template's stat block) lay a creature out as the block does: its sections, its hit points under their `label` (shown and not typed where `max` is given), the lists `texts` names under their titles, and notes. A new creature starts from the `default` of each `number` field of its groups. A creature counts as your game's only when its stat block names your package, as every creature made in that editor does. A stat block names your package only in a campaign on it: a token template copied to a campaign of another game system, or a creature imported into one, names none, its values written into its notes by the ids of their parts (`grit: 60`). One labelled with another game system, such as a 5E one, keeps that system's editor, stat block and rolls, and one that names no game system, made in the campaign before the package had a `creatures` block, stays a 5E one. A creature's initiative is settled from its values as `initiative` says, as a character's is from its sheet: in a roll, a placeholder with no whole number counts as 0, and a field that holds none rolls a plain d20. A value an update of the package no longer accepts counts as none. A creature that keeps no values rolls a plain d20. A creature's **Roll...** lists its roll buttons' rolls as a character's **Roll...** lists the sheet's, under the titles of its sections, with its values in the placeholders and its target in the roll's name; a roll that needs a value it does not hold is left out, and a roll mode changes only a roll that starts with `1d20`, where `dice.advantage` is true. A creature's stat block shows its sections as the sheet shows a character's, with a roll button on each roll, its hit points under `hitPoints.label`, the lists `texts` names under their titles, and its notes; the AC, speed and six scores every stat block keeps are not shown.
+CozyVTT checks the block when the package is installed and keeps a creature's values when they are sent. The GM's creature editors (the Creature Library's form, **Edit Token** and a token template's stat block) lay a creature out as the block does: its sections, its hit points under their `label` (shown and not typed where `max` is given), the lists `texts` names under their titles, and notes. A new creature starts from the `default` of each `number` field of its groups. A creature counts as your game's only when its stat block names your package, as every creature made in that editor does. A stat block names your package only in a campaign on it: a token template copied to a campaign of another game system, or a creature imported into one, names none, its values written into its notes by the ids of their parts (`grit: 60`). One labelled with another game system, such as a 5E one, keeps that system's editor, stat block and rolls, and one that names no game system, made in the campaign before the package had a `creatures` block, stays a 5E one. A creature's initiative is settled from its values as `initiative` says, as a character's is from its sheet: in a roll, each placeholder's number is rounded down, and a placeholder with no number, or a field that holds no whole number, rolls a plain d20. A value an update of the package no longer accepts counts as none. A creature that keeps no values rolls a plain d20. A Horror d100 creature in your game's campaign rolls a plain d20 for initiative: CozyVTT counts your game's numbers as on the scale of 5E's, and a DEX of up to 99 among rolls of a d20 would always go first. A creature's **Roll...** lists its roll buttons' rolls as a character's **Roll...** lists the sheet's, under the titles of its sections, with its values in the placeholders and its target in the roll's name; a roll that needs a value it does not hold is left out, and a roll mode changes only a roll that starts with `1d20`, where `dice.advantage` is true. A creature's stat block shows its sections as the sheet shows a character's, with a roll button on each roll, its hit points under `hitPoints.label`, the lists `texts` names under their titles, and its notes; the AC, speed and six scores every stat block keeps are not shown.
 
 ### A new version of a package with creatures
 
@@ -498,6 +500,7 @@ An administrator installs a new version of your file with **Update** (see [Game 
 | A part taken away, or made a `computed` field | It moves to the sheet's values no longer on the sheet |
 | A part of another type, such as a `number` made a `text` | It moves there, even where it would fit the new type |
 | A `text` field made a `longtext` | Nothing moves: every text fits a long text |
+| A `longtext` made a `text` field | A text field takes one line, so a text of one line of at most 1,000 characters (200 for the `nameField`) stays as it is. A text of several lines is cut to its first line, even where the whole would fit the length, and a line longer than the limit is cut there; the whole text moves there, so nothing is lost |
 | A `number` whose lowest value is higher, whose highest is lower, or which must now be whole | A number outside the new bounds, or not whole, moves there |
 | A `select` that loses an option | A sheet holding that choice has it moved there |
 | A table's fixed row taken away | The row's cells move there |
@@ -506,6 +509,7 @@ An administrator installs a new version of your file with **Update** (see [Game 
 | A table's `select` column that loses an option | Each cell holding that choice moves there |
 | A table whose `rows` change between `fixed` and `free` | The whole table moves there |
 | A `resource` given a `max` where it had none, or no longer `temporary` | The maximum, or the temporary points, the sheet stored move there; the current value stays |
+| A `resource` whose `max` your file gave, taken away or made one the player types, on a sheet where nothing wrote its current value | The sheet showed it full, so its maximum then moves there as its current value, as a removal of the package keeps it |
 | A `list` that is no longer `checkable` | Each entry's tick moves there; the entries stay |
 | A `text` field made the `nameField` | A text that cannot be a name, such as one longer than 200 characters, moves there |
 
@@ -527,7 +531,7 @@ Each character and character template becomes a **Flexible** sheet, the sheet a 
 |---|---|
 | A `group` | A stats section of its `number` fields and resources, then a text section of the rest, both under the group's title |
 | A `number` field | A stat |
-| A `resource` | A stat for what it holds now, one for its maximum (your number, what your formula comes to, or the one the player typed) and one for its temporary points |
+| A `resource` | A stat for what it holds now, one for its maximum (your number, what your formula comes to, or the one the player typed) and one for its temporary points. One nothing was written in holds its maximum, as the sheet showed it |
 | A `text`, `longtext`, `select` or `boolean` field | A line of the group's text section, "Label: value": a choice by its option's label, a checkbox as Yes or No |
 | A `table` | A table with your columns, every cell as text; a table with `fixed` rows keeps every row, with its labels |
 | A `list` | A list |
@@ -723,12 +727,12 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
     ]
   },
   "presets": [
-    { "name": "blank", "label": "Blank sheet", "data": {} },
+    { "name": "blank", "label": "Blank sheet", "data": { "strain": { "current": 0 } } },
     {
       "name": "pilot",
       "label": "Harbour pilot",
       "description": "Quick hands and a steady eye for weather.",
-      "data": { "calling": "pilot", "grit": 40, "knack": 65, "nerve": 55 }
+      "data": { "calling": "pilot", "grit": 40, "knack": 65, "nerve": 55, "strain": { "current": 0 } }
     }
   ],
   "creatures": {

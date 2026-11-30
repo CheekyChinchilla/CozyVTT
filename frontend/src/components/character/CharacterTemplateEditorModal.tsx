@@ -173,6 +173,7 @@ export default function CharacterTemplateEditorModal({
         // version, and that is saved once the user says so.
         if (!isOutdatedSave(error)) throw error;
         const stored = await staleSave.reapply({
+          refused: error,
           opened: openedSheetRef.current,
           edited: data,
           withNewPicture: false,

@@ -152,6 +152,17 @@ describe('a stat block naming a package the page does not hold', () => {
     expect(await screen.findByRole('region', { name: 'Makings' })).toBeTruthy();
   });
 
+  it('says the game system is not available when the fetch fails, and shows the creature once Try again fetches it', async () => {
+    definitionReply.fetch = () => Promise.reject({ response: { status: 500 } });
+    queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    holdListedSystems([exampleRow()]);
+    render(<StatBlockViewer statBlock={crab(FILLED)} tokenName="Dock Crab" gameSystem={EXAMPLE_ID} />);
+    expect(await screen.findByText(/which is not available here/)).toBeTruthy();
+    definitionReply.fetch = (id) => Promise.resolve({ id, checksum: EXAMPLE_CHECKSUM, definition: examplePackage() });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    expect(await screen.findByRole('region', { name: 'Makings' })).toBeTruthy();
+  });
+
   it("fetches the definition of a listed package that is not the campaign's, and shows the creature", async () => {
     definitionReply.fetch = (id) => Promise.resolve({ id, checksum: EXAMPLE_CHECKSUM, definition: examplePackage() });
     holdListedSystems([exampleRow()]);

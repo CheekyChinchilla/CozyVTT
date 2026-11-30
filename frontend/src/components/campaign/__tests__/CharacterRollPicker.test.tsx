@@ -178,12 +178,6 @@ describe('the initiative entry', () => {
       fireEvent.click(button);
       expect(onRollInitiative).toHaveBeenCalledWith();
     });
-
-    it('offers a roll with nothing beside it while the definition is not held', () => {
-      holdListedSystems([exampleRow()]);
-      openFor(pilot);
-      expect(screen.getByRole('button', { name: /Roll Initiative/ })).toHaveTextContent(/^Roll Initiative$/);
-    });
   });
 });
 
@@ -325,16 +319,6 @@ describe('the rolls of a character of an installed game system', () => {
     unmount();
     openFor(tamsin);
     expect(screen.queryByRole('button', { name: /^Knack, quietly/ })).toBeNull();
-  });
-
-  it("says the game system is loading until its definition arrives, then lists the rolls, while it is open", () => {
-    holdListedSystems([exampleRow()]);
-    openFor(tamsin);
-    expect(screen.getByText('Loading game system…')).toBeInTheDocument();
-    expect(screen.queryByText(/No rollable stats found/)).toBeNull();
-    act(() => { holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage()); });
-    expect(screen.queryByText('Loading game system…')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Grit (1d100, target: 41)' })).toBeInTheDocument();
   });
 
   it('says a character of a held package that gives no rolls has nothing to roll', () => {

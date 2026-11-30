@@ -17,6 +17,7 @@ import {
   PACKAGE_RETIRED_MAX_BYTES, retireForDefinition, sheetKeepingRetired, sheetWithoutGmOnlyRetired, type RetirementResult,
 } from '../retiredValues';
 import { packageRetiredEntries } from '../../utils/rules/packageRetired';
+import { SHEET_SHORT_TEXT_MAX } from '../../validators/game-systems/sheetLimits';
 
 type Json = { [key: string]: JsonValue };
 type Sheet = Record<string, unknown>;
@@ -129,8 +130,8 @@ describe('each kind of change moves the value it gives no place to the record, a
     const toText = packageWith((pkg) => { const luck = part(pkg, 'luck'); delete luck.min; delete luck.max; delete luck.integer; luck.type = 'text'; });
     expect(recordOf(changed(FILLED, toText)).luck).toMatchObject({ value: 12, type: 'number' });
 
-    const toShortText = packageWith((pkg) => { part(pkg, 'debts').type = 'text'; });
-    const sheet = changed(FILLED, toShortText);
+    const toSelect = packageWith((pkg) => { Object.assign(part(pkg, 'debts'), { type: 'select', options: [{ id: 'none', label: 'None' }] }); });
+    const sheet = changed(FILLED, toSelect);
     expect(sheet).not.toHaveProperty('debts');
     expect(recordOf(sheet).debts).toMatchObject({ value: 'Owes the harbourmaster a barrel.', type: 'longtext' });
   });
@@ -138,6 +139,37 @@ describe('each kind of change moves the value it gives no place to the record, a
   it('but a text made a long text keeps its value, which always fits', () => {
     const toLongText = packageWith((pkg) => { part(pkg, 'motto').type = 'longtext'; });
     expect(retire(FILLED, toLongText)).toEqual({ kind: 'unchanged' });
+  });
+
+  describe('a long text made a short text', () => {
+    const toShortText = packageWith((pkg) => { part(pkg, 'debts').type = 'text'; });
+
+    it('keeps a value of one line that fits, and moves nothing', () => {
+      expect(retire(FILLED, toShortText)).toEqual({ kind: 'unchanged' });
+    });
+
+    it('keeps the first line of a value of several lines, and moves the whole value to the record', () => {
+      const debts = 'Owes the harbourmaster a barrel.\nAnd the chandler for rope.';
+      const sheet = changed({ ...FILLED, debts }, toShortText);
+      expect(sheet.debts).toBe('Owes the harbourmaster a barrel.');
+      expect(recordOf(sheet).debts).toEqual({ label: 'Debts', value: debts, version: '1.0.0', retiredAt: AT, type: 'longtext' });
+      untouchedBut({ ...FILLED, debts }, sheet, ['debts', 'retired']);
+    });
+
+    it('keeps what fits of a value longer than a short text takes, and moves the whole value to the record', () => {
+      const debts = `${'a'.repeat(SHEET_SHORT_TEXT_MAX - 1)}\u{1F41F}tail`;
+      const sheet = changed({ ...FILLED, debts }, toShortText);
+      // Cut at the limit, never through a character that takes two units.
+      expect(sheet.debts).toBe('a'.repeat(SHEET_SHORT_TEXT_MAX - 1));
+      expect(recordOf(sheet).debts).toMatchObject({ value: debts, type: 'longtext' });
+    });
+
+    it('moves a value whose first line is empty whole, leaving the field empty', () => {
+      const debts = '\nOwes the harbourmaster a barrel.';
+      const sheet = changed({ ...FILLED, debts }, toShortText);
+      expect(sheet).not.toHaveProperty('debts');
+      expect(recordOf(sheet).debts).toMatchObject({ value: debts, type: 'longtext' });
+    });
   });
 
   it('a number outside its new bounds, or no longer whole', () => {
@@ -234,6 +266,39 @@ describe('each kind of change moves the value it gives no place to the record, a
     const sheet = changed({ ...FILLED, strain: { current: 3, maximum: 12, temporary: 2 } }, after, before);
     expect(sheet.strain).toEqual({ current: 3 });
     expect(recordOf(sheet).strain).toEqual({ label: 'Strain', value: { maximum: 12, temporary: 2 }, version: '1.0.0', retiredAt: AT, type: 'resource' });
+  });
+
+  describe('a resource whose current value nothing wrote, which the sheet showed full', () => {
+    // Grit 40 and nerve 55 give Stamina a maximum of 9; Strain's is 10.
+    const unwritten: Sheet = { ...FILLED };
+    delete unwritten.stamina;
+
+    it('taken away: what the sheet showed, its maximum then, is kept as its current value', () => {
+      const without = packageWith((pkg) => { removePart(pkg, 'stamina'); delete (pkg.table as Json).hitPoints; });
+      const sheet = changed(unwritten, without);
+      expect(sheet).not.toHaveProperty('stamina');
+      expect(recordOf(sheet).stamina).toEqual({ label: 'Stamina', value: { current: 9 }, version: '1.0.0', retiredAt: AT, type: 'resource' });
+      const withoutStrain = packageWith((pkg) => {
+        removePart(pkg, 'strain');
+        removePart(pkg, 'strain_level');
+        for (const preset of pkg.presets as Json[]) delete (preset.data as Json).strain;
+      });
+      expect(recordOf(changed({ ...FILLED, strain: {} }, withoutStrain)).strain)
+        .toMatchObject({ value: { current: 10 } });
+    });
+
+    it('made a resource whose maximum the player types: the current value it showed is kept, and the field starts empty', () => {
+      const typed = packageWith((pkg) => { delete part(pkg, 'strain').max; });
+      const sheet = changed({ ...FILLED, strain: {} }, typed);
+      expect(sheet.strain).toEqual({});
+      expect(recordOf(sheet).strain).toEqual({ label: 'Strain', value: { current: 10 }, version: '1.0.0', retiredAt: AT, type: 'resource' });
+    });
+
+    it('nothing more is kept for one whose current value was written, or whose maximum stays the package\'s', () => {
+      expect(recordOf(changed(FILLED, packageWith((pkg) => { removePart(pkg, 'stamina'); delete (pkg.table as Json).hitPoints; }))).stamina)
+        .toMatchObject({ value: { current: 6 } });
+      expect(retire(unwritten, packageWith((pkg) => { part(pkg, 'stamina').max = 12; }))).toEqual({ kind: 'unchanged' });
+    });
   });
 
   it('a list that can no longer be ticked: each tick leaves with its entry\'s id, the text stays', () => {

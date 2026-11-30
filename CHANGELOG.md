@@ -30,7 +30,7 @@ Game systems and the game master's role are called by their current names throug
 
 - **Changes for scripts and integrations.** See [API changes in Unreleased](docs/api-changes/unreleased.md).
 
-- **A creature keeps the game system its stat block was made for.** In a Fantasy d20 or Horror d100 campaign, a creature from **Import 5E SRD** keeps its 5E stat block and editor, **Roll...** with **Advantage** and **Disadvantage**, and initiative from its Dexterity; one made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
+- **A creature keeps the game system its stat block was made for.** In a Fantasy d20 or Horror d100 campaign, a creature from **Import 5E SRD** keeps its 5E stat block and editor, and **Roll...** with **Advantage** and **Disadvantage**. It rolls initiative from its Dexterity in a Fantasy d20 campaign, and a plain d20 in Horror d100. One made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
 
 ### Fixed
 
@@ -52,7 +52,9 @@ Game systems and the game master's role are called by their current names throug
 
 - **Create Map in a Fantasy d20 campaign starts on the Alternating diagonal rule, the system's default.** It started on Flat in every campaign. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
-- **A Horror d100 creature takes its DEX as its initiative, as a character does.** Its token rolled a d20; now nothing is rolled and nothing appears in the dice log. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
+- **A Horror d100 creature in a Horror d100 campaign takes its DEX as its initiative, as a character does.** Its token rolled a d20; now nothing is rolled and nothing appears in the dice log. In any other campaign it still rolls a plain d20. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
+
+- **A condition typed with a "+" at the start, such as "+2 AC", shows an amber badge on its token.** It was drawn grey, like the count of conditions not shown. See [The Initiative Tracker](docs/PLAYER_GUIDE.md#the-initiative-tracker).
 
 - **Edit Token shows no Temp HP box on a Horror d100 creature.** Horror d100 has no temporary hit points. The box and **Temporary HP...** follow the game system a creature's stat block was made for, so a 5E creature keeps them in a Horror d100 campaign. A creature holding some shows the box, so you can take them off. See [Editing Tokens During Play](docs/GM_GUIDE.md#editing-tokens-during-play).
 

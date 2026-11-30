@@ -23,7 +23,7 @@
  */
 
 import type { InitiativeResolution } from './initiative';
-import { buildPackageSheet, type PackageSheet, type PackageSheetPath, type PackageSheetResult } from './packageSheet';
+import { buildPackageSheet, type PackageSheet, type PackageSheetOptions, type PackageSheetPath, type PackageSheetResult } from './packageSheet';
 import { packageInitiative } from './packageInitiative';
 import type { PackageColumn, PackageField, PackageSection, SystemPackage } from './packageDefinition';
 
@@ -89,7 +89,7 @@ function creaturePath(path: PackageSheetPath, sections: number): PackageSheetPat
  * a package without creatures. A refusal gives each issue's place in the
  * package: `creatures.sections.<n>`, or `creatures.hitPoints.max.formula`.
  */
-export function buildCreatureSheet(definition: SystemPackage, options: { issues?: number } = {}): PackageSheetResult | null {
+export function buildCreatureSheet(definition: SystemPackage, options: PackageSheetOptions = {}): PackageSheetResult | null {
   const sheet = creatureSheetDefinition(definition);
   const creatures = definition.creatures;
   if (sheet === null || creatures === undefined) return null;

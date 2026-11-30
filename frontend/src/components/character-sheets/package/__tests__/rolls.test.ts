@@ -8,6 +8,7 @@ import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import type { CharacterData } from '@/types';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
 import { getCharacterRolls } from '@/utils/characterRolls';
+import { characterInitiative } from '@/game-systems/initiativeRules';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import { ROLL_MODE_ROOM, filledDice, packageRollName, rollExpression, rollPurpose } from '../rolls';
@@ -114,6 +115,21 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
     hold();
     const makings = rollsOf({ ...sheet, grit: undefined }).groups?.[0];
     expect(makings?.rolls.map((roll) => roll.label)).toEqual(['Grit (1d100)', 'Knack (1d100, target: 65)', 'Nerve (1d100, target: 55)', 'Hard going (1d100)']);
+  });
+
+  it('fill a placeholder whose number has a fraction with it rounded down, as initiative does, so the roll stays', () => {
+    const definition = changed((pkg) => {
+      const makings = pkg.sheet.sections.find((each) => each.id === 'makings');
+      if (makings?.type === 'group') {
+        makings.fields.push({ id: 'reach', label: 'Reach', type: 'computed', formula: 'knack / 10', roll: { dice: '1d10 + {reach}' } });
+      }
+      pkg.table = { ...pkg.table, initiative: { kind: 'roll', expression: '1d10 + {reach}' } };
+    });
+    hold(definition);
+    // knack 65 is 6.5 tenths.
+    const makings = rollsOf(sheet).groups?.[0];
+    expect(makings?.rolls.find((roll) => roll.label.startsWith('Reach'))?.expression).toBe('1d10 + 6');
+    expect(characterInitiative(EXAMPLE_ID, sheet)).toMatchObject({ kind: 'roll', expression: '1d10 + 6' });
   });
 
   it('write a number below zero in the dice as a subtraction, and name a row\'s roll by its label and the row', () => {
