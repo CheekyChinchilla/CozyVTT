@@ -12,6 +12,7 @@ import { TOKEN_LIMITS } from '../../tokenLimits';
 import { STAT_BLOCK_LIMITS } from '../../statBlockLimits';
 import { FORMULA_LIMITS, FORMULA_WORDS, parseFormula, type FormulaValue } from '../../../utils/formula';
 import { checkFormulas } from '../formulas';
+import { diceFilled } from '../../../utils/rules/packageSheet';
 import { sheetSchemaOf } from '../../../game-systems/packageSchema';
 import { packageEntry } from '../../../game-systems/packageEntry';
 import { bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
@@ -45,6 +46,53 @@ describe('the package authors\' guide', () => {
     const printed = /```json\n([\s\S]*?)\n```/.exec(section('## A first look'));
     if (!printed) throw new Error('the guide prints no first package');
     expect(readSystemPackage(Buffer.from(printed[1], 'utf8'))).toMatchObject({ ok: true });
+  });
+
+  describe('on recipes and what a package cannot do yet', () => {
+    /** The guide's first package, with `sections` added after its own. */
+    const firstWith = (sections: JsonValue[]): Buffer => {
+      const printed = /```json\n([\s\S]*?)\n```/.exec(section('## A first look'));
+      if (!printed) throw new Error('the guide prints no first package');
+      const pkg = JSON.parse(printed[1]) as { sheet: { sections: JsonValue[] } };
+      pkg.sheet.sections.push(...sections);
+      return Buffer.from(JSON.stringify(pkg), 'utf8');
+    };
+
+    const recipes = (): Map<string, string> => {
+      const text = section('## Recipes');
+      return new Map([...text.matchAll(/\n### (.+)\n[\s\S]*?```json\n([\s\S]*?)\n```/g)].map((match) => [match[1], match[2]] as const));
+    };
+
+    it('prints three recipes, each sections the reader accepts pasted into the first package', () => {
+      expect([...recipes().keys()]).toEqual(['A d20 skill list', 'A percentile skill list', 'A 2d6 move']);
+      for (const [name, printed] of recipes()) {
+        const read = readSystemPackage(firstWith(JSON.parse(`[${printed}]`) as JsonValue[]));
+        expect([name, read.ok ? [] : read.issues]).toEqual([name, []]);
+      }
+    });
+
+    it('works the 2d6 move out as it says: bruises start at 0, and a stat below zero is taken off', () => {
+      const read = readSystemPackage(firstWith(JSON.parse(`[${recipes().get('A 2d6 move') ?? ''}]`) as JsonValue[]));
+      if (!read.ok) throw new Error('refused');
+      const formulas = checkFormulas(read.definition);
+      if (!formulas.ok) throw new Error('formulas refused');
+      expect(formulas.sheet.compute({ nerve: 2 }).get('push')).toBe(2);
+      expect(formulas.sheet.compute({ nerve: 2, bruises: { current: 3 } }).get('push')).toBe(-1);
+      expect(section('### A 2d6 move')).toContain('With Nerve at -1, **Face danger** rolls `2d6 - 1`.');
+      expect(diceFilled('2d6 + {nerve}', () => -1)).toBe('2d6 - 1');
+    });
+
+    it('refuses dice from the sheet and a column worked out, as it says', () => {
+      const text = section('## What a package cannot do yet');
+      expect(text).toContain('such as `{pool}d6` or `1d{die}`');
+      for (const dice of ['{pluck}d6', '1d{pluck}']) {
+        const pkg = firstWith([]);
+        const changed = pkg.toString('utf8').replace('"dice":"1d20 + {pluck}"', `"dice":"${dice}"`);
+        expect(changed).not.toBe(pkg.toString('utf8'));
+        expect([dice, readSystemPackage(Buffer.from(changed, 'utf8')).ok]).toEqual([dice, false]);
+      }
+      expect(PACKAGE_PIECES.column.options.map((option) => option.shape.type.value)).not.toContain('computed');
+    });
   });
 
   it('says a key written twice in one object is refused, an escape read as the key it spells, as they are', () => {

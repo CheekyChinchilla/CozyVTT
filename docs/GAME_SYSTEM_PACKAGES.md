@@ -16,23 +16,26 @@ Three things to know before you start:
 
 1. [The file](#the-file)
 2. [A first look](#a-first-look)
-3. [Reading a refusal](#reading-a-refusal)
-4. [The keys of a package](#the-keys-of-a-package)
-5. [Ids](#ids)
-6. [Sections](#sections)
-7. [Fields](#fields)
-8. [Tables](#tables)
-9. [Rolls](#rolls)
-10. [Formulas](#formulas)
-11. [What the table needs: `table`](#what-the-table-needs-table)
-12. [Lookups](#lookups)
-13. [Presets](#presets)
-14. [Creatures](#creatures)
-15. [A new version of a package](#a-new-version-of-a-package)
-16. [When a package is removed](#when-a-package-is-removed)
-17. [Campaigns moved between servers](#campaigns-moved-between-servers)
-18. [Limits](#limits)
-19. [The whole example](#the-whole-example)
+3. [What a package cannot do yet](#what-a-package-cannot-do-yet)
+4. [Recipes](#recipes)
+5. [Reading a refusal](#reading-a-refusal)
+6. [The keys of a package](#the-keys-of-a-package)
+7. [Ids](#ids)
+8. [Sections](#sections)
+9. [Fields](#fields)
+10. [Tables](#tables)
+11. [Rolls](#rolls)
+12. [Formulas](#formulas)
+13. [What the table needs: `table`](#what-the-table-needs-table)
+14. [Lookups](#lookups)
+15. [Presets](#presets)
+16. [Creatures](#creatures)
+17. [A new version of a package](#a-new-version-of-a-package)
+18. [When a package is removed](#when-a-package-is-removed)
+19. [Campaigns moved between servers](#campaigns-moved-between-servers)
+20. [Before you publish](#before-you-publish)
+21. [Limits](#limits)
+22. [The whole example](#the-whole-example)
 
 ---
 
@@ -91,6 +94,106 @@ The smallest useful package: a sheet with a name and one number, and a roll butt
 
 [The whole example](#the-whole-example) at the end of this guide uses every part of the format.
 
+## What a package cannot do yet
+
+A package is read by a fixed set of rules, so some things a game asks for cannot be written in one yet. Each is in CozyVTT's [list of future features](FUTURE_FEATURES.md#user-facing).
+
+| What | What you can do today |
+|---|---|
+| Dice from the sheet: a value as the number of dice or the size of a die, such as `{pool}d6` or `1d{die}` | Keep the dice as text in a `text` field or column, such as "2d8", for the player to type into the dice roller; or give each die size a roll of its own |
+| A pool of dice whose successes are counted, such as each die showing 5 or more | Keep the pool's size in a `number` field; the player rolls it in the dice roller and counts the dice the dice log shows |
+| Exploding dice, rolled again on their highest face | None: the dice roller does not roll them |
+| A table column worked out from other values, and more than one roll on a row | A `group` of `computed` fields, one for each row, each with a `roll` of its own; or a `number` column the player fills in, as in [A d20 skill list](#a-d20-skill-list) |
+| A formula that reads a `select`, or adds up the rows of a `free` table or the entries of a list | A `number` field the player sets, such as the hit die a choice gives or the weight carried, or a `boolean` for each choice a formula needs |
+| A section shown only for some characters | Say in the section's title who it is for |
+| Pictures: a cover, a badge or token art | None: a package names its badge's colour |
+
+## Recipes
+
+Three common shapes, each ready to paste into the `sections` list of your `sheet`, with a comma between it and the section before. Change the ids, labels and rows to your game's.
+
+### A d20 skill list
+
+A table with a row for each skill, a box for the player's bonus and a roll button on each row, which rolls a d20 and adds that row's bonus:
+
+```json
+{
+  "id": "skills",
+  "type": "table",
+  "title": "Skills",
+  "rows": "fixed",
+  "columns": [
+    { "id": "skill", "label": "Skill", "type": "label" },
+    { "id": "trained", "label": "Trained", "type": "boolean" },
+    { "id": "bonus", "label": "Bonus", "type": "number", "min": -10, "max": 30 }
+  ],
+  "fixedRows": [
+    { "id": "climb", "labels": { "skill": "Climb" } },
+    { "id": "notice", "labels": { "skill": "Notice" } },
+    { "id": "sneak", "labels": { "skill": "Sneak" } },
+    { "id": "talk", "labels": { "skill": "Talk" } }
+  ],
+  "rowRoll": { "dice": "1d20 + {bonus}" }
+}
+```
+
+The player works each bonus out and types it in, since a column cannot be worked out. For bonuses the sheet works out, write each skill as a `computed` field with its own `roll` in a `group`, beside a `boolean` field for its training, such as `"formula": "floor((agility - 10) / 2) + if(climb_trained, 2, 0)"`.
+
+### A percentile skill list
+
+A table of skills rolled on a d100 against their value, with a tick for the skills improved this session:
+
+```json
+{
+  "id": "skills",
+  "type": "table",
+  "title": "Skills",
+  "rows": "fixed",
+  "columns": [
+    { "id": "skill", "label": "Skill", "type": "label" },
+    { "id": "value", "label": "Value", "type": "number", "min": 0, "max": 99 },
+    { "id": "improved", "label": "Improved", "type": "boolean" }
+  ],
+  "fixedRows": [
+    { "id": "climb", "labels": { "skill": "Climb" } },
+    { "id": "notice", "labels": { "skill": "Notice" } },
+    { "id": "sneak", "labels": { "skill": "Sneak" } },
+    { "id": "talk", "labels": { "skill": "Talk" } }
+  ],
+  "rowRoll": { "dice": "1d100", "target": "value" }
+}
+```
+
+The dice log names each roll with the row's value as its target, such as "Climb — target: 45", and the players compare the total with it.
+
+### A 2d6 move
+
+Three stats, each with a move that rolls 2d6 and adds the stat, a count of bruises that starts at 0, and a move that adds a stat and takes the bruises off:
+
+```json
+{
+  "id": "stats",
+  "type": "group",
+  "title": "Stats",
+  "columns": 2,
+  "fields": [
+    { "id": "nerve", "label": "Nerve", "type": "number", "min": -3, "max": 3, "default": 0, "roll": { "dice": "2d6 + {nerve}", "label": "Face danger" } },
+    { "id": "wits", "label": "Wits", "type": "number", "min": -3, "max": 3, "default": 0, "roll": { "dice": "2d6 + {wits}", "label": "Read a room" } },
+    { "id": "heart", "label": "Heart", "type": "number", "min": -3, "max": 3, "default": 0, "roll": { "dice": "2d6 + {heart}", "label": "Reach out" } },
+    { "id": "push", "label": "Push through", "type": "computed", "formula": "nerve - bruises.current", "roll": { "dice": "2d6 + {push}" } }
+  ]
+},
+{
+  "id": "bruises",
+  "type": "resource",
+  "title": "Bruises",
+  "max": 6,
+  "starts": "empty"
+}
+```
+
+With Nerve at -1, **Face danger** rolls `2d6 - 1`. The dice log shows the total, and the table reads it against your game's results, such as 10 or more.
+
 ## Reading a refusal
 
 **Preview** lists every reason a file is refused, up to 50 at a time. Each one says where it is and what is wrong:
@@ -144,7 +247,7 @@ Every section, field, table column, fixed row, select option, lookup and preset 
 | CozyVTT keeps these ids for its own use, so nothing in a package can take them | `retired`, `converted`, `sections`, `id`, `constructor`, `prototype` |
 | A [formula](#formulas) reads these three as words of its own, so no section, field, column, fixed row or lookup can have one as its id | `and`, `or`, `not` |
 
-Choose ids you will not want to change: other parts of the package refer to a field by its id.
+Choose ids you will not want to change: other parts of the package refer to a field by its id, and every sheet keeps its values under them (see [Before you publish](#before-you-publish)).
 
 ## Sections
 
@@ -376,7 +479,7 @@ A number is needed in four places, so a formula that can come to text is refused
 | A placeholder in a roll's `dice`, the initiative roll included | A placeholder for a computed field that can come to text, or only to true or false |
 | `table.initiative`, as `{ "kind": "field", ... }` | A computed field that can come to text, or only to true or false |
 
-A package installed before CozyVTT refused a formula of only true or false, or a maximum that reads its own resource's current value, keeps working: such a check is made when a file is imported or updated, never on a package already installed, where the formula gives no number and the current value is read as stored.
+A package already installed keeps working when CozyVTT is upgraded, even where a later version checks files more strictly: a new check is made when a file is imported or updated.
 
 ## What the table needs: `table`
 
@@ -385,7 +488,7 @@ The optional `table` key tells CozyVTT what the game table needs to know about a
 | Key | What it holds |
 |---|---|
 | `hitPoints` | The id of the `resource` that is the character's hit points, whatever your game calls them. |
-| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field, which settles a character's turn only when it is a whole number; `{ "kind": "none" }` when the package gives no initiative rule. In the roll, each placeholder's number is rounded down, and a placeholder with no number on a character's sheet makes the character roll a plain d20. |
+| `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field, which settles a character's turn only when it is a whole number; `{ "kind": "none" }` when the package gives no initiative rule, and the tracker rolls a plain d20. In the roll, each placeholder's number is rounded down, and a placeholder with no number on a character's sheet makes the character roll a plain d20. |
 | `conditions` | The game's conditions: a list of up to 100 objects, each with a `name` (up to 60 characters) and an `abbreviation` (up to 4 characters). No two names are the same, whatever their letter case, spaces at either end or kind of apostrophe (' or ’). At the table, the GM's token editor offers the names in a campaign of your game, and a token's badge shows the abbreviation, so keep it short enough to read at a glance. A condition is only a name: CozyVTT applies no rule for it, and the GM can still type any condition the list leaves out, which shows by its first two letters. |
 
 ## Lookups
@@ -493,13 +596,13 @@ Everything else is as on the sheet: the bounds of a number, the dice a roll may 
 
 A creature's values are kept in its stat block, under the ids of its parts, as a character's sheet keeps them (see [What a preset's `data` holds](#what-a-presets-data-holds)), except that a table whose rows the GM adds keeps at most 50 rows. A computed field is worked out and never kept there. Hit points whose `max` the package gives are kept as the creature's hit points, worked out by the GM's editor each time the creature is changed, and left out while its values give no answer.
 
-A package without `creatures` is never refused for lacking it: the creatures of a campaign of your game are written and rolled as those of a campaign with no game system are.
+A package without `creatures` is never refused for lacking it, but the creatures of a campaign of your game are then 5E creatures: made and shown with the 5E stat block, rolled as 5E's, and rolling a d20 and their Dexterity modifier for initiative. If your game's creatures are not shaped like that, give the package a `creatures` block, even a small one.
 
-CozyVTT checks the block when the package is installed and keeps a creature's values when they are sent. The GM's creature editors (the Creature Library's form, **Edit Token** and a token template's stat block) lay a creature out as the block does: its sections, its hit points under their `label` (shown and not typed where `max` is given), the lists `texts` names under their titles, and notes. A new creature starts from the `default` of each `number` field of its groups. A creature counts as your game's only when its stat block names your package, as every creature made in that editor does. A stat block names your package only in a campaign on it: a token template copied to a campaign of another game system, or a creature imported into one, names none, its values written into its notes by the ids of their parts (`grit: 60`). One labelled with another game system, such as a 5E one, keeps that system's editor, stat block and rolls, and one that names no game system, made in the campaign before the package had a `creatures` block, stays a 5E one. A creature's initiative is settled from its values as `initiative` says, as a character's is from its sheet: in a roll, each placeholder's number is rounded down, and a placeholder with no number, or a field that holds no whole number, rolls a plain d20. A value an update of the package no longer accepts counts as none. A creature that keeps no values rolls a plain d20. A Horror d100 creature in your game's campaign rolls a plain d20 for initiative: CozyVTT counts your game's numbers as on the scale of 5E's, and a DEX of up to 99 among rolls of a d20 would always go first. A creature's **Roll...** lists its roll buttons' rolls as a character's **Roll...** lists the sheet's, under the titles of its sections, with its values in the placeholders and its target in the roll's name; a roll that needs a value it does not hold is left out, and a roll mode changes only a roll that starts with `1d20`, where `dice.advantage` is true. A creature's stat block shows its sections as the sheet shows a character's, with a roll button on each roll, its hit points under `hitPoints.label`, the lists `texts` names under their titles, and its notes; the AC, speed and six scores every stat block keeps are not shown.
+CozyVTT checks the block when the package is installed and keeps a creature's values when they are sent. The GM's creature editors (the Creature Library's form, **Edit Token** and a token template's stat block) lay a creature out as the block does: its sections, its hit points under their `label` (shown and not typed where `max` is given), the lists `texts` names under their titles, and notes. A new creature starts from the `default` of each `number` field of its groups. A creature counts as your game's only when its stat block names your package, as every creature made in that editor does. A stat block names your package only in a campaign on it: a token template copied to a campaign of another game system, or a creature imported into one, names none, its values written into its notes by the ids of their parts (`grit: 60`). One labelled with another game system, such as a 5E one, keeps that system's editor, stat block and rolls, and one that names no game system, made in the campaign before the package had a `creatures` block, stays a 5E one. A creature's initiative is settled from its values as `initiative` says, as a character's is from its sheet: in a roll, each placeholder's number is rounded down, and a placeholder with no number, or a field that holds no whole number, rolls a plain d20. A value an update of the package no longer accepts counts as none. A creature that keeps no values rolls a plain d20, and so does your creature anywhere but a campaign of your game. A Horror d100 creature in your game's campaign rolls a plain d20 for initiative: CozyVTT counts your game's numbers as on the scale of 5E's, and a DEX of up to 99 among rolls of a d20 would always go first. A creature's **Roll...** lists its roll buttons' rolls as a character's **Roll...** lists the sheet's, under the titles of its sections, with its values in the placeholders and its target in the roll's name; a roll that needs a value it does not hold is left out, and a roll mode changes only a roll that starts with `1d20`, where `dice.advantage` is true. A creature's stat block shows its sections as the sheet shows a character's, with a roll button on each roll, its hit points under `hitPoints.label`, the lists `texts` names under their titles, and its notes; the AC, speed and six scores every stat block keeps are not shown.
 
 ### A new version of a package with creatures
 
-An administrator installs a new version of your file with **Update** (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide). Your creatures' parts may change as freely as the sheet's while creatures carry your package. Every stat block labelled with it (a creature in a Creature Library, a token template, or a token on a map of any campaign) is brought to the new version as it is installed, in the same step as the sheets:
+A new version of your file (see [A new version of a package](#a-new-version-of-a-package)) may change your creatures' parts as freely as the sheet's while creatures carry your package. Every stat block labelled with it (a creature in a Creature Library, a token template, or a token on a map of any campaign) is brought to the new version as it is installed, in the same step as the sheets:
 
 | What the new version changes | What happens to a value a stat block keeps there |
 |---|---|
@@ -586,6 +689,18 @@ Campaigns on your package become campaigns with no game system. A creature, toke
 A GM's campaign archive of a campaign on your package carries a copy of the package as the server had it (see [Campaigns on an installed game system](GM_GUIDE.md#campaigns-on-an-installed-game-system) in the GM Guide). Another server's administrator can install your package from that archive, through the same preview, import and update as your file. A GM's import never installs it: the campaign is imported only where your package is installed and enabled, whichever version.
 
 On a server with another version of your package, the campaign is imported on that version. Characters never travel in an archive, so only creatures are affected: a creature keeps the values that version accepts, and any it does not, such as those of a part it took away, a column it no longer has, a part of another type or a number outside its new bounds, are written into the creature's notes, and past them into its traits, under the labels of the version the archive carries and the line an update writes before them. A table keeps every cell that fits; only the cells that do not are written. A creature none of whose values that version accepts keeps naming your package, every value in its notes, as an update leaves one. An update on one server brings the creatures stored there to the new version the same way (see [A new version of a package with creatures](#a-new-version-of-a-package-with-creatures)), so an archive exported before an update and imported after it arrives as the update left its creatures.
+
+## Before you publish
+
+Once a package is installed and played, characters and creatures keep values under its ids, and each later version is judged against what they keep. A few choices cost nothing before you publish and something after:
+
+- **An id is forever.** A sheet keeps each value under its part's id, so a part given a new id is a part taken away and a new one added: an update moves every value of the old id off the sheets, and the new part starts empty. Change a `label` instead, which moves nothing.
+- **Choose each part's type and bounds with room to spare.** A part given another type moves its values off the sheets, and so does a number whose bounds narrow or a choice taken away, for the values outside them. Wider bounds and new options move nothing. [A new version of a package](#a-new-version-of-a-package) lists each change.
+- **Know where an update puts what it moves.** A character's values go to **Values no longer on the sheet** at the foot of its sheet, a creature's into its notes, and the values of a part only the GM read, when a new version opens it to everyone, to the GM alone. Nothing is lost, but each is copied back by hand.
+- **A resource that counts up from 0 says `"starts": "empty"`.** Every starting sheet then starts it at 0, the blank one included, so no preset is needed for it.
+- **A game whose creatures are not shaped like 5E's has a `creatures` block.** See [Creatures](#creatures).
+- **Try it on a server nobody plays on.** Install the package there, make a campaign, a character and a creature, and press every roll button. Before you publish a new version, install the one before it there, fill in a sheet and a creature, then **Update**, and read what the preview says moves.
+- **Keep the file of every version you publish.** **Restore version** goes back one version only. The files let you compare two versions, and let an administrator install an older one again with **Update**.
 
 ## Limits
 
