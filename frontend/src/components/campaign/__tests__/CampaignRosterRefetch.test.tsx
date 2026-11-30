@@ -23,7 +23,8 @@ vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => 
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({ campaign: { id: 'c1', memberships: [] }, currentMap: null, viewedMap: null, userRole: 'GM' }),
 }));
-vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket }) }));
+const joined = { epoch: 1 };
+vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket, joinedEpoch: joined.epoch }) }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'dm' } }) }));
 vi.mock('@/services/api', () => {
   const client = { getCampaignCharacters: (...a: unknown[]) => getCampaignCharacters(...a) };
@@ -44,6 +45,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  joined.epoch = 1;
   getCampaignCharacters.mockReset();
   useGameStore.getState().clearGameState();
 });
@@ -80,5 +82,20 @@ it('reads the roster again when the campaign\'s game system package changes', as
   getCampaignCharacters.mockResolvedValueOnce({ roster: [member('dm', 'Mara'), member('p1', 'Ash'), member('p2', 'Bryn')] });
   act(() => { handlers['gameSystem.changed']?.({ campaignId: 'c1', gameSystem: 'brine-and-bellows', change: 'removed' }); });
   await waitFor(() => expect(screen.getByText('Bryn')).toBeTruthy());
+  expect(getCampaignCharacters).toHaveBeenCalledTimes(2);
+});
+
+// Hit points changed while the page was offline are not sent again, so the
+// roster, and the map's bars it feeds, are read again on each rejoin.
+it('reads the roster again when the page rejoins the campaign', async () => {
+  getCampaignCharacters.mockResolvedValueOnce({ roster: [member('dm', 'Mara'), member('p1', 'Ash', 7)] });
+  const view = render(<CampaignRoster />);
+  await screen.findByText('Ash');
+
+  getCampaignCharacters.mockResolvedValueOnce({ roster: [member('dm', 'Mara'), member('p1', 'Ash', 2)] });
+  joined.epoch = 2;
+  view.rerender(<CampaignRoster />);
+
+  await waitFor(() => expect(useGameStore.getState().characterHp['p1-char']).toMatchObject({ current: 2 }));
   expect(getCampaignCharacters).toHaveBeenCalledTimes(2);
 });
