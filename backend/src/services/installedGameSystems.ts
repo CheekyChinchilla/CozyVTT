@@ -685,7 +685,8 @@ export const REPLACING_TRANSACTION = { maxWait: 5_000, timeout: 40_000 } as cons
  * past the proxy; with this bound the whole request ends within
  * REPLACING_TRANSACTION and one more wait (keepInStep.test.ts holds the sum
  * inside BUNDLED_PROXY_ANSWER_MS). A wait that runs out ends the change as
- * one that ran out of time, nothing kept.
+ * one something being saved holds back (`busy`), nothing kept: another
+ * save held the row, and the change can be asked again in a moment.
  */
 export const REPLACING_LOCK_WAIT_MS = 5_000;
 
@@ -708,8 +709,8 @@ function lockWaitRanOut(error: unknown): boolean {
   return look(error, 0);
 }
 
-/** Whether a change ended for want of time: the transaction past its time (P2028), or a lock wait past REPLACING_LOCK_WAIT_MS. Nothing it wrote was kept. */
-const ranOutOfTime = (error: unknown): boolean => errorCode(error) === 'P2028' || lockWaitRanOut(error);
+/** Whether the database client ended a change for running past its time (P2028). Nothing it wrote was kept. */
+const ranOutOfTime = (error: unknown): boolean => errorCode(error) === 'P2028';
 
 /** Thrown inside the transaction to undo what it wrote when a sheet's record would grow past its limit. */
 class RetiredFull extends Error {
@@ -791,6 +792,7 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
     return outcome;
   } catch (error) {
     if (error instanceof RetiredFull) return error.refused;
+    if (lockWaitRanOut(error)) return { kind: 'busy' };
     if (ranOutOfTime(error)) return { kind: 'timedOut' };
     throw error;
   }
@@ -948,6 +950,7 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
     return outcome;
   } catch (error) {
     // Out of time, or a lock wait past its bound: nothing it wrote stays.
+    if (lockWaitRanOut(error)) return { kind: 'busy' };
     if (ranOutOfTime(error)) return { kind: convert ? 'timedOut' : 'busy' };
     // The database's own refusal, should a row have come to name the system all the same: answered at once, as
     // something being saved is, with no second walk to count it, which could take the request past the proxy.

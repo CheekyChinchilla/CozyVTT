@@ -2,7 +2,8 @@
  * An update, a restore or a removal of a package waits only so long for a
  * row something else holds: a character a slow save keeps locked does not
  * keep the administrator's request past the time the bundled proxy waits.
- * The change answers 409, says nothing was changed, and changed nothing.
+ * The change answers 409 as one something being saved holds back, to be
+ * tried again in a moment, and changed nothing.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -100,7 +101,7 @@ afterAll(async () => {
 });
 
 describe('a row another transaction holds', () => {
-  it('ends an update in a few seconds with 409, nothing changed', async () => {
+  it('ends an update in a few seconds as one something being saved holds back, nothing changed', async () => {
     const { id, characterId } = await packageWithCharacter();
     const before = await prisma.character.findUniqueOrThrow({ where: { id: characterId } });
     const { released } = await holdRow(characterId);
@@ -108,14 +109,14 @@ describe('a row another transaction holds', () => {
     await released;
     expect({ status: update.value.status, body: update.value.body }).toEqual({
       status: 409,
-      body: { error: 'Conflict', message: 'Bringing the characters and character templates on this game system to this version took longer than the server allows. Nothing was changed.' },
+      body: { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' },
     });
     expect(update.ms).toBeLessThan(HELD_MS - 4_000);
     expect(await prisma.character.findUniqueOrThrow({ where: { id: characterId } })).toEqual(before);
     expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).version).toBe('1.0.0');
   });
 
-  it('ends a removal in a few seconds with 409, as an update ends, nothing changed', async () => {
+  it('ends a removal in a few seconds as one something being saved holds back, nothing changed', async () => {
     const { id, characterId } = await packageWithCharacter();
     const before = await prisma.character.findUniqueOrThrow({ where: { id: characterId } });
     const { released } = await holdRow(characterId);
@@ -123,7 +124,7 @@ describe('a row another transaction holds', () => {
     await released;
     expect({ status: removal.value.status, body: removal.value.body }).toEqual({
       status: 409,
-      body: { error: 'Conflict', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' },
+      body: { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' },
     });
     expect(removal.ms).toBeLessThan(HELD_MS - 4_000);
     expect(await prisma.character.findUniqueOrThrow({ where: { id: characterId } })).toEqual(before);
