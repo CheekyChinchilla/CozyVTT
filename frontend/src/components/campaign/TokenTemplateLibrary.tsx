@@ -29,11 +29,14 @@ import type { TokenTemplate, NpcStatBlock, Campaign } from '@/types';
 import { TokenType, AssetType, AssetScope, CampaignRole } from '@/types';
 import type { TokenDisplayMode } from '@/types';
 import StatBlockEditor from './npc-stat-blocks/StatBlockEditor';
+import { StatBlockReloaded, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines } from './npc-stat-blocks/statBlockReload';
+import { queryClient } from '@/lib/queryClient';
+import { isGameSystemChanged } from '@/utils/staleCharacter';
 import { blankStatBlock, statBlockEditing } from './npc-stat-blocks/creatureModel';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import { useServerConfigQuery } from '@/hooks/queries';
+import { refetchGameSystems, useServerConfigQuery } from '@/hooks/queries';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { cn } from '@/utils/cn';
@@ -642,6 +645,14 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
   const [statBlock, setStatBlock] = useState<NpcStatBlock | null>(
     (editingTemplate?.statBlock as NpcStatBlock | null) ?? null
   );
+  // The stat block as the form took it, and the definition of its package it was drawn with, which a save names
+  // (statBlockReload.tsx); once the form has read the stat block again, the version the list then names.
+  const [openedBlock, setOpenedBlock] = useState<NpcStatBlock | null>((editingTemplate?.statBlock as NpcStatBlock | null) ?? null);
+  const [drawnWith, setDrawnWith] = useState<string | undefined>(() => statBlockDrawnWith(editingTemplate?.statBlock as NpcStatBlock | null));
+  // What the GM had changed when a save was refused for an update of the game system, to copy back;
+  // and how many times the stat block was read again, which opens the editor afresh, nothing typed left in a box.
+  const [reloadedLines, setReloadedLines] = useState<string[] | null>(null);
+  const [reloads, setReloads] = useState(0);
   const [showStatBlock, setShowStatBlock] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -707,13 +718,30 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
           onEdited(editingTemplate);
           return;
         }
-        const updated = await api.updateTokenTemplate(campaignId, editingTemplate.id, changes);
+        const updated = await api.updateTokenTemplate(campaignId, editingTemplate.id, changes, changes.statBlock !== undefined ? drawnWith : undefined);
         onEdited(updated);
       } else {
         const created = await api.createTokenTemplate(campaignId, payload);
         onCreated(created);
       }
     } catch (err) {
+      if (isEdit && editingTemplate && isGameSystemChanged(err)) {
+        // Drawn on a version an update has replaced: the stat block is read again as stored now, and what was changed is listed.
+        setReloadedLines(unsavedStatBlockLines(openedBlock, statBlock));
+        try {
+          // The list first: the stat block read after it was brought to the version it names, which the next save names.
+          await refetchGameSystems(queryClient, statBlock?.gameSystem ?? null);
+          const fresh = await api.getTokenTemplate(campaignId, editingTemplate.id);
+          const stored = (fresh.statBlock as NpcStatBlock | null | undefined) ?? null;
+          setStatBlock(stored);
+          setOpenedBlock(stored);
+          setDrawnWith(statBlockListedWith(stored));
+          setReloads((count) => count + 1);
+        } catch (readErr) {
+          setFormError(apiErrorMessage(readErr) || 'Failed to read the template again');
+        }
+        return;
+      }
       setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update template' : 'Failed to create template'));
     } finally {
       setIsSubmitting(false);
@@ -856,9 +884,11 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
             Stat Block
             {!statBlock && <span className="ml-1 text-stone-gray/60 normal-case font-normal">(none)</span>}
           </button>
+          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} />}
           {showStatBlock && statBlock && (
             <div className="pl-1 pt-1">
               <StatBlockEditor
+                key={reloads}
                 statBlock={statBlock}
                 onChange={setStatBlock}
                 gameSystem={campaign?.gameSystem ?? null}

@@ -1,0 +1,106 @@
+/**
+ * A creature's stat block saved from an editor that drew it with a version
+ * of its game system package an administrator has updated since.
+ *
+ * A save of a stat block labelled with a package names the checksum of the
+ * definition its editor drew it with (`systemChecksum`), the definition the
+ * page held when the editor took the stat block as stored. The server
+ * answers 409 GAME_SYSTEM_CHANGED where that is no longer the package it
+ * holds, and writes nothing: the update may have written some of the
+ * creature's values into its notes, which the editor's copy would write
+ * back over. The editor then fetches the game systems and the stat block
+ * as stored now, and shows the GM what they had changed, to copy back where
+ * it still belongs (StatBlockReloaded).
+ */
+
+import type { NpcStatBlock } from '@/types';
+import { heldDefinition, listedSystem } from '@/game-systems/installedSystems';
+import { describePath, reapplyEdits } from '@/utils/reapplyEdits';
+
+/**
+ * The checksum of the definition a stat block of a package is drawn with:
+ * that of the definition the page holds for its label now, where it holds
+ * one; undefined for any other stat block, which a save sends without it.
+ */
+export function statBlockDrawnWith(statBlock: NpcStatBlock | null | undefined): string | undefined {
+  const label = statBlock?.gameSystem;
+  return typeof label === 'string' ? heldDefinition(label)?.checksum : undefined;
+}
+
+/**
+ * The checksum the list of game systems names a stat block's package by
+ * now: that of the version a stat block read again after the list was
+ * fetched was brought to, which the editor draws it with once it holds that
+ * definition. Undefined for a stat block of no package.
+ */
+export function statBlockListedWith(statBlock: NpcStatBlock | null | undefined): string | undefined {
+  const label = statBlock?.gameSystem;
+  return typeof label === 'string' ? listedSystem(label)?.checksum ?? undefined : undefined;
+}
+
+/** A save's body field naming that checksum, or nothing where there is none. */
+export const drawnWithField = (checksum: string | undefined): { systemChecksum?: string } => (checksum === undefined ? {} : { systemChecksum: checksum });
+
+/** What an editor says when its save was drawn on a version an update has replaced. */
+export const STAT_BLOCK_RELOADED = 'The game system was updated, so this creature was reloaded and your change to its stat block was not saved.';
+
+/** A value whole, as text to copy: a text as it is, anything else as it is written in JSON. */
+function wholeText(value: unknown): string {
+  if (value === undefined) return '(removed)';
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value);
+}
+
+/** The labels the package `label` names gives its creature's parts, columns and tables, by id: those of the definition the page holds. */
+function partLabels(label: unknown): ReadonlyMap<string, string> {
+  const labels = new Map<string, string>();
+  for (const section of heldDefinition(label)?.definition.creatures?.sections ?? []) {
+    if (section.type === 'group') for (const field of section.fields) labels.set(field.id, field.label);
+    else {
+      labels.set(section.id, section.title);
+      for (const column of section.columns) labels.set(column.id, column.label);
+    }
+  }
+  return labels;
+}
+
+/**
+ * The GM's changes from `opened` (the stat block as the editor took it) to
+ * `edited` (what they were saving), a line each, the place in words and the
+ * value whole; none where nothing changed. A value is named by the label
+ * its package gives its part ("Grit: 70", "Knacks › Climb › Value: 75").
+ * The most hit points are left out: the editor works them out from the
+ * values.
+ */
+export function unsavedStatBlockLines(opened: NpcStatBlock | null, edited: NpcStatBlock | null): string[] {
+  const { applied } = reapplyEdits<unknown>(opened ?? {}, edited ?? {}, opened ?? {});
+  const labels = partLabels(edited?.gameSystem ?? opened?.gameSystem);
+  return applied
+    .filter(({ path }) => path[0] !== 'hpMax')
+    .map(({ path, mine }) => {
+      const place = path[0] === 'values' && path.length > 1
+        ? describePath(path.slice(1), edited?.values, (at) => {
+          const last = at[at.length - 1];
+          return typeof last === 'string' ? labels.get(last) ?? null : null;
+        })
+        : describePath(path, edited);
+      return `${place}: ${wholeText(mine)}`;
+    });
+}
+
+/** The line saying the creature was reloaded, and what the GM had typed, to copy back. Every text is shown as text. */
+export function StatBlockReloaded({ lines }: { lines: readonly string[] }) {
+  return (
+    <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning-ink space-y-1 wrap-anywhere">
+      <p>{STAT_BLOCK_RELOADED}</p>
+      {lines.length > 0 && (
+        <>
+          <p>What you had changed, to copy back where it still belongs:</p>
+          <ul aria-label="Your unsaved changes" className="list-disc pl-5 space-y-0.5 select-text whitespace-pre-wrap">
+            {lines.map((line, at) => <li key={at}>{line}</li>)}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}

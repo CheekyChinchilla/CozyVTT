@@ -1407,8 +1407,9 @@ class ApiClient {
     return withKnownCreatureChoices(response.data);
   }
 
-  async updateCreature(campaignId: string, creatureId: string, data: Partial<CreatureTemplate>): Promise<CreatureTemplate> {
-    const response = await this.client.put(`/api/campaigns/${campaignId}/creatures/${creatureId}`, data);
+  /** `systemChecksum`: the checksum of the package definition its stat block was drawn with (components/campaign/npc-stat-blocks/statBlockReload.tsx). */
+  async updateCreature(campaignId: string, creatureId: string, data: Partial<CreatureTemplate>, systemChecksum?: string): Promise<CreatureTemplate> {
+    const response = await this.client.put(`/api/campaigns/${campaignId}/creatures/${creatureId}`, systemChecksum === undefined ? data : { ...data, systemChecksum });
     return withKnownCreatureChoices(response.data);
   }
 
@@ -1465,8 +1466,9 @@ class ApiClient {
     return response.data;
   }
 
-  async updateTokenTemplate(campaignId: string, id: string, data: Partial<TokenTemplate>): Promise<TokenTemplate> {
-    const response = await this.client.put(`/api/campaigns/${campaignId}/token-templates/${id}`, data);
+  /** `systemChecksum`: the checksum of the package definition its stat block was drawn with (components/campaign/npc-stat-blocks/statBlockReload.tsx). */
+  async updateTokenTemplate(campaignId: string, id: string, data: Partial<TokenTemplate>, systemChecksum?: string): Promise<TokenTemplate> {
+    const response = await this.client.put(`/api/campaigns/${campaignId}/token-templates/${id}`, systemChecksum === undefined ? data : { ...data, systemChecksum });
     return withKnownTemplateChoices(response.data);
   }
 

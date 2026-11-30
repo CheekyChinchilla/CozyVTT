@@ -44,6 +44,10 @@ import { FANTASY_D20_ATTRIBUTE_LABELS, readAttributeModifiers } from './npc-stat
 import PrintedSkillsEditor from './npc-stat-blocks/PrintedSkillsEditor';
 import { blankStatBlock, creatureModel, scoreLabel, statBlockEditing, withGameSystem } from './npc-stat-blocks/creatureModel';
 import PackageStatBlockEditor from './npc-stat-blocks/PackageStatBlockEditor';
+import { StatBlockReloaded, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines } from './npc-stat-blocks/statBlockReload';
+import { queryClient } from '@/lib/queryClient';
+import { refetchGameSystems } from '@/hooks/queries';
+import { isGameSystemChanged } from '@/utils/staleCharacter';
 import StatBlockNotHeld from './npc-stat-blocks/StatBlockNotHeld';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import NumberField from '@/components/ui/NumberField';
@@ -1038,6 +1042,14 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
   const editing = statBlockEditing(campaignSystem, sb ?? blankStatBlock(campaignSystem));
   const gameSystem = editing.kind === 'system' ? editing.system : null;
   const [packageBlock, setPackageBlock] = useState<NpcStatBlock | null>(sb ?? null);
+  // A package's stat block as the form took it, and the definition it was drawn with, which a save names
+  // (statBlockReload.tsx); once the form has read the stat block again, the version the list then names.
+  const [openedBlock, setOpenedBlock] = useState<NpcStatBlock | null>(sb ?? null);
+  const [drawnWith, setDrawnWith] = useState<string | undefined>(() => statBlockDrawnWith(sb));
+  // What the GM had changed when a save was refused for an update of the game system, to copy back;
+  // and how many times the stat block was read again, which opens the editor afresh, nothing typed left in a box.
+  const [reloadedLines, setReloadedLines] = useState<string[] | null>(null);
+  const [reloads, setReloads] = useState(0);
 
   // ── Basic fields ──
   const [name, setName] = useState(editingCreature?.name ?? '');
@@ -1191,13 +1203,30 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
 
     try {
       if (isEdit && editingCreature) {
-        const updated = await api.updateCreature(campaignId, editingCreature.id, payload);
+        const updated = await api.updateCreature(campaignId, editingCreature.id, payload, editing.kind === 'package' ? drawnWith : undefined);
         onEdited(updated);
       } else {
         const creature = await api.createCreature(campaignId, payload);
         onCreated(creature);
       }
     } catch (err) {
+      if (isEdit && editingCreature && editing.kind === 'package' && isGameSystemChanged(err)) {
+        // Drawn on a version an update has replaced: the stat block is read again as stored now, and what was changed is listed.
+        setReloadedLines(unsavedStatBlockLines(openedBlock, packageBlock));
+        try {
+          // The list first: the stat block read after it was brought to the version it names, which the next save names.
+          await refetchGameSystems(queryClient, editing.entry.id);
+          const fresh = await api.getCreature(campaignId, editingCreature.id);
+          const stored = (fresh.statBlock as NpcStatBlock | null | undefined) ?? null;
+          setPackageBlock(stored);
+          setOpenedBlock(stored);
+          setDrawnWith(statBlockListedWith(stored));
+          setReloads((count) => count + 1);
+        } catch (readErr) {
+          setFormError(apiErrorMessage(readErr) || 'Failed to read the creature again');
+        }
+        return;
+      }
       setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update creature' : 'Failed to create creature'));
     } finally {
       setIsSubmitting(false);
@@ -1255,7 +1284,10 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       />
 
       {editing.kind === 'package' && (
-        <PackageStatBlockEditor statBlock={packageBlock ?? blankStatBlock(campaignSystem)} onChange={setPackageBlock} entry={editing.entry} />
+        <>
+          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} />}
+          <PackageStatBlockEditor key={reloads} statBlock={packageBlock ?? blankStatBlock(campaignSystem)} onChange={setPackageBlock} entry={editing.entry} />
+        </>
       )}
       {editing.kind === 'notHeld' && <StatBlockNotHeld id={editing.id} />}
 

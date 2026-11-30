@@ -6,6 +6,10 @@
  * with a word to the GM, so it never writes the stat block from before the
  * update back over the notes; the next change is made on the stat block as
  * the update left it, and saves with the values the update moved left out.
+ * A save names the definition it was drawn with; one already sent when the
+ * update lands is refused by the server, and the editor reloads, says so,
+ * and lists what the GM had typed. A change of another game system leaves
+ * the waiting change alone.
  */
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -18,6 +22,8 @@ import { useGameStore } from '@/stores/gameStore';
 
 const updateToken = vi.fn();
 const showToast = vi.hoisted(() => vi.fn());
+const refreshCurrentMap = vi.hoisted(() => vi.fn());
+const refetchGameSystems = vi.hoisted(() => vi.fn());
 const socket = vi.hoisted(() => {
   const listeners = new Map<string, Set<(data: unknown) => void>>();
   return {
@@ -47,8 +53,9 @@ vi.mock('framer-motion', () => {
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket }) }));
 vi.mock('@/contexts/CampaignContext', () => ({
-  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: 'brine-and-bellows' }, currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 } }),
+  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: 'brine-and-bellows' }, currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 }, refreshCurrentMap }),
 }));
+vi.mock('@/hooks/queries', async (original) => ({ ...(await original<typeof import('@/hooks/queries')>()), refetchGameSystems }));
 vi.mock('@/services/api', () => {
   const client = { updateToken: (...args: unknown[]) => updateToken(...args), listAssets: vi.fn().mockResolvedValue({ assets: [], pagination: {} }) };
   return { api: client, default: client };
@@ -56,6 +63,7 @@ vi.mock('@/services/api', () => {
 vi.mock('@/components/assets/AssetGrid', () => ({ default: () => null }));
 
 import NpcQuickEditor, { STAT_BLOCK_CHANGE_DROPPED } from '../NpcQuickEditor';
+import { STAT_BLOCK_RELOADED } from '../npc-stat-blocks/statBlockReload';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
@@ -88,9 +96,9 @@ async function openEditing() {
 }
 
 /** The update as the table hears it: the event, and the token read again as the update left it. */
-function updateArrives(campaignId = 'campaign-1') {
+function updateArrives(campaignId = 'campaign-1', gameSystem = EXAMPLE_ID) {
   act(() => {
-    socket.emit('gameSystem.changed', { campaignId, gameSystem: EXAMPLE_ID, change: 'updated' });
+    socket.emit('gameSystem.changed', { campaignId, gameSystem, change: 'updated' });
     useGameStore.getState().replaceToken({ ...eel, statBlock: AFTER });
   });
 }
@@ -102,6 +110,9 @@ beforeEach(() => {
   holdListedSystems([exampleRow()]);
   holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
   showToast.mockReset();
+  refreshCurrentMap.mockReset();
+  refetchGameSystems.mockReset();
+  refetchGameSystems.mockResolvedValue(undefined);
   updateToken.mockReset();
   updateToken.mockImplementation((_c: string, _m: string, _id: string, changes: Partial<Token>) =>
     Promise.resolve({ token: { ...useGameStore.getState().tokens.eel, ...changes } }));
@@ -147,4 +158,52 @@ it('says nothing and drops nothing when no change is waiting, or the change is a
   await waitFor(() => expect(statBlocksSaved()).toHaveLength(1));
   expect(showToast).not.toHaveBeenCalled();
   expect(statBlocksSaved()[0].values).toEqual({ grit: 63, knack: 40 });
+});
+
+it('leaves a waiting change alone when another game system of the campaign changes', async () => {
+  const grit = await openEditing();
+  await userEvent.clear(grit);
+  await userEvent.type(grit, '62');
+  updateArrives('campaign-1', 'another-package');
+  await pastTheSaveDelay();
+  await waitFor(() => expect(statBlocksSaved()).toHaveLength(1));
+  expect(showToast).not.toHaveBeenCalled();
+  expect(statBlocksSaved()[0].values).toEqual({ grit: 62, knack: 40, nerve: 50 });
+});
+
+const CHANGED = { response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message: 'The game system was updated or removed.' } } };
+
+it('names the definition a save was drawn with, and when a save already sent is refused for the update, reloads and lists what was typed', async () => {
+  const grit = await openEditing();
+  let refuse: (reason: unknown) => void = () => {};
+  updateToken.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+  await userEvent.clear(grit);
+  await userEvent.type(grit, '61');
+  await pastTheSaveDelay();
+  await waitFor(() => expect(updateToken).toHaveBeenCalledTimes(1));
+  expect(updateToken.mock.calls[0][3]).toEqual({ statBlock: { ...BEFORE, values: { grit: 61, knack: 40, nerve: 50 } }, systemChecksum: EXAMPLE_CHECKSUM });
+
+  // The update lands while the save is on its way; the server refuses it, having written nothing.
+  updateArrives();
+  await act(async () => { refuse(CHANGED); });
+
+  expect(await screen.findByText(STAT_BLOCK_RELOADED)).toBeInTheDocument();
+  expect(screen.getByRole('list', { name: 'Your unsaved changes' })).toHaveTextContent('Grit: 61');
+  expect(showToast).not.toHaveBeenCalled();
+  expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
+  expect(refreshCurrentMap).toHaveBeenCalled();
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('Lurks.\n\nNerve: 50'));
+  // The number still in its box stays there, as when a waiting change is dropped, and nothing more is sent.
+  expect(screen.getByRole('spinbutton', { name: 'Grit' })).toHaveValue(61);
+  expect(statBlocksSaved()).toHaveLength(1);
+
+  // The next change is made on the stat block as stored now, and the line goes.
+  await userEvent.clear(screen.getByRole('spinbutton', { name: 'Grit' }));
+  await userEvent.type(screen.getByRole('spinbutton', { name: 'Grit' }), '64');
+  expect(screen.queryByRole('list', { name: 'Your unsaved changes' })).toBeNull();
+  await pastTheSaveDelay();
+  await waitFor(() => expect(statBlocksSaved()).toHaveLength(2));
+  // Its most hit points are worked out again from the values, which no longer give them.
+  const { hpMax: _hpMax, ...afterWithoutHp } = AFTER;
+  expect(statBlocksSaved()[1]).toEqual({ ...afterWithoutHp, values: { grit: 64, knack: 40 } });
 });

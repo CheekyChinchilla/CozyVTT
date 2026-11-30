@@ -1391,6 +1391,12 @@ export interface UpdateTokenRequest {
   creatureTemplateId?: string | null;
   /** GM only: hide what the token is from players who do not control it. */
   obscured?: boolean;
+  /**
+   * With a stat block labelled with a game system package: the checksum of
+   * the definition it was drawn with. The server answers 409
+   * GAME_SYSTEM_CHANGED when the package has been updated since.
+   */
+  systemChecksum?: string;
 }
 
 // ============================================

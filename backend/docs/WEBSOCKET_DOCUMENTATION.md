@@ -100,7 +100,8 @@ Five things people expect on the socket are not there:
   the definition changes, which may move values on its characters' sheets
   and its creatures' stat blocks. A campaign that is not on the package is
   sent only `gameSystem.changed`, and only where the change wrote one of
-  its creatures.
+  its creatures. Edit Token drops a stat block change still waiting to be
+  saved when the event names the package that stat block is labelled with.
 - **Handing the GM's seat to another member** is a REST call
   (`PUT /api/campaigns/{campaignId}/gm`, also answered at `.../dm`, the path
   versions before 1.7.0 gave it). The campaign is then sent
