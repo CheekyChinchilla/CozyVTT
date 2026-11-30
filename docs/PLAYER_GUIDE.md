@@ -683,7 +683,7 @@ When you edit a character of an installed game system, each field is a box of it
 | A list of choices | Offers the game system's choices. **Not chosen** leaves it blank. A choice the game system no longer offers shows as **(no longer offered)**, and the sheet can't be saved until you pick another or **Not chosen**. |
 | Numbers worked out for you | Shown as they come to, with no box: they follow what you type. |
 | A value that is spent and regained | You type what is left, and its temporary points where it has them. Until you type one, the box shows the most it can be. Where the game system sets the most it can be, that is shown beside it; otherwise you type it too. |
-| A table | Where the game system names the rows, you fill in the boxes of each row. In any other table, **Add Row** adds a row, the arrows move a row up or down, and the bin removes it. |
+| A table | Where the game system names the rows, you fill in the boxes of each row. In any other table, **Add Row** adds a row, the arrows move a row up or down, and the bin removes it. On a phone each such row is a card, every column's name over its box with the arrows and the bin under them; from 640 pixels wide it is a row of the table. |
 | A list | **Add Item** adds an entry and the bin removes one. Some lists have a tick on each entry. |
 | **GM only** | Only the GM of the character's campaign sees and edits these. A save by anyone else leaves them as they were. |
 | **Values no longer on the sheet** | Shown under the fields, as on the sheet, so you can copy a value back into a box. Saving never changes them. **Discard** works here as on the sheet, and what you have typed stays. |
