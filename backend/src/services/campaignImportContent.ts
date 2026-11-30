@@ -41,6 +41,7 @@ import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { isSupportedGameSystem } from '../game-systems';
 import { heldPackage, statBlockEntry } from '../game-systems/registry';
 import { creatureValuesAsText } from '../utils/rules/packageCreatures';
+import { notesWithText } from '../game-systems/packageConversion';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
 import { PACKAGE_ID_PATTERN, PACKAGE_MAX_CREATURE_ROWS } from '../validators/game-systems/sheetLimits';
 
@@ -233,8 +234,7 @@ export function statBlockWithValuesAsText(statBlock: Record<string, unknown>): {
   const text = definition !== undefined
     ? creatureValuesAsText(definition, { gameSystem: label, values: cutValues })
     : storedValuesAsText(values, max);
-  const before = typeof statBlock.notes === 'string' ? statBlock.notes : '';
-  const notes = cutText([before, text].filter((part) => part !== '').join('\n\n'), max);
+  const { notes } = notesWithText(statBlock.notes, text, max);
   const { values: _values, gameSystem: _label, notes: _notes, ...rest } = statBlock;
   const why: ValuesAsText = builtIn || typeof label !== 'string'
     ? { kind: 'noPlace' }
