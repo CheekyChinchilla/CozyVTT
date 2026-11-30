@@ -54,6 +54,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **A Horror d100 creature in a Horror d100 campaign takes its DEX as its initiative, as a character does.** Its token rolled a d20; now nothing is rolled and nothing appears in the dice log. In any other campaign it still rolls a plain d20. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
 
+- **A condition typed with a "+" at the start, such as "+2 AC", shows an amber badge on its token.** It was drawn grey, like the count of conditions not shown. See [The Initiative Tracker](docs/PLAYER_GUIDE.md#the-initiative-tracker).
+
 - **Edit Token shows no Temp HP box on a Horror d100 creature.** Horror d100 has no temporary hit points. The box and **Temporary HP...** follow the game system a creature's stat block was made for, so a 5E creature keeps them in a Horror d100 campaign. A creature holding some shows the box, so you can take them off. See [Editing Tokens During Play](docs/GM_GUIDE.md#editing-tokens-during-play).
 
 - **Roll... on a Horror d100 creature offers its rolls.** In a Horror d100 campaign it said "No stat block on this token" although the creature had one. It now lists each characteristic and skill as a 1d100 roll with its target, and the damage of its attacks. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).

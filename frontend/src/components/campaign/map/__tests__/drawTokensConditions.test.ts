@@ -143,3 +143,27 @@ describe("a package campaign's condition badges", () => {
     expect(badges(t)).toEqual(['PR', 'HM', 'MW', 'SO', '+1']);
   });
 });
+
+describe('the colour of a condition badge', () => {
+  /** The colour each badge's pill is filled with, after the token's own drawing, in order. */
+  function pillColours(t: Token, conditionSystem?: SystemEntry): string[] {
+    const fills: string[] = [];
+    const recorded = recordingContext();
+    const ctx = new Proxy(recorded.ctx as unknown as Record<string, unknown>, {
+      get(target, prop: string) {
+        if (prop === 'fill') return () => { fills.push(String(target.fillStyle)); };
+        return target[prop];
+      },
+    });
+    drawTokens(ctx as unknown as CanvasRenderingContext2D, state(t, conditionSystem), viewport);
+    return fills.slice(-Math.min(t.conditions.length, 5));
+  }
+
+  it('is amber for every condition, a package code that starts with "+" included, and grey for the count of those not shown', () => {
+    const entry = holdConditions([{ name: 'Braced', abbreviation: '+2AC' }]);
+    const amber = 'rgba(245, 158, 11, 0.96)';
+    const grey = 'rgba(120, 113, 108, 0.95)';
+    expect(pillColours(token(['Braced', 'Soaked']), entry)).toEqual([amber, amber]);
+    expect(pillColours(token(['+2 AC', 'a', 'b', 'c', 'd', 'e']))).toEqual([amber, amber, amber, amber, grey]);
+  });
+});
