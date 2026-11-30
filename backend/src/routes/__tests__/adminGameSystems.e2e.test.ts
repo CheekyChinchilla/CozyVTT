@@ -370,8 +370,8 @@ describe('POST /api/admin/game-systems/preview', () => {
         description: example.description,
         checksum: exampleChecksum(id),
         startingSheets: [
-          { key: 'blank', name: 'Blank sheet', description: '', data: { grit: 50, knack: 50, nerve: 50, strain: { current: 0 } } },
-          { key: 'pilot', name: 'Harbour pilot', description: 'Quick hands and a steady eye for weather.', data: { calling: 'pilot', grit: 40, knack: 65, nerve: 55, strain: { current: 0 } } },
+          { key: 'blank', name: 'Blank sheet', description: '', data: { grit: 50, knack: 50, nerve: 50 } },
+          { key: 'pilot', name: 'Harbour pilot', description: 'Quick hands and a steady eye for weather.', data: { calling: 'pilot', grit: 40, knack: 65, nerve: 55 } },
         ],
         installed: null,
       },

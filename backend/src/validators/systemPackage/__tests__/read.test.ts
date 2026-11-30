@@ -181,7 +181,7 @@ describe('readSystemPackage', () => {
     put(pkg, 'presets.0.data', {});
     put(pkg, 'presets.1.data', { calling: 'pilot', grit: 40, knack: 65, nerve: 55 });
     // The example's checksum without its creatures, with integer written into every number.
-    expect(accepted(bytesOf(pkg)).checksum).toBe('27b0feed32c0ed76b94229ce16f4aaff74ee5f8db7737d4d61bbd8aa29582682');
+    expect(accepted(bytesOf(pkg)).checksum).toBe('13c572f7e58c4c979c83da4535b642cf0ad1ac43f50423cf82be04a28dcbbc34');
   });
 
   it('accepts creatures whose ids are the sheet\'s, and a lookup read by a creature\'s formula', () => {
@@ -303,6 +303,17 @@ describe('readSystemPackage', () => {
     expect(readSystemPackage(bytesOf(pkg))).toEqual({
       ok: false,
       issues: [{ path: 'sheet.sections.2.fields.0.belowZero', reason: 'Only the resource table.hitPoints names can go below zero.' }],
+    });
+  });
+
+  it('lets a resource start empty, but never the hit points', () => {
+    const pkg = exampleCopy();
+    const wear = accepted(bytesOf(pkg)).definition.sheet.sections[2];
+    expect(wear.type === 'group' ? wear.fields[0] : null).toMatchObject({ id: 'strain', starts: 'empty' });
+    put(pkg, 'sheet.sections.3.starts', 'empty');
+    expect(readSystemPackage(bytesOf(pkg))).toEqual({
+      ok: false,
+      issues: [{ path: 'sheet.sections.3.starts', reason: 'Hit points start full, so the resource table.hitPoints names cannot start empty.' }],
     });
   });
 

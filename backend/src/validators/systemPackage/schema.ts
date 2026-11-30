@@ -58,6 +58,9 @@ export { PACKAGE_RESOURCE_PARTS } from '../../utils/rules/packageSheet';
 /** The package format this version of CozyVTT reads. */
 export const PACKAGE_FORMAT = 1;
 
+/** How a resource starts: its current value reading as its maximum until one is written, or as 0. */
+export const PACKAGE_RESOURCE_STARTS = ['full', 'empty'] as const;
+
 /** The colours a package's badge may be drawn in, by name. */
 export const PACKAGE_TINTS = ['red', 'blue', 'green', 'amber', 'purple'] as const;
 
@@ -251,6 +254,7 @@ const resourceField = z.strictObject({
   max: resourceMax.optional(),
   temporary: z.boolean().optional(),
   belowZero: z.boolean().optional(),
+  starts: z.enum(PACKAGE_RESOURCE_STARTS).optional(),
 });
 
 const field = z.discriminatedUnion(
@@ -339,6 +343,7 @@ const resourceSection = z.strictObject({
   max: resourceMax.optional(),
   temporary: z.boolean().optional(),
   belowZero: z.boolean().optional(),
+  starts: z.enum(PACKAGE_RESOURCE_STARTS).optional(),
 });
 
 const sectionOf = <G extends z.core.$ZodTypeDiscriminable, T extends z.core.$ZodTypeDiscriminable>(group: G, table: T) =>

@@ -115,8 +115,8 @@ describe('the sheet of an installed game system', () => {
     const entry = installedEntry(EXAMPLE_ID)!;
     rerender(<PackageSheetView character={characterWith({ ...FILLED, knack: undefined, strain: undefined })} entry={entry} />);
     expect(valueOf('Quickness')).toBe('—');
-    // Strain with nothing written reads as full.
-    expect(valueOf('How it shows')).toBe('Spent');
+    // Strain with nothing written reads as 0, since it starts empty.
+    expect(valueOf('How it shows')).toBe('Fresh');
     expect(valueOf('Knack')).toBe('—');
   });
 
@@ -170,7 +170,7 @@ describe('the sheet of an installed game system', () => {
     expect(section('Wear').querySelector<HTMLElement>('.rounded-full > div')?.style.width).toBe('50%');
   });
 
-  it('shows a resource nothing is written in yet as full, with its bar, in its formulas and in its rolls', () => {
+  it('shows a resource nothing is written in yet as it starts, full or empty, with its bar, in its formulas and in its rolls', () => {
     const definition = changed((pkg) => {
       group(pkg, 'wear').fields.push({ id: 'spent', label: 'Spent', type: 'computed', formula: 'stamina.maximum - stamina.current' });
       group(pkg, 'makings').fields.push({ id: 'push', label: 'Push', type: 'number', roll: { dice: '1d6 + {stamina.current}' } });
@@ -179,7 +179,7 @@ describe('the sheet of an installed game system', () => {
     const stamina = section('Stamina');
     expect(within(stamina).getByText('9 / 9')).toBeInTheDocument();
     expect(stamina.querySelector<HTMLElement>('.rounded-full > div')?.style.width).toBe('100%');
-    expect(valueOf('Strain')).toContain('10 / 10');
+    expect(valueOf('Strain')).toMatch(/^0 \/ 10/);
     expect(valueOf('Spent')).toBe('0');
     expect(screen.getByRole('button', { name: 'Roll Push' })).toBeInTheDocument();
   });

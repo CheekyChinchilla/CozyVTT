@@ -6,8 +6,8 @@
  * where the package gives none, and otherwise the package's number, or what
  * its formula comes to, read out beside the current value; its temporary
  * points where it has them. The shared bar shows how much is left. A current
- * value nothing is written in shows as the maximum (currentOrMaximum), and
- * stays unwritten until it is changed.
+ * value nothing is written in shows as the maximum, or 0 for a resource that
+ * starts empty (currentOrMaximum), and stays unwritten until it is changed.
  */
 
 import React from 'react';
@@ -35,7 +35,7 @@ export const ResourceInputs: React.FC<ResourceInputsProps> = ({ resource, label,
   const stores = packageResourceStores(resource);
   const parts = ownKeys(editing.reading.stored.get(resource.id));
   const maximum = editing.reading.values.maximum(resource.id);
-  const current = currentOrMaximum(parts.get('current'), maximum);
+  const current = currentOrMaximum(parts.get('current'), maximum, resource.starts);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-end gap-3">

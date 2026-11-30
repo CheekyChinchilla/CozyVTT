@@ -398,8 +398,8 @@ describe('the package authors\' guide', () => {
 
     it('says a starting sheet begins with the defaults, as the starting sheets do', () => {
       expect(section('## Presets')).toContain('A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset\'s `data`');
-      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50, strain: { current: 0 } });
-      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55, strain: { current: 0 } });
+      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50 });
+      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55 });
     });
 
     it('says a package with no preset named blank still has a blank starting sheet, as it does', () => {

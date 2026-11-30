@@ -472,10 +472,11 @@ describe('each kind of box', () => {
     expect(await saved(onSave)).toMatchObject({ reserve: { current: 2, maximum: 8, temporary: 1 }, stamina: { current: 7 } });
   });
 
-  it('shows a current value nothing is written in yet as the maximum, and writes nothing until it is changed', async () => {
+  it('shows a current value nothing is written in yet as the maximum, or 0 where it starts empty, and writes nothing until it is changed', async () => {
     const { onSave } = edit({ grit: 40, nerve: 55 });
     expect(number('Stamina, current')).toHaveValue(9);
-    expect(number('Strain, current')).toHaveValue(10);
+    // Strain starts empty.
+    expect(number('Strain, current')).toHaveValue(0);
     expect(region('Stamina').querySelector<HTMLElement>('.rounded-full > div')?.style.width).toBe('100%');
     expect(await saved(onSave)).toEqual({ grit: 40, nerve: 55 });
     type(number('Stamina, current'), '6');

@@ -1082,10 +1082,10 @@ export const REFUSED: RefusedCase[] = [
     put(pkg, `${PRESET}.cargo`, 'tar');
   }, [
     [`${PRESET}.grit`, 'This must be a number.'],
-    [`${PRESET}.strain`, 'This must be an object.'],
     [`${PRESET}.motto`, 'This must be text.'],
     [`${PRESET}.veteran`, 'This must be true or false.'],
     [`${PRESET}.story`, 'This must be text.'],
+    [`${PRESET}.strain`, 'This must be an object.'],
     [`${PRESET}.trades`, 'This must be an object.'],
     [`${PRESET}.tools`, 'This must be a list.'],
     [`${PRESET}.cargo`, 'This must be a list.'],

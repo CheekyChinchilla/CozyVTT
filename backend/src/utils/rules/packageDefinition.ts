@@ -40,6 +40,9 @@ export interface PackageRoll {
   label?: string;
 }
 
+/** How a resource starts: full, its current value reading as its maximum until one is written, or empty, reading as 0. */
+export type PackageResourceStart = 'full' | 'empty';
+
 /** A resource's maximum: a number, or a formula for one. */
 export type PackageResourceMax = number | { formula: string };
 
@@ -88,6 +91,8 @@ export interface PackageResourceField extends FieldBase {
   temporary?: boolean;
   /** The resource table.hitPoints names only: damage takes its current value below 0. */
   belowZero?: boolean;
+  /** What a current value nothing wrote reads as: the maximum (`full`, the default) or 0 (`empty`). Never `empty` for hit points. */
+  starts?: PackageResourceStart;
 }
 
 /** One entry of a group. */
@@ -183,6 +188,8 @@ export interface PackageResourceSection extends SectionBase {
   temporary?: boolean;
   /** As a resource field's. */
   belowZero?: boolean;
+  /** As a resource field's. */
+  starts?: PackageResourceStart;
 }
 
 export type PackageSection =

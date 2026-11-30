@@ -29,9 +29,9 @@
  * A value a formula reads is the stored value when it is of the right kind
  * and within its field's bounds, and null otherwise; a formula over null
  * comes to null. A resource's current value that holds no number reads as
- * its maximum (currentOrMaximum in ./hitPoints, the rule the server's hit
- * points read it by), so a formula reading it is worked out after that
- * maximum.
+ * its maximum, or 0 for one that starts empty (currentOrMaximum in
+ * ./hitPoints, the rule the server's hit points read it by), so a formula
+ * reading it is worked out after that maximum.
  */
 
 import { FORMULA_WORDS, evaluateFormula, formulaMayBeNumber, formulaMayBeText, formulaReferences, orderFormulas, parseFormula } from '../formula';
@@ -301,6 +301,7 @@ type Part =
     readonly kind: 'resource';
     readonly gmOnly: boolean;
     readonly belowZero: boolean;
+    readonly starts: 'full' | 'empty';
     readonly reads: ReadonlySet<string>;
     /** How its maximum is given: the package's number, the package's formula, or the number the sheet stores. */
     readonly maximum: 'fixed' | 'formula' | 'stored';
@@ -441,6 +442,7 @@ function partOf(part: SheetPart): Part {
         kind: 'resource',
         gmOnly,
         belowZero: part.belowZero === true,
+        starts: part.starts === 'empty' ? 'empty' : 'full',
         reads: packageResourceReads(part),
         maximum: typeof part.max === 'number' ? 'fixed' : part.max === undefined ? 'stored' : 'formula',
         fixed: typeof part.max === 'number' ? part.max : 0,
@@ -584,7 +586,7 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
         ? maximum
         // The current value, as written, or the maximum where none is.
         : second === 'current'
-          ? (sheet) => numberOrNull(currentOrMaximum(stored(sheet, 'current'), maximum(sheet)), packageResourcePartBounds(part, 'current'))
+          ? (sheet) => numberOrNull(currentOrMaximum(stored(sheet, 'current'), maximum(sheet), part.starts), packageResourcePartBounds(part, 'current'))
           : (sheet) => numberOrNull(stored(sheet, second), PACKAGE_RESOURCE_NUMBER);
       return { ok: true, gmOnly: part.gmOnly, read };
     }

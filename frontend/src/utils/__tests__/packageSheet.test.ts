@@ -1275,3 +1275,17 @@ describe('a resource that may go below zero', () => {
     expect(packageHitPoints(stops, built(stops)).hitPoints).toEqual({ field: 'stamina', temporary: false, stopsAtZero: true });
   });
 });
+
+describe('a resource that starts empty', () => {
+  const sheetWith = (starts: 'full' | 'empty' | undefined): SystemPackage => pkg([
+    group('wear', [{ id: 'strain', label: 'Strain', type: 'resource', max: 10, ...(starts === undefined ? {} : { starts }) }, computed('left', 'strain.current')]),
+  ]);
+
+  it('reads a current value nothing wrote as 0, where a resource that starts full reads its maximum', () => {
+    expect(built(sheetWith('empty')).compute({}).get('left')).toBe(0);
+    expect(built(sheetWith('empty')).placeholder('strain.current', { strain: {} })).toBe(0);
+    expect(built(sheetWith('empty')).compute({ strain: { current: 4 } }).get('left')).toBe(4);
+    expect(built(sheetWith('full')).compute({}).get('left')).toBe(10);
+    expect(built(sheetWith(undefined)).compute({}).get('left')).toBe(10);
+  });
+});

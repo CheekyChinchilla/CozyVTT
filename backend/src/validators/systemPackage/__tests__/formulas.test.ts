@@ -84,8 +84,8 @@ describe('the formulas of the example package', () => {
     expect(sheet.order.filter((key) => sheet.mayBeText(key))).toEqual(['strain_level']);
   });
 
-  it('works a blank sheet out to nothing but what reads a resource, which nothing written reads as full', () => {
-    expect(Object.fromEntries(sheet.compute({}))).toEqual({ grit_half: null, knack_tens: null, haul: null, strain_level: 'Spent', 'stamina.maximum': null });
+  it('works a blank sheet out to nothing but what reads a resource, which nothing written reads as it starts: Strain empty', () => {
+    expect(Object.fromEntries(sheet.compute({}))).toEqual({ grit_half: null, knack_tens: null, haul: null, strain_level: 'Fresh', 'stamina.maximum': null });
   });
 });
 

@@ -227,11 +227,13 @@ function checkTable(table: PackageTableSection, path: PackagePath, issues: Issue
 /** What a resource that is not the character's hit points may not say. */
 const HIT_POINTS_ONLY = {
   belowZero: 'Only the resource table.hitPoints names can go below zero.',
+  startsEmpty: 'Hit points start full, so the resource table.hitPoints names cannot start empty.',
 } as const;
 
 function checkParts(parts: readonly PackagePart[], issues: Issues, hitPoints: string | undefined): void {
   for (const { path, part } of parts) {
     if (part.type === 'resource' && part.belowZero === true && part.id !== hitPoints) issues.add([...path, 'belowZero'], HIT_POINTS_ONLY.belowZero);
+    if (part.type === 'resource' && part.starts === 'empty' && part.id === hitPoints) issues.add([...path, 'starts'], HIT_POINTS_ONLY.startsEmpty);
     if (part.type === 'number') checkBounds(part, path, issues);
     if (part.type === 'select') checkOptions(part.options, path, issues);
     if (part.type === 'table') checkTable(part, path, issues);

@@ -4,7 +4,7 @@
  * in code.
  */
 
-import { bytesOf, exampleAsRead, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { bytesOf, drop, exampleAsRead, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
@@ -91,7 +91,7 @@ describe('the registry entry of a package', () => {
       expect(entry.rules.hitPoints).toEqual({ field: 'stamina', temporary: false, stopsAtZero: true });
       expect(entryOf((pkg) => put(pkg, 'sheet.sections.3.temporary', true)).rules.hitPoints)
         .toEqual({ field: 'stamina', temporary: true, stopsAtZero: true });
-      expect(entryOf((pkg) => put(pkg, 'table.hitPoints', 'strain')).rules.hitPoints).toEqual({ field: 'strain', temporary: false, stopsAtZero: true });
+      expect(entryOf((pkg) => { put(pkg, 'table.hitPoints', 'strain'); drop(pkg, 'sheet.sections.2.fields.0.starts'); }).rules.hitPoints).toEqual({ field: 'strain', temporary: false, stopsAtZero: true });
     });
 
     it('are none when the package names none', () => {
@@ -118,7 +118,7 @@ describe('the registry entry of a package', () => {
     });
 
     it('have the maximum the package fixes', () => {
-      const fixed = entryOf((pkg) => put(pkg, 'table.hitPoints', 'strain'));
+      const fixed = entryOf((pkg) => { put(pkg, 'table.hitPoints', 'strain'); drop(pkg, 'sheet.sections.2.fields.0.starts'); });
       expect(fixed.rules.hitPointMaximum(pilot)).toBe(10);
       expect(fixed.rules.hitPointMaximum({})).toBe(10);
     });
@@ -136,7 +136,7 @@ describe('the registry entry of a package', () => {
     it('read the same on the roster and the token bar as on the sheet, from every starting sheet and with nothing written', () => {
       const shapes = [
         entry,
-        entryOf((pkg) => put(pkg, 'table.hitPoints', 'strain')),
+        entryOf((pkg) => { put(pkg, 'table.hitPoints', 'strain'); drop(pkg, 'sheet.sections.2.fields.0.starts'); }),
         entryOf((pkg) => put(pkg, 'sheet.sections.3', { id: 'stamina', type: 'resource', title: 'Stamina', temporary: true })),
       ];
       const sheets: Record<string, unknown>[] = [
@@ -336,10 +336,10 @@ describe('the registry entry of a package', () => {
 
     it('are the package\'s presets, each begun from the fields\' defaults', () => {
       expect(entry.templates.all()).toEqual([
-        { key: 'blank', name: 'Blank sheet', description: '', gameSystem: 'brine-and-bellows', data: { ...defaults, strain: { current: 0 } } },
+        { key: 'blank', name: 'Blank sheet', description: '', gameSystem: 'brine-and-bellows', data: { ...defaults } },
         {
           key: 'pilot', name: 'Harbour pilot', description: 'Quick hands and a steady eye for weather.', gameSystem: 'brine-and-bellows',
-          data: { ...defaults, calling: 'pilot', grit: 40, knack: 65, nerve: 55, strain: { current: 0 } },
+          data: { ...defaults, calling: 'pilot', grit: 40, knack: 65, nerve: 55 },
         },
       ]);
     });
