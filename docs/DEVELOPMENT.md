@@ -985,8 +985,8 @@ written in, numbers written out in full). What leaves the server is held to
 a file's size by one rule: a campaign archive carries the definition in the
 shortest form an import reads back to the same package
 (`archivedPackageText`: defaults a file's import would write left out,
-numbers in their shortest form), which is never longer than a file the
-reader accepted for it.
+numbers in their shortest form). For a package this version imported it is
+never longer than the file that was imported.
 
 ---
 

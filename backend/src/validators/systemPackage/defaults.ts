@@ -63,10 +63,10 @@ function writtenShort(value: JsonValue): string {
  * A package as a campaign archive carries it: the definition with each
  * default it holds as a file's import would write it left out (`integer:
  * true`), and every number in its shortest form, with no white space. An
- * import reads it back to the same definition and checksum, and its text is
- * never longer than a file the reader accepted for it, so it is always
- * within the size a package file may be. A stored definition that says
- * `integer: false` keeps it, and means what it did.
+ * import reads it back to the same definition and checksum. For a package
+ * this version imported, its text is never longer than the file that was
+ * imported, so it is within the size a package file may be. A stored
+ * definition that says `integer: false` keeps it, and means what it did.
  */
 export function archivedPackageText(definition: SystemPackage): string {
   const copy = JSON.parse(JSON.stringify(definition)) as SystemPackage;
