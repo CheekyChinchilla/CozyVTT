@@ -812,14 +812,6 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
   };
 
   /**
-   * Set a value at a dotted path, cloning each level on the way down.
-   *
-   * The walk is untyped on purpose: the path is a runtime string, so no type
-   * can describe what it lands on. The `Record<string, unknown>` view says
-   * exactly that, rather than `any`, which would also have silenced the
-   * *call sites*.
-   */
-  /**
    * An attribute's score, and every number worked out from it, in one update,
    * so a Save pressed straight from the box sends them all as they now are.
    */
@@ -827,6 +819,14 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
     setFormData((prev) => withScoreTotals({ ...prev, attributes: { ...prev.attributes, [ability]: { ...prev.attributes?.[ability], score } } }));
   };
 
+  /**
+   * Set a value at a dotted path, cloning each level on the way down.
+   *
+   * The walk is untyped on purpose: the path is a runtime string, so no type
+   * can describe what it lands on. The `Record<string, unknown>` view says
+   * exactly that, rather than `any`, which would also have silenced the
+   * *call sites*.
+   */
   const updateField = (path: string, value: unknown) => {
     setFormData((prev) => {
       const newData = { ...prev } as unknown as Record<string, unknown>;
