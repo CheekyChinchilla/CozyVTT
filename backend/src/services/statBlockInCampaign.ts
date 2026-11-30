@@ -43,7 +43,8 @@
  *
  * A write waits for the package row at most PACKAGE_ROW_WAIT_MS; a wait
  * that runs out, or that the database ends as a deadlock, is answered as
- * the package being busy (statBlockConflict).
+ * the package being busy (statBlockConflict). Its transaction is given
+ * GUARDED_TRANSACTION_MS.
  */
 
 import { isDeepStrictEqual } from 'util';
@@ -124,6 +125,16 @@ export interface StatBlockRequest {
  * so a wait that runs out is answered as the change being busy.
  */
 export const PACKAGE_ROW_WAIT_MS = 4_000;
+
+/**
+ * How long a transaction of a write that holds to its package is given, in
+ * milliseconds: room for three waits of PACKAGE_ROW_WAIT_MS in a row (the
+ * package's row, then a creature's or a template's row, or up to two
+ * maps) and the write itself, so a wait that runs out is answered as busy
+ * and two that do not end in the write, never in the transaction's own
+ * time running out. `keepInStep.test.ts` holds it to that.
+ */
+export const GUARDED_TRANSACTION_MS = 3 * PACKAGE_ROW_WAIT_MS + 3_000;
 
 /** What a route answers, with 400, for a `systemChecksum` no checksum can be. */
 export const BAD_SYSTEM_CHECKSUM = {

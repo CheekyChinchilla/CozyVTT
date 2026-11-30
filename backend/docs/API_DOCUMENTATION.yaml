@@ -8453,6 +8453,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/GameSystemBusy'
 
   /api/campaigns/{campaignId}/maps/{id}/walls:
     parameters:
@@ -17076,6 +17078,19 @@ components:
             code: GAME_SYSTEM_CHANGED
             message: This game system was updated while your change was being saved. Nothing was saved. Try again.
 
+    GameSystemBusy:
+      description: >-
+        Conflict - A change of the campaign's installed game system package
+        being made held the write back for more than a few seconds, or the
+        database ended its wait as a deadlock. Nothing was written; send it
+        again in a moment.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Conflict
+            message: Something on this game system is being saved right now. Nothing was changed. Try again in a moment.
     StatBlockGameSystemChanged:
       description: >-
         Conflict - The stat block is labelled with the campaign's installed
@@ -17085,7 +17100,7 @@ components:
         or restored the package while the request was being saved
         (`code: GAME_SYSTEM_CHANGED`): read the stat block again as it is
         stored now, and make the change on it. Or a change of the package
-        being made held the write back for more than 4 seconds, or the
+        being made held the write back for more than a few seconds, or the
         database ended its wait as a deadlock (no `code`, "Something on this
         game system is being saved right now. Nothing was changed. Try again
         in a moment."): send it again in a moment. Nothing was written.

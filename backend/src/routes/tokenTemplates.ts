@@ -18,7 +18,7 @@ import {
 import { TOKEN_TYPES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockConflict, statBlockCopyIn, statBlockRequest,
+  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockConflict, GUARDED_TRANSACTION_MS, statBlockCopyIn, statBlockRequest,
 } from '../services/statBlockInCampaign';
 import { hitPointsKept } from '../game-systems/registry';
 import { jsonOrNull } from '../utils/prisma-json';
@@ -149,7 +149,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         createdById: userId,
         campaignId,
       } });
-    });
+    }, { timeout: GUARDED_TRANSACTION_MS });
 
     return res.status(201).json(template);
   } catch (error) {
@@ -217,7 +217,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         ...(data.statBlock !== undefined && { statBlock: jsonOrNull(sent.stored(data.statBlock)) }),
         ...(data.sightRadius !== undefined && { sightRadius: data.sightRadius }),
       } });
-    });
+    }, { timeout: GUARDED_TRANSACTION_MS });
 
     return res.json(updated);
   } catch (error) {
@@ -305,7 +305,7 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
         createdById: userId,
         campaignId,
       } });
-    });
+    }, { timeout: GUARDED_TRANSACTION_MS });
 
     return res.status(201).json(template);
   } catch (error) {
@@ -396,7 +396,7 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
         createdById: userId,
         campaignId: targetCampaignId,
       } });
-    });
+    }, { timeout: GUARDED_TRANSACTION_MS });
 
     return res.status(201).json(copy);
   } catch (error) {

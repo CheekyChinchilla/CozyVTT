@@ -259,6 +259,7 @@ import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX } from '../utils/rules/packageSheet';
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
+import { GUARDED_TRANSACTION_MS, PACKAGE_ROW_WAIT_MS } from '../services/statBlockInCampaign';
 
 const root = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -1882,6 +1883,12 @@ describe('an update, a restore or a removal of a game system package', () => {
 
   it('names the proxy\'s time as the bundled nginx gives it', () => {
     expect(BUNDLED_PROXY_ANSWER_MS).toBe(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), UPDATE)));
+  });
+
+  it('gives a stat block write that holds to its package room for three waits for a row or a map in a row, and answers it inside the proxy\'s time', () => {
+    // The package's row, then a creature's or a template's row, or up to two maps; each wait at most PACKAGE_ROW_WAIT_MS.
+    expect(GUARDED_TRANSACTION_MS).toBeGreaterThanOrEqual(3 * PACKAGE_ROW_WAIT_MS + 2_000);
+    expect(GUARDED_TRANSACTION_MS + 2_000).toBeLessThanOrEqual(BUNDLED_PROXY_ANSWER_MS);
   });
 });
 

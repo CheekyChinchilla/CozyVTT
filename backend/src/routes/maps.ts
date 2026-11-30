@@ -50,7 +50,7 @@ import { currentMapChanged } from '../websocket/handlers/drawings';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, lockPackageRow, packageHold, refuseDrawnEarlier, statBlockConflict, statBlockRequest,
+  campaignSystemOf, holdToPackage, labelledFor, lockPackageRow, packageHold, refuseDrawnEarlier, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
@@ -1632,7 +1632,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
           }
         : { ...newToken, position: clampTokenPosition(requested, size, fresh) };
       return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...tokens, token]) } }), token } };
-    }, labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined);
+    }, labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS);
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken } = appended.done;
     resendSoonIfCurrent(campaignId, mapId);
@@ -1914,7 +1914,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       tokens[index] = token;
       const map = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
       return { done: { token, map } };
-    }, updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined);
+    }, updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS);
     if (!('done' in written)) return sendRefusal(res, written);
     const { token: updatedToken, map: updatedMap } = written.done;
     resendSoonIfCurrent(campaignId, mapId);
@@ -2007,7 +2007,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         data: { tokens: toJson(targetTokens) },
       });
       return { moved, updatedSource, updatedTarget };
-    }, hold === null ? undefined : (tx) => lockPackageRow(tx, hold));
+    }, hold === null ? undefined : (tx) => lockPackageRow(tx, hold), GUARDED_TRANSACTION_MS);
     if ('refused' in outcome) {
       return res.status(404).json({ error: 'Not Found', message: outcome.refused });
     }

@@ -18,7 +18,7 @@ import { createCreatureSchema, updateCreatureSchema } from '../validators/creatu
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockConflict, statBlockCopyIn, statBlockRequest,
+  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockConflict, GUARDED_TRANSACTION_MS, statBlockCopyIn, statBlockRequest,
 } from '../services/statBlockInCampaign';
 import { toJson } from '../utils/prisma-json';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
@@ -300,7 +300,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         createdById: userId,
         campaignId,
       } });
-    });
+    }, { timeout: GUARDED_TRANSACTION_MS });
 
     return res.status(201).json(template);
   } catch (error) {
@@ -385,7 +385,7 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
         ...(data.disposition !== undefined && { disposition: data.disposition }),
         ...(data.displayMode !== undefined && { displayMode: data.displayMode }),
       } });
-    });
+    }, { timeout: GUARDED_TRANSACTION_MS });
 
     return res.json(updated);
   } catch (error) {
@@ -487,7 +487,7 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
         createdById: userId,
         campaignId,
       } });
-    });
+    }, { timeout: GUARDED_TRANSACTION_MS });
 
     return res.status(201).json(duplicate);
   } catch (error) {
