@@ -31,6 +31,7 @@ import CreatureLibrary from '../CreatureLibrary';
 const sentSystems = () => api.listCreatures.mock.calls.map((call) => (call[1] as { gameSystem?: string }).gameSystem);
 /** The `cr` each list load sent. */
 const sentRatings = () => api.listCreatures.mock.calls.map((call) => (call[1] as { cr?: string }).cr);
+const lastRating = () => sentRatings()[sentRatings().length - 1];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -86,8 +87,8 @@ describe('the Creature Library in a package campaign', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Game system filter' }), 'all');
     await userEvent.selectOptions(screen.getByRole('option', { name: 'All CR' }).closest('select') as HTMLSelectElement, '1');
-    await waitFor(() => expect(sentRatings().at(-1)).toBe('1'));
+    await waitFor(() => expect(lastRating()).toBe('1'));
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Game system filter' }), 'campaign');
-    await waitFor(() => expect(sentRatings().at(-1)).toBeUndefined());
+    await waitFor(() => expect(lastRating()).toBeUndefined());
   });
 });
