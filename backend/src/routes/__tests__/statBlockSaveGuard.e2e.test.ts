@@ -21,7 +21,9 @@
  *   had not read the map again yet), and would lose what an update wrote:
  *   the save names the fingerprint of the stat block it was drawn from
  *   (`drawnFrom`), and only one drawn from the stat block as stored now may
- *   leave out what it holds.
+ *   leave out what it holds;
+ * - a wait for the package's row that runs out, and a deadlock, answer that
+ *   the game system is busy, nothing written.
  *
  * A stat block of a system CozyVTT ships is taken as before, `systemChecksum`
  * or not.
@@ -37,6 +39,7 @@ import { installPackage, uninstallPackage } from '../../__tests__/helpers/instal
 import { withCreature } from '../../__tests__/helpers/creaturePackage';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
+import * as statBlockInCampaign from '../../services/statBlockInCampaign';
 
 jest.setTimeout(60000);
 
@@ -155,6 +158,7 @@ const UPDATES: [string, Writer][] = [
 const WRITERS = [...CREATES, ...UPDATES];
 
 const GAME_SYSTEM_CHANGED = { status: 409, code: 'GAME_SYSTEM_CHANGED' };
+const BUSY = { status: 409, message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' };
 const answered = (written: Written) => ({ status: written.status, code: written.body.code });
 
 /** Runs `during` while the package's row says another version was loaded than the registry holds: an update committed after the request was checked. */
@@ -176,6 +180,8 @@ beforeAll(async () => {
   gm = request.agent(app);
   expect((await gm.post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD })).status).toBe(200);
 });
+
+afterEach(() => jest.restoreAllMocks());
 
 afterAll(async () => {
   try {
@@ -303,6 +309,66 @@ describe('a save naming the definition loaded now', () => {
         status: 400, message: 'drawnFrom must be the fingerprint of the stat block the save was drawn from',
       });
     }
+  });
+});
+
+describe('a save meeting a change of the package being made', () => {
+  /**
+   * Runs `during` while another transaction holds the package's row against
+   * the share lock a write takes, as an update holds it, for `holdMs`. (An
+   * update's lock also holds back a row naming the package, which a writer
+   * here makes before its request.)
+   */
+  async function rowHeldDuring<T>(holdMs: number, during: () => Promise<T>): Promise<T> {
+    let taken: () => void = () => {};
+    const isTaken = new Promise<void>((resolve) => { taken = resolve; });
+    const held = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${ID} FOR NO KEY UPDATE`;
+      taken();
+      await new Promise((resolve) => { setTimeout(resolve, holdMs); });
+    }, { timeout: holdMs + 10_000 });
+    await isTaken;
+    try {
+      return await during();
+    } finally {
+      await held;
+    }
+  }
+
+  it.each(WRITERS)('%s: answers busy where its wait for the package runs out, nothing written', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const held = before();
+    const written = await rowHeldDuring(statBlockInCampaign.PACKAGE_ROW_WAIT_MS + 2_000, () => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held));
+    expect({ status: written.status, message: written.body.message }).toEqual(BUSY);
+    expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
+  });
+
+  it.each(WRITERS)('%s: answers busy where the database ends its wait as a deadlock, nothing written', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const held = before();
+    const deadlock = Object.assign(new Error('Raw query failed. Code: `40P01`. Message: `deadlock detected`'), { code: 'P2010', meta: { code: '40P01', message: 'deadlock detected' } });
+    jest.spyOn(statBlockInCampaign, 'holdToPackage').mockRejectedValue(deadlock);
+    const written = await write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held);
+    expect({ status: written.status, message: written.body.message }).toEqual(BUSY);
+    expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
+  });
+
+  it('the copies and a move between maps answer busy the same way', async () => {
+    const campaignId = await campaignOn(ID);
+    const target = await campaignOn(ID);
+    const creature = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', gameSystem: ID, source: 'custom', statBlock: toJson(before()), campaignId, createdById: gmId } });
+    const template = await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(before()), campaignId, createdById: gmId } });
+    const from = await mapIn(campaignId, [tokenOf('eel-1', before())]);
+    const to = await mapIn(campaignId);
+    const answers = await rowHeldDuring(3 * statBlockInCampaign.PACKAGE_ROW_WAIT_MS + 4_000, async () => [
+      await gm.post(`/api/campaigns/${campaignId}/creatures/${creature.id}/duplicate`).send({}),
+      await gm.post(`/api/campaigns/${campaignId}/token-templates/${template.id}/copy-to/${target}`).send({}),
+      await gm.post(`/api/campaigns/${campaignId}/maps/${from}/tokens/move`).send({ tokenIds: ['eel-1'], targetMapId: to }),
+    ]);
+    expect(answers.map((res) => ({ status: res.status, message: res.body.message }))).toEqual([BUSY, BUSY, BUSY]);
+    expect(await prisma.creatureTemplate.count({ where: { campaignId } })).toBe(1);
+    expect(await prisma.tokenTemplate.count({ where: { campaignId: target } })).toBe(0);
+    expect(await tokenBlock(from)).toEqual(before());
   });
 });
 

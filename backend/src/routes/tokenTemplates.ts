@@ -18,9 +18,8 @@ import {
 import { TOKEN_TYPES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockCopyIn, statBlockRequest,
+  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockConflict, statBlockCopyIn, statBlockRequest,
 } from '../services/statBlockInCampaign';
-import { GAME_SYSTEM_CHANGED, GameSystemChanged } from '../services/gameSystemAccess';
 import { hitPointsKept } from '../game-systems/registry';
 import { jsonOrNull } from '../utils/prisma-json';
 import { normalizeAssetUrl } from '../utils/asset-urls';
@@ -154,7 +153,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
 
     return res.status(201).json(template);
   } catch (error) {
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error creating token template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create token template' });
   }
@@ -221,7 +221,8 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
 
     return res.json(updated);
   } catch (error) {
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error updating token template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update token template' });
   }
@@ -308,7 +309,8 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     return res.status(201).json(template);
   } catch (error) {
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error saving token as template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to save token as template' });
   }
@@ -398,7 +400,8 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
 
     return res.status(201).json(copy);
   } catch (error) {
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error copying token template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to copy token template' });
   }

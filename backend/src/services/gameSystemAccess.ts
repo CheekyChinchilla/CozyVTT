@@ -46,6 +46,17 @@ export async function readsAsDisabled(reader: SystemReader, gameSystem: string):
   return (await prisma.campaign.findFirst({ where: { ownerId: userId, gameSystem }, select: { id: true } })) !== null;
 }
 
+/**
+ * What a change of a package, and a write that holds to one, answers with
+ * 409 when something being saved held a row or a map it waited for past its
+ * time, or the database ended the wait as a deadlock (lockWaitRanOut in
+ * utils/errors.ts). Nothing was written; the same request may be sent again.
+ */
+export const GAME_SYSTEM_BUSY = {
+  error: 'Conflict',
+  message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.',
+} as const;
+
 /** What a write answers, with 409, when the package was replaced while it was being made. */
 export const GAME_SYSTEM_CHANGED = {
   error: 'Conflict',

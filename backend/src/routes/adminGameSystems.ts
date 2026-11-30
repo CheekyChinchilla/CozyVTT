@@ -38,6 +38,7 @@ import type { UpdateRefusal } from '../services/installedGameSystems';
 import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import type { CreatureValueCounts } from '../services/storedCreatureValues';
 import { writeAdminLog } from '../services/systemLog';
+import { GAME_SYSTEM_BUSY } from '../services/gameSystemAccess';
 import { broadcastToCampaign } from '../websocket/utils';
 import type { CampaignSettingsUpdatedBroadcast } from './campaigns';
 import logger from '../utils/logger';
@@ -49,7 +50,7 @@ router.use('/game-systems', requireAuth, requireAdmin);
 const NOT_FOUND = { error: 'Not Found', message: 'Game system not found' } as const;
 const BUILT_IN = { error: 'Conflict', message: 'This game system is part of CozyVTT and cannot be changed or removed.' } as const;
 const ALREADY_INSTALLED = { error: 'Conflict', message: 'A game system with this id is already installed. Update it instead.' } as const;
-const BUSY = { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' } as const;
+const BUSY = GAME_SYSTEM_BUSY;
 /** What a refused update answers, by why it was refused (heldBack in services/installedGameSystems.ts). */
 const UPDATE_REFUSED: Record<UpdateRefusal, string> = {
   retiredFull: 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.',

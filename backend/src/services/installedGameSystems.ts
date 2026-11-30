@@ -45,7 +45,7 @@
 
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { errorCode } from '../utils/errors';
+import { errorCode, lockWaitRanOut } from '../utils/errors';
 import { toJson } from '../utils/prisma-json';
 import { packageChanges, changesStoredCreatures, type PackageChangeReport } from '../game-systems/packageChanges';
 import { packageEntry } from '../game-systems/packageEntry';
@@ -706,24 +706,6 @@ async function boundLockWaits(tx: Db): Promise<void> {
   await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${REPLACING_LOCK_WAIT_MS}ms'`);
 }
 
-/**
- * Whether `error` is the database's refusal of a lock wait that ran past
- * lock_timeout (SQLSTATE 55P03), or of a wait it ended as a deadlock
- * (40P01): either way something being saved held a row or a map, nothing
- * the change wrote stays, and it can be asked again.
- */
-function lockWaitRanOut(error: unknown): boolean {
-  const seen = new Set<unknown>();
-  const look = (value: unknown, depth: number): boolean => {
-    if (depth > 6 || typeof value !== 'object' || value === null || seen.has(value)) return false;
-    seen.add(value);
-    const fields = value as Record<string, unknown>;
-    if (['55P03', '40P01', 'P2034'].some((code) => fields.code === code || fields.originalCode === code)) return true;
-    if (typeof fields.message === 'string' && /\b55P03\b|\b40P01\b|lock timeout|deadlock detected/i.test(fields.message)) return true;
-    return look(fields.meta, depth + 1) || look(fields.cause, depth + 1) || look(fields.driverAdapterError, depth + 1);
-  };
-  return look(error, 0);
-}
 
 /** Whether the database client ended a change for running past its time (P2028). Nothing it wrote was kept. */
 const ranOutOfTime = (error: unknown): boolean => errorCode(error) === 'P2028';

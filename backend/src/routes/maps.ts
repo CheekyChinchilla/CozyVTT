@@ -50,9 +50,8 @@ import { currentMapChanged } from '../websocket/handlers/drawings';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, lockPackageRow, packageHold, refuseDrawnEarlier, statBlockRequest,
+  campaignSystemOf, holdToPackage, labelledFor, lockPackageRow, packageHold, refuseDrawnEarlier, statBlockConflict, statBlockRequest,
 } from '../services/statBlockInCampaign';
-import { GAME_SYSTEM_CHANGED, GameSystemChanged } from '../services/gameSystemAccess';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
@@ -1649,7 +1648,8 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       map: updatedMap,
     });
   } catch (error) {
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error adding token', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1942,7 +1942,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       map: filterMapData(updatedMap, membership.role, spiritVisible, userId),
     });
   } catch (error) {
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error updating token', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2044,6 +2045,8 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
 
     return res.status(200).json({ message: `${moved.length} token(s) moved`, moved });
   } catch (error) {
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error moving tokens', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to move tokens' });
   }

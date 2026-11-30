@@ -40,6 +40,10 @@
  * (part N)" traits, that the save does not carry. That catches a script, an
  * older page, and a page that holds the new definition but still the
  * table's copy from before the update.
+ *
+ * A write waits for the package row at most PACKAGE_ROW_WAIT_MS; a wait
+ * that runs out, or that the database ends as a deadlock, is answered as
+ * the package being busy (statBlockConflict).
  */
 
 import { isDeepStrictEqual } from 'util';
@@ -49,7 +53,8 @@ import { heldPackage, namesAnotherPackage, statBlockEntry } from '../game-system
 import { droppedBy } from '../game-systems/creatureValues';
 import type { SystemPackage } from '../utils/rules/packageDefinition';
 import { PACKAGE_CHECKSUM_PATTERN } from '../validators/game-systems/sheetLimits';
-import { GameSystemChanged } from './gameSystemAccess';
+import { GAME_SYSTEM_BUSY, GAME_SYSTEM_CHANGED, GameSystemChanged } from './gameSystemAccess';
+import { lockWaitRanOut } from '../utils/errors';
 import { STAT_BLOCK_FINGERPRINT_PATTERN, statBlockFingerprint } from '../utils/rules/statBlockFingerprint';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { checksCreatureValues, storedStatBlockCopy } from '../validators/statBlock';
@@ -113,6 +118,13 @@ export interface StatBlockRequest {
   refused: typeof BAD_SYSTEM_CHECKSUM | typeof BAD_DRAWN_FROM | null;
 }
 
+/**
+ * How long a write waits for a change of the package to let go of its row,
+ * in milliseconds: inside the five seconds a route's transaction is given,
+ * so a wait that runs out is answered as the change being busy.
+ */
+export const PACKAGE_ROW_WAIT_MS = 4_000;
+
 /** What a route answers, with 400, for a `systemChecksum` no checksum can be. */
 export const BAD_SYSTEM_CHECKSUM = {
   error: 'Validation Error',
@@ -173,6 +185,25 @@ export function labelledFor(hold: PackageHold | null, statBlock: unknown): hold 
   return hold !== null && isRecord(statBlock) && own(statBlock, 'gameSystem') && (normaliseGameSystem(statBlock.gameSystem) ?? statBlock.gameSystem) === hold.id;
 }
 
+/** Bounds every lock wait of `tx` to PACKAGE_ROW_WAIT_MS for the rest of it, so one that runs out is answered as busy, never as the transaction's own time running out. */
+async function boundLockWaits(tx: Prisma.TransactionClient): Promise<void> {
+  await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${PACKAGE_ROW_WAIT_MS}ms'`);
+}
+
+/**
+ * The 409 answer a route gives for what a write of a stat block that holds
+ * to its package met: GAME_SYSTEM_CHANGED where the package was changed
+ * since the request was checked, or the save was drawn on an earlier
+ * version (GameSystemChanged); GAME_SYSTEM_BUSY where a wait for a row or a
+ * map ran out, or ended as a deadlock (lockWaitRanOut, the helper a change
+ * of the package answers busy by too). Null for anything else.
+ */
+export function statBlockConflict(error: unknown): typeof GAME_SYSTEM_CHANGED | typeof GAME_SYSTEM_BUSY | null {
+  if (error instanceof GameSystemChanged) return GAME_SYSTEM_CHANGED;
+  if (lockWaitRanOut(error)) return GAME_SYSTEM_BUSY;
+  return null;
+}
+
 /**
  * Takes the share lock of the package row of `hold` in `tx`, which an update
  * or a restore holding the row waits for, as they wait for it; to be taken
@@ -183,6 +214,7 @@ export function labelledFor(hold: PackageHold | null, statBlock: unknown): hold 
  */
 export async function holdToPackage(tx: Prisma.TransactionClient, hold: PackageHold | null): Promise<void> {
   if (hold === null) return;
+  await boundLockWaits(tx);
   const rows = await tx.$queryRaw<{ checksum: string | null }[]>`SELECT "checksum" FROM "InstalledGameSystem" WHERE "id" = ${hold.id} FOR SHARE`;
   if (rows.length === 0 || rows[0].checksum !== hold.rowChecksum) throw new GameSystemChanged();
 }
@@ -195,6 +227,7 @@ export async function holdToPackage(tx: Prisma.TransactionClient, hold: PackageH
  */
 export async function lockPackageRow(tx: Prisma.TransactionClient, hold: PackageHold | null): Promise<void> {
   if (hold === null) return;
+  await boundLockWaits(tx);
   await tx.$queryRaw`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${hold.id} FOR SHARE`;
 }
 

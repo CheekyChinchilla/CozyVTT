@@ -18,9 +18,8 @@ import { createCreatureSchema, updateCreatureSchema } from '../validators/creatu
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockCopyIn, statBlockRequest,
+  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockConflict, statBlockCopyIn, statBlockRequest,
 } from '../services/statBlockInCampaign';
-import { GAME_SYSTEM_CHANGED, GameSystemChanged } from '../services/gameSystemAccess';
 import { toJson } from '../utils/prisma-json';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
@@ -305,7 +304,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
 
     return res.status(201).json(template);
   } catch (error) {
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error creating creature template:', error);
@@ -389,7 +389,8 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     return res.json(updated);
   } catch (error) {
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error updating creature template:', error);
@@ -490,7 +491,8 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
 
     return res.status(201).json(duplicate);
   } catch (error) {
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error duplicating creature template:', error);

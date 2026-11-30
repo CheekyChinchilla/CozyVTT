@@ -17082,9 +17082,13 @@ components:
         game system package, and was drawn with a definition the package no
         longer has (`systemChecksum`), would lose a value the request does
         not carry (see StatBlockSystemChecksum), or an administrator updated
-        or restored the package while the request was being saved. Nothing
-        was written. Read the stat block again as it is stored now, and make
-        the change on it.
+        or restored the package while the request was being saved
+        (`code: GAME_SYSTEM_CHANGED`): read the stat block again as it is
+        stored now, and make the change on it. Or a change of the package
+        being made held the write back for more than 4 seconds, or the
+        database ended its wait as a deadlock (no `code`, "Something on this
+        game system is being saved right now. Nothing was changed. Try again
+        in a moment."): send it again in a moment. Nothing was written.
       content:
         application/json:
           schema:
