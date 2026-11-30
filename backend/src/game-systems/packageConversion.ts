@@ -267,15 +267,15 @@ interface ResourceNumbers {
 
 /**
  * The numbers of the resource `id` on the sheet, or null when it has none:
- * a current value nothing wrote is its maximum (currentOrMaximum), as the
- * sheet shows it.
+ * a current value nothing wrote is its maximum, or 0 where it starts empty
+ * (currentOrMaximum), as the sheet shows it.
  */
-function resourceNumbers(id: string, part: { max?: PackageResourceMax }, value: unknown, worked: PackageSheetValues): ResourceNumbers | null {
+function resourceNumbers(id: string, part: { max?: PackageResourceMax; starts?: 'full' | 'empty' }, value: unknown, worked: PackageSheetValues): ResourceNumbers | null {
   const temporary = own(value, 'temporary');
   const storedMaximum = own(value, 'maximum');
   // The package's number or what its formula comes to; the sheet's own where the package gives none.
   const maximum = part.max === undefined ? (finite(storedMaximum) ? storedMaximum : null) : worked.maximum(id);
-  const current = currentOrMaximum(own(value, 'current'), maximum);
+  const current = currentOrMaximum(own(value, 'current'), maximum, part.starts);
   if (current === null && !finite(temporary) && maximum === null) return null;
   return { current, maximum, temporary: finite(temporary) ? temporary : null };
 }

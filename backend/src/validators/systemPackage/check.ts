@@ -181,10 +181,10 @@ function checkCreatureIds(definition: SystemPackage, issues: Issues): void {
 
 function checkBounds(bounds: { min?: number; max?: number; default?: number; integer?: boolean }, path: PackagePath, issues: Issues): void {
   const { min, max } = bounds;
-  if (bounds.integer === true) {
+  if (bounds.integer !== false) {
     for (const key of ['min', 'max', 'default'] as const) {
       const value = bounds[key];
-      if (value !== undefined && !Number.isInteger(value)) issues.add([...path, key], 'This must be a whole number, since integer is true.');
+      if (value !== undefined && !Number.isInteger(value)) issues.add([...path, key], 'This must be a whole number, since integer is not false.');
     }
   }
   if (min !== undefined && max !== undefined && max < min) issues.add([...path, 'max'], 'This is less than min.');
@@ -224,8 +224,16 @@ function checkTable(table: PackageTableSection, path: PackagePath, issues: Issue
   });
 }
 
-function checkParts(parts: readonly PackagePart[], issues: Issues): void {
+/** What a resource that is not the character's hit points may not say. */
+const HIT_POINTS_ONLY = {
+  belowZero: 'Only the resource table.hitPoints names can go below zero.',
+  startsEmpty: 'Hit points start full, so the resource table.hitPoints names cannot start empty.',
+} as const;
+
+function checkParts(parts: readonly PackagePart[], issues: Issues, hitPoints: string | undefined): void {
   for (const { path, part } of parts) {
+    if (part.type === 'resource' && part.belowZero === true && part.id !== hitPoints) issues.add([...path, 'belowZero'], HIT_POINTS_ONLY.belowZero);
+    if (part.type === 'resource' && part.starts === 'empty' && part.id === hitPoints) issues.add([...path, 'starts'], HIT_POINTS_ONLY.startsEmpty);
     if (part.type === 'number') checkBounds(part, path, issues);
     if (part.type === 'select') checkOptions(part.options, path, issues);
     if (part.type === 'table') checkTable(part, path, issues);
@@ -387,14 +395,14 @@ export function checkPackage(definition: SystemPackage): PackageIssue[] {
   const parts = packageParts(definition);
   const byId = partsById(parts);
   checkIds(definition, issues);
-  checkParts(parts, issues);
+  checkParts(parts, issues, definition.table?.hitPoints);
   checkLookups(definition, issues);
   checkReferences(definition, byId, issues);
   checkDice(packageDice(definition), byId, issues);
   // A creature is a sheet of its own: its rolls and its initiative read its parts alone.
   const creature = creatureParts(definition);
   const creatureById = partsById(creature);
-  checkParts(creature, issues);
+  checkParts(creature, issues, undefined);
   checkCreatureReferences(definition, creatureById, issues);
   checkDice(creatureDice(definition), creatureById, issues);
   return issues.found;

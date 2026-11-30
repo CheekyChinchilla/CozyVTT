@@ -98,7 +98,7 @@ describe('the installed systems', () => {
   it('put a blank sheet first where the package names none, and name the roll modes where it rolls twice', () => {
     const definition = examplePackage();
     definition.presets = (definition.presets ?? []).filter((preset) => preset.name !== 'blank');
-    definition.dice.advantage = true;
+    definition.dice = { ...definition.dice, advantage: true };
     expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
     const entry = systemEntry(EXAMPLE_ID);
     expect(entry.starterPresets.map((preset) => preset.value)).toEqual(['blank', 'pilot']);

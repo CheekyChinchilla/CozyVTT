@@ -13,7 +13,10 @@
  * (formulas.ts); then to its starting sheets holding only what a sheet of
  * the package stores (presets.ts). Each stage runs only on what
  * the stage before let through, and nothing in the file is run, fetched or
- * put into a reason beyond an id.
+ * put into a reason beyond an id, but for a few characters around the first
+ * mistake of a text that is not JSON. Once the format has passed it, what a
+ * package leaves out that changes what it means is written into it
+ * (defaults.ts), by the rules of a file or of a package already installed.
  *
  * A formula is still the text the file gave when this answers. Reading them
  * proves they can be read; what was read is not kept.
@@ -30,11 +33,13 @@ import { canonicalWithChecksum, type JsonValue } from './canonical';
 import { checkPackage } from './check';
 import { checkFormulas } from './formulas';
 import { PACKAGE_ISSUES_LISTED, packageIssue as issue, type PackageIssue } from './issues';
+import { writePackageDefaults } from './defaults';
 import { checkPresets } from './presets';
 import { SHAPE_REASONS, holds, zodReason } from './reasons';
 import { PACKAGE_FORMAT, SystemPackageSchema, type SystemPackage } from './schema';
 import { shapeIssues, type ShapeIssue } from './shape';
 import { parseJsonExactly } from '../../utils/jsonExact';
+import { jsonSyntaxFault } from '../../utils/jsonSyntax';
 
 export type { PackageIssue };
 export { PACKAGE_ISSUES_LISTED };
@@ -53,6 +58,7 @@ const REASONS = {
   notUtf8: 'The file is not UTF-8 text.',
   tooDeep: `The file nests more than ${JSON_DEPTH_MAX} levels deep, far deeper than a package needs.`,
   notJson: 'The file is not readable JSON.',
+  empty: 'The file is empty.',
   tooManyValues: `The file holds more than ${count(PACKAGE_MAX_VALUES)} values, more than a package can use.`,
   repeatedKey: 'This key is written more than once in its object.',
   notObject: 'A package is one JSON object.',
@@ -246,6 +252,22 @@ function sizeIssue(root: JsonValue): PackageIssue | null {
   return large ? oversized(root, []) : null;
 }
 
+/**
+ * Why a text JSON.parse refused is no package: where its first mistake is,
+ * by line and column, with the few characters of the line around it, so a
+ * person writing the file by hand can find it. The text is no larger and
+ * nests no deeper than a package may by now, and is read once more to find
+ * the place (utils/jsonSyntax.ts).
+ */
+function notJsonReason(text: string): string {
+  if (text.trim() === '') return REASONS.empty;
+  const fault = jsonSyntaxFault(text);
+  if (fault === null) return REASONS.notJson;
+  const where = `line ${count(fault.line)} at column ${count(fault.column)}`;
+  if (fault.offset >= text.length) return `The file is not readable JSON: it ends on ${where} before it is complete.`;
+  return `The file is not readable JSON. The first mistake is on ${where}${fault.excerpt === '' ? '.' : `: ${fault.excerpt}`}`;
+}
+
 function read(bytes: Buffer): PackageReadResult {
   if (!Buffer.isBuffer(bytes)) return refused([issue([], REASONS.unreadable)]);
   if (bytes.length > PACKAGE_MAX_BYTES) return refused([issue([], REASONS.tooLarge)]);
@@ -271,7 +293,7 @@ function read(bytes: Buffer): PackageReadResult {
   try {
     root = parseJsonExactly(text);
   } catch {
-    return refused([issue([], REASONS.notJson)]);
+    return refused([issue([], notJsonReason(text))]);
   }
   if (repeated.length > 0) return refused(repeated.map((path) => issue(path, REASONS.repeatedKey)));
   return readParsed(root);
@@ -329,6 +351,8 @@ function readParsed(root: JsonValue, stored = false): PackageReadResult {
   if (!parsed.success) {
     return refused(schemaIssues(parsed.error.issues.slice(0, PACKAGE_ISSUES_LISTED).map((found) => ({ path: found.path, issue: found })), root));
   }
+  // What the package leaves out is written in, by the rules it is read under, before anything holds it to them.
+  writePackageDefaults(parsed.data, stored ? 'stored' : 'file');
 
   const issues = checkPackage(parsed.data);
   if (issues.length > 0) return refused(issues);
@@ -340,8 +364,9 @@ function readParsed(root: JsonValue, stored = false): PackageReadResult {
   if (presets.length > 0) return refused(presets);
 
   // The schema is strict and changes nothing, so the definition's values
-  // are the file's own, and its canonical text is the file's. The checksum
-  // is remembered for the definition: its registry entry asks for it next.
+  // are the file's own with its defaults written in (defaults.ts), and its
+  // canonical text is theirs. The checksum is remembered for the
+  // definition: its registry entry asks for it next.
   return { ok: true, definition: parsed.data, ...canonicalWithChecksum(parsed.data) };
 }
 

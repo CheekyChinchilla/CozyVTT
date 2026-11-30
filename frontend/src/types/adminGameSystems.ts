@@ -50,7 +50,10 @@ export interface AdminGameSystem {
 
 /** Where in a refused file, and why. An empty path is the file as a whole. */
 export interface PackageIssue {
+  /** Where in the file, as a script reads it: keys and list positions counted from 0; empty for the whole file. */
   path: string;
+  /** Where in the file, as a person reads it: each section and part by its title and id; empty for the whole file. */
+  place: string;
   reason: string;
 }
 

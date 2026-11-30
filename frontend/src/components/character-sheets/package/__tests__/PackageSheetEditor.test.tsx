@@ -213,10 +213,13 @@ describe('the editor of an installed game system\'s sheet', () => {
   it('sends no number outside its field\'s bounds, and settles one typed there as the box is left', async () => {
     const { onSave } = edit();
     type(number('Grit'), '150');
+    type(number('Nerve'), '150.5');
     type(number('Luck'), '7.6');
     type(number('Tools 1, Edge'), '25');
     type(number('Strain, current'), '-1');
     expect(number('Grit')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('A whole number from 1 to 99')).toBeInTheDocument();
+    // Nerve says integer is false, so it takes fractions.
     expect(screen.getByText('A number from 1 to 99')).toBeInTheDocument();
     expect(screen.getByText('A whole number from 0 to 99')).toBeInTheDocument();
 
@@ -225,6 +228,7 @@ describe('the editor of an installed game system\'s sheet', () => {
     expect((first.tools as Sheet[])[0].edge).toBe(3);
 
     fireEvent.blur(number('Grit'));
+    fireEvent.blur(number('Nerve'));
     fireEvent.blur(number('Luck'));
     fireEvent.blur(number('Tools 1, Edge'));
     fireEvent.blur(number('Strain, current'));
@@ -233,8 +237,19 @@ describe('the editor of an installed game system\'s sheet', () => {
 
     const second = await saved(onSave, 2);
     // A whole number box moves to the nearest whole number.
-    expect(second).toMatchObject({ grit: 99, luck: 8, strain: { current: 0 } });
+    expect(second).toMatchObject({ grit: 99, nerve: 99, luck: 8, strain: { current: 0 } });
     expect((second.tools as Sheet[])[0].edge).toBe(20);
+  });
+
+  it('takes hit points below zero where the resource says belowZero, and nowhere else', async () => {
+    const below = examplePackage();
+    below.sheet.sections[3] = { ...below.sheet.sections[3], belowZero: true } as SystemPackage['sheet']['sections'][number];
+    const { onSave } = edit(FILLED, {}, below);
+    type(number('Stamina, current'), '-3');
+    type(number('Strain, current'), '-1');
+    expect(number('Stamina, current')).not.toHaveAttribute('aria-invalid');
+    expect(number('Strain, current')).toHaveAttribute('aria-invalid', 'true');
+    expect(await saved(onSave)).toMatchObject({ stamina: { current: -3 }, strain: { current: 5 } });
   });
 
   it('takes a number away when its box is emptied', async () => {
@@ -457,10 +472,11 @@ describe('each kind of box', () => {
     expect(await saved(onSave)).toMatchObject({ reserve: { current: 2, maximum: 8, temporary: 1 }, stamina: { current: 7 } });
   });
 
-  it('shows a current value nothing is written in yet as the maximum, and writes nothing until it is changed', async () => {
+  it('shows a current value nothing is written in yet as the maximum, or 0 where it starts empty, and writes nothing until it is changed', async () => {
     const { onSave } = edit({ grit: 40, nerve: 55 });
     expect(number('Stamina, current')).toHaveValue(9);
-    expect(number('Strain, current')).toHaveValue(10);
+    // Strain starts empty.
+    expect(number('Strain, current')).toHaveValue(0);
     expect(region('Stamina').querySelector<HTMLElement>('.rounded-full > div')?.style.width).toBe('100%');
     expect(await saved(onSave)).toEqual({ grit: 40, nerve: 55 });
     type(number('Stamina, current'), '6');

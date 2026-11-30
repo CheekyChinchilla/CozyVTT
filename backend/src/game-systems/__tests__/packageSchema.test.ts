@@ -188,8 +188,9 @@ describe('the sheet schema built from a package', () => {
       ['a text field', { motto: text(SHEET_SHORT_TEXT_MAX) }, { motto: text(SHEET_SHORT_TEXT_MAX + 1) }, 'motto'],
       ['a long text field', { debts: text(SHEET_LONG_TEXT_MAX) }, { debts: text(SHEET_LONG_TEXT_MAX + 1) }, 'debts'],
       ['a long text section', { story: text(SHEET_LONG_TEXT_MAX) }, { story: text(SHEET_LONG_TEXT_MAX + 1) }, 'story'],
-      ['a number\'s minimum', { grit: 1 }, { grit: 0.999 }, 'grit'],
-      ['a number\'s maximum', { grit: 99 }, { grit: 99.001 }, 'grit'],
+      ['a number\'s minimum', { nerve: 1 }, { nerve: 0.999 }, 'nerve'],
+      ['a number\'s maximum', { nerve: 99 }, { nerve: 99.001 }, 'nerve'],
+      ['a whole number, as a number is unless integer is false', { grit: 41 }, { grit: 40.5 }, 'grit'],
       ['a whole number', { luck: 99 }, { luck: 98.5 }, 'luck'],
       ['a whole number\'s minimum', { luck: 0 }, { luck: -1 }, 'luck'],
       ['a resource\'s lowest value', { strain: { current: 0 } }, { strain: { current: -1 } }, 'strain.current'],
@@ -215,11 +216,19 @@ describe('the sheet schema built from a package', () => {
     });
 
     it('a number field with no bounds of its own, to the package limit either side of zero', () => {
-      const open = packageWith((pkg) => put(pkg, 'sheet.sections.2.fields.2', { id: 'luck', label: 'Luck', type: 'number' }));
+      const open = packageWith((pkg) => put(pkg, 'sheet.sections.2.fields.2', { id: 'luck', label: 'Luck', type: 'number', integer: false }));
       const by = sheetSchemaOf(open.definition).schema;
       for (const luck of [PACKAGE_SHEET_NUMBER_MAX, -PACKAGE_SHEET_NUMBER_MAX, 0.25]) expect(stored({ luck }, by)).toEqual({ luck });
       for (const luck of [PACKAGE_SHEET_NUMBER_MAX + 1, -PACKAGE_SHEET_NUMBER_MAX - 1]) expect(refusedAt({ luck }, by)).toEqual(['luck']);
     });
+  });
+
+  it('stores hit points below zero only for a resource that says belowZero', () => {
+    expect(refusedAt({ stamina: { current: -3 } })).toEqual(['stamina.current']);
+    const below = sheetSchemaOf(packageWith((pkg) => put(pkg, 'sheet.sections.3.belowZero', true)).definition).schema;
+    expect(stored({ stamina: { current: -3 } }, below)).toEqual({ stamina: { current: -3 } });
+    expect(refusedAt({ stamina: { current: -PACKAGE_SHEET_NUMBER_MAX - 1 } }, below)).toEqual(['stamina.current']);
+    expect(refusedAt({ stamina: { current: -2.5 } }, below)).toEqual(['stamina.current']);
   });
 
   it('stores a number exactly when a formula would read it', () => {
@@ -308,7 +317,7 @@ describe('the sheet schema built from a package', () => {
     it('the same checksum returns the same schema object and the cache stays bounded', () => {
       expect(buildSheetSchema(definition)).toBe(schema);
       // Another object holding the same package has the same checksum, and so the same schema.
-      expect(buildSheetSchema(exampleCopy() as unknown as SystemPackage)).toBe(schema);
+      expect(buildSheetSchema(JSON.parse(JSON.stringify(definition)) as SystemPackage)).toBe(schema);
       expect(buildSheetSchema(packageWith().definition)).toBe(schema);
       for (let index = 0; index < SHEET_SCHEMA_CACHE_MAX * 3; index++) {
         const other = versioned(`1.0.${index}`);
@@ -335,7 +344,7 @@ describe('the sheet schema built from a package', () => {
       expect(loose(other.definition, first.checksum)).toBe(otherSchema);
       expect(definitionChecksum(first.definition)).toBe(first.checksum);
       expect(definitionChecksum(other.definition)).toBe(other.checksum);
-      expect(definitionChecksum(exampleCopy())).toBe(first.checksum);
+      expect(definitionChecksum(JSON.parse(JSON.stringify(first.definition)) as SystemPackage)).toBe(first.checksum);
     });
 
     it('works a package\'s checksum out once for each object', () => {
@@ -500,7 +509,7 @@ describe('the schema of a creature\'s values built from a package', () => {
   });
 
   it('is kept by the checksum of the package: the same object for the same package, another for another, the cache bounded', () => {
-    expect(buildCreatureValuesSchema(exampleCopy() as unknown as SystemPackage)).toBe(values);
+    expect(buildCreatureValuesSchema(JSON.parse(JSON.stringify(definition)) as SystemPackage)).toBe(values);
     const other = packageWith((pkg) => put(pkg, 'creatures.sections.0.fields.0.max', 50)).definition;
     const otherValues = buildCreatureValuesSchema(other);
     expect(otherValues).not.toBe(values);

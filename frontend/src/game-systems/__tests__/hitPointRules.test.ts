@@ -54,6 +54,12 @@ describe('hitPointRules', () => {
     expect(extractCharacterHp(hitPointRules(EXAMPLE_ID), { stamina: { current: 6, maximum: 9, temporary: 2 } })).toEqual({ current: 6, max: 9, temp: 2 });
   });
 
+  it('does not stop at 0 where the resource says belowZero, so the roster and the token bar show hit points below zero', () => {
+    hold(withStamina({ max: 12, belowZero: true }));
+    expect(hitPointRules(EXAMPLE_ID).hitPoints).toEqual({ field: 'stamina', temporary: false, stopsAtZero: false });
+    expect(extractCharacterHp(hitPointRules(EXAMPLE_ID), { stamina: { current: -4 } })).toEqual({ current: -4, max: 12, temp: 0 });
+  });
+
   it('has no maximum where the package gives 0, which leaves nothing to track', () => {
     hold(withStamina({ max: 0 }));
     expect(hitPointRules(EXAMPLE_ID).hitPointMaximum({})).toBeNull();

@@ -154,7 +154,7 @@ const CAMPAIGNS: ReadonlyArray<[string, string | null, string[] | null, string |
 function campaignSystem(given: string | null): string | null {
   if (given !== ADVANTAGE_PACKAGE && given !== PLAIN_PACKAGE) return given;
   const definition = examplePackage();
-  definition.dice.advantage = given === ADVANTAGE_PACKAGE;
+  definition.dice = { ...definition.dice, advantage: given === ADVANTAGE_PACKAGE };
   holdListedSystems([exampleRow()]);
   holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
   return EXAMPLE_ID;
@@ -268,7 +268,7 @@ describe('a package creature\'s Roll... in its campaign', () => {
     expect(offeredModes()).toBeNull();
 
     const definition = examplePackage();
-    definition.dice.advantage = true;
+    definition.dice = { ...definition.dice, advantage: true };
     act(() => { holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition); });
     expect(offeredModes()).toEqual(STANDARD);
   });

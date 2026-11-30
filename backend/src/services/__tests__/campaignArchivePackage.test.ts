@@ -20,7 +20,7 @@ const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-archive-package-'
 const UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 process.env.UPLOAD_DIR = UPLOAD_DIR;
 
-import { importCampaign } from '../campaignImporter';
+import { importCampaign, packageFileOfArchive } from '../campaignImporter';
 import { ImportReport, prepareMap } from '../campaignImportContent';
 import { prepareCampaignExport } from '../campaignExporter';
 import { readPackageFile } from '../installedGameSystems';
@@ -31,6 +31,8 @@ import { heldPackage, holdPackage } from '../../game-systems/registry';
 import { reloadInstalledSystem } from '../loadedGameSystems';
 import { toJson } from '../../utils/prisma-json';
 import { PACKAGE_MAX_BYTES } from '../../validators/game-systems/sheetLimits';
+import { numberPackageFile } from '../../validators/systemPackage/__fixtures__/largePackage';
+import { readSystemPackage } from '../../validators/systemPackage/read';
 
 jest.setTimeout(60_000);
 
@@ -200,6 +202,44 @@ describe('exporting a campaign', () => {
     } finally {
       await prisma.character.delete({ where: { id: character.id } });
     }
+  });
+});
+
+describe('a package file as large as a package may be, made mostly of numbers', () => {
+  // Its stored definition is larger than the file: integer is written into every number, and 1e8 is written 100000000.
+  const BIG = 'pkg-archive-at-the-limit';
+  const file = numberPackageFile(BIG);
+
+  afterAll(() => uninstallPackage(BIG));
+
+  it('goes from its file to an install, an archive, a GM\'s import with it installed and an install from that archive without it', async () => {
+    expect(file.length).toBe(PACKAGE_MAX_BYTES);
+    const read = readSystemPackage(file);
+    if (!read.ok) throw new Error(JSON.stringify(read.issues));
+    expect(Buffer.byteLength(JSON.stringify(read.definition))).toBeGreaterThan(PACKAGE_MAX_BYTES);
+    await uninstallPackage(BIG);
+    await prisma.installedGameSystem.create({
+      data: { id: BIG, builtIn: false, enabled: true, name: read.definition.name, version: read.definition.version, definition: toJson(read.definition), checksum: read.checksum },
+    });
+    await reloadInstalledSystem(BIG);
+    const campaign = await prisma.campaign.create({ data: { name: 'At the limit', ownerId: userId, gameSystem: BIG, vibeSettings: {} } });
+    await prisma.campaignMembership.create({ data: { userId, campaignId: campaign.id, role: 'GM', characterIds: [] } });
+
+    const exported = await exportOf(campaign.id);
+    const carried = (await readZip(exported)).find((each) => each.path === 'system-package.json');
+    if (carried === undefined) throw new Error('the archive carries no package');
+    expect(carried.data.length).toBeLessThanOrEqual(PACKAGE_MAX_BYTES);
+    const again = readPackageFile(carried.data);
+    if (!again.ok) throw new Error(JSON.stringify(again.issues));
+    expect(again.accepted.checksum).toBe(read.checksum);
+
+    const result = await importCampaign(exported, userId);
+    expect((await prisma.campaign.findUniqueOrThrow({ where: { id: result.campaignId } })).gameSystem).toBe(BIG);
+
+    await uninstallPackage(BIG);
+    const taken = readPackageFile(await packageFileOfArchive(exported));
+    if (!taken.ok) throw new Error(JSON.stringify(taken.issues));
+    expect(taken.accepted.checksum).toBe(read.checksum);
   });
 });
 

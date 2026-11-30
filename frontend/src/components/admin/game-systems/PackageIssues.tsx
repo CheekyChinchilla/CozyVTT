@@ -1,7 +1,10 @@
 /**
  * Why the server refused a package file: each issue's place in the file and
- * its reason, as sent. An empty place is the file as a whole. A place can
- * hold a few characters of a key from the file, so it is shown as text.
+ * its reason, as sent. The place names each section and part by its title
+ * and id; the path under it is the same place as keys and positions counted
+ * from 0, as the guide's "Reading a refusal" explains. An issue with no
+ * place is shown by its path, and an empty one is the file as a whole. Both
+ * can hold a few characters of the file, so they are shown as text.
  */
 
 import type { PackageIssue } from '@/types/adminGameSystems';
@@ -13,8 +16,18 @@ export function PackageIssues({ issues }: { issues: readonly PackageIssue[] }) {
       <ul aria-label="Issues" className="list-disc pl-5 space-y-0.5 text-xs wrap-anywhere">
         {issues.map((issue, index) => (
           <li key={index}>
-            <code className="font-mono">{issue.path === '' ? 'The whole file' : issue.path}</code>
+            {issue.place !== '' ? (
+              <span className="font-semibold">{issue.place}</span>
+            ) : (
+              <code className="font-mono">{issue.path === '' ? 'The whole file' : issue.path}</code>
+            )}
             {`: ${issue.reason}`}
+            {issue.place !== '' && issue.path !== '' && (
+              <span className="block text-ink-secondary">
+                {'Path: '}
+                <code className="font-mono">{issue.path}</code>
+              </span>
+            )}
           </li>
         ))}
       </ul>

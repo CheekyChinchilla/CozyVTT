@@ -6,7 +6,8 @@
  * The temporary points are shown as stored. The maximum is the shared
  * rules' reading: the package's number, what its formula comes to, or the
  * number the sheet stores where the package gives none; the current value
- * is the number stored, or that maximum where none is (currentOrMaximum),
+ * is the number stored, or where none is that maximum, or 0 for a resource
+ * that starts empty (currentOrMaximum),
  * as the server reads hit points for the roster and the token's bar.
  */
 
@@ -24,7 +25,7 @@ interface ResourceReadoutProps {
 export const ResourceReadout: React.FC<ResourceReadoutProps> = ({ resource, reading }) => {
   const parts = ownKeys(reading.stored.get(resource.id));
   const maximum = reading.values.maximum(resource.id);
-  const current = currentOrMaximum(parts.get('current'), maximum);
+  const current = currentOrMaximum(parts.get('current'), maximum, resource.starts);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">

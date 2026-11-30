@@ -190,7 +190,7 @@ function entryFrom(id: string, row: ListedGameSystem | undefined, held: HeldDefi
     sheet: held?.sheet ?? null,
     creatureSheet: held?.creatureSheet ?? null,
     starterPresets: presetsOf(definition),
-    rollModes: definition?.dice.advantage === true ? STANDARD_ROLL_MODE_LABELS : null,
+    rollModes: definition?.dice?.advantage === true ? STANDARD_ROLL_MODE_LABELS : null,
     abilitiesTitle: 'Abilities',
     conditions: (definition?.table?.conditions ?? []).map((condition) => condition.name),
     effects: [],

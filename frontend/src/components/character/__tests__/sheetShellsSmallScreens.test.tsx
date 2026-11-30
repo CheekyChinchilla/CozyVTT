@@ -16,7 +16,7 @@
  * as every other dialog is.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Character, CampaignMembership } from '@/types';
 import CharacterSheetViewerModal from '../CharacterSheetViewerModal';
@@ -141,6 +141,24 @@ describe('the character editor', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
     const question = screen.getByRole('dialog', { name: 'Discard Changes?' });
     expect(dialog.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('the character editor on a slow device', () => {
+  it('keeps what is typed into a field tapped before the dialog\'s first frame, and asks before discarding it', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    render(<CharacterSheetEditorModal character={sheet} onClose={() => {}} />);
+    const dialog = screen.getByRole('dialog', { name: `Edit Character Sheet: ${sheet.name}` });
+    await userEvent.click(within(dialog).getByLabelText('Character name'));
+    act(() => { for (const frame of frames.splice(0)) frame(0); });
+    vi.restoreAllMocks();
+    await userEvent.keyboard(' the Bold');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
+    expect(screen.getByRole('dialog', { name: 'Discard Changes?' })).toBeInTheDocument();
   });
 });
 

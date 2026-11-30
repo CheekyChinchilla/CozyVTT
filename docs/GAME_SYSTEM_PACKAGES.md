@@ -16,22 +16,23 @@ Three things to know before you start:
 
 1. [The file](#the-file)
 2. [A first look](#a-first-look)
-3. [The keys of a package](#the-keys-of-a-package)
-4. [Ids](#ids)
-5. [Sections](#sections)
-6. [Fields](#fields)
-7. [Tables](#tables)
-8. [Rolls](#rolls)
-9. [Formulas](#formulas)
-10. [What the table needs: `table`](#what-the-table-needs-table)
-11. [Lookups](#lookups)
-12. [Presets](#presets)
-13. [Creatures](#creatures)
-14. [A new version of a package](#a-new-version-of-a-package)
-15. [When a package is removed](#when-a-package-is-removed)
-16. [Campaigns moved between servers](#campaigns-moved-between-servers)
-17. [Limits](#limits)
-18. [The whole example](#the-whole-example)
+3. [Reading a refusal](#reading-a-refusal)
+4. [The keys of a package](#the-keys-of-a-package)
+5. [Ids](#ids)
+6. [Sections](#sections)
+7. [Fields](#fields)
+8. [Tables](#tables)
+9. [Rolls](#rolls)
+10. [Formulas](#formulas)
+11. [What the table needs: `table`](#what-the-table-needs-table)
+12. [Lookups](#lookups)
+13. [Presets](#presets)
+14. [Creatures](#creatures)
+15. [A new version of a package](#a-new-version-of-a-package)
+16. [When a package is removed](#when-a-package-is-removed)
+17. [Campaigns moved between servers](#campaigns-moved-between-servers)
+18. [Limits](#limits)
+19. [The whole example](#the-whole-example)
 
 ---
 
@@ -52,6 +53,8 @@ A package is a single text file in **JSON**, a common way to write structured da
 | Text holds no control characters other than line breaks and tabs, and no invisible format characters (marks that change the direction of text, zero width spaces, soft hyphens and the like) or invisible line breaks. The two joiners that some scripts and many emoji are written with are allowed | Text pasted from a terminal, a broken export, a web page, or a document that mixes left-to-right and right-to-left writing |
 | Numbers are ordinary numbers | `1e999`, which is too large to read |
 
+A file that is not JSON is refused with the line and the column of its first mistake, counted from 1, and the few characters of that line around it, such as `The first mistake is on line 24 at column 11: {` where the comma before that `{` is missing. Most editors show the line and column you are on.
+
 The format is strict on purpose: a file with a key CozyVTT does not know is not a valid package, so a typing mistake is found at once instead of being ignored.
 
 The order of the keys does not matter, and neither do spaces or line breaks between them. Two files that differ only in those are the same package.
@@ -69,7 +72,6 @@ The smallest useful package: a sheet with a name and one number, and a roll butt
   "name": "One Stat",
   "version": "1.0.0",
   "licence": { "name": "CC0 1.0" },
-  "dice": { "check": "d20-high" },
   "sheet": {
     "nameField": "name",
     "sections": [
@@ -89,6 +91,24 @@ The smallest useful package: a sheet with a name and one number, and a roll butt
 
 [The whole example](#the-whole-example) at the end of this guide uses every part of the format.
 
+## Reading a refusal
+
+**Preview** lists every reason a file is refused, up to 50 at a time. Each one says where it is and what is wrong:
+
+```text
+Makings (makings) › Grit (grit) › default: This must be a whole number, since integer is not false.
+Path: sheet.sections.1.fields.0.default
+```
+
+| Part | How to read it |
+|---|---|
+| The first line, before the colon | Where the mistake is: each section and part by its title and its id, then the key inside it, here the `default` of the field `grit` in the section `makings`. A list entry with no title is counted from 1 (`entry 2`), and a section or part whose title and id cannot be shown is named by its list and its position from 1 (`sections 2`) |
+| After the colon | What is wrong there |
+| `Path` | The same place as the keys that lead to it, with dots between them. A list position here counts from 0, so `sections.1` is the second section. A key of your own, such as a lookup's id, is written in quotes |
+| The whole file | The mistake is in the file as a whole, such as JSON that cannot be read, which names the line and column of its first mistake |
+
+Fix the first few, preview again, and repeat: one mistake can cause others further on, and a later check runs only once the earlier ones pass.
+
 ## The keys of a package
 
 These are the keys at the top of the file. A key marked *required* must be there; the others may be left out.
@@ -100,11 +120,11 @@ These are the keys at the top of the file. A key marked *required* must be there
 | `name` | required | The game system's name as people see it. Up to 200 characters, and not blank. |
 | `version` | required | The version of your package: three numbers of up to five digits each with dots between them, such as `1.0.0`. |
 | `licence` | required | An object with `name` (required, up to 200 characters), the licence your package is under, and `notice` (up to 5,000 characters), the credit or notice that licence asks to be shown. Anyone signed in sees both in **About CozyVTT** while the package is enabled, as plain text with its line breaks kept: no Markdown, no HTML, and web addresses are not made links. |
-| `dice` | required | An object with `check` (required), one of `d20-high` or `d100-under`, and `advantage`, `true` or `false`. See [Rolls](#rolls). |
 | `sheet` | required | An object with `nameField` (required), the id of the text field that holds the character's name, and `sections` (required), the list of the sheet's [sections](#sections), 1 to 100 of them. The name field cannot be for the GM alone. |
 | `authors` | | A list of up to 20 names, each up to 200 characters. |
 | `description` | | A line or two about the game. Up to 1,000 characters. |
 | `tint` | | The colour of the system's badge, by name: one of `red`, `blue`, `green`, `amber`, `purple`. A package names a colour and cannot define one. |
+| `dice` | | An object with `check`, one of `d20-high` or `d100-under`, and `advantage`, `true` or `false`; either may be left out, and so may the whole object. See [Rolls](#rolls). |
 | `table` | | See [What the table needs](#what-the-table-needs-table). |
 | `lookups` | | See [Lookups](#lookups). |
 | `presets` | | See [Presets](#presets). |
@@ -136,7 +156,7 @@ A sheet is a list of sections, shown in the order the file lists them. Every sec
 | `table` | A table | See [Tables](#tables). |
 | `list` | A list the player adds lines to | `checkable`: `true` for a checkbox on each line. |
 | `longtext` | A large box for text | |
-| `resource` | A value that is spent and regained, with a current value and a maximum | `max` and `temporary`, as for a [resource field](#fields). |
+| `resource` | A value that is spent and regained, with a current value and a maximum | `max`, `temporary`, `belowZero` and `starts`, as for a [resource field](#fields). |
 
 A `table`, `list`, `longtext` or `resource` section may also have `"gmOnly": true`, which marks it as for the GM alone. See [For the GM alone](#for-the-gm-alone).
 
@@ -150,11 +170,11 @@ A field is one entry of a `group`. Every field has an `id`, a `label` (up to 200
 |---|---|---|
 | `text` | One line of text | |
 | `longtext` | A large box for text | |
-| `number` | A number | `min`, `max`: the lowest and highest value. `default`: the value a new sheet starts with, within `min` and `max`. `integer`: `true` for whole numbers only, in which case `min`, `max` and `default` are whole numbers too. `roll`: a [roll button](#rolls). |
+| `number` | A number | `min`, `max`: the lowest and highest value. `default`: the value a new sheet starts with, within `min` and `max`. `integer`: `false` lets it take fractions as well; without it a number field takes whole numbers only, and its `min`, `max` and `default` are whole numbers too. A placeholder in a roll reads a fraction rounded down. `roll`: a [roll button](#rolls). |
 | `boolean` | A checkbox | |
 | `select` | A choice from a list | `options` (required): 1 to 200 choices, each written as `{ "id": "pilot", "label": "Pilot" }`. The label, up to 200 characters, is what people read; the id is what a sheet holds for the choice. |
 | `computed` | A number or text worked out from other fields, which the player cannot type into | `formula` (required): a [formula](#formulas). `roll`: a [roll button](#rolls). |
-| `resource` | A value that is spent and regained | `max`: the maximum, as a whole number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. A resource's numbers are whole: what a `max` formula comes to is rounded down, and if that is less than 0 or more than 999,999,999 there is no maximum. `temporary`: `true` if the resource also has temporary points. A current value nothing has written yet, as on a new character, reads as the maximum: on the sheet, in a formula or a placeholder, on the roster and on the token's bar. A resource has no default value, so one that counts up from 0, such as strain, needs `{ "current": 0 }` in every [preset](#presets), the blank one included. A `max` formula cannot read its own resource's current value. |
+| `resource` | A value that is spent and regained | `max`: the maximum, as a whole number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. A resource's numbers are whole: what a `max` formula comes to is rounded down, and if that is less than 0 or more than 999,999,999 there is no maximum. `temporary`: `true` if the resource also has temporary points. `belowZero`: `true` on the resource `table.hitPoints` names, and on no other, lets damage take its current value below 0, as games that count how far past 0 a character has gone do; without it hit points stop at 0. `starts`: `"full"` (the default) or `"empty"`. A current value nothing has written yet, as on a new character, reads as the maximum where the resource starts full, and as 0 where it starts empty: on the sheet, in a formula or a placeholder, on the roster and on the token's bar. A resource that counts up from 0, such as strain, says `"starts": "empty"`. Hit points always start full, so the resource `table.hitPoints` names cannot start empty. A `max` formula cannot read its own resource's current value. |
 
 Every field may also have `"gmOnly": true`, which marks it as for the GM alone.
 
@@ -243,7 +263,7 @@ A number below zero after a `+` or a `-` is written as a subtraction or an addit
 
 At the table, the roll's name in the dice log carries the target after it, such as "Climb — target: 45", and the players compare the total with it. CozyVTT shows the target and does not judge the roll: no roll is marked a success or a failure. A roll whose target comes to no number on a character's sheet is named without one. A roll on a field or a table marked `gmOnly` is always a secret roll, which the dice log shows to the GM alone, since its name and dice carry that part's numbers. The roll's name is its `label`, or the field's label where it has none; a `rowRoll`'s is its `label` and the row, such as "Strike: Adze", or the row alone.
 
-The package's `dice` key says how a target is read:
+`dice.check` may say how your game reads a total against its target. CozyVTT reads nothing from it today: it is kept for marking a roll a success or a failure, so a package that writes it describes its game for that. Leave it out where neither value describes your game:
 
 | `check` | Meaning |
 |---|---|
@@ -334,7 +354,7 @@ A formula never stops a sheet from working. Where it has no answer it comes to n
 | What | Example |
 |---|---|
 | A field that holds no value yet | Grit, on a sheet where it is still empty |
-| A stored value its field does not allow: below `min`, above `max`, or with a fraction where `integer` is true | A Grit of 150 when `max` is 99 |
+| A stored value its field does not allow: below `min`, above `max`, or with a fraction where `integer` is not `false` | A Grit of 150 when `max` is 99 |
 | A division or a remainder by zero | `grit / 0` |
 | `clamp` with `low` above `high` | `clamp(grit, 10, 1)` |
 | A result too large to be a number | |
@@ -395,7 +415,7 @@ A preset is a starting sheet a new character can begin from. `presets` is a list
 | `description` | | A line about it. Up to 1,000 characters. |
 | `data` | required | An object with the values the sheet starts with; see below. `{}` gives no values. |
 
-A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset's `data`, so a preset only has to hold what differs. A package with no preset named `blank` still has a blank starting sheet: one that holds the defaults and nothing else, so every resource on it starts full. A package with a resource that counts up from 0 needs a preset named `blank` that writes `{ "current": 0 }` for it, and so does every other preset, as the example's do.
+A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset's `data`, so a preset only has to hold what differs. A package with no preset named `blank` still has a blank starting sheet: one that holds the defaults and nothing else, so every resource on it starts as its `starts` says, full or empty.
 
 ### What a preset's `data` holds
 
@@ -405,7 +425,7 @@ A starting sheet begins with the `default` of every `number` field that has one,
 |---|---|---|
 | `text` field | Text of up to 1,000 characters; 1 to 200 for the field `sheet.nameField` names, which cannot be empty | `"motto": "Read the water first."` |
 | `longtext` field or section | Text of up to 100,000 characters | `"story": "Came down the coast in the autumn."` |
-| `number` field | A number within the field's `min` and `max`, and whole if `integer` is `true` | `"grit": 40` |
+| `number` field | A number within the field's `min` and `max`, and whole unless `integer` is `false` | `"grit": 40` |
 | `boolean` field | `true` or `false` | `"veteran": true` |
 | `select` field | The `id` of one of its options | `"calling": "pilot"` |
 | `computed` field | Nothing: it is worked out, and a preset cannot give it a value | |
@@ -437,8 +457,8 @@ The optional `creatures` key describes the creatures of your game: what a creatu
       "title": "Makings",
       "columns": 3,
       "fields": [
-        { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true, "roll": { "dice": "1d100", "target": "grit" } },
-        { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true },
+        { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 300, "default": 50, "roll": { "dice": "1d100", "target": "grit" } },
+        { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 300, "default": 50 },
         { "id": "nerve_tens", "label": "Steadiness", "type": "computed", "formula": "floor(nerve / 10)" }
       ]
     }
@@ -510,6 +530,7 @@ An administrator installs a new version of your file with **Update** (see [Game 
 | A table whose `rows` change between `fixed` and `free` | The whole table moves there |
 | A `resource` given a `max` where it had none, or no longer `temporary` | The maximum, or the temporary points, the sheet stored move there; the current value stays |
 | A `resource` whose `max` your file gave, taken away or made one the player types, on a sheet where nothing wrote its current value | The sheet showed it full, so its maximum then moves there as its current value, as a removal of the package keeps it |
+| A `resource` whose `starts` changes, on a sheet where nothing wrote its current value | Nothing moves: what the sheet showed, its maximum or 0, is written in as the current value, so the sheet shows what it did |
 | A `list` that is no longer `checkable` | Each entry's tick moves there; the entries stay |
 | A `text` field made the `nameField` | A text that cannot be a name, such as one longer than 200 characters, moves there |
 
@@ -517,7 +538,7 @@ The field, or the piece of it, then starts empty, and the sheet can be saved at 
 
 A value that moves is listed under **Values no longer on the sheet** at the foot of the character's sheet, read-only, for its owner and the GM, either of whom can discard one (see [The sheet of an installed game system](PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system)). It keeps the label your version gave its part, the choice's label for a `select`, the column and row labels for a table, and the version it was stored under. A value of a part marked `gmOnly` stays the GM's alone.
 
-**A value comes back.** When a later version gives its part back with the same id and the type it had (or a `longtext` where it was a `text`), the value fits the part, and the field is still empty, the value goes back into the field. A value of a part marked `gmOnly` comes back only to a part marked `gmOnly`. So does an administrator's **Restore version** on the package's row, which puts back the version the last update replaced, as an update to it held to the same rules; the version it replaced is then the one a restore puts back.
+**A value comes back.** When a later version gives its part back with the same id and the type it had (or a `longtext` where it was a `text`), the value fits the part, and the field is still empty, the value goes back into the field. A value of a part marked `gmOnly` comes back only to a part marked `gmOnly`, and any other value only to a part that is not. So does an administrator's **Restore version** on the package's row, which puts back the version the last update replaced, as an update to it held to the same rules; the version it replaced is then the one a restore puts back.
 
 **What is still refused** while characters or character templates are on your package: a part marked `gmOnly` that the new version makes open to everyone, since a GM may have written in it. A sheet keeps at most 1 MB of values no longer on the sheet, and a new version that would take one past that is refused too; only a sheet given many versions that each took away large texts comes near it, and discarding values makes room. Creatures are held to the rules under [A new version of a package with creatures](#a-new-version-of-a-package-with-creatures).
 
@@ -642,7 +663,7 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
         "fields": [
           { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "grit" } },
           { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "knack" } },
-          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "nerve" } },
+          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 99, "default": 50, "integer": false, "roll": { "dice": "1d100", "target": "nerve" } },
           { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)", "roll": { "dice": "1d100", "target": "grit_half", "label": "Hard going" } },
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
           { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } }
@@ -654,9 +675,9 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
         "title": "Wear",
         "columns": 2,
         "fields": [
-          { "id": "strain", "label": "Strain", "type": "resource", "max": 10 },
+          { "id": "strain", "label": "Strain", "type": "resource", "max": 10, "starts": "empty" },
           { "id": "strain_level", "label": "How it shows", "type": "computed", "formula": "lookup(strain_table, strain.current)" },
-          { "id": "luck", "label": "Luck", "type": "number", "min": 0, "max": 99, "integer": true },
+          { "id": "luck", "label": "Luck", "type": "number", "min": 0, "max": 99 },
           { "id": "debts", "label": "Debts", "type": "longtext" }
         ]
       },
@@ -703,7 +724,7 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
               { "id": "fine", "label": "Fine" }
             ]
           },
-          { "id": "edge", "label": "Edge", "type": "number", "min": 0, "max": 20, "integer": true }
+          { "id": "edge", "label": "Edge", "type": "number", "min": 0, "max": 20 }
         ],
         "rowRoll": { "dice": "1d6 + {edge}" }
       },
@@ -729,12 +750,12 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
     ]
   },
   "presets": [
-    { "name": "blank", "label": "Blank sheet", "data": { "strain": { "current": 0 } } },
+    { "name": "blank", "label": "Blank sheet", "data": {} },
     {
       "name": "pilot",
       "label": "Harbour pilot",
       "description": "Quick hands and a steady eye for weather.",
-      "data": { "calling": "pilot", "grit": 40, "knack": 65, "nerve": 55, "strain": { "current": 0 } }
+      "data": { "calling": "pilot", "grit": 40, "knack": 65, "nerve": 55 }
     }
   ],
   "creatures": {
@@ -745,9 +766,9 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
         "title": "Makings",
         "columns": 3,
         "fields": [
-          { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true, "roll": { "dice": "1d100", "target": "grit" } },
-          { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true, "roll": { "dice": "1d100", "target": "knack" } },
-          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true },
+          { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 300, "default": 50, "roll": { "dice": "1d100", "target": "grit" } },
+          { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 300, "default": 50, "roll": { "dice": "1d100", "target": "knack" } },
+          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 300, "default": 50 },
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" }
         ]
       },
@@ -758,7 +779,7 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
         "rows": "free",
         "columns": [
           { "id": "knack_name", "label": "Knack", "type": "text" },
-          { "id": "value", "label": "Value", "type": "number", "min": 0, "max": 999, "integer": true }
+          { "id": "value", "label": "Value", "type": "number", "min": 0, "max": 999 }
         ],
         "rowRoll": { "dice": "1d100", "target": "value" }
       }

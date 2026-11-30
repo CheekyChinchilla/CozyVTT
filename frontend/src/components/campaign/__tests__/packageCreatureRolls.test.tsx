@@ -116,7 +116,7 @@ describe("a package creature's rolls", () => {
 
 describe("a package creature's roll modes", () => {
   it('change only a roll that starts with one d20, where the package allows advantage', () => {
-    hold((definition) => { definition.dice.advantage = true; });
+    hold((definition) => { definition.dice = { ...definition.dice, advantage: true }; });
     const onRoll = openPicker(creature(FILLED));
     fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
@@ -125,7 +125,7 @@ describe("a package creature's roll modes", () => {
   });
 
   it('leave a d100 roll as it is in any mode', () => {
-    hold((definition) => { definition.dice.advantage = true; });
+    hold((definition) => { definition.dice = { ...definition.dice, advantage: true }; });
     const onRoll = openPicker(creature(FILLED));
     fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));

@@ -16,16 +16,19 @@ import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorMessage } from '@/utils/errors';
 import type { CharacterData } from '@/types';
 import { canNamePackage } from '@/constants/game-systems';
-import { packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
+import { packageRetiredEntries, packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
 
 interface ImportCharacterModalProps {
   onClose: () => void;
+  /** Creates the character or template, and answers its sheet as the server stored it: its record says what was kept off the sheet. */
   onImport: (data: {
     name: string;
     gameSystem: string | null;
     data: CharacterData;
     description?: string;
-  }) => Promise<void>;
+    /** The version of the package a file names, which labels the values the installed version has no place for. */
+    packageVersion?: string;
+  }) => Promise<unknown>;
   existingCharacterNames: string[];
   /**
    * What the JSON is being imported as.
@@ -59,6 +62,9 @@ export default function ImportCharacterModal({
   } | null>(null);
   const [nameConflict, setNameConflict] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [packageVersion, setPackageVersion] = useState<string | undefined>(undefined);
+  // How many values of the imported sheet the server kept off it, once it has imported one that had any.
+  const [keptOff, setKeptOff] = useState<number | null>(null);
   const [importName, setImportName] = useState('');
   const [importDescription, setImportDescription] = useState('');
   // Counts the files chosen, so a file still being read when another is
@@ -74,6 +80,7 @@ export default function ImportCharacterModal({
     setPreviewData(null);
     setNameConflict(false);
     setNotice(null);
+    setPackageVersion(undefined);
 
     try {
       setIsLoading(true);
@@ -102,6 +109,7 @@ export default function ImportCharacterModal({
       if (validation.character) {
         setPreviewData(validation.character);
         setNotice(validation.notice ?? null);
+        setPackageVersion(validation.packageVersion);
 
         // Check for name conflict
         const characterName = validation.character.name;
@@ -157,17 +165,22 @@ export default function ImportCharacterModal({
       setIsLoading(true);
       setError(null);
 
-      await onImport({
+      const isPackage = canNamePackage(previewData.gameSystem);
+      const created = await onImport({
         name: importName,
         gameSystem: previewData.gameSystem,
         // A package sheet's values no longer on the sheet are never stored from a file: they stay in the file.
-        data: canNamePackage(previewData.gameSystem) ? packageSheetWithoutRetired(previewData.data) : previewData.data,
+        data: isPackage ? packageSheetWithoutRetired(previewData.data) : previewData.data,
         ...(isTemplate && importDescription.trim()
           ? { description: importDescription.trim() }
           : {}),
+        ...(isPackage && packageVersion !== undefined ? { packageVersion } : {}),
       });
 
-      onClose();
+      // The server keeps what this server's version has no place for off the sheet, in its record: say how much.
+      const kept = isPackage && created ? packageRetiredEntries(created).length : 0;
+      if (kept > 0) setKeptOff(kept);
+      else onClose();
     } catch (err: unknown) {
       setError(
         apiErrorMessage(err) ||
@@ -255,8 +268,26 @@ export default function ImportCharacterModal({
           </div>
         )}
 
+        {/* What the server kept off the sheet it imported */}
+        {keptOff !== null && (
+          <div className="space-y-4">
+            <div role="status" className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-4 flex items-start gap-3">
+              <CheckCircle className="w-5 h-5 text-brand-ink shrink-0 mt-0.5" />
+              <div>
+                <h4 className="font-semibold text-brand-ink mb-1">{isTemplate ? 'Template published' : 'Character imported'}</h4>
+                <p className="text-sm text-ink">
+                  {`${keptOff === 1 ? '1 value' : `${keptOff} values`} from the file ${keptOff === 1 ? 'has' : 'have'} no place on this server's version of the sheet. ${keptOff === 1 ? 'It is' : 'They are'} kept under Values no longer on the sheet, at the foot of the sheet.`}
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button onClick={onClose}>Close</Button>
+            </div>
+          </div>
+        )}
+
         {/* Preview */}
-        {previewData && (
+        {previewData && keptOff === null && (
           <div className="space-y-6">
             <div className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-4">
               <div className="flex items-start gap-3 mb-4">

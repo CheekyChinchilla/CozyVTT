@@ -189,6 +189,20 @@ describe('where focus goes', () => {
     expect(document.activeElement).not.toBe(opener);
   });
 
+  it('leaves the focus where the user put it inside the dialog before its first frame', async () => {
+    // On a slow device the frame can come after the user has already tapped a field.
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    render(<Dialog name="Plain"><input aria-label="Name" /></Dialog>);
+    const field = screen.getByLabelText('Name');
+    field.focus();
+    act(() => { for (const frame of frames.splice(0)) frame(0); });
+    expect(document.activeElement).toBe(field);
+  });
+
   it('starts on the first control when nothing is marked', async () => {
     render(<Dialog name="Plain"><input aria-label="Name" /></Dialog>);
     await nextFrame();

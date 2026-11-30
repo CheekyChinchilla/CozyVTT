@@ -21,11 +21,13 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
-import { REFUSED, bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { REFUSED, bytesOf, exampleAsRead, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { largePackageFile } from '../../validators/systemPackage/__fixtures__/largePackage';
 import { fixedTablesPackage, fullCreaturesPackage, fullPresetsPackage } from '../../validators/systemPackage/__fixtures__/maximalPackages';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { canonicalJson, definitionChecksum, packageChecksum } from '../../validators/systemPackage/canonical';
+import { writePackageDefaults } from '../../validators/systemPackage/defaults';
+import type { SystemPackage } from '../../validators/systemPackage/schema';
 import * as reader from '../../validators/systemPackage/read';
 import { PACKAGE_MAX_BYTES } from '../../validators/game-systems/sheetLimits';
 import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
@@ -121,7 +123,12 @@ const logged = (id: string) => prisma.systemLog.findMany({
   select: { level: true, message: true, userId: true, context: true },
 });
 
-const exampleChecksum = (id: string): string => packageChecksum(canonicalJson(JSON.parse(fileOf(id).toString('utf8')) as JsonValue));
+/** The checksum of the file's package as stored: the file with the defaults it leaves out written in. */
+const exampleChecksum = (id: string): string => {
+  const file = JSON.parse(fileOf(id).toString('utf8')) as SystemPackage;
+  writePackageDefaults(file, 'file');
+  return packageChecksum(canonicalJson(file as unknown as JsonValue));
+};
 
 /** What an update answers for the sheets' values when it moves and brings back none. */
 const NONE_MOVED = { characters: { moved: 0, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0, overLimitSheets: [] };
@@ -363,8 +370,8 @@ describe('POST /api/admin/game-systems/preview', () => {
         description: example.description,
         checksum: exampleChecksum(id),
         startingSheets: [
-          { key: 'blank', name: 'Blank sheet', description: '', data: { grit: 50, knack: 50, nerve: 50, strain: { current: 0 } } },
-          { key: 'pilot', name: 'Harbour pilot', description: 'Quick hands and a steady eye for weather.', data: { calling: 'pilot', grit: 40, knack: 65, nerve: 55, strain: { current: 0 } } },
+          { key: 'blank', name: 'Blank sheet', description: '', data: { grit: 50, knack: 50, nerve: 50 } },
+          { key: 'pilot', name: 'Harbour pilot', description: 'Quick hands and a steady eye for weather.', data: { calling: 'pilot', grit: 40, knack: 65, nerve: 55 } },
         ],
         installed: null,
       },
@@ -380,9 +387,21 @@ describe('POST /api/admin/game-systems/preview', () => {
     expect(res.body).toEqual({
       ok: false,
       issues: [
-        { path: 'name', reason: expect.any(String) },
-        { path: 'surprise', reason: 'The format has no key of this name.' },
+        { path: 'name', place: 'name', reason: expect.any(String) },
+        { path: 'surprise', place: 'surprise', reason: 'The format has no key of this name.' },
       ],
+    });
+  });
+
+  it('names where a refused file\'s issue is by the titles and ids of its section and part, beside its path', async () => {
+    const res = await send(admin, 'post', `${ROOT}/preview`, fileOf(newId(), (pkg) => { part(pkg, 'grit').default = 45.5; }));
+    expect(res.body).toEqual({
+      ok: false,
+      issues: [{
+        path: 'sheet.sections.1.fields.0.default',
+        place: 'Makings (makings) \u203a Grit (grit) \u203a default',
+        reason: 'This must be a whole number, since integer is not false.',
+      }],
     });
   });
 
@@ -447,7 +466,7 @@ describe('POST /api/admin/game-systems', () => {
 
     const row = await stored(id);
     expect(row).toMatchObject({ builtIn: false, enabled: true, name: example.name, version: example.version, checksum: exampleChecksum(id), previousDefinition: null, importedById: adminId });
-    expect(row?.definition).toEqual({ ...example, id });
+    expect(row?.definition).toEqual({ ...exampleAsRead(), id });
     // What the database gives back is still the package the checksum names.
     expect(definitionChecksum(row?.definition as object)).toBe(row?.checksum);
   });
@@ -471,7 +490,7 @@ describe('POST /api/admin/game-systems', () => {
       expect({ name: refused.name, status: res.status, body: res.body }).toEqual({
         name: refused.name,
         status: 400,
-        body: { error: 'Invalid Package', message: 'This file is not a game system package CozyVTT can read. Nothing was imported.', issues: refused.issues },
+        body: { error: 'Invalid Package', message: 'This file is not a game system package CozyVTT can read. Nothing was imported.', issues: refused.issues.map((issue) => ({ ...issue, place: expect.any(String) })) },
       });
     }
     expect(await stored(example.id)).toBeNull();
@@ -481,7 +500,7 @@ describe('POST /api/admin/game-systems', () => {
   it('refuses a file over 1 MB before it is read whole, and never hands it to the reader', async () => {
     const read = jest.spyOn(reader, 'readSystemPackage');
     try {
-      const tooLarge = { path: '', reason: 'The file is larger than 1 MB, the most a package can be.' };
+      const tooLarge = { path: '', place: '', reason: 'The file is larger than 1 MB, the most a package can be.' };
       const id = newId();
       const justOver = Buffer.concat([fileOf(id), Buffer.alloc(PACKAGE_MAX_BYTES + 1 - fileOf(id).length, 0x20)]);
       expect(justOver.length).toBe(PACKAGE_MAX_BYTES + 1);
@@ -545,7 +564,7 @@ describe('POST /api/admin/game-systems', () => {
     for (const id of [builtIn, builtIn.toLowerCase()]) {
       const res = await send(admin, 'post', ROOT, fileOf(id));
       expect(res.status).toBe(400);
-      expect(res.body.issues).toEqual([{ path: 'id', reason: expect.any(String) }]);
+      expect(res.body.issues).toEqual([{ path: 'id', place: 'id', reason: expect.any(String) }]);
     }
     expect(await stored(builtIn)).toMatchObject({ builtIn: true, definition: null, name: null });
   });
@@ -878,7 +897,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
     expect(res.body).toEqual({
       error: 'Invalid Package',
       message: 'This file is not a game system package CozyVTT can read. Nothing was changed.',
-      issues: [{ path: 'surprise', reason: 'The format has no key of this name.' }],
+      issues: [{ path: 'surprise', place: 'surprise', reason: 'The format has no key of this name.' }],
     });
     expect(await stored(id)).toMatchObject({ previousDefinition: null });
   });
@@ -1233,9 +1252,9 @@ describe('a system CozyVTT ships', () => {
   it.each([...BUILT_IN_SYSTEM_IDS])('a file that names %s is refused on import and on preview', async (system) => {
     const imported = await send(admin, 'post', ROOT, fileOf(system));
     expect(imported.status).toBe(400);
-    expect(imported.body.issues).toEqual([{ path: 'id', reason: expect.any(String) }]);
+    expect(imported.body.issues).toEqual([{ path: 'id', place: 'id', reason: expect.any(String) }]);
     const preview = await send(admin, 'post', `${ROOT}/preview`, fileOf(system.toLowerCase()));
-    expect(preview.body).toEqual({ ok: false, issues: [{ path: 'id', reason: expect.any(String) }] });
+    expect(preview.body).toEqual({ ok: false, issues: [{ path: 'id', place: 'id', reason: expect.any(String) }] });
     expect(await stored(system)).toMatchObject({ builtIn: true, definition: null, name: null });
   });
 });

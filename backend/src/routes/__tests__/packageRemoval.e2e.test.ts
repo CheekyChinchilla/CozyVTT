@@ -334,9 +334,9 @@ describe('DELETE /api/admin/game-systems/:id while something is on the package',
     expect(sheet.sections?.map((section) => [section.id, section.type])).toEqual([
       ['identity-text', 'text'], ['makings-stats', 'stats'], ['wear-stats', 'stats'], ['stamina', 'stats'], ['trades', 'table'], ['cargo', 'list'], ['story', 'text'],
     ]);
-    // Strain, which nothing wrote, is full, as the sheet showed it.
+    // Strain, which nothing wrote and which starts empty, is 0, as the sheet showed it.
     expect(sheet.sections?.find((section) => section.id === 'wear-stats')).toMatchObject({
-      fields: [{ id: 'strain', name: 'Strain', value: 10 }, { id: 'strain-maximum', name: 'Strain, maximum', value: 10 }],
+      fields: [{ id: 'strain', name: 'Strain', value: 0 }, { id: 'strain-maximum', name: 'Strain, maximum', value: 10 }],
     });
     const open = JSON.stringify(character.data);
     for (const text of GM_TEXTS) expect(open).not.toContain(text);
@@ -362,7 +362,7 @@ describe('DELETE /api/admin/game-systems/:id while something is on the package',
     expect(flexibleCharacterDataSchema.parse(template.data).sections).toEqual([
       { id: 'identity-text', title: 'Identity', type: 'text', value: 'Calling: Pilot' },
       { id: 'makings-stats', title: 'Makings', type: 'stats', fields: [{ id: 'grit', name: 'Grit', value: 40 }] },
-      { id: 'wear-stats', title: 'Wear', type: 'stats', fields: [{ id: 'strain', name: 'Strain', value: 10 }, { id: 'strain-maximum', name: 'Strain, maximum', value: 10 }] },
+      { id: 'wear-stats', title: 'Wear', type: 'stats', fields: [{ id: 'strain', name: 'Strain', value: 0 }, { id: 'strain-maximum', name: 'Strain, maximum', value: 10 }] },
     ]);
     expect(JSON.stringify(template.data)).not.toContain('An older version kept this');
 

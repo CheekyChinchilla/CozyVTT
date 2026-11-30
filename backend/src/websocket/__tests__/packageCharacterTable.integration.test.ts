@@ -21,6 +21,7 @@ import { installPackage, storePackageRow, uninstallPackage } from '../../__tests
 import { drop, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { toJson } from '../../utils/prisma-json';
 import { systemEntry, systemIsHeld } from '../../game-systems/registry';
+import { PACKAGE_SHEET_NUMBER_MAX } from '../../utils/rules/packageSheet';
 
 jest.setTimeout(30000);
 
@@ -32,7 +33,8 @@ const FIXED_TEMPORARY = 'pkg-table-fixed-temporary';
 const ZERO = 'pkg-table-zero';
 const NOT_LOADED = 'pkg-table-not-loaded';
 const NO_INITIATIVE = 'pkg-table-no-initiative';
-const SYSTEMS = [ROLLS, FIXED, TYPED, NO_HP, FIXED_TEMPORARY, ZERO, NOT_LOADED, NO_INITIATIVE];
+const BELOW_ZERO = 'pkg-table-below-zero';
+const SYSTEMS = [ROLLS, FIXED, TYPED, NO_HP, FIXED_TEMPORARY, ZERO, NOT_LOADED, NO_INITIATIVE, BELOW_ZERO];
 const app = createTestApp();
 
 type State = { combatants: { tokenId: string; initiative: number | null }[] };
@@ -101,6 +103,8 @@ beforeAll(async () => {
   });
   // The example package with no initiative rule.
   await installPackage(NO_INITIATIVE, { change: (pkg) => put(pkg, 'table.initiative', { kind: 'none' }) });
+  // The example package with hit points that go below zero.
+  await installPackage(BELOW_ZERO, { change: (pkg) => put(pkg, 'sheet.sections.3.belowZero', true) });
   await storePackageRow(NOT_LOADED);
   const gm = await createTestUser({ displayName: 'GM' });
   const player = await createTestUser({ displayName: 'Player' });
@@ -241,6 +245,34 @@ describe.each([
 });
 
 type Logged = { expression: string; result: number; purpose: string; characterName: string };
+
+describe('a package character whose hit points go below zero', () => {
+  const sheet = { name: 'Maren Tolk', grit: 40, knack: 65, nerve: 55, stamina: { current: 6 } };
+
+  it('takes damage below 0, keeps track of the number and heals up to its maximum', async () => {
+    expect(systemEntry(BELOW_ZERO).rules.hitPoints).toEqual({ field: 'stamina', temporary: false, stopsAtZero: false });
+    const { campaignId, characterId } = await table(BELOW_ZERO, sheet);
+    const owner = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+    const hurt = waitForEvent<HpUpdated>(owner, 'character.hp.updated');
+    owner.emit('character.hp.update', { characterId, delta: -10 });
+    expect(await hurt).toEqual({ characterId, hp: { current: -4, max: 9, temp: 0 } });
+    expect(await storedSheet(characterId)).toEqual({ ...sheet, stamina: { current: -4 } });
+    const healed = waitForEvent<HpUpdated>(owner, 'character.hp.updated');
+    owner.emit('character.hp.update', { characterId, delta: 100 });
+    expect(await healed).toEqual({ characterId, hp: { current: 9, max: 9, temp: 0 } });
+    owner.disconnect();
+  });
+
+  it('goes no lower than a sheet may store, so a later save is never refused for it', async () => {
+    const { campaignId, characterId } = await table(BELOW_ZERO, { ...sheet, stamina: { current: -PACKAGE_SHEET_NUMBER_MAX + 3 } });
+    const owner = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+    const hurt = waitForEvent<HpUpdated>(owner, 'character.hp.updated');
+    owner.emit('character.hp.update', { characterId, delta: -10 });
+    expect(await hurt).toEqual({ characterId, hp: { current: -PACKAGE_SHEET_NUMBER_MAX, max: 9, temp: 0 } });
+    expect(systemEntry(BELOW_ZERO).sheetSchema.safeParse(await storedSheet(characterId)).success).toBe(true);
+    owner.disconnect();
+  });
+});
 
 describe("a package character's initiative", () => {
   const sheet = { name: 'Maren Tolk', grit: 40, knack: 65, nerve: 55, stamina: { current: 6 }, gm_notes: NOTES };

@@ -1,14 +1,14 @@
 import fs from 'fs';
 import path from 'path';
-import example from '../__fixtures__/examplePackage.json';
-import { REFUSED, at, bytesOf, drop, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { REFUSED, at, bytesOf, drop, exampleAsRead, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { writePackageDefaults } from '../defaults';
 import { largePackageFile } from '../__fixtures__/largePackage';
 import { fixedTablesPackage, fullCreaturesPackage, fullPresetsPackage } from '../__fixtures__/maximalPackages';
 import { canonicalJson, definitionChecksum, packageChecksum, type JsonValue } from '../canonical';
 import { PACKAGE_ISSUES_LISTED, readSystemPackage, type PackageReadResult } from '../read';
 import { packageDiceStrings, packageFormulas } from '../parts';
 import { packageEntry } from '../../../game-systems/packageEntry';
-import { SystemPackageSchema } from '../schema';
+import { SystemPackageSchema, type SystemPackage } from '../schema';
 import { shapeIssues } from '../shape';
 import {
   PACKAGE_DICE_MAX, PACKAGE_MAX_BYTES, PACKAGE_MAX_CREATURE_COLUMNS, PACKAGE_MAX_CREATURE_FIELDS, PACKAGE_MAX_CREATURE_FIXED_ROWS,
@@ -52,7 +52,8 @@ function expectWellFormed(result: PackageReadResult): void {
   expect(result.issues.length).toBeGreaterThan(0);
   expect(result.issues.length).toBeLessThanOrEqual(PACKAGE_ISSUES_LISTED);
   for (const issue of result.issues) {
-    expect(issue.reason).toMatch(/^[\x20-\x7e]{1,400}$/);
+    // Printable text only: a text that is not JSON is answered with a few of its own characters, any a person cannot see shown as a question mark.
+    expect(issue.reason).toMatch(/^[^\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]{1,400}$/u);
     expect(issue.path).toMatch(/^[\x20-\x7e]{0,503}$/);
   }
 }
@@ -60,20 +61,22 @@ function expectWellFormed(result: PackageReadResult): void {
 describe('readSystemPackage', () => {
   it('accepts the example package', () => {
     const result = accepted(exampleBytes);
-    expect(result.definition).toEqual(example);
-    expect(result.canonical).toBe(canonicalJson(exampleCopy()));
+    expect(result.definition).toEqual(exampleAsRead());
+    expect(result.canonical).toBe(canonicalJson(exampleAsRead()));
     expect(result.canonical).toBe(canonicalJson(result.definition as unknown as JsonValue));
     expect(result.checksum).toBe(packageChecksum(result.canonical));
     expect(result.checksum).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('gives the canonical text of what the file holds, for the largest files too', () => {
+  it('gives the canonical text of what the file holds, with its defaults written in, for the largest files too', () => {
     for (const bytes of [
       exampleBytes, largePackageFile('large-package'), fixedTablesPackage('fixed-tables'), fullPresetsPackage('full-presets'),
       fullCreaturesPackage('full-creatures'),
     ]) {
       const result = accepted(bytes);
-      const canonical = canonicalJson(JSON.parse(bytes.toString('utf8')) as JsonValue);
+      const file = JSON.parse(bytes.toString('utf8')) as SystemPackage;
+      writePackageDefaults(file, 'file');
+      const canonical = canonicalJson(file as unknown as JsonValue);
       expect(result.canonical === canonical).toBe(true);
       expect(result.checksum).toBe(packageChecksum(canonical));
     }
@@ -103,6 +106,30 @@ describe('readSystemPackage', () => {
     expect(accepted(bytesOf(pkg)).checksum).not.toBe(accepted(exampleBytes).checksum);
   });
 
+  it('says where a file that is not JSON goes wrong: the line, the column and the text there', () => {
+    const text = exampleBytes.toString('utf8');
+    const refusal = (changed: string) => readSystemPackage(Buffer.from(changed, 'utf8'));
+    // A comma left out after the name field.
+    expect(refusal(text.replace('{ "id": "name", "label": "Name", "type": "text" },', '{ "id": "name", "label": "Name", "type": "text" }'))).toEqual({
+      ok: false,
+      issues: [{ path: '', reason: 'The file is not readable JSON. The first mistake is on line 24 at column 11: {' }],
+    });
+    // Quotes a word processor curls, and a comma left after the last entry of a list.
+    expect(refusal(text.replace('"name": "Brine & Bellows"', '"name": \u201cBrine & Bellows\u201d'))).toEqual({
+      ok: false,
+      issues: [{ path: '', reason: 'The file is not readable JSON. The first mistake is on line 4 at column 11: "name": \u201cBrine & Bellows...' }],
+    });
+    expect(refusal(text.replace('"The CozyVTT project"]', '"The CozyVTT project",]'))).toEqual({
+      ok: false,
+      issues: [{ path: '', reason: 'The file is not readable JSON. The first mistake is on line 6 at column 37: ...["The CozyVTT project",],' }],
+    });
+    expect(refusal('{"cozyVttPackage": 1,\n  "id": "half"')).toEqual({
+      ok: false,
+      issues: [{ path: '', reason: 'The file is not readable JSON: it ends on line 2 at column 15 before it is complete.' }],
+    });
+    expect(refusal(' \n ')).toEqual({ ok: false, issues: [{ path: '', reason: 'The file is empty.' }] });
+  });
+
   it('reads a file that starts with a byte order mark', () => {
     expect(accepted(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), exampleBytes])).checksum).toBe(accepted(exampleBytes).checksum);
   });
@@ -127,7 +154,7 @@ describe('readSystemPackage', () => {
 
   it('accepts a package with only what the format requires', () => {
     const pkg = exampleCopy();
-    for (const key of ['authors', 'description', 'tint', 'table', 'lookups', 'presets']) delete pkg[key];
+    for (const key of ['authors', 'description', 'tint', 'table', 'lookups', 'presets', 'dice']) delete pkg[key];
     // One formula of the example reads the lookup that went.
     expect(readSystemPackage(bytesOf(pkg))).toEqual({
       ok: false,
@@ -137,14 +164,24 @@ describe('readSystemPackage', () => {
     expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
   });
 
+  it('takes a dice block without check, which nothing reads, and keeps a check that is written', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'dice', { advantage: true });
+    const read = accepted(bytesOf(pkg));
+    expect(read.definition.dice).toEqual({ advantage: true });
+    put(pkg, 'dice', {});
+    expect(accepted(bytesOf(pkg)).definition.dice).toEqual({});
+    expect(accepted(exampleBytes).definition.dice).toEqual({ check: 'd100-under', advantage: false });
+  });
+
   it('keeps the checksum a package without creatures had before a package could describe them', () => {
     const pkg = exampleCopy();
     drop(pkg, 'creatures');
     // The example's starting sheets as they were then.
     put(pkg, 'presets.0.data', {});
     put(pkg, 'presets.1.data', { calling: 'pilot', grit: 40, knack: 65, nerve: 55 });
-    // The example's checksum before it gained its creatures.
-    expect(accepted(bytesOf(pkg)).checksum).toBe('3cfe78335a20b3e25b129a368a12100091514c94fdca344194e85ad21f798e12');
+    // The example's checksum without its creatures, with integer written into every number.
+    expect(accepted(bytesOf(pkg)).checksum).toBe('13c572f7e58c4c979c83da4535b642cf0ad1ac43f50423cf82be04a28dcbbc34');
   });
 
   it('accepts creatures whose ids are the sheet\'s, and a lookup read by a creature\'s formula', () => {
@@ -216,7 +253,7 @@ describe('readSystemPackage', () => {
   });
 
   it('reads a zero written with a minus sign as zero', () => {
-    const text = JSON.stringify(exampleCopy()).replace('"min":0,"max":99,"integer"', '"min":-0,"max":99,"integer"');
+    const text = JSON.stringify(exampleCopy()).replace('"label":"Luck","type":"number","min":0,', '"label":"Luck","type":"number","min":-0,');
     expect(text).toContain('-0');
     const result = accepted(Buffer.from(text));
     const wear = result.definition.sheet.sections[2];
@@ -231,6 +268,53 @@ describe('readSystemPackage', () => {
     put(pkg, 'sheet.sections.1.fields.0.roll.label', 'Grit');
     put(pkg, 'sheet.sections.5.rowRoll.label', 'Use it');
     expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
+  it('takes whole numbers where a number leaves integer out, and writes that into the package', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.1.fields.0.default', 45.5);
+    put(pkg, 'sheet.sections.4.columns.1.max', 98.5);
+    expect(readSystemPackage(bytesOf(pkg))).toEqual({
+      ok: false,
+      issues: [
+        { path: 'sheet.sections.1.fields.0.default', reason: 'This must be a whole number, since integer is not false.' },
+        { path: 'sheet.sections.4.columns.1.max', reason: 'This must be a whole number, since integer is not false.' },
+      ],
+    });
+
+    put(pkg, 'sheet.sections.1.fields.0.integer', false);
+    put(pkg, 'sheet.sections.4.columns.1.integer', false);
+    const read = accepted(bytesOf(pkg));
+    const makings = read.definition.sheet.sections[1];
+    const trades = read.definition.sheet.sections[4];
+    const creature = read.definition.creatures?.sections[1];
+    if (makings.type !== 'group' || trades.type !== 'table' || creature?.type !== 'table') throw new Error('the example has changed');
+    expect(makings.fields.slice(0, 3).map((field) => (field.type === 'number' ? field.integer : 'none'))).toEqual([false, true, false]);
+    expect(trades.columns.map((column) => (column.type === 'number' ? column.integer : 'none'))).toEqual(['none', false, 'none']);
+    expect(creature.columns.map((column) => (column.type === 'number' ? column.integer : 'none'))).toEqual(['none', true]);
+    expect(read.canonical).toBe(canonicalJson(read.definition as unknown as JsonValue));
+  });
+
+  it('lets the resource table.hitPoints names go below zero, and no other', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.3.belowZero', true);
+    expect(accepted(bytesOf(pkg)).definition.sheet.sections[3]).toMatchObject({ id: 'stamina', belowZero: true });
+    put(pkg, 'sheet.sections.2.fields.0.belowZero', true);
+    expect(readSystemPackage(bytesOf(pkg))).toEqual({
+      ok: false,
+      issues: [{ path: 'sheet.sections.2.fields.0.belowZero', reason: 'Only the resource table.hitPoints names can go below zero.' }],
+    });
+  });
+
+  it('lets a resource start empty, but never the hit points', () => {
+    const pkg = exampleCopy();
+    const wear = accepted(bytesOf(pkg)).definition.sheet.sections[2];
+    expect(wear.type === 'group' ? wear.fields[0] : null).toMatchObject({ id: 'strain', starts: 'empty' });
+    put(pkg, 'sheet.sections.3.starts', 'empty');
+    expect(readSystemPackage(bytesOf(pkg))).toEqual({
+      ok: false,
+      issues: [{ path: 'sheet.sections.3.starts', reason: 'Hit points start full, so the resource table.hitPoints names cannot start empty.' }],
+    });
   });
 
   it('lets a roll read a field named adv or dis', () => {
@@ -448,8 +532,7 @@ describe('a file built to exhaust the reader', () => {
         { path: 'name', reason: 'This key is missing.' },
         { path: 'version', reason: 'This key is missing.' },
         { path: 'licence', reason: 'This key is missing.' },
-        { path: 'dice', reason: 'This key is missing.' },
-        ...Array.from({ length: 45 }, (_, index) => ({ path: `sheet.sections.0.fields.${index}`, reason: 'This must be an object.' })),
+        ...Array.from({ length: 46 }, (_, index) => ({ path: `sheet.sections.0.fields.${index}`, reason: 'This must be an object.' })),
       ],
     ],
     ['150,000 writings of one key', `{"cozyVttPackage":1,${'"a":0,'.repeat(149_999)}"a":0}`, [REPEATED('a')]],

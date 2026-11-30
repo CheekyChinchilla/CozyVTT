@@ -29,9 +29,9 @@
  * A value a formula reads is the stored value when it is of the right kind
  * and within its field's bounds, and null otherwise; a formula over null
  * comes to null. A resource's current value that holds no number reads as
- * its maximum (currentOrMaximum in ./hitPoints, the rule the server's hit
- * points read it by), so a formula reading it is worked out after that
- * maximum.
+ * its maximum, or 0 for one that starts empty (currentOrMaximum in
+ * ./hitPoints, the rule the server's hit points read it by), so a formula
+ * reading it is worked out after that maximum.
  */
 
 import { FORMULA_WORDS, evaluateFormula, formulaMayBeNumber, formulaMayBeText, formulaReferences, orderFormulas, parseFormula } from '../formula';
@@ -65,12 +65,18 @@ export interface PackageNumberBounds {
   readonly integer: boolean;
 }
 
-/** The bounds of a number field or column: its own, or the package limit either side of zero. */
+/**
+ * The bounds of a number field or column: its own, or the package limit
+ * either side of zero; whole numbers only unless it says `integer: false`.
+ * The server's reader writes `integer` into every number of a package it
+ * accepts, so a package installed when a number took fractions by default
+ * says so too.
+ */
 export function packageNumberBounds(part: { min?: number; max?: number; integer?: boolean }): PackageNumberBounds {
   return {
     min: part.min ?? -PACKAGE_SHEET_NUMBER_MAX,
     max: part.max ?? PACKAGE_SHEET_NUMBER_MAX,
-    integer: part.integer === true,
+    integer: part.integer !== false,
   };
 }
 
@@ -80,6 +86,17 @@ export function packageNumberBounds(part: { min?: number; max?: number; integer?
  * gives is rounded down to one.
  */
 export const PACKAGE_RESOURCE_NUMBER: PackageNumberBounds = Object.freeze({ min: 0, max: PACKAGE_SHEET_NUMBER_MAX, integer: true });
+
+/**
+ * What one part of a resource may hold (PACKAGE_RESOURCE_NUMBER), but for
+ * the current value of a resource that says `belowZero`, which may be a
+ * whole number as far below zero as the package limit.
+ */
+export function packageResourcePartBounds(resource: { belowZero?: boolean }, part: string): PackageNumberBounds {
+  return part === 'current' && resource.belowZero === true ? PACKAGE_RESOURCE_BELOW_ZERO : PACKAGE_RESOURCE_NUMBER;
+}
+
+const PACKAGE_RESOURCE_BELOW_ZERO: PackageNumberBounds = Object.freeze({ min: -PACKAGE_SHEET_NUMBER_MAX, max: PACKAGE_SHEET_NUMBER_MAX, integer: true });
 
 /** Whether `value` is a number those bounds take. */
 export function packageNumberFits(value: unknown, bounds: PackageNumberBounds): value is number {
@@ -283,6 +300,8 @@ type Part =
   | {
     readonly kind: 'resource';
     readonly gmOnly: boolean;
+    readonly belowZero: boolean;
+    readonly starts: 'full' | 'empty';
     readonly reads: ReadonlySet<string>;
     /** How its maximum is given: the package's number, the package's formula, or the number the sheet stores. */
     readonly maximum: 'fixed' | 'formula' | 'stored';
@@ -422,6 +441,8 @@ function partOf(part: SheetPart): Part {
       return {
         kind: 'resource',
         gmOnly,
+        belowZero: part.belowZero === true,
+        starts: part.starts === 'empty' ? 'empty' : 'full',
         reads: packageResourceReads(part),
         maximum: typeof part.max === 'number' ? 'fixed' : part.max === undefined ? 'stored' : 'formula',
         fixed: typeof part.max === 'number' ? part.max : 0,
@@ -565,7 +586,7 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
         ? maximum
         // The current value, as written, or the maximum where none is.
         : second === 'current'
-          ? (sheet) => numberOrNull(currentOrMaximum(stored(sheet, 'current'), maximum(sheet)), PACKAGE_RESOURCE_NUMBER)
+          ? (sheet) => numberOrNull(currentOrMaximum(stored(sheet, 'current'), maximum(sheet), part.starts), packageResourcePartBounds(part, 'current'))
           : (sheet) => numberOrNull(stored(sheet, second), PACKAGE_RESOURCE_NUMBER);
       return { ok: true, gmOnly: part.gmOnly, read };
     }
@@ -874,7 +895,7 @@ export interface PackageHitPoints {
  * Where a package's sheet keeps the character's hit points, and the most it
  * has: the resource `table.hitPoints` names, which keeps them under its own
  * id, has temporary points where the package gives it them, and stops at 0
- * as every resource does; its maximum is the one `sheet` works out
+ * as every resource does unless it says `belowZero`; its maximum is the one `sheet` works out
  * (`maximum`), when that is above 0. A maximum of 0 leaves nothing to
  * damage or heal, so it is none, as a sheet with no hit points has. No rule,
  * and no maximum, where the package names no resource. The server's entry
@@ -890,7 +911,7 @@ export function packageHitPoints(definition: SystemPackage, sheet: PackageSheet)
   if (resource?.type !== 'resource') return { hitPoints: null, hitPointMaximum: () => null };
   const field = resource.id;
   return {
-    hitPoints: { field, temporary: resource.temporary === true, stopsAtZero: true },
+    hitPoints: { field, temporary: resource.temporary === true, stopsAtZero: resource.belowZero !== true },
     hitPointMaximum: (data) => {
       const maximum = sheet.maximum(field, isSheetData(data) ? data : {});
       return maximum !== null && maximum > 0 ? maximum : null;

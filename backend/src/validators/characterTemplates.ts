@@ -7,7 +7,7 @@
 // ============================================
 
 import { z } from 'zod';
-import { DrawnWithChecksumSchema, GameSystemSchema, SavedOnGameSystemSchema } from './gameSystem';
+import { DrawnWithChecksumSchema, GameSystemSchema, PackageVersionSchema, SavedOnGameSystemSchema } from './gameSystem';
 import { SHEET_NAME_MAX } from './game-systems/sheetLimits';
 
 /** POST /api/character-templates */
@@ -21,6 +21,8 @@ export const CreateCharacterTemplateSchema = z.object({
   data: z.any().optional(),
   tokenImageUrl: z.string().max(500).nullish(),
   gameSystem: GameSystemSchema.nullish(),
+  // As a character's.
+  packageVersion: PackageVersionSchema.optional(),
 });
 
 /** What a save sends to be checked against, which changes nothing of the template by itself. */

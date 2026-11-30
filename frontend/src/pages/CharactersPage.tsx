@@ -161,16 +161,18 @@ export default function CharactersPage() {
     }
   };
 
-  const handleImport = async (data: { name: string; gameSystem: string | null; data: CharacterData }) => {
+  const handleImport = async (data: { name: string; gameSystem: string | null; data: CharacterData; packageVersion?: string }) => {
     // Errors propagate to the modal, which handles the display
     const importedCharacter = await characterService.createCharacter({
       name: data.name,
       data: data.data,
       gameSystem: data.gameSystem as import('@/types').GameSystem | null,
+      ...(data.packageVersion !== undefined ? { packageVersion: data.packageVersion } : {}),
     });
 
     setCharactersData((prev) => [toCharacterSummary(importedCharacter), ...prev]);
     showSuccess(`${data.name} imported successfully`);
+    return importedCharacter.data;
   };
 
   const handleLogout = async () => {

@@ -283,15 +283,27 @@ describe('each kind of change moves the value it gives no place to the record, a
         removePart(pkg, 'strain_level');
         for (const preset of pkg.presets as Json[]) delete (preset.data as Json).strain;
       });
+      // Strain starts empty, so the sheet showed 0.
       expect(recordOf(changed({ ...FILLED, strain: {} }, withoutStrain)).strain)
-        .toMatchObject({ value: { current: 10 } });
+        .toMatchObject({ value: { current: 0 } });
     });
 
     it('made a resource whose maximum the player types: the current value it showed is kept, and the field starts empty', () => {
-      const typed = packageWith((pkg) => { delete part(pkg, 'strain').max; });
-      const sheet = changed({ ...FILLED, strain: {} }, typed);
+      const full = packageWith((pkg) => { delete part(pkg, 'strain').starts; });
+      const typed = packageWith((pkg) => { delete part(pkg, 'strain').max; delete part(pkg, 'strain').starts; });
+      const sheet = changed({ ...FILLED, strain: {} }, typed, full);
       expect(sheet.strain).toEqual({});
       expect(recordOf(sheet).strain).toEqual({ label: 'Strain', value: { current: 10 }, version: '1.0.0', retiredAt: AT, type: 'resource' });
+    });
+
+    it('started otherwise by the new version: what the sheet showed is written in, so it shows what it did', () => {
+      const full = packageWith((pkg) => { delete part(pkg, 'strain').starts; });
+      const toFull = changed({ ...FILLED, strain: {} }, full);
+      expect(toFull.strain).toEqual({ current: 0 });
+      expect(toFull).not.toHaveProperty('retired');
+      const toEmpty = changed(unwritten, packageWith((pkg) => { part(pkg, 'stamina').starts = 'empty'; delete (pkg.table as Json).hitPoints; }));
+      expect(toEmpty.stamina).toEqual({ current: 9 });
+      expect(retire({ ...FILLED, strain: { current: 3 } }, full)).toEqual({ kind: 'unchanged' });
     });
 
     it('nothing more is kept for one whose current value was written, or whose maximum stays the package\'s', () => {
@@ -428,6 +440,28 @@ describe('a value the record keeps comes back where a later version gives its pl
     const restored = changed(updated, V1, away, LATER);
     expect(restored.gm_notes).toBe('Owes more than she says.');
     expect(restored).not.toHaveProperty('retired');
+  });
+
+  it('an open value never comes back to a part that is the GM\'s', () => {
+    // A key no part of the version it was stored under had, kept open, and a later version that makes it a part only the GM reads.
+    const sheet = { ...FILLED, retired: { ledger: { label: 'ledger', value: 'Planted by a player', version: '1.0.0', retiredAt: AT } } };
+    const secret = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      (sections(pkg)[2].fields as Json[]).push({ id: 'ledger', label: 'Ledger', type: 'text', gmOnly: true });
+    });
+    expect(retire(sheet, secret)).toEqual({ kind: 'unchanged' });
+    const open = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      (sections(pkg)[2].fields as Json[]).push({ id: 'ledger', label: 'Ledger', type: 'text' });
+    });
+    expect(changed(sheet, open).ledger).toBe('Planted by a player');
+  });
+
+  it('a current value below zero, when the hit points no longer go below zero: the sheet shows 0, never full, and the record keeps the number', () => {
+    const below = packageWith((pkg) => { part(pkg, 'stamina').belowZero = true; });
+    const sheet = changed({ ...FILLED, stamina: { current: -4 } }, V1, below);
+    expect(sheet.stamina).toEqual({ current: 0 });
+    expect(recordOf(sheet).stamina).toMatchObject({ value: { current: -4 } });
   });
 
   it('a table\'s cells and a resource\'s numbers come back piece by piece', () => {

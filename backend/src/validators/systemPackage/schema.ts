@@ -5,7 +5,8 @@
  *
  * The schema is strict: a key it does not name is refused, so a package
  * holds nothing CozyVTT does not read. It changes nothing it reads and fills
- * nothing in, so a package that passes is, value for value, the file.
+ * nothing in, so a package that passes is, value for value, the file; the
+ * reader then writes in the defaults that decide what it means (defaults.ts).
  *
  * A formula (a computed field's, a resource's maximum, a roll's target) is
  * kept as the text the file gave. This schema does not read it; formulas.ts
@@ -57,10 +58,16 @@ export { PACKAGE_RESOURCE_PARTS } from '../../utils/rules/packageSheet';
 /** The package format this version of CozyVTT reads. */
 export const PACKAGE_FORMAT = 1;
 
+/** How a resource starts: its current value reading as its maximum until one is written, or as 0. */
+export const PACKAGE_RESOURCE_STARTS = ['full', 'empty'] as const;
+
 /** The colours a package's badge may be drawn in, by name. */
 export const PACKAGE_TINTS = ['red', 'blue', 'green', 'amber', 'purple'] as const;
 
-/** How a roll against a target is read. */
+/**
+ * How a roll against a target is read. Nothing reads it yet: it is kept for
+ * marking a roll a success or a failure.
+ */
 export const PACKAGE_DICE_CHECKS = ['d20-high', 'd100-under'] as const;
 
 /**
@@ -246,6 +253,8 @@ const resourceField = z.strictObject({
   type: z.literal('resource'),
   max: resourceMax.optional(),
   temporary: z.boolean().optional(),
+  belowZero: z.boolean().optional(),
+  starts: z.enum(PACKAGE_RESOURCE_STARTS).optional(),
 });
 
 const field = z.discriminatedUnion(
@@ -333,6 +342,8 @@ const resourceSection = z.strictObject({
   type: z.literal('resource'),
   max: resourceMax.optional(),
   temporary: z.boolean().optional(),
+  belowZero: z.boolean().optional(),
+  starts: z.enum(PACKAGE_RESOURCE_STARTS).optional(),
 });
 
 const sectionOf = <G extends z.core.$ZodTypeDiscriminable, T extends z.core.$ZodTypeDiscriminable>(group: G, table: T) =>
@@ -425,10 +436,12 @@ const packageOf = <S extends z.ZodType, C extends z.ZodType, L extends z.ZodType
     }),
     description: text(PACKAGE_DESCRIPTION_MAX, 'any').optional(),
     tint: z.enum(PACKAGE_TINTS).optional(),
-    dice: z.strictObject({
-      check: z.enum(PACKAGE_DICE_CHECKS),
-      advantage: z.boolean().optional(),
-    }),
+    dice: z
+      .strictObject({
+        check: z.enum(PACKAGE_DICE_CHECKS).optional(),
+        advantage: z.boolean().optional(),
+      })
+      .optional(),
     sheet: z.strictObject({
       nameField: reference,
       sections: list(sectionItem, 1, PACKAGE_MAX_SECTIONS),

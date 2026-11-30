@@ -330,10 +330,11 @@ export default function CharacterTemplatesPage() {
           mode="template"
           existingCharacterNames={templates.map((t) => t.name)}
           onClose={() => setShowImport(false)}
-          onImport={async ({ name, gameSystem, data, description }) => {
-            await api.createCharacterTemplate({ name, gameSystem, data, description });
+          onImport={async ({ name, gameSystem, data, description, packageVersion }) => {
+            const created = await api.createCharacterTemplate({ name, gameSystem, data, description, packageVersion });
             showToast('Template published from the imported file', 'success');
             refresh();
+            return created.data;
           }}
         />
       )}

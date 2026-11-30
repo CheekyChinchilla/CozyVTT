@@ -10,6 +10,8 @@ import path from 'path';
 import example from '../examplePackage.json';
 import type { JsonValue } from '../../canonical';
 import type { PackageIssue } from '../../read';
+import { writePackageDefaults } from '../../defaults';
+import type { SystemPackage } from '../../schema';
 import { PACKAGE_MAX_BYTES } from '../../../game-systems/sheetLimits';
 import { SUPPORTED_GAME_SYSTEMS } from '../../../../game-systems';
 import { LEGACY_GAME_SYSTEMS } from '../../../../legacy/gameSystemAliases';
@@ -28,6 +30,13 @@ type JsonObject = { [key: string]: JsonValue };
 /** A copy of the example package to change. */
 export function exampleCopy(): JsonObject {
   return JSON.parse(JSON.stringify(example)) as JsonObject;
+}
+
+/** A copy of the example package as the reader gives it: the file with the defaults it leaves out written in. */
+export function exampleAsRead(): JsonObject {
+  const copy = exampleCopy();
+  writePackageDefaults(copy as unknown as SystemPackage, 'file');
+  return copy;
 }
 
 /** The value at a dotted path. */
@@ -155,8 +164,8 @@ export const REFUSED: RefusedCase[] = [
   changed('too deep', (pkg) => put(pkg, 'presets.1.data.deep', nested(29)), [
     ['', 'The file nests more than 32 levels deep, far deeper than a package needs.'],
   ]),
-  raw('not JSON', file('not-json.json'), [['', 'The file is not readable JSON.']]),
-  raw('empty', Buffer.alloc(0), [['', 'The file is not readable JSON.']]),
+  raw('not JSON', file('not-json.json'), [['', 'The file is not readable JSON: it ends on line 1 at column 43 before it is complete.']]),
+  raw('empty', Buffer.alloc(0), [['', 'The file is empty.']]),
   raw('a list', Buffer.from('[1, 2]'), [['', 'A package is one JSON object.']]),
   raw('a text', Buffer.from('"package"'), [['', 'A package is one JSON object.']]),
   // ── A key written twice in one object ──────────────────────────────────
@@ -195,7 +204,8 @@ export const REFUSED: RefusedCase[] = [
     ['tint', REPEATED_KEY],
   ]),
   written('a key written twice in text that is not JSON', (text) => text.replace('"tint":"blue"', '"tint":"blue","tint":"blue",'), [
-    ['', 'The file is not readable JSON.'],
+    // The second of two commas, on the one line the example is written on here.
+    ['', `The file is not readable JSON. The first mistake is on line 1 at column ${JSON.stringify(exampleCopy()).indexOf('"tint":"blue"') + 29}: ...t":"blue","tint":"blue",,"dice":{"check"...`],
   ]),
   written('a key written twice in an object with too many keys', (text) => text.replace(
     '"lookups":{', `"lookups":{${times(1101, (i) => `"k${i}":[]`).join(',')},"k0":[],`,
@@ -508,9 +518,9 @@ export const REFUSED: RefusedCase[] = [
   ...([['min', 0.5], ['max', 98.5], ['default', 5.5]] as const).map(([key, value]) => changed(`a whole-number field with a fraction for ${key}`, (pkg) => {
     put(pkg, 'sheet.sections.2.fields.2.default', 5);
     put(pkg, `sheet.sections.2.fields.2.${key}`, value);
-  }, [[`sheet.sections.2.fields.2.${key}`, 'This must be a whole number, since integer is true.']])),
+  }, [[`sheet.sections.2.fields.2.${key}`, 'This must be a whole number, since integer is not false.']])),
   changed('a whole-number column with a fraction', (pkg) => put(pkg, `${TOOLS}.columns.2.max`, 20.5), [
-    [`${TOOLS}.columns.2.max`, 'This must be a whole number, since integer is true.'],
+    [`${TOOLS}.columns.2.max`, 'This must be a whole number, since integer is not false.'],
   ]),
   changed('two conditions of one name', (pkg) => push(pkg, 'table.conditions', { name: 'SOAKED', abbreviation: 'S2' }), [
     ['table.conditions.3.name', 'An earlier condition has this name.'],
@@ -1072,10 +1082,10 @@ export const REFUSED: RefusedCase[] = [
     put(pkg, `${PRESET}.cargo`, 'tar');
   }, [
     [`${PRESET}.grit`, 'This must be a number.'],
-    [`${PRESET}.strain`, 'This must be an object.'],
     [`${PRESET}.motto`, 'This must be text.'],
     [`${PRESET}.veteran`, 'This must be true or false.'],
     [`${PRESET}.story`, 'This must be text.'],
+    [`${PRESET}.strain`, 'This must be an object.'],
     [`${PRESET}.trades`, 'This must be an object.'],
     [`${PRESET}.tools`, 'This must be a list.'],
     [`${PRESET}.cargo`, 'This must be a list.'],
@@ -1084,7 +1094,10 @@ export const REFUSED: RefusedCase[] = [
     put(pkg, `${PRESET}.grit`, 0);
     put(pkg, `${PRESET}.knack`, 100);
   }, [[`${PRESET}.grit`, 'This can be no less than 1.'], [`${PRESET}.knack`, 'This can be at most 99.']]),
-  changed('a preset with a fraction for a whole number', (pkg) => put(pkg, `${PRESET}.luck`, 2.5), [[`${PRESET}.luck`, 'This must be a whole number.']]),
+  changed('a preset with a fraction for a number that says integer is true', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.integer', true);
+    put(pkg, `${PRESET}.luck`, 2.5);
+  }, [[`${PRESET}.luck`, 'This must be a whole number.']]),
   changed('a preset with a choice the select has none of', (pkg) => put(pkg, `${PRESET}.calling`, 'Pilot'), [
     [`${PRESET}.calling`, 'This is not one of the choices.'],
   ]),

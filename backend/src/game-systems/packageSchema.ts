@@ -38,7 +38,7 @@ import { definitionChecksum } from '../validators/systemPackage/canonical';
 import { sheetList } from '../validators/game-systems/sheetLists';
 import { sheetCharacterNameSchema, sheetLongTextSchema, sheetShortTextSchema } from '../validators/game-systems/sheetText';
 import {
-  PACKAGE_RESOURCE_NUMBER, packageNumberBounds, packageResourceStores, type PackageNumberBounds,
+  packageNumberBounds, packageResourcePartBounds, packageResourceStores, type PackageNumberBounds,
 } from '../utils/rules/packageSheet';
 import type {
   PackageColumn, PackageField, PackageOption, PackageResourceMax, PackageSection, PackageTableSection, SystemPackage,
@@ -76,7 +76,6 @@ function numberWithin(bounds: PackageNumberBounds): z.ZodType {
   return bounds.integer ? number.int() : number;
 }
 
-const resourceNumber = numberWithin(PACKAGE_RESOURCE_NUMBER);
 
 /** One of a select's option ids. The ids are looked up in a Set, never as the keys of an object. */
 function oneOf(options: readonly PackageOption[]): z.ZodType {
@@ -84,8 +83,8 @@ function oneOf(options: readonly PackageOption[]): z.ZodType {
   return z.string().refine((value) => ids.has(value), { message: 'This is not one of the choices.' });
 }
 
-function resource(part: { max?: PackageResourceMax; temporary?: boolean }): z.ZodType {
-  return z.object(Object.fromEntries([...packageResourceStores(part)].map((name) => [name, resourceNumber.optional()])));
+function resource(part: { max?: PackageResourceMax; temporary?: boolean; belowZero?: boolean }): z.ZodType {
+  return z.object(Object.fromEntries([...packageResourceStores(part)].map((name) => [name, numberWithin(packageResourcePartBounds(part, name)).optional()])));
 }
 
 /**

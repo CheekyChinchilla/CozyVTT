@@ -52,7 +52,7 @@ describe('a package character file in the import window', () => {
     expect(screen.queryByRole('note')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /^Import/ }));
-    await waitFor(() => expect(onImport).toHaveBeenCalledWith({ name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, data: { grit: 40 } }));
+    await waitFor(() => expect(onImport).toHaveBeenCalledWith({ name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, data: { grit: 40 }, packageVersion: '1.0.0' }));
   });
 
   it('sends no values no longer on the sheet that the file holds, which the server would not store', async () => {
@@ -62,7 +62,7 @@ describe('a package character file in the import window', () => {
     choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage(), data: { grit: 40, retired: { motto: { label: 'Motto', value: 'Read the water first.', version: '1.0.0', retiredAt: '2026-11-29T12:00:00.000Z', type: 'text' } } } });
     expect(await screen.findByText('Character Loaded Successfully')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Import/ }));
-    await waitFor(() => expect(onImport).toHaveBeenCalledWith({ name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, data: { grit: 40 } }));
+    await waitFor(() => expect(onImport).toHaveBeenCalledWith({ name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, data: { grit: 40 }, packageVersion: '1.0.0' }));
   });
 
   it('previews a file of another version with a line saying so', async () => {
@@ -71,9 +71,28 @@ describe('a package character file in the import window', () => {
     choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage() });
 
     expect(await screen.findByRole('note')).toHaveTextContent(
-      "This file was exported with version 1.0.0 of its game system, and this server has version 1.1.0. The sheet is checked against this server's version when it is imported, so it may not match exactly.",
+      "This file was exported with version 1.0.0 of its game system, and this server has version 1.1.0. Any value this server's version has no place for is kept under Values no longer on the sheet.",
     );
     expect(screen.getByRole('button', { name: /^Import/ })).toBeEnabled();
+  });
+
+  it('sends the file\'s version, and says how many values the server kept off the sheet before it closes', async () => {
+    h.reply = () => Promise.resolve([...BUILT_IN_ROWS, exampleRow({ version: '1.1.0', checksum: 'b'.repeat(64) })]);
+    const kept = { label: 'motto', value: 'Read the water first.', version: '1.0.0', retiredAt: '2026-11-30T12:00:00.000Z' };
+    const onImport = vi.fn().mockResolvedValue({ grit: 40, retired: { motto: kept, luck: { ...kept, label: 'luck', value: 2.5 } } });
+    const onClose = vi.fn();
+    render(<ImportCharacterModal onClose={onClose} onImport={onImport} existingCharacterNames={[]} />);
+    choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage(), data: { grit: 40, motto: 'Read the water first.' } });
+    expect(await screen.findByText('Character Loaded Successfully')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Import/ }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      "2 values from the file have no place on this server's version of the sheet. They are kept under Values no longer on the sheet, at the foot of the sheet.",
+    );
+    expect(onImport).toHaveBeenCalledWith({ name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, data: { grit: 40, motto: 'Read the water first.' }, packageVersion: '1.0.0' });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('stops for a package not installed here, naming its id and version', async () => {

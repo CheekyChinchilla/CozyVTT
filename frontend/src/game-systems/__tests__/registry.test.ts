@@ -342,7 +342,7 @@ describe('the rolls of a creature\'s stat block', () => {
       holdListedSystems([exampleRow()]);
       expect(creatureRollModes(statBlockReading(EXAMPLE_ID, { gameSystem: EXAMPLE_ID }))).toBeNull();
       const definition = examplePackage();
-      definition.dice.advantage = advantage;
+      definition.dice = { ...definition.dice, advantage };
       expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
       expect(creatureRollModes(statBlockReading(EXAMPLE_ID, { gameSystem: EXAMPLE_ID }))).toEqual(advantage ? { normal: 'Normal', advantage: 'Advantage', disadvantage: 'Disadvantage' } : null);
     }

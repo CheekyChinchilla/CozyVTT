@@ -150,10 +150,10 @@ describe('a sheet of a package, as a Flexible sheet', () => {
     expect((converted(example, { strain: { current: 0 } }).sheet.sections ?? []).map((section) => section.id)).toEqual(['wear-stats']);
   });
 
-  it('keeps a resource whose current value nothing wrote at its maximum, as the sheet shows it', () => {
+  it('keeps a resource whose current value nothing wrote as the sheet shows it: at its maximum, or at 0 where it starts empty', () => {
     const { sheet } = converted(example, { name: 'New', grit: 40, nerve: 55, strain: {} });
     expect(sheet.sections).toEqual(expect.arrayContaining([
-      { id: 'wear-stats', title: 'Wear', type: 'stats', fields: [{ id: 'strain', name: 'Strain', value: 10 }, { id: 'strain-maximum', name: 'Strain, maximum', value: 10 }] },
+      { id: 'wear-stats', title: 'Wear', type: 'stats', fields: [{ id: 'strain', name: 'Strain', value: 0 }, { id: 'strain-maximum', name: 'Strain, maximum', value: 10 }] },
       { id: 'stamina', title: 'Stamina', type: 'stats', fields: [{ id: 'current', name: 'Current', value: 9 }, { id: 'maximum', name: 'Maximum', value: 9 }] },
     ]));
   });

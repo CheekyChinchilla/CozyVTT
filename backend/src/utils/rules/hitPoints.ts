@@ -39,17 +39,21 @@ export interface HitPoints {
 
 /**
  * Current hit points, or the current value of any resource of a package's
- * sheet: the number written, or the maximum where none is. A character made
- * from a package's starting sheet has nothing written there until its first
- * change, and so may a sheet stored before; each reads as full, by this one
- * rule, in the hit point handlers, on the roster and the token's bar, and on
- * the package's sheet, in its formulas and in its rolls. Nothing is written
- * for it, so no stored sheet is rewritten.
+ * sheet: the number written, or where none is, the maximum, or 0 for a
+ * resource of a package that starts empty (`starts: 'empty'`, one that
+ * counts up, such as strain). A character made from a package's starting
+ * sheet has nothing written there until its first change, and so may a sheet
+ * stored before; each reads by this one rule, in the hit point handlers, on
+ * the roster and the token's bar, and on the package's sheet, in its
+ * formulas and in its rolls, and when the package is removed or updated.
+ * Hit points always start full. Nothing is written for it, so no stored
+ * sheet is rewritten.
  */
-export function currentOrMaximum(written: unknown, maximum: number): number;
-export function currentOrMaximum(written: unknown, maximum: number | null): number | null;
-export function currentOrMaximum(written: unknown, maximum: number | null): number | null {
-  return typeof written === 'number' && Number.isFinite(written) ? written : maximum;
+export function currentOrMaximum(written: unknown, maximum: number, starts?: 'full' | 'empty'): number;
+export function currentOrMaximum(written: unknown, maximum: number | null, starts?: 'full' | 'empty'): number | null;
+export function currentOrMaximum(written: unknown, maximum: number | null, starts: 'full' | 'empty' = 'full'): number | null {
+  if (typeof written === 'number' && Number.isFinite(written)) return written;
+  return starts === 'empty' ? 0 : maximum;
 }
 
 /**

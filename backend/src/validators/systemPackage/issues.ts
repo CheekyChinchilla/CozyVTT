@@ -10,7 +10,12 @@
 export interface PackageIssue {
   /** Where in the file: keys and list positions with dots between them; empty for the file as a whole. */
   path: string;
-  /** Why, as a sentence. It repeats nothing of the file but an id, which holds only lowercase letters, digits and underscores. */
+  /**
+   * Why, as a sentence. It repeats nothing of the file but an id, which holds
+   * only lowercase letters, digits and underscores, or, for a file that is not
+   * JSON, up to 40 characters of the line around its first mistake, with any
+   * character a person cannot see as a question mark.
+   */
   reason: string;
 }
 

@@ -36,12 +36,13 @@
 
 import type { z } from 'zod';
 import type { PackageColumn, PackageField, PackageSection, PackageTableSection, SystemPackage } from '../utils/rules/packageDefinition';
-import { PACKAGE_RESOURCE_NUMBER, buildPackageSheet, packageNumberFits, packageResourceStores, type PackageSheet } from '../utils/rules/packageSheet';
+import { buildPackageSheet, packageNumberFits, packageResourcePartBounds, packageResourceStores, type PackageSheet } from '../utils/rules/packageSheet';
 import {
   PACKAGE_RETIRED_KEY, packageRetiredEntry, packageRetiredValues,
   type PackageRetiredColumn, type PackageRetiredName, type PackageRetiredValue,
 } from '../utils/rules/packageRetired';
 import { SHEET_CHROME } from '../validators/game-systems/sheetChrome';
+import { currentOrMaximum } from '../utils/rules/hitPoints';
 import { FLEXIBLE_MAX_ROWS, SHEET_LIST_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX } from '../validators/game-systems/sheetLimits';
 import { cutText } from '../utils/cutText';
 import { sheetShortTextSchema } from '../validators/game-systems/sheetText';
@@ -126,14 +127,25 @@ interface Split {
 const KEPT = (value: unknown): Split => ({ kept: value, retired: undefined });
 const RETIRED = (value: unknown): Split => ({ kept: undefined, retired: value });
 
-/** A resource: each stored number it still stores and takes stays; each other leaves. */
+/**
+ * A resource: each stored number it still stores and takes stays; each other
+ * leaves. A current value below zero the resource no longer takes (it no
+ * longer says belowZero) leaves, and the current value becomes 0: the sheet
+ * shows what is nearest to it, never the maximum a current nothing wrote
+ * reads as.
+ */
 function splitResource(value: unknown, part: Extract<SheetPart, { type: 'resource' }>): Split {
   if (!isObject(value)) return RETIRED(value);
   const stores = packageResourceStores(part);
   const kept: [string, unknown][] = [];
   const retired: [string, unknown][] = [];
   for (const [key, number] of Object.entries(value)) {
-    (stores.has(key) && packageNumberFits(number, PACKAGE_RESOURCE_NUMBER) ? kept : retired).push([key, number]);
+    if (stores.has(key) && packageNumberFits(number, packageResourcePartBounds(part, key))) {
+      kept.push([key, number]);
+      continue;
+    }
+    retired.push([key, number]);
+    if (key === 'current' && stores.has(key) && typeof number === 'number' && number < 0) kept.push([key, 0]);
   }
   return retired.length === 0 ? KEPT(value) : { kept: objectOf(kept), retired: objectOf(retired) };
 }
@@ -322,7 +334,7 @@ function resourceBack(value: unknown, current: unknown, part: Extract<SheetPart,
   const back: [string, unknown][] = [];
   const left: [string, unknown][] = [];
   for (const [key, number] of Object.entries(value)) {
-    (stores.has(key) && !holds(now, key) && packageNumberFits(number, PACKAGE_RESOURCE_NUMBER) ? back : left).push([key, number]);
+    (stores.has(key) && !holds(now, key) && packageNumberFits(number, packageResourcePartBounds(part, key)) ? back : left).push([key, number]);
   }
   if (back.length === 0) return NOT_BACK(value);
   return { placed: objectOf([...Object.entries(now), ...back]), remaining: left.length === 0 ? undefined : objectOf(left) };
@@ -392,7 +404,8 @@ function fixedRowsBack(value: unknown, current: unknown, part: PackageTableSecti
 /** What of a value the record keeps comes back to `part`, whose place on the sheet holds `current`. */
 function valueBack(kept: PackageRetiredValue, current: unknown, part: SheetPart | undefined, isName: boolean): Return {
   if (part === undefined || part.type === 'computed') return NOT_BACK(kept.value);
-  if (kept.gmOnly === true && part.gmOnly !== true) return NOT_BACK(kept.value);
+  // Like to like: a value only the GM was sent to a part only the GM reads, an open one to an open part.
+  if ((kept.gmOnly === true) !== (part.gmOnly === true)) return NOT_BACK(kept.value);
   if (kept.type !== undefined && !typeKeepsValues(kept.type, part.type)) return NOT_BACK(kept.value);
   switch (part.type) {
     case 'resource':
@@ -433,27 +446,46 @@ function formulasOf(definition: SystemPackage): PackageSheet | null {
   return sheetsRead.get(definition) ?? null;
 }
 
+/** How a resource starts: full unless it says empty. */
+const startsOf = (part: Extract<SheetPart, { type: 'resource' }>): 'full' | 'empty' => (part.starts === 'empty' ? 'empty' : 'full');
+
+/** What a sheet showed for resources whose current value nothing wrote, and where it goes now. */
+interface ShownCurrents {
+  /** Where the new version takes the resource away or has the player type a maximum the package gave: kept in the record. */
+  readonly kept: Map<string, number>;
+  /** Where the new version keeps the resource but starts it otherwise: written into the sheet, so it shows what it showed. */
+  readonly written: Map<string, number>;
+}
+
 /**
  * The current value a sheet showed for each resource whose current value
- * nothing wrote and whose maximum the package gave, where the new version
- * takes the resource away or has the player type its maximum: it read as
- * that maximum (currentOrMaximum), and goes to the record as the current
- * value, as a removal of the package keeps it, so nothing the sheet showed
- * is lost. By the id of the resource.
+ * nothing wrote (currentOrMaximum: the maximum, or 0 where it started
+ * empty), where the new version would show another, by the id of the
+ * resource. Where the new version takes away a resource whose maximum the
+ * package gave, or has the player type it, it goes to the record as the
+ * current value, as a removal of the package keeps it; where the new version
+ * keeps the resource and only starts it otherwise, it is written into the
+ * sheet. Nothing the sheet showed is lost.
  */
-function shownCurrents(sheet: Readonly<Record<string, unknown>>, before: Map<string, SheetPart>, after: Map<string, SheetPart>, definition: SystemPackage): Map<string, number> {
-  const shown = new Map<string, number>();
+function shownCurrents(sheet: Readonly<Record<string, unknown>>, before: Map<string, SheetPart>, after: Map<string, SheetPart>, definition: SystemPackage): ShownCurrents {
+  const shown: ShownCurrents = { kept: new Map(), written: new Map() };
   let formulas: PackageSheet | null | undefined;
   for (const [id, part] of before) {
-    if (part.type !== 'resource' || part.max === undefined) continue;
+    if (part.type !== 'resource') continue;
     const next = after.get(id);
-    if (next?.type === 'resource' && next.max !== undefined) continue;
+    const kept = next?.type === 'resource';
+    let into: Map<string, number>;
+    if (kept && startsOf(next) !== startsOf(part)) into = shown.written;
+    else if (part.max !== undefined && !(kept && next.max !== undefined)) into = shown.kept;
+    else continue;
     const stored = holds(sheet, id) ? sheet[id] : undefined;
     if (stored !== undefined && !isObject(stored)) continue;
     if (stored !== undefined && holds(stored, 'current') && stored.current !== undefined) continue;
     formulas ??= formulasOf(definition);
-    const maximum = formulas?.maximum(id, sheet) ?? null;
-    if (maximum !== null) shown.set(id, maximum);
+    const current = currentOrMaximum(undefined, formulas?.maximum(id, sheet) ?? null, startsOf(part));
+    // A typed maximum under a resource that starts empty shows 0 either way.
+    if (current === null || (into === shown.kept && kept && startsOf(next) === 'empty' && current === 0)) continue;
+    into.set(id, current);
   }
   return shown;
 }
@@ -536,14 +568,22 @@ export function retireForDefinition(input: RetirementInput): RetirementResult {
       && (was !== undefined ? was.gmOnly === true : before === null && (part?.gmOnly === true || unproven));
     moved.set(key, retiredValue(key, retired, was, gmOnly, input));
   }
-  // What a resource whose current value nothing wrote showed, where it no longer can.
+  // What a resource whose current value nothing wrote showed, where it no longer would.
+  let written = false;
   if (before !== null) {
-    for (const [id, current] of shownCurrents(sheet, beforeParts, afterParts, before)) {
+    const shown = shownCurrents(sheet, beforeParts, afterParts, before);
+    for (const [id, current] of shown.kept) {
       const was = beforeParts.get(id);
       const kept = moved.get(id);
       const gmOnly = input.kind !== 'characterTemplate' && was?.gmOnly === true;
       if (kept === undefined) moved.set(id, retiredValue(id, { current }, was, gmOnly, input));
       else if (isObject(kept.value)) moved.set(id, { ...kept, value: { ...kept.value, current } });
+    }
+    for (const [id, current] of shown.written) {
+      const now = stays.get(id);
+      if (now !== undefined && !isObject(now)) continue;
+      stays.set(id, objectOf([...Object.entries(now ?? {}), ['current', current]]));
+      written = true;
     }
   }
 
@@ -573,7 +613,7 @@ export function retireForDefinition(input: RetirementInput): RetirementResult {
     }
   }
 
-  if (moved.size === 0 && !back && !dropped) return { kind: 'unchanged' };
+  if (moved.size === 0 && !back && !dropped && !written) return { kind: 'unchanged' };
 
   // A value that left now is the latest of its part; what the record kept of the part goes under `earlier`.
   const next = new Map(left);

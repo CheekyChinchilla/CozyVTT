@@ -147,9 +147,9 @@ function packageNotOffered(id: string, version: string | null): string {
 /** The line over the preview of a file exported with another copy of an installed package. */
 function otherCopyNotice(fileVersion: string, installedVersion: string | null): string {
   if (installedVersion !== null && PACKAGE_VERSION_PATTERN.test(installedVersion) && installedVersion !== fileVersion) {
-    return `This file was exported with version ${fileVersion} of its game system, and this server has version ${installedVersion}. The sheet is checked against this server's version when it is imported, so it may not match exactly.`;
+    return `This file was exported with version ${fileVersion} of its game system, and this server has version ${installedVersion}. Any value this server's version has no place for is kept under Values no longer on the sheet.`;
   }
-  return `This file was exported with a different copy of version ${fileVersion} of its game system than this server has. The sheet is checked against this server's copy when it is imported, so it may not match exactly.`;
+  return `This file was exported with a different copy of version ${fileVersion} of its game system than this server has. Any value this server's copy has no place for is kept under Values no longer on the sheet.`;
 }
 
 /**
@@ -165,6 +165,8 @@ export function validateImportedCharacter(data: unknown): {
   };
   /** Something the person importing should know about how the file was read. */
   notice?: string;
+  /** The version of the package the file was exported under, where it names one. */
+  packageVersion?: string;
 } {
   // Check basic structure
   if (!data || typeof data !== 'object') {
@@ -245,6 +247,7 @@ export function validateImportedCharacter(data: unknown): {
       valid: true,
       character: { ...character, gameSystem },
       ...(stamp !== null && stamp.checksum !== row.checksum ? { notice: otherCopyNotice(stamp.version, row.version) } : {}),
+      ...(stamp !== null ? { packageVersion: stamp.version } : {}),
     };
   }
 

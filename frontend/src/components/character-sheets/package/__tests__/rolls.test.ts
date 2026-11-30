@@ -178,7 +178,7 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
   });
 
   it('may take a roll mode where the package allows advantage', () => {
-    hold(changed((definition) => { definition.dice.advantage = true; }));
+    hold(changed((definition) => { definition.dice = { ...definition.dice, advantage: true }; }));
     expect(rollsOf(sheet).groups?.flatMap((group) => group.rolls).every((roll) => roll.supportsAdvantage)).toBe(true);
   });
 

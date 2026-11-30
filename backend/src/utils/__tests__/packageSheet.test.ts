@@ -1,6 +1,7 @@
 import {
   PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, dicePlaceholders,
-  diceWithPlaceholders, diceWithValues, packageNumberBounds, packageNumberFits, packageResourceReads, packageResourceStores,
+  diceWithPlaceholders, diceWithValues, packageHitPoints, packageNumberBounds, packageNumberFits, packageResourcePartBounds, packageResourceReads,
+  packageResourceStores,
 } from '../rules/packageSheet';
 import type { PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
 import type { PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
@@ -59,8 +60,8 @@ const OWN_CURRENT = 'A maximum cannot read its own resource\'s current value, wh
 /** A small game: three numbers, values worked out from them, a resource, two tables and a lookup. */
 const game = (): SystemPackage => pkg([
   group('stats', [
-    number('grit', { min: 1, max: 99, roll: { dice: '1d100', target: 'grit' } }),
-    number('knack', { min: 1, max: 99, integer: true }),
+    number('grit', { min: 1, max: 99, integer: false, roll: { dice: '1d100', target: 'grit' } }),
+    number('knack', { min: 1, max: 99 }),
     { id: 'veteran', label: 'Veteran', type: 'boolean' },
     computed('grit_half', 'floor(grit / 2)', { roll: { dice: '1d100', target: 'if(veteran, grit, grit_half)' } }),
     computed('reach', 'grit_half + knack_tens'),
@@ -164,20 +165,20 @@ describe('buildPackageSheet', () => {
     expect(half(99)).toBe(49);
     expect(half(0)).toBeNull();
     expect(half(100)).toBeNull();
-    // knack takes whole numbers only.
+    // knack takes whole numbers only, as a number does unless it says integer is false.
     expect(made.compute({ ...sheet, knack: 65.5 }).get('knack_tens')).toBeNull();
     // A resource's parts run from 0 up.
     expect(made.compute({ ...sheet, strain: { current: -1 } }).get('spare')).toBeNull();
     expect(made.compute({ ...sheet, strain: { current: PACKAGE_SHEET_NUMBER_MAX + 1 } }).get('spare')).toBeNull();
     // A field with no bounds of its own takes any number the package limit allows.
-    const open = built(pkg([group('stats', [number('depth'), computed('twice', 'depth * 2')])]));
+    const open = built(pkg([group('stats', [number('depth', { integer: false }), computed('twice', 'depth * 2')])]));
     expect(open.compute({ depth: -PACKAGE_SHEET_NUMBER_MAX }).get('twice')).toBe(-2 * PACKAGE_SHEET_NUMBER_MAX);
     expect(open.compute({ depth: PACKAGE_SHEET_NUMBER_MAX + 1 }).get('twice')).toBeNull();
     expect(open.compute({ depth: 2.5 }).get('twice')).toBe(5);
   });
 
   it('reads the first lookup row that holds the number, and nothing where none does', () => {
-    const made = built(pkg([group('stats', [number('n'), computed('found', 'lookup(steps, n)')])], {
+    const made = built(pkg([group('stats', [number('n', { integer: false }), computed('found', 'lookup(steps, n)')])], {
       lookups: { steps: [[5, 10, 1], [0, 20, 2], [10, 10, 3], [30, 40, 'far']] },
     }));
     const found = (n: number) => made.compute({ n }).get('found');
@@ -686,7 +687,7 @@ describe('buildPackageSheet', () => {
       expect(made.placeholder('rank', sheet)).toBeNull();
       expect(made.placeholder('veteran', sheet)).toBeNull();
       expect(made.placeholder('grit', {})).toBeNull();
-      const halves = built(pkg([group('stats', [number('grit'), computed('half', 'grit / 2')])]));
+      const halves = built(pkg([group('stats', [number('grit', { integer: false }), computed('half', 'grit / 2')])]));
       expect(halves.placeholder('half', { grit: 4 })).toBe(2);
       expect(halves.placeholder('half', { grit: 5 })).toBe(2);
       expect(halves.placeholder('half', { grit: -5 })).toBe(-3);
@@ -1176,8 +1177,8 @@ describe('buildPackageSheet', () => {
 });
 
 describe('what a number field takes', () => {
-  it('is its own bounds, or the package limit either side of zero', () => {
-    expect(packageNumberBounds({})).toEqual({ min: -PACKAGE_SHEET_NUMBER_MAX, max: PACKAGE_SHEET_NUMBER_MAX, integer: false });
+  it('is its own bounds, or the package limit either side of zero, and whole unless integer is false', () => {
+    expect(packageNumberBounds({})).toEqual({ min: -PACKAGE_SHEET_NUMBER_MAX, max: PACKAGE_SHEET_NUMBER_MAX, integer: true });
     expect(packageNumberBounds({ min: 1, max: 99, integer: true })).toEqual({ min: 1, max: 99, integer: true });
     expect(packageNumberBounds({ max: 5, integer: false })).toEqual({ min: -PACKAGE_SHEET_NUMBER_MAX, max: 5, integer: false });
   });
@@ -1253,5 +1254,37 @@ describe('the placeholders of a roll\'s dice', () => {
       expect(tidied).not.toContain('{');
       expect(rollDice(tidied).total).toBe(rollDice(source.replace(/\{low\}/g, '-3')).total);
     }
+  });
+});
+
+describe('a resource that may go below zero', () => {
+  const sheetWith = (belowZero: boolean): SystemPackage => pkg([
+    group('wear', [{ id: 'stamina', label: 'Stamina', type: 'resource', max: 10, belowZero }, computed('left', 'stamina.current')]),
+  ], { table: { hitPoints: 'stamina' } });
+
+  it('holds a current value below zero where it says belowZero, and its hit points then do not stop at 0', () => {
+    expect(packageResourcePartBounds({ belowZero: true }, 'current')).toEqual({ min: -PACKAGE_SHEET_NUMBER_MAX, max: PACKAGE_SHEET_NUMBER_MAX, integer: true });
+    expect(packageResourcePartBounds({ belowZero: true }, 'maximum')).toBe(PACKAGE_RESOURCE_NUMBER);
+    expect(packageResourcePartBounds({}, 'current')).toBe(PACKAGE_RESOURCE_NUMBER);
+    const below = sheetWith(true);
+    const stops = sheetWith(false);
+    expect(built(below).compute({ stamina: { current: -3 } }).get('left')).toBe(-3);
+    expect(built(stops).compute({ stamina: { current: -3 } }).get('left')).toBeNull();
+    expect(packageHitPoints(below, built(below)).hitPoints).toEqual({ field: 'stamina', temporary: false, stopsAtZero: false });
+    expect(packageHitPoints(stops, built(stops)).hitPoints).toEqual({ field: 'stamina', temporary: false, stopsAtZero: true });
+  });
+});
+
+describe('a resource that starts empty', () => {
+  const sheetWith = (starts: 'full' | 'empty' | undefined): SystemPackage => pkg([
+    group('wear', [{ id: 'strain', label: 'Strain', type: 'resource', max: 10, ...(starts === undefined ? {} : { starts }) }, computed('left', 'strain.current')]),
+  ]);
+
+  it('reads a current value nothing wrote as 0, where a resource that starts full reads its maximum', () => {
+    expect(built(sheetWith('empty')).compute({}).get('left')).toBe(0);
+    expect(built(sheetWith('empty')).placeholder('strain.current', { strain: {} })).toBe(0);
+    expect(built(sheetWith('empty')).compute({ strain: { current: 4 } }).get('left')).toBe(4);
+    expect(built(sheetWith('full')).compute({}).get('left')).toBe(10);
+    expect(built(sheetWith(undefined)).compute({}).get('left')).toBe(10);
   });
 });

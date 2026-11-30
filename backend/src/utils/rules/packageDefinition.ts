@@ -24,7 +24,7 @@
 /** The colours a package's badge may be drawn in, by name. */
 export type PackageTint = 'red' | 'blue' | 'green' | 'amber' | 'purple';
 
-/** How a roll against a target is read. */
+/** How a roll against a target is read: a total at or above it, or at or below it. */
 export type PackageDiceCheck = 'd20-high' | 'd100-under';
 
 /** One choice of a select: the id a sheet stores, and the label a person reads. */
@@ -39,6 +39,9 @@ export interface PackageRoll {
   target?: string;
   label?: string;
 }
+
+/** How a resource starts: full, its current value reading as its maximum until one is written, or empty, reading as 0. */
+export type PackageResourceStart = 'full' | 'empty';
 
 /** A resource's maximum: a number, or a formula for one. */
 export type PackageResourceMax = number | { formula: string };
@@ -61,6 +64,7 @@ export interface PackageNumberField extends FieldBase {
   type: 'number';
   min?: number;
   max?: number;
+  /** False to take fractions; whole numbers only otherwise. The server's reader writes it into every number it accepts. */
   integer?: boolean;
   default?: number;
   roll?: PackageRoll;
@@ -85,6 +89,10 @@ export interface PackageResourceField extends FieldBase {
   type: 'resource';
   max?: PackageResourceMax;
   temporary?: boolean;
+  /** The resource table.hitPoints names only: damage takes its current value below 0. */
+  belowZero?: boolean;
+  /** What a current value nothing wrote reads as: the maximum (`full`, the default) or 0 (`empty`). Never `empty` for hit points. */
+  starts?: PackageResourceStart;
 }
 
 /** One entry of a group. */
@@ -114,6 +122,7 @@ export interface PackageNumberColumn extends ColumnBase {
   type: 'number';
   min?: number;
   max?: number;
+  /** As a number field's. */
   integer?: boolean;
 }
 
@@ -177,6 +186,10 @@ export interface PackageResourceSection extends SectionBase {
   gmOnly?: boolean;
   max?: PackageResourceMax;
   temporary?: boolean;
+  /** As a resource field's. */
+  belowZero?: boolean;
+  /** As a resource field's. */
+  starts?: PackageResourceStart;
 }
 
 export type PackageSection =
@@ -267,8 +280,10 @@ export interface SystemPackage {
   };
   description?: string;
   tint?: PackageTint;
-  dice: {
-    check: PackageDiceCheck;
+  /** How the game rolls. Left out, it rolls once and names no check. */
+  dice?: {
+    /** Nothing reads it yet: it is kept for marking a roll a success or a failure. */
+    check?: PackageDiceCheck;
     advantage?: boolean;
   };
   sheet: {

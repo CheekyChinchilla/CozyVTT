@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { REFUSED, bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { REFUSED, bytesOf, exampleAsRead, exampleCopy, put } from '../__fixtures__/refused/cases';
 import { buildCreatureSheet } from '../../../utils/rules/packageCreatures';
 import { buildPackageSheet } from '../../../utils/rules/packageSheet';
 import type { SystemPackage } from '../schema';
@@ -84,8 +84,8 @@ describe('the formulas of the example package', () => {
     expect(sheet.order.filter((key) => sheet.mayBeText(key))).toEqual(['strain_level']);
   });
 
-  it('works a blank sheet out to nothing but what reads a resource, which nothing written reads as full', () => {
-    expect(Object.fromEntries(sheet.compute({}))).toEqual({ grit_half: null, knack_tens: null, haul: null, strain_level: 'Spent', 'stamina.maximum': null });
+  it('works a blank sheet out to nothing but what reads a resource, which nothing written reads as it starts: Strain empty', () => {
+    expect(Object.fromEntries(sheet.compute({}))).toEqual({ grit_half: null, knack_tens: null, haul: null, strain_level: 'Fresh', 'stamina.maximum': null });
   });
 });
 
@@ -153,7 +153,7 @@ describe('the formula stage of the reader', () => {
   it('reads a formula again every time, and keeps nothing it read in the package', () => {
     const { definition, canonical } = accepted(exampleBytes);
     for (const formula of packageFormulas(definition)) expect(typeof formula.source).toBe('string');
-    expect(JSON.parse(canonical)).toEqual(exampleCopy());
+    expect(JSON.parse(canonical)).toEqual(exampleAsRead());
     expect(checkFormulas(definition)).not.toBe(checkFormulas(definition));
   });
 

@@ -26,6 +26,7 @@ import { PACKAGE_ID_PATTERN, PACKAGE_MAX_BYTES } from '../validators/game-system
 import {
   RemoveGameSystemSchema, REMOVE_GAME_SYSTEM_MESSAGE, SetGameSystemEnabledSchema, SET_GAME_SYSTEM_ENABLED_MESSAGE,
 } from '../validators/installedGameSystems';
+import { placedIssues } from '../validators/systemPackage/places';
 import { packageTooLarge, type PackageIssue } from '../validators/systemPackage/read';
 import {
   campaignsOn, compareWithInstalled, findGameSystem, heaviestAccountsOn, importGameSystem, listGameSystems, previewRemoval, previousOf, readPackageFile, removeGameSystem,
@@ -119,10 +120,12 @@ const takePackageUpload: RequestHandler = (req, res, next) => {
   });
 };
 
-/** The uploaded file read as a package. */
+/** The uploaded file read as a package; a refused one's issues each with the place a person reads it by (places.ts). */
 function readUpload(req: Request): PackageFileResult {
   const bytes = uploads.get(req)?.bytes ?? null;
-  return bytes === null ? { ok: false, issues: [packageTooLarge()] } : readPackageFile(bytes);
+  if (bytes === null) return { ok: false, issues: placedIssues([packageTooLarge()], Buffer.alloc(0)) };
+  const read = readPackageFile(bytes);
+  return read.ok ? read : { ok: false, issues: placedIssues(read.issues, bytes) };
 }
 
 /**
