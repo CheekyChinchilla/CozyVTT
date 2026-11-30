@@ -1024,7 +1024,9 @@ export default function AdminPage() {
           <nav aria-label="Admin panel sections" className={tabStripMore === 'none' ? undefined : 'relative'}>
             {/* The eight tabs are wider than a phone. Below 1024 px they scroll
                 sideways in their own strip, which runs to the screen's
-                edges, so the page never does; its padding keeps a focus
+                edges, so the page never does; from 1024 px they wrap onto
+                a second row where the strip is too narrow for all eight.
+                The strip's padding keeps a focus
                 ring and the open tab's lower edge inside it, and an end
                 with more tabs past it fades under a chevron that is only
                 for the eye (ScrollCue.tsx). */}
@@ -1033,7 +1035,7 @@ export default function AdminPage() {
               role="tablist"
               aria-label="Admin tabs"
               className={cn(
-                'flex gap-1 mt-4 max-lg:-mx-4 max-lg:px-4 max-lg:py-1 max-lg:overflow-x-auto max-lg:overscroll-x-contain',
+                'flex gap-1 mt-4 lg:flex-wrap max-lg:-mx-4 max-lg:px-4 max-lg:py-1 max-lg:overflow-x-auto max-lg:overscroll-x-contain',
                 scrollFade(tabStripMore, { belowLg: true })
               )}
             >

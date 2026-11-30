@@ -61,6 +61,11 @@ it('scrolls the row of tabs in its own strip below 1024 px, so the page does not
   for (const tab of screen.getAllByRole('tab')) expect(classes(tab)).toContain('shrink-0');
 });
 
+it('wraps the row from 1024 px, so eight tabs in a narrow window never widen the page', () => {
+  renderPage();
+  expect(classes(screen.getByRole('tablist', { name: 'Admin tabs' }))).toContain('lg:flex-wrap');
+});
+
 it('makes every tab at least 44 px tall where the pointer is a finger', () => {
   renderPage();
   for (const tab of screen.getAllByRole('tab')) expect(classes(tab)).toContain('pointer-coarse:min-h-11');
