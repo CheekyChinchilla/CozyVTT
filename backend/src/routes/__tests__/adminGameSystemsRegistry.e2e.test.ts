@@ -12,6 +12,7 @@ import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tes
 import { bytesOf, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { NO_SYSTEM, heldPackage, systemEntry, systemIsHeld, systemIsOffered } from '../../game-systems/registry';
 import { sheetUnavailable } from '../../utils/gmNotes';
+import { PACKAGE_RETIRED_MAX_BYTES } from '../../game-systems/retiredValues';
 
 jest.setTimeout(60_000);
 
@@ -131,13 +132,16 @@ describe('the registry, after each of the administrator\'s routes', () => {
     const id = newId();
     await send('post', ROOT, fileOf(id));
     const before = systemEntry(id);
-    await user.post('/api/characters').send({ name: 'Maren Tolk', gameSystem: id });
-    // Sheets are on it now, and this would show players what a GM wrote.
+    // A sheet whose record of values no longer on the sheet is a few bytes inside its limit, which any value that moves takes past it.
+    const full = { label: 'Old', value: 'x'.repeat(PACKAGE_RETIRED_MAX_BYTES - 100), version: '0.9.0', retiredAt: '2026-01-01T00:00:00.000Z' };
+    await prisma.character.create({ data: { userId, name: 'Maren Tolk', gameSystem: id, data: { name: 'Maren Tolk', motto: 'Steady', retired: { old: full } } } });
     const res = await send('put', `${ROOT}/${id}`, fileOf(id, (pkg) => {
       put(pkg, 'version', '2.0.0');
-      put(pkg, 'sheet.sections.8.gmOnly', false);
+      const identity = ((pkg.sheet as { sections: { fields?: { id: string }[] }[] }).sections[0].fields) ?? [];
+      identity.splice(identity.findIndex((field) => field.id === 'motto'), 1);
     }));
     expect(res.status).toBe(409);
+    expect(res.body.retiredValues).toMatchObject({ overLimit: 1 });
     expect(systemEntry(id)).toBe(before);
   });
 
