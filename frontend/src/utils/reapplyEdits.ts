@@ -40,6 +40,8 @@ export interface Reapplied<T> {
   merged: T;
   applied: ReappliedEdit[];
   conflicts: EditConflict[];
+  /** The user's changes to keys the sheet no longer has a place for (SheetKeys.onSheet): shown, and left out of `merged`. */
+  gone: ReappliedEdit[];
 }
 
 type Plain = Record<string, unknown>;
@@ -125,6 +127,13 @@ function merge(
 export interface SheetKeys {
   /** Keys the server keeps as stored whatever a save sends: left out of what is compared, and of what is sent. */
   readonly serverKeeps: ReadonlySet<string>;
+  /**
+   * Whether the sheet now has a place for a top-level key, where that is
+   * known. A change of the user's to a key it has none for is listed in
+   * `gone` and left as the newest version has it, which the server would
+   * otherwise drop with no word.
+   */
+  readonly onSheet?: (key: string) => boolean;
 }
 
 /** `value` without the top-level keys in `keys`; anything that is no object as it is. */
@@ -136,8 +145,16 @@ export function reapplyEdits<T>(opened: T, edited: T, latest: T, keys?: SheetKey
   const applied: ReappliedEdit[] = [];
   const conflicts: EditConflict[] = [];
   const kept = keys?.serverKeeps ?? new Set<string>();
-  const merged = merge([], withoutKeys(opened, kept), withoutKeys(edited, kept), withoutKeys(latest, kept), applied, conflicts) as T;
-  return { merged, applied, conflicts };
+  const newest = withoutKeys(latest, kept);
+  const merged = merge([], withoutKeys(opened, kept), withoutKeys(edited, kept), newest, applied, conflicts);
+  const onSheet = keys?.onSheet;
+  if (onSheet === undefined) return { merged: merged as T, applied, conflicts, gone: [] };
+  const off = ({ path }: { path: EditPath }): boolean => typeof path[0] === 'string' && !onSheet(path[0]);
+  const gone = [...applied.filter(off), ...conflicts.filter(off).map(({ path, mine }) => ({ path, mine }))];
+  // What the user changed there is left as the newest version has it.
+  let sheet: unknown = merged;
+  for (const key of new Set(gone.map(({ path }) => String(path[0])))) sheet = setAt(sheet, [key], isPlain(newest) ? newest[key] : undefined);
+  return { merged: sheet as T, applied: applied.filter((edit) => !off(edit)), conflicts: conflicts.filter((conflict) => !off(conflict)), gone };
 }
 
 /** `value` with `replacement` at `path`, copying each level on the way down. */

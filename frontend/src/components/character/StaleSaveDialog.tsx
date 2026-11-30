@@ -56,12 +56,12 @@ export function StaleSaveDialog({
   onSave,
   onKeepEditing,
 }: StaleSaveDialogProps) {
-  const { applied, conflicts, merged } = result;
+  const { applied, conflicts, merged, gone } = result;
   // Nothing is picked for the user: each field changed in both places waits
   // for a choice before Save is offered.
   const [choices, setChoices] = useState<(boolean | null)[]>(() => conflicts.map(() => null));
   const allChosen = choices.every((choice) => choice !== null);
-  const nothingToCarry = applied.length === 0 && conflicts.length === 0 && !withNewPicture;
+  const nothingToCarry = applied.length === 0 && conflicts.length === 0 && gone.length === 0 && !withNewPicture;
 
   return (
     <Modal
@@ -111,6 +111,26 @@ export function StaleSaveDialog({
                   <span className="font-medium text-ink">Token picture:</span> the new one you chose
                 </li>
               )}
+            </ul>
+          </section>
+        )}
+
+        {gone.length > 0 && (
+          <section aria-labelledby="stale-save-gone" className="space-y-1">
+            <h3 id="stale-save-gone" className="font-semibold text-ink">
+              No longer on the sheet
+            </h3>
+            <p>
+              The game system was updated and its new version has no place for these, so they are not saved. Copy any you
+              want to keep.
+            </p>
+            <ul className="max-h-48 overflow-y-auto space-y-1 rounded-cozy border border-ink/10 p-2">
+              {gone.map((edit) => (
+                <li key={edit.path.join('.')} className="whitespace-pre-wrap break-words">
+                  <span className="font-medium text-ink">{describePath(edit.path, merged, labels)}:</span>{' '}
+                  {typeof edit.mine === 'string' ? edit.mine : describeValue(edit.mine)}
+                </li>
+              ))}
             </ul>
           </section>
         )}
@@ -175,8 +195,12 @@ export interface StaleSaveRequest<T extends Versioned> {
    * named from its key without it.
    */
   labels?: PathLabel;
-  /** What the sheet's game system says of its keys, where it says anything: an installed package's (packageStaleSaveKeys). */
-  sheetKeys?: SheetKeys;
+  /**
+   * What the sheet's game system says of its keys, where it says anything:
+   * an installed package's (packageStaleSaveKeys), asked each time with
+   * the newest version fetched.
+   */
+  sheetKeys?: (latest: unknown) => Promise<SheetKeys | undefined>;
   fetchLatest: () => Promise<T>;
   /** Told about each newer version fetched, so the host can show it elsewhere. */
   onLatest?: (latest: T) => void;
@@ -208,7 +232,7 @@ export function useStaleSaveReapply() {
     for (;;) {
       const latest = await request.fetchLatest();
       request.onLatest?.(latest);
-      const result = reapplyEdits(opened, edited, latest.data as CharacterData, request.sheetKeys);
+      const result = reapplyEdits(opened, edited, latest.data as CharacterData, await request.sheetKeys?.(latest.data));
       const keepMine = await new Promise<boolean[] | null>((resolve) => {
         setQuestion({
           result,
