@@ -14778,8 +14778,8 @@ components:
         converted when an administrator removed the game system package the
         sheet was on: a new character or template stores none whatever the
         request sends, and a save keeps the stored one, or stores none where
-        the stored sheet has none. When sent, it must be shaped as below, or
-        the save is refused with 400.
+        the stored sheet has none. What a request sends there, of any shape,
+        is left out before the sheet is checked.
       additionalProperties: true
       properties:
         converted:
@@ -14789,7 +14789,7 @@ components:
             gameSystem: { type: string, minLength: 1, maxLength: 100, description: The removed package's id. }
             name: { type: string, maxLength: 200 }
             version: { type: string, maxLength: 100 }
-            convertedAt: { type: string, maxLength: 100, description: When it was converted, as an ISO timestamp the server writes. }
+            convertedAt: { type: string, maxLength: 40, description: When it was converted, as an ISO timestamp the server writes. }
         sections:
           type: array
           maxItems: 100

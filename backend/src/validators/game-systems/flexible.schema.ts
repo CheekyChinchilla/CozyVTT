@@ -14,8 +14,9 @@
  *
  * `converted` is the server's: the game system package a sheet was
  * converted from when an administrator removed it, the package's version,
- * and when (game-systems/packageConversion.ts). A save stores the record the
- * stored sheet holds, whatever the request sent there, and a new sheet none.
+ * and when (game-systems/packageConversion.ts). What a request holds there
+ * is left out before the sheet is checked; a save stores the record the
+ * stored sheet holds, and a new sheet none.
  */
 
 import { z } from 'zod';
@@ -32,6 +33,9 @@ import {
 
 /** A column width as the editor writes it, such as "33.333333333333336%". */
 const COLUMN_WIDTH_MAX = 40;
+
+/** When a sheet was converted, as the server writes it: an ISO timestamp, such as "2026-11-29T12:00:00.000Z", is 24 characters. */
+const CONVERTED_AT_MAX = 40;
 
 const id = z.string().min(1).max(SHEET_ID_MAX);
 const name = z.string().max(SHEET_NAME_MAX);
@@ -119,8 +123,8 @@ export const flexibleConversionRecordSchema = z.object({
   gameSystem: z.string().min(1).max(SHEET_ID_MAX),
   name: z.string().max(SHEET_NAME_MAX),
   version: z.string().max(SHEET_ID_MAX),
-  /** When, as the server writes it (an ISO timestamp). Not checked further: a save keeps the stored record whatever it sends. */
-  convertedAt: z.string().max(SHEET_ID_MAX),
+  /** When, as the server writes it. Not checked further: a request's record is never stored. */
+  convertedAt: z.string().max(CONVERTED_AT_MAX),
 });
 
 export type FlexibleConversionRecord = z.infer<typeof flexibleConversionRecordSchema>;

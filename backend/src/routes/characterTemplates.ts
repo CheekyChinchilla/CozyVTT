@@ -212,9 +212,11 @@ function validateSheet(
   data: unknown
 ): { ok: true; data: unknown } | { ok: false; message: string; issues?: unknown[] } {
   if (gameSystem === null || gameSystem === undefined) {
-    const flexible = validateFlexibleSheet(data === undefined ? {} : data);
-    // A record of a conversion is written by the server alone; an update puts back the stored one.
-    if (flexible.success) return { ok: true, data: flexibleWithoutRecord(flexible.data) };
+    // A record of a conversion is written by the server alone, so what the
+    // request holds there is left out before it is checked; an update puts
+    // back the stored one.
+    const flexible = validateFlexibleSheet(flexibleWithoutRecord(data === undefined ? {} : data));
+    if (flexible.success) return { ok: true, data: flexible.data };
     return {
       ok: false,
       message: 'Template data does not match the Flexible sheet layout',

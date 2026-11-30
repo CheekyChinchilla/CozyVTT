@@ -289,8 +289,10 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       sheetData = validationResult.data;
     } else if (data !== undefined) {
       // A Flexible sheet, checked as sent: the identity step above would turn
-      // a string or a list into an object before it could be refused.
-      const flexible = validateFlexibleSheet(data);
+      // a string or a list into an object before it could be refused. A
+      // record of a conversion is written by the server alone, so what the
+      // request holds there is left out before it is checked.
+      const flexible = validateFlexibleSheet(flexibleWithoutRecord(data));
       if (!flexible.success) {
         return res.status(400).json({
           error: 'Validation Error',
@@ -298,8 +300,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
           validationErrors: sheetIssues(flexible.errors),
         });
       }
-      // A record of a conversion is written by the server alone.
-      sheetData = flexibleWithoutRecord(flexible.data);
+      sheetData = flexible.data;
     }
 
     // Normalize tokenImageUrl to full path if provided
@@ -740,7 +741,10 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     // A Horror d100 sheet in the shape before 1.7.0, from a tab opened
     // before the upgrade or a script, is converted to the rebuilt sheet first.
     let sheetData: unknown = data;
-    const sent = conversion?.asSent(data) ?? data;
+    // A Flexible sheet's record of a conversion is the server's: what the
+    // request holds there is left out before the sheet is checked, and the
+    // stored one put back below.
+    const sent = conversion?.asSent(data) ?? (sheetSystem === null ? flexibleWithoutRecord(data) : data);
     if (data !== undefined) {
       const validationResult = validateStoredSheet(sheetSystem, migrateLegacySheetFields(sheetSystem, sent));
       if (!validationResult.success) {

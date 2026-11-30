@@ -511,6 +511,28 @@ describe('after the removal', () => {
     expect(made.body.character.data).not.toHaveProperty('converted');
   });
 
+  it('takes a request\'s converted of any shape as before, and stores the server\'s record or none', async () => {
+    const at = await scene();
+    expect((await remove(at.system, { confirmId: at.system })).status).toBe(200);
+    const record = (await prisma.character.findUniqueOrThrow({ where: { id: at.characterId } })).data as Sheet;
+    for (const converted of ['a note', 42, null, { gameSystem: 7 }, ['x']]) {
+      const saved = await owner.agent.put(`/api/characters/${at.characterId}`).send({ data: { sections: [], converted } });
+      expect({ converted, status: saved.status }).toEqual({ converted, status: 200 });
+      expect((await prisma.character.findUniqueOrThrow({ where: { id: at.characterId } })).data).toEqual({ sections: [], converted: record.converted });
+
+      const made = await owner.agent.post('/api/characters').send({ name: 'Fresh', data: { sections: [], converted } });
+      expect({ converted, status: made.status }).toEqual({ converted, status: 201 });
+      expect(made.body.character.data).toEqual({ sections: [] });
+
+      const template = await gm.agent.post('/api/character-templates').send({ name: 'Fresh', data: { sections: [], converted } });
+      expect({ converted, status: template.status }).toEqual({ converted, status: 201 });
+      expect(template.body.data).toEqual({ sections: [] });
+      const templateSaved = await gm.agent.put(`/api/character-templates/${at.templateId}`).send({ data: { sections: [], converted } });
+      expect({ converted, status: templateSaved.status }).toEqual({ converted, status: 200 });
+      expect((await prisma.characterTemplate.findUniqueOrThrow({ where: { id: at.templateId } })).data).toMatchObject({ sections: [], converted: { gameSystem: at.system } });
+    }
+  });
+
   it('a converted template opens and saves, keeping its record', async () => {
     const at = await scene();
     expect((await remove(at.system, { confirmId: at.system })).status).toBe(200);
