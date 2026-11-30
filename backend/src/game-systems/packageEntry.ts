@@ -67,6 +67,7 @@ function rulesOf(definition: SystemPackage, parts: readonly SheetPart[], sheet: 
     // The same reading as the page's (utils/rules/packageSheet.ts).
     ...packageHitPoints(definition, sheet),
     hitDice: false,
+    // A package's numbers count as on the standard scale, as 5E's.
     statBlockScale: 'standard',
     // The same reading as the page's roll picker (utils/rules/packageInitiative.ts).
     characterInitiative: packageInitiative(definition, sheet),

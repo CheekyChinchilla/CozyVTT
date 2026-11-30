@@ -47,7 +47,12 @@ export interface HitPointRule {
   readonly stopsAtZero: boolean;
 }
 
-/** The scale a stat block's scores and skills are bounded on. */
+/**
+ * The scale a system's numbers are on: its stat blocks' scores and skills
+ * are bounded on it, and its creatures' initiative is on it. A creature read
+ * by a system on another scale than its campaign's rolls a plain d20 there
+ * (creatureInitiativeIn in the server's game-systems/registry.ts).
+ */
 export type StatBlockScale = 'standard' | 'percentile';
 
 export interface SystemRules {

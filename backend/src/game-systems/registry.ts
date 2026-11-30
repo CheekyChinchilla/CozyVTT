@@ -56,6 +56,7 @@ import type { PackageSheet } from '../utils/rules/packageSheet';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { PACKAGE_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 import type { SystemPackage } from '../utils/rules/packageDefinition';
+import type { InitiativeResolution } from '../utils/rules/initiative';
 import {
   fantasyD20HasOldFields, fifthEditionHasOldFields, horrorD100HasOldFields,
   migrateFantasyD20, migrateFifthEdition, migrateHorrorD100,
@@ -480,4 +481,20 @@ export function systemIsOffered(system: string): boolean {
 /** The entries of the game systems CozyVTT ships, in the order they are listed. */
 export function builtInEntries(): readonly BuiltInSystemEntry[] {
   return BUILT_IN_ENTRIES;
+}
+
+/**
+ * How a creature's initiative is settled in a campaign of `campaignSystem`:
+ * by the rule of the system its stat block is read as (statBlockEntry),
+ * where that system's numbers are on the scale of the campaign's (each
+ * entry's own `statBlockScale`), and by none otherwise, so it rolls a plain
+ * d20. A Horror d100 creature's DEX is a place in a percentile order, which
+ * among rolls of a d20 would put it first in every fight, and a d20 roll
+ * among DEX places would put a creature last; a 5E creature in a Fantasy
+ * d20 campaign keeps its Dexterity modifier.
+ */
+export function creatureInitiativeIn(campaignSystem: string | null | undefined, statBlock: unknown): InitiativeResolution | null {
+  const read = statBlockEntry(campaignSystem, statBlock).rules;
+  if (read.statBlockScale !== systemEntry(campaignSystem).rules.statBlockScale) return null;
+  return read.statBlockInitiative(statBlock);
 }
