@@ -294,12 +294,14 @@ Type directly into the expression input and press **Enter** or **Roll**. The opt
 |-----------|-------------|
 | `d20` | One d20 |
 | `2d6` | Two d6s, summed |
-| `d100` | Percentile roll |
+| `d100` or `d%` | Percentile roll |
 | `1d20+5` | d20 plus 5 |
 | `2d6-1` | 2d6 minus 1 |
 | `4d6kh3` | Four d6s, keep highest three |
 | `4d6kl3` | Four d6s, keep lowest three |
 | `4d6dl1` | Four d6s, drop the lowest one |
+| `adv` or `dis` | Two d20s, keep the higher (advantage) or the lower (disadvantage); the same as `2d20kh1` and `2d20kl1` |
+| `d20+5 adv` | `adv` or `dis` after a roll with one d20 rolls that d20 twice: here two d20s, the higher kept, plus 5. The roll before the word needs exactly one d20 |
 
 One roll can hold up to 100 dice in all, dice of up to 1,000 sides, and numbers up to 9,999, and the expression can be 200 characters long. Its total must stay within about 2.1 billion either way, however the dice land, and it can never divide by something that could be zero, so `1d20/0` and `9999*9999*9999` are refused. Spaces are fine around `+`, `-`, `*` and `/`, but two terms need an operator between them: `1d20 5` is refused, where `1d20+5` is meant. Anything over those limits is refused with a message saying which, and a roll made while the session is paused follows exactly the same rules.
 

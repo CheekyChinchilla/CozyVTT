@@ -43,7 +43,7 @@ describe("a strike's damage on the sheet", () => {
       />
     );
     for (const [text, reason] of [
-      ['1d8+4 S', 'Invalid dice expression: Missing an operator between "4" and "s"'],
+      ['1d8+4 S', 'Invalid dice expression: Missing an operator between "4" and "S"'],
       ['1d4+', 'Invalid dice expression: Failed to evaluate expression'],
     ]) {
       const damage = screen.getByText(text);

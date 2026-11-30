@@ -7,7 +7,9 @@
  * - Multiple dice: 2d6+1d4+3
  * - Keep highest/lowest: 4d6kh3, 2d20kl1
  * - Drop lowest: 4d6dl1
- * - Advantage/Disadvantage: adv, dis
+ * - Percentile: d% is d100
+ * - Advantage/Disadvantage: adv, dis (2d20kh1, 2d20kl1), or either word
+ *   after a roll with one d20 (d20+5 adv), which rolls that d20 twice
  * - Operators: +, -, *, /, and a sign before any term; multiplication and
  *   division first, then left to right, and a fractional total rounded down
  *
@@ -74,6 +76,42 @@ interface DiceTerm {
   modifierCount?: number;
 }
 
+/** The keep that "adv" and "dis" give a d20 rolled twice, or undefined for any other word. */
+function rollTwiceKeep(word: string): 'kh' | 'kl' | undefined {
+  const lower = word.toLowerCase();
+  if (lower === 'adv') return 'kh';
+  if (lower === 'dis') return 'kl';
+  return undefined;
+}
+
+/** One d20 rolled twice, keeping the higher (kh) or the lower (kl). */
+function rolledTwice(keep: 'kh' | 'kl'): DiceTerm {
+  return { notation: `2d20${keep}1`, count: 2, sides: 20, modifier: keep, modifierCount: 1 };
+}
+
+/** Whether a token is a dice term, to be read by readDiceTerm: "2d6", "d%", "adv". */
+function isDiceToken(token: string): boolean {
+  return /d(\d|%)/i.test(token) || rollTwiceKeep(token) !== undefined;
+}
+
+/**
+ * A roll followed by a space and "adv" or "dis", such as "d20+5 adv": the
+ * roll, and the word, read from the end of the text. A word after an
+ * operator ("5+adv") is a term of its own, and is left in the roll.
+ */
+function splitRollTwice(expression: string): { roll: string; twice?: { word: string; keep: 'kh' | 'kl' } } {
+  const trimmed = expression.trimEnd();
+  const word = trimmed.slice(-3);
+  const keep = rollTwiceKeep(word);
+  if (keep === undefined) return { roll: expression };
+  const before = trimmed.slice(0, -3);
+  const roll = before.trimEnd();
+  if (roll.length === before.length || roll.length === 0 || OPERATORS.includes(roll[roll.length - 1])) {
+    return { roll: expression };
+  }
+  return { roll, twice: { word, keep } };
+}
+
 /**
  * Roll a single die
  */
@@ -82,20 +120,25 @@ function rollDie(sides: number): number {
 }
 
 /**
- * Read a single dice term like "2d6", "4d6kh3", "2d20kl1", "4d6dl1"
+ * Read a single dice term like "2d6", "4d6kh3", "2d20kl1", "4d6dl1", "d%"
+ * or "adv". Its notation is written in lower case, with d% as d100.
  */
-function readDiceTerm(notation: string): DiceTerm {
+function readDiceTerm(token: string): DiceTerm {
+  const keep = rollTwiceKeep(token);
+  if (keep) return rolledTwice(keep);
+
   // Regex to match: (count)d(sides)(modifier)
-  // Examples: 2d6, 4d6kh3, 2d20kl1, 4d6dl1, 1d20
-  const regex = /^(\d+)?d(\d+)(kh\d+|kl\d+|dl\d+)?$/i;
-  const match = notation.trim().match(regex);
+  // Examples: 2d6, 4d6kh3, 2d20kl1, 4d6dl1, 1d20, d%
+  const regex = /^(\d+)?d(\d+|%)(kh\d+|kl\d+|dl\d+)?$/i;
+  const match = token.trim().match(regex);
 
   if (!match) {
-    throw new DiceParserError(`Invalid dice notation: ${notation}`);
+    throw new DiceParserError(`Invalid dice notation: ${token}`);
   }
 
+  const notation = token.trim().toLowerCase().replace('d%', 'd100');
   const count = match[1] ? parseInt(match[1], 10) : 1;
-  const sides = parseInt(match[2], 10);
+  const sides = match[2] === '%' ? 100 : parseInt(match[2], 10);
   const modifierStr = match[3];
 
   // Validation
@@ -163,14 +206,10 @@ function rollDiceTerm(term: DiceTerm): DiceRoll {
  *
  * Spaces separate tokens and are otherwise ignored, so `1d20 + 5` reads as
  * `1d20+5`. Two terms with only a space between them are refused: removing
- * the space first turned `1d20 5` into a 205-sided die.
+ * the space first turned `1d20 5` into a 205-sided die. Tokens are kept as
+ * typed, so a refusal quotes what the user wrote.
  */
 function tokenize(expression: string): string[] {
-  // Replace advantage/disadvantage shorthand
-  let normalized = expression.toLowerCase();
-  normalized = normalized.replace(/\badv\b/g, '2d20kh1');
-  normalized = normalized.replace(/\bdis\b/g, '2d20kl1');
-
   const tokens: string[] = [];
   let currentToken = '';
 
@@ -184,7 +223,7 @@ function tokenize(expression: string): string[] {
     currentToken = '';
   };
 
-  for (const char of normalized) {
+  for (const char of expression) {
     if (/\s/.test(char)) {
       endToken();
     } else if (OPERATORS.includes(char)) {
@@ -298,7 +337,8 @@ export function rollDice(expression: string): RollResult {
 
   try {
     // Tokenize
-    const tokens = tokenize(expression);
+    const { roll, twice } = splitRollTwice(expression);
+    const tokens = tokenize(roll);
 
     if (tokens.length === 0) {
       throw new DiceParserError('Invalid expression');
@@ -310,10 +350,8 @@ export function rollDice(expression: string): RollResult {
     let totalDiceCount = 0;
     tokens.forEach((token, index) => {
       if (OPERATORS.includes(token)) return;
-      if (/d\d+/i.test(token)) {
-        const dice = readDiceTerm(token);
-        terms.set(index, dice);
-        totalDiceCount += dice.count;
+      if (isDiceToken(token)) {
+        terms.set(index, readDiceTerm(token));
       } else if (/^\d+$/.test(token)) {
         const value = parseInt(token, 10);
         if (value > MAX_MODIFIER) {
@@ -324,6 +362,20 @@ export function rollDice(expression: string): RollResult {
         throw new DiceParserError(`Invalid token: ${token}`);
       }
     });
+
+    // "adv" or "dis" after the roll: its one d20, and it the only d20 term,
+    // is rolled twice.
+    if (twice) {
+      const d20s = [...terms].filter((entry): entry is [number, DiceTerm] => typeof entry[1] !== 'number' && entry[1].sides === 20);
+      if (d20s.length !== 1 || d20s[0][1].count !== 1 || d20s[0][1].modifier !== undefined) {
+        throw new DiceParserError(`"${twice.word}" rolls one d20 twice, so the roll before it needs exactly one d20`);
+      }
+      terms.set(d20s[0][0], rolledTwice(twice.keep));
+    }
+
+    for (const read of terms.values()) {
+      if (typeof read !== 'number') totalDiceCount += read.count;
+    }
 
     // Check total dice count
     if (totalDiceCount > MAX_DICE) {
