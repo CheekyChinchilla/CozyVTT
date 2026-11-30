@@ -52,12 +52,14 @@
  * further sheets of the same owner (furtherSheets). A section at the end
  * of the sheet says where. Nothing is cut.
  *
- * A sheet its definition fails to convert is converted by the sheet alone:
- * each stored key is the label of its value, written as text. Which values
- * were the GM's alone is not told by the sheet, so a character in a
- * campaign keeps none of them: every one goes to the campaign GM's note,
- * and the sheet says so. Any other sheet keeps them as text, but for the
- * parts the definition marks for the GM (gmOnlyPartIds), which are the GM's.
+ * A sheet whose package's stored definition the server cannot read
+ * (UnreadSource), or that its definition fails to convert, is converted by
+ * the sheet alone: each stored key is the label of its value, written as
+ * text. Which values were the GM's alone is not told by the sheet, so a
+ * character in a campaign keeps none of them: every one goes to the
+ * campaign GM's note, and the sheet says so. Any other sheet keeps them as
+ * text, but for the parts the definition still marks for the GM
+ * (gmOnlyPartIds), which are the GM's.
  *
  * A stored sheet is a stranger's: each object is read through its own keys,
  * and nothing here throws.
@@ -125,6 +127,19 @@ export interface FlexibleConversion {
   /** The open values the Flexible sheet could not hold, as text, to go where the sheet says; empty when it holds them all. */
   rest: string;
 }
+
+/**
+ * What a sheet is converted by when its package's stored definition cannot
+ * be read: the sheet alone, and the ids that definition still marks for the
+ * GM (gmOnlyPartIds).
+ */
+export interface UnreadSource {
+  definition: null;
+  gmOnlyIds: ReadonlySet<string>;
+}
+
+/** What a sheet is converted by: its package's definition and formulas, or, where that cannot be read, the sheet alone. */
+export type ConversionSource = Pick<PackageSystemEntry, 'definition' | 'sheet'> | UnreadSource;
 
 export interface ConversionOptions {
   /** Keep the player's name the server writes on a character; a template keeps none. */
@@ -774,16 +789,15 @@ function bySheetAlone(values: Readonly<Record<string, unknown>>, gmOnlyIds: Read
  * the end of the sheet says where it goes (`inCampaign`). Never throws for
  * a stored sheet, whatever it holds.
  */
-export function sheetToFlexible(
-  source: Pick<PackageSystemEntry, 'definition' | 'sheet'>, data: unknown, record: ConvertedRecord, options: ConversionOptions,
-): FlexibleConversion {
+export function sheetToFlexible(source: ConversionSource, data: unknown, record: ConvertedRecord, options: ConversionOptions): FlexibleConversion {
   const values: Readonly<Record<string, unknown>> = isRecord(data) ? data : {};
+  const toGm = options.inCampaign;
+  if (source.definition === null) return heldToSheet(bySheetAlone(values, source.gmOnlyIds, toGm), null, values, record, options, toGm);
   try {
     const { into, parts } = byDefinition(source, values);
     return heldToSheet(into, parts, values, record, options, false);
   } catch {
     // Converted by the sheet alone, the GM's parts as the definition marks them.
-    const toGm = options.inCampaign;
     return heldToSheet(bySheetAlone(values, gmOnlyPartIds(source.definition), toGm), null, values, record, options, toGm);
   }
 }

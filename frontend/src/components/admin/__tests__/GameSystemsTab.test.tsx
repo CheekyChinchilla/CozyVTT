@@ -565,16 +565,17 @@ describe('the Game Systems tab', () => {
     expect(within(dialog).queryByText(/part by part/)).toBeNull();
   });
 
-  it.each([
-    ['its package cannot be read', { counts: removalCounts({ characters: 2 }), inUse: true, unreadable: true }, 'The installed package cannot be read, so what is on it cannot be converted. It cannot be removed while anything is on it.'],
-  ])('says why, and offers no Remove, where the server would refuse: %s', async (_why, preview, reason) => {
-    adminService.gameSystemRemoval.mockResolvedValue(preview);
+  it('offers Remove where the installed package cannot be read, and says how what is on it is converted', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 2, everyValueToGmNotes: 2 }), inUse: true, unreadable: true });
     renderTab();
     await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
     const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(reason);
-    expect(within(dialog).queryByRole('button', { name: 'Remove' })).toBeNull();
-    expect(within(dialog).queryByRole('textbox')).toBeNull();
+    expect(within(dialog).getByText(
+      "The installed package cannot be read, so each value is kept under the name it is stored by. Which values only the GM reads cannot be told for a character in a campaign, so every value of one goes to a personal note of the campaign's GM.",
+    )).toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(within(dialog).getByRole('textbox')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
   });
 
   it('shows the server\'s refusal when what is on the package cannot be counted', async () => {

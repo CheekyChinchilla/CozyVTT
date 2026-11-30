@@ -471,18 +471,6 @@ describe('a removal that cannot finish changes nothing, and says so', () => {
     }
     expect(await storedState(at)).toEqual(before);
   });
-
-  it('an installed package that cannot be read: what is on it cannot be converted', async () => {
-    const at = await scene();
-    await prisma.installedGameSystem.update({ where: { id: at.system }, data: { definition: toJson({ cozyVttPackage: 1, id: at.system }) } });
-    const before = await storedState(at);
-    expect((await removal(at.system)).body).toEqual({ counts: { ...EXPECTED_COUNTS, gmOnlyToNotes: 0, gmOnlyDropped: 0 }, inUse: true, unreadable: true });
-    const res = await remove(at.system, { confirmId: at.system });
-    expect({ status: res.status, body: res.body }).toEqual({
-      status: 409, body: { error: 'Conflict', message: 'The installed package cannot be read, so what is on this game system cannot be converted. Nothing was removed.' },
-    });
-    expect(await storedState(at)).toEqual(before);
-  });
 });
 
 /** A choice stored as a one-letter id, written as a label of 200 characters: the most a label may be. */

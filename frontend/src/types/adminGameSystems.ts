@@ -109,7 +109,7 @@ export interface PackageStartingSheet {
 }
 
 /** Why an update is refused (the server's heldBack): the installed package cannot be read, or it would show players what only the GM reads, alter what a creature stores, or move values into a sheet's record past its limit. */
-export type UpdateRefusal = 'unreadable' | 'gmOnly' | 'creatures' | 'retiredFull';
+export type UpdateRefusal = 'gmOnly' | 'creatures' | 'retiredFull';
 
 /** How many sheets of one table are moved and brought back. */
 export interface SheetValueMoves {

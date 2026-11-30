@@ -12486,14 +12486,14 @@ paths:
                                 allOf:
                                   - $ref: '#/components/schemas/GameSystemRetiredValueCounts'
                                 nullable: true
-                                description: What the update would do to the values of the characters and character templates on the system; null when the installed package cannot be read.
+                                description: What the update would do to the values of the characters and character templates on the system. Where the installed package cannot be read, every key a sheet holds that the file does not take moves, under its own name.
                               updateRefused:
                                 type: boolean
                                 description: Whether `PUT /api/admin/game-systems/{id}` with this file would answer 409 now.
                               refusal:
                                 type: string
                                 nullable: true
-                                enum: [unreadable, gmOnly, creatures, retiredFull, null]
+                                enum: [gmOnly, creatures, retiredFull, null]
                                 description: Why it would, the message it would answer with; null when it would not.
         '400':
           description: >-
@@ -12858,10 +12858,7 @@ paths:
             Something is on the package and no `confirmId` was sent ("This
             game system is in use. Nothing was removed. To convert everything
             on it and remove it, send its id as confirmId.", with `counts`);
-            the installed
-            package cannot be read, so nothing on it can be converted ("The
-            installed package cannot be read, so what is on this game system
-            cannot be converted. Nothing was removed."); the system is one
+            the system is one
             CozyVTT ships ("This game system is part of CozyVTT and cannot
             be changed or removed."); something that names the system is
             still being saved (see the `id` parameter); or the conversion
@@ -12921,8 +12918,10 @@ paths:
         everything on it as the removal would, in one reading of the
         database; nothing is written and no lock is taken. `unreadable` is
         true when the installed package cannot be read: what is on it is
-        counted, the rest is 0, and it cannot be removed while anything is
-        on it.
+        then converted by the sheets and stat blocks alone, each value under
+        its stored key, every value of a character in a campaign to the
+        GM's note (`everyValueToGmNotes`), and the values of keys the stored
+        definition marks `gmOnly` off any other sheet (`gmOnlyDropped`).
       security:
         - cookieAuth: []
       parameters:
@@ -16585,11 +16584,10 @@ components:
         changes parts of a creature that creatures, token templates or
         tokens with this game system's stat blocks may hold values for.
         Nothing was changed.", with `creaturePlaces`, where the first 20 of
-        them are); or the installed package cannot be read, so
-        the two cannot be compared (`changes: null`, "The installed package
-        cannot be read, so what this update would change for the characters,
-        templates and creatures on this game system cannot be worked out.
-        Nothing was changed."). Or, with no other field: the system is one
+        them are). Where the installed package cannot be read, `changes` is
+        null and only the first two apply, the first for a part the stored
+        definition marks `gmOnly` that the file lets everyone read. Or, with
+        no other field: the system is one
         CozyVTT ships ("This game system is part of CozyVTT and cannot be
         changed or removed."); something that names the system is still
         being saved, or the change took longer than the server allows (see

@@ -51,7 +51,6 @@ const ALREADY_INSTALLED = { error: 'Conflict', message: 'A game system with this
 const BUSY = { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' } as const;
 /** What a refused update answers, by why it was refused (heldBack in services/installedGameSystems.ts). */
 const UPDATE_REFUSED: Record<UpdateRefusal, string> = {
-  unreadable: 'The installed package cannot be read, so what this update would change for the characters, templates and creatures on this game system cannot be worked out. Nothing was changed.',
   gmOnly: 'This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.',
   creatures: "This update takes away or changes parts of a creature that creatures, token templates or tokens with this game system's stat blocks may hold values for. Nothing was changed.",
   retiredFull: 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.',
@@ -66,7 +65,6 @@ const NO_FILE = { error: 'Validation Error', message: 'Send the package as one f
 /** What a removal answers when something is on the system and the administrator has not confirmed with its id. */
 const IN_USE = 'This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.';
 const WRONG_CONFIRM = { error: 'Validation Error', message: 'The id given to confirm the removal is not this game system\'s id. Nothing was removed.' } as const;
-const UNREADABLE = { error: 'Conflict', message: 'The installed package cannot be read, so what is on this game system cannot be converted. Nothing was removed.' } as const;
 const REMOVAL_TIMED_OUT = { error: 'Conflict', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' } as const;
 
 const NOT_A_PACKAGE = 'This file is not a game system package CozyVTT can read.';
@@ -545,8 +543,6 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
       return res.status(409).json(BUSY);
     case 'inUse':
       return res.status(409).json({ error: 'Conflict', message: IN_USE, counts: outcome.counts });
-    case 'unreadable':
-      return res.status(409).json(UNREADABLE);
     case 'timedOut':
       return res.status(409).json(REMOVAL_TIMED_OUT);
     case 'removed':

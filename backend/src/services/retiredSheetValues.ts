@@ -86,7 +86,12 @@ async function nextRows(db: Db, table: 'Character' | 'CharacterTemplate', system
 
 /** The change from one version to the next, as each sheet is brought to it. */
 export interface SheetChange {
-  before: SystemPackage;
+  /** The version the sheets were stored under; null where its stored definition cannot be read, and every key the new one does not take leaves under its own name. */
+  before: SystemPackage | null;
+  /** That version's number, as its row has it. */
+  beforeVersion: string;
+  /** With no `before`: the parts the stored definition still marks for the GM. */
+  gmOnlyBefore?: ReadonlySet<string>;
   after: SystemPackage;
   /** When the change is made, as an ISO 8601 date and time. */
   retiredAt: string;
@@ -109,7 +114,7 @@ async function oneTable(
     const rows = await nextRows(db, table, system, after, write);
     for (const row of rows) {
       const result = retireForDefinition({
-        sheet: row.data, before: change.before, after: change.after, version: change.before.version, retiredAt: change.retiredAt,
+        sheet: row.data, before: change.before, gmOnlyBefore: change.gmOnlyBefore, after: change.after, version: change.beforeVersion, retiredAt: change.retiredAt,
         kind: table === 'Character' ? 'character' : 'characterTemplate',
       });
       if (result.kind === 'failed') throw new SheetNotRetired(table, row.id);

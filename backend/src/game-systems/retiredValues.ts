@@ -464,6 +464,11 @@ export interface RetirementInput {
   readonly sheet: unknown;
   /** The definition the sheet was stored under, where the server has it: its labels name what leaves. */
   readonly before: SystemPackage | null;
+  /**
+   * With no `before`: the parts the stored definition still marks for the GM
+   * (game-systems/gmOnlyMarks.ts), whose values leave as the GM's.
+   */
+  readonly gmOnlyBefore?: ReadonlySet<string>;
   /** The definition the sheet is to be held to. */
   readonly after: SystemPackage;
   /** The version the sheet was stored under. */
@@ -523,7 +528,8 @@ export function retireForDefinition(input: RetirementInput): RetirementResult {
       continue;
     }
     // Only the GM was sent it where the part was the GM's, or, with no definition to say, where the new one's is.
-    const gmOnly = input.kind !== 'characterTemplate' && (was !== undefined ? was.gmOnly === true : before === null && part?.gmOnly === true);
+    const gmOnly = input.kind !== 'characterTemplate'
+      && (was !== undefined ? was.gmOnly === true : before === null && (part?.gmOnly === true || input.gmOnlyBefore?.has(key) === true));
     moved.set(key, retiredValue(key, retired, was, gmOnly, input));
   }
   // What a resource whose current value nothing wrote showed, where it no longer can.

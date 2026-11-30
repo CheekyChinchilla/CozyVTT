@@ -37,10 +37,8 @@
  */
 
 import type { Prisma } from '@prisma/client';
-import type { SystemPackage } from '../validators/systemPackage/schema';
-import type { PackageSheet } from '../utils/rules/packageSheet';
 import { toJson } from '../utils/prisma-json';
-import { creatureAsNoSystem, furtherSheets, gmNotesFor, sheetToFlexible, type ConvertedRecord } from '../game-systems/packageConversion';
+import { creatureAsNoSystem, furtherSheets, gmNotesFor, sheetToFlexible, type ConversionSource, type ConvertedRecord } from '../game-systems/packageConversion';
 
 type Db = Prisma.TransactionClient;
 
@@ -79,11 +77,8 @@ export function anythingOn(counts: RemovalCounts): boolean {
   return counts.campaigns + counts.characters + counts.characterTemplates + counts.creatureTemplates + counts.tokenTemplates + counts.tokens > 0;
 }
 
-/** A package's definition, and its formulas read, which a sheet is converted by. */
-export interface RemovalSource {
-  definition: SystemPackage;
-  sheet: PackageSheet;
-}
+/** What a removal converts by: the package's definition and its formulas, read, or the sheets alone where it cannot be read. */
+export type RemovalSource = ConversionSource;
 
 /** A campaign a removal took off the package, with the settings its open pages are sent again. */
 export interface ConvertedCampaign {
@@ -107,8 +102,8 @@ function labelledWith(statBlock: unknown, id: string): statBlock is Readonly<Rec
 }
 
 /** A labelled stat block as it is kept once the package is gone, and whether its notes could not hold all its values. */
-function creatureConverted(source: RemovalSource | null, statBlock: Readonly<Record<string, unknown>>): { statBlock: Record<string, unknown>; cut: boolean } | null {
-  return source === null ? null : creatureAsNoSystem(source.definition, statBlock);
+function creatureConverted(source: RemovalSource, statBlock: Readonly<Record<string, unknown>>): { statBlock: Record<string, unknown>; cut: boolean } {
+  return creatureAsNoSystem(source.definition, statBlock);
 }
 
 /** What a removal is to do: count, or write the conversion; either with the record a converted sheet holds, which a count never keeps. */
@@ -119,12 +114,10 @@ interface Walk {
 
 /**
  * Goes over everything on the package `id`, converting each thing as it
- * goes when `walk.write`, and answers the counts. `source` is null for a
- * package whose stored definition cannot be read: then nothing is converted
- * and only what is on it is counted. A count converts each sheet as the
+ * goes when `walk.write`, and answers the counts. A count converts each sheet as the
  * removal would, with the same record, so it counts what the removal does.
  */
-async function walkPackage(db: Db, id: string, source: RemovalSource | null, walk: Walk): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[] }> {
+async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[] }> {
   const counts = NO_COUNTS();
   const { write, record } = walk;
   const now = new Date(record.convertedAt);
@@ -155,7 +148,6 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
     const further: Prisma.CharacterCreateManyInput[] = [];
     for (const row of rows) {
       counts.characters++;
-      if (source === null) continue;
       const { campaignId } = row;
       const result = sheetToFlexible(source, row.data, record, { keepPlayerName: true, inCampaign: campaignId !== null });
       if (result.every) counts.everyValueToGmNotes++;
@@ -197,7 +189,6 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
     const further: Prisma.CharacterTemplateCreateManyInput[] = [];
     for (const row of rows) {
       counts.characterTemplates++;
-      if (source === null) continue;
       const result = sheetToFlexible(source, row.data, record, { keepPlayerName: false, inCampaign: false });
       counts.gmOnlyDropped += result.gmOnly.values;
       if (result.rest !== '') counts.restToFurtherSheets++;
@@ -250,8 +241,8 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
       if (!labelledWith(row.statBlock, id)) continue;
       counts.tokenTemplates++;
       const converted = creatureConverted(source, row.statBlock);
-      if (converted?.cut === true) counts.creatureValuesCut++;
-      if (write && converted !== null) await db.tokenTemplate.update({ where: { id: row.id }, data: { statBlock: toJson(converted.statBlock) } });
+      if (converted.cut) counts.creatureValuesCut++;
+      if (write) await db.tokenTemplate.update({ where: { id: row.id }, data: { statBlock: toJson(converted.statBlock) } });
     }
   }
 
@@ -269,7 +260,6 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
       if (!isRecord(token) || !labelledWith(token.statBlock, id)) return token;
       counts.tokens++;
       const converted = creatureConverted(source, token.statBlock);
-      if (converted === null) return token;
       if (converted.cut) counts.creatureValuesCut++;
       changed = true;
       return { ...token, statBlock: converted.statBlock };
@@ -288,7 +278,7 @@ async function walkPackage(db: Db, id: string, source: RemovalSource | null, wal
 }
 
 /** What is on the package and what removing it would do, counted without writing, each sheet converted with `record` as the removal would. */
-export async function countRemoval(db: Db, id: string, source: RemovalSource | null, record: ConvertedRecord): Promise<RemovalCounts> {
+export async function countRemoval(db: Db, id: string, source: RemovalSource, record: ConvertedRecord): Promise<RemovalCounts> {
   return (await walkPackage(db, id, source, { write: false, record })).counts;
 }
 

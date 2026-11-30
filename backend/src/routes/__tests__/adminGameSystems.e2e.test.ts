@@ -937,29 +937,14 @@ describe('PUT /api/admin/game-systems/:id', () => {
     expect(await stored(id)).toMatchObject({ checksum, definition: { id, broken: true }, previousDefinition: null });
   });
 
-  it('an installed package that can no longer be read is replaced only while no sheet is on it', async () => {
+  it('an installed package that can no longer be read is replaced with sheets on it, compared with nothing', async () => {
     const id = await imported();
     await prisma.installedGameSystem.update({ where: { id }, data: { definition: { id, broken: true } } });
-    const character = await prisma.character.create({ data: { userId: playerId, name: 'On it', gameSystem: id, data: {} } });
+    await prisma.character.create({ data: { userId: playerId, name: 'On it', gameSystem: id, data: {} } });
 
-    const refused = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, NEXT));
-    expect(refused.status).toBe(409);
-    expect(refused.body).toEqual({
-      error: 'Conflict',
-      message: 'The installed package cannot be read, so what this update would change for the characters, templates and creatures on this game system cannot be worked out. Nothing was changed.',
-      changes: null,
-      characters: 1,
-      characterTemplates: 0,
-      creatures: 0,
-      tokenTemplates: 0,
-      creatureTokens: 0,
-      retiredValues: null,
-    });
-
-    await prisma.character.delete({ where: { id: character.id } });
     const allowed = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, NEXT));
     expect(allowed.status).toBe(200);
-    expect(allowed.body.changes).toBeNull();
+    expect(allowed.body).toMatchObject({ message: 'Game system updated', changes: null, characters: 1 });
     expect((await stored(id))?.previousDefinition).toEqual({ id, broken: true });
   });
 });

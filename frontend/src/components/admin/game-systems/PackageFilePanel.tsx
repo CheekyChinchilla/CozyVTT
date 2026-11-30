@@ -133,7 +133,7 @@ export function ChangesFromInstalled({ installed, version, restoring = false }: 
         {`Installed: version ${installed.version ?? 'unknown'}. ${restoring ? 'Restoring' : 'This file'}: version ${version}.`}
       </p>
       {changes === null
-        ? <p className="text-stone-gray">The installed package cannot be read, so what this file changes cannot be shown.</p>
+        ? <p className="text-stone-gray">The installed package cannot be read, so this file cannot be compared with it. Every value on a sheet that this version has no place for moves to Values no longer on the sheet, under its stored name.</p>
         : <ChangeReport report={changes} />}
       {moved !== null && movedSentences(moved).map((line) => <p key={line} className="text-stone-gray">{line}</p>)}
       {installed.updateRefused && (
@@ -146,13 +146,12 @@ export function ChangesFromInstalled({ installed, version, restoring = false }: 
   );
 }
 
-/** What the server would refuse an update for, by its reason: the sheets, the creatures, both where the installed package cannot be read, or the sheets' records past their limit. */
+/** What the server would refuse an update for, by its reason: the sheets, the creatures, or the sheets' records past their limit. */
 function heldBackBy(installed: InstalledComparison): string {
   const creatures = readCreaturesOnSystem({ ...installed });
   const sheets = sheetsSentence(installed);
   const counted = creatures === null ? '' : creaturesSentence(creatures);
   if (installed.refusal === 'creatures') return counted;
-  if (installed.refusal === 'unreadable') return [sheets, counted].filter((part) => part !== '').join(' ');
   if (installed.refusal === 'retiredFull') return overLimitSentence(readRetiredValues(installed.retiredValues)?.overLimit ?? 0);
   return sheets;
 }
