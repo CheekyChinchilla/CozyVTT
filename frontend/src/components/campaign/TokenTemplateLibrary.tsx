@@ -891,7 +891,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
             Stat Block
             {!statBlock && <span className="ml-1 text-stone-gray/60 normal-case font-normal">(none)</span>}
           </button>
-          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} />}
+          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} />}
           {showStatBlock && statBlock && (
             <div className="pl-1 pt-1">
               <StatBlockEditor

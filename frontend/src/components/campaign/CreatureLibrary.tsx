@@ -1308,7 +1308,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
 
       {editing.kind === 'package' && (
         <>
-          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} />}
+          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} />}
           <PackageStatBlockEditor key={reloads} statBlock={packageBlock ?? blankStatBlock(campaignSystem)} onChange={setPackageBlock} entry={editing.entry} />
         </>
       )}

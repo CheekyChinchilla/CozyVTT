@@ -137,6 +137,8 @@ it('drops a stat block change still waiting to be saved, says so, and shows the 
   await pastTheSaveDelay();
   expect(statBlocksSaved()).toEqual([]);
   expect(showToast).toHaveBeenCalledWith(STAT_BLOCK_CHANGE_DROPPED, 'warning');
+  // What was dropped is listed, to copy back where it still belongs.
+  expect(screen.getByRole('list', { name: 'Your unsaved changes' })).toHaveTextContent('Grit: 61');
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('Lurks.\n\nNerve: 50'));
 
   // The number still in its box is taken, on leaving it, into the stat block as the update left it.
@@ -203,10 +205,13 @@ it('names the definition a save was drawn with, and when a save already sent is 
   expect(screen.getByRole('spinbutton', { name: 'Grit' })).toHaveValue(61);
   expect(statBlocksSaved()).toHaveLength(1);
 
-  // The next change is made on the stat block as stored now, and the line goes.
+  // The next change is made on the stat block as stored now; the list stays until the GM dismisses it.
   await userEvent.clear(screen.getByRole('spinbutton', { name: 'Grit' }));
   await userEvent.type(screen.getByRole('spinbutton', { name: 'Grit' }), '64');
+  expect(screen.getByRole('list', { name: 'Your unsaved changes' })).toHaveTextContent('Grit: 61');
+  await userEvent.click(screen.getByRole('button', { name: 'Dismiss the list of unsaved changes' }));
   expect(screen.queryByRole('list', { name: 'Your unsaved changes' })).toBeNull();
+  expect(screen.queryByText(STAT_BLOCK_RELOADED)).toBeNull();
   await pastTheSaveDelay();
   await waitFor(() => expect(statBlocksSaved()).toHaveLength(2));
   // Its most hit points are worked out again from the values, which no longer give them.

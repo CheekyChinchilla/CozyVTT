@@ -125,11 +125,21 @@ export function unsavedStatBlockLines(opened: NpcStatBlock | null, edited: NpcSt
     });
 }
 
-/** The line saying the creature was reloaded, and what the GM had typed, to copy back. Every text is shown as text. */
-export function StatBlockReloaded({ lines }: { lines: readonly string[] }) {
+/** The line saying the creature was reloaded, and what the GM had typed, to copy back, until they dismiss it. Every text is shown as text. */
+export function StatBlockReloaded({ lines, onDismiss }: { lines: readonly string[]; onDismiss: () => void }) {
   return (
     <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning-ink space-y-1 wrap-anywhere">
-      <p>{STAT_BLOCK_RELOADED}</p>
+      <div className="flex items-start gap-2">
+        <p className="flex-1">{STAT_BLOCK_RELOADED}</p>
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss the list of unsaved changes"
+          className="touch-target shrink-0 rounded-sm px-1.5 text-warning-ink hover:bg-warning/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+        >
+          Dismiss
+        </button>
+      </div>
       {lines.length > 0 && (
         <>
           <p>What you had changed, to copy back where it still belongs:</p>

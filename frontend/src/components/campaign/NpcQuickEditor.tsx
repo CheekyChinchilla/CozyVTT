@@ -260,7 +260,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const statBlockEdits = useRef(0);
   // The stat block a run of edits began from, as the table held it, and the definition it was drawn with.
   const draftBase = useRef<{ opened: NpcStatBlock | null; drawnWith: string | undefined } | null>(null);
-  // What the GM had typed when a save was refused for an update of the game system, to copy back.
+  // What the GM had typed when a save was refused, or a waiting change dropped, for an update of the game system, to copy back; kept until dismissed.
   const [reloadedLines, setReloadedLines] = useState<string[] | null>(null);
 
   // ── Generic update helper ──
@@ -372,7 +372,6 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
   const handleStatBlockChange = useCallback((updated: NpcStatBlock) => {
     setStatBlockDraft({ value: updated });
-    setReloadedLines(null);
     statBlockEdits.current += 1;
     // The first edit of a run takes the stat block as the table holds it, and the definition the editor drew it with.
     draftBase.current ??= { opened: tableStatBlock.current, drawnWith: statBlockDrawnWith(tableStatBlock.current ?? updated) };
@@ -400,6 +399,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       statBlockEdits.current += 1;
       draftBase.current = null;
       setStatBlockDraft(null);
+      // What was dropped stays listed, to copy back where it still belongs, until the GM dismisses it.
+      setReloadedLines(unsavedStatBlockLines(pending.opened, pending.statBlock));
       showToast(STAT_BLOCK_CHANGE_DROPPED, 'warning');
     };
     socket.on('gameSystem.changed', handleSystemChanged);
@@ -1038,7 +1039,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               )}
             </div>
 
-            {reloadedLines !== null && <div className="mb-2"><StatBlockReloaded lines={reloadedLines} /></div>}
+            {reloadedLines !== null && <div className="mb-2"><StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} /></div>}
             {statBlock ? (
               editingStatBlock ? (
                 <div
