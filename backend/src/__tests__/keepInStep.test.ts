@@ -248,6 +248,7 @@ import { HorrorD100SheetSchema } from '../validators/game-systems/horrorD100Shee
 import { PACKAGE_FIELD_ID_PATTERN, PACKAGE_NUMBER_MAX } from '../validators/game-systems/sheetLimits';
 import { PACKAGE_ISSUES_LISTED } from '../validators/systemPackage';
 import { PACKAGE_RESERVED_IDS } from '../validators/systemPackage/schema';
+import { BUNDLED_PROXY_ANSWER_MS, REPLACING_TRANSACTION } from '../services/installedGameSystems';
 import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX } from '../utils/rules/packageSheet';
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
@@ -1783,6 +1784,20 @@ describe('the Universal VTT import\'s longest wait', () => {
     expect(proxyReadTimeoutMs(nginxLocationFor(withPattern, IMPORT))).toBe(120_000);
     const withPrefixFirst = `${withPattern}\nlocation ^~ /api/campaigns/ { proxy_read_timeout 45s; }`;
     expect(proxyReadTimeoutMs(nginxLocationFor(withPrefixFirst, IMPORT))).toBe(45_000);
+  });
+});
+
+describe('an update or a restore of a game system package', () => {
+  const UPDATE = '/api/admin/game-systems/brine-and-bellows';
+
+  it('ends, waiting for a connection included, at least ten seconds before nginx stops waiting for the answer', () => {
+    const proxy = proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), UPDATE));
+    expect(REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + 10_000).toBeLessThanOrEqual(proxy);
+    expect(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), `${UPDATE}/restore`))).toBe(proxy);
+  });
+
+  it('names the proxy\'s time as the bundled nginx gives it', () => {
+    expect(BUNDLED_PROXY_ANSWER_MS).toBe(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), UPDATE)));
   });
 });
 

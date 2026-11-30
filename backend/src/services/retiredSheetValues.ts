@@ -54,8 +54,8 @@ export const NO_VALUES_MOVED = (): RetiredValueCounts => ({
   characters: { moved: 0, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0, overLimitSheets: [],
 });
 
-/** How many sheets are read at once. */
-const BATCH = 100;
+/** How many sheets are read at once: each may be a sheet of up to 1 MB with a record of as much. */
+const BATCH = 20;
 
 /** A sheet what is stored would not let be brought to the new version: a fault of the server's, which undoes the change. */
 export class SheetNotRetired extends Error {

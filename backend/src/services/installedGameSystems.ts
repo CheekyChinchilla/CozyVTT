@@ -553,12 +553,25 @@ export type UpdateOutcome =
 /**
  * The transaction of an update or a restore: room for the lock's wait, the
  * reading of the installed package and bringing every sheet on the system
- * to the new definition. 5,000 characters, every one with values moved,
- * took about 4.5 s on a developer's machine, and the test holds it under a
- * third of this (packageUpdateManySheets.e2e.test.ts). A sheet made on the
- * package waits for it only as long as it runs.
+ * to the new definition. With the wait for a connection it ends 15 seconds
+ * inside BUNDLED_PROXY_ANSWER_MS, so the page is told of a change that ran
+ * out of time (`timedOut`, nothing kept) and never of a proxy error while
+ * it commits. 5,000 characters, every one with values moved, took about
+ * 5.5 s on a developer's machine, about 1.2 ms each, so some 30,000 fit;
+ * the test holds 5,000 under a third of the time
+ * (packageUpdateManySheets.e2e.test.ts). A sheet made on the package
+ * waits for it only as long as it runs.
  */
-export const REPLACING_TRANSACTION = { maxWait: 10_000, timeout: SYSTEM_LOCK_WAIT_MS + 120_000 } as const;
+/**
+ * The longest the bundled nginx waits for an answer under /api/
+ * (`proxy_read_timeout 60s` in nginx/locations.conf). An administrator's
+ * change ends well inside it, so the page is answered and never shows a
+ * proxy error while the change carries on and is made
+ * (keepInStep.test.ts holds the two together).
+ */
+export const BUNDLED_PROXY_ANSWER_MS = 60_000;
+
+export const REPLACING_TRANSACTION = { maxWait: 5_000, timeout: 40_000 } as const;
 
 /** Thrown inside the transaction to undo what it wrote when a sheet's record would grow past its limit. */
 class RetiredFull extends Error {

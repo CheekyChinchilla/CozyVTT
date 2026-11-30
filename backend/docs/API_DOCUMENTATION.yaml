@@ -12281,7 +12281,8 @@ paths:
           right now. Nothing was changed. Try again in a moment." and
           change nothing. An enable, a disable or a removal the database
           does not finish in 33 seconds is answered the same way; an update
-          not finished in 123 seconds is answered 409 "Bringing the
+          or restore not finished in 40 seconds (after up to 5 seconds'
+          wait for a connection) is answered 409 "Bringing the
           characters and character templates on this game system to this
           version took longer than the server allows. Nothing was changed."
         schema:

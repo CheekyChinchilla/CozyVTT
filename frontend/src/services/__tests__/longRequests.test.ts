@@ -74,6 +74,28 @@ describe('the Universal VTT import', () => {
   });
 });
 
+describe('a game system package\'s update and restore, and their previews', () => {
+  // The server brings every sheet on the package to the new version in the
+  // request, for up to 45 seconds, inside the proxy's 60. The shared 30
+  // seconds would tell the administrator it failed while it went on and
+  // was made.
+  const file = new File(['{}'], 'package.json', { type: 'application/json' });
+  it.each([
+    ['the preview of a file', 'post', () => api.previewGameSystemPackage(file)],
+    ['an update', 'put', () => api.updateGameSystemPackage('brine-and-bellows', file)],
+    ['the preview of a restore', 'get', () => api.previewGameSystemRestore('brine-and-bellows')],
+    ['a restore', 'post', () => api.restoreGameSystem('brine-and-bellows')],
+  ] as const)('leaves %s to the proxy, which gives it the time the server may take', async (_name, method, call) => {
+    const get = vi.spyOn(client, 'get').mockResolvedValue({ data: { summary: {} } });
+    const post = vi.spyOn(client, 'post').mockResolvedValue({ data: {} });
+    const put = vi.spyOn(client, 'put').mockResolvedValue({ data: {} });
+    await call();
+    expect(proxyTimeoutMs('/api/')).toBeGreaterThanOrEqual(60_000);
+    const config = method === 'get' ? get.mock.calls[0][1] : (method === 'put' ? put : post).mock.calls[0][2];
+    expect(config?.timeout).toBe(0);
+  });
+});
+
 describe('the asset upload', () => {
   // Map pictures, PDFs, token art, avatars and sheet portraits all go through
   // it, up to 50 MB. The shared 30 seconds counted the upload itself, so a
