@@ -21,6 +21,7 @@ const UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 process.env.UPLOAD_DIR = UPLOAD_DIR;
 
 import { importCampaign } from '../campaignImporter';
+import { ImportReport, prepareMap } from '../campaignImportContent';
 import { prepareCampaignExport } from '../campaignExporter';
 import { readPackageFile } from '../installedGameSystems';
 import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
@@ -224,26 +225,70 @@ describe('importing a package campaign where another version is installed', () =
   beforeAll(async () => { await installPackage(PACKAGE, { change: tightened }); });
   afterAll(async () => { await installPackage(PACKAGE); });
 
-  it('keeps the package, names both versions, and writes values the installed version has no place for into notes under the archive\'s labels', async () => {
+  it('keeps the package, names both versions, keeps the values that fit, and writes the rest into notes under the archive\'s labels', async () => {
     const { result, campaign, creatureSystem, creature, template, token } = await imported(archive);
     expect(campaign.gameSystem).toBe(PACKAGE);
     expect(creatureSystem).toBe(PACKAGE);
     expect(result.warnings).toContain(
       `The campaign was exported with version 1.0.0 of its game system "${PACKAGE}", and this server has version 1.1.0, so it was imported on version 1.1.0.`,
     );
-    // Every value is kept: the Knacks table, which 1.1.0 no longer has, by the label the archive's version gave it.
-    const notes = 'Lurks under the pier.\n\nGrit: 60\nKnack: 40\nKnacks: Knack Climb rigging, Value 70';
+    // Grit 60 is past 1.1.0's 50, and 1.1.0 has no Knacks table: both are written out under the labels the archive's version gave them.
+    const notes = 'Lurks under the pier.\n\nGrit: 60\nKnacks: Knack Climb rigging, Value 70';
     for (const statBlock of [creature, template, token]) {
-      expect(statBlock).toMatchObject({ notes });
-      expect(statBlock).not.toHaveProperty('values');
+      expect(statBlock).toMatchObject({ gameSystem: PACKAGE, values: { knack: 40 }, notes });
     }
+    const said = `"${PACKAGE}" as it is installed here has no place for some of its values, so those were written into its notes; the rest were kept.`;
+    expect(result.warnings).toEqual(expect.arrayContaining([
+      `Creature "Harbour eel": ${said}`,
+      `Token template "Harbour eel": ${said}`,
+      'Map "Quay": kept the values of 1 token that its game system as installed here takes, and wrote the rest into its stat block\'s notes.',
+    ]));
     expect(result.skipped).toEqual([]);
   });
 
-  it('writes them as the archive stored them when it carries no system-package.json, so nothing is lost', async () => {
+  it('writes the rest as the archive stored them when it carries no system-package.json, so nothing is lost', async () => {
     const { result, creature } = await imported(await rewritten(archive, { 'system-package.json': null }));
-    expect((creature as { notes: string }).notes).toBe('Lurks under the pier.\n\ngrit: 60\nknack: 40\nknacks: value 70, knack_name Climb rigging');
+    expect(creature).toMatchObject({ gameSystem: PACKAGE, values: { knack: 40 }, notes: 'Lurks under the pier.\n\ngrit: 60\nknacks: value 70, knack_name Climb rigging' });
     expect(result.warnings.some((line) => line.startsWith('The campaign was exported with'))).toBe(false);
+  });
+
+  it('writes out a part the installed version took away when every other value fits, never dropping it', async () => {
+    await installPackage(PACKAGE, { change: (pkg) => {
+      pkg.version = '1.1.0';
+      const creatures = pkg.creatures as { sections: { id: string }[] };
+      creatures.sections = creatures.sections.filter((section) => section.id !== 'knacks');
+    } });
+    try {
+      const { result, creature, template, token } = await imported(archive);
+      for (const statBlock of [creature, template, token]) {
+        expect(statBlock).toMatchObject({ gameSystem: PACKAGE, values: { grit: 60, knack: 40 }, notes: 'Lurks under the pier.\n\nKnacks: Knack Climb rigging, Value 70' });
+      }
+      expect(result.warnings).toContain(`Creature "Harbour eel": "${PACKAGE}" as it is installed here has no place for some of its values, so those were written into its notes; the rest were kept.`);
+    } finally {
+      await installPackage(PACKAGE, { change: tightened });
+    }
+  });
+
+  it('writes out a column the installed version took away from a table, keeping the rest of each row', async () => {
+    await installPackage(PACKAGE, { change: (pkg) => {
+      pkg.version = '1.1.0';
+      const creatures = pkg.creatures as { sections: { id: string; columns?: { id: string }[]; rowRoll?: unknown }[] };
+      const knacks = creatures.sections.find((section) => section.id === 'knacks');
+      if (knacks) {
+        knacks.columns = knacks.columns?.filter((column) => column.id !== 'value');
+        delete knacks.rowRoll;
+      }
+    } });
+    try {
+      const { creature } = await imported(archive);
+      expect(creature).toMatchObject({
+        gameSystem: PACKAGE,
+        values: { grit: 60, knack: 40, knacks: [{ id: 'row-a', knack_name: 'Climb rigging' }] },
+        notes: 'Lurks under the pier.\n\nKnacks: Value 70',
+      });
+    } finally {
+      await installPackage(PACKAGE, { change: tightened });
+    }
   });
 
   it('says a different copy of the same version is one', async () => {
@@ -257,6 +302,42 @@ describe('importing a package campaign where another version is installed', () =
     } finally {
       await installPackage(PACKAGE, { change: tightened });
     }
+  });
+});
+
+describe('what the report says of a token whose values went into its traits', () => {
+  beforeAll(async () => { await installPackage(PACKAGE, { change: tightened }); });
+  afterAll(async () => { await installPackage(PACKAGE); });
+
+  const carried = () => packageOf(PACKAGE).definition;
+  const rows = Array.from({ length: 50 }, (_, n) => ({ id: `row-${n}`, knack_name: `${'k'.repeat(150)} ${n}`, value: 70 }));
+  const tokenOf = (statBlock: unknown) => ({
+    id: randomUUID(), name: 'Harbour eel', imageUrl: '', position: { x: 2, y: 2 }, size: { width: 1, height: 1 },
+    layer: 'token', visible: true, type: 'npc', displayMode: 'pog', statBlock,
+  });
+  const mapWith = (statBlock: unknown, report: ImportReport) => prepareMap(
+    { name: 'Quay', width: 20, height: 20, gridSize: 50, feetPerSquare: 5, tokens: [tokenOf(statBlock)] },
+    { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report, carriedPackage: carried() },
+  );
+
+  it('says the rest went into its notes and traits', () => {
+    const report = new ImportReport();
+    const map = mapWith({ ...eelBlock(), values: { knack: 40, knacks: rows } }, report);
+    const statBlock = (map?.data.tokens as { statBlock: { traits?: unknown[]; values?: unknown } }[])[0].statBlock;
+    expect(statBlock.values).toEqual({ knack: 40 });
+    expect(statBlock.traits?.length).toBeGreaterThan(0);
+    expect(report.result().warnings).toContain(
+      'Map "Quay": kept the values of 1 token that its game system as installed here takes, and wrote the rest into its stat block\'s notes and traits.',
+    );
+  });
+
+  it('says so when the stat block could not hold them all', () => {
+    const report = new ImportReport();
+    const traits = Array.from({ length: 50 }, (_, n) => ({ name: `Habit ${n}`, description: 'Hums.' }));
+    mapWith({ ...eelBlock(), traits, values: { knack: 40, knacks: rows } }, report);
+    expect(report.result().warnings).toContain(
+      'Map "Quay": kept the values of 1 token that its game system as installed here takes, and wrote the rest into its stat block\'s notes, as far as the stat block holds them.',
+    );
   });
 });
 

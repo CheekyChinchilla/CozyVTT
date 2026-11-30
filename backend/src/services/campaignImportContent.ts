@@ -219,7 +219,7 @@ function storedValuesAsText(values: Record<string, unknown>, limit: number): str
  * whether they went on into its traits, and whether the stat block could
  * not hold them all.
  */
-type ValuesAsText = ({ kind: 'notInstalled' | 'doNotFit'; system: string } | { kind: 'noPlace' }) & { inTraits: boolean; cut: boolean };
+type ValuesAsText = ({ kind: 'notInstalled' | 'doNotFit' | 'partlyKept'; system: string } | { kind: 'noPlace' }) & { inTraits: boolean; cut: boolean };
 
 /**
  * Values as lines of text under the labels of `definition`, the version of
@@ -252,18 +252,85 @@ export function statBlockWithValuesAsText(statBlock: Record<string, unknown>, ca
   const label = statBlock.gameSystem;
   const values = isRecord(statBlock.values) ? statBlock.values : {};
   const builtIn = label === undefined || isSupportedGameSystem(normaliseGameSystem(label) ?? label);
-  const text = carried !== null && carried.id === label && carried.creatures !== undefined
-    ? labelledValuesAsText(carried, label, values)
-    : storedValuesAsText(values, MAX_STAT_BLOCK_LENGTH);
   const { values: _values, gameSystem: _label, ...rest } = statBlock;
-  const before = Array.isArray(rest.traits) ? rest.traits.length : 0;
-  const written = statBlockWithText({ ...rest, ...(builtIn && label !== undefined ? { gameSystem: label } : {}) }, text);
-  const after = written.statBlock.traits;
-  const where = { inTraits: Array.isArray(after) && after.length > before, cut: written.cut };
+  const { written, where } = withValuesText({ ...rest, ...(builtIn && label !== undefined ? { gameSystem: label } : {}) }, label, values, carried);
   const why: ValuesAsText = builtIn || typeof label !== 'string'
     ? { kind: 'noPlace', ...where }
     : { kind: heldPackage(label) === undefined ? 'notInstalled' : 'doNotFit', system: label, ...where };
-  return { statBlock: written.statBlock, why };
+  return { statBlock: written, why };
+}
+
+/**
+ * `statBlock` with `values` written in as text (statBlockWithText): under
+ * the labels of `carried` where the stat block's `label` names it and it
+ * describes creatures, and by their stored keys otherwise. `where` says
+ * whether the text went on into traits, and whether any was cut.
+ */
+function withValuesText(
+  statBlock: Record<string, unknown>,
+  label: unknown,
+  values: Record<string, unknown>,
+  carried: SystemPackage | null
+): { written: Record<string, unknown>; where: { inTraits: boolean; cut: boolean } } {
+  const text = carried !== null && carried.id === label && carried.creatures !== undefined
+    ? labelledValuesAsText(carried, label, values)
+    : storedValuesAsText(values, MAX_STAT_BLOCK_LENGTH);
+  const before = Array.isArray(statBlock.traits) ? statBlock.traits.length : 0;
+  const written = statBlockWithText(statBlock, text);
+  const after = written.statBlock.traits;
+  return { written: written.statBlock, where: { inTraits: Array.isArray(after) && after.length > before, cut: written.cut } };
+}
+
+/**
+ * What of `raw` the parse that gave `parsed` left out: a key it dropped,
+ * whole; of a row, a cell it dropped, with the row's id; of a value kept,
+ * nothing (a text cut to its limit is kept). Undefined when nothing was
+ * left out. Rows are matched by their place, as a parse keeps them.
+ */
+function leftOut(raw: unknown, parsed: unknown): unknown {
+  if (parsed === undefined) return raw;
+  if (Array.isArray(raw) && Array.isArray(parsed)) {
+    const rows = raw.slice(0, parsed.length).flatMap((row: unknown, at) => {
+      const left = leftOut(row, parsed[at]);
+      if (left === undefined) return [];
+      return [isRecord(row) && isRecord(left) && own(row, 'id') ? Object.fromEntries([['id', row.id], ...Object.entries(left)]) : left];
+    });
+    return rows.length > 0 ? rows : undefined;
+  }
+  if (isRecord(raw) && isRecord(parsed)) {
+    const entries = Object.entries(raw).flatMap(([key, value]): [string, unknown][] => {
+      const left = own(parsed, key) ? leftOut(value, parsed[key]) : value;
+      return left === undefined ? [] : [[key, left]];
+    });
+    return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * A stat block's values held, part by part, to the values schema of the
+ * package installed here: what each part keeps (cut to its limits, as an
+ * import cuts text), and what the version installed here has no place
+ * for: a part it took away, a value it refuses, a column or row a table
+ * no longer has. `cut` is true when a kept value was cut.
+ */
+function valuesSplit(values: Record<string, unknown>, schema: z.ZodType): { kept: Record<string, unknown>; left: Record<string, unknown>; cut: boolean } {
+  const kept: [string, unknown][] = [];
+  const left: [string, unknown][] = [];
+  let cut = false;
+  for (const [key, value] of Object.entries(values)) {
+    const one = fitToSchema(schema, Object.fromEntries([[key, value]]));
+    const parsed = one.ok && isRecord(one.value) && own(one.value, key) ? one.value[key] : undefined;
+    if (parsed === undefined) {
+      left.push([key, value]);
+      continue;
+    }
+    if (one.ok && one.cut.length > 0) cut = true;
+    kept.push([key, parsed]);
+    const rest = leftOut(value, parsed);
+    if (rest !== undefined) left.push([key, rest]);
+  }
+  return { kept: Object.fromEntries(kept), left: Object.fromEntries(left), cut };
 }
 
 /** What the report says of an item whose stat block's values were written into its notes. */
@@ -274,19 +341,27 @@ function valuesAsTextSentence(why: ValuesAsText): string {
       return `"${label(why.system, '')}", the game system its stat block names, is not installed here, so its stat block names none and its values were written into ${into}.`;
     case 'doNotFit':
       return `its values do not fit "${label(why.system, '')}" as it is installed here, so its stat block names no game system and its values were written into ${into}.`;
+    case 'partlyKept':
+      return `"${label(why.system, '')}" as it is installed here has no place for some of its values, so those were written into ${into}; the rest were kept.`;
     case 'noPlace':
       return `its stat block held values its game system has no place for, so they were written into ${into}.`;
   }
 }
 
 /**
- * `raw` held to `schema`, as fitToSchema holds it; when its stat block's
- * values are what it fails on (the first issue is under `statBlock.values`,
- * or the stat block names a package not installed here), again with them
- * written into its notes (statBlockWithValuesAsText). Any other failure is
- * answered as it is. `why` says why the values were written, when they were.
+ * `raw` held to `schema`, as fitToSchema holds it. A stat block labelled
+ * with a package installed here with creatures has its values held to that
+ * version part by part first (valuesSplit), since the values schema drops
+ * what it does not name: the values it keeps stay, and only what it has no
+ * place for is written into the notes and traits, the label kept. When it
+ * keeps none, or the stat block names a package not installed here, or
+ * fails on its values otherwise, every value is written into the notes
+ * (statBlockWithValuesAsText). Any other failure is answered as it is.
+ * `why` says why values were written, when they were.
  */
 function fitWithValues<T>(schema: z.ZodType<T>, raw: unknown, carried: SystemPackage | null): { fitted: Fitted<T>; why: ValuesAsText | null } {
+  const partly = fitKeepingValues(schema, raw, carried);
+  if (partly !== null) return partly;
   const fitted = fitToSchema(schema, raw);
   if (fitted.ok || fitted.issue.path[0] !== 'statBlock' || !isRecord(raw)) return { fitted, why: null };
   const statBlock = raw.statBlock;
@@ -297,6 +372,27 @@ function fitWithValues<T>(schema: z.ZodType<T>, raw: unknown, carried: SystemPac
   const asText = statBlockWithValuesAsText(statBlock, carried);
   const again = fitToSchema(schema, { ...raw, statBlock: asText.statBlock });
   return again.ok ? { fitted: again, why: asText.why } : { fitted, why: null };
+}
+
+/**
+ * `raw` with the values of its stat block that the package installed here
+ * keeps (valuesSplit) kept, and the rest written into its notes and traits
+ * under the labels of `carried`; null when its stat block names no package
+ * installed here with creatures, all its values fit, or none does (all are
+ * then written, by fitWithValues).
+ */
+function fitKeepingValues<T>(schema: z.ZodType<T>, raw: unknown, carried: SystemPackage | null): { fitted: Fitted<T>; why: ValuesAsText } | null {
+  if (!isRecord(raw) || !isRecord(raw.statBlock) || !isRecord(raw.statBlock.values)) return null;
+  const statBlock = raw.statBlock;
+  const label = statBlock.gameSystem;
+  const valuesSchema = typeof label === 'string' ? heldPackage(label)?.entry.creatures?.valuesSchema : undefined;
+  if (typeof label !== 'string' || valuesSchema === undefined) return null;
+  const { kept, left, cut } = valuesSplit(raw.statBlock.values, valuesSchema);
+  if (Object.keys(left).length === 0 || Object.keys(kept).length === 0) return null;
+  const { written, where } = withValuesText({ ...statBlock, values: kept }, label, left, carried);
+  const again = fitToSchema(schema, { ...raw, statBlock: written });
+  if (!again.ok) return null;
+  return { fitted: cut ? { ...again, cut: [...again.cut, ['statBlock', 'values']] } : again, why: { kind: 'partlyKept', system: label, ...where } };
 }
 
 // ── Maps ────────────────────────────────────────────────────────────────────
@@ -419,6 +515,22 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
   };
 }
 
+/** How many tokens had values written as text for one reason, and whether any went on into traits or was cut. */
+interface WrittenTokens {
+  tokens: number;
+  inTraits: boolean;
+  cut: boolean;
+}
+
+const wroteNone = (): WrittenTokens => ({ tokens: 0, inTraits: false, cut: false });
+
+/** Where tokens' values were written, in the words of a map's line: "its stat block's notes and traits, as far as the stat block holds them". */
+function tokenNotes({ tokens, inTraits, cut }: WrittenTokens): string {
+  const one = tokens === 1;
+  const whose = one ? 'its stat block\'s' : 'their stat blocks\'';
+  return `${whose} notes${inTraits ? ' and traits' : ''}${cut ? `, as far as ${one ? 'the stat block holds' : 'the stat blocks hold'} them` : ''}`;
+}
+
 /** A map's tokens, each held to what the token routes store. */
 function prepareTokens(
   raw: unknown,
@@ -445,13 +557,19 @@ function prepareTokens(
     );
   }
 
-  const tally = { names: 0, notes: 0, statBlocks: 0, statBlocksDropped: 0, valuesAsText: 0, valuesNoPlace: 0, moved: 0, pictures: 0 };
+  const tally = { names: 0, notes: 0, statBlocks: 0, statBlocksDropped: 0, moved: 0, pictures: 0 };
+  // Tokens whose values were written as text, by why, and whether any went on into traits or was cut.
+  const written = { asText: wroteNone(), noPlace: wroteNone(), partly: wroteNone() };
   const tokens: PlacedToken[] = [];
   for (const entry of listed) {
     const fit = fitWithValues(ImportTokenSchema, entry, ctx.carriedPackage ?? null);
     let fitted = fit.fitted;
-    if (fit.why?.kind === 'noPlace') tally.valuesNoPlace++;
-    else if (fit.why !== null) tally.valuesAsText++;
+    if (fit.why !== null) {
+      const into = written[fit.why.kind === 'noPlace' ? 'noPlace' : fit.why.kind === 'partlyKept' ? 'partly' : 'asText'];
+      into.tokens++;
+      into.inTraits ||= fit.why.inTraits;
+      into.cut ||= fit.why.cut;
+    }
     // A stat block that cannot be made to fit costs the token only it.
     if (!fitted.ok && fitted.issue.path[0] === 'statBlock' && entry !== null && typeof entry === 'object') {
       fitted = fitToSchema(ImportTokenSchema, { ...entry, statBlock: null });
@@ -499,13 +617,17 @@ function prepareTokens(
   if (tally.statBlocksDropped) {
     say(`left the stat block off ${count(tally.statBlocksDropped, 'token')}, which the app cannot store; ${tally.statBlocksDropped === 1 ? 'the token was' : 'the tokens were'} kept.`);
   }
-  if (tally.valuesAsText) {
-    const one = tally.valuesAsText === 1;
-    say(`wrote the values of ${count(tally.valuesAsText, 'token')} into ${one ? 'its stat block\'s' : 'their stat blocks\''} notes, as ${one ? 'its' : 'their'} game system is not installed here or the values do not fit it; ${one ? 'that stat block names' : 'those stat blocks name'} no game system.`);
+  if (written.asText.tokens) {
+    const one = written.asText.tokens === 1;
+    say(`wrote the values of ${count(written.asText.tokens, 'token')} into ${tokenNotes(written.asText)}, as ${one ? 'its' : 'their'} game system is not installed here or the values do not fit it; ${one ? 'that stat block names' : 'those stat blocks name'} no game system.`);
   }
-  if (tally.valuesNoPlace) {
-    const one = tally.valuesNoPlace === 1;
-    say(`wrote the values of ${count(tally.valuesNoPlace, 'token')} into ${one ? 'its stat block\'s' : 'their stat blocks\''} notes, as ${one ? 'its' : 'their'} game system has no place for them.`);
+  if (written.noPlace.tokens) {
+    const one = written.noPlace.tokens === 1;
+    say(`wrote the values of ${count(written.noPlace.tokens, 'token')} into ${tokenNotes(written.noPlace)}, as ${one ? 'its' : 'their'} game system has no place for them.`);
+  }
+  if (written.partly.tokens) {
+    const one = written.partly.tokens === 1;
+    say(`kept the values of ${count(written.partly.tokens, 'token')} that ${one ? 'its' : 'their'} game system as installed here takes, and wrote the rest into ${tokenNotes(written.partly)}.`);
   }
   if (tally.moved) say(`moved ${count(tally.moved, 'token')} onto whole squares inside the map.`);
   if (tally.pictures) {

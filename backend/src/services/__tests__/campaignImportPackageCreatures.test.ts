@@ -3,7 +3,8 @@
  * a creature, a token template and a token whose stat block names the
  * package. Imported where the package is installed and its values fit,
  * each keeps its label and values, and the creature keeps the package as
- * its game system in a campaign on it. Otherwise it arrives with no game
+ * its game system in a campaign on it. Where some fit, those stay and the
+ * rest are written into its notes. Otherwise it arrives with no game
  * system, its values written into its stat block's notes, and a line in
  * the report: by the labels of the package the archive carries for its
  * campaign, and as each stored key and value without one. A campaign on a
@@ -169,12 +170,15 @@ describe('a campaign archive with package creatures whose values the installed p
   });
   afterAll(async () => { await installPackage(PACKAGE); });
 
-  it('imports each with no game system, its values written into its notes under the labels of the package the archive carries', async () => {
+  it('keeps the values that fit, and writes the one that does not into its notes under the labels of the package the archive carries', async () => {
     const { result, creature } = await imported();
-    expect(creature).toMatchObject({ notes: 'Lurks under the pier.\n\nGrit: 60\nKnack: 40\nKnacks: Knack Climb rigging, Value 70' });
-    expect(creature).not.toHaveProperty('gameSystem');
+    expect(creature).toMatchObject({
+      gameSystem: PACKAGE,
+      values: { knack: 40, knacks: [{ id: 'row-a', knack_name: 'Climb rigging', value: 70 }] },
+      notes: 'Lurks under the pier.\n\nGrit: 60',
+    });
     expect(result.warnings).toContain(
-      `Creature "Harbour eel": its values do not fit "${PACKAGE}" as it is installed here, so its stat block names no game system and its values were written into its notes.`,
+      `Creature "Harbour eel": "${PACKAGE}" as it is installed here has no place for some of its values, so those were written into its notes; the rest were kept.`,
     );
   });
 });
@@ -218,7 +222,7 @@ describe('what the report says, and what is converted', () => {
     ]);
   });
 
-  it('a creature of the campaign\'s own package keeps it as its game system when its values do not fit, with one line', async () => {
+  it('a creature of the campaign\'s own package keeps it as its game system when none of its values fit, with one line', async () => {
     await installPackage(PACKAGE, {
       change: (pkg) => {
         const creatures = pkg.creatures as { sections: { fields?: { id: string; max?: number }[] }[] };
@@ -228,7 +232,7 @@ describe('what the report says, and what is converted', () => {
     });
     try {
       const report = new ImportReport();
-      const row = prepareCreature({ name: 'Harbour eel', gameSystem: PACKAGE, statBlock: eelBlock() }, context(report, PACKAGE));
+      const row = prepareCreature({ name: 'Harbour eel', gameSystem: PACKAGE, statBlock: eelBlock({ values: { grit: 60 } }) }, context(report, PACKAGE));
       expect(row?.gameSystem).toBe(PACKAGE);
       expect(row?.statBlock).not.toHaveProperty('gameSystem');
       expect(report.result().warnings).toEqual([

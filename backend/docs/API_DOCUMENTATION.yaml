@@ -10713,9 +10713,13 @@ paths:
         archive's file is another version or copy, `warnings` names both
         (`The campaign was exported with version 1.0.0 of its game system
         "harbour-tales", and this server has version 1.1.0, so it was
-        imported on version 1.1.0.`). A stat block whose `values` this
-        version refuses has them written into its `notes` under the labels
-        of the archive's file, or by their stored keys without one. A
+        imported on version 1.1.0.`). A stat block's `values` are held to
+        this version part by part: those it keeps stay, with the label, and
+        a part it does not name, a value it refuses, or a table's column or
+        fixed row it no longer has is written into the `notes`, and past
+        them into `traits`, under the labels of the archive's file, or by
+        their stored keys without one; with none kept, all are written so
+        and the label goes. A
         package not installed, or disabled, refuses the import with 400 and
         writes nothing (`This campaign is for the game system package
         "harbour-tales", version 1.0.0, which is not installed on this
