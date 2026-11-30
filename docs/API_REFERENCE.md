@@ -831,6 +831,8 @@ A character that had the value of an unreleased game system before 1.7.0 now has
 
 Send `updatedAt` exactly as `GET /api/characters/:id` gave it, and the save is refused with **409 Conflict** if the character has changed since (another save, or hit points changed at the table). Nothing is written; load the character again and make the change on the new version. Leave `updatedAt` out and the save is made whatever changed in between. A successful save returns the character with its new `updatedAt`.
 
+Send `gameSystem` as the sheet was loaded, and for a character on an installed game system `systemChecksum`, the `checksum` `GET /api/game-systems` lists it by, and a sheet loaded before an administrator removed or updated the system is refused with **409 Conflict**, `code` `GAME_SYSTEM_CHANGED`, before `updatedAt` is compared: removing a system turns its characters into Flexible sheets, and an update may take away a field the sheet still holds. Nothing is written; load the character again. A `gameSystem` the character was never on answers `400`, since a character keeps the system it was made with.
+
 **Request:**
 ```json
 {
@@ -1025,7 +1027,10 @@ Accepts `name`, `description`, `tokenImageUrl`, `data`. An empty body returns
 `400`. `gameSystem` is fixed at creation, as it is for a character — the sheet
 data is only meaningful against the system it was built for. A template that
 had the value of an unreleased game system before 1.7.0 now has no game system;
-its `data` is checked against the Flexible sheet layout.
+its `data` is checked against the Flexible sheet layout. `gameSystem` and
+`systemChecksum` may be sent with a save as for a character, with the same
+answers: `409` `GAME_SYSTEM_CHANGED` for a sheet loaded before its system was
+removed or updated, and `400` for a system the template was never on.
 
 Send `updatedAt` exactly as `GET /api/character-templates/:id` gave it, and the
 save is refused with **409 Conflict** (`code` `TEMPLATE_CHANGED`) if the

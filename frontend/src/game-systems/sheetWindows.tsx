@@ -21,6 +21,7 @@ import { FlexibleCharacterSheetEdit } from '@/components/character-sheets/flexib
 import { PackageSheetView } from '@/components/character-sheets/package/PackageSheetView';
 import { PackageSheetEditor } from '@/components/character-sheets/package/PackageSheetEditor';
 import type { DiscardRetired } from '@/components/character-sheets/package/RetiredValues';
+import type { SheetSave } from '@/components/character-sheets/types';
 import type { SystemEntry } from './entry';
 
 type FifthEditionViewProps = ComponentProps<typeof FifthEditionCharacterView>;
@@ -51,8 +52,10 @@ export interface SheetViewProps {
 /** What the window a character is edited in hands a sheet. */
 export type SheetEditorProps = Pick<
   ComponentProps<typeof FlexibleCharacterSheetEdit>,
-  'character' | 'onSave' | 'onCancel' | 'onDirtyChange' | 'onDone'
+  'character' | 'onCancel' | 'onDirtyChange' | 'onDone'
 > & {
+  /** Saves the sheet; a package's names the checksum of the definition it was drawn with. */
+  onSave: SheetSave;
   /** Whether the editor is the GM of the character's campaign, from the campaign role; a package's sheet reads it. */
   readerIsGm: boolean;
   /** As SheetViewProps' onDiscardRetired. */

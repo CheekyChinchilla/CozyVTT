@@ -9,11 +9,15 @@
  * Nothing is saved until they press Save my changes; Keep editing leaves the
  * editor as it was, still unsaved.
  *
+ * A newest version on another game system, as the removal of an installed
+ * package converts its sheets to Flexible ones, is not carried onto: the
+ * editor says so in a plain line and saves nothing.
+ *
  * The editor that opens over a sheet, the full-page Character Editor and Edit
  * Template use `useStaleSaveReapply`, so they behave the same way.
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 import type { CharacterData } from '@/types';
@@ -26,7 +30,7 @@ import {
   type Reapplied,
   type SheetKeys,
 } from '@/utils/reapplyEdits';
-import { isStaleCharacterSave } from '@/utils/staleCharacter';
+import { isOutdatedSave } from '@/utils/staleCharacter';
 
 /** What was saved: a character, or a template's sheet. */
 export type StaleSaveSubject = 'character' | 'template';
@@ -174,10 +178,36 @@ export function StaleSaveDialog({
   );
 }
 
-/** A stored character or template: its sheet, and the version it is. */
+/** Said in place of carrying changes over when the newest version is on another game system. */
+function SystemChangedDialog({ subject = 'character', onKeepEditing }: { subject?: StaleSaveSubject; onKeepEditing: () => void }) {
+  return (
+    <Modal
+      open
+      onClose={onKeepEditing}
+      title="This sheet's game system has changed"
+      icon={RefreshCw}
+      size="md"
+      layer="overlay"
+      footer={
+        <Button type="button" variant="secondary" onClick={onKeepEditing}>
+          Keep editing
+        </Button>
+      }
+    >
+      <p className="text-sm text-ink-secondary">
+        The game system of this {subject} was removed or changed after you opened it, so your changes cannot be carried
+        onto its sheet. Nothing you typed has been saved. Copy anything you want to keep, then close the editor and open
+        the {subject} again.
+      </p>
+    </Modal>
+  );
+}
+
+/** A stored character or template: its sheet, the version it is, and the game system it is on. */
 interface Versioned {
   data: unknown;
   updatedAt: string;
+  gameSystem: string | null;
 }
 
 export interface StaleSaveRequest<T extends Versioned> {
@@ -189,6 +219,8 @@ export interface StaleSaveRequest<T extends Versioned> {
   withNewPicture: boolean;
   /** What is being saved, for the dialog's wording. A character when left out. */
   subject?: StaleSaveSubject;
+  /** The game system the editor's sheet was drawn on: a newest version on another is not carried onto. */
+  gameSystem: string | null;
   /**
    * What the sheet calls its places, for a sheet whose keys are not words a
    * player reads: an installed package's (packagePathLabels). Each change is
@@ -204,23 +236,32 @@ export interface StaleSaveRequest<T extends Versioned> {
   fetchLatest: () => Promise<T>;
   /** Told about each newer version fetched, so the host can show it elsewhere. */
   onLatest?: (latest: T) => void;
-  /** Saves `data` as made from the version stored at `updatedAt`. */
-  save: (data: CharacterData, updatedAt: string) => Promise<T>;
+  /**
+   * Saves `data` as made from the version stored at `updatedAt`, naming the
+   * version of the game system its keys were judged by where the system
+   * said (SheetKeys' `version`, an installed package's checksum).
+   */
+  save: (data: CharacterData, updatedAt: string, systemVersion: string | undefined) => Promise<T>;
 }
 
-interface Question {
-  result: Reapplied<CharacterData>;
-  withNewPicture: boolean;
-  subject?: StaleSaveSubject;
-  labels?: PathLabel;
-  answer: (keepMine: boolean[] | null) => void;
-}
+type Question =
+  | {
+      kind: 'carryOver';
+      result: Reapplied<CharacterData>;
+      withNewPicture: boolean;
+      subject?: StaleSaveSubject;
+      labels?: PathLabel;
+      answer: (keepMine: boolean[] | null) => void;
+    }
+  | { kind: 'systemChanged'; subject?: StaleSaveSubject; answer: () => void };
 
 /**
- * Handles a stale save for an editor host. `reapply` resolves with the stored
- * character or template once the user has confirmed and the save has gone
- * through, or with null when they chose to keep editing. A save refused as
- * stale again, because it changed once more meanwhile, starts over from the
+ * Handles a stale save for an editor host, or one refused because the
+ * sheet's game system changed since it was drawn. `reapply` resolves with
+ * the stored character or template once the user has confirmed and the
+ * save has gone through, or with null when they chose to keep editing or
+ * the newest version is on another game system. A save refused as stale
+ * again, because it changed once more meanwhile, starts over from the
  * version that was just shown. Any other failure is thrown, for the host to report.
  */
 export function useStaleSaveReapply() {
@@ -231,10 +272,25 @@ export function useStaleSaveReapply() {
     let edited = request.edited;
     for (;;) {
       const latest = await request.fetchLatest();
+      if (latest.gameSystem !== request.gameSystem) {
+        await new Promise<void>((resolve) => {
+          setQuestion({
+            kind: 'systemChanged',
+            subject: request.subject,
+            answer: () => {
+              setQuestion(null);
+              resolve();
+            },
+          });
+        });
+        return null;
+      }
       request.onLatest?.(latest);
-      const result = reapplyEdits(opened, edited, latest.data as CharacterData, await request.sheetKeys?.(latest.data));
+      const keys = await request.sheetKeys?.(latest.data);
+      const result = reapplyEdits(opened, edited, latest.data as CharacterData, keys);
       const keepMine = await new Promise<boolean[] | null>((resolve) => {
         setQuestion({
+          kind: 'carryOver',
           result,
           withNewPicture: request.withNewPicture,
           subject: request.subject,
@@ -249,25 +305,30 @@ export function useStaleSaveReapply() {
 
       const merged = withChoices(result, keepMine);
       try {
-        return await request.save(merged, latest.updatedAt);
+        return await request.save(merged, latest.updatedAt, keys?.version);
       } catch (error) {
-        if (!isStaleCharacterSave(error)) throw error;
+        if (!isOutdatedSave(error)) throw error;
         opened = latest.data as CharacterData;
         edited = merged;
       }
     }
   }, []);
 
-  const dialog = question ? (
-    <StaleSaveDialog
-      result={question.result}
-      withNewPicture={question.withNewPicture}
-      subject={question.subject}
-      labels={question.labels}
-      onSave={(keepMine) => question.answer(keepMine)}
-      onKeepEditing={() => question.answer(null)}
-    />
-  ) : null;
+  let dialog: ReactNode = null;
+  if (question?.kind === 'carryOver') {
+    dialog = (
+      <StaleSaveDialog
+        result={question.result}
+        withNewPicture={question.withNewPicture}
+        subject={question.subject}
+        labels={question.labels}
+        onSave={(keepMine) => question.answer(keepMine)}
+        onKeepEditing={() => question.answer(null)}
+      />
+    );
+  } else if (question?.kind === 'systemChanged') {
+    dialog = <SystemChangedDialog subject={question.subject} onKeepEditing={question.answer} />;
+  }
 
   return { reapply, dialog, asking: question !== null };
 }

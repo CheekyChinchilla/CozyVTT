@@ -658,6 +658,11 @@ function storedRecord(stored: unknown): ConvertedRecord | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
+/** The id of the package a stored Flexible sheet was converted from when it was removed; null for any other sheet. */
+export function convertedFrom(stored: unknown): string | null {
+  return storedRecord(stored)?.gameSystem ?? null;
+}
+
 /** A Flexible sheet as a new character or template takes it from a request: with no record, which only a conversion writes. */
 export function flexibleWithoutRecord<T>(sheet: T): T {
   if (!isRecord(sheet) || !Object.prototype.hasOwnProperty.call(sheet, RECORD_KEY)) return sheet;

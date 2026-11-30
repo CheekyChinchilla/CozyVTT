@@ -1288,6 +1288,13 @@ export interface UpdateCharacterRequest {
    * save with 409 if the character has changed since.
    */
   updatedAt?: string;
+  /**
+   * The game system the sheet was drawn on, and for an installed package the
+   * checksum of the definition it was drawn with. The server refuses the save
+   * with 409 GAME_SYSTEM_CHANGED if the package was removed or updated since.
+   */
+  gameSystem?: SystemId | null;
+  systemChecksum?: string;
 }
 
 // Map

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
 import { heldPackage } from '../game-systems/registry';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
+import { PACKAGE_CHECKSUM_PATTERN, PACKAGE_ID_PATTERN } from './game-systems/sheetLimits';
 
 /**
  * A game system CozyVTT ships, by its value or by the value an older
@@ -35,3 +36,23 @@ export const GameSystemSchema = z.preprocess(
     .string({ error: GAME_SYSTEM_NOT_SUPPORTED })
     .refine((value) => isSupportedGameSystem(value) || heldPackage(value) !== undefined, { error: GAME_SYSTEM_NOT_SUPPORTED }),
 );
+
+/**
+ * The game system a save of a character or a character template names as
+ * the one its sheet was drawn on: one CozyVTT ships, or any value a
+ * package's id can be, held or not. A page that opened the sheet before an
+ * administrator removed its package names a package the registry no longer
+ * holds, and the route answers that save as one made before the change.
+ * Anything else is refused with GAME_SYSTEM_NOT_SUPPORTED.
+ */
+export const SavedOnGameSystemSchema = z.preprocess(
+  (value) => normaliseGameSystem(value) ?? value,
+  z
+    .string({ error: GAME_SYSTEM_NOT_SUPPORTED })
+    .refine((value) => isSupportedGameSystem(value) || PACKAGE_ID_PATTERN.test(value), { error: GAME_SYSTEM_NOT_SUPPORTED }),
+);
+
+/** The checksum of the package definition a save's sheet was drawn with, as GET /api/game-systems lists it. */
+export const DrawnWithChecksumSchema = z
+  .string()
+  .regex(PACKAGE_CHECKSUM_PATTERN, 'systemChecksum must be the checksum GET /api/game-systems lists the package by');

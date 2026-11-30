@@ -7,7 +7,7 @@
 // ============================================
 
 import { z } from 'zod';
-import { GameSystemSchema } from './gameSystem';
+import { DrawnWithChecksumSchema, GameSystemSchema, SavedOnGameSystemSchema } from './gameSystem';
 
 /** POST /api/character-templates */
 export const CreateCharacterTemplateSchema = z.object({
@@ -22,6 +22,9 @@ export const CreateCharacterTemplateSchema = z.object({
   gameSystem: GameSystemSchema.nullish(),
 });
 
+/** What a save sends to be checked against, which changes nothing of the template by itself. */
+const SAVE_GUARDS: ReadonlySet<string> = new Set(['updatedAt', 'gameSystem', 'systemChecksum']);
+
 /** PUT /api/character-templates/:id */
 export const UpdateCharacterTemplateSchema = z
   .object({
@@ -34,12 +37,16 @@ export const UpdateCharacterTemplateSchema = z
     description: z.string().trim().max(2000).nullish(),
     data: z.any().optional(),
     tokenImageUrl: z.string().max(500).nullish(),
+    // The game system the sheet was drawn on, and for a package the checksum
+    // of the definition it was drawn with, as a character's save sends them.
+    gameSystem: SavedOnGameSystemSchema.nullish(),
+    systemChecksum: DrawnWithChecksumSchema.optional(),
     // The template's `updatedAt` as the caller loaded it. When sent, the save
     // is refused with 409 if the template has changed since; left out, the
     // save goes ahead whatever happened in between.
     updatedAt: z.iso.datetime({ message: 'updatedAt must be the ISO timestamp the template was loaded with' }).optional(),
   })
-  .refine((obj) => Object.keys(obj).some((key) => key !== 'updatedAt'), {
+  .refine((obj) => Object.keys(obj).some((key) => !SAVE_GUARDS.has(key)), {
     message: 'At least one field must be provided',
   });
 

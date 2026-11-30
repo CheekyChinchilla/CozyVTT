@@ -5495,8 +5495,25 @@ paths:
                 gameSystem:
                   type: string
                   nullable: true
-                  deprecated: true
-                  description: One of `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, or the id of an installed game system package. Optional. If sent it must equal the character's current gameSystem (null for a flexible character), or the request answers 400. It is never written.
+                  description: >-
+                    The game system the sheet was drawn on: one of
+                    `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, null for a
+                    Flexible character, or a package's id, installed or not.
+                    Optional. The package a Flexible character was converted
+                    from when that package was removed (its
+                    `data.converted.gameSystem`) answers 409
+                    `GAME_SYSTEM_CHANGED`; any other system than the
+                    character's answers 400, since a character keeps its
+                    system. It is never written.
+                systemChecksum:
+                  type: string
+                  pattern: '^[0-9a-f]{64}$'
+                  description: >-
+                    The `checksum` `GET /api/game-systems` lists the character's
+                    installed game system package by, as the sheet was drawn
+                    with it. Optional, and read only with `data` on a package
+                    character: another checksum, as after an administrator
+                    updated the package, answers 409 `GAME_SYSTEM_CHANGED`.
                 updatedAt:
                   type: string
                   format: date-time
@@ -5517,10 +5534,12 @@ paths:
         '400':
           description: >-
             The body fails its shape check (`name` empty or over 200
-            characters, an unknown `gameSystem`, an `updatedAt` that is not a
-            UTC ISO timestamp ending in `Z`), answered with `message` alone;
-            `gameSystem` differs from the character's, answered with `error:
-            Bad Request`; or `data` does not match the game system's sheet
+            characters, a `gameSystem` no system or package id can be, a
+            `systemChecksum` that is not 64 lowercase hex digits, an
+            `updatedAt` that is not a UTC ISO timestamp ending in `Z`),
+            answered with `message` alone; `gameSystem` names a system the
+            character was never on, answered with `error: Bad Request`; or
+            `data` does not match the game system's sheet
             schema (message `Character data does not match game system
             schema`), or for a Flexible character the `FlexibleCharacterData`
             layout (message `Character data does not match the Flexible sheet
@@ -5567,15 +5586,21 @@ paths:
                 message: Character not found
         '409':
           description: >-
-            The character changed after the `updatedAt` sent, or, with or
-            without `updatedAt`, it is no longer on the game system its sheet
-            was checked against: an administrator removed the package it was
-            on, converting it to a Flexible sheet (`code: CHARACTER_CHANGED`);
-            or an administrator replaced its game system package while the
-            save was being made (`code: GAME_SYSTEM_CHANGED`, "This game
-            system was updated while your change was being saved. Nothing was
-            saved. Try again."). Nothing was saved; load the character again
-            and reapply the change.
+            The sheet was drawn on a game system package an administrator has
+            since removed, or with a version of it an update has since
+            replaced, by the `gameSystem` and `systemChecksum` sent (`code:
+            GAME_SYSTEM_CHANGED`, "The game system of this sheet was updated
+            or removed after it was opened. Nothing was saved. Open the sheet
+            again to go on.", answered before `updatedAt` is compared); the
+            character changed after the `updatedAt` sent, or, with or without
+            `updatedAt`, it is no longer on the game system its sheet was
+            checked against: an administrator removed the package it was on,
+            converting it to a Flexible sheet (`code: CHARACTER_CHANGED`); or
+            an administrator replaced its game system package while the save
+            was being made (`code: GAME_SYSTEM_CHANGED`, "This game system was
+            updated while your change was being saved. Nothing was saved. Try
+            again."). Nothing was saved; load the character again and reapply
+            the change.
           content:
             application/json:
               schema:
@@ -13265,8 +13290,13 @@ paths:
         The template's author, a user with the `templateEditor` flag, or a
         platform ADMIN; anyone else gets 403. At least one of `name`,
         `description`, `data` and `tokenImageUrl` must be sent, or the answer
-        is 400; other keys, `gameSystem` included, are ignored, since a
-        template's game system is fixed at creation. `data` replaces the
+        is 400; other keys are ignored. A template's game system is fixed at
+        creation: `gameSystem` and `systemChecksum`, which name what the
+        sheet was drawn on, are answered as on `PUT /api/characters/{id}`,
+        409 `GAME_SYSTEM_CHANGED` for a sheet drawn on a package since
+        removed or with a version since replaced, and 400 "Cannot change the
+        game system of a template. Create a new template instead." for a
+        system the template was never on. `data` replaces the
         whole sheet; it is checked against the template's game system (after
         moving sheet fields from before version 1.3.0 to their current names),
         or against `FlexibleCharacterData` if it has none, and stored as
@@ -13285,9 +13315,9 @@ paths:
         timestamp ending in `Z`, to have the save refused with 409 if the
         template has changed since, checked before the sheet is; of two
         saves sent with the same `updatedAt`, only one goes through. Without it the save is made
-        whatever changed in between. `updatedAt` alone does not count as a
-        field to change. A 200 response carries the new `updatedAt` for the
-        next save.
+        whatever changed in between. `updatedAt`, `gameSystem` and
+        `systemChecksum` do not count as fields to change. A 200 response
+        carries the new `updatedAt` for the next save.
       operationId: updateCharacterTemplate
       security:
         - cookieAuth: []
@@ -13319,6 +13349,14 @@ paths:
                   type: string
                   nullable: true
                   maxLength: 500
+                gameSystem:
+                  type: string
+                  nullable: true
+                  description: The game system the sheet was drawn on, as on `PUT /api/characters/{id}`. Optional; never written.
+                systemChecksum:
+                  type: string
+                  pattern: '^[0-9a-f]{64}$'
+                  description: The checksum of the package definition the sheet was drawn with, as on `PUT /api/characters/{id}`. Optional.
                 updatedAt:
                   type: string
                   format: date-time
@@ -13362,11 +13400,13 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: >-
-            The template changed after the `updatedAt` sent, or, with or
-            without `updatedAt`, it is no longer on the game system its sheet
-            was checked against (an administrator removed the package it was
-            on, converting it to a Flexible sheet), or it was deleted
-            meanwhile (`code: TEMPLATE_CHANGED`); or an administrator
+            The sheet was drawn on a package since removed or with a version
+            since replaced (`code: GAME_SYSTEM_CHANGED`, before `updatedAt` is
+            compared); the template changed after the `updatedAt` sent, or,
+            with or without `updatedAt`, it is no longer on the game system
+            its sheet was checked against (an administrator removed the
+            package it was on, converting it to a Flexible sheet), or it was
+            deleted meanwhile (`code: TEMPLATE_CHANGED`); or an administrator
             replaced its game system package while the save was being made
             (`code: GAME_SYSTEM_CHANGED`). Nothing was saved; load the
             template again and reapply the change.

@@ -7,7 +7,7 @@
 // ============================================
 
 import { z } from 'zod';
-import { GameSystemSchema } from './gameSystem';
+import { DrawnWithChecksumSchema, GameSystemSchema, SavedOnGameSystemSchema } from './gameSystem';
 import { MAX_TEMPORARY_HIT_POINTS } from '../utils/rules/hitPoints';
 
 /** POST /api/characters */
@@ -24,7 +24,12 @@ export const UpdateCharacterSchema = z.object({
   name: z.string().trim().min(1, 'Character name is required').max(200, 'Character name must be 200 characters or fewer').optional(),
   data: z.any().optional(),
   tokenImageUrl: z.string().nullish(),
-  gameSystem: GameSystemSchema.nullish(),
+  // The game system the sheet was drawn on, and for a package the checksum
+  // of the definition it was drawn with. When sent, a save drawn on a system
+  // or a version the character is no longer on is refused (409
+  // GAME_SYSTEM_CHANGED, or 400 for a system it was never on).
+  gameSystem: SavedOnGameSystemSchema.nullish(),
+  systemChecksum: DrawnWithChecksumSchema.optional(),
   // The character's `updatedAt` as the caller loaded it. When sent, the save
   // is refused with 409 if the character has changed since; left out, the
   // save goes ahead whatever happened in between.

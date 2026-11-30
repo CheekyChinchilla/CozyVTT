@@ -29,6 +29,7 @@ import type {
   CharacterSummary,
   CreateCharacterRequest,
   UpdateCharacterRequest,
+  SystemId,
   Asset,
   AssetListResponse,
   CampaignMap,
@@ -1353,6 +1354,9 @@ class ApiClient {
       data?: unknown;
       /** The version this save was made from; the server answers 409 if the template has changed since. */
       updatedAt?: string;
+      /** What the sheet was drawn on, as UpdateCharacterRequest's. */
+      gameSystem?: SystemId | null;
+      systemChecksum?: string;
     }
   ): Promise<CharacterTemplate> {
     const response = await this.client.put(`/api/character-templates/${id}`, data);

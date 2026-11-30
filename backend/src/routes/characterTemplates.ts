@@ -31,7 +31,7 @@ import {
 import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
 import { flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
-import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
+import { DRAWN_ON_AN_EARLIER_SYSTEM, GAME_SYSTEM_CHANGED, GameSystemChanged, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 import { RETIRED_NOT_KEPT, RETIRED_PART_REFUSED } from './characters';
@@ -431,6 +431,14 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
         message: 'You do not have permission to edit this template',
       });
     }
+
+    // A save drawn on a game system or a version the template is no longer
+    // on, or naming one it was never on, is answered as a character's is.
+    const drawn = drawnOn(existing, data.gameSystem, data.data === undefined ? undefined : data.systemChecksum);
+    if (drawn === 'anotherSystem') {
+      return res.status(400).json({ error: 'Bad Request', message: 'Cannot change the game system of a template. Create a new template instead.' });
+    }
+    if (drawn === 'earlier') return res.status(409).json(DRAWN_ON_AN_EARLIER_SYSTEM);
 
     // A save of a version that has changed since it was loaded is answered
     // as one before its sheet is checked, as a character's is. The write

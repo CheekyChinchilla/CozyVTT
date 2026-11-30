@@ -39,7 +39,7 @@ import { getCharacterTemplate } from '../utils/character-templates';
 import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templates';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { heldPackage, systemEntry, systemIsOffered } from '../game-systems/registry';
-import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
+import { DRAWN_ON_AN_EARLIER_SYSTEM, GAME_SYSTEM_CHANGED, GameSystemChanged, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 
@@ -654,7 +654,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
         message: parsed.error.issues[0]?.message ?? 'Invalid character data',
       });
     }
-    const { name, data, tokenImageUrl, gameSystem, updatedAt: loadedAt } = parsed.data;
+    const { name, data, tokenImageUrl, gameSystem, systemChecksum, updatedAt: loadedAt } = parsed.data;
 
     // Find character first to check authorization
     const character = await prisma.character.findUnique({
@@ -704,14 +704,21 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       });
     }
 
-    // Prevent changing gameSystem after creation. Checked after the permission
-    // check, so the answer tells a stranger nothing about the character.
-    if (gameSystem !== undefined && gameSystem !== character.gameSystem) {
+    // A save names the game system its sheet was drawn on, and for a package
+    // the version of the definition. Checked after the permission check, so
+    // the answer tells a stranger nothing about the character. A sheet drawn
+    // before an administrator removed or updated its package is answered as
+    // such, for the page to carry its changes over or open the sheet again;
+    // naming a system the character was never on is a change of system,
+    // which no save makes. The version matters only to a sheet sent.
+    const drawn = drawnOn(character, gameSystem, data === undefined ? undefined : systemChecksum);
+    if (drawn === 'anotherSystem') {
       return res.status(400).json({
         error: 'Bad Request',
         message: 'Cannot change game system after character creation. Create a new character instead.',
       });
     }
+    if (drawn === 'earlier') return res.status(409).json(DRAWN_ON_AN_EARLIER_SYSTEM);
 
     // A sheet the server cannot read is not replaced, by the GM either. The
     // name and the picture are the row's own and may still change.

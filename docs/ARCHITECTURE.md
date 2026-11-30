@@ -1407,7 +1407,10 @@ Character data round-trips as JSON:
 
 ```
 User edits sheet → editor calls onSave(data, showToast?, tokenImageUrl?)
-→ CharacterEditorPage sends PUT /api/characters/:id { data, updatedAt }
+→ CharacterEditorPage sends PUT /api/characters/:id { data, updatedAt, gameSystem, systemChecksum }
+  (the system the sheet was drawn on and, for a package, the checksum of its definition)
+→ Backend refuses with 409 GAME_SYSTEM_CHANGED a sheet drawn on a package since
+  removed or with a version since replaced (drawnOn in services/gameSystemAccess)
 → Backend moves any pre-1.3.0 fields into the ones the sheet reads (utils/sheetFieldMigrations)
 → Backend validates data against the game-system Zod schema (mostly optional fields),
   or the Flexible layout when the character has no game system
@@ -1417,7 +1420,8 @@ User edits sheet → editor calls onSave(data, showToast?, tokenImageUrl?)
 → On a 409 the editor stays open: the host fetches the newest version, carries the
   user's changes onto it (utils/reapplyEdits, the difference between the version
   the editor opened and what it sent), shows them, and saves only on confirmation
-  (components/character/StaleSaveDialog)
+  (components/character/StaleSaveDialog); a newest version on another game system
+  is not carried onto, and the dialog says so
 → On load: GET /api/characters/:id returns character.data
 → CharacterSheetRouter asks game-systems/sheetPages.tsx for the sheet of character.gameSystem and hydrates it
 ```

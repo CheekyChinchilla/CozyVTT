@@ -8,7 +8,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import type { CharacterData } from '@/types';
 import { packagePathLabels } from '@/components/character-sheets/package/pathLabels';
 import type { PathLabel } from '@/utils/reapplyEdits';
-import { examplePackage } from '@/test/examplePackage';
+import { EXAMPLE_ID, examplePackage } from '@/test/examplePackage';
 import { useStaleSaveReapply } from '../StaleSaveDialog';
 
 function Host({ labels }: { labels?: PathLabel }) {
@@ -18,9 +18,12 @@ function Host({ labels }: { labels?: PathLabel }) {
       opened: { veteran: false, motto: 'Steady' } as unknown as CharacterData,
       edited: { veteran: true, motto: 'Steady' } as unknown as CharacterData,
       withNewPicture: false,
+      gameSystem: EXAMPLE_ID,
       labels,
-      fetchLatest: async (): Promise<{ data: unknown; updatedAt: string }> => ({ data: { veteran: false, motto: 'Read the water' }, updatedAt: '2026-01-01T00:00:05.000Z' }),
-      save: async (data, updatedAt) => ({ data, updatedAt }),
+      fetchLatest: async (): Promise<{ data: unknown; updatedAt: string; gameSystem: string }> => ({
+        data: { veteran: false, motto: 'Read the water' }, updatedAt: '2026-01-01T00:00:05.000Z', gameSystem: EXAMPLE_ID,
+      }),
+      save: async (data, updatedAt) => ({ data, updatedAt, gameSystem: EXAMPLE_ID }),
     });
   };
   return (
