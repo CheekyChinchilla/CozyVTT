@@ -54,7 +54,7 @@ import { NO_VALUES_MOVED, retireStoredSheets, type RetiredValueCounts } from './
 import { PACKAGE_DESCRIPTION_MAX, PACKAGE_LABEL_MAX, PACKAGE_MAX_AUTHORS } from '../validators/game-systems/sheetLimits';
 import { reloadAfterChange } from './loadedGameSystems';
 import {
-  SheetTooLarge, convertForRemoval, countRemoval, somethingOn, type ConvertedCampaign, type RemovalCounts, type RemovalSource,
+  SheetTooLarge, anythingOn, convertForRemoval, countRemoval, somethingOn, type ConvertedCampaign, type RemovalCounts, type RemovalSource,
 } from './gameSystemRemoval';
 
 /** How many rows of each kind name a system. */
@@ -719,6 +719,8 @@ const REMOVING_TRANSACTION = { maxWait: 10_000, timeout: REMOVAL_TIMEOUT_MS } as
 /** What is on a package and what removing it would do, or null for a package that is not installed or that CozyVTT ships. */
 export interface RemovalPreview {
   counts: RemovalCounts;
+  /** Something is on the package, so removing it converts what is on it and needs its id to confirm (anythingOn). */
+  inUse: boolean;
   /** The stored package cannot be read, so what is on it cannot be converted: the GM-only values and creatures cut are not counted. */
   unreadable: boolean;
 }
@@ -741,7 +743,8 @@ export async function previewRemoval(id: string): Promise<RemovalPreview | null>
     const row = await tx.installedGameSystem.findUnique({ where: { id }, select: { builtIn: true, definition: true } });
     if (row === null || row.builtIn) return null;
     const source = removalSource(row.definition);
-    return { counts: await countRemoval(tx, id, source), unreadable: source === null };
+    const counts = await countRemoval(tx, id, source);
+    return { counts, inUse: anythingOn(counts), unreadable: source === null };
   }, { ...REMOVING_TRANSACTION, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 

@@ -19,16 +19,12 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useToast } from '@/contexts/ToastContext';
 import { adminService } from '@/services/admin.service';
 import { gameSystemName } from '@/constants/game-systems';
-import type { AdminGameSystem, RemovalCounts, RemovalPreview } from '@/types/adminGameSystems';
+import type { AdminGameSystem, RemovalPreview } from '@/types/adminGameSystems';
 import { readRefusal, type GameSystemRefusal } from './answers';
 import { PackageFilePanel, listIsStale } from './PackageFilePanel';
 import { COUNT_LABELS, RefusalNotice } from './RefusalNotice';
 import { RestorePanel } from './RestorePanel';
 import { RemovalDialog } from './RemovalDialog';
-
-/** Whether the server found anything on the package: a campaign, a sheet, a creature, a token template or a token. */
-const anythingOn = (counts: RemovalCounts) =>
-  counts.campaigns + counts.characters + counts.characterTemplates + counts.creatureTemplates + counts.tokenTemplates + counts.tokens > 0;
 
 function Detail({ label, value }: { label: string; value: string }) {
   return (
@@ -87,7 +83,7 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
 
   const remove = async () => {
     if (removal === null) return;
-    const convert = anythingOn(removal.counts);
+    const convert = removal.inUse;
     setRefusal(null);
     setBusy('remove');
     try {
@@ -199,7 +195,7 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
       )}
 
       <ConfirmDialog
-        isOpen={removal !== null && !anythingOn(removal.counts)}
+        isOpen={removal !== null && !removal.inUse}
         title="Remove game system"
         message={`${name} is removed from this server. Nothing is on it, so no campaign, character, template or creature changes. Its file can be imported again later.`}
         confirmLabel="Remove"
@@ -207,7 +203,7 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
         onConfirm={() => { void remove(); }}
         onCancel={() => setRemoval(null)}
       />
-      {removal !== null && anythingOn(removal.counts) && (
+      {removal !== null && removal.inUse && (
         <RemovalDialog
           name={name}
           id={system.id}

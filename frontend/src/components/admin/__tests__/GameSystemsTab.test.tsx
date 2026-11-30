@@ -386,7 +386,7 @@ describe('the Game Systems tab', () => {
 
   it('offers Remove on every package, and asks the server what is on it before anything is asked of the administrator', async () => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow(), packageRow({ id: 'tidy-tables', name: 'Tidy Tables', counts: counts() })]);
-    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ campaigns: 1, characters: 3, characterTemplates: 2 }), unreadable: false });
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ campaigns: 1, characters: 3, characterTemplates: 2 }), inUse: true, unreadable: false });
     renderTab();
     const used = await rowOf('Brine & Bellows');
     expect(shown(used, 'Campaigns')).toBe('1');
@@ -399,7 +399,7 @@ describe('the Game Systems tab', () => {
 
   it('removes a package nothing is on after a plain question, and shows what the server found on it when something came meanwhile', async () => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ counts: counts() })]);
-    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts(), unreadable: false });
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts(), inUse: false, unreadable: false });
     adminService.removeGameSystem.mockRejectedValueOnce(refusal(409, { error: 'Conflict', message: IN_USE, counts: removalCounts({ campaigns: 1 }) }));
     renderTab();
     const row = await rowOf('Brine & Bellows');
@@ -426,6 +426,7 @@ describe('the Game Systems tab', () => {
   it('confirms the removal of a package in use with every count in words, a backup first, and its id typed', async () => {
     adminService.gameSystemRemoval.mockResolvedValue({
       counts: removalCounts({ campaigns: 1, characters: 3, characterTemplates: 2, creatureTemplates: 4, tokenTemplates: 1, tokens: 6, gmOnlyToNotes: 2, gmOnlyDropped: 1, creatureValuesCut: 1 }),
+      inUse: true,
       unreadable: false,
     });
     adminService.removeGameSystem.mockImplementation(async () => {
@@ -461,9 +462,18 @@ describe('the Game Systems tab', () => {
     expect(showToast).toHaveBeenCalledWith('Game system removed, and what was on it converted', 'success');
   });
 
+  it('asks for the id where the server says something is on the package, whatever the counts say', async () => {
+    // The server alone decides what counts as in use; the page reads its answer.
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts(), inUse: true, unreadable: false });
+    renderTab();
+    await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    expect(await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Remove game system' })).toBeNull();
+  });
+
   it('offers a way to the Backups tab from the confirmation, which closes it', async () => {
     const onOpenBackups = vi.fn();
-    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 1 }), unreadable: false });
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 1 }), inUse: true, unreadable: false });
     renderTab(onOpenBackups);
     await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
     const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
@@ -474,8 +484,8 @@ describe('the Game Systems tab', () => {
   });
 
   it.each([
-    ['its package cannot be read', { counts: removalCounts({ characters: 2 }), unreadable: true }, 'The installed package cannot be read, so what is on it cannot be converted. It cannot be removed while anything is on it.'],
-    ['a sheet on it is too large', { counts: removalCounts({ characters: 2, tooLarge: 2 }), unreadable: false }, '2 characters or character templates on it hold more than a Flexible sheet can, so it cannot be removed.'],
+    ['its package cannot be read', { counts: removalCounts({ characters: 2 }), inUse: true, unreadable: true }, 'The installed package cannot be read, so what is on it cannot be converted. It cannot be removed while anything is on it.'],
+    ['a sheet on it is too large', { counts: removalCounts({ characters: 2, tooLarge: 2 }), inUse: true, unreadable: false }, '2 characters or character templates on it hold more than a Flexible sheet can, so it cannot be removed.'],
   ])('says why, and offers no Remove, where the server would refuse: %s', async (_why, preview, reason) => {
     adminService.gameSystemRemoval.mockResolvedValue(preview);
     renderTab();
@@ -684,7 +694,7 @@ describe('the Game Systems tab, sending a file', () => {
 describe('the Game Systems tab after a refusal', () => {
   it('fetches the list again after a removal refused for what is on the package, so the row shows it', async () => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ counts: counts() })]);
-    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts(), unreadable: false });
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts(), inUse: false, unreadable: false });
     adminService.removeGameSystem.mockImplementation(async () => {
       adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ counts: counts(1, 0, 0, 0) })]);
       throw refusal(409, { error: 'Conflict', message: IN_USE, counts: removalCounts({ campaigns: 1 }) });

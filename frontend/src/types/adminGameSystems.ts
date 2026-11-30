@@ -200,9 +200,15 @@ export interface RemovalCounts {
   tooLarge: number;
 }
 
-/** What GET /api/admin/game-systems/:id/removal answers. `unreadable`: the installed package cannot be read, so nothing on it can be converted. */
+/**
+ * What GET /api/admin/game-systems/:id/removal answers. `inUse`: something
+ * is on the package, so its removal converts it and needs the package's id
+ * to confirm, as the server decides it. `unreadable`: the installed package
+ * cannot be read, so nothing on it can be converted.
+ */
 export interface RemovalPreview {
   counts: RemovalCounts;
+  inUse: boolean;
   unreadable: boolean;
 }
 

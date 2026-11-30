@@ -12761,10 +12761,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [counts, unreadable]
+                required: [counts, inUse, unreadable]
                 properties:
                   counts:
                     $ref: '#/components/schemas/GameSystemRemovalCounts'
+                  inUse:
+                    type: boolean
+                    description: Something is on the package (any of the first six counts above 0), so removing it converts what is on it and needs `confirmId`.
                   unreadable:
                     type: boolean
         '401':

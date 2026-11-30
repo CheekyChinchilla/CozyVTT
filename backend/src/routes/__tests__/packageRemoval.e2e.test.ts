@@ -253,14 +253,14 @@ describe('GET /api/admin/game-systems/:id/removal', () => {
     const at = await scene();
     const res = await removal(at.system);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ counts: EXPECTED_COUNTS, unreadable: false });
+    expect(res.body).toEqual({ counts: EXPECTED_COUNTS, inUse: true, unreadable: false });
   });
 
   it('answers nothing on a package nothing is on, and is for an administrator alone', async () => {
     const system = `rm-${randomBytes(6).toString('hex')}`;
     systems.push(system);
     await installPackage(system);
-    expect((await removal(system)).body).toEqual({ counts: NOTHING, unreadable: false });
+    expect((await removal(system)).body).toEqual({ counts: NOTHING, inUse: false, unreadable: false });
     for (const member of [gm, owner]) expect((await member.agent.get(`${ROOT}/${system}/removal`)).status).toBe(403);
     expect((await request(app).get(`${ROOT}/${system}/removal`)).status).toBe(401);
     expect((await removal('rm-not-installed')).status).toBe(404);
@@ -452,7 +452,7 @@ describe('a removal that cannot finish changes nothing, and says so', () => {
     const at = await scene();
     await prisma.installedGameSystem.update({ where: { id: at.system }, data: { definition: toJson({ cozyVttPackage: 1, id: at.system }) } });
     const before = await storedState(at);
-    expect((await removal(at.system)).body).toEqual({ counts: { ...EXPECTED_COUNTS, gmOnlyToNotes: 0, gmOnlyDropped: 0 }, unreadable: true });
+    expect((await removal(at.system)).body).toEqual({ counts: { ...EXPECTED_COUNTS, gmOnlyToNotes: 0, gmOnlyDropped: 0 }, inUse: true, unreadable: true });
     const res = await remove(at.system, { confirmId: at.system });
     expect({ status: res.status, body: res.body }).toEqual({
       status: 409, body: { error: 'Conflict', message: 'The installed package cannot be read, so what is on this game system cannot be converted. Nothing was removed.' },
