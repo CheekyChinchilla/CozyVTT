@@ -161,6 +161,7 @@ import { TokenSheetPicture, tokenSheetLine } from '@/components/campaign/compact
 import { anyMenuShown, menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus';
 import '@/styles/spirit-effects.css';
 import { mapImageState, pictureFor, PICTURE_DECODE_WAIT_MS, type LoadedPicture } from './map/mapImageState';
+import { MAP_LIBRARY_TOOL } from './SessionToolbar';
 import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
 import { systemEntry } from '@/game-systems/registry';
@@ -5150,7 +5151,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
             <p className="text-sm text-warm-gray mb-2">No map loaded</p>
             <p className="text-xs text-stone-gray/70">
               {isGM
-                ? 'Open Map Library (the map icon above) and choose Create Map.'
+                ? `Open ${MAP_LIBRARY_TOOL.label} and choose Create Map.`
                 : 'Your GM has not put a map on the table yet.'}
             </p>
           </div>

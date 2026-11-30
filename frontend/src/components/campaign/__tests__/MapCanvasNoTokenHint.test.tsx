@@ -111,7 +111,7 @@ import { useGameStore } from '@/stores/gameStore';
 const ON_THIS_MAP = 'You have no token on this map to see through. Ask your GM for one.';
 const IN_THE_SPIRIT_REALM = 'You have no token in the spirit realm to see through. Ask your GM for one.';
 const RULER_NOTE = 'Place your character token on the map to use the ruler';
-const GM_NO_MAP = 'Open Map Library (the map icon above) and choose Create Map.';
+const GM_NO_MAP = 'Open Map Library and choose Create Map.';
 const PLAYER_NO_MAP = 'Your GM has not put a map on the table yet.';
 
 function mapWith(extra: Partial<CampaignMap> = {}): CampaignMap {
