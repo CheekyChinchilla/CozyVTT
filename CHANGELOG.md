@@ -36,6 +36,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **A table with no map has a Create Map button for the GM.** It opens the same window as **Create Map** in the **Map Library**; players see no button. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
+- **A token added without dragging it goes near the middle of what you are looking at, on a free square.** That covers **Add to Map**, the Creature Library, token templates and the Token Manager. A name already on the map is numbered, such as "Goblin 2". See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
+
 ### Fixed
 
 - **A Fantasy d20 attribute score saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too, a score over 30 included. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).

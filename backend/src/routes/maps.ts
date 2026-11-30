@@ -50,6 +50,7 @@ import { currentMapChanged } from '../websocket/handlers/drawings';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
 import { campaignSystemOf, statBlockRequest } from '../services/statBlockInCampaign';
+import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
@@ -1493,6 +1494,13 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       });
     }
 
+    // Added with no drop position: the position is where to start looking.
+    // The square and the name are settled below, under the map's lock.
+    if (tokenData.autoPlace !== undefined && typeof tokenData.autoPlace !== 'boolean') {
+      return res.status(400).json({ error: 'Validation Error', message: 'Token autoPlace must be true or false' });
+    }
+    const autoPlace = tokenData.autoPlace === true;
+
     // Validate type and disposition
     const tokenType = tokenData.type || 'npc';
     if (!VALID_TOKEN_TYPES.includes(tokenType)) {
@@ -1610,7 +1618,13 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       if (tokens.length >= MAP_LIMITS.maxTokens) {
         return { status: 400, error: 'Limit Exceeded', message: tooManyTokensMessage(tokens.length + 1) };
       }
-      const token = { ...newToken, position: clampTokenPosition(requested, size, fresh) };
+      const token = autoPlace
+        ? {
+            ...newToken,
+            position: nearestFreePosition(requested, size, layer, fresh, tokens),
+            name: numberedName(newToken.name, tokens.map((t) => t.name)),
+          }
+        : { ...newToken, position: clampTokenPosition(requested, size, fresh) };
       return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...tokens, token]) } }), token } };
     });
     if (!('done' in appended)) return sendRefusal(res, appended);

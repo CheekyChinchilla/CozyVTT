@@ -118,6 +118,7 @@ import { characterTokenRequest, readCharacterTokenDrag } from '@/utils/character
 import { controlsToken } from '@/utils/tokenOwnership';
 import { ROTATION_STEP, turned } from '@/utils/tokenRotation';
 import { createTokenTurns } from './map/tokenTurns';
+import { publishViewCentre, forgetViewCentre } from './map/viewCentre';
 import { tokenMenuHasItems, tokenMenuItems, type TokenMenuActions, type TokenMenuView } from './map/tokenMenuItems';
 import { doorMenuItems } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
@@ -1151,6 +1152,16 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     mapControls.fitToScreen(canvasSize.width, canvasSize.height);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mapControls is a new object each render; lastFittedMapIdRef keeps the fit to once per map
   }, [mapShown, currentMap?.id, canvasSize.width, canvasSize.height]);
+
+  // The square in the middle of the view, which a token added with no drop
+  // position starts from (map/viewCentre.ts).
+  const { screenToGrid } = mapControls;
+  const viewedMapId = currentMap?.id;
+  useEffect(() => {
+    if (!viewedMapId || canvasSize.width === 0 || canvasSize.height === 0) return undefined;
+    publishViewCentre(viewedMapId, screenToGrid({ x: canvasSize.width / 2, y: canvasSize.height / 2 }));
+    return () => forgetViewCentre(viewedMapId);
+  }, [viewedMapId, canvasSize.width, canvasSize.height, screenToGrid]);
 
   // ============================================
   // WebSocket Event Listeners

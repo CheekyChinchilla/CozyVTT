@@ -1356,6 +1356,12 @@ export interface CreateTokenRequest {
   creatureTemplateId?: string | null;
   /** GM only: hide what the token is from players who do not control it. */
   obscured?: boolean;
+  /**
+   * Added with no drop position: `position` is where to start looking. The
+   * server puts the token on the nearest square free of other tokens on its
+   * layer and numbers its name if the map has it ("Goblin 2").
+   */
+  autoPlace?: boolean;
 }
 
 export interface UpdateTokenRequest {

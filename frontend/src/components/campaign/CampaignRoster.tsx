@@ -38,6 +38,7 @@ import type { Character, RosterMember, User, CampaignMembership } from '@/types'
 import type { FlatMenuItem } from '@/components/ui/menu';
 import { CampaignRole, TokenLayer } from '@/types';
 import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
+import { autoPlacement } from './map/viewCentre';
 
 /** A character's menu, open at a point. */
 interface CharacterMenu { x: number; y: number; characterId: string; characterUserId: string; opening: number }
@@ -215,8 +216,9 @@ export default function CampaignRoster() {
    *
    * The drag works too, but only if you can see both the roster and the map at
    * once — and it is the only way there was, so a GM with the roster open over
-   * the map had no way to place anyone. Placed at the centre of the map, the
-   * same as the creature library, because a menu click has no cursor position.
+   * the map had no way to place anyone. Placed near the middle of the map's
+   * view, on a free square, the same as the creature library, because a menu
+   * click has no cursor position.
    */
   const handleAddTokenToMap = async () => {
     if (!contextMenu || !campaign || !viewedMap) return;
@@ -226,16 +228,11 @@ export default function CampaignRoster() {
     handleCloseContextMenu();
     if (!character) return;
 
-    const position = {
-      x: Math.floor(viewedMap.width / 2),
-      y: Math.floor(viewedMap.height / 2),
-    };
+    const { position, autoPlace } = autoPlacement(viewedMap);
 
     try {
-      const result = await api.addToken(
-        campaign.id,
-        viewedMap.id,
-        characterTokenRequest(
+      const result = await api.addToken(campaign.id, viewedMap.id, {
+        ...characterTokenRequest(
           characterTokenDrag({
             id: character.id,
             name: character.name,
@@ -245,7 +242,8 @@ export default function CampaignRoster() {
           position,
           TokenLayer.TOKEN,
         ),
-      );
+        autoPlace,
+      });
       useGameStore.getState().addToken(result.token, viewedMap.id);
       showToast(`${character.name} placed on the map`, 'success');
     } catch (error) {
