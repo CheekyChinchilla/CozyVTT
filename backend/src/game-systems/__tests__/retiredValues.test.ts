@@ -442,6 +442,13 @@ describe('a value the record keeps comes back where a later version gives its pl
     expect(restored).not.toHaveProperty('retired');
   });
 
+  it('a current value below zero, when the hit points no longer go below zero: the sheet shows 0, never full, and the record keeps the number', () => {
+    const below = packageWith((pkg) => { part(pkg, 'stamina').belowZero = true; });
+    const sheet = changed({ ...FILLED, stamina: { current: -4 } }, V1, below);
+    expect(sheet.stamina).toEqual({ current: 0 });
+    expect(recordOf(sheet).stamina).toMatchObject({ value: { current: -4 } });
+  });
+
   it('a table\'s cells and a resource\'s numbers come back piece by piece', () => {
     const narrower = packageWith((pkg) => {
       pkg.version = '2.0.0';

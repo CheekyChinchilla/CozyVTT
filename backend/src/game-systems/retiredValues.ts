@@ -127,14 +127,25 @@ interface Split {
 const KEPT = (value: unknown): Split => ({ kept: value, retired: undefined });
 const RETIRED = (value: unknown): Split => ({ kept: undefined, retired: value });
 
-/** A resource: each stored number it still stores and takes stays; each other leaves. */
+/**
+ * A resource: each stored number it still stores and takes stays; each other
+ * leaves. A current value below zero the resource no longer takes (it no
+ * longer says belowZero) leaves, and the current value becomes 0: the sheet
+ * shows what is nearest to it, never the maximum a current nothing wrote
+ * reads as.
+ */
 function splitResource(value: unknown, part: Extract<SheetPart, { type: 'resource' }>): Split {
   if (!isObject(value)) return RETIRED(value);
   const stores = packageResourceStores(part);
   const kept: [string, unknown][] = [];
   const retired: [string, unknown][] = [];
   for (const [key, number] of Object.entries(value)) {
-    (stores.has(key) && packageNumberFits(number, packageResourcePartBounds(part, key)) ? kept : retired).push([key, number]);
+    if (stores.has(key) && packageNumberFits(number, packageResourcePartBounds(part, key))) {
+      kept.push([key, number]);
+      continue;
+    }
+    retired.push([key, number]);
+    if (key === 'current' && stores.has(key) && typeof number === 'number' && number < 0) kept.push([key, 0]);
   }
   return retired.length === 0 ? KEPT(value) : { kept: objectOf(kept), retired: objectOf(retired) };
 }
