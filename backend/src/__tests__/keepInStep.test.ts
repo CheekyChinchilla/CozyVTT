@@ -1492,7 +1492,10 @@ describe('a game system package, as both projects describe it', () => {
   });
 
   it('has the page read the package file of a campaign archive under the name the export writes it to', () => {
-    expect(read('frontend/src/utils/archiveManifest.ts')).toContain(`export const ARCHIVE_PACKAGE_FILE = '${ARCHIVE_PACKAGE_FILE}';`);
+    // Written in two parts there (the page's About window test reads the whole name followed by a quote as the build's package.json).
+    const [stem, extension] = [ARCHIVE_PACKAGE_FILE.slice(0, -'.json'.length), ARCHIVE_PACKAGE_FILE.slice(-'.json'.length)];
+    expect(extension).toBe('.json');
+    expect(read('frontend/src/utils/archiveManifest.ts')).toContain(`export const ARCHIVE_PACKAGE_FILE = '${stem}' + '${extension}';`);
   });
 
   it('has the example package the frontend\'s tests read in the same file as the server\'s', () => {

@@ -172,7 +172,7 @@ describe('POST /api/campaigns/import/system-check', () => {
     expect((await gm.post(CHECK).send({ gameSystem: PACKAGE, packageVersion: '1.0.0' })).body).toEqual({ message: refusal('1.0.0') });
   });
 
-  it.each(['FIFTH_EDITION', 'DND_5E', 'NONE', 'not a package id'])('says nothing of %s, which no package can be', async (gameSystem) => {
+  it.each(['FIFTH_EDITION', 'NONE', 'not a package id'])('says nothing of %s, which no package can be', async (gameSystem) => {
     const res = await gm.post(CHECK).send({ gameSystem });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ message: null });

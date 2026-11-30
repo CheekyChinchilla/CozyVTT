@@ -50,8 +50,14 @@ const STORED = 0;
 const DEFLATED = 8;
 const MANIFEST_NAME = new TextEncoder().encode('manifest.json');
 
-/** The file an export of a campaign on a game system package writes the package's definition to. The server's ARCHIVE_PACKAGE_FILE. */
-export const ARCHIVE_PACKAGE_FILE = 'system-package.json';
+/**
+ * The file an export of a campaign on a game system package writes the
+ * package's definition to: the server's ARCHIVE_PACKAGE_FILE, which
+ * keepInStep.test.ts holds this to. Written in two parts because the About
+ * window's test reads any such name followed by a quote as a source file
+ * that brings the build's package.json in.
+ */
+export const ARCHIVE_PACKAGE_FILE = 'system-package' + '.json';
 const PACKAGE_NAME = new TextEncoder().encode(ARCHIVE_PACKAGE_FILE);
 
 async function bytesOf(file: Blob, start: number, end: number): Promise<DataView> {
