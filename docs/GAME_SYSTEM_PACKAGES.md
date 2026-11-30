@@ -356,6 +356,8 @@ A number is needed in four places, so a formula that can come to text is refused
 | A placeholder in a roll's `dice`, the initiative roll included | A placeholder for a computed field that can come to text, or only to true or false |
 | `table.initiative`, as `{ "kind": "field", ... }` | A computed field that can come to text, or only to true or false |
 
+A package installed before CozyVTT refused a formula of only true or false, or a maximum that reads its own resource's current value, keeps working: such a check is made when a file is imported or updated, never on a package already installed, where the formula gives no number and the current value is read as stored.
+
 ## What the table needs: `table`
 
 The optional `table` key tells CozyVTT what the game table needs to know about a character. Each of its keys is optional.

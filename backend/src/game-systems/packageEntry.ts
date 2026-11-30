@@ -111,9 +111,10 @@ function templatesOf(definition: SystemPackage, parts: readonly SheetPart[]): Pa
  * answered with the reasons, as the reader gives them; it never throws.
  */
 export function packageEntry(definition: SystemPackage): PackageEntryResult {
-  const built = buildPackageSheet(definition, { issues: PACKAGE_ISSUES_LISTED });
+  // Built as an installed package is read: the file reader has held an import or an update to every rule first.
+  const built = buildPackageSheet(definition, { issues: PACKAGE_ISSUES_LISTED, stored: true });
   if (!built.ok) return { ok: false, issues: built.issues.map(({ path, reason }) => packageIssue(path, reason)) };
-  const creatureSheet = buildCreatureSheet(definition, { issues: PACKAGE_ISSUES_LISTED });
+  const creatureSheet = buildCreatureSheet(definition, { issues: PACKAGE_ISSUES_LISTED, stored: true });
   if (creatureSheet !== null && !creatureSheet.ok) {
     return { ok: false, issues: creatureSheet.issues.map(({ path, reason }) => packageIssue(path, reason)) };
   }

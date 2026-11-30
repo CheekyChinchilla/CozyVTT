@@ -55,6 +55,8 @@ const refusals = (fields: PackageField[], more: Partial<SystemPackage> = {}): [s
 
 const FIELD = 'sheet.sections.1.fields';
 
+const OWN_CURRENT = 'A maximum cannot read its own resource\'s current value, which reads as the maximum until one is written';
+
 /** A small game: three numbers, values worked out from them, a resource, two tables and a lookup. */
 const game = (): SystemPackage => pkg([
   group('stats', [
@@ -520,6 +522,16 @@ describe('buildPackageSheet', () => {
         ])).toEqual([[`${FIELD}.1.max.formula`, 'This formula can only come to true or false, and a maximum is a number.']]);
       });
 
+      it('in none of these places in a package already installed, where it comes to no number', () => {
+        const stored = buildPackageSheet(pkg([group('stats', [
+          number('grit', { roll: { dice: '1d20', target: 'grit > 40' } }),
+          { id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'grit > 3' } },
+        ])]), { stored: true });
+        if (!stored.ok) throw new Error(`refused: ${JSON.stringify(stored.issues)}`);
+        expect(stored.sheet.rollTarget('grit', { grit: 50 })).toBeNull();
+        expect(stored.sheet.maximum('strain', { grit: 50 })).toBeNull();
+      });
+
       it('and says of each computed field whether it can come to a number', () => {
         const made = built(pkg([group('stats', [
           number('grit'),
@@ -885,7 +897,24 @@ describe('buildPackageSheet', () => {
       expect(refusals([
         { id: 'a', label: 'A', type: 'resource', max: { formula: 'b.current' } },
         { id: 'b', label: 'B', type: 'resource', max: { formula: 'a.current' } },
-      ])).toEqual([[`${FIELD}.0.max.formula`, 'These formulas read each other in a circle: a.maximum, b.current, b.maximum, a.current.']]);
+      ])).toEqual([[`${FIELD}.0.max.formula`, `${OWN_CURRENT}; these do, through each other: a.maximum, b.maximum.`]]);
+      expect(refusals([
+        number('grit'),
+        { id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'grit + left' } },
+        computed('left', 'strain.current - 1'),
+      ])).toEqual([[`${FIELD}.1.max.formula`, `${OWN_CURRENT}; these do, through each other: strain.maximum, left.`]]);
+    });
+
+    it('is read as stored, and refused nowhere, in a package already installed', () => {
+      const own = buildPackageSheet(pkg([group('stats', [
+        number('grit'),
+        { id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'grit + strain.current' } },
+        { id: 'a', label: 'A', type: 'resource', max: { formula: 'b.current + 1' } },
+        { id: 'b', label: 'B', type: 'resource', max: { formula: 'a.current + 1' } },
+      ])]), { stored: true });
+      if (!own.ok) throw new Error(`refused: ${JSON.stringify(own.issues)}`);
+      expect(own.sheet.maximum('strain', { grit: 5, strain: { current: 2 } })).toBe(7);
+      expect(own.sheet.maximum('b', { a: { current: 3 } })).toBe(4);
     });
   });
 

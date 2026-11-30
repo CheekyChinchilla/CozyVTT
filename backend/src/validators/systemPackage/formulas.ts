@@ -30,25 +30,27 @@ export type PackageFormulasResult =
 /**
  * The package's formulas read into a sheet, or the issues that refuse them,
  * at most PACKAGE_ISSUES_LISTED. `definition` has passed every earlier
- * check (check.ts).
+ * check (check.ts). `stored` reads an installed package (readStoredPackage):
+ * a placeholder or initiative field that can only come to true or false
+ * is not refused there, and gives no number.
  */
-export function checkFormulas(definition: SystemPackage): PackageFormulasResult {
+export function checkFormulas(definition: SystemPackage, { stored = false }: { stored?: boolean } = {}): PackageFormulasResult {
   const issues = new Issues();
-  const built = buildPackageSheet(definition, { issues: PACKAGE_ISSUES_LISTED });
+  const built = buildPackageSheet(definition, { issues: PACKAGE_ISSUES_LISTED, stored });
   if (!built.ok) {
     for (const { path, reason } of built.issues) issues.add(path, reason);
     return { ok: false, issues: issues.found };
   }
   const { sheet } = built;
-  checkNumbers(sheet, packageDice(definition), definition.table?.initiative, ['table', 'initiative', 'field'], issues);
+  checkNumbers(sheet, packageDice(definition), definition.table?.initiative, ['table', 'initiative', 'field'], issues, stored);
 
-  const creature = buildCreatureSheet(definition, { issues: PACKAGE_ISSUES_LISTED });
+  const creature = buildCreatureSheet(definition, { issues: PACKAGE_ISSUES_LISTED, stored });
   if (creature !== null && !creature.ok) {
     for (const { path, reason } of creature.issues) issues.add(path, reason);
     return { ok: false, issues: issues.found };
   }
   if (creature !== null) {
-    checkNumbers(creature.sheet, creatureDice(definition), definition.creatures?.initiative, ['creatures', 'initiative', 'field'], issues);
+    checkNumbers(creature.sheet, creatureDice(definition), definition.creatures?.initiative, ['creatures', 'initiative', 'field'], issues, stored);
   }
   return issues.found.length > 0 ? { ok: false, issues: issues.found } : { ok: true, sheet };
 }
@@ -59,18 +61,19 @@ export function checkFormulas(definition: SystemPackage): PackageFormulasResult 
  */
 function checkNumbers(
   sheet: PackageSheet, dice: readonly PackageDice[], initiative: PackageInitiative | undefined, initiativePath: PackagePath, issues: Issues,
+  stored: boolean,
 ): void {
   // A roll adds its placeholders up, and a text, true or false is no number to add.
   for (const { path, source } of dice) {
     for (const placeholder of dicePlaceholders(source)) {
       if (sheet.mayBeText(placeholder)) issues.add(path, `{${placeholder}} is a computed field that can come to text, and a roll needs a number.`);
-      else if (!sheet.mayBeNumber(placeholder)) issues.add(path, `{${placeholder}} is a computed field that can only come to true or false, and a roll needs a number.`);
+      else if (!stored && !sheet.mayBeNumber(placeholder)) issues.add(path, `{${placeholder}} is a computed field that can only come to true or false, and a roll needs a number.`);
     }
   }
   if (initiative?.kind !== 'field') return;
   if (sheet.mayBeText(initiative.field)) {
     issues.add(initiativePath, 'This names a computed field that can come to text, and initiative needs a number.');
-  } else if (!sheet.mayBeNumber(initiative.field)) {
+  } else if (!stored && !sheet.mayBeNumber(initiative.field)) {
     issues.add(initiativePath, 'This names a computed field that can only come to true or false, and initiative needs a number.');
   }
 }

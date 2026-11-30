@@ -338,6 +338,8 @@ const REASONS = {
   long: 'A name in this formula is longer than an id can be, so it names nothing.',
   itself: 'This formula reads its own value.',
   ownCurrent: 'A maximum cannot read its own resource\'s current value, which reads as the maximum until one is written.',
+  ownCurrentCircle: (formulas: readonly string[]) =>
+    `A maximum cannot read its own resource's current value, which reads as the maximum until one is written; these do, through each other: ${namedFew(formulas)}.`,
   targetText: 'This formula can come to text, and a target is a number.',
   maximumText: 'This formula can come to text, and a maximum is a number.',
   targetBoolean: 'This formula can only come to true or false, and a target is a number.',
@@ -354,11 +356,15 @@ const REASONS = {
 /** The most formulas of a circle a reason names. */
 const CIRCLE_NAMED = 6;
 
+/** The first few of `keys`, and how many more. */
+function namedFew(keys: readonly string[]): string {
+  const more = keys.length - CIRCLE_NAMED;
+  return `${keys.slice(0, CIRCLE_NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
+
 function circleReason(cycle: readonly string[]): string {
   if (cycle.length === 1) return REASONS.itself;
-  const more = cycle.length - CIRCLE_NAMED;
-  const named = cycle.slice(0, CIRCLE_NAMED).join(', ');
-  return `These formulas read each other in a circle: ${named}${more > 0 ? ` and ${more} more` : ''}.`;
+  return `These formulas read each other in a circle: ${namedFew(cycle)}.`;
 }
 
 /**
@@ -440,7 +446,21 @@ function rowOf(sheet: Sheet, id: string, table: TablePart, row: unknown): Readon
   return null;
 }
 
-function build(definition: SystemPackage, limit: number): PackageSheetResult {
+/** How a package is read: as a file is when it is imported or updated, or as an installed one is. */
+export interface PackageSheetOptions {
+  /** The most issues a refusal lists. */
+  issues?: number;
+  /**
+   * Read as a package already installed (the server's readStoredPackage
+   * says why), which none of these refuses: a maximum that reads its own
+   * resource's current value, or maximums that read each other's, read
+   * the current value as stored; and a maximum or a target that can only
+   * come to true or false comes to no number.
+   */
+  stored?: boolean;
+}
+
+function build(definition: SystemPackage, limit: number, stored: boolean): PackageSheetResult {
   const issues: PackageSheetIssue[] = [];
   const add = (path: PackageSheetPath, reason: string): void => {
     if (issues.length < limit) issues.push({ path, reason });
@@ -611,19 +631,26 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
   // A current value nothing is written in reads as its maximum, so whatever
   // reads it is worked out after a maximum a formula gives: it is ordered
   // as a formula of its own that reads the maximum, and worked out by none.
+  const ownFormulas = new Map(keyed);
   for (const each of sites) {
     if (each.kind !== 'maximum' || each.formula === null || keyed.has(`${each.owner}.current`)) continue;
     if (each.readers.has(`${each.owner}.current`)) {
-      add(each.path, REASONS.ownCurrent);
+      if (!stored) add(each.path, REASONS.ownCurrent);
       continue;
     }
     const current = parseFormula(`${each.owner}.maximum`);
     if (current.ok) keyed.set(`${each.owner}.current`, current.formula);
   }
-  const ordered = orderFormulas(keyed);
+  let ordered = orderFormulas(keyed);
+  // An installed package whose maximums read each other's current values is
+  // ordered by its own formulas alone, as when it was installed.
+  if (!ordered.ok && stored) ordered = orderFormulas(ownFormulas);
   if (!ordered.ok) {
-    const first = ordered.cycle.find((key) => siteOf.has(key));
-    add(siteOf.get(first ?? '')?.path ?? [], circleReason(ordered.cycle));
+    const named = ordered.cycle.filter((key) => siteOf.has(key));
+    const first = named[0];
+    // A circle closed only by a current value that reads as its maximum names the formulas the package wrote.
+    const reason = named.length < ordered.cycle.length ? REASONS.ownCurrentCircle(named) : circleReason(ordered.cycle);
+    add(siteOf.get(first ?? '')?.path ?? [], reason);
   }
   if (issues.length > 0 || !ordered.ok) return { ok: false, issues };
   const order: readonly string[] = Object.freeze(ordered.order.filter((key) => siteOf.has(key)));
@@ -661,9 +688,9 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     if (each.formula === null) continue;
     const isTarget = each.kind === 'target' || each.kind === 'rowTarget';
     if (each.kind === 'maximum' && formulaMayBeText(each.formula, textSources)) add(each.path, REASONS.maximumText);
-    else if (each.kind === 'maximum' && !formulaMayBeNumber(each.formula, numberSources(null))) add(each.path, REASONS.maximumBoolean);
+    else if (!stored && each.kind === 'maximum' && !formulaMayBeNumber(each.formula, numberSources(null))) add(each.path, REASONS.maximumBoolean);
     if (isTarget && formulaMayBeText(each.formula, textSources)) add(each.path, REASONS.targetText);
-    else if (isTarget && !formulaMayBeNumber(each.formula, numberSources(each.table))) add(each.path, REASONS.targetBoolean);
+    else if (!stored && isTarget && !formulaMayBeNumber(each.formula, numberSources(each.table))) add(each.path, REASONS.targetBoolean);
   }
   if (issues.length > 0) return { ok: false, issues };
 
@@ -812,17 +839,18 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
  * formulas that read each other in a circle; a formula that reads a part
  * for the GM only from a part that is not; and a target or a maximum that
  * can come to text, or can only come to true or false. At most `issues`
- * are listed, and never fewer than one.
+ * are listed, and never fewer than one. Read as an installed package
+ * (`stored`), it refuses none of the rules PackageSheetOptions names.
  *
  * It never throws: a value that is no package is answered as one that could
  * not be read.
  */
-export function buildPackageSheet(definition: SystemPackage, options: { issues?: number } = {}): PackageSheetResult {
+export function buildPackageSheet(definition: SystemPackage, options: PackageSheetOptions = {}): PackageSheetResult {
   try {
     // A limit below one, or that is no number, is one: a refused formula is never passed for want of room to list it.
     const { issues } = options;
     const limit = issues === undefined ? PACKAGE_SHEET_ISSUES_LISTED : typeof issues === 'number' && issues >= 1 ? Math.floor(issues) : 1;
-    return build(definition, limit);
+    return build(definition, limit, options.stored === true);
   } catch {
     return { ok: false, issues: [{ path: [], reason: REASONS.unreadable }] };
   }

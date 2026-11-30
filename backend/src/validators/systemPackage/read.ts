@@ -304,7 +304,7 @@ function nestsDeeperThanOrIsNotJson(root: unknown, max: number): 'deep' | 'notJs
 }
 
 /** Every stage that reads the package itself, on what JSON.parse gave, nested no deeper than the limit. */
-function readParsed(root: JsonValue): PackageReadResult {
+function readParsed(root: JsonValue, stored = false): PackageReadResult {
   if (!isObject(root)) return refused([issue([], REASONS.notObject)]);
 
   const size = sizeIssue(root);
@@ -333,7 +333,7 @@ function readParsed(root: JsonValue): PackageReadResult {
   const issues = checkPackage(parsed.data);
   if (issues.length > 0) return refused(issues);
 
-  const formulas = checkFormulas(parsed.data);
+  const formulas = checkFormulas(parsed.data, { stored });
   if (!formulas.ok) return refused(formulas.issues);
 
   const presets = checkPresets(parsed.data);
@@ -349,7 +349,10 @@ function readStored(definition: unknown): PackageReadResult {
   const unfit = nestsDeeperThanOrIsNotJson(definition, JSON_DEPTH_MAX);
   if (unfit === 'deep') return refused([issue([], REASONS.tooDeep)]);
   if (unfit === 'notJson') return refused([issue([], REASONS.unreadable)]);
-  return readParsed(definition as JsonValue);
+  // A rule added after a package was installed applies to imports and
+  // updates only: a stored package is read by the rules it was installed
+  // under, so its sheets are never closed by a check written later.
+  return readParsed(definition as JsonValue, true);
 }
 
 /**
