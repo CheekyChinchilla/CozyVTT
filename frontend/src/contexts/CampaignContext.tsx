@@ -566,15 +566,25 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     // Each answer is applied only while the page still shows this campaign:
     // one arriving after a switch to another would write over it.
     const stillShown = () => shownCampaignId.current === campaignId;
+    // A gameSystem.changed sent while the page was away is not replayed
+    // either: the list of game systems and the campaign's package
+    // definition are read again, as that event has them read.
+    const heldSystem = campaign?.gameSystem ?? null;
+    void refetchGameSystems(queryClient, heldSystem);
     let mapId = tableMapId();
     let isGm = userRoleRef.current === 'GM';
     try {
       const fresh = await campaignService.getCampaign(campaignId);
       if (!stillShown()) return;
+      // A package removed meanwhile left the campaign on no game system,
+      // and its characters on Flexible sheets.
+      const systemChanged = (fresh.gameSystem ?? null) !== heldSystem;
+      if (systemChanged) void refetchGameSystems(queryClient, fresh.gameSystem);
       setCampaign((prev) =>
         prev && prev.id === fresh.id
           ? {
               ...prev,
+              ...(systemChanged ? { gameSystem: fresh.gameSystem, characters: fresh.characters ?? prev.characters } : {}),
               status: fresh.status,
               memberships: fresh.memberships,
               currentMapId: fresh.currentMapId,
@@ -657,7 +667,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
         console.error('[CampaignContext] Failed to refresh the map being prepared after reconnect:', errorSummary(err));
       }
     }
-  }, [campaign?.id, applyCampaignEffects, setPrepared, putTableMap, readMapAfterEdits]);
+  }, [campaign?.id, campaign?.gameSystem, applyCampaignEffects, setPrepared, putTableMap, readMapAfterEdits]);
 
   // Update currentVibe + activeVibeEffect when vibe.updated WS event arrives
   const updateVibe = useCallback((period: string, hue: string, filter: string) => {
