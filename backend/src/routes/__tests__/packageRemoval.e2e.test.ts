@@ -447,8 +447,25 @@ describe('a removal that cannot finish changes nothing, and says so', () => {
     try {
       const res = await remove(at.system, { confirmId: at.system });
       expect({ status: res.status, body: res.body }).toEqual({
-        status: 503, body: { error: 'Service Unavailable', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' },
+        status: 409, body: { error: 'Conflict', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' },
       });
+    } finally {
+      transaction.mockRestore();
+    }
+    expect(await storedState(at)).toEqual(before);
+  });
+
+  it('a row that came to name the package all the same: answered at once, with no second walk to count', async () => {
+    const at = await scene();
+    const before = await storedState(at);
+    const refused = Object.assign(new Error('Foreign key constraint violated'), { code: 'P2003', meta: {} });
+    const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(refused);
+    try {
+      const res = await remove(at.system, { confirmId: at.system });
+      expect({ status: res.status, body: res.body }).toEqual({
+        status: 409, body: { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' },
+      });
+      expect(transaction).toHaveBeenCalledTimes(1);
     } finally {
       transaction.mockRestore();
     }

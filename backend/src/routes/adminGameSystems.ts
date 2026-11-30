@@ -67,7 +67,7 @@ const NO_FILE = { error: 'Validation Error', message: 'Send the package as one f
 const IN_USE = 'This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.';
 const WRONG_CONFIRM = { error: 'Validation Error', message: 'The id given to confirm the removal is not this game system\'s id. Nothing was removed.' } as const;
 const UNREADABLE = { error: 'Conflict', message: 'The installed package cannot be read, so what is on this game system cannot be converted. Nothing was removed.' } as const;
-const REMOVAL_TIMED_OUT = { error: 'Service Unavailable', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' } as const;
+const REMOVAL_TIMED_OUT = { error: 'Conflict', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' } as const;
 
 const NOT_A_PACKAGE = 'This file is not a game system package CozyVTT can read.';
 
@@ -548,7 +548,7 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
     case 'unreadable':
       return res.status(409).json(UNREADABLE);
     case 'timedOut':
-      return res.status(503).json(REMOVAL_TIMED_OUT);
+      return res.status(409).json(REMOVAL_TIMED_OUT);
     case 'removed':
       await writeAdminLog(
         req.session.userId!,

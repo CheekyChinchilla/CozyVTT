@@ -1333,16 +1333,16 @@ describe('what stands in front of the routes', () => {
     expect(await stored(id)).toBeNull();
   });
 
-  it('a removal the database refuses for a row that names the system is answered 409 with the counts, never 500', async () => {
+  it('a removal the database refuses for a row that names the system is answered 409 at once, as something being saved, never 500', async () => {
     const id = await imported();
     const refusal = Object.assign(new Error('Foreign key constraint violated'), { code: 'P2003', meta: { field_name: 'Character_gameSystem_fkey (index)' } });
     const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(refusal);
     try {
       const res = await admin.delete(`${ROOT}/${id}`);
-      // The removal's transaction, then the reading of what is on the system for the answer.
-      expect(transaction).toHaveBeenCalledTimes(2);
+      // The removal's transaction alone: no second one counts what is on the system, which could take the answer past the proxy.
+      expect(transaction).toHaveBeenCalledTimes(1);
       expect(res.status).toBe(409);
-      expect(res.body).toEqual({ error: 'Conflict', message: IN_USE, counts: none });
+      expect(res.body).toEqual({ error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' });
       expect(await stored(id)).not.toBeNull();
     } finally {
       transaction.mockRestore();

@@ -12546,12 +12546,14 @@ paths:
           change nothing. An enable, a disable, or a removal with no
           `confirmId`, that the database does not finish in 33 seconds (40
           for a removal) is answered the same way; a removal with
-          `confirmId` not finished in its time is answered 503 (see its
+          `confirmId` not finished in its time is answered 409 (see its
           answers); an update or restore not finished in 40 seconds (after
           up to 5 seconds' wait for a connection) is answered 409 "Bringing
           the characters and character templates on this game system to
           this version took longer than the server allows. Nothing was
-          changed."
+          changed." An update, a restore and a removal with `confirmId`
+          wait at most 5 seconds in any one statement for a row or a map
+          something else holds, and a longer wait ends them the same way.
         schema:
           type: string
           example: brine-and-bellows
@@ -12861,8 +12863,13 @@ paths:
             installed package cannot be read, so what is on this game system
             cannot be converted. Nothing was removed."); the system is one
             CozyVTT ships ("This game system is part of CozyVTT and cannot
-            be changed or removed."); or something that names the system is
-            still being saved (see the `id` parameter). Nothing is changed.
+            be changed or removed."); something that names the system is
+            still being saved (see the `id` parameter); or the conversion
+            ran past the 40 seconds it is given, or one of its statements
+            waited more than 5 seconds for a row or a map something else
+            holds ("Converting what is on this game system took longer than
+            the server allows. Nothing was changed.", as an update's
+            timeout answers). Nothing is changed.
           content:
             application/json:
               schema:
@@ -12900,19 +12907,6 @@ paths:
               example:
                 error: Internal Server Error
                 message: Failed to remove the game system. Nothing was changed.
-        '503':
-          description: >-
-            The conversion of what is on the package ran past the 40
-            seconds it is given ("Converting what is on this game system
-            took longer than the server allows. Nothing was changed.").
-            Nothing is changed.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error: Service Unavailable
-                message: Converting what is on this game system took longer than the server allows. Nothing was changed.
 
   /api/admin/game-systems/{id}/removal:
     get:

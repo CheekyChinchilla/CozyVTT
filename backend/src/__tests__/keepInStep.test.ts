@@ -248,7 +248,7 @@ import { HorrorD100SheetSchema } from '../validators/game-systems/horrorD100Shee
 import { PACKAGE_FIELD_ID_PATTERN, PACKAGE_NUMBER_MAX } from '../validators/game-systems/sheetLimits';
 import { PACKAGE_ISSUES_LISTED } from '../validators/systemPackage';
 import { PACKAGE_RESERVED_IDS } from '../validators/systemPackage/schema';
-import { BUNDLED_PROXY_ANSWER_MS, REPLACING_TRANSACTION } from '../services/installedGameSystems';
+import { BUNDLED_PROXY_ANSWER_MS, REPLACING_LOCK_WAIT_MS, REPLACING_TRANSACTION } from '../services/installedGameSystems';
 import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX } from '../utils/rules/packageSheet';
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
@@ -1832,9 +1832,9 @@ describe('a game system package taken out of a campaign archive', () => {
 describe('an update, a restore or a removal of a game system package', () => {
   const UPDATE = '/api/admin/game-systems/brine-and-bellows';
 
-  it('ends, waiting for a connection included, at least ten seconds before nginx stops waiting for the answer', () => {
+  it('ends, waiting for a connection and a statement waiting on a lock at the end included, at least five seconds before nginx stops waiting for the answer', () => {
     const proxy = proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), UPDATE));
-    expect(REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + 10_000).toBeLessThanOrEqual(proxy);
+    expect(REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + REPLACING_LOCK_WAIT_MS + 5_000).toBeLessThanOrEqual(proxy);
     // The removal is sent to the update's address, and its counts are read in a transaction of the same time.
     for (const also of [`${UPDATE}/restore`, `${UPDATE}/removal`]) expect(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), also))).toBe(proxy);
   });

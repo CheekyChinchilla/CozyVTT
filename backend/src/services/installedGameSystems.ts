@@ -617,7 +617,8 @@ export const BUNDLED_PROXY_ANSWER_MS = 60_000;
  * The transaction of an update, a restore or a removal of a package: room
  * for the lock's wait, the reading of the installed package and bringing
  * every sheet on the system to the new definition, or converting everything
- * on it. With the wait for a connection it ends 15 seconds inside
+ * on it. With the wait for a connection, and a statement still waiting on
+ * a lock at its end (REPLACING_LOCK_WAIT_MS), it ends 10 seconds inside
  * BUNDLED_PROXY_ANSWER_MS, so the page is told of a change that ran out of
  * time (`timedOut`, nothing kept) and never of a proxy error while it
  * commits. 5,000 characters, every one with values moved, took about 5.5 s
@@ -628,6 +629,40 @@ export const BUNDLED_PROXY_ANSWER_MS = 60_000;
  * for it only as long as it runs.
  */
 export const REPLACING_TRANSACTION = { maxWait: 5_000, timeout: 40_000 } as const;
+
+/**
+ * The longest one statement of an update, a restore or a removal waits for
+ * a lock something else holds (a character a save is writing, a map's
+ * tokens). The database client ends a transaction past its time only at its
+ * next statement, so a statement still waiting then would carry the request
+ * past the proxy; with this bound the whole request ends within
+ * REPLACING_TRANSACTION and one more wait (keepInStep.test.ts holds the sum
+ * inside BUNDLED_PROXY_ANSWER_MS). A wait that runs out ends the change as
+ * one that ran out of time, nothing kept.
+ */
+export const REPLACING_LOCK_WAIT_MS = 5_000;
+
+/** Bounds every lock wait of the transaction `tx` to REPLACING_LOCK_WAIT_MS, for the rest of it. */
+async function boundLockWaits(tx: Db): Promise<void> {
+  await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${REPLACING_LOCK_WAIT_MS}ms'`);
+}
+
+/** Whether `error` is the database's refusal of a lock wait that ran past lock_timeout (SQLSTATE 55P03). */
+function lockWaitRanOut(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  const look = (value: unknown, depth: number): boolean => {
+    if (depth > 6 || typeof value !== 'object' || value === null || seen.has(value)) return false;
+    seen.add(value);
+    const fields = value as Record<string, unknown>;
+    if (fields.code === '55P03' || fields.originalCode === '55P03') return true;
+    if (typeof fields.message === 'string' && /\b55P03\b|lock timeout/i.test(fields.message)) return true;
+    return look(fields.meta, depth + 1) || look(fields.cause, depth + 1) || look(fields.driverAdapterError, depth + 1);
+  };
+  return look(error, 0);
+}
+
+/** Whether a change ended for want of time: the transaction past its time (P2028), or a lock wait past REPLACING_LOCK_WAIT_MS. Nothing it wrote was kept. */
+const ranOutOfTime = (error: unknown): boolean => errorCode(error) === 'P2028' || lockWaitRanOut(error);
 
 /** Thrown inside the transaction to undo what it wrote when a sheet's record would grow past its limit. */
 class RetiredFull extends Error {
@@ -655,6 +690,7 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
   const retiredAt = new Date().toISOString();
   try {
     const outcome = await prisma.$transaction(async (tx): Promise<UpdateOutcome | RestoreRefusal> => {
+      await boundLockWaits(tx);
       const lock = await lockSystem(tx, id);
       if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
       const row = await tx.installedGameSystem.findUniqueOrThrow({
@@ -707,8 +743,7 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
     return outcome;
   } catch (error) {
     if (error instanceof RetiredFull) return error.refused;
-    // Ended by the database client for running past its time (P2028): nothing it wrote was kept.
-    if (errorCode(error) === 'P2028') return { kind: 'timedOut' };
+    if (ranOutOfTime(error)) return { kind: 'timedOut' };
     throw error;
   }
 }
@@ -838,6 +873,7 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
   if (refused !== null) return refused;
   try {
     const outcome = await prisma.$transaction(async (tx): Promise<RemoveOutcome> => {
+      await boundLockWaits(tx);
       const lock = await lockSystem(tx, id);
       if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
       const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, name: true, version: true, checksum: true, definition: true } });
@@ -858,13 +894,11 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
     if (outcome.kind === 'removed' || outcome.kind === 'converted') await reloadAfterChange(id);
     return outcome;
   } catch (error) {
-    // The database ended the transaction for running past its time: nothing it wrote stays (changeHoldingLock).
-    if (errorCode(error) === 'P2028') return { kind: convert ? 'timedOut' : 'busy' };
-    // The database's own refusal, should a row have come to name the system all the same.
-    if (errorCode(error) === 'P2003') {
-      const preview = await previewRemoval(id);
-      return preview === null ? { kind: 'notFound' } : { kind: 'inUse', counts: preview.counts };
-    }
+    // Out of time, or a lock wait past its bound: nothing it wrote stays.
+    if (ranOutOfTime(error)) return { kind: convert ? 'timedOut' : 'busy' };
+    // The database's own refusal, should a row have come to name the system all the same: answered at once, as
+    // something being saved is, with no second walk to count it, which could take the request past the proxy.
+    if (errorCode(error) === 'P2003') return { kind: 'busy' };
     throw error;
   }
 }
