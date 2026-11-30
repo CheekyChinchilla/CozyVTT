@@ -128,3 +128,32 @@ describe.each(CASES)('values the server cannot check: %s', (_name, campaignSyste
     expect((res.body as { message: string }).message).toContain(STAT_BLOCK_VALUES_REFUSED);
   });
 });
+
+// The creature editors name an unlabelled stat block for the campaign's
+// system when it is edited, so a save sends the label it reads as.
+describe('values the server cannot check on a stat block that names no system', () => {
+  const unlabelled = (): Block => {
+    const { gameSystem: _label, ...rest } = blockOf('FIFTH_EDITION', 'kept by 1.7.0');
+    return rest;
+  };
+
+  it('are kept when a save sends them back unchanged under the label the block reads as', async () => {
+    const campaignId = await campaignOn('FIFTH_EDITION');
+    const creature = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', source: 'custom', statBlock: toJson(unlabelled()), campaignId, createdById: gmId } });
+    const sent = { ...unlabelled(), gameSystem: 'FIFTH_EDITION', notes: 'Lurks under the pier.' };
+    const res = await gm.put(`/api/campaigns/${campaignId}/creatures/${creature.id}`).send({ statBlock: sent });
+    expect(res.status).toBe(200);
+    expect((await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: creature.id } })).statBlock).toEqual(sent);
+
+    const mapId = await mapWith(campaignId, unlabelled());
+    expect((await gm.put(`/api/campaigns/${campaignId}/maps/${mapId}/tokens/eel-1`).send({ statBlock: sent })).status).toBe(200);
+    expect(await tokenBlock(mapId)).toEqual(sent);
+  });
+
+  it('are refused under a label the block does not read as', async () => {
+    const campaignId = await campaignOn('FIFTH_EDITION');
+    const creature = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', source: 'custom', statBlock: toJson(unlabelled()), campaignId, createdById: gmId } });
+    const res = await gm.put(`/api/campaigns/${campaignId}/creatures/${creature.id}`).send({ statBlock: { ...unlabelled(), gameSystem: 'FANTASY_D20' } });
+    expect(res.status).toBe(400);
+  });
+});

@@ -17,14 +17,15 @@
  *   removal and an archive import do.
  * - Values nothing here can check (checksCreatureValues in
  *   validators/statBlock.ts) that a request sends back exactly as the row
- *   holds them, under the label it holds, are kept as stored and not
+ *   holds them, under the label it is read by, are kept as stored and not
  *   checked: a save from a page that sends them back is not refused for
- *   values it did not change. Changed, they are refused as ever.
+ *   values it did not change. Changed, they are refused.
  */
 
 import { isDeepStrictEqual } from 'util';
 import { prisma } from '../config/database';
-import { namesAnotherPackage } from '../game-systems/registry';
+import { namesAnotherPackage, statBlockEntry } from '../game-systems/registry';
+import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { checksCreatureValues, storedStatBlockCopy } from '../validators/statBlock';
 import { statBlockWithValuesAsText } from './campaignImportContent';
 
@@ -80,13 +81,37 @@ export interface StatBlockRequest {
 
 const own = (value: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key);
 
+/** A stat block's label as it is read: an older version's value as its new one; undefined for none. */
+function labelOf(statBlock: Record<string, unknown>): unknown {
+  const label = statBlock.gameSystem;
+  if (label === undefined || label === null || label === '') return undefined;
+  return normaliseGameSystem(label) ?? label;
+}
+
+/**
+ * Whether `raw` names the system `stored` is read as: the same label, or,
+ * for a stored block that names none, the system CozyVTT ships it is read
+ * as in a campaign on `campaignSystem` (statBlockEntry), which the
+ * creature editors name a stat block for when it is edited.
+ */
+function sameLabel(raw: Record<string, unknown>, stored: Record<string, unknown>, campaignSystem: string | null): boolean {
+  const sent = labelOf(raw);
+  const held = labelOf(stored);
+  if (sent === held) return true;
+  if (held !== undefined) return false;
+  const reads = statBlockEntry(campaignSystem, stored);
+  return reads.kind === 'builtIn' && reads.id === sent;
+}
+
 /**
  * The values nothing here can check that `raw` sends back exactly as
- * `stored` holds them, under the same label; undefined for anything else.
+ * `stored` holds them, under the label it is read by (sameLabel);
+ * undefined for anything else, and for a label of a package whose values
+ * the server checks on either side.
  */
-function uncheckedValuesSentBack(raw: unknown, stored: unknown): { values: unknown } | undefined {
+function uncheckedValuesSentBack(raw: unknown, stored: unknown, campaignSystem: string | null): { values: unknown } | undefined {
   if (!isRecord(raw) || !isRecord(stored) || !own(raw, 'values') || !own(stored, 'values')) return undefined;
-  if (raw.gameSystem !== stored.gameSystem || checksCreatureValues(raw.gameSystem)) return undefined;
+  if (checksCreatureValues(raw.gameSystem) || checksCreatureValues(stored.gameSystem) || !sameLabel(raw, stored, campaignSystem)) return undefined;
   return isDeepStrictEqual(raw.values, stored.values) ? { values: stored.values } : undefined;
 }
 
@@ -101,7 +126,7 @@ export function statBlockRequest(body: unknown, campaignSystem: string | null, s
   const asChecked = <T>(checked: T): T => checked;
   if (!isRecord(body) || !own(body, 'statBlock')) return { body, stored: asChecked };
   const raw = body.statBlock;
-  const kept = isRecord(raw) && !namesAnotherPackage(raw.gameSystem, campaignSystem) ? uncheckedValuesSentBack(raw, stored) : undefined;
+  const kept = isRecord(raw) && !namesAnotherPackage(raw.gameSystem, campaignSystem) ? uncheckedValuesSentBack(raw, stored, campaignSystem) : undefined;
   if (isRecord(raw) && kept !== undefined) {
     const { values: _values, ...rest } = raw;
     return {

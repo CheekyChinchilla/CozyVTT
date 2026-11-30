@@ -9527,7 +9527,7 @@ paths:
                     held to its part and anything the package does not name dropped;
                     otherwise it answers 400 (`statBlock.values: A stat block holds
                     values only when it names an installed game system that
-                    describes creatures.`). A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem`, are kept as stored.
+                    describes creatures.`). A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem` (or, where it names none, the system CozyVTT ships it is read as), are kept as stored.
                 gameSystem:
                   type: string
                   nullable: true
@@ -15470,7 +15470,7 @@ components:
             `Invalid token statBlock (values): A stat block holds values only
             when it names an installed game system that describes
             creatures.`; on the token template routes it starts
-            `statBlock.values: ` instead. A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem`, are kept as stored.
+            `statBlock.values: ` instead. A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem` (or, where it names none, the system CozyVTT ships it is read as), are kept as stored.
         creatureTemplateId:
           type: string
           format: uuid
