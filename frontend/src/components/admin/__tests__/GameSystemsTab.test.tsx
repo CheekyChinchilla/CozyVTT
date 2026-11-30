@@ -917,26 +917,32 @@ describe('restoring the version an update replaced', () => {
     await waitFor(() => expect(adminService.listGameSystems).toHaveBeenCalledTimes(2));
   });
 
-  it('says that what an update wrote into creatures\' notes stays there when a restore gives their parts back', async () => {
+  it.each([
+    ['gives creature parts back', { added: [{ id: 'habitat', type: 'text' as const }], removed: [], changed: [] }],
+    ['changes no creature part it reports, such as a bound widened back', { added: [], removed: [], changed: [] }],
+  ])('says that what an update wrote into creatures\' notes stays there, on a restore that %s', async (_case, creatureParts) => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ previousVersion: '0.9.0' })]);
-    const partsBack = { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [{ id: 'habitat', type: 'text' as const }], removed: [], changed: [] } };
-    adminService.previewGameSystemRestore.mockResolvedValue(restoreSummary({ changes: partsBack }));
+    adminService.previewGameSystemRestore.mockResolvedValue(restoreSummary({ changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: creatureParts } }));
     renderTab();
     const row = await rowOf('Brine & Bellows');
     await userEvent.click(within(row).getByRole('button', { name: 'Restore version 0.9.0 of Brine & Bellows' }));
     const changes = await within(within(row).getByRole('region', { name: 'Restore Brine & Bellows' })).findByRole('region', { name: 'What restoring changes' });
-    expect(changes).toHaveTextContent('Creatures, Added: habitat (text)');
-    expect(changes).toHaveTextContent('Values an earlier update wrote into the notes of creatures, token templates and tokens stay in their notes: restoring gives the parts back empty, and a GM copies back the values they want.');
+    expect(changes).toHaveTextContent('Values an earlier update wrote into the notes of creatures, token templates and tokens stay in their notes: a restore never takes them back out, and the parts they came from start empty. A GM copies back the values they want.');
   });
 
-  it('says nothing of creatures\' notes for a restore that gives no creature part back', async () => {
+  it('says nothing of creatures\' notes in the preview of an update', async () => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ previousVersion: '0.9.0' })]);
-    adminService.previewGameSystemRestore.mockResolvedValue(restoreSummary());
+    adminService.previewGameSystem.mockResolvedValue({
+      ok: true,
+      summary: summary({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [{ id: 'habitat', type: 'text' }], removed: [], changed: [] } }, characters: 0, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, creatureValues: NO_CREATURES_MOVED, updateRefused: false, refusal: null } }),
+    });
     renderTab();
     const row = await rowOf('Brine & Bellows');
-    await userEvent.click(within(row).getByRole('button', { name: 'Restore version 0.9.0 of Brine & Bellows' }));
-    const changes = await within(within(row).getByRole('region', { name: 'Restore Brine & Bellows' })).findByRole('region', { name: 'What restoring changes' });
-    expect(changes).not.toHaveTextContent('stay in their notes');
+    await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
+    choose(panel, packageFile());
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
+    expect(await within(panel).findByRole('region', { name: 'What this file changes' })).not.toHaveTextContent('stay in their notes');
   });
 
   it('shows the server\'s refusal of the preview or of the restore, as sent', async () => {

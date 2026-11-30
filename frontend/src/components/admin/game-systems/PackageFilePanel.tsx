@@ -124,16 +124,14 @@ function Comparison({ summary, mode }: { summary: PackageSummary; mode: PackageF
  * have values moved to or brought back from their values no longer on the
  * sheet, how many creatures would have values written into their notes,
  * and why the server would refuse it as things stand. A restore's preview
- * is the update back to the version it puts back (`restoring`), and says
- * that what an update wrote into creatures' notes stays there.
+ * is the update back to the version it puts back (`restoring`), and always
+ * says that what an update wrote into creatures' notes stays there.
  */
 export function ChangesFromInstalled({ installed, version, restoring = false }: { installed: InstalledComparison; version: string; restoring?: boolean }) {
   const changes = readChangeReport(installed.changes);
   const moved = readRetiredValues(installed.retiredValues);
   const creatures = readCreaturesOnSystem({ ...installed });
   const creatureValues = readCreatureValues(installed.creatureValues);
-  // A restore that gives creatures parts back, or one compared with nothing, may meet values an update wrote into their notes.
-  const creaturePartsBack = restoring && (changes === null || changes.creatures.added.length > 0);
   // Parts only the GM read that this version opens, while characters may hold what the GM wrote there.
   const gmOnlyOpened = changes !== null && installed.characters > 0 && changes.gmOnlyChanged.some((part) => !part.gmOnly);
   return (
@@ -150,8 +148,9 @@ export function ChangesFromInstalled({ installed, version, restoring = false }: 
       {moved !== null && movedSentences(moved).map((line) => <p key={line} className="text-stone-gray">{line}</p>)}
       {creatures !== null && <p className="text-stone-gray">{creaturesSentence(creatures)}</p>}
       {creatureValues !== null && creatureMovedSentences(creatureValues).map((line) => <p key={line} className="text-stone-gray">{line}</p>)}
-      {creaturePartsBack && (
-        <p className="text-stone-gray">Values an earlier update wrote into the notes of creatures, token templates and tokens stay in their notes: restoring gives the parts back empty, and a GM copies back the values they want.</p>
+      {/* Any restore may meet values an update wrote into notes: a part given back, a bound widened back, a type put back. */}
+      {restoring && (
+        <p className="text-stone-gray">Values an earlier update wrote into the notes of creatures, token templates and tokens stay in their notes: a restore never takes them back out, and the parts they came from start empty. A GM copies back the values they want.</p>
       )}
       {installed.updateRefused && (
         <p className="text-warning-ink">
