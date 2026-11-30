@@ -15,6 +15,8 @@
  * Security: strips all user IDs, server-specific paths, and internal references.
  */
 
+import { readStoredPackage } from '../validators/systemPackage/read';
+import { archivedPackageText } from '../validators/systemPackage/defaults';
 import type { Writable } from 'stream';
 import path from 'path';
 import fs from 'fs';
@@ -423,15 +425,18 @@ export async function prepareCampaignExport(
 
 /**
  * The definition of the game system package `gameSystem` names, as its row
- * stores it, written without indentation so it is no larger than the file
- * the package reader took; null for a system CozyVTT ships, for none, and
- * for a row that keeps no definition.
+ * stores it, written as an archive carries a package (archivedPackageText):
+ * read back by an import to the same package, and no larger than the file
+ * the package reader took. A row the reader cannot read is written as it is
+ * stored. Null for a system CozyVTT ships, for none, and for a row that
+ * keeps no definition.
  */
 async function storedPackageText(gameSystem: string | null): Promise<string | null> {
   if (gameSystem === null || isBuiltInSystemId(gameSystem)) return null;
   const row = await prisma.installedGameSystem.findUnique({ where: { id: gameSystem }, select: { builtIn: true, definition: true } });
   if (row === null || row.builtIn || row.definition === null) return null;
-  return JSON.stringify(row.definition);
+  const read = readStoredPackage(row.definition);
+  return read.ok ? archivedPackageText(read.definition) : JSON.stringify(row.definition);
 }
 
 /** The audio assets a campaign's atmosphere names: its periods' tracks, then its ambient track. */

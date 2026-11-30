@@ -7,13 +7,14 @@
 
 import fs from 'fs';
 import path from 'path';
-import { bytesOf, exampleCopy, REFUSED } from '../__fixtures__/refused/cases';
-import { largePackageFile } from '../__fixtures__/largePackage';
+import { bytesOf, exampleCopy, put, REFUSED } from '../__fixtures__/refused/cases';
+import { largePackageFile, numberPackageFile } from '../__fixtures__/largePackage';
 import type { JsonValue } from '../canonical';
 import { PACKAGE_MAX_BYTES } from '../../game-systems/sheetLimits';
 import { readStoredPackage, readSystemPackage } from '../read';
 import { packageEntry } from '../../../game-systems/packageEntry';
 import { buildSheetSchema } from '../../../game-systems/packageSchema';
+import { archivedPackageText } from '../defaults';
 
 const accepted = (bytes: Buffer) => {
   const read = readSystemPackage(bytes);
@@ -161,5 +162,35 @@ describe('a package as an import stores it (__fixtures__/storedPackage-as-import
     const entry = packageEntry(read.definition);
     if (!entry.ok) throw new Error('no entry');
     expect(entry.entry.sheet.value('strain.current', {})).toBe(0);
+  });
+});
+
+describe('a package as a campaign archive carries it', () => {
+  const again = (text: string) => readSystemPackage(Buffer.from(text, 'utf8'));
+
+  it('is read back to the same package, and never longer than the file it came from, even at the size limit', () => {
+    for (const bytes of [bytesOf(exampleCopy()), numberPackageFile('number-package'), largePackageFile('large-package')]) {
+      const fromFile = accepted(bytes);
+      const text = archivedPackageText(fromFile.definition);
+      expect(Buffer.byteLength(text)).toBeLessThanOrEqual(bytes.length);
+      const read = again(text);
+      expect(read.ok && read.checksum).toBe(fromFile.checksum);
+    }
+  });
+
+  it('keeps integer false, so a package stored before integer was written in means the same wherever it goes', () => {
+    const stored = JSON.parse(fs.readFileSync(path.join(__dirname, '../__fixtures__/storedPackage-1.8.0.json'), 'utf8')) as unknown;
+    const fromRow = readStoredPackage(stored);
+    if (!fromRow.ok) throw new Error('refused');
+    const read = again(archivedPackageText(fromRow.definition));
+    expect(read.ok && read.checksum).toBe(fromRow.checksum);
+  });
+
+  it('writes each number in as few characters as give it back', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'lookups.strain_table', [[-0.00012, 120000000, 0.5], [130000000, 999999999, -1e-7]]);
+    const fromFile = accepted(bytesOf(pkg));
+    const text = archivedPackageText(fromFile.definition);
+    expect(text).toContain('"strain_table":[[-12e-5,12e7,0.5],[13e7,999999999,-1e-7]]');
   });
 });

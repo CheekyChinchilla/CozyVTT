@@ -980,6 +980,14 @@ or a migration rewrites the stored rows into the new form in the same
 release. Never edit a fixture to make a test pass; add one for the new format
 beside them when the format number changes.
 
+A stored definition can be larger than the file it came from (defaults
+written in, numbers written out in full). What leaves the server is held to
+a file's size by one rule: a campaign archive carries the definition in the
+shortest form an import reads back to the same package
+(`archivedPackageText`: defaults a file's import would write left out,
+numbers in their shortest form), which is never longer than a file the
+reader accepted for it.
+
 ---
 
 ## Code Style
