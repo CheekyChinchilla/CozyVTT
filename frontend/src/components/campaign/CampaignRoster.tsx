@@ -31,6 +31,7 @@ import CharacterSheetEditorModal from '../character/CharacterSheetEditorModal';
 import CharacterContextMenu from './CharacterContextMenu';
 import CharacterRollPicker from './CharacterRollPicker';
 import TemporaryHpDialog from './TemporaryHpDialog';
+import HpAmountBox from './HpAmountBox';
 import { characterTemporaryHp } from '@/utils/temporaryHp';
 import Toast, { useToast } from '@/components/Toast';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -649,6 +650,10 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                         >+5</button>
                       </div>
                     </div>
+                  )}
+                  {/* A typed amount, sent as the buttons' change is */}
+                  {canAdjust && (
+                    <HpAmountBox label={character.name} onApply={(delta) => onHpDelta(character.id, delta)} className="justify-end" />
                   )}
                   {/* Read-only HP display for spectators/others who can't adjust */}
                   {!canAdjust && (

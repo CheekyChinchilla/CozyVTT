@@ -46,6 +46,7 @@ import AssetGrid from '@/components/assets/AssetGrid';
 import TokenVisionField from './TokenVisionField';
 import TokenRotationField from './TokenRotationField';
 import RemoveTokenDialog from './RemoveTokenDialog';
+import HpAmountBox from './HpAmountBox';
 import { assetNameFrom } from '@/utils/assetName';
 import { extractAssetId } from '@/utils/assetUrl';
 
@@ -876,6 +877,9 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     </button>
                   ))}
                 </div>
+
+                {/* A typed amount, applied as the buttons' change is */}
+                <HpAmountBox label={token.name} onApply={(delta) => { void adjustHp(delta); }} className="mb-2" />
 
                 {/* Temp HP, where the creature's stat block keeps temporary hit points */}
                 {(heldTemporaryHp || creatureTemporaryHpShown(campaign?.gameSystem, statBlock, hp)) && (

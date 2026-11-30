@@ -38,6 +38,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **A token added without dragging it goes near the middle of what you are looking at, on a free square.** That covers **Add to Map**, the Creature Library, token templates and the Token Manager. A name already on the map is numbered, such as "Goblin 2". See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
 
+- **Damage and healing can be typed.** A box beside the hit point buttons on the roster and in **Edit Token** takes a whole number, and **Damage** and **Heal** apply it. See [The Campaign Roster](docs/GM_GUIDE.md#the-campaign-roster).
+
 ### Fixed
 
 - **A Fantasy d20 attribute score saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too, a score over 30 included. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).

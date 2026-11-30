@@ -1,0 +1,52 @@
+/**
+ * The number box beside the hit point buttons: a typed whole number applied
+ * as damage or healing through the same call the buttons make.
+ */
+
+import { it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import HpAmountBox from '../HpAmountBox';
+
+const box = () => screen.getByRole('textbox', { name: 'Hit points to change, Wren' }) as HTMLInputElement;
+
+function show(onApply = vi.fn()) {
+  render(<HpAmountBox label="Wren" onApply={onApply} />);
+  return onApply;
+}
+
+it('applies what is typed as damage, negative, and empties the box', () => {
+  const onApply = show();
+  fireEvent.change(box(), { target: { value: '23' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Damage' }));
+  expect(onApply).toHaveBeenCalledWith(-23);
+  expect(box().value).toBe('');
+});
+
+it('applies what is typed as healing, positive', () => {
+  const onApply = show();
+  fireEvent.change(box(), { target: { value: '8' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
+  expect(onApply).toHaveBeenCalledWith(8);
+});
+
+it('offers neither button until the box holds a whole number above zero', () => {
+  const onApply = show();
+  const damage = screen.getByRole('button', { name: 'Damage' });
+  const heal = screen.getByRole('button', { name: 'Heal' });
+  for (const typed of ['', '0', 'abc', '2.5', '-3']) {
+    fireEvent.change(box(), { target: { value: typed } });
+    expect(damage).toBeDisabled();
+    expect(heal).toBeDisabled();
+  }
+  fireEvent.click(damage);
+  expect(onApply).not.toHaveBeenCalled();
+  fireEvent.change(box(), { target: { value: '1' } });
+  expect(damage).not.toBeDisabled();
+});
+
+it('keeps the box and its buttons a finger can press', () => {
+  show();
+  for (const el of [box(), screen.getByRole('button', { name: 'Damage' }), screen.getByRole('button', { name: 'Heal' })]) {
+    expect(el.className.split(/\s+/)).toContain('touch-target');
+  }
+});
