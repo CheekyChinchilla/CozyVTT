@@ -57,9 +57,10 @@
  * the sheet alone: each stored key is the label of its value, written as
  * text. Which values were the GM's alone is not told by the sheet, so a
  * character in a campaign keeps none of them: every one goes to the
- * campaign GM's note, and the sheet says so. Any other sheet keeps them as
- * text, but for the parts the definition still marks for the GM
- * (gmOnlyPartIds), which are the GM's.
+ * campaign GM's note, and the sheet says so. Any other sheet keeps as text
+ * only the values of parts the definition proves open (provenOpenPartIds,
+ * openPartIds); every other value is the GM's, and is dropped there as a
+ * GM-only value is.
  *
  * A stored sheet is a stranger's: each object is read through its own keys,
  * and nothing here throws.
@@ -79,7 +80,7 @@ import {
   FLEXIBLE_MAX_FIELDS, FLEXIBLE_MAX_ROWS, FLEXIBLE_MAX_SECTIONS, SHEET_ID_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX,
 } from '../validators/game-systems/sheetLimits';
 import { themeColorSchema } from '../validators/game-systems/sheetChrome';
-import { gmOnlyPartIds } from './gmOnlyMarks';
+import { openPartIds } from './gmOnlyMarks';
 import {
   flexibleConversionRecordSchema, type FlexibleCharacterData, type FlexibleConversionRecord, type FlexibleSection,
 } from '../validators/game-systems/flexible.schema';
@@ -130,12 +131,12 @@ export interface FlexibleConversion {
 
 /**
  * What a sheet is converted by when its package's stored definition cannot
- * be read: the sheet alone, and the ids that definition still marks for the
- * GM (gmOnlyPartIds).
+ * be read: the sheet alone, and the ids of the parts that definition proves
+ * open (provenOpenPartIds); every other value is the GM's.
  */
 export interface UnreadSource {
   definition: null;
-  gmOnlyIds: ReadonlySet<string>;
+  openIds: ReadonlySet<string>;
 }
 
 /** What a sheet is converted by: its package's definition and formulas, or, where that cannot be read, the sheet alone. */
@@ -758,17 +759,17 @@ function byDefinition(source: Pick<PackageSystemEntry, 'definition' | 'sheet'>, 
 
 /**
  * A sheet's values converted by the sheet alone: each stored key the label
- * of its value, as text; a key `gmOnlyIds` names the GM's, and so is a value
- * of the record its own mark gives the GM. With `toGm`, every value is the
- * GM's.
+ * of its value, as text; a key `openIds` does not name is the GM's, and so
+ * is a value of the record its own mark gives the GM. With `toGm`, every
+ * value is the GM's.
  */
-function bySheetAlone(values: Readonly<Record<string, unknown>>, gmOnlyIds: ReadonlySet<string>, toGm: boolean): Converting {
+function bySheetAlone(values: Readonly<Record<string, unknown>>, openIds: ReadonlySet<string>, toGm: boolean): Converting {
   const into: Converting = { blocks: [], gmOnly: [], other: [] };
   const lines: string[] = [];
   for (const [key, value] of entriesOf(values)) {
     if (key === THEME_COLOR || key === PLAYER_NAME || key === RETIRED) continue;
     const text = valueAsText(value);
-    if (text !== '') (toGm || gmOnlyIds.has(key) ? into.gmOnly : lines).push(entry(key, text));
+    if (text !== '') (toGm || !openIds.has(key) ? into.gmOnly : lines).push(entry(key, text));
   }
   if (lines.length > 0) into.blocks.push({ kind: 'text', id: 'values', title: 'Values', text: joinEntries(lines) });
   convertRetired(null, values, into);
@@ -792,13 +793,13 @@ function bySheetAlone(values: Readonly<Record<string, unknown>>, gmOnlyIds: Read
 export function sheetToFlexible(source: ConversionSource, data: unknown, record: ConvertedRecord, options: ConversionOptions): FlexibleConversion {
   const values: Readonly<Record<string, unknown>> = isRecord(data) ? data : {};
   const toGm = options.inCampaign;
-  if (source.definition === null) return heldToSheet(bySheetAlone(values, source.gmOnlyIds, toGm), null, values, record, options, toGm);
+  if (source.definition === null) return heldToSheet(bySheetAlone(values, source.openIds, toGm), null, values, record, options, toGm);
   try {
     const { into, parts } = byDefinition(source, values);
     return heldToSheet(into, parts, values, record, options, false);
   } catch {
     // Converted by the sheet alone, the GM's parts as the definition marks them.
-    return heldToSheet(bySheetAlone(values, gmOnlyPartIds(source.definition), toGm), null, values, record, options, toGm);
+    return heldToSheet(bySheetAlone(values, openPartIds(source.definition), toGm), null, values, record, options, toGm);
   }
 }
 

@@ -58,7 +58,7 @@ import {
   anythingOn, convertForRemoval, countRemoval, somethingOn, type ConvertedCampaign, type RemovalCounts,
 } from './gameSystemRemoval';
 import type { ConversionSource, ConvertedRecord } from '../game-systems/packageConversion';
-import { gmOnlyPartIds } from '../game-systems/gmOnlyMarks';
+import { provenOpenPartIds } from '../game-systems/gmOnlyMarks';
 
 /** How many rows of each kind name a system. */
 export interface GameSystemCounts {
@@ -480,40 +480,26 @@ const NO_CHANGES = (): PackageChangeReport => ({
  */
 export type UpdateRefusal = 'gmOnly' | 'creatures' | 'retiredFull';
 
-/** The ids of the parts of `definition` everyone reads. */
-function openPartIds(definition: SystemPackage): Set<string> {
-  const ids = new Set<string>();
-  for (const section of definition.sheet.sections) {
-    if (section.type === 'group') {
-      for (const field of section.fields) if (field.gmOnly !== true) ids.add(field.id);
-    } else if (section.gmOnly !== true) ids.add(section.id);
-  }
-  return ids;
-}
-
 /**
  * What an update is compared against: the report of what it changes, or,
  * where the installed package cannot be read, the parts its stored
- * definition still marks for the GM (`gmOnlyBefore`).
+ * definition proves open (`openBefore`, game-systems/gmOnlyMarks.ts).
  */
-type Compared = { changes: PackageChangeReport } | { changes: null; gmOnlyBefore: ReadonlySet<string> };
+type Compared = { changes: PackageChangeReport } | { changes: null; openBefore: ReadonlySet<string> };
 
 /**
- * Why an update to `next` is held back while that much is on the system;
- * null when it is not. `retired` is what it does to the sheets' values,
- * once worked out. Where the installed package cannot be read, nothing says
- * what the update changes for a creature, which a creature's values are
- * read by in any case; a part the stored definition marks for the GM that
- * `next` lets everyone read holds it back as it would with the definition
- * read.
+ * Why an update is held back while that much is on the system; null when
+ * it is not. `retired` is what it does to the sheets' values, once worked
+ * out. Where the installed package cannot be read, nothing compares the
+ * two: every value nothing proves open leaves as the GM's
+ * (retireForDefinition), so no part is opened to anyone, and a creature's
+ * values are read by the new version as a creature saved during an update
+ * is.
  */
-function heldBack(compared: Compared, next: SystemPackage, stored: StoredOnSystem, retired: RetiredValueCounts | null = null): UpdateRefusal | null {
+function heldBack(compared: Compared, stored: StoredOnSystem, retired: RetiredValueCounts | null = null): UpdateRefusal | null {
   const sheets = stored.characters + stored.characterTemplates > 0;
   const creatures = (stored.creatures ?? 0) + (stored.tokenTemplates ?? 0) + (stored.creatureTokens ?? 0) > 0;
-  if (compared.changes === null) {
-    const open = openPartIds(next);
-    if (sheets && [...compared.gmOnlyBefore].some((id) => open.has(id))) return 'gmOnly';
-  } else {
+  if (compared.changes !== null) {
     if (sheets && showsGmOnlyValues(compared.changes)) return 'gmOnly';
     if (creatures && changesStoredCreatures(compared.changes)) return 'creatures';
   }
@@ -523,7 +509,7 @@ function heldBack(compared: Compared, next: SystemPackage, stored: StoredOnSyste
 
 /** What `next` is compared against for the installed row's stored definition. */
 function comparedWith(definition: Prisma.JsonValue | null, stored: SystemPackage | null, next: SystemPackage): Compared {
-  return stored === null ? { changes: null, gmOnlyBefore: gmOnlyPartIds(definition) } : { changes: packageChanges(stored, next) };
+  return stored === null ? { changes: null, openBefore: provenOpenPartIds(definition) } : { changes: packageChanges(stored, next) };
 }
 
 /**
@@ -534,7 +520,7 @@ function sheetChange(row: { version: string | null }, stored: SystemPackage | nu
   return {
     before: stored,
     beforeVersion: stored?.version ?? cutText(row.version ?? '', SHEET_ID_MAX),
-    ...(compared.changes === null ? { gmOnlyBefore: compared.gmOnlyBefore } : {}),
+    ...(compared.changes === null ? { openBefore: compared.openBefore } : {}),
     after: next,
     retiredAt,
   };
@@ -570,7 +556,7 @@ export async function compareWithInstalled(accepted: AcceptedPackage): Promise<I
   const compared = comparedWith(row.definition, stored, accepted.definition);
   const onSystem = await storedOnSystem(prisma, id, compared.changes);
   const retiredValues = await retiredValuesOf(prisma, id, sheetChange(row, stored, compared, accepted.definition, new Date().toISOString()), onSystem);
-  const refusal = heldBack(compared, accepted.definition, onSystem, retiredValues);
+  const refusal = heldBack(compared, onSystem, retiredValues);
   return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes: compared.changes, ...onSystem, retiredValues, updateRefused: refusal !== null, refusal };
 }
 
@@ -762,14 +748,14 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
       const compared = comparedWith(row.definition, stored, definition);
       const { changes } = compared;
       const onSystem = await storedOnSystem(tx, id, changes);
-      const reason = heldBack(compared, definition, onSystem);
+      const reason = heldBack(compared, onSystem);
       if (reason !== null) {
         const creaturePlacesFound = reason === 'creatures' ? await creaturePlaces(tx, id) : [];
         return { kind: 'refused', reason, changes, ...onSystem, retiredValues: null, creaturePlaces: creaturePlacesFound };
       }
 
       const retiredValues = await retireStoredSheets(tx, id, sheetChange(row, stored, compared, definition, retiredAt), true);
-      if (heldBack(compared, definition, onSystem, retiredValues) === 'retiredFull') {
+      if (heldBack(compared, onSystem, retiredValues) === 'retiredFull') {
         throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...onSystem, retiredValues, creaturePlaces: [] });
       }
 
@@ -877,7 +863,7 @@ export interface RemovalPreview {
 function removalSource(definition: Prisma.JsonValue | null): ConversionSource {
   const stored = storedPackage(definition);
   const built = stored === null ? null : packageEntry(stored);
-  return built?.ok === true ? { definition: built.entry.definition, sheet: built.entry.sheet } : { definition: null, gmOnlyIds: gmOnlyPartIds(definition) };
+  return built?.ok === true ? { definition: built.entry.definition, sheet: built.entry.sheet } : { definition: null, openIds: provenOpenPartIds(definition) };
 }
 
 /**

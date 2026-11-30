@@ -90,8 +90,8 @@ export interface SheetChange {
   before: SystemPackage | null;
   /** That version's number, as its row has it. */
   beforeVersion: string;
-  /** With no `before`: the parts the stored definition still marks for the GM. */
-  gmOnlyBefore?: ReadonlySet<string>;
+  /** With no `before` because the stored definition cannot be read: the parts it proves open (RetirementInput). */
+  openBefore?: ReadonlySet<string>;
   after: SystemPackage;
   /** When the change is made, as an ISO 8601 date and time. */
   retiredAt: string;
@@ -114,7 +114,7 @@ async function oneTable(
     const rows = await nextRows(db, table, system, after, write);
     for (const row of rows) {
       const result = retireForDefinition({
-        sheet: row.data, before: change.before, gmOnlyBefore: change.gmOnlyBefore, after: change.after, version: change.beforeVersion, retiredAt: change.retiredAt,
+        sheet: row.data, before: change.before, openBefore: change.openBefore, after: change.after, version: change.beforeVersion, retiredAt: change.retiredAt,
         kind: table === 'Character' ? 'character' : 'characterTemplate',
       });
       if (result.kind === 'failed') throw new SheetNotRetired(table, row.id);

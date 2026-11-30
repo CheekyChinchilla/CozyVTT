@@ -5,8 +5,11 @@
  * each value the new version has no place for moving to the sheet's values
  * no longer on the sheet under its stored key; and a removal converts what
  * is on it by the sheets and stat blocks alone, every value of a character
- * in a campaign to the GM's note. The parts the stored definition still
- * marks for the GM stay the GM's throughout.
+ * in a campaign to the GM's note. A value is the GM's unless the stored
+ * definition proves its part open: written in a format this server knows,
+ * with the part found and not marked for the GM. Two kinds of row are
+ * tried: one of a later format, which proves nothing open, and one of this
+ * format that the reader refuses for a key it does not know.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -33,15 +36,20 @@ const users: string[] = [];
 const campaigns: string[] = [];
 const systems: string[] = [];
 let admin: ReturnType<typeof request.agent>;
+let owner: ReturnType<typeof request.agent>;
 let gmId = '';
 let ownerId = '';
 
 const send = (method: 'post' | 'put', url: string, bytes: Buffer): request.Test =>
   admin[method](url).attach('file', bytes, { filename: 'package.json', contentType: 'application/json' });
 
-/** The definition as a later format would store it: the reader refuses its format number, and its parts and marks are as before. */
-function unreadableDefinition(id: string): Sheet {
-  return { ...(JSON.parse(JSON.stringify(packageOf(id, withGmOnlyParts).definition)) as Sheet), cozyVttPackage: 99 };
+/** How the stored definition cannot be read: a later format, or this format with a key the reader does not know. */
+type Unreadable = 'laterFormat' | 'unknownKey';
+
+/** The definition stored so the reader refuses it, its parts and marks as before. */
+function unreadableDefinition(id: string, how: Unreadable): Sheet {
+  const definition = JSON.parse(JSON.stringify(packageOf(id, withGmOnlyParts).definition)) as Sheet;
+  return how === 'laterFormat' ? { ...definition, cozyVttPackage: 99 } : { ...definition, surprise: true };
 }
 
 /** The example with its GM-only parts, version 2.0.0, its motto taken away. */
@@ -56,7 +64,7 @@ function nextVersion(id: string): Buffer {
 }
 
 /** A package with GM-only parts whose stored definition is then made unreadable, with a campaign, a character in it, one in no campaign, and a creature. */
-async function scene() {
+async function scene(how: Unreadable) {
   const id = `unread-${randomBytes(6).toString('hex')}`;
   systems.push(id);
   await installPackage(id, { change: withGmOnlyParts });
@@ -68,13 +76,16 @@ async function scene() {
       { userId: ownerId, campaignId: campaign.id, role: 'PLAYER', characterIds: [] },
     ],
   });
-  const sheet = (name: string): Sheet => ({ name, motto: 'Read the water first', grit: 40, gm_notes: 'Owes the harbour master', mystery: 'a key no version names' });
+  const sheet = (name: string): Sheet => ({
+    name, motto: 'Read the water first', grit: 40, gm_notes: 'Owes the harbour master', mystery: 'a key no version names',
+    tools: [{ id: 'row-1', tool: 'Skeleton key', condition: 'fine', edge: 3 }],
+  });
   const inCampaign = await prisma.character.create({ data: { userId: ownerId, campaignId: campaign.id, name: 'Maren', gameSystem: id, data: toJson(sheet('Maren')) } });
   const lone = await prisma.character.create({ data: { userId: ownerId, name: 'Ilse', gameSystem: id, data: toJson(sheet('Ilse')) } });
   const creature = await prisma.creatureTemplate.create({
     data: { name: 'Gull', gameSystem: id, campaignId: campaign.id, statBlock: toJson({ gameSystem: id, values: { grit: 60 }, ac: 0, speed: '', hpMax: 11, notes: 'Lurks.' }) },
   });
-  await prisma.installedGameSystem.update({ where: { id }, data: { definition: toJson(unreadableDefinition(id)) } });
+  await prisma.installedGameSystem.update({ where: { id }, data: { definition: toJson(unreadableDefinition(id, how)) } });
   return { id, campaignId: campaign.id, inCampaignId: inCampaign.id, loneId: lone.id, creatureId: creature.id };
 }
 
@@ -86,12 +97,14 @@ beforeAll(async () => {
   resetAdminMfaPolicyCache();
   const adminUser = await createTestUser({ role: 'ADMIN', displayName: 'Unread admin' });
   const gm = await createTestUser({ displayName: 'Unread GM' });
-  const owner = await createTestUser({ displayName: 'Unread owner' });
-  users.push(adminUser.id, gm.id, owner.id);
+  const ownerUser = await createTestUser({ displayName: 'Unread owner' });
+  users.push(adminUser.id, gm.id, ownerUser.id);
   gmId = gm.id;
-  ownerId = owner.id;
+  ownerId = ownerUser.id;
   admin = request.agent(app);
   expect((await admin.post('/api/auth/login').send({ email: adminUser.email, password: TEST_PASSWORD })).status).toBe(200);
+  owner = request.agent(app);
+  expect((await owner.post('/api/auth/login').send({ email: ownerUser.email, password: TEST_PASSWORD })).status).toBe(200);
 });
 
 afterAll(async () => {
@@ -107,56 +120,52 @@ afterAll(async () => {
   }
 });
 
-describe('an installed package this server cannot read', () => {
-  it('is updated with sheets and a creature on it: each value with no place moves to the record under its key, the GM\'s marked as the GM\'s', async () => {
-    const at = await scene();
+/** A sheet as stored now. */
+const sheetOf = async (id: string): Promise<Sheet> => (await prisma.character.findUniqueOrThrow({ where: { id } })).data as Sheet;
+
+/** The record entry of `key` on a sheet. */
+const keptOf = (sheet: Sheet, key: string): Sheet | undefined => (sheet.retired as Record<string, Sheet> | undefined)?.[key];
+
+describe('an installed package of this format that the reader refuses', () => {
+  it('is updated: a value of a part found open moves to the record open, any other as the GM\'s', async () => {
+    const at = await scene('unknownKey');
     const preview = await send('post', `${ROOT}/preview`, nextVersion(at.id));
     expect(preview.body.summary.installed).toMatchObject({ changes: null, updateRefused: false, refusal: null, retiredValues: { characters: { moved: 2, back: 0 } } });
 
     const res = await send('put', `${ROOT}/${at.id}`, nextVersion(at.id));
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ message: 'Game system updated', changes: null, characters: 2, retiredValues: { characters: { moved: 2, back: 0 } } });
-    const data = (await prisma.character.findUniqueOrThrow({ where: { id: at.inCampaignId } })).data as Sheet;
-    expect(data).not.toHaveProperty('motto');
-    expect(data).not.toHaveProperty('mystery');
-    expect(data.gm_notes).toBe('Owes the harbour master');
-    expect(data.retired).toEqual({
-      motto: expect.objectContaining({ label: 'motto', value: 'Read the water first', version: '1.0.0' }),
-      mystery: expect.objectContaining({ label: 'mystery', value: 'a key no version names', version: '1.0.0' }),
-    });
+    const data = await sheetOf(at.inCampaignId);
+    expect(data).toMatchObject({ name: 'Maren', grit: 40, gm_notes: 'Owes the harbour master', tools: [expect.objectContaining({ tool: 'Skeleton key' })] });
+    expect(keptOf(data, 'motto')).toEqual(expect.objectContaining({ label: 'motto', value: 'Read the water first', version: '1.0.0' }));
+    expect(keptOf(data, 'motto')).not.toHaveProperty('gmOnly');
+    // No part of the stored definition has this key, so nothing proves it open.
+    expect(keptOf(data, 'mystery')).toEqual(expect.objectContaining({ label: 'mystery', value: 'a key no version names', gmOnly: true }));
     // The new version is held: the sheet opens again.
     expect((await admin.get(`/api/game-systems/${at.id}/definition`)).status).toBe(200);
   });
 
-  it('marks a value of a part it still marks for the GM as the GM\'s when the new version has no place for it', async () => {
-    const at = await scene();
+  it('is updated to a version that opens a part it marks for the GM: the values move to the record as the GM\'s, and the opened part starts empty', async () => {
+    const at = await scene('unknownKey');
     const pkg = exampleCopy();
     pkg.id = at.id;
-    withGmOnlyParts(pkg);
     pkg.version = '2.0.0';
-    // Without its GM's notes: gm_notes leaves every sheet.
-    const sections = (pkg.sheet as { sections: { id: string }[] }).sections;
-    sections.splice(sections.findIndex((section) => section.id === 'gm_notes'), 1);
+    // The example as it ships: the tools table, the GM's in the stored one, is open.
     const res = await send('put', `${ROOT}/${at.id}`, bytesOf(pkg));
     expect(res.status).toBe(200);
-    const data = (await prisma.character.findUniqueOrThrow({ where: { id: at.inCampaignId } })).data as { retired: Record<string, Sheet> };
-    expect(data.retired.gm_notes).toMatchObject({ label: 'gm_notes', value: 'Owes the harbour master', gmOnly: true });
-  });
-
-  it('refuses an update that lets everyone read a part it still marks for the GM, as it would with the definition read', async () => {
-    const at = await scene();
-    const pkg = exampleCopy();
-    pkg.id = at.id;
-    pkg.version = '2.0.0';
-    // The example as it ships: gm_notes is the GM's there too, but the tools table, the GM's in the stored one, is open.
-    const res = await send('put', `${ROOT}/${at.id}`, bytesOf(pkg));
-    expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ error: 'Conflict', changes: null, characters: 2 });
-    expect(res.body.message).toMatch(/^This update lets everyone read parts of the sheet that only the GM reads now/);
+    const data = await sheetOf(at.inCampaignId);
+    expect(data).not.toHaveProperty('tools');
+    expect(keptOf(data, 'tools')).toEqual(expect.objectContaining({ label: 'tools', gmOnly: true }));
+    expect(data.gm_notes).toBe('Owes the harbour master');
+    // What a player is sent holds none of it.
+    const opened = await owner.get(`/api/characters/${at.inCampaignId}`);
+    expect(opened.status).toBe(200);
+    const sent = JSON.stringify(opened.body);
+    expect(sent).not.toContain('Skeleton key');
   });
 
   it('is restored to a readable earlier version with sheets on it', async () => {
-    const at = await scene();
+    const at = await scene('unknownKey');
     const earlier = packageOf(at.id, (pkg) => { withGmOnlyParts(pkg); pkg.version = '0.9.0'; }).definition;
     await prisma.installedGameSystem.update({ where: { id: at.id }, data: { previousDefinition: toJson(earlier) } });
     const res = await admin.post(`${ROOT}/${at.id}/restore`);
@@ -164,11 +173,11 @@ describe('an installed package this server cannot read', () => {
     expect(res.body).toMatchObject({ message: 'Game system restored', changes: null, characters: 2 });
   });
 
-  it('is removed: every value of a character in a campaign to the GM\'s note, the rest kept by their keys, the GM\'s parts never on a sheet', async () => {
-    const at = await scene();
+  it('is removed: every value of a character in a campaign to the GM\'s note; elsewhere only the values of parts found open stay', async () => {
+    const at = await scene('unknownKey');
     const counts = {
       campaigns: 1, characters: 2, characterTemplates: 0, creatureTemplates: 1, tokenTemplates: 0, tokens: 0,
-      gmOnlyToNotes: 0, gmOnlyDropped: 1, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 1,
+      gmOnlyToNotes: 0, gmOnlyDropped: 3, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 1,
     };
     expect((await admin.get(`${ROOT}/${at.id}/removal`)).body).toEqual({ counts, inUse: true, unreadable: true });
     const res = await admin.delete(`${ROOT}/${at.id}`).send({ confirmId: at.id });
@@ -180,17 +189,45 @@ describe('an installed package this server cannot read', () => {
     const notes = await prisma.personalNote.findMany({ where: { campaignId: at.campaignId } });
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({ userId: gmId, title: expect.stringContaining('Maren (') });
-    for (const value of ['motto: Read the water first', 'gm_notes: Owes the harbour master', 'mystery: a key no version names']) expect(notes[0].content).toContain(value);
+    for (const value of ['motto: Read the water first', 'gm_notes: Owes the harbour master', 'mystery: a key no version names', 'Skeleton key']) expect(notes[0].content).toContain(value);
 
-    const lone = JSON.stringify((await prisma.character.findUniqueOrThrow({ where: { id: at.loneId } })).data);
+    const lone = JSON.stringify(await sheetOf(at.loneId));
     expect(lone).toContain('motto: Read the water first');
-    expect(lone).toContain('mystery: a key no version names');
-    expect(lone).not.toContain('harbour master');
+    for (const gone of ['harbour master', 'a key no version names', 'Skeleton key']) expect(lone).not.toContain(gone);
 
     const creature = await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: at.creatureId } });
     expect(creature.gameSystem).toBeNull();
     expect(creature.statBlock).toMatchObject({ notes: 'Lurks.\n\ngrit: 60' });
     expect(creature.statBlock).not.toHaveProperty('values');
     expect(await prisma.installedGameSystem.findUnique({ where: { id: at.id } })).toBeNull();
+  });
+});
+
+describe('an installed package of a format this server does not know', () => {
+  it('is updated: no part is proven open, so every value leaving or under a part the new version opens moves to the record as the GM\'s', async () => {
+    const at = await scene('laterFormat');
+    const res = await send('put', `${ROOT}/${at.id}`, nextVersion(at.id));
+    expect(res.status).toBe(200);
+    const data = await sheetOf(at.inCampaignId);
+    // Open in the new version, so neither stays where everyone would read it.
+    for (const key of ['name', 'grit', 'motto', 'mystery']) {
+      expect(data).not.toHaveProperty(key);
+      expect(keptOf(data, key)).toEqual(expect.objectContaining({ label: key, gmOnly: true }));
+    }
+    // The GM's in the new version: stays, the GM's still.
+    expect(data).toMatchObject({ gm_notes: 'Owes the harbour master', tools: [expect.objectContaining({ tool: 'Skeleton key' })] });
+    const opened = await owner.get(`/api/characters/${at.loneId}`);
+    expect(opened.status).toBe(200);
+    const sent = JSON.stringify(opened.body);
+    for (const value of ['Read the water first', 'harbour master', 'Skeleton key']) expect(sent).not.toContain(value);
+  });
+
+  it('is removed: elsewhere than in a campaign no value is proven open, so each is dropped and counted', async () => {
+    const at = await scene('laterFormat');
+    const res = await admin.delete(`${ROOT}/${at.id}`).send({ confirmId: at.id });
+    expect(res.status).toBe(200);
+    expect(res.body.counts).toMatchObject({ everyValueToGmNotes: 1, gmOnlyDropped: 6 });
+    const lone = JSON.stringify(await sheetOf(at.loneId));
+    for (const gone of ['Ilse', 'Read the water first', 'harbour master', 'a key no version names', 'Skeleton key']) expect(lone).not.toContain(gone);
   });
 });

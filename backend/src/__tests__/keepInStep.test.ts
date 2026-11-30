@@ -248,6 +248,10 @@ import { HorrorD100SheetSchema } from '../validators/game-systems/horrorD100Shee
 import { PACKAGE_FIELD_ID_PATTERN, PACKAGE_NUMBER_MAX } from '../validators/game-systems/sheetLimits';
 import { PACKAGE_ISSUES_LISTED } from '../validators/systemPackage';
 import { PACKAGE_RESERVED_IDS } from '../validators/systemPackage/schema';
+import { readStoredPackage } from '../validators/systemPackage/read';
+import { exampleCopy } from '../validators/systemPackage/__fixtures__/refused/cases';
+import { withGmOnlyParts } from './helpers/gmOnlyPackage';
+import { openPartIds, provenOpenPartIds } from '../game-systems/gmOnlyMarks';
 import { BUNDLED_PROXY_ANSWER_MS, REPLACING_LOCK_WAIT_MS, REPLACING_TRANSACTION } from '../services/installedGameSystems';
 import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX } from '../utils/rules/packageSheet';
@@ -1826,6 +1830,23 @@ describe('a game system package taken out of a campaign archive', () => {
     const location = nginxLocationFor(conf, ROUTE);
     expect(location).toEqual(nginxLocationFor(conf, '/api/campaigns/import'));
     expect(location.body).toMatch(/\bclient_max_body_size\s+512M;/);
+  });
+});
+
+describe('which parts of a package everyone reads, read from its definition and from a stored one the reader refuses', () => {
+  // game-systems/gmOnlyMarks.ts reads the same fact twice: from the definition as read, and from the stored JSON alone.
+  const stored = JSON.parse(read('backend/src/validators/systemPackage/__fixtures__/storedPackage-1.8.0.json')) as unknown;
+  const withGmOnly = exampleCopy();
+  withGmOnlyParts(withGmOnly);
+  it.each([
+    ['the package as 1.8.0 stored it', stored],
+    ['the example package', JSON.parse(JSON.stringify(exampleCopy())) as unknown],
+    ['the example with parts for the GM of every kind', JSON.parse(JSON.stringify(withGmOnly)) as unknown],
+  ])('%s: the parts the stored JSON proves open are those the reader finds open', (_name, raw) => {
+    const readBack = readStoredPackage(raw);
+    if (!readBack.ok) throw new Error('refused');
+    expect([...provenOpenPartIds(raw)].sort()).toEqual([...openPartIds(readBack.definition)].sort());
+    expect([...provenOpenPartIds(raw)].length).toBeGreaterThan(0);
   });
 });
 

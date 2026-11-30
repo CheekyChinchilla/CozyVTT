@@ -12919,8 +12919,9 @@ paths:
         true when the installed package cannot be read: what is on it is
         then converted by the sheets and stat blocks alone, each value under
         its stored key, every value of a character in a campaign to the
-        GM's note (`everyValueToGmNotes`), and the values of keys the stored
-        definition marks `gmOnly` off any other sheet (`gmOnlyDropped`).
+        GM's note (`everyValueToGmNotes`), and on any other sheet only the
+        values of parts the stored definition proves open are kept, the rest
+        counted in `gmOnlyDropped`.
       security:
         - cookieAuth: []
       parameters:
@@ -16584,9 +16585,9 @@ components:
         tokens with this game system's stat blocks may hold values for.
         Nothing was changed.", with `creaturePlaces`, where the first 20 of
         them are). Where the installed package cannot be read, `changes` is
-        null and only the first two apply, the first for a part the stored
-        definition marks `gmOnly` that the file lets everyone read. Or, with
-        no other field: the system is one
+        null and only the record's limit applies: every value whose part the
+        stored definition does not prove open moves to the record as the
+        GM's. Or, with no other field: the system is one
         CozyVTT ships ("This game system is part of CozyVTT and cannot be
         changed or removed."); something that names the system is still
         being saved, or the change took longer than the server allows (see
