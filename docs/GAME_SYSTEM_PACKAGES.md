@@ -154,7 +154,7 @@ A field is one entry of a `group`. Every field has an `id`, a `label` (up to 200
 | `boolean` | A checkbox | |
 | `select` | A choice from a list | `options` (required): 1 to 200 choices, each written as `{ "id": "pilot", "label": "Pilot" }`. The label, up to 200 characters, is what people read; the id is what a sheet holds for the choice. |
 | `computed` | A number or text worked out from other fields, which the player cannot type into | `formula` (required): a [formula](#formulas). `roll`: a [roll button](#rolls). |
-| `resource` | A value that is spent and regained | `max`: the maximum, as a whole number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. A resource's numbers are whole: what a `max` formula comes to is rounded down, and if that is less than 0 or more than 999,999,999 there is no maximum. `temporary`: `true` if the resource also has temporary points. A current value nothing has written yet, as on a new character, reads as the maximum: on the sheet, in a formula or a placeholder, on the roster and on the token's bar. For a resource that counts up from 0, such as strain, give each preset `{ "current": 0 }`. A `max` formula cannot read its own resource's current value. |
+| `resource` | A value that is spent and regained | `max`: the maximum, as a whole number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. A resource's numbers are whole: what a `max` formula comes to is rounded down, and if that is less than 0 or more than 999,999,999 there is no maximum. `temporary`: `true` if the resource also has temporary points. A current value nothing has written yet, as on a new character, reads as the maximum: on the sheet, in a formula or a placeholder, on the roster and on the token's bar. A resource has no default value, so one that counts up from 0, such as strain, needs `{ "current": 0 }` in every [preset](#presets), the blank one included. A `max` formula cannot read its own resource's current value. |
 
 Every field may also have `"gmOnly": true`, which marks it as for the GM alone.
 
@@ -395,7 +395,7 @@ A preset is a starting sheet a new character can begin from. `presets` is a list
 | `description` | | A line about it. Up to 1,000 characters. |
 | `data` | required | An object with the values the sheet starts with; see below. `{}` gives no values. |
 
-A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset's `data`, so a preset only has to hold what differs. A package with no preset named `blank` still has a blank starting sheet: one that holds the defaults and nothing else.
+A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset's `data`, so a preset only has to hold what differs. A package with no preset named `blank` still has a blank starting sheet: one that holds the defaults and nothing else, so every resource on it starts full. A package with a resource that counts up from 0 needs a preset named `blank` that writes `{ "current": 0 }` for it, and so does every other preset, as the example's do.
 
 ### What a preset's `data` holds
 
