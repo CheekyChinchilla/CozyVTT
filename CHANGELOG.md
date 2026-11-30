@@ -44,6 +44,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **The dashboard shows your pending invitations and your campaigns first.** The cards for characters, assets, documents and templates follow them, on a phone too. See [What's on the Dashboard](docs/USER_GUIDE.md#whats-on-the-dashboard).
 
+- **On a phone, Party opens on your own characters.** Campaign Info and **Leave Campaign** sit below the roster. See [On a phone](docs/PLAYER_GUIDE.md#on-a-phone).
+
 ### Fixed
 
 - **A Fantasy d20 attribute score saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too, a score over 30 included. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).

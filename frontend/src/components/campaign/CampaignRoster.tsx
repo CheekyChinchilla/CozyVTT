@@ -15,6 +15,7 @@ import { useTableRoll } from '@/hooks/useTableRoll';
 import { useOnRejoin } from '@/hooks/useOnRejoin';
 import { secretRoll } from '@/utils/secretRolls';
 import { useCoarsePointer } from '@/hooks/useMediaQuery';
+import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useLongPress, type LongPressPoint } from '@/hooks/useLongPress';
 import { showRowWhileDraggedByGrip } from '@/utils/rowDrag';
 import { api } from '@/services/api';
@@ -173,6 +174,7 @@ export default function CampaignRoster() {
   // A finger's drags start from a grip on a touch screen, so a long-press
   // elsewhere on the row is free to open its menu.
   const coarsePointer = useCoarsePointer();
+  const compact = useCompactLayout();
 
   // Close context menu
   const handleCloseContextMenu = () => {
@@ -338,12 +340,21 @@ export default function CampaignRoster() {
     }
   };
 
+  // On a phone the roster opens on the viewer's own characters, under their
+  // own heading, and not again with their role's.
+  const own = compact ? roster.find((m) => m.userId === user?.id && m.characters.length > 0) : undefined;
+  const others = own ? roster.filter((m) => m !== own) : roster;
+
   // Group members by role
   const groupedRoster = {
-    GM: roster.filter((m) => m.role === 'GM'),
-    PLAYER: roster.filter((m) => m.role === 'PLAYER'),
-    SPECTATOR: roster.filter((m) => m.role === 'SPECTATOR'),
+    GM: others.filter((m) => m.role === 'GM'),
+    PLAYER: others.filter((m) => m.role === 'PLAYER'),
+    SPECTATOR: others.filter((m) => m.role === 'SPECTATOR'),
   };
+
+  const memberCard = (member: RosterMember) => (
+    <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} onCharacterClick={handleCharacterClick} onCharacterMenu={handleCharacterMenu} coarsePointer={coarsePointer} isGM={userRole === 'GM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
+  );
 
   return (
     <>
@@ -375,6 +386,18 @@ export default function CampaignRoster() {
         </div>
       ) : (
         <div className="space-y-4">
+          {/* The viewer's own characters, on a phone */}
+          {own && (
+            <div>
+              <h4 className="text-xs font-semibold text-brand-ink/60 uppercase tracking-wider mb-2">
+                You
+              </h4>
+              <div className="space-y-2">
+                {memberCard(own)}
+              </div>
+            </div>
+          )}
+
           {/* GM Section */}
           {groupedRoster.GM.length > 0 && (
             <div>
@@ -382,9 +405,7 @@ export default function CampaignRoster() {
                 {CAMPAIGN_ROLE_LABEL[CampaignRole.GM]}
               </h4>
               <div className="space-y-2">
-                {groupedRoster.GM.map((member) => (
-                  <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} onCharacterClick={handleCharacterClick} onCharacterMenu={handleCharacterMenu} coarsePointer={coarsePointer} isGM={userRole === 'GM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
-                ))}
+                {groupedRoster.GM.map(memberCard)}
               </div>
             </div>
           )}
@@ -396,9 +417,7 @@ export default function CampaignRoster() {
                 Players
               </h4>
               <div className="space-y-2">
-                {groupedRoster.PLAYER.map((member) => (
-                  <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} onCharacterClick={handleCharacterClick} onCharacterMenu={handleCharacterMenu} coarsePointer={coarsePointer} isGM={userRole === 'GM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
-                ))}
+                {groupedRoster.PLAYER.map(memberCard)}
               </div>
             </div>
           )}
@@ -410,9 +429,7 @@ export default function CampaignRoster() {
                 Spectators
               </h4>
               <div className="space-y-2">
-                {groupedRoster.SPECTATOR.map((member) => (
-                  <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} onCharacterClick={handleCharacterClick} onCharacterMenu={handleCharacterMenu} coarsePointer={coarsePointer} isGM={userRole === 'GM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
-                ))}
+                {groupedRoster.SPECTATOR.map(memberCard)}
               </div>
             </div>
           )}

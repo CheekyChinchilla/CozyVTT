@@ -186,7 +186,7 @@ On a phone, on most tablets held upright and in a browser window narrower than 1
 | **Chat** | The chat. A number on the button counts the messages that came in while it was closed |
 | **Dice** | The dice roller |
 | **Initiative** | The turn order |
-| **Party** | The campaign's info, the roster with your character's hit point buttons, **Leave Campaign** and **About CozyVTT** |
+| **Party** | The roster, opening on your own characters with their hit point buttons, then the campaign's info, **Leave Campaign** and **About CozyVTT** |
 | **More** | **Notes**, **Session** (the vibe and past sessions), **Documents** (your GM's rulebooks and handouts) and **Shortcuts** |
 
 Each opens as a sheet over the map. Chat, Dice, Initiative and Party open at half the screen's height, so you can watch the map, and pinch, pan or tap it, while you chat or roll. Tap the bar at the top of the sheet, or drag it up, for the full height. Close it with its **✕**, its button or **Map**, a drag down, or your phone's **Back**. **Back** also closes a window opened over the map, such as a character sheet; its editor asks **Discard Changes?** first if you have changed something.

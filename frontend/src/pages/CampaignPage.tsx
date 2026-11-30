@@ -245,6 +245,11 @@ function CampaignPageContent() {
     );
   }
 
+  const info = <CampaignInfo key="info" onLeft={endTable} />;
+  const roster = <CampaignRoster key="roster" />;
+  // Token Roster: GM only
+  const tokenRoster = userRole === 'GM' ? <TokenRoster key="tokens" onEditToken={editToken} /> : null;
+
   // The map, the session panels and the Party content, each drawn once here
   // and moved into the slots of the arrangement on screen, so a change of
   // arrangement remounts none of them.
@@ -271,14 +276,12 @@ function CampaignPageContent() {
       </div>
     ),
     session: <SessionPanels />,
+    // On a phone the sheet opens on the roster, the member's own characters
+    // first, with Campaign Info and Leave Campaign at its foot. The parts are
+    // keyed, so a change of arrangement moves them and mounts none again.
     party: (
       <div className="space-y-4">
-        <CampaignInfo onLeft={endTable} />
-        <CampaignRoster />
-        {/* Token Roster — GM only */}
-        {userRole === 'GM' && (
-          <TokenRoster onEditToken={editToken} />
-        )}
+        {compact ? [roster, tokenRoster, info] : [info, roster, tokenRoster]}
       </div>
     ),
   };
