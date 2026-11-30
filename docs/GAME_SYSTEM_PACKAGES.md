@@ -509,6 +509,7 @@ An administrator installs a new version of your file with **Update** (see [Game 
 | A table's `select` column that loses an option | Each cell holding that choice moves there |
 | A table whose `rows` change between `fixed` and `free` | The whole table moves there |
 | A `resource` given a `max` where it had none, or no longer `temporary` | The maximum, or the temporary points, the sheet stored move there; the current value stays |
+| A `resource` whose `max` your file gave, taken away or made one the player types, on a sheet where nothing wrote its current value | The sheet showed it full, so its maximum then moves there as its current value, as a removal of the package keeps it |
 | A `list` that is no longer `checkable` | Each entry's tick moves there; the entries stay |
 | A `text` field made the `nameField` | A text that cannot be a name, such as one longer than 200 characters, moves there |
 

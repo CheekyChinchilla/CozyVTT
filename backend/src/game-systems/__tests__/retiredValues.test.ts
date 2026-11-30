@@ -268,6 +268,39 @@ describe('each kind of change moves the value it gives no place to the record, a
     expect(recordOf(sheet).strain).toEqual({ label: 'Strain', value: { maximum: 12, temporary: 2 }, version: '1.0.0', retiredAt: AT, type: 'resource' });
   });
 
+  describe('a resource whose current value nothing wrote, which the sheet showed full', () => {
+    // Grit 40 and nerve 55 give Stamina a maximum of 9; Strain's is 10.
+    const unwritten: Sheet = { ...FILLED };
+    delete unwritten.stamina;
+
+    it('taken away: what the sheet showed, its maximum then, is kept as its current value', () => {
+      const without = packageWith((pkg) => { removePart(pkg, 'stamina'); delete (pkg.table as Json).hitPoints; });
+      const sheet = changed(unwritten, without);
+      expect(sheet).not.toHaveProperty('stamina');
+      expect(recordOf(sheet).stamina).toEqual({ label: 'Stamina', value: { current: 9 }, version: '1.0.0', retiredAt: AT, type: 'resource' });
+      const withoutStrain = packageWith((pkg) => {
+        removePart(pkg, 'strain');
+        removePart(pkg, 'strain_level');
+        for (const preset of pkg.presets as Json[]) delete (preset.data as Json).strain;
+      });
+      expect(recordOf(changed({ ...FILLED, strain: {} }, withoutStrain)).strain)
+        .toMatchObject({ value: { current: 10 } });
+    });
+
+    it('made a resource whose maximum the player types: the current value it showed is kept, and the field starts empty', () => {
+      const typed = packageWith((pkg) => { delete part(pkg, 'strain').max; });
+      const sheet = changed({ ...FILLED, strain: {} }, typed);
+      expect(sheet.strain).toEqual({});
+      expect(recordOf(sheet).strain).toEqual({ label: 'Strain', value: { current: 10 }, version: '1.0.0', retiredAt: AT, type: 'resource' });
+    });
+
+    it('nothing more is kept for one whose current value was written, or whose maximum stays the package\'s', () => {
+      expect(recordOf(changed(FILLED, packageWith((pkg) => { removePart(pkg, 'stamina'); delete (pkg.table as Json).hitPoints; }))).stamina)
+        .toMatchObject({ value: { current: 6 } });
+      expect(retire(unwritten, packageWith((pkg) => { part(pkg, 'stamina').max = 12; }))).toEqual({ kind: 'unchanged' });
+    });
+  });
+
   it('a list that can no longer be ticked: each tick leaves with its entry\'s id, the text stays', () => {
     const v2 = packageWith((pkg) => { delete part(pkg, 'cargo').checkable; });
     const sheet = changed(FILLED, v2);
