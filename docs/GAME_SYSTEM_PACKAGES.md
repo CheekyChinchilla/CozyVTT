@@ -534,7 +534,7 @@ Each character and character template becomes a **Flexible** sheet, the sheet a 
 | A `resource` section | A stats section: Current, Maximum and Temporary |
 | A `computed` field, a formula, a roll | Nothing: these are worked out from your package, which is gone |
 
-A part the sheet holds nothing for is left out. A Flexible sheet has limits of its own (100 sections, 200 stats a section); when a sheet would pass them, its text sections are written together, each part under its title, and then its stats as lines of that text. Nothing is cut.
+A part the sheet holds nothing for is left out. A Flexible sheet has limits of its own (100 sections, 200 stats a section), and a converted sheet is kept small enough for its owner to save again (a save sends at most 1 MB). When a sheet would pass either, its text sections are written together, each part under its title; then its stats become lines of that text; then its lists are written together; then as few tables as it takes, from the last, become lines of the text (a header and a row a line); then its lists too. Nothing is cut.
 
 A part marked `gmOnly` is never written to the Flexible sheet, which its owner reads. For a character in a campaign it becomes a personal note of that campaign's GM, titled with the character's name and your package's name. A character in no campaign has no GM, so its GM-only values are deleted, and the administrator is told how many before removing anything.
 

@@ -34,15 +34,19 @@
  * (gmNotesFor), and so are the retired values that were the GM's.
  *
  * A Flexible sheet has limits of its own (validators/game-systems/
- * sheetLimits.ts), and the conversion keeps within every one without
- * dropping anything. A section holding more than one may is written as
- * several. Past FLEXIBLE_MAX_SECTIONS sections, the text sections are
- * written together, each part under its title; then the stats are written
- * into that text as lines; then the lists are written together. A sheet
- * that does not fit even then is answered as not fitting, and nothing is
- * cut. Only a sheet written into the database by other means can be one: a
- * request stores at most 1 MB, and the largest sheet that fits in one
- * converts (src/__tests__/helpers/largestPackageSheet.ts).
+ * sheetLimits.ts), and a converted sheet is kept within what a save may
+ * send (CONVERTED_SHEET_BYTES_MAX), so its owner can save it again; the
+ * conversion keeps within both without dropping anything. A section holding
+ * more than one may is written as several. Past either limit, the text
+ * sections are written together, each part under its title; then the stats
+ * are written into that text as lines; then the lists are written together;
+ * then as few tables as it takes, from the last, are written into the text
+ * as lines; then the lists too. A sheet that does not fit even then is
+ * answered as not fitting, and nothing is cut. A request stores at most
+ * 1 MB, and the largest sheet of the largest package that fits in one
+ * converts (src/__tests__/helpers/largestPackageSheet.ts); a sheet near
+ * that size whose values sit under long labels can still need more than a
+ * save may send.
  *
  * A stored sheet is a stranger's: each object is read through its own keys,
  * and nothing here throws.
@@ -63,7 +67,22 @@ import {
 } from '../validators/game-systems/flexible.schema';
 import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '../validators/personalNotes';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
+import { MAX_REQUEST_BODY_BYTES } from '../middleware/bodyParsers';
 import type { PackageSystemEntry } from './registry';
+
+/**
+ * Room a save of a sheet leaves for everything else it sends: the
+ * template's name and description (2,000 characters, each up to six bytes
+ * written as JSON), the version it was loaded at, a picture.
+ */
+const SAVE_ROOM_BYTES = 16 * 1024;
+
+/**
+ * The most a converted sheet may be, written as JSON: what a save may send
+ * (MAX_REQUEST_BODY_BYTES in middleware/bodyParsers.ts), less the room the
+ * rest of the save takes, so its owner can always save it again.
+ */
+export const CONVERTED_SHEET_BYTES_MAX = MAX_REQUEST_BODY_BYTES - SAVE_ROOM_BYTES;
 
 /** What a converted sheet records of its conversion: the package, its name and version, and when. */
 export type ConvertedRecord = FlexibleConversionRecord;
@@ -448,10 +467,43 @@ function sectionsOf(block: Block): FlexibleSection[] {
 /** Titles one after another, within a section title's limit. */
 const joinedTitles = (titles: readonly string[]): string => cutText([...new Set(titles)].join(', '), SHEET_NAME_MAX);
 
-/** Blocks as text: each under its title, a stats block's stats as lines. */
-function asText(block: Extract<Block, { kind: 'text' | 'stats' }>): string {
-  const text = block.kind === 'text' ? block.text : block.fields.map((stat) => `${stat.name}: ${stat.value}`).join('\n');
-  return `${block.title}\n${text}`;
+/**
+ * A table as lines, whichever is shorter: a grid (its columns' names, then
+ * a row a line, the cells parted by " | " and the empty ones at a row's end
+ * left off), or a row a line of the cells that hold something, each as
+ * "Column: value". The grid suits a full table, the other a sparse one.
+ */
+function tableLines(block: Extract<Block, { kind: 'table' }>): string[] {
+  const cell = (row: TableRow, id: string): string => {
+    const text = own(row.cells, id);
+    return typeof text === 'string' ? text : '';
+  };
+  const grid = [block.columns.map((column) => column.name).join(' | '), ...block.rows.map((row) => {
+    const cells = block.columns.map((column) => cell(row, column.id));
+    let last = cells.length;
+    while (last > 0 && cells[last - 1] === '') last--;
+    return cells.slice(0, last).join(' | ');
+  })];
+  const pairs = block.rows.map((row) => block.columns.flatMap((column) => {
+    const text = cell(row, column.id);
+    return text === '' ? [] : [`${column.name}: ${text}`];
+  }).join('; '));
+  const length = (lines: string[]): number => lines.reduce((sum, line) => sum + line.length + 1, 0);
+  return length(pairs) < length(grid) ? pairs : grid;
+}
+
+/** A list's entries as lines, a tick box written as [x] or [ ] where an entry has one. */
+const listLines = (block: Extract<Block, { kind: 'list' }>): string[] =>
+  block.items.map((item) => (item.checked === undefined ? item.text : `[${item.checked ? 'x' : ' '}] ${item.text}`));
+
+/** A block as text under its title: a text as it is, a stat, a list's entry or a table's row a line. */
+function asText(block: Block): string {
+  switch (block.kind) {
+    case 'text': return `${block.title}\n${block.text}`;
+    case 'stats': return [block.title, ...block.fields.map((stat) => `${stat.name}: ${stat.value}`)].join('\n');
+    case 'list': return [block.title, ...listLines(block)].join('\n');
+    case 'table': return [block.title, ...tableLines(block)].join('\n');
+  }
 }
 
 /**
@@ -459,7 +511,7 @@ function asText(block: Extract<Block, { kind: 'text' | 'stats' }>): string {
  * to a section as fit, a long one carried on into the next. Each section is
  * titled with the titles of the blocks it holds.
  */
-function packedText(blocks: readonly Extract<Block, { kind: 'text' | 'stats' }>[]): TextSection[] {
+function packedText(blocks: readonly Block[]): TextSection[] {
   let whole = '';
   const starts: { title: string; from: number; to: number }[] = [];
   for (const block of blocks) {
@@ -492,24 +544,51 @@ function packedLists(blocks: readonly Extract<Block, { kind: 'list' }>[]): ListS
   }));
 }
 
-const isTextOrStats = (block: Block): block is Extract<Block, { kind: 'text' | 'stats' }> => block.kind === 'text' || block.kind === 'stats';
 const isList = (block: Block): block is Extract<Block, { kind: 'list' }> => block.kind === 'list';
 
-/** The blocks as sections within every limit of a Flexible sheet, or null when they cannot be. */
-function heldToLimits(blocks: readonly Block[]): FlexibleSection[] | null {
+/**
+ * The blocks as sections that `fits` takes (within the Flexible sheet's
+ * limits and what a save may send), or null when no way of writing them
+ * does. Each step keeps less of the blocks' form and loses nothing of what
+ * they hold: as they are; the text sections written together; the stats
+ * as lines of that text; the lists written together; the tables, from the
+ * last, as lines of the text (as few as it takes); the lists as lines too.
+ */
+function heldToLimits(blocks: readonly Block[], fits: (sections: FlexibleSection[]) => boolean): FlexibleSection[] | null {
   const plain = blocks.flatMap(sectionsOf);
-  if (plain.length <= FLEXIBLE_MAX_SECTIONS) return plain;
-
-  const texts = blocks.filter((block): block is Extract<Block, { kind: 'text' }> => block.kind === 'text');
-  const textsTogether = [...blocks.filter((block) => block.kind !== 'text').flatMap(sectionsOf), ...packedText(texts)];
-  if (textsTogether.length <= FLEXIBLE_MAX_SECTIONS) return textsTogether;
-
-  const asLines = packedText(blocks.filter(isTextOrStats));
-  const statsAsText = [...blocks.filter((block) => !isTextOrStats(block)).flatMap(sectionsOf), ...asLines];
-  if (statsAsText.length <= FLEXIBLE_MAX_SECTIONS) return statsAsText;
-
-  const listsTogether = [...blocks.filter((block) => block.kind === 'table').flatMap(sectionsOf), ...packedLists(blocks.filter(isList)), ...asLines];
-  return listsTogether.length <= FLEXIBLE_MAX_SECTIONS ? listsTogether : null;
+  if (fits(plain)) return plain;
+  /** The blocks `kept` keeps as sections of their kind, the lists together when `listsTogether`, and the rest written as text. */
+  const written = (kept: (block: Block) => boolean, listsTogether: boolean): FlexibleSection[] => [
+    ...blocks.filter((block) => kept(block) && !(listsTogether && block.kind === 'list')).flatMap(sectionsOf),
+    ...packedLists(listsTogether ? blocks.filter((block): block is Extract<Block, { kind: 'list' }> => isList(block) && kept(block)) : []),
+    ...packedText(blocks.filter((block) => !kept(block))),
+  ];
+  for (const [kept, listsTogether] of [
+    [(block: Block) => block.kind !== 'text', false],
+    [(block: Block) => block.kind === 'list' || block.kind === 'table', false],
+    [(block: Block) => block.kind === 'list' || block.kind === 'table', true],
+  ] as const) {
+    const sections = written(kept, listsTogether);
+    if (fits(sections)) return sections;
+  }
+  // The fewest tables written as text, from the last, that make the rest fit.
+  const tables = blocks.filter((block) => block.kind === 'table');
+  const foldingLast = (count: number): FlexibleSection[] => {
+    const folded = new Set<Block>(tables.slice(tables.length - count));
+    return written((block) => isList(block) || (block.kind === 'table' && !folded.has(block)), true);
+  };
+  if (tables.length > 0 && fits(foldingLast(tables.length))) {
+    let low = 1;
+    let high = tables.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (fits(foldingLast(middle))) high = middle;
+      else low = middle + 1;
+    }
+    return foldingLast(low);
+  }
+  const allText = written(() => false, false);
+  return fits(allText) ? allText : null;
 }
 
 /**
@@ -557,7 +636,10 @@ export function sheetToFlexible(
     }
     if (into.other.length > 0) into.blocks.push({ kind: 'text', id: 'other-values', title: 'Other values', text: joinEntries(into.other) });
 
-    const sections = heldToLimits(into.blocks);
+    // Within the Flexible sheet's limits, and within what a save may send, so its owner can save it again.
+    const fits = (sections: FlexibleSection[]): boolean =>
+      sections.length <= FLEXIBLE_MAX_SECTIONS && Buffer.byteLength(JSON.stringify({ ...sheet, sections, [RECORD_KEY]: record })) <= CONVERTED_SHEET_BYTES_MAX;
+    const sections = heldToLimits(into.blocks, fits);
     if (sections === null) return { ok: false };
     sheet.sections = sections;
     sheet[RECORD_KEY] = record;

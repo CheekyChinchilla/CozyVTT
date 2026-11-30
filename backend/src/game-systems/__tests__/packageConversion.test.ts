@@ -19,11 +19,11 @@ import {
 } from '../../validators/game-systems/sheetLimits';
 import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '../../validators/personalNotes';
 import { STAT_BLOCK_LIMITS } from '../../validators/statBlockLimits';
-import { MAX_REQUEST_BODY } from '../../middleware/bodyParsers';
+import { MAX_REQUEST_BODY_BYTES } from '../../middleware/bodyParsers';
 import { gmOnlyPackageEntry, GM_ONLY_VALUES, gmOnlySheet } from '../../__tests__/helpers/gmOnlyPackage';
 import { largestPackage, largestSheet } from '../../__tests__/helpers/largestPackageSheet';
 import {
-  creatureAsNoSystem, gmNotesFor, sheetToFlexible, type ConvertedRecord, type FlexibleConversion,
+  CONVERTED_SHEET_BYTES_MAX, creatureAsNoSystem, gmNotesFor, sheetToFlexible, type ConvertedRecord, type FlexibleConversion,
 } from '../packageConversion';
 
 type Json = { [key: string]: JsonValue };
@@ -225,8 +225,7 @@ describe('the largest sheet a request can store', () => {
   const { data, markers } = largestSheet();
 
   it('is a sheet the package stores, within a request\'s body', () => {
-    expect(Buffer.byteLength(JSON.stringify({ data }))).toBeLessThanOrEqual(1024 * 1024);
-    expect(MAX_REQUEST_BODY).toBe('1mb');
+    expect(Buffer.byteLength(JSON.stringify({ data }))).toBeLessThanOrEqual(MAX_REQUEST_BODY_BYTES);
     expect(buildSheetSchema(definition).safeParse(data).success).toBe(true);
   });
 
@@ -257,6 +256,83 @@ describe('the largest sheet a request can store', () => {
     expect(markers.gmOnly.filter((marker) => !gmOnly.text.includes(marker))).toEqual([]);
     // Both long texts of 100,000 characters are there whole.
     expect(open.split(' x').length - 1 + open.split(' y').length - 1).toBeGreaterThan(99_000);
+  });
+});
+
+/** Bytes of a value written as JSON, as a request carries it. */
+const bytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
+
+describe('a sheet of tables beside a great deal of text', () => {
+  /** A group with the name and three long texts, and 99 tables a player adds rows to: the most tables a package can have. */
+  const tables = entryOf((pkg) => {
+    put(pkg, 'sheet.sections', [{
+      id: 'identity', type: 'group', title: 'Identity',
+      fields: [{ id: 'name', label: 'Name', type: 'text' }, ...[1, 2, 3].map((n) => ({ id: `notes_${n}`, label: `Notes ${n}`, type: 'longtext' }))],
+    }]);
+    for (let index = 0; index < 99; index++) {
+      push(pkg, 'sheet.sections', {
+        id: `t${index}`, type: 'table', title: `Table ${index}`, rows: 'free',
+        columns: [{ id: 'what', label: 'What', type: 'text' }, { id: 'count', label: 'Count', type: 'number' }],
+      });
+    }
+    for (const key of ['table', 'presets']) drop(pkg, key);
+  });
+
+  it('converts within the Flexible limits, every value kept, the values no longer on the sheet and keys of no part among them', () => {
+    const data: Json = { name: 'Ledger', mystery: 'kept anyway', retired: { old_skill: { label: 'Old skill', value: 45, version: '1.0.0', retiredAt: '2026-11-28T10:00:00.000Z' } } };
+    for (const n of [1, 2, 3]) data[`notes_${n}`] = `Notes${n} `.padEnd(SHEET_LONG_TEXT_MAX, 'n');
+    const markers: string[] = ['Ledger', 'kept anyway', 'Old skill: 45'];
+    for (let index = 0; index < 99; index++) {
+      data[`t${index}`] = [{ id: 'r1', what: `Rope${index}`, count: 7_100_000 + index }, { id: 'r2', what: `Tar${index}`, count: 7_200_000 + index }];
+      markers.push(`Rope${index}`, String(7_100_000 + index), `Tar${index}`, String(7_200_000 + index));
+    }
+    expect(bytes({ data })).toBeLessThanOrEqual(MAX_REQUEST_BODY_BYTES);
+    expect(buildSheetSchema(tables.definition).safeParse(data).success).toBe(true);
+
+    const { sheet } = converted(tables, data);
+    const sections = (sheet as FlexibleCharacterData).sections ?? [];
+    expect(sections.length).toBeLessThanOrEqual(FLEXIBLE_MAX_SECTIONS);
+    expect(flexibleCharacterDataSchema.safeParse(sheet).data).toEqual(sheet);
+    const open = JSON.stringify(sheet);
+    expect(markers.filter((marker) => !open.includes(marker))).toEqual([]);
+    // As many tables as fit stay tables; the rest are written as lines under their titles, a header and a row a line.
+    expect(sections.filter((section) => section.type === 'table').length).toBeGreaterThan(90);
+    expect(open).toContain('Table 98\\nWhat | Count\\nRope98 | 7100098\\nTar98 | 7200098');
+  });
+});
+
+describe('the size of a converted sheet', () => {
+  it('leaves room in a save for everything else a save sends', () => {
+    expect(CONVERTED_SHEET_BYTES_MAX).toBeLessThan(MAX_REQUEST_BODY_BYTES - 8 * 1024);
+  });
+
+  it('stays within what a save may send, for the largest sheet and for one whose tables fill most of a request', () => {
+    const definition = largestPackage('largest-sized');
+    const made = packageEntry(definition);
+    if (!made.ok) throw new Error('the largest package has no entry');
+    const { data } = largestSheet();
+    expect(bytes(converted(made.entry, data).sheet)).toBeLessThanOrEqual(CONVERTED_SHEET_BYTES_MAX);
+
+    // Three more number columns written in every fixed row: a stored sheet of about 900 KB, whose tables as tables would pass the limit.
+    const grown: Json = JSON.parse(JSON.stringify(data)) as Json;
+    let next = 8_000_000;
+    const markers: string[] = [];
+    for (let table = 0; table < 14; table++) {
+      const rows = grown[`tf${table}`] as Json;
+      for (let row = 10; row < 500; row++) {
+        const cells = rows[`r${row}`] as Json;
+        for (const column of ['c4', 'c8', 'c12']) {
+          cells[column] = next;
+          markers.push(String(next++));
+        }
+      }
+    }
+    expect(bytes({ data: grown })).toBeLessThanOrEqual(MAX_REQUEST_BODY_BYTES);
+    expect(buildSheetSchema(definition).safeParse(grown).success).toBe(true);
+    const result = converted(made.entry, grown);
+    expect(bytes(result.sheet)).toBeLessThanOrEqual(CONVERTED_SHEET_BYTES_MAX);
+    const open = JSON.stringify(result.sheet);
+    expect(markers.filter((marker) => !open.includes(marker))).toEqual([]);
   });
 });
 

@@ -1202,7 +1202,7 @@ An administrator may remove a package that campaigns, sheets and creatures are o
 
 | Piece | Where |
 |---|---|
-| A sheet as a Flexible sheet, every value kept, within the Flexible limits, and its GM-only parts as text | `sheetToFlexible` in `backend/src/game-systems/packageConversion.ts`. It never throws and never cuts: a sheet that does not fit is answered `{ ok: false }`, which only one written to the database by other means can be (`src/__tests__/helpers/largestPackageSheet.ts` is the largest a request can store) |
+| A sheet as a Flexible sheet, every value kept, within the Flexible limits and within what a save may send (`CONVERTED_SHEET_BYTES_MAX`), and its GM-only parts as text | `sheetToFlexible` in `backend/src/game-systems/packageConversion.ts`. It never throws and never cuts: a sheet that does not fit is answered `{ ok: false }`. The largest sheet of the largest package a request can store converts (`src/__tests__/helpers/largestPackageSheet.ts`); only a sheet near 1 MB whose values sit under long labels can need more than a save may send |
 | The GM's notes for a character's GM-only parts | `gmNotesFor`, the same file: one note, or several of at most `MAX_NOTE_CONTENT_LENGTH`, titled with the character's and the package's names within `MAX_NOTE_TITLE_LENGTH` |
 | A labelled stat block as one of no system | `creatureAsNoSystem`, the same file, through the shared `creatureValuesAsText`; `notesWithText` joins and cuts the notes for it and for a campaign archive's import |
 | The walk over everything on the package, counting or converting | `services/gameSystemRemoval.ts`, in the removal's transaction (`removeGameSystem` in `services/installedGameSystems.ts`), each row read once its lock is taken |

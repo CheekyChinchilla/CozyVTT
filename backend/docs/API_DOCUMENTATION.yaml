@@ -15984,7 +15984,7 @@ components:
           description: Creatures, token templates and tokens whose notes cannot hold all their values; the notes are cut at 5,000 characters.
         tooLarge:
           type: integer
-          description: Characters and character templates holding more than a Flexible sheet can; while there is one, nothing is removed.
+          description: Characters and character templates holding more than a Flexible sheet can, within its 100 sections and the 1 MB (less 16 KB) a save of it may send; while there is one, nothing is removed.
 
     ListedGameSystem:
       type: object

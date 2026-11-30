@@ -171,7 +171,7 @@ To remove a package something is on:
 3. Back on **Game Systems**, click **Remove** again, and type the package's id, as the window shows it, in the box. **Remove** in the window is offered only once the id matches.
 4. Click **Remove**. You should see "Game system removed, and what was on it converted", and the package leaves the list. Tables open on its campaigns follow at once.
 
-The window offers no **Remove**, and says why, when the server would refuse: the installed package cannot be read, so nothing on it can be converted; or a character or template on it holds more than a Flexible sheet can (only a sheet put into the database by other means can).
+The window offers no **Remove**, and says why, when the server would refuse: the installed package cannot be read, so nothing on it can be converted; or a character or template on it holds more than a Flexible sheet can, or more than its owner could save again (only a sheet near the 1 MB a save may send can).
 
 **Messages you may see.** Each one is the server's, and in every case nothing was changed:
 

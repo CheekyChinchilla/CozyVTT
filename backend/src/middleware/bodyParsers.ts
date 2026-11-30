@@ -23,7 +23,7 @@ import { parseJsonExactly } from '../utils/jsonExact';
  * of the body. This is a backstop against absurd payloads, not the real limit:
  * what keeps the notes table from filling up is the validator's character cap.
  */
-export const MAX_REQUEST_BODY = '1mb';
+export const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 
 /**
  * An empty object as the body of a request that sent no JSON.
@@ -77,5 +77,5 @@ export const bodyKeysReadExactly: express.RequestHandler = (req, _res, next) => 
  * body another site can post without asking first.
  */
 export function bodyParsers(): express.RequestHandler[] {
-  return [express.json({ limit: MAX_REQUEST_BODY, verify: keepTextWithBackslash }), bodyKeysReadExactly, emptyBodyWhenNone];
+  return [express.json({ limit: MAX_REQUEST_BODY_BYTES, verify: keepTextWithBackslash }), bodyKeysReadExactly, emptyBodyWhenNone];
 }
