@@ -28,7 +28,7 @@ vi.mock('framer-motion', () => {
 });
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/contexts/WebSocketContext', () => ({
-  useWebSocket: () => ({ socket: { rollDice: (roll: unknown) => { h.rolled.push(roll); return Promise.resolve({ ok: true, id: 'roll-1' }); } } }),
+  useWebSocket: () => ({ socket: { rollDice: (roll: unknown) => { h.rolled.push(roll); return Promise.resolve({ ok: true, id: 'roll-1' }); }, on: vi.fn(), off: vi.fn() } }),
 }));
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({
