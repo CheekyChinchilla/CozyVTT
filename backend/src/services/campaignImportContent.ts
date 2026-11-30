@@ -871,17 +871,18 @@ type CreatureRow = Omit<Prisma.CreatureTemplateCreateManyInput, 'id' | 'createdB
  * The game system a creature from the archive is stored under: a system
  * CozyVTT ships as importedGameSystem reads it, or a package installed
  * here only when the campaign is imported on it, its stat block's values
- * kept or written into its notes. A creature names no other package (a creature row
- * holds its package against removal), and is imported with none, said in
- * the report.
+ * kept or written into its notes. A creature names no other package (a
+ * creature row holds its package against removal): one named is imported
+ * with none, said in the same words for a package installed here, disabled
+ * or not, as for one that is not.
  */
 function creatureRowSystem(value: unknown, whose: string, ctx: LibraryContext): string | null {
-  if (typeof value !== 'string' || heldPackage(value) === undefined) {
-    return importedGameSystem(value, `${whose}: its`, `${whose}: its game system is no longer supported, so it was imported with none.`, ctx.report) ?? null;
+  if (typeof value === 'string' && value === ctx.campaignSystem && heldPackage(value) !== undefined) return value;
+  if (namesAnotherPackage(value, ctx.campaignSystem)) {
+    ctx.report.warn(`${whose}: its game system "${label(value, '')}" is not this campaign's, so it was imported with none.`);
+    return null;
   }
-  if (value === ctx.campaignSystem) return value;
-  ctx.report.warn(`${whose}: its game system "${label(value, '')}" is a creature's only in a campaign on it, so it was imported with none.`);
-  return null;
+  return importedGameSystem(value, `${whose}: its`, `${whose}: its game system is no longer supported, so it was imported with none.`, ctx.report) ?? null;
 }
 
 /**

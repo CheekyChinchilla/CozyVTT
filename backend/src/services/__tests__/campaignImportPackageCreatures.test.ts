@@ -125,7 +125,7 @@ describe('a campaign archive with package creatures, imported where the package 
     expect(row?.statBlock).toMatchObject({ notes: expect.stringContaining('grit: 60') });
     expect(report.result().warnings).toEqual([
       `Creature "Harbour eel": "${PACKAGE}", the game system its stat block names, is not this campaign's, so its stat block names none and its values were written into its notes.`,
-      `Creature "Harbour eel": its game system "${PACKAGE}" is a creature's only in a campaign on it, so it was imported with none.`,
+      `Creature "Harbour eel": its game system "${PACKAGE}" is not this campaign's, so it was imported with none.`,
     ]);
   });
 });
@@ -157,6 +157,22 @@ describe('a stat block naming a package other than the campaign\'s', () => {
     const tokens = (map?.data.tokens as { statBlock: unknown }[]).map((placed) => placed.statBlock);
     return { statBlocks: [creature, template, ...tokens], warnings: report.result().warnings.map((line) => line.replaceAll(label, '<label>')) };
   }
+
+  it('as a creature\'s own game system, is imported as none, said in the same words for a package installed, disabled or never installed', () => {
+    const said = (gameSystem: string) => {
+      const report = new ImportReport();
+      const row = prepareCreature(
+        { name: 'Harbour eel', gameSystem, statBlock: { ac: 12, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } } },
+        { remapAsset: () => null, isTokenPicture: () => false, report, campaignSystem: PACKAGE },
+      );
+      expect(row?.gameSystem).toBeNull();
+      return report.result().warnings.map((line) => line.replaceAll(gameSystem, '<id>'));
+    };
+    const unknown = said('pkg-never-installed-here');
+    expect(unknown).toContain('Creature "Harbour eel": its game system "<id>" is not this campaign\'s, so it was imported with none.');
+    expect(said(OTHER)).toEqual(unknown);
+    expect(said(DISABLED)).toEqual(unknown);
+  });
 
   it('arrives naming none, its values in its notes, and is said in the same words for a package installed, disabled or never installed', () => {
     const unknown = importedIn('pkg-never-installed-here');

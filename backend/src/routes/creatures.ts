@@ -14,7 +14,7 @@ import type { Prisma } from '@prisma/client';
 import { seedSrdCreatures, getSrdSeedStatus, SeedSourceError } from '../services/creatureSeed';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
-import { CREATURE_SYSTEM_NOT_CAMPAIGNS, CreateCreatureSchema, UpdateCreatureSchema } from '../validators/creatures';
+import { createCreatureSchema, updateCreatureSchema } from '../validators/creatures';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
 import { campaignSystemOf, statBlockCopyIn, statBlockRequest } from '../services/statBlockInCampaign';
@@ -206,24 +206,6 @@ function isVisibleFromCampaign(
 }
 
 /**
- * Whether a creature of this campaign may name `gameSystem`: none, a system
- * CozyVTT ships, or the package the campaign itself is on, enabled or not.
- * Another package is refused: a creature row holds its package against
- * removal, and a GM may not hold one that is no campaign of theirs.
- *
- * TODO(packages): another package the server holds, a disabled one among
- * them, answers CREATURE_SYSTEM_NOT_CAMPAIGNS, while an id nobody installed
- * is refused by the schema with GAME_SYSTEM_NOT_SUPPORTED, so the answer
- * tells a disabled package's id from an unknown one. Right: answer both
- * alike, as a stat block's label is (services/statBlockInCampaign.ts).
- */
-async function creatureSystemAllowed(gameSystem: string | null | undefined, campaignId: string): Promise<boolean> {
-  if (gameSystem === null || gameSystem === undefined || isSupportedGameSystem(gameSystem)) return true;
-  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { gameSystem: true } });
-  return campaign?.gameSystem === gameSystem;
-}
-
-/**
  * The campaign's own package, as a list of one, when `asked` names it and
  * the server holds it, enabled or not; empty for anything else. The
  * campaign is read only for a package the server holds.
@@ -233,8 +215,6 @@ async function campaignsOwnPackage(campaignId: string, asked: unknown): Promise<
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { gameSystem: true } });
   return typeof asked === 'string' && campaign?.gameSystem === asked ? [asked] : [];
 }
-
-const SYSTEM_NOT_CAMPAIGNS = { error: 'Validation Error', message: CREATURE_SYSTEM_NOT_CAMPAIGNS };
 
 // ============================================
 // GET ONE — GET /:creatureId
@@ -272,8 +252,10 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const userId = req.session.userId!;
 
     // A stat block names the campaign's own package or none (statBlockInCampaign).
-    const sent = statBlockRequest(req.body, await campaignSystemOf(campaignId));
-    const parsed = CreateCreatureSchema.safeParse(sent.body);
+    const campaignSystem = await campaignSystemOf(campaignId);
+    // Its game system is one CozyVTT ships, the campaign's own package or none (createCreatureSchema).
+    const sent = statBlockRequest(req.body, campaignSystem);
+    const parsed = createCreatureSchema(campaignSystem).safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
@@ -281,8 +263,6 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
       });
     }
     const data = parsed.data;
-    if (!(await creatureSystemAllowed(data.gameSystem, campaignId))) return res.status(400).json(SYSTEM_NOT_CAMPAIGNS);
-
     // A picture the GM may read: a creature's picture counts as the campaign using it.
     const imageUrl = normalizeAssetUrl(data.imageUrl || null, 'tokens');
     if (!(await canReferenceAsset(imageUrl, req.session.userId!, undefined, campaignId))) {
@@ -343,8 +323,9 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
     }
 
     // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
-    const sent = statBlockRequest(req.body, await campaignSystemOf(campaignId), existing.statBlock);
-    const parsed = UpdateCreatureSchema.safeParse(sent.body);
+    const campaignSystem = await campaignSystemOf(campaignId);
+    const sent = statBlockRequest(req.body, campaignSystem, existing.statBlock);
+    const parsed = updateCreatureSchema(campaignSystem).safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
@@ -365,7 +346,6 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
     if (existing.campaignId !== campaignId) {
       return res.status(403).json({ error: 'Forbidden', message: 'Cannot edit creatures from another campaign' });
     }
-    if (!(await creatureSystemAllowed(data.gameSystem, campaignId))) return res.status(400).json(SYSTEM_NOT_CAMPAIGNS);
 
     // A new picture the GM may read; the one already stored may stay.
     const nextImageUrl = data.imageUrl === undefined ? undefined : data.imageUrl ? normalizeAssetUrl(data.imageUrl, 'tokens') : null;
@@ -465,13 +445,16 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
 
     // Checked as a stat block a request sends; one stored before a check existed is copied without its values,
     // and one naming another package names none (statBlockInCampaign).
-    const statBlock = statBlockCopyIn(source.statBlock, await campaignSystemOf(campaignId));
+    const campaignSystem = await campaignSystemOf(campaignId);
+    const statBlock = statBlockCopyIn(source.statBlock, campaignSystem);
+    // The copy names a system CozyVTT ships, the campaign's own package, or none.
+    const gameSystem = source.gameSystem === null || isSupportedGameSystem(source.gameSystem) || source.gameSystem === campaignSystem ? source.gameSystem : null;
 
     const duplicate = await prisma.creatureTemplate.create({
       data: {
         id: randomUUID(),
         name: `${source.name} (Custom)`,
-        gameSystem: source.gameSystem,
+        gameSystem,
         source: 'custom',
         challengeRating: source.challengeRating,
         creatureType: source.creatureType,

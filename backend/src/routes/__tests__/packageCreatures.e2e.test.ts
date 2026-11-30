@@ -12,7 +12,6 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { installPackage, storePackageRow, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { GAME_SYSTEM_NOT_SUPPORTED } from '../../game-systems';
-import { CREATURE_SYSTEM_NOT_CAMPAIGNS } from '../../validators/creatures';
 import { STAT_BLOCK_VALUES_REFUSED } from '../../validators/statBlock';
 import { toJson } from '../../utils/prisma-json';
 
@@ -25,7 +24,6 @@ const NOT_LOADED = 'pkg-creature-not-loaded';
 const SYSTEMS = [OWN, OTHER, DISABLED, NOT_LOADED];
 const app = createTestApp();
 
-const NOT_CAMPAIGNS = { error: 'Validation Error', message: CREATURE_SYSTEM_NOT_CAMPAIGNS };
 const NOT_SUPPORTED = { error: 'Validation Error', message: `gameSystem: ${GAME_SYSTEM_NOT_SUPPORTED}` };
 
 let gmId: string;
@@ -103,19 +101,19 @@ describe('a creature of a package campaign', () => {
     }
   });
 
-  it('is refused with 400 for another package, on create and on update, and nothing is made or changed', async () => {
+  it('is refused with 400 for another package, on create and on update, as an unknown system is, and nothing is made or changed', async () => {
     const campaignId = await campaignOn(OWN);
     const before = await creaturesIn(campaignId);
     const made = await gm.post(`/api/campaigns/${campaignId}/creatures`).send(creatureOf(OTHER, statBlockOf(OTHER)));
     expect(made.status).toBe(400);
-    expect(made.body).toEqual(NOT_CAMPAIGNS);
+    expect(made.body).toEqual(NOT_SUPPORTED);
     expect(await creaturesIn(campaignId)).toBe(before);
 
     const own = await gm.post(`/api/campaigns/${campaignId}/creatures`).send(creatureOf(OWN, statBlockOf(OWN)));
     expect(own.status).toBe(201);
     const changed = await gm.put(`/api/campaigns/${campaignId}/creatures/${own.body.id as string}`).send({ gameSystem: OTHER, name: 'Renamed' });
     expect(changed.status).toBe(400);
-    expect(changed.body).toEqual(NOT_CAMPAIGNS);
+    expect(changed.body).toEqual(NOT_SUPPORTED);
     const row = await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: own.body.id as string } });
     expect([row.gameSystem, row.name]).toEqual([OWN, 'Harbour eel']);
   });
@@ -125,7 +123,7 @@ describe('a creature of a package campaign', () => {
       const campaignId = await campaignOn(system);
       const res = await gm.post(`/api/campaigns/${campaignId}/creatures`).send(creatureOf(OWN, statBlockOf('FIFTH_EDITION')));
       expect(res.status).toBe(400);
-      expect(res.body).toEqual(NOT_CAMPAIGNS);
+      expect(res.body).toEqual(NOT_SUPPORTED);
       expect(await creaturesIn(campaignId)).toBe(0);
     }
   });
@@ -139,6 +137,52 @@ describe('a creature of a package campaign', () => {
     const res = await gm.post(`/api/campaigns/${campaignId}/creatures`).send(creatureOf(gameSystem, statBlockOf('FIFTH_EDITION')));
     expect(res.status).toBe(400);
     expect(res.body).toEqual(NOT_SUPPORTED);
+  });
+});
+
+// What a GM of a campaign of their own learns by naming a package as a
+// creature's game system: nothing. An installed, a disabled and a never
+// installed id are answered alike, on every route that takes one.
+describe('a creature naming a package that is not its campaign\'s, from a GM of another campaign', () => {
+  const ids: [string, string][] = [['an installed package', OTHER], ['a disabled package', DISABLED], ['a package never installed', 'pkg-creature-never-installed']];
+  const answers = async (send: (campaignId: string, gameSystem: string) => Promise<request.Response>) => {
+    const campaignId = await campaignOn('FIFTH_EDITION');
+    const seen: unknown[] = [];
+    for (const [, gameSystem] of ids) {
+      const res = await send(campaignId, gameSystem);
+      seen.push({ status: res.status, body: res.body as unknown });
+    }
+    return seen;
+  };
+
+  it('is answered alike on create, with nothing made', async () => {
+    const seen = await answers((campaignId, gameSystem) => gm.post(`/api/campaigns/${campaignId}/creatures`).send({ ...creatureOf(gameSystem, statBlockOf('FIFTH_EDITION')), name: '' }));
+    expect(new Set(seen.map((answer) => JSON.stringify(answer))).size).toBe(1);
+    const alone = await answers((campaignId, gameSystem) => gm.post(`/api/campaigns/${campaignId}/creatures`).send(creatureOf(gameSystem, statBlockOf('FIFTH_EDITION'))));
+    expect(alone).toEqual(ids.map(() => ({ status: 400, body: NOT_SUPPORTED })));
+  });
+
+  it('is answered alike on update, with nothing changed', async () => {
+    const seen = await answers(async (campaignId, gameSystem) => {
+      const row = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', source: 'custom', statBlock: toJson(statBlockOf('FIFTH_EDITION')), campaignId, createdById: gmId } });
+      return gm.put(`/api/campaigns/${campaignId}/creatures/${row.id}`).send({ gameSystem, name: 'Renamed' });
+    });
+    expect(seen).toEqual(ids.map(() => ({ status: 400, body: NOT_SUPPORTED })));
+  });
+
+  it('is answered alike by the list\'s filter', async () => {
+    const seen = await answers((campaignId, gameSystem) => gm.get(`/api/campaigns/${campaignId}/creatures`).query({ gameSystem }));
+    expect(seen).toEqual(ids.map(() => ({ status: 400, body: { error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED } })));
+  });
+
+  it('is copied naming no game system when a creature stored with it is duplicated', async () => {
+    const campaignId = await campaignOn('FIFTH_EDITION');
+    for (const [, gameSystem] of ids.slice(0, 2)) {
+      const row = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', gameSystem, source: 'custom', statBlock: toJson(statBlockOf('FIFTH_EDITION')), campaignId, createdById: gmId } });
+      const res = await gm.post(`/api/campaigns/${campaignId}/creatures/${row.id}/duplicate`);
+      expect(res.status).toBe(201);
+      expect((res.body as { gameSystem: unknown }).gameSystem).toBeNull();
+    }
   });
 });
 
