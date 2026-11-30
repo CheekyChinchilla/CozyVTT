@@ -31,6 +31,7 @@ import { readChangeReport, readCreatureValues, readCreaturesOnSystem, readIssues
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
 import { PackagePreview } from './PackagePreview';
+import { BackupNotice } from './BackupNotice';
 import { OverLimitSheets, RefusalNotice, creatureMovedSentences, creaturesSentence, movedSentences, overLimitSentence } from './RefusalNotice';
 
 export type PackageFileMode = { kind: 'import' } | { kind: 'update'; system: AdminGameSystem; name: string };
@@ -162,7 +163,14 @@ function heldBackBy(installed: InstalledComparison): string {
   return overLimitSentence(readRetiredValues(installed.retiredValues)?.overLimit ?? 0);
 }
 
-export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; onChanged: (id: string) => void }) {
+interface PackageFilePanelProps {
+  mode: PackageFileMode;
+  onChanged: (id: string) => void;
+  /** Opens the Admin Panel's Backups tab, which an update's preview offers. */
+  onOpenBackups?: () => void;
+}
+
+export function PackageFilePanel({ mode, onChanged, onOpenBackups }: PackageFilePanelProps) {
   const { showToast } = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
@@ -289,6 +297,13 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
         <div className="space-y-3 border border-moss-green/20 rounded-lg p-3">
           <Comparison summary={accepted} mode={mode} />
           <PackagePreview summary={accepted} text={previewed.text} />
+          {canSend(accepted, mode) && mode.kind === 'update' && (
+            <div className="text-xs">
+              <BackupNotice onOpenBackups={onOpenBackups} disabled={busy !== null}>
+                Download a backup first: an update changes what characters and creatures hold, and it cannot be undone except by restoring a backup.
+              </BackupNotice>
+            </div>
+          )}
           {canSend(accepted, mode) && (
             <Button onClick={() => { void send(); }} disabled={busy !== null} className="flex items-center gap-2 text-sm py-1.5 px-3">
               {busy === 'send' && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}

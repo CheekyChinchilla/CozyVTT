@@ -12,9 +12,10 @@
  */
 
 import { useId, useState } from 'react';
-import { HardDrive, Loader2, Trash2 } from 'lucide-react';
+import { Loader2, Trash2 } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 import type { RemovalCounts, RemovalPreview } from '@/types/adminGameSystems';
+import { BackupNotice } from './BackupNotice';
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
@@ -109,18 +110,9 @@ export function RemovalDialog({ name, id, preview, busy, onConfirm, onCancel, on
         <ul className="list-disc pl-5 space-y-1" aria-label="What the removal does">
           {removalSentences(preview.counts).map((sentence) => <li key={sentence}>{sentence}</li>)}
         </ul>
-        <p className="font-semibold text-danger-ink">
+        <BackupNotice onOpenBackups={onOpenBackups} disabled={busy}>
           Download a backup first: a removal cannot be undone, and a backup is the only way back.
-        </p>
-        <p className="flex flex-wrap items-center gap-2">
-          <span>Make one in the Admin Panel&apos;s Backups tab.</span>
-          {onOpenBackups && (
-            <Button type="button" variant="secondary" onClick={onOpenBackups} disabled={busy} className="flex items-center gap-1.5 text-xs py-1 px-2">
-              <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
-              Open Backups
-            </Button>
-          )}
-        </p>
+        </BackupNotice>
         <div>
           <label htmlFor={boxId} className="block font-semibold text-danger-ink mb-1.5">
             Type <span className="font-mono bg-danger/10 px-1 rounded-sm">{id}</span> to confirm:

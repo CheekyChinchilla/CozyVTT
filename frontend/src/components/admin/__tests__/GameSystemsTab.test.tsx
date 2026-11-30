@@ -726,6 +726,25 @@ describe('the Game Systems tab, sending a file', () => {
     expect(adminService.updateGameSystem.mock.calls[0][1]).toBe(adminService.previewGameSystem.mock.calls[0][0]);
   });
 
+  it('tells the administrator to download a backup before an update, with a button to the Backups tab, and not before an import', async () => {
+    const onOpenBackups = vi.fn();
+    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 0, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, creatureValues: NO_CREATURES_MOVED, updateRefused: false, refusal: null } });
+    renderTab(onOpenBackups);
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
+    expect(within(panel).queryByRole('button', { name: 'Open Backups' })).toBeNull();
+    await previewIn(panel, packageFile());
+    expect(await within(panel).findByText('Download a backup first: an update changes what characters and creatures hold, and it cannot be undone except by restoring a backup.')).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Open Backups' }));
+    expect(onOpenBackups).toHaveBeenCalledTimes(1);
+
+    adminService.previewGameSystem.mockResolvedValue({ ok: true, summary: summary({ id: 'tidy-tables', installed: null }) });
+    await previewIn(importPanel(), packageFile('{}', 'new.json'));
+    await within(importPanel()).findByRole('button', { name: 'Import' });
+    expect(within(importPanel()).queryByText(/Download a backup first/)).toBeNull();
+  });
+
   it('keeps Change File and Preview from being pressed while a file is being read', async () => {
     let answer: (value: unknown) => void = () => undefined;
     adminService.previewGameSystem.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
@@ -919,6 +938,19 @@ describe('restoring the version an update replaced', () => {
     expect(status).toHaveTextContent('Game system restored');
     expect(status).toHaveTextContent('On 2 characters, values come back from Values no longer on the sheet.');
     await waitFor(() => expect(adminService.listGameSystems).toHaveBeenCalledTimes(2));
+  });
+
+  it('tells the administrator to download a backup before a restore, with a button to the Backups tab', async () => {
+    const onOpenBackups = vi.fn();
+    adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ previousVersion: '0.9.0' })]);
+    adminService.previewGameSystemRestore.mockResolvedValue(restoreSummary());
+    renderTab(onOpenBackups);
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Restore version 0.9.0 of Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Restore Brine & Bellows' });
+    expect(await within(panel).findByText('Download a backup first: a restore changes what characters and creatures hold, and it cannot be undone except by restoring a backup.')).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Open Backups' }));
+    expect(onOpenBackups).toHaveBeenCalledTimes(1);
   });
 
   it.each([
