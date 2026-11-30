@@ -123,6 +123,7 @@ const LOST = 'A sheet does not store this, so it would be lost when the sheet is
 const PRESET = 'presets.1.data';
 const WORD_ID = 'A formula reads and, or and not as words of its own, so no section, field, column, fixed row or lookup can have one as its id.';
 const TEXT_IN_DICE = (id: string) => `{${id}} is a computed field that can come to text, and a roll needs a number.`;
+const BOOLEAN_IN_DICE = (id: string) => `{${id}} is a computed field that can only come to true or false, and a roll needs a number.`;
 
 const FIELDS = 'sheet.sections.1.fields';
 const TRADES = 'sheet.sections.4';
@@ -846,6 +847,34 @@ export const REFUSED: RefusedCase[] = [
   changed('a maximum that can be text', (pkg) => put(pkg, 'sheet.sections.3.max.formula', 'if(grit > 50, strain_level, 5)'), [
     ['sheet.sections.3.max.formula', 'This formula can come to text, and a maximum is a number.'],
   ]),
+
+  // ── Formulas: true or false where a number is needed ───────────────────
+  changed('a roll with a placeholder for a computed field that can only be true or false', (pkg) => {
+    put(pkg, `${FIELDS}.5.formula`, 'grit > 40');
+  }, [[`${FIELDS}.5.roll.dice`, BOOLEAN_IN_DICE('haul')]]),
+  changed('an initiative roll with a placeholder for a computed field that can only be true or false', (pkg) => {
+    put(pkg, `${FIELDS}.4.formula`, 'knack > 50 and grit > 10');
+  }, [['table.initiative.expression', BOOLEAN_IN_DICE('knack_tens')]]),
+  changed('initiative from a computed field that can only be true or false', (pkg) => {
+    put(pkg, `${FIELDS}.4.formula`, 'not (knack > 50)');
+    put(pkg, 'table.initiative', { kind: 'field', field: 'knack_tens' });
+  }, [['table.initiative.field', 'This names a computed field that can only come to true or false, and initiative needs a number.']]),
+  changed('a target that can only be true or false', (pkg) => put(pkg, `${FIELDS}.0.roll.target`, 'grit > 40'), [
+    [`${FIELDS}.0.roll.target`, 'This formula can only come to true or false, and a target is a number.'],
+  ]),
+  changed('a row target that reads only a checkbox column', (pkg) => put(pkg, `${TRADES}.rowRoll.target`, 'if(value > 10, practised, veteran)'), [
+    [`${TRADES}.rowRoll.target`, 'This formula can only come to true or false, and a target is a number.'],
+  ]),
+  changed('a maximum that can only be true or false', (pkg) => put(pkg, 'sheet.sections.3.max.formula', 'grit > nerve or veteran'), [
+    ['sheet.sections.3.max.formula', 'This formula can only come to true or false, and a maximum is a number.'],
+  ]),
+  changed('a creature\'s maximum hit points that can only be true or false', (pkg) => put(pkg, 'creatures.hitPoints.max.formula', 'grit > 40'), [
+    ['creatures.hitPoints.max.formula', 'This formula can only come to true or false, and a maximum is a number.'],
+  ]),
+  changed('a creature\'s initiative from a computed field that can only be true or false', (pkg) => {
+    put(pkg, `${CREATURE_FIELDS}.3.formula`, 'knack > 50');
+    put(pkg, 'creatures.initiative', { kind: 'field', field: 'knack_tens' });
+  }, [['creatures.initiative.field', 'This names a computed field that can only come to true or false, and initiative needs a number.']]),
 
   // ── Creatures: a small sheet of their own ──────────────────────────────
   changed('a creature field that is a resource', (pkg) => put(pkg, `${CREATURE_FIELDS}.2`, { id: 'nerve', label: 'Nerve', type: 'resource', max: 5 }), [

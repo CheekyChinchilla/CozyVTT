@@ -233,7 +233,7 @@ A **placeholder** in the dice text stands for a number from the character's shee
 | `{stamina.current}` | A part of the resource `stamina`: `current`; `maximum`, whether the package gives it or the player types it; `temporary` if the resource has `"temporary": true` |
 | `{edge}` in a `rowRoll` | The value of the `number` column `edge` in the row being rolled |
 
-A placeholder cannot name a `computed` field that can come to text (see [Text from a lookup](#text-from-a-lookup)).
+A placeholder cannot name a `computed` field that can come to text, or only to true or false (see [Text from a lookup](#text-from-a-lookup)).
 
 A placeholder stands for a whole number of its own: it has an operator or nothing on each side. A number with a fraction is rounded down, as `floor` does, on the sheet's roll button and in initiative alike, so `{grit_half}` stands for 20 where `grit_half` comes to 20.5, and -3 where it comes to -2.5. Where a placeholder has no number on the sheet, the roll has no button, and initiative rolls a plain d20. `1d20 + {grit}` is right; `{grit}d6` and `1d{grit}` are not. The dice text must also be one the dice roller would take if every placeholder were 0, so `1d20 / {grit}` is not allowed, because it could divide by zero.
 
@@ -347,14 +347,14 @@ Three things do not pass the lack of an answer on. `if` works out only the branc
 
 A [lookup](#lookups) may give text, so a computed field may come to text, as `strain_level` does in the example. Text can be passed on by `if` and by naming the field in another formula, and nothing else: arithmetic or a comparison on it has no answer.
 
-A number is needed in four places, so a formula that can come to text is refused in each:
+A number is needed in four places, so a formula that can come to text is refused in each, and so is one that can only come to true or false: a comparison, `and`, `or`, `not`, a checkbox, or an `if` whose two branches are among these, such as `grit > 40`:
 
 | Place | What is refused |
 |---|---|
-| The `target` of a `roll` or `rowRoll` | A target that can come to text |
-| The `max` of a resource | A maximum that can come to text |
-| A placeholder in a roll's `dice`, the initiative roll included | A placeholder for a computed field that can come to text |
-| `table.initiative`, as `{ "kind": "field", ... }` | A computed field that can come to text |
+| The `target` of a `roll` or `rowRoll` | A target that can come to text, or only to true or false |
+| The `max` of a resource | A maximum that can come to text, or only to true or false |
+| A placeholder in a roll's `dice`, the initiative roll included | A placeholder for a computed field that can come to text, or only to true or false |
+| `table.initiative`, as `{ "kind": "field", ... }` | A computed field that can come to text, or only to true or false |
 
 ## What the table needs: `table`
 

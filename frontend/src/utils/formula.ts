@@ -650,6 +650,57 @@ export function formulaMayBeText(formula: Formula, sources: FormulaTextSources):
   return read === undefined ? false : mayBeText(read.root, sources);
 }
 
+/**
+ * What may be a number among the things a formula reads. `field` is asked
+ * for a reference as it is written and `lookup` for a table's name: whether
+ * the value there may be a number.
+ */
+export interface FormulaNumberSources {
+  field(reference: string): boolean;
+  lookup(table: string): boolean;
+}
+
+/**
+ * Whether a tree may come to a number. A comparison, `and`, `or` and `not`
+ * come to true or false and never a number; so does a reference or a lookup
+ * the sources say holds no number, and an `if` whose two branches can come
+ * to no number. Everything else may. An answer that is not false, or that
+ * throws, counts as a number.
+ */
+function mayBeNumber(node: Node, sources: FormulaNumberSources): boolean {
+  switch (node.kind) {
+    case 'compare': case 'logic': case 'not':
+      return false;
+    case 'reference':
+      try {
+        return sources.field(node.name) !== false;
+      } catch {
+        return true;
+      }
+    case 'lookup':
+      try {
+        return sources.lookup(node.table) !== false;
+      } catch {
+        return true;
+      }
+    case 'if':
+      return mayBeNumber(node.then, sources) || mayBeNumber(node.otherwise, sources);
+    default:
+      return true;
+  }
+}
+
+/**
+ * Whether a formula may come to a number, given which of the things it
+ * reads may be one. False means it comes to true, false, a text or null
+ * whatever the sheet holds: no maximum, target, placeholder or initiative
+ * can be read from it. It never throws, and what is no formula cannot.
+ */
+export function formulaMayBeNumber(formula: Formula, sources: FormulaNumberSources): boolean {
+  const read = treeOf(formula);
+  return read === undefined ? true : mayBeNumber(read.root, sources);
+}
+
 export type FormulaOrder =
   | { ok: true; order: readonly string[] }
   | { ok: false; cycle: readonly string[] };

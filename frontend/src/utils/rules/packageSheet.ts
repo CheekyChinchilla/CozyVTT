@@ -34,8 +34,8 @@
  * maximum.
  */
 
-import { FORMULA_WORDS, evaluateFormula, formulaMayBeText, formulaReferences, orderFormulas, parseFormula } from '../formula';
-import type { Formula, FormulaScope, FormulaTextSources, FormulaValue } from '../formula';
+import { FORMULA_WORDS, evaluateFormula, formulaMayBeNumber, formulaMayBeText, formulaReferences, orderFormulas, parseFormula } from '../formula';
+import type { Formula, FormulaNumberSources, FormulaScope, FormulaTextSources, FormulaValue } from '../formula';
 import { currentOrMaximum } from './hitPoints';
 import type {
   PackageColumn, PackageField, PackageLookupRow, PackageResourceMax, PackageSection, PackageTableSection, SystemPackage,
@@ -243,6 +243,12 @@ export interface PackageSheet {
   /** Whether the value under a key of `order` can be a text. */
   mayBeText(reference: string): boolean;
   /**
+   * Whether the value under a key of `order` can be a number: false for a
+   * formula that can only come to true or false, or only to text. True for
+   * any other name.
+   */
+  mayBeNumber(reference: string): boolean;
+  /**
    * How many references this holds the reading of: those the package's own
    * formulas name, and no other, whatever it has been asked since.
    */
@@ -334,6 +340,8 @@ const REASONS = {
   ownCurrent: 'A maximum cannot read its own resource\'s current value, which reads as the maximum until one is written.',
   targetText: 'This formula can come to text, and a target is a number.',
   maximumText: 'This formula can come to text, and a maximum is a number.',
+  targetBoolean: 'This formula can only come to true or false, and a target is a number.',
+  maximumBoolean: 'This formula can only come to true or false, and a maximum is a number.',
   unknown: (reference: string) => `"${reference}" names no part of the sheet.`,
   kind: (reference: string) => `"${reference}" is no number, checkbox or computed field, so a formula cannot read it.`,
   resource: (reference: string) => `"${reference}" is a resource, which a formula reads by a part, such as ${reference}.current.`,
@@ -627,11 +635,35 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     const formula = keyed.get(key);
     if (formula !== undefined && formulaMayBeText(formula, textSources)) text.add(key);
   }
+  // The computed fields that can come to no number: only to true or false, or only to text.
+  const noNumber = new Set<string>();
+  const numberSources = (own: TablePart | null): FormulaNumberSources => ({
+    field: (reference) => {
+      const names = reference.split('.');
+      const part = parts.get(names[0]);
+      if (names.length === 1) {
+        const column = own?.columns.get(names[0]);
+        if (column !== undefined && column.kind !== 'other') return column.kind === 'number';
+        if (part?.kind === 'boolean') return false;
+        return part?.kind !== 'computed' || !noNumber.has(names[0]);
+      }
+      // A cell of a table with fixed rows; a part of a resource is always a number.
+      return names.length !== 3 || part?.kind !== 'table' || part.columns.get(names[2])?.kind !== 'boolean';
+    },
+    lookup: (table) => (lookups.get(table) ?? []).some((row) => typeof row[2] === 'number'),
+  });
+  for (const key of order) {
+    const formula = keyed.get(key);
+    if (formula !== undefined && !formulaMayBeNumber(formula, numberSources(null))) noNumber.add(key);
+  }
   for (const each of sites) {
     if (!each.gmOnly) for (const reference of each.gmReads) add(each.path, REASONS.gmOnly(reference));
     if (each.formula === null) continue;
+    const isTarget = each.kind === 'target' || each.kind === 'rowTarget';
     if (each.kind === 'maximum' && formulaMayBeText(each.formula, textSources)) add(each.path, REASONS.maximumText);
-    if ((each.kind === 'target' || each.kind === 'rowTarget') && formulaMayBeText(each.formula, textSources)) add(each.path, REASONS.targetText);
+    else if (each.kind === 'maximum' && !formulaMayBeNumber(each.formula, numberSources(null))) add(each.path, REASONS.maximumBoolean);
+    if (isTarget && formulaMayBeText(each.formula, textSources)) add(each.path, REASONS.targetText);
+    else if (isTarget && !formulaMayBeNumber(each.formula, numberSources(each.table))) add(each.path, REASONS.targetBoolean);
   }
   if (issues.length > 0) return { ok: false, issues };
 
@@ -763,6 +795,7 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     value: (reference, data, row) => over(data).value(reference, row),
     maximum: (resource, data) => over(data).maximum(resource),
     mayBeText: (reference) => text.has(reference),
+    mayBeNumber: (reference) => !noNumber.has(reference),
     remembered: () => shared.size,
   };
   return { ok: true, sheet: Object.freeze(made) };
@@ -778,7 +811,8 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
  * section, field, column, fixed row or lookup named `and`, `or` or `not`;
  * formulas that read each other in a circle; a formula that reads a part
  * for the GM only from a part that is not; and a target or a maximum that
- * can come to text. At most `issues` are listed, and never fewer than one.
+ * can come to text, or can only come to true or false. At most `issues`
+ * are listed, and never fewer than one.
  *
  * It never throws: a value that is no package is answered as one that could
  * not be read.

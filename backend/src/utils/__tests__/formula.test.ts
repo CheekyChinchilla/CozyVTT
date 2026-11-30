@@ -1,5 +1,5 @@
 import {
-  FORMULA_LIMITS, FORMULA_WORDS, evaluateFormula, formulaMayBeText, formulaReferences, isFormula, orderFormulas, parseFormula,
+  FORMULA_LIMITS, FORMULA_WORDS, evaluateFormula, formulaMayBeNumber, formulaMayBeText, formulaReferences, isFormula, orderFormulas, parseFormula,
 } from '../formula';
 import type { Formula, FormulaScope, FormulaValue } from '../formula';
 
@@ -635,6 +635,55 @@ describe('formulaMayBeText', () => {
     const deep = `${'if(a, 1, '.repeat(levels)}level${')'.repeat(levels)}`;
     expect(mayBeText(deep, ['level'])).toBe(true);
     expect(mayBeText(deep)).toBe(false);
+  });
+});
+
+describe('formulaMayBeNumber', () => {
+  /** Whether a formula may come to a number when the named fields and tables hold no number. */
+  const mayBeNumber = (source: string, notNumbers: string[] = [], notNumberTables: string[] = []): boolean =>
+    formulaMayBeNumber(parsed(source), { field: (reference) => !notNumbers.includes(reference), lookup: (table) => !notNumberTables.includes(table) });
+
+  it.each([
+    ['7', true],
+    ['grit', true],
+    ['grit + 1', true],
+    ['-grit', true],
+    ['floor(grit / 2)', true],
+    ['lookup(ranks, grit)', true],
+    ['if(grit > 3, 1, grit > 4)', true],
+    ['if(grit > 3, grit > 4, 2)', true],
+    // Arithmetic on true or false gives no number, but the tree is arithmetic: it is the sheet that holds the wrong kind.
+    ['veteran + 1', true],
+  ])('%s may', (source, expected) => {
+    expect(mayBeNumber(source, ['veteran'])).toBe(expected);
+  });
+
+  it.each([
+    ['grit > 40', false],
+    ['grit == 1', false],
+    ['grit > 1 and knack > 1', false],
+    ['grit > 1 or veteran', false],
+    ['not veteran', false],
+    ['(grit > 40)', false],
+    ['veteran', false],
+    ['if(grit > 3, veteran, grit < 2)', false],
+    ['lookup(flags, grit)', false],
+  ])('%s, when veteran and the table flags hold no number: cannot', (source, expected) => {
+    expect(mayBeNumber(source, ['veteran'], ['flags'])).toBe(expected);
+  });
+
+  it('takes an answer that throws, or is no boolean, as a number, and does not throw', () => {
+    const throws = () => { throw new Error('no'); };
+    expect(formulaMayBeNumber(parsed('veteran'), { field: throws, lookup: throws })).toBe(true);
+    expect(formulaMayBeNumber(parsed('grit > 1'), { field: throws, lookup: throws })).toBe(false);
+    expect(formulaMayBeNumber(parsed('veteran'), null as unknown as Parameters<typeof formulaMayBeNumber>[1])).toBe(true);
+  });
+
+  it('answers true for what is no formula, which refuses nothing', () => {
+    const never = { field: () => false, lookup: () => false };
+    for (const odd of [null, undefined, 'grit > 1', 7, {}, { ...parsed('grit > 1') }]) {
+      expect(formulaMayBeNumber(odd as unknown as Formula, never)).toBe(true);
+    }
   });
 });
 

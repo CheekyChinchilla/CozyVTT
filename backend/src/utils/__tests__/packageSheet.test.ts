@@ -189,12 +189,13 @@ describe('buildPackageSheet', () => {
     expect(found(7.5)).toBe(1);
   });
 
-  it('takes a formula maximum that is no number as no maximum', () => {
+  it('takes a formula maximum that comes to no number as no maximum', () => {
     const made = built(pkg([
-      group('stats', [number('grit')]),
-      { id: 'stamina', type: 'resource', title: 'Stamina', max: { formula: 'grit > 3' } },
+      group('stats', [number('grit'), { id: 'veteran', label: 'Veteran', type: 'boolean' }]),
+      { id: 'stamina', type: 'resource', title: 'Stamina', max: { formula: 'if(veteran, grit > 3, 4)' } },
     ]));
-    expect(made.compute({ grit: 5 }).get('stamina.maximum')).toBeNull();
+    expect(made.compute({ grit: 5, veteran: true }).get('stamina.maximum')).toBeNull();
+    expect(made.compute({ grit: 5, veteran: false }).get('stamina.maximum')).toBe(4);
   });
 
   it('accepts a package with no formula at all', () => {
@@ -486,6 +487,52 @@ describe('buildPackageSheet', () => {
       });
     });
 
+    describe('a formula that can only come to true or false where a number is needed', () => {
+      it('as a roll\'s target, directly, through a computed field and from a checkbox column', () => {
+        const reason = 'This formula can only come to true or false, and a target is a number.';
+        expect(issuesOf(pkg([
+          group('stats', [
+            number('grit', { roll: { dice: '1d20', target: 'grit > 40' } }),
+            { id: 'veteran', label: 'Veteran', type: 'boolean' },
+            computed('tough', 'grit > 50 and veteran', { roll: { dice: '1d20', target: 'tough' } }),
+            number('knack', { roll: { dice: '1d20', target: 'if(knack > 1, tough, not veteran)' } }),
+            number('nerve', { roll: { dice: '1d20', target: 'if(nerve > 1, tough, nerve)' } }),
+          ]),
+          {
+            id: 'tools', type: 'table', title: 'Tools', rows: 'free',
+            columns: [{ id: 'edge', label: 'Edge', type: 'number' }, { id: 'sharp', label: 'Sharp', type: 'boolean' }],
+            rowRoll: { dice: '1d6', target: 'sharp' },
+          },
+        ])).map((issue) => [issue.path.join('.'), issue.reason])).toEqual([
+          [`${FIELD}.0.roll.target`, reason],
+          [`${FIELD}.2.roll.target`, reason],
+          [`${FIELD}.3.roll.target`, reason],
+          ['sheet.sections.2.rowRoll.target', reason],
+        ]);
+      });
+
+      it('as a resource\'s maximum', () => {
+        expect(refusals([
+          number('grit'),
+          { id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'grit > 3 or grit < 1' } },
+          { id: 'luck', label: 'Luck', type: 'resource', max: { formula: 'if(grit > 3, grit, 3)' } },
+        ])).toEqual([[`${FIELD}.1.max.formula`, 'This formula can only come to true or false, and a maximum is a number.']]);
+      });
+
+      it('and says of each computed field whether it can come to a number', () => {
+        const made = built(pkg([group('stats', [
+          number('grit'),
+          { id: 'veteran', label: 'Veteran', type: 'boolean' },
+          computed('tough', 'grit > 50'),
+          computed('again', 'if(veteran, tough, not tough)'),
+          computed('either', 'if(veteran, tough, grit)'),
+          computed('plain', 'veteran'),
+        ])]));
+        expect(['tough', 'again', 'either', 'plain', 'grit', 'veteran', 'nothing', 'constructor'].map((key) => made.mayBeNumber(key)))
+          .toEqual([false, false, true, false, true, true, true, true]);
+      });
+    });
+
     it('lists no more issues than the most a refusal lists', () => {
       const fields = Array.from({ length: 80 }, (_, index) => computed(`f${index}`, `heft_${index} + (`));
       expect(issuesOf(pkg([group('stats', fields)]))).toHaveLength(PACKAGE_SHEET_ISSUES_LISTED);
@@ -591,8 +638,13 @@ describe('buildPackageSheet', () => {
 
     it('is null where the formula comes to no number', () => {
       expect(made.rollTarget('grit', {})).toBeNull();
-      const odd = built(pkg([group('stats', [number('grit', { roll: { dice: '1d20', target: 'grit > 3' } }), number('n', { roll: { dice: '1d20', target: '1 / n' } })])]));
-      expect(odd.rollTarget('grit', { grit: 5 })).toBeNull();
+      const odd = built(pkg([group('stats', [
+        { id: 'veteran', label: 'Veteran', type: 'boolean' },
+        number('grit', { roll: { dice: '1d20', target: 'if(veteran, grit > 3, grit)' } }),
+        number('n', { roll: { dice: '1d20', target: '1 / n' } }),
+      ])]));
+      expect(odd.rollTarget('grit', { grit: 5, veteran: false })).toBe(5);
+      expect(odd.rollTarget('grit', { grit: 5, veteran: true })).toBeNull();
       expect(odd.rollTarget('n', { n: 0 })).toBeNull();
       expect(odd.rollTarget('n', { n: 4 })).toBe(0.25);
     });

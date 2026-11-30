@@ -2,7 +2,8 @@
  * The formula stage of reading a game system package, run once every other
  * check has passed: every formula read, every name in one found, no circle
  * among them, nothing for the GM only read from a part that is not, and no
- * text where a roll or the table needs a number.
+ * text, and nothing that can only be true or false, where a roll or the
+ * table needs a number.
  *
  * The formulas are read by utils/rules/packageSheet.ts, the file both
  * projects hold, so a package this stage accepts is one the page can work
@@ -52,17 +53,24 @@ export function checkFormulas(definition: SystemPackage): PackageFormulasResult 
   return issues.found.length > 0 ? { ok: false, issues: issues.found } : { ok: true, sheet };
 }
 
-/** A number where a roll or initiative needs one: no placeholder, and no initiative field, that can come to text. */
+/**
+ * A number where a roll or initiative needs one: no placeholder, and no
+ * initiative field, that can come to text or can only come to true or false.
+ */
 function checkNumbers(
   sheet: PackageSheet, dice: readonly PackageDice[], initiative: PackageInitiative | undefined, initiativePath: PackagePath, issues: Issues,
 ): void {
-  // A roll adds its placeholders up, and a text is no number to add.
+  // A roll adds its placeholders up, and a text, true or false is no number to add.
   for (const { path, source } of dice) {
     for (const placeholder of dicePlaceholders(source)) {
       if (sheet.mayBeText(placeholder)) issues.add(path, `{${placeholder}} is a computed field that can come to text, and a roll needs a number.`);
+      else if (!sheet.mayBeNumber(placeholder)) issues.add(path, `{${placeholder}} is a computed field that can only come to true or false, and a roll needs a number.`);
     }
   }
-  if (initiative?.kind === 'field' && sheet.mayBeText(initiative.field)) {
+  if (initiative?.kind !== 'field') return;
+  if (sheet.mayBeText(initiative.field)) {
     issues.add(initiativePath, 'This names a computed field that can come to text, and initiative needs a number.');
+  } else if (!sheet.mayBeNumber(initiative.field)) {
+    issues.add(initiativePath, 'This names a computed field that can only come to true or false, and initiative needs a number.');
   }
 }
