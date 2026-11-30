@@ -361,7 +361,7 @@ describe('the Game Systems tab', () => {
     expect(alert).toHaveTextContent('2 creatures, 0 token templates and 1 token with its stat blocks are on this game system.');
   });
 
-  it('lists where the creatures an update was refused for are, the first 20 of them and how many more, every text as text', async () => {
+  it('lists where the creatures an update was refused for are, as many as the server names and how many more, every text as text', async () => {
     const creatures: PackageChangeReport = {
       added: [], removed: [], changed: [], gmOnlyChanged: [],
       creatures: { added: [], removed: [{ id: 'knacks', type: 'table', stored: true }], changed: [] },
@@ -380,7 +380,7 @@ describe('the Game Systems tab', () => {
       { kind: 'creature', name: 'Harbour eel', campaign: { id: 'campaign-1', name: 'Tide Flats' } },
       { kind: 'creature', name: 'Drift moth', campaign: null },
       { kind: 'tokenTemplate', name: '<b>Gull</b>', campaign: { id: 'campaign-2', name: 'Salt Marsh' } },
-      ...Array.from({ length: 17 }, (_, n) => ({ kind: 'token', name: `Eel ${n + 1}`, campaign: { id: 'campaign-1', name: 'Tide Flats' } })),
+      ...Array.from({ length: 18 }, (_, n) => ({ kind: 'token', name: `Eel ${n + 1}`, campaign: { id: 'campaign-1', name: 'Tide Flats' }, map: { id: 'map-1', name: 'Quay' } })),
       { kind: 'wyrm', name: 'Not a kind the server sends', campaign: null },
     ];
     adminService.updateGameSystem.mockRejectedValue(refusal(409, {
@@ -399,14 +399,15 @@ describe('the Game Systems tab', () => {
     const alert = await within(panel).findByRole('alert');
     const list = within(alert).getByRole('list', { name: 'Where the creatures with its stat blocks are' });
     const lines = within(list).getAllByRole('listitem').map((item) => item.textContent);
-    expect(lines).toHaveLength(20);
+    // As many as the server lists: the page holds no limit of its own.
+    expect(lines).toHaveLength(21);
     expect(lines.slice(0, 4)).toEqual([
       'Creature: Harbour eel, in the campaign Tide Flats (id campaign-1)',
       'Creature: Drift moth, in no campaign',
       'Token template: <b>Gull</b>, in the campaign Salt Marsh (id campaign-2)',
-      'Token: Eel 1, in the campaign Tide Flats (id campaign-1)',
+      'Token: Eel 1, on the map Quay (id map-1), in the campaign Tide Flats (id campaign-1)',
     ]);
-    expect(alert).toHaveTextContent('and 2 more');
+    expect(alert).toHaveTextContent('and 1 more');
   });
 
   it('answers an update with the file already installed as the server does', async () => {

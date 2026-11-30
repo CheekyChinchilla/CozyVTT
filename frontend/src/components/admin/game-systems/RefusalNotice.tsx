@@ -78,10 +78,11 @@ export function creaturesSentence({ creatures, tokenTemplates, creatureTokens }:
 
 const CREATURE_KIND_NAMES: Record<CreaturePlace['kind'], string> = { creature: 'Creature', tokenTemplate: 'Token template', token: 'Token' };
 
-/** Where one creature is, as a line: its kind, its name and its campaign by name and id. */
-function creaturePlaceLine({ kind, name, campaign }: CreaturePlace): string {
+/** Where one creature is, as a line: its kind, its name, a token's map and its campaign, each by name and id. */
+function creaturePlaceLine({ kind, name, campaign, map }: CreaturePlace): string {
+  const onMap = map === null ? '' : `on the map ${map.name} (id ${map.id}), `;
   const where = campaign === null ? 'in no campaign' : `in the campaign ${campaign.name} (id ${campaign.id})`;
-  return `${CREATURE_KIND_NAMES[kind]}: ${name}, ${where}`;
+  return `${CREATURE_KIND_NAMES[kind]}: ${name}, ${onMap}${where}`;
 }
 
 /** Where the creatures an update was refused for are, and how many more there are than listed. Every text is shown as text. */

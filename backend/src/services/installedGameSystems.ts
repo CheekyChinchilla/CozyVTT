@@ -404,13 +404,15 @@ export const CREATURE_PLACES_LISTED = 20;
 
 /**
  * Where one of the creatures an update is refused for is kept: a creature
- * template, a token template or a token on a map, by its name, and its
- * campaign by id and name; null for a creature of no campaign.
+ * template, a token template or a token on a map, by its name, its
+ * campaign by id and name (null for a creature of no campaign), and a
+ * token's map by id and name (null for anything else).
  */
 export interface CreaturePlace {
   kind: 'creature' | 'tokenTemplate' | 'token';
   name: string;
   campaign: { id: string; name: string } | null;
+  map: { id: string; name: string } | null;
 }
 
 /**
@@ -426,8 +428,8 @@ async function creaturePlaces(db: Db, id: string): Promise<CreaturePlace[]> {
   const templates = await db.tokenTemplate.findMany({ where: labelled, select, orderBy: order, take: CREATURE_PLACES_LISTED - creatures.length });
   const room = CREATURE_PLACES_LISTED - creatures.length - templates.length;
   const containing = JSON.stringify([{ statBlock: { gameSystem: id } }]);
-  const tokens = room === 0 ? [] : await db.$queryRaw<{ name: unknown; campaignId: string; campaignName: string }[]>`
-    SELECT token.value ->> 'name' AS name, c."id" AS "campaignId", c."name" AS "campaignName"
+  const tokens = room === 0 ? [] : await db.$queryRaw<{ name: unknown; campaignId: string; campaignName: string; mapId: string; mapName: string }[]>`
+    SELECT token.value ->> 'name' AS name, c."id" AS "campaignId", c."name" AS "campaignName", m."id" AS "mapId", m."name" AS "mapName"
     FROM "Map" m
     JOIN "Campaign" c ON c."id" = m."campaignId"
     CROSS JOIN LATERAL jsonb_array_elements(m."tokens") WITH ORDINALITY AS token(value, at)
@@ -437,9 +439,11 @@ async function creaturePlaces(db: Db, id: string): Promise<CreaturePlace[]> {
     ORDER BY c."name", m."name", m."id", token.at
     LIMIT ${room}`;
   return [
-    ...creatures.map((row): CreaturePlace => ({ kind: 'creature', name: row.name, campaign: row.campaign })),
-    ...templates.map((row): CreaturePlace => ({ kind: 'tokenTemplate', name: row.name, campaign: row.campaign })),
-    ...tokens.map((row): CreaturePlace => ({ kind: 'token', name: typeof row.name === 'string' ? row.name : '', campaign: { id: row.campaignId, name: row.campaignName } })),
+    ...creatures.map((row): CreaturePlace => ({ kind: 'creature', name: row.name, campaign: row.campaign, map: null })),
+    ...templates.map((row): CreaturePlace => ({ kind: 'tokenTemplate', name: row.name, campaign: row.campaign, map: null })),
+    ...tokens.map((row): CreaturePlace => ({
+      kind: 'token', name: typeof row.name === 'string' ? row.name : '', campaign: { id: row.campaignId, name: row.campaignName }, map: { id: row.mapId, name: row.mapName },
+    })),
   ];
 }
 

@@ -16629,7 +16629,7 @@ components:
                   counted, in that order.
                 items:
                   type: object
-                  required: [kind, name, campaign]
+                  required: [kind, name, campaign, map]
                   properties:
                     kind:
                       type: string
@@ -16640,6 +16640,16 @@ components:
                       type: object
                       nullable: true
                       description: Null for a creature template of no campaign.
+                      required: [id, name]
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                    map:
+                      type: object
+                      nullable: true
+                      description: A token's map; null for a creature template or token template.
                       required: [id, name]
                       properties:
                         id:

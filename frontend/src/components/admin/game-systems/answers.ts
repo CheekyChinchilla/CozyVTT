@@ -141,23 +141,26 @@ export function readCreaturesOnSystem(value: Record<string, unknown>): Creatures
   return isCount(creatures) && isCount(tokenTemplates) && isCount(creatureTokens) ? { creatures, tokenTemplates, creatureTokens } : null;
 }
 
-/** The most of the creatures an update was refused for that an answer names (the server's CREATURE_PLACES_LISTED). */
-export const CREATURE_PLACES_SHOWN = 20;
-
 const CREATURE_KINDS: readonly CreaturePlace['kind'][] = ['creature', 'tokenTemplate', 'token'];
+
+/** An `{ id, name }` as sent; null for null, and undefined for anything not shaped as one. */
+function readNamed(value: unknown): { id: string; name: string } | null | undefined {
+  if (value === null) return null;
+  return isRecord(value) && isText(value.id) && isText(value.name) ? { id: value.id, name: value.name } : undefined;
+}
 
 function readCreaturePlace(value: unknown): CreaturePlace | null {
   if (!isRecord(value) || !isText(value.name)) return null;
   const kind = CREATURE_KINDS.find((known) => known === value.kind);
-  if (kind === undefined) return null;
-  const { campaign } = value;
-  if (campaign === null) return { kind, name: value.name, campaign: null };
-  return isRecord(campaign) && isText(campaign.id) && isText(campaign.name) ? { kind, name: value.name, campaign: { id: campaign.id, name: campaign.name } } : null;
+  const campaign = readNamed(value.campaign);
+  const map = readNamed(value.map ?? null);
+  if (kind === undefined || campaign === undefined || map === undefined) return null;
+  return { kind, name: value.name, campaign, map };
 }
 
-/** Where the creatures an answer names are, at most CREATURE_PLACES_SHOWN of them; none where it names none shaped as the server writes them. */
+/** Where the creatures an answer names are, as many as it names; none where it names none shaped as the server writes them. */
 export function readCreaturePlaces(value: unknown): CreaturePlace[] {
-  return list(value).slice(0, CREATURE_PLACES_SHOWN).flatMap((place) => readCreaturePlace(place) ?? []);
+  return list(value).flatMap((place) => readCreaturePlace(place) ?? []);
 }
 
 function readMoves(value: unknown): SheetValueMoves | null {
@@ -165,9 +168,6 @@ function readMoves(value: unknown): SheetValueMoves | null {
   const { moved, back } = value;
   return isCount(moved) && isCount(back) ? { moved, back } : null;
 }
-
-/** The most of the sheets past their limit an answer names (the server's OVER_LIMIT_LISTED). */
-export const OVER_LIMIT_SHOWN = 20;
 
 function readOverLimitSheet(value: unknown): OverLimitSheet | null {
   if (!isRecord(value) || (value.kind !== 'character' && value.kind !== 'characterTemplate') || !isText(value.id) || !isText(value.name)) return null;
@@ -184,7 +184,7 @@ export function readRetiredValues(value: unknown): RetiredValueCounts | null {
   const characterTemplates = readMoves(value.characterTemplates);
   const { overLimit } = value;
   if (characters === null || characterTemplates === null || !isCount(overLimit)) return null;
-  const overLimitSheets = list(value.overLimitSheets).slice(0, OVER_LIMIT_SHOWN).flatMap((sheet) => readOverLimitSheet(sheet) ?? []);
+  const overLimitSheets = list(value.overLimitSheets).flatMap((sheet) => readOverLimitSheet(sheet) ?? []);
   return { characters, characterTemplates, overLimit, overLimitSheets };
 }
 
