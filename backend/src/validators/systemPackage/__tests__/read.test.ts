@@ -52,7 +52,8 @@ function expectWellFormed(result: PackageReadResult): void {
   expect(result.issues.length).toBeGreaterThan(0);
   expect(result.issues.length).toBeLessThanOrEqual(PACKAGE_ISSUES_LISTED);
   for (const issue of result.issues) {
-    expect(issue.reason).toMatch(/^[\x20-\x7e]{1,400}$/);
+    // Printable text only: a text that is not JSON is answered with a few of its own characters, any a person cannot see shown as a question mark.
+    expect(issue.reason).toMatch(/^[^\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]{1,400}$/u);
     expect(issue.path).toMatch(/^[\x20-\x7e]{0,503}$/);
   }
 }
@@ -103,6 +104,30 @@ describe('readSystemPackage', () => {
     const pkg = exampleCopy();
     put(pkg, 'presets.1.data.grit', 41);
     expect(accepted(bytesOf(pkg)).checksum).not.toBe(accepted(exampleBytes).checksum);
+  });
+
+  it('says where a file that is not JSON goes wrong: the line, the column and the text there', () => {
+    const text = exampleBytes.toString('utf8');
+    const refusal = (changed: string) => readSystemPackage(Buffer.from(changed, 'utf8'));
+    // A comma left out after the name field.
+    expect(refusal(text.replace('{ "id": "name", "label": "Name", "type": "text" },', '{ "id": "name", "label": "Name", "type": "text" }'))).toEqual({
+      ok: false,
+      issues: [{ path: '', reason: 'The file is not readable JSON. The first mistake is on line 24 at column 11: {' }],
+    });
+    // Quotes a word processor curls, and a comma left after the last entry of a list.
+    expect(refusal(text.replace('"name": "Brine & Bellows"', '"name": \u201cBrine & Bellows\u201d'))).toEqual({
+      ok: false,
+      issues: [{ path: '', reason: 'The file is not readable JSON. The first mistake is on line 4 at column 11: "name": \u201cBrine & Bellows...' }],
+    });
+    expect(refusal(text.replace('"The CozyVTT project"]', '"The CozyVTT project",]'))).toEqual({
+      ok: false,
+      issues: [{ path: '', reason: 'The file is not readable JSON. The first mistake is on line 6 at column 37: ...["The CozyVTT project",],' }],
+    });
+    expect(refusal('{"cozyVttPackage": 1,\n  "id": "half"')).toEqual({
+      ok: false,
+      issues: [{ path: '', reason: 'The file is not readable JSON: it ends on line 2 at column 15 before it is complete.' }],
+    });
+    expect(refusal(' \n ')).toEqual({ ok: false, issues: [{ path: '', reason: 'The file is empty.' }] });
   });
 
   it('reads a file that starts with a byte order mark', () => {

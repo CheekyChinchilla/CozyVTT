@@ -52,6 +52,8 @@ A package is a single text file in **JSON**, a common way to write structured da
 | Text holds no control characters other than line breaks and tabs, and no invisible format characters (marks that change the direction of text, zero width spaces, soft hyphens and the like) or invisible line breaks. The two joiners that some scripts and many emoji are written with are allowed | Text pasted from a terminal, a broken export, a web page, or a document that mixes left-to-right and right-to-left writing |
 | Numbers are ordinary numbers | `1e999`, which is too large to read |
 
+A file that is not JSON is refused with the line and the column of its first mistake, counted from 1, and the few characters of that line around it, such as `The first mistake is on line 24 at column 11: {` where the comma before that `{` is missing. Most editors show the line and column you are on.
+
 The format is strict on purpose: a file with a key CozyVTT does not know is not a valid package, so a typing mistake is found at once instead of being ignored.
 
 The order of the keys does not matter, and neither do spaces or line breaks between them. Two files that differ only in those are the same package.

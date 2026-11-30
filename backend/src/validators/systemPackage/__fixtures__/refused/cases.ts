@@ -164,8 +164,8 @@ export const REFUSED: RefusedCase[] = [
   changed('too deep', (pkg) => put(pkg, 'presets.1.data.deep', nested(29)), [
     ['', 'The file nests more than 32 levels deep, far deeper than a package needs.'],
   ]),
-  raw('not JSON', file('not-json.json'), [['', 'The file is not readable JSON.']]),
-  raw('empty', Buffer.alloc(0), [['', 'The file is not readable JSON.']]),
+  raw('not JSON', file('not-json.json'), [['', 'The file is not readable JSON: it ends on line 1 at column 43 before it is complete.']]),
+  raw('empty', Buffer.alloc(0), [['', 'The file is empty.']]),
   raw('a list', Buffer.from('[1, 2]'), [['', 'A package is one JSON object.']]),
   raw('a text', Buffer.from('"package"'), [['', 'A package is one JSON object.']]),
   // ── A key written twice in one object ──────────────────────────────────
@@ -204,7 +204,8 @@ export const REFUSED: RefusedCase[] = [
     ['tint', REPEATED_KEY],
   ]),
   written('a key written twice in text that is not JSON', (text) => text.replace('"tint":"blue"', '"tint":"blue","tint":"blue",'), [
-    ['', 'The file is not readable JSON.'],
+    // The second of two commas, on the one line the example is written on here.
+    ['', `The file is not readable JSON. The first mistake is on line 1 at column ${JSON.stringify(exampleCopy()).indexOf('"tint":"blue"') + 29}: ...t":"blue","tint":"blue",,"dice":{"check"...`],
   ]),
   written('a key written twice in an object with too many keys', (text) => text.replace(
     '"lookups":{', `"lookups":{${times(1101, (i) => `"k${i}":[]`).join(',')},"k0":[],`,

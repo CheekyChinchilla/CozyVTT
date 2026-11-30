@@ -13,7 +13,8 @@
  * (formulas.ts); then to its starting sheets holding only what a sheet of
  * the package stores (presets.ts). Each stage runs only on what
  * the stage before let through, and nothing in the file is run, fetched or
- * put into a reason beyond an id. Once the format has passed it, what a
+ * put into a reason beyond an id, but for a few characters around the first
+ * mistake of a text that is not JSON. Once the format has passed it, what a
  * package leaves out that changes what it means is written into it
  * (defaults.ts), by the rules of a file or of a package already installed.
  *
@@ -38,6 +39,7 @@ import { SHAPE_REASONS, holds, zodReason } from './reasons';
 import { PACKAGE_FORMAT, SystemPackageSchema, type SystemPackage } from './schema';
 import { shapeIssues, type ShapeIssue } from './shape';
 import { parseJsonExactly } from '../../utils/jsonExact';
+import { jsonSyntaxFault } from '../../utils/jsonSyntax';
 
 export type { PackageIssue };
 export { PACKAGE_ISSUES_LISTED };
@@ -56,6 +58,7 @@ const REASONS = {
   notUtf8: 'The file is not UTF-8 text.',
   tooDeep: `The file nests more than ${JSON_DEPTH_MAX} levels deep, far deeper than a package needs.`,
   notJson: 'The file is not readable JSON.',
+  empty: 'The file is empty.',
   tooManyValues: `The file holds more than ${count(PACKAGE_MAX_VALUES)} values, more than a package can use.`,
   repeatedKey: 'This key is written more than once in its object.',
   notObject: 'A package is one JSON object.',
@@ -249,6 +252,22 @@ function sizeIssue(root: JsonValue): PackageIssue | null {
   return large ? oversized(root, []) : null;
 }
 
+/**
+ * Why a text JSON.parse refused is no package: where its first mistake is,
+ * by line and column, with the few characters of the line around it, so a
+ * person writing the file by hand can find it. The text is no larger and
+ * nests no deeper than a package may by now, and is read once more to find
+ * the place (utils/jsonSyntax.ts).
+ */
+function notJsonReason(text: string): string {
+  if (text.trim() === '') return REASONS.empty;
+  const fault = jsonSyntaxFault(text);
+  if (fault === null) return REASONS.notJson;
+  const where = `line ${count(fault.line)} at column ${count(fault.column)}`;
+  if (fault.offset >= text.length) return `The file is not readable JSON: it ends on ${where} before it is complete.`;
+  return `The file is not readable JSON. The first mistake is on ${where}${fault.excerpt === '' ? '.' : `: ${fault.excerpt}`}`;
+}
+
 function read(bytes: Buffer): PackageReadResult {
   if (!Buffer.isBuffer(bytes)) return refused([issue([], REASONS.unreadable)]);
   if (bytes.length > PACKAGE_MAX_BYTES) return refused([issue([], REASONS.tooLarge)]);
@@ -274,7 +293,7 @@ function read(bytes: Buffer): PackageReadResult {
   try {
     root = parseJsonExactly(text);
   } catch {
-    return refused([issue([], REASONS.notJson)]);
+    return refused([issue([], notJsonReason(text))]);
   }
   if (repeated.length > 0) return refused(repeated.map((path) => issue(path, REASONS.repeatedKey)));
   return readParsed(root);
