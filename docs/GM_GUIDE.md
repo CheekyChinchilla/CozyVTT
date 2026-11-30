@@ -176,6 +176,8 @@ Before you can use a map in your campaign, it needs to live in the **Asset Libra
 
 ### Adding Maps to Your Campaign
 
+Until a campaign has a map, its table says **No map loaded** and points you to **Map Library**; your players see "Your GM has not put a map on the table yet."
+
 Once your map is in the asset library:
 
 1. Inside your campaign, click **Map Library** (the map icon) in the header

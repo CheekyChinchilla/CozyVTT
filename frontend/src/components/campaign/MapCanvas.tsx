@@ -1853,18 +1853,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
 
     clearLayer(ctx);
 
-    // If no map, show empty state, in CSS pixels at the centre
-    if (!currentMap || !terrainSource) {
-      ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = '#8b7d6b'; // stone-gray
-      ctx.font = '16px system-ui';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('No map loaded', canvas.width / dpr / 2, canvas.height / dpr / 2);
-      ctx.restore();
-      return;
-    }
+    // No map, or no picture yet: the page's own message over the canvas
+    // says which (shownImageState).
+    if (!currentMap || !terrainSource) return;
 
     const viewport: Viewport = {
       zoom: mapControls.zoom,
@@ -5158,7 +5149,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
             <Grid3x3 className="w-12 h-12 text-brand-ink/30 mx-auto mb-3" />
             <p className="text-sm text-warm-gray mb-2">No map loaded</p>
             <p className="text-xs text-stone-gray/70">
-              Upload a map to get started
+              {isGM
+                ? 'Open Map Library (the map icon above) and choose Create Map.'
+                : 'Your GM has not put a map on the table yet.'}
             </p>
           </div>
         </div>
