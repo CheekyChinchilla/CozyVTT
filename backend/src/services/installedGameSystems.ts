@@ -706,6 +706,11 @@ export async function setGameSystemEnabled(id: string, enabled: boolean): Promis
   return outcome;
 }
 
+/** The ids of the campaigns on the system `id`, whose open pages are told when its package changes. */
+export async function campaignsOn(id: string): Promise<string[]> {
+  return (await prisma.campaign.findMany({ where: { gameSystem: id }, select: { id: true } })).map((campaign) => campaign.id);
+}
+
 /** What is on a package and what removing it would do, or null for a package that is not installed or that CozyVTT ships. */
 export interface RemovalPreview {
   counts: RemovalCounts;

@@ -28,7 +28,7 @@ import {
 } from '../validators/installedGameSystems';
 import { packageTooLarge, type PackageIssue } from '../validators/systemPackage/read';
 import {
-  compareWithInstalled, findGameSystem, importGameSystem, listGameSystems, previewRemoval, previousOf, readPackageFile, removeGameSystem,
+  campaignsOn, compareWithInstalled, findGameSystem, importGameSystem, listGameSystems, previewRemoval, previousOf, readPackageFile, removeGameSystem,
   restoreGameSystem, setGameSystemEnabled, updateGameSystem, type AcceptedPackage, type PackageFileResult, type PackageVersion, type RestoreRefusal,
   type UpdateOutcome,
 } from '../services/installedGameSystems';
@@ -245,6 +245,7 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
           ...movedContext(retiredValues),
         }
       );
+      await tellCampaignsOn(id, restoring ? 'restored' : 'updated');
       if (restoring) {
         return res.status(200).json({ message: 'Game system restored', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues });
       }
@@ -423,7 +424,7 @@ router.patch('/game-systems/:id', installedPackage, async (req, res) => {
 });
 
 /** What happened to a game system package, as `gameSystem.changed` says. */
-export type GameSystemChange = 'removed';
+export type GameSystemChange = 'removed' | 'updated' | 'restored';
 
 /**
  * `gameSystem.changed`: what happened to the game system package a campaign
@@ -462,6 +463,22 @@ function tellTables(gameSystem: string, change: GameSystemChange, tables: readon
       logger.warn('A campaign was not told at the table of a change to its game system; the change stands', { err: error, campaignId, change });
     }
   }
+}
+
+/**
+ * Tells the open pages of every campaign on the package `gameSystem` that
+ * it was updated or restored, which leaves each campaign's settings as
+ * they were. The change stands whatever happens here.
+ */
+async function tellCampaignsOn(gameSystem: string, change: Exclude<GameSystemChange, 'removed'>): Promise<void> {
+  let campaigns: string[];
+  try {
+    campaigns = await campaignsOn(gameSystem);
+  } catch (error) {
+    logger.warn('The campaigns on a game system were not told at the table of a change to it; the change stands', { err: error, gameSystem, change });
+    return;
+  }
+  tellTables(gameSystem, change, campaigns.map((campaignId) => ({ campaignId, settings: null })));
 }
 
 /** The campaigns a removal took off its package, each with its settings as they now are. */

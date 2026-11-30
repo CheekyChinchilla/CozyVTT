@@ -1572,7 +1572,7 @@ export interface CampaignSettingsUpdatedBroadcast {
 }
 
 /** What happened to a game system package, as `gameSystem.changed` says. */
-export type GameSystemChange = 'removed';
+export type GameSystemChange = 'removed' | 'updated' | 'restored';
 
 /**
  * An administrator changed the game system package a campaign is on, or
