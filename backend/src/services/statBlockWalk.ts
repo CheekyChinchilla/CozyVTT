@@ -24,10 +24,17 @@
  * through the writing alone. What the walk holds at once is bounded by the
  * maps' sizes (mapSteps, MAP_LIMITS): a map larger than a share of it is
  * brought by itself under its lock, once everything before it is written.
+ * Maps are locked in id order, as every write locking two maps takes them;
+ * one it comes to after a later one is never waited for (MapNotTaken).
  *
  * Writing, it goes over the tables again after its passes for any row or
  * map it has not seen, until a pass finds none: a row made, or a token put
- * on a map, by a write that committed while it ran is brought too. `pace` is called
+ * on a map, by a write that committed while it ran is brought too. No
+ * write of this server is one: each that puts a stat block labelled with a
+ * package on a row or a map holds to that package (a stat block names only
+ * its campaign's package, a move between maps holds each package its
+ * tokens name, an archive's import holds its campaign's), so going over the
+ * tables again finds only what something else wrote. `pace` is called
  * before each row and each map (services/walkPace.ts).
  */
 
@@ -137,6 +144,25 @@ export function mapSteps(sizes: readonly { id: string; size: number }[], limits:
   }
   writeAll();
   return steps;
+}
+
+/**
+ * How long the walk tries for a map it comes to after one with a later id
+ * (one it finds on going over the tables again), in milliseconds: it never
+ * waits for such a map, which a write locking maps in id order, as a move
+ * between two maps does, may hold while it waits for the later one the
+ * walk holds; it tries again a moment at a time, and past this ends as the
+ * change being busy (MapNotTaken), which lets the write go on.
+ */
+const OUT_OF_ORDER_TRY_MS = 5_000;
+
+/** A map the walk came to out of id order and could not take in time: answered as the change being busy, as a lock wait that ran out is (lockWaitRanOut). */
+export class MapNotTaken extends Error {
+  readonly code = '55P03';
+
+  constructor(readonly mapId: string) {
+    super('A map the game system walk came to after a later one was held by another write');
+  }
 }
 
 /** How many rows are read at a time. */
@@ -297,9 +323,26 @@ export async function walkStatBlocks(db: Db, system: string, walk: StatBlockWalk
     campaigns.add(plan.campaignId);
   };
 
+  /** The latest map by id the walk holds the lock of; a map before it is taken without waiting (OUT_OF_ORDER_TRY_MS). */
+  let latestLocked: string | null = null;
+  const lockMap = async (mapId: string): Promise<void> => {
+    if (latestLocked === null || mapId > latestLocked) {
+      await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
+      latestLocked = mapId;
+      return;
+    }
+    const until = Date.now() + OUT_OF_ORDER_TRY_MS;
+    for (;;) {
+      const [{ taken }] = await db.$queryRaw<{ taken: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${mapId})) AS taken`;
+      if (taken) return;
+      if (Date.now() >= until) throw new MapNotTaken(mapId);
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+    }
+  };
+
   /** A map read and brought under its lock, and written. */
   const bringLocked = async (mapId: string): Promise<void> => {
-    await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
+    await lockMap(mapId);
     const map = await db.map.findUnique({ where: { id: mapId }, select: { tokens: true, campaignId: true } });
     const plan = map === null ? null : planMap(mapId, map.campaignId, '', map.tokens);
     if (plan !== null) await store(plan);
@@ -309,7 +352,7 @@ export async function walkStatBlocks(db: Db, system: string, walk: StatBlockWalk
   const writeMaps = async (plans: MapPlan[]): Promise<void> => {
     for (const plan of plans) {
       await pace.row();
-      await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${plan.id}))`;
+      await lockMap(plan.id);
       const [now] = await db.$queryRaw<{ digest: string }[]>`SELECT md5("tokens"::text) AS digest FROM "Map" WHERE id = ${plan.id}`;
       if (now === undefined) continue;
       if (now.digest === plan.digest) {

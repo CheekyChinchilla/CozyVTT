@@ -510,6 +510,73 @@ describe('a stat block written while the update walks the maps', () => {
     expect((await prisma.map.findUniqueOrThrow({ where: { id: at.second } })).tokens).toEqual([]);
   });
 
+  it('a map it finds on going over the tables again, below one it holds, is never waited for: a two-map move holding it goes on, and the update answers busy', async () => {
+    const at = await twoMaps();
+    // The map the walk holds first is the one with the later id; the other comes to hold a token of the package meanwhile.
+    const [low, high] = [at.first, at.second].sort();
+    await prisma.map.update({ where: { id: at.first }, data: { tokens: toJson([]) } });
+    await prisma.map.update({ where: { id: high }, data: { tokens: toJson([tokenOf(statBlockOf(at.id))]) } });
+    const heldByOthers = async (mapId: string): Promise<boolean> => {
+      const [{ held }] = await prisma.$queryRaw<{ held: bigint }[]>`
+        SELECT count(*) AS held FROM pg_locks
+        WHERE locktype = 'advisory' AND granted AND objid::text::bigint = (hashtext(${mapId})::bigint & 4294967295)`;
+      return held > 0n;
+    };
+    // The walk paced at its first map, where nothing is locked yet; and at the first pace once it holds the later map.
+    let firstPace: () => void = () => {};
+    const atFirst = new Promise<void>((resolve) => { firstPace = resolve; });
+    let goOn: () => void = () => {};
+    const toGoOn = new Promise<void>((resolve) => { goOn = resolve; });
+    let holdingHigh: () => void = () => {};
+    const atHigh = new Promise<void>((resolve) => { holdingHigh = resolve; });
+    let goOnAgain: () => void = () => {};
+    const toGoOnAgain = new Promise<void>((resolve) => { goOnAgain = resolve; });
+    let paced = 0;
+    let stoppedAtHigh = false;
+    const real = walkPace.paceUntil;
+    jest.spyOn(walkPace, 'paceUntil').mockImplementation((deadline) => {
+      const pace = real(deadline);
+      return {
+        async row() {
+          paced += 1;
+          if (paced === 1) {
+            firstPace();
+            await toGoOn;
+          } else if (!stoppedAtHigh && await heldByOthers(high)) {
+            stoppedAtHigh = true;
+            holdingHigh();
+            await toGoOnAgain;
+          }
+          return pace.row();
+        },
+      };
+    });
+    const update = send('put', `${ROOT}/${at.id}`, narrowed(at.id)).then((res) => res);
+    await atFirst;
+    // A token of the package put on the earlier map by a write that holds nothing.
+    await prisma.map.update({ where: { id: low }, data: { tokens: toJson([tokenOf(statBlockOf(at.id), 'Late eel')]) } });
+    goOn();
+    await atHigh;
+    // A move between the two maps, as tokens/move locks them: the earlier first, then the later, which the walk holds.
+    let moveHasLow: () => void = () => {};
+    const hasLow = new Promise<void>((resolve) => { moveHasLow = resolve; });
+    const move = prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${low}))`;
+      moveHasLow();
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${high}))`;
+    }, { timeout: 30_000 }).then(() => 'moved', (error: unknown) => `ended: ${String(error)}`);
+    await hasLow;
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    goOnAgain();
+    const [updated, moved] = await Promise.all([update, move]);
+    expect(moved).toBe('moved');
+    expect({ status: updated.status, body: updated.body }).toEqual({
+      status: 409,
+      body: { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' },
+    });
+    expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id: at.id } })).version).toBe('1.0.0');
+  });
+
   it('a creature, a token template and a token written meanwhile by a write that holds nothing are brought by the update', async () => {
     const at = await twoMaps();
     const walk = holdTheWalk();
