@@ -1,10 +1,11 @@
 /**
- * How long an update, a restore and a removal of a package take with one
- * account's worth of the largest sheets the limits allow on it: 1,000
- * characters (the most one account may make) in its own campaign and 500
- * character templates (the most it may make), each the largest sheet a
- * request can store (helpers/largestPackageSheet.ts, about 1 MB). The rows
- * are written straight into the database.
+ * How long an update, a restore and a removal of a package, and the
+ * previews of each, take with the largest sheets the limits allow on it:
+ * 100 characters in a campaign and 50 character templates, each the largest
+ * sheet a request can store (helpers/largestPackageSheet.ts), a tenth of an
+ * account's worth (1,000 characters and 500 templates); the times a sheet
+ * are written out so the whole can be worked out. The rows are written
+ * straight into the database, and taken away afterwards.
  *
  * Each change runs as the routes run it, in one transaction given
  * REPLACING_TRANSACTION's time: it either finishes or answers that it ran
@@ -13,8 +14,8 @@
  * time it needs is known. The times are written to the file
  * MEASURE_LARGEST_SHEETS_OUT names, or to the test's output.
  *
- * It writes about 1.5 GB into the database and takes many minutes, so it
- * runs only when MEASURE_LARGEST_SHEETS=1 is set:
+ * It writes about 100 MB into the database and takes minutes, so it runs
+ * only when MEASURE_LARGEST_SHEETS=1 is set:
  *   MEASURE_LARGEST_SHEETS=1 DATABASE_URL=… npx jest packageLargestSheetsTiming
  *
  * Requires PostgreSQL at DATABASE_URL.
@@ -31,9 +32,9 @@ import { reloadInstalledSystem } from '../../services/loadedGameSystems';
 import { holdPackage } from '../../game-systems/registry';
 import { packageEntry } from '../../game-systems/packageEntry';
 import { retireStoredSheets } from '../../services/retiredSheetValues';
-import { convertForRemoval } from '../../services/gameSystemRemoval';
+import { convertForRemoval, countRemoval } from '../../services/gameSystemRemoval';
 import {
-  REPLACING_TRANSACTION, readPackageFile, removeGameSystem, restoreGameSystem, updateGameSystem,
+  REPLACING_TRANSACTION, compareWithInstalled, previewRemoval, readPackageFile, removeGameSystem, restoreGameSystem, updateGameSystem,
 } from '../../services/installedGameSystems';
 import { toJson } from '../../utils/prisma-json';
 import { paceUntil } from '../../services/walkPace';
@@ -44,12 +45,12 @@ const UNPACED = paceUntil(Number.POSITIVE_INFINITY);
 const measuring = process.env.MEASURE_LARGEST_SHEETS === '1';
 const describeMeasured = measuring ? describe : describe.skip;
 
-jest.setTimeout(4 * 3_600_000);
+jest.setTimeout(3_600_000);
 
 type JsonObject = { [key: string]: JsonValue };
 
-const CHARACTERS = 1000;
-const TEMPLATES = 500;
+const CHARACTERS = 100;
+const TEMPLATES = 50;
 const WRITE_BATCH = 10;
 /** Room for the unbounded runs. */
 const UNBOUNDED = { maxWait: 10_000, timeout: 3_600_000 } as const;
@@ -152,19 +153,33 @@ describeMeasured('one account of the largest sheets on a package', () => {
     const record = { gameSystem: system, name: before.name, version: before.version, convertedAt: new Date().toISOString() };
     say(`Largest sheets: ${CHARACTERS} characters and ${TEMPLATES} templates of ${Buffer.byteLength(JSON.stringify(largestSheet().data))} bytes each; bound ${REPLACING_TRANSACTION.timeout} ms`);
 
-    // Unbounded, rolled back: what each needs.
-    say(`  update, unbounded: ${await unbounded((tx) => retireStoredSheets(tx, system, { before, beforeVersion: before.version, after, retiredAt: new Date().toISOString() }, true, UNPACED))} ms`);
-    say(`  removal, unbounded: ${await unbounded((tx) => convertForRemoval(tx, system, { definition: built.entry.definition, sheet: built.entry.sheet }, record, UNPACED))} ms`);
+    // Unbounded, rolled back: what each needs, and a sheet.
+    const sheets = CHARACTERS + TEMPLATES;
+    const per = (ms: number): string => `${ms} ms, ${(ms / sheets).toFixed(1)} ms a sheet, ${Math.floor(REPLACING_TRANSACTION.timeout / (ms / sheets)).toLocaleString('en-US')} sheets in the bound`;
+    const change = { before, beforeVersion: before.version, after, retiredAt: new Date().toISOString() };
+    const source = { definition: built.entry.definition, sheet: built.entry.sheet };
+    say(`  update preview, unbounded: ${per(await unbounded((tx) => retireStoredSheets(tx, system, change, false, UNPACED)))}`);
+    say(`  update, unbounded: ${per(await unbounded((tx) => retireStoredSheets(tx, system, change, true, UNPACED)))}`);
+    say(`  removal preview, unbounded: ${per(await unbounded((tx) => countRemoval(tx, system, source, record, UNPACED)))}`);
+    say(`  removal, unbounded: ${per(await unbounded((tx) => convertForRemoval(tx, system, source, record, UNPACED)))}`);
 
     // As the routes run them.
-    for (const [name, change, done] of [
+    for (const [name, run, done] of [
+      ['update preview', async () => {
+        const compared = await compareWithInstalled(file.accepted);
+        return { kind: compared === 'timedOut' ? 'timedOut' : 'compared' };
+      }, 'compared'],
+      ['removal preview', async () => {
+        const counted = await previewRemoval(system);
+        return { kind: counted === 'timedOut' ? 'timedOut' : 'counted' };
+      }, 'counted'],
       ['update', () => updateGameSystem(system, file.accepted), 'updated'],
       ['restore', () => restoreGameSystem(system), 'updated'],
       ['removal', () => removeGameSystem(system, true), 'converted'],
     ] as const) {
       const was = await fingerprint();
       const started = Date.now();
-      const outcome = await change();
+      const outcome = await run();
       const took = Date.now() - started;
       say(`  ${name}, as the route runs it: ${outcome.kind} in ${took} ms`);
       expect([done, 'timedOut', 'noPrevious']).toContain(outcome.kind);
