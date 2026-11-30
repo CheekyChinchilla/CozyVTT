@@ -24,7 +24,7 @@
 
 import { isDeepStrictEqual } from 'util';
 import { prisma } from '../config/database';
-import { heldPackage, namesAnotherPackage } from '../game-systems/registry';
+import { namesAnotherPackage } from '../game-systems/registry';
 import { checksCreatureValues, storedStatBlockCopy } from '../validators/statBlock';
 import { statBlockWithValuesAsText } from './campaignImportContent';
 
@@ -39,14 +39,12 @@ export async function campaignSystemOf(campaignId: string): Promise<string | nul
 
 /**
  * A stat block naming another package as one naming none: its values
- * written into its notes and traits, under the labels of that package
- * where the registry holds it with creatures, and by their stored keys
- * otherwise.
+ * written into its notes and traits by their stored keys, as an archive
+ * import writes those of a package not installed, so the notes read the
+ * same whether that package is installed here or not.
  */
 function withoutPackage(statBlock: Record<string, unknown>): Record<string, unknown> {
-  const label = statBlock.gameSystem;
-  const definition = heldPackage(label)?.entry.definition ?? null;
-  return statBlockWithValuesAsText(statBlock, definition).statBlock;
+  return statBlockWithValuesAsText(statBlock, null).statBlock;
 }
 
 /**

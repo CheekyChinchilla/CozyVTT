@@ -201,12 +201,12 @@ describe('a token template copied to another campaign', () => {
     expect(statBlock).toMatchObject({ gameSystem: OWN, values: { grit: 60 } });
   });
 
-  it('names no package in a campaign of another system, its values written into its notes under the package\'s labels', async () => {
+  it('names no package in a campaign of another system, its values written into its notes under their stored keys, whether the package is installed or not', async () => {
     for (const to of [await campaignOn('FIFTH_EDITION'), await campaignOn(null), await campaignOn(OTHER)]) {
       const statBlock = await copied(blockOf(OWN, { values: { grit: 60 } }), await campaignOn(OWN), to);
       expect(statBlock).not.toHaveProperty('gameSystem');
       expect(statBlock).not.toHaveProperty('values');
-      expect(statBlock).toMatchObject({ notes: 'Lurks under the pier.\n\nGrit: 60', ac: 0, hpMax: 10 });
+      expect(statBlock).toMatchObject({ notes: 'Lurks under the pier.\n\ngrit: 60', ac: 0, hpMax: 10 });
     }
   });
 
@@ -218,7 +218,7 @@ describe('a token template copied to another campaign', () => {
 
 describe('a stat block stored with another package\'s label before the rule', () => {
   const stale = blockOf(OTHER, { values: { grit: 60 } });
-  const converted = { notes: 'Lurks under the pier.\n\nGrit: 60', ac: 0, hpMax: 10 };
+  const converted = { notes: 'Lurks under the pier.\n\ngrit: 60', ac: 0, hpMax: 10 };
   const expectConverted = (statBlock: unknown) => {
     expect(statBlock).toMatchObject(converted);
     expect(statBlock).not.toHaveProperty('gameSystem');

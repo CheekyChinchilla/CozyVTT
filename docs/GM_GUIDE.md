@@ -802,7 +802,7 @@ For **NPC-type templates**, the edit form includes the full stat block editor â€
 
 If you GM multiple campaigns, you can copy a template from one campaign to another. Expand the template, click **Copy**, and pick the target campaign from the list. A message at the top of the library names the campaign the copy went to, or says why it could not be made. You must have the GM role in both campaigns.
 
-A template whose stat block is a creature of a game system your administrator installed stays that game system's creature only in a campaign on it. Copied to a campaign of another game system, or of none, its stat block names no game system, and its numbers are written into its **Notes** under the game system's names for them, with what the notes' 5,000 characters cannot hold in further traits named **Values (part 2)** and on.
+A template whose stat block is a creature of a game system your administrator installed stays that game system's creature only in a campaign on it. Copied to a campaign of another game system, or of none, its stat block names no game system, and its numbers are written into its **Notes** as the stat block stored them (such as `grit: 60`), with what the notes' 5,000 characters cannot hold in further traits named **Values (part 2)** and on.
 
 ---
 

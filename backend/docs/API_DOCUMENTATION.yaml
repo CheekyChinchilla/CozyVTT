@@ -10213,8 +10213,8 @@ paths:
         image must be a token picture from the asset library.`) and nothing
         is copied. A stat block whose `gameSystem` names a package the
         target campaign is not on is copied naming no game system, its
-        `values` written as `<label>: <value>` lines into its `notes` and
-        on into `traits`, as a removal of the package writes them.
+        `values` written as `<id>: <value>` lines by their stored keys
+        into its `notes` and on into `traits`.
 
         Checked in this order: the same campaign as source and target (400);
         GM of the target (403); the template exists in the source campaign
