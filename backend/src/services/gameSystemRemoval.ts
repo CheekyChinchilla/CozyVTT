@@ -211,12 +211,9 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
     write,
     pace,
     clearRowSystem: true,
-    bring: (_kind, statBlock) => {
-      const converted = creatureAsNoSystem(source.definition, statBlock);
-      if (converted.cut) counts.creatureValuesCut++;
-      return converted.statBlock;
-    },
+    bring: (_kind, statBlock) => creatureAsNoSystem(source.definition, statBlock),
   });
+  counts.creatureValuesCut += creatures.brought.creature.cut + creatures.brought.tokenTemplate.cut + creatures.brought.token.cut;
   counts.creatureTemplates = creatures.carrying.creatures;
   counts.tokenTemplates = creatures.carrying.tokenTemplates;
   counts.tokens = creatures.carrying.creatureTokens;

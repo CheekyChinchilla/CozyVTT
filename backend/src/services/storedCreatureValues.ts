@@ -80,19 +80,17 @@ const COUNTED: Record<StatBlockKind, keyof CreatureValueCounts> = { creature: 'c
 export async function moveStoredCreatureValues(
   db: Db, system: string, change: CreatureChange, write: boolean, pace: Pace,
 ): Promise<{ carrying: CreaturesCarrying; moved: CreatureValueCounts; campaigns: ReadonlySet<string> }> {
-  const moved = NO_CREATURE_VALUES_MOVED();
-  const { carrying, campaigns } = await walkStatBlocks(db, system, {
+  const { carrying, brought, campaigns } = await walkStatBlocks(db, system, {
     write,
     pace,
     bring: (kind, statBlock) => {
       const result = creatureForVersion(statBlock, change.after, change.before, { beforeVersion: change.beforeVersion, at: change.at });
       if (result.kind === 'unchanged') return null;
       if (result.kind === 'failed') throw new CreatureNotBrought(kind);
-      const into = moved[COUNTED[kind]];
-      into.moved += 1;
-      if (result.cut) into.cut += 1;
-      return result.statBlock;
+      return { statBlock: result.statBlock, cut: result.cut };
     },
   });
+  const moved = NO_CREATURE_VALUES_MOVED();
+  for (const kind of Object.keys(COUNTED) as StatBlockKind[]) moved[COUNTED[kind]] = { ...brought[kind] };
   return { carrying, moved, campaigns };
 }

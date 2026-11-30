@@ -3,7 +3,9 @@
  * holding values the new version has no place for, and a restore back: both
  * finish well inside the time their transaction is given, every token is
  * brought to the new version with its values written into its notes, and
- * the preview counts them all.
+ * the preview counts them all. A write of the live table to the first map
+ * the update walks waits for the update to commit, as the map's lock is
+ * held to the end; how long is measured.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -19,6 +21,7 @@ import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../servic
 import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
 import { toJson } from '../../utils/prisma-json';
 import { valuesMovedLine } from '../../game-systems/creatureValues';
+import { withMapsLocked } from '../../utils/mapTokens';
 
 /** The maps, and the tokens on each. */
 const MAPS = 50;
@@ -132,4 +135,32 @@ it(`brings ${TOKENS.toLocaleString('en-US')} tokens on ${MAPS} maps to a new ver
   process.stdout.write(`${TOKENS} tokens on ${MAPS} maps: preview ${preview.ms} ms, update ${update.ms} ms, restore ${restore.ms} ms, update again ${again.ms} ms\n`);
   // Room to spare under load and on slower machines: a third of the time given.
   for (const ms of [preview.ms, update.ms, restore.ms, again.ms]) expect(ms).toBeLessThan(REPLACING_TRANSACTION.timeout / 3);
+});
+
+it('holds back a write of the live table to a map it walks only until it commits, well under a second', async () => {
+  const [{ id: firstMap }] = await prisma.$queryRaw<{ id: string }[]>`SELECT id FROM "Map" WHERE "campaignId" = ${campaigns[0]} ORDER BY id LIMIT 1`;
+  // The first map the update locks, once it holds it: its lock is held to the commit, so a write waits longest there.
+  const locked = async (): Promise<boolean> => {
+    const [{ held }] = await prisma.$queryRaw<{ held: bigint }[]>`
+      SELECT count(*) AS held FROM pg_locks
+      WHERE locktype = 'advisory' AND granted AND objid::text::bigint = (hashtext(${firstMap})::bigint & 4294967295)`;
+    return held > 0n;
+  };
+  const file = fileOf('3.0.0', (creatures) => { creatureField(creatures, 'grit').max = 50; });
+  const update = timed(() => send('put', `${ROOT}/${id}`, file).then((res) => res));
+  let waited = -1;
+  for (let tries = 0; tries < 4_000 && waited < 0; tries += 1) {
+    if (await locked()) {
+      // A write of the live table to that map, as a token's move or a turn of initiative writes it.
+      const started = performance.now();
+      await withMapsLocked([firstMap], async () => undefined);
+      waited = Math.round(performance.now() - started);
+    }
+  }
+  const done = await update;
+  expect(done.value.status).toBe(200);
+  expect(done.value.body).toMatchObject({ creatureTokens: TOKENS, creatureValues: { tokens: { moved: TOKENS, cut: 0 } } });
+  expect(waited).toBeGreaterThanOrEqual(0);
+  process.stdout.write(`a write of the live table to the first of ${MAPS} maps waited ${waited} ms behind an update of ${TOKENS} tokens taking ${done.ms} ms\n`);
+  expect(waited).toBeLessThan(1_000);
 });
