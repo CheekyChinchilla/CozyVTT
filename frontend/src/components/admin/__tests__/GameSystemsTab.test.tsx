@@ -154,6 +154,14 @@ describe('the Game Systems tab', () => {
     expect(names).toEqual(['5E (SRD 5.1)', 'Fantasy d20 (ORC)', 'Horror d100', 'Brine & Bellows']);
   });
 
+  it('shows a package\'s id on its row as text that can be selected and quoted, and none on a game system CozyVTT ships', async () => {
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    expect(row).toHaveTextContent(`Id: ${EXAMPLE_ID}`);
+    expect(within(row).getByText(EXAMPLE_ID)).toHaveClass('select-all', 'font-mono');
+    expect(await rowOf('5E (SRD 5.1)')).not.toHaveTextContent(/\bId:/);
+  });
+
   it('shows a package\'s text as text', async () => {
     adminService.listGameSystems.mockResolvedValue([packageRow({ name: '<b>Bold</b>', authors: ['<img src=x>'] })]);
     renderTab();

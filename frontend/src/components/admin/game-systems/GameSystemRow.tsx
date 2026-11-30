@@ -1,7 +1,7 @@
 /**
  * One system in the Game Systems tab: its name, version, authors and
- * licence, and how many campaigns, characters, templates and creatures are
- * on it. A system CozyVTT ships is marked as part of CozyVTT and has no
+ * licence, its id (small selectable text, to quote in a report), and how many
+ * campaigns, characters, templates and creatures are on it. A system CozyVTT ships is marked as part of CozyVTT and has no
  * controls. A package has Disable or Enable, Update, Restore version X once
  * an update has replaced a version, and Remove. Remove first asks the
  * server what is on the package: one nothing is on is removed after a plain
@@ -122,6 +122,12 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
 
       {!system.builtIn && system.description !== null && (
         <p className="text-xs text-stone-gray whitespace-pre-wrap wrap-anywhere">{system.description}</p>
+      )}
+
+      {!system.builtIn && (
+        <p className="text-xs text-warm-gray">
+          Id: <span className="font-mono select-all text-stone-gray wrap-anywhere">{system.id}</span>
+        </p>
       )}
 
       <dl className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-x-4 gap-y-1 text-xs">
