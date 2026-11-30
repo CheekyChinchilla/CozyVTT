@@ -15,6 +15,8 @@ import type { SystemId } from '@/types';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorMessage } from '@/utils/errors';
 import type { CharacterData } from '@/types';
+import { canNamePackage } from '@/constants/game-systems';
+import { packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
 
 interface ImportCharacterModalProps {
   onClose: () => void;
@@ -158,7 +160,8 @@ export default function ImportCharacterModal({
       await onImport({
         name: importName,
         gameSystem: previewData.gameSystem,
-        data: previewData.data,
+        // A package sheet's values no longer on the sheet are never stored from a file: they stay in the file.
+        data: canNamePackage(previewData.gameSystem) ? packageSheetWithoutRetired(previewData.data) : previewData.data,
         ...(isTemplate && importDescription.trim()
           ? { description: importDescription.trim() }
           : {}),

@@ -265,6 +265,14 @@ describe('the editor of an installed game system\'s sheet', () => {
     expect(Object.keys(sheet)).toEqual(Object.keys(stored));
   });
 
+  it('sends no values no longer on the sheet, which the server keeps as stored whatever a save sends', async () => {
+    const { onSave } = edit({ ...FILLED, retired: { motto: { label: 'Motto', value: 'Read the water first.', version: '1.0.0', retiredAt: '2026-11-29T12:00:00.000Z', type: 'text' } } });
+    type(textbox('Motto'), 'Mind the tide.');
+    const sheet = await saved(onSave);
+    expect(sheet).not.toHaveProperty('retired');
+    expect(sheet).toEqual({ ...FILLED, motto: 'Mind the tide.' });
+  });
+
   it('saves a sheet opened and saved with nothing changed as it was', async () => {
     const { onSave } = edit({ ...FILLED, themeColor: '#336699' });
     expect(await saved(onSave)).toEqual({ ...FILLED, themeColor: '#336699' });

@@ -28,6 +28,7 @@ import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
 import { isStaleCharacterSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from '@/components/character/StaleSaveDialog';
 import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
+import { packageStaleSaveKeys } from '@/components/character-sheets/package/staleSaveKeys';
 import { isSignedOutSave, SIGNED_OUT_NOT_SAVED } from '@/utils/signedOut';
 import type { CharacterData } from '@/types';
 
@@ -177,6 +178,7 @@ export default function CharacterEditorPage() {
             edited: data,
             withNewPicture: tokenImageUrl !== undefined,
             labels: sheetPathLabels(character.gameSystem),
+            sheetKeys: packageStaleSaveKeys(character.gameSystem),
             fetchLatest: () => characterService.getCharacter(character.id),
             onLatest: (latest) => {
               setCharacter(latest);

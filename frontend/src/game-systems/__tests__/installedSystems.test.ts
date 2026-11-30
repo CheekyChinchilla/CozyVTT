@@ -86,6 +86,15 @@ describe('the installed systems', () => {
     expect(heldDefinition(EXAMPLE_ID)?.checksum).toBe(EXAMPLE_CHECKSUM);
   });
 
+  it('leave a package template\'s values no longer on the sheet out of the sheet a new character starts from, and nothing else', () => {
+    holdListedSystems([exampleRow()]);
+    const sheet = { name: 'Harbour pilot', retired: { motto: { label: 'Motto', value: 'Read the water first.', version: '1.0.0', retiredAt: '2026-11-29T12:00:00.000Z', type: 'text' } } };
+    expect(systemEntry(EXAMPLE_ID).sheetForNewCharacter(sheet)).toEqual({ name: 'Harbour pilot' });
+    const plain = { name: 'Harbour pilot' };
+    expect(systemEntry(EXAMPLE_ID).sheetForNewCharacter(plain)).toBe(plain);
+    expect(systemEntry(EXAMPLE_ID).sheetForNewCharacter('text')).toBe('text');
+  });
+
   it('put a blank sheet first where the package names none, and name the roll modes where it rolls twice', () => {
     const definition = examplePackage();
     definition.presets = (definition.presets ?? []).filter((preset) => preset.name !== 'blank');

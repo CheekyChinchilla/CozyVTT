@@ -117,10 +117,26 @@ function merge(
   return latest;
 }
 
-export function reapplyEdits<T>(opened: T, edited: T, latest: T): Reapplied<T> {
+/**
+ * What a sheet's game system says of its top-level keys, where it says
+ * anything: an installed package's (components/character-sheets/package/
+ * staleSaveKeys.ts).
+ */
+export interface SheetKeys {
+  /** Keys the server keeps as stored whatever a save sends: left out of what is compared, and of what is sent. */
+  readonly serverKeeps: ReadonlySet<string>;
+}
+
+/** `value` without the top-level keys in `keys`; anything that is no object as it is. */
+function withoutKeys(value: unknown, keys: ReadonlySet<string>): unknown {
+  return isPlain(value) ? Object.fromEntries(Object.entries(value).filter(([key]) => !keys.has(key))) : value;
+}
+
+export function reapplyEdits<T>(opened: T, edited: T, latest: T, keys?: SheetKeys): Reapplied<T> {
   const applied: ReappliedEdit[] = [];
   const conflicts: EditConflict[] = [];
-  const merged = merge([], opened, edited, latest, applied, conflicts) as T;
+  const kept = keys?.serverKeeps ?? new Set<string>();
+  const merged = merge([], withoutKeys(opened, kept), withoutKeys(edited, kept), withoutKeys(latest, kept), applied, conflicts) as T;
   return { merged, applied, conflicts };
 }
 

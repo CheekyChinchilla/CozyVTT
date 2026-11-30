@@ -25,6 +25,7 @@ import type { ListedGameSystem } from '@/types';
 import type { PackageTint, SystemPackage } from '@/utils/rules/packageDefinition';
 import { buildPackageSheet, type PackageSheet } from '@/utils/rules/packageSheet';
 import { buildCreatureSheet } from '@/utils/rules/packageCreatures';
+import { packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
 import { PACKAGE_TINTS, STANDARD_ROLL_MODE_LABELS, type PackageSystemEntry, type StarterPreset, type SystemTint } from './entry';
 import { noSystem } from './noSystem';
 import { PACKAGE_ID_PATTERN } from '@/constants/sheetLimits';
@@ -201,7 +202,8 @@ function entryFrom(id: string, row: ListedGameSystem | undefined, held: HeldDefi
     creatureModel: held?.creatureSheet != null && definition?.creatures !== undefined ? 'package' : noSystem.creatureModel,
     creatureScoreNames: noSystem.creatureScoreNames,
     creatureRollsModelled: noSystem.creatureRollsModelled,
-    sheetForNewCharacter: (sheet) => sheet,
+    // A template's values no longer on the sheet are the template's: a new character takes none.
+    sheetForNewCharacter: packageSheetWithoutRetired,
   };
   return entry;
 }

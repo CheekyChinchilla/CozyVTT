@@ -166,6 +166,18 @@ export function packageRetiredEntry(value: unknown): PackageRetiredEntry | null 
   return values.length === 0 ? latest : { ...latest, earlier: values };
 }
 
+/**
+ * The sheet without its record, as a request sends it: the server keeps the
+ * stored record whatever a save sends, and a new sheet takes none, so the
+ * record would only make the request larger. Anything that holds no record
+ * is given back as it is, the same value.
+ */
+export function packageSheetWithoutRetired<T>(sheet: T): T {
+  if (!isObject(sheet) || !Object.prototype.hasOwnProperty.call(sheet, PACKAGE_RETIRED_KEY)) return sheet;
+  // Built as the sheet was: a plain object of its own keys.
+  return Object.fromEntries(Object.entries(sheet).filter(([key]) => key !== PACKAGE_RETIRED_KEY)) as T;
+}
+
 /** Every value of an entry, the latest first. */
 export function packageRetiredValues(entry: PackageRetiredEntry): PackageRetiredValue[] {
   const { earlier, ...latest } = entry;

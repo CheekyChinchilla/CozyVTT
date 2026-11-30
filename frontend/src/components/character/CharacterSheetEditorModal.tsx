@@ -19,6 +19,7 @@ import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
 import { renderSheetEditor, type SheetEditorProps } from '@/game-systems/sheetWindows';
 import { InstalledSystemSheet } from '../character-sheets/InstalledSystemSheet';
 import { sheetPathLabels } from '../character-sheets/package/pathLabels';
+import { packageStaleSaveKeys } from '../character-sheets/package/staleSaveKeys';
 import { isBuiltInOrNoSystem } from '@/constants/game-systems';
 import { systemEntry } from '@/game-systems/registry';
 import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
@@ -83,6 +84,7 @@ export default function CharacterSheetEditorModal({
           edited: data,
           withNewPicture: tokenImageUrl !== undefined,
           labels: sheetPathLabels(character.gameSystem),
+          sheetKeys: packageStaleSaveKeys(character.gameSystem),
           fetchLatest: async () => (await api.getCharacter(character.id)).character,
           // The sheet behind loads it too, and the Characters page with it.
           onLatest: () => onSaved?.(),

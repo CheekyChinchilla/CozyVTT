@@ -86,6 +86,12 @@ it('saves a sheet of an enabled package as a template', async () => {
   await waitFor(() => expect(createCharacterTemplate).toHaveBeenCalledWith(expect.objectContaining({ gameSystem: EXAMPLE_ID, data: { name: 'Wren Tallow' } })));
 });
 
+it('sends no values no longer on the sheet with a package sheet saved as a template', async () => {
+  open({ name: 'Wren Tallow', gameSystem: EXAMPLE_ID, data: { name: 'Wren Tallow', retired: { motto: { label: 'Motto', value: 'Read the water first.', version: '1.0.0', retiredAt: '2026-11-29T12:00:00.000Z', type: 'text' } } } });
+  fireEvent.click(screen.getByRole('button', { name: 'Publish Template' }));
+  await waitFor(() => expect(createCharacterTemplate).toHaveBeenCalledWith(expect.objectContaining({ gameSystem: EXAMPLE_ID, data: { name: 'Wren Tallow' } })));
+});
+
 // An administrator disabled the package while the window was open.
 it('shows the server\'s refusal, fetches the list again and drops a package it no longer offers', async () => {
   createCharacterTemplate.mockRejectedValue({ response: { status: 400, data: { error: 'Validation Error', message: 'CozyVTT does not support that game system.' } } });

@@ -13,7 +13,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
 import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
-import { gameSystemName } from '@/constants/game-systems';
+import { canNamePackage, gameSystemName } from '@/constants/game-systems';
+import { packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
 import { offeredSystems } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import Modal from '@/components/ui/Modal';
@@ -67,7 +68,8 @@ export default function NewCharacterTemplateModal({
     setSaving(true);
     setError(null);
     try {
-      let data = initial?.data;
+      // A package sheet's values no longer on the sheet are its own: a template takes none.
+      let data = canNamePackage(gameSystem) ? packageSheetWithoutRetired(initial?.data) : initial?.data;
 
       // No sheet supplied: start from the backend's blank for this system so
       // every required field is present, exactly as character creation does.

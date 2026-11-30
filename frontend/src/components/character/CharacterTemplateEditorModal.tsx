@@ -25,6 +25,7 @@ import { CharacterSheetRouter } from '@/components/character-sheets/CharacterShe
 import { isStaleCharacterSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
 import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
+import { packageStaleSaveKeys } from '@/components/character-sheets/package/staleSaveKeys';
 
 interface CharacterTemplateEditorModalProps {
   template: CharacterTemplate;
@@ -156,6 +157,7 @@ export default function CharacterTemplateEditorModal({
           withNewPicture: false,
           subject: 'template',
           labels: sheetPathLabels(template.gameSystem),
+          sheetKeys: packageStaleSaveKeys(template.gameSystem),
           fetchLatest: () => api.getCharacterTemplate(template.id),
           save: (merged, updatedAt) => api.updateCharacterTemplate(template.id, { data: merged, updatedAt }),
         });

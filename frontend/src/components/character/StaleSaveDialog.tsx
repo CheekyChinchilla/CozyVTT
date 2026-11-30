@@ -24,6 +24,7 @@ import {
   describeValue,
   type PathLabel,
   type Reapplied,
+  type SheetKeys,
 } from '@/utils/reapplyEdits';
 import { isStaleCharacterSave } from '@/utils/staleCharacter';
 
@@ -174,6 +175,8 @@ export interface StaleSaveRequest<T extends Versioned> {
    * named from its key without it.
    */
   labels?: PathLabel;
+  /** What the sheet's game system says of its keys, where it says anything: an installed package's (packageStaleSaveKeys). */
+  sheetKeys?: SheetKeys;
   fetchLatest: () => Promise<T>;
   /** Told about each newer version fetched, so the host can show it elsewhere. */
   onLatest?: (latest: T) => void;
@@ -205,7 +208,7 @@ export function useStaleSaveReapply() {
     for (;;) {
       const latest = await request.fetchLatest();
       request.onLatest?.(latest);
-      const result = reapplyEdits(opened, edited, latest.data as CharacterData);
+      const result = reapplyEdits(opened, edited, latest.data as CharacterData, request.sheetKeys);
       const keepMine = await new Promise<boolean[] | null>((resolve) => {
         setQuestion({
           result,

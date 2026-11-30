@@ -43,6 +43,17 @@ describe('reapplyEdits', () => {
     expect(result.conflicts).toEqual([]);
   });
 
+  it('leaves out of what it compares and sends a key the server keeps as stored, whatever either version holds there', () => {
+    const record = (value: string) => ({ motto: { label: 'Motto', value } });
+    const opened = { name: 'Wren', retired: record('old') };
+    const edited = { name: 'Wren Tallow' };
+    const latest = { name: 'Wren', retired: record('newer') };
+    const result = reapplyEdits(opened, edited, latest, { serverKeeps: new Set(['retired']) });
+    expect(result.applied).toEqual([{ path: ['name'], mine: 'Wren Tallow' }]);
+    expect(result.conflicts).toEqual([]);
+    expect(result.merged).toEqual({ name: 'Wren Tallow' });
+  });
+
   it('reports a field changed on both sides, and keeps the newer one until told otherwise', () => {
     const edited = { ...copy(opened), hp: { maximum: 12, current: 10, temporary: 0 }, backstory: 'Raised by wolves' };
     const latest = { ...copy(opened), hp: { maximum: 12, current: 7, temporary: 0 } };

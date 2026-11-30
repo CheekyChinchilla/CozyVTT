@@ -15,7 +15,9 @@
  * holds its key, which the server sends to that GM alone. A GM's save
  * replaces the whole sheet, so a part the GM was sent and the editor left
  * out would be deleted; a player's sheet holds none, and the server keeps
- * them as stored whatever a player sends.
+ * them as stored whatever a player sends. The sheet's values no longer on
+ * the sheet (`retired`) are never sent: the server keeps the stored record
+ * whatever a save sends, and it could make a request too large.
  *
  * The sheet and the package are both a stranger's, so a key is read as the
  * object's own (`ownKeys`) and written into a new object, never through a
@@ -24,6 +26,7 @@
 
 import type { ListSection } from '@/types/flexible-character-sheet';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
+import { PACKAGE_RETIRED_KEY } from '@/utils/rules/packageRetired';
 import { isSheetObject, ownKeys, storedText, type SheetPart, type SheetReading } from './sheetValues';
 
 /** A sheet as the editor holds it: the stored one, with each change made. */
@@ -34,9 +37,12 @@ export function sheetParts(definition: SystemPackage): SheetPart[] {
   return definition.sheet.sections.flatMap((section): SheetPart[] => (section.type === 'group' ? section.fields : [section]));
 }
 
-/** The keys the editor never sends: those of the values a formula works out, and of the parts it does not draw. */
+/** The keys the editor never sends: those of the values a formula works out, of the parts it does not draw, and the record of values no longer on the sheet. */
 function keysNotSent(definition: SystemPackage, shown: (part: SheetPart) => boolean): ReadonlySet<string> {
-  return new Set(sheetParts(definition).filter((part) => part.type === 'computed' || !shown(part)).map((part) => part.id));
+  return new Set([
+    ...sheetParts(definition).filter((part) => part.type === 'computed' || !shown(part)).map((part) => part.id),
+    PACKAGE_RETIRED_KEY,
+  ]);
 }
 
 /**
