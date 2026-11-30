@@ -42,27 +42,42 @@ export function writersWaitingFor(mapId: string): number {
  * only one of them per map holds a connection; the advisory lock still
  * covers any other process writing the same database.
  *
- * `first` runs in the transaction before any map is locked: a write of a
- * stat block takes its package's row there (holdToPackage in
- * services/statBlockInCampaign.ts), as a change of the package takes the
- * row before the maps, so the two never wait on each other.
+ * `first` runs in the transaction before the map's turn is taken and any
+ * map is locked: a write of a stat block takes its package's row there
+ * (holdToPackage in services/statBlockInCampaign.ts), as a change of the
+ * package takes the row before the maps, so the two never wait on each
+ * other, and a write waiting for the package holds no map's turn, so the
+ * table's own writes to the map go on meanwhile. Such a transaction is given
+ * `timeout` milliseconds.
  */
 export async function withMapsLocked<T>(
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
   first?: (tx: Prisma.TransactionClient) => Promise<void>,
+  timeout?: number,
 ): Promise<T> {
   const ids = [...new Set(mapIds)].sort();
   const releases: Array<() => void> = [];
+  const lockMaps = async (tx: Prisma.TransactionClient): Promise<void> => {
+    for (const mapId of ids) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
+    }
+  };
   try {
-    for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId));
+    if (first === undefined) {
+      for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId));
+      return await prisma.$transaction(async (tx) => {
+        await lockMaps(tx);
+        return fn(tx);
+      });
+    }
     return await prisma.$transaction(async (tx) => {
-      if (first !== undefined) await first(tx);
-      for (const mapId of ids) {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
-      }
+      await first(tx);
+      // The turns are let go once the transaction has ended, as above.
+      for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId));
+      await lockMaps(tx);
       return fn(tx);
-    });
+    }, timeout === undefined ? undefined : { timeout });
   } finally {
     for (const release of releases.reverse()) release();
   }

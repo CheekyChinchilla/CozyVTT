@@ -40,6 +40,7 @@ import { withCreature } from '../../__tests__/helpers/creaturePackage';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import * as statBlockInCampaign from '../../services/statBlockInCampaign';
+import { withMapsLocked } from '../../utils/mapTokens';
 
 jest.setTimeout(60000);
 
@@ -312,29 +313,41 @@ describe('a save naming the definition loaded now', () => {
   });
 });
 
-describe('a save meeting a change of the package being made', () => {
-  /**
-   * Runs `during` while another transaction holds the package's row against
-   * the share lock a write takes, as an update holds it, for `holdMs`. (An
-   * update's lock also holds back a row naming the package, which a writer
-   * here makes before its request.)
-   */
-  async function rowHeldDuring<T>(holdMs: number, during: () => Promise<T>): Promise<T> {
-    let taken: () => void = () => {};
-    const isTaken = new Promise<void>((resolve) => { taken = resolve; });
-    const held = prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${ID} FOR NO KEY UPDATE`;
-      taken();
-      await new Promise((resolve) => { setTimeout(resolve, holdMs); });
-    }, { timeout: holdMs + 10_000 });
-    await isTaken;
-    try {
-      return await during();
-    } finally {
-      await held;
-    }
+/**
+ * Runs `during` while another transaction holds the package's row against
+ * the share lock a write takes, as an update holds it, for `holdMs`. (An
+ * update's lock also holds back a row naming the package, which a writer
+ * here makes before its request.)
+ */
+async function rowHeldDuring<T>(holdMs: number, during: () => Promise<T>): Promise<T> {
+  let taken: () => void = () => {};
+  const isTaken = new Promise<void>((resolve) => { taken = resolve; });
+  const held = prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${ID} FOR NO KEY UPDATE`;
+    taken();
+    await new Promise((resolve) => { setTimeout(resolve, holdMs); });
+  }, { timeout: holdMs + 10_000 });
+  await isTaken;
+  try {
+    return await during();
+  } finally {
+    await held;
   }
+}
 
+/** Settles once a statement of this database waits for the share lock of a package's row. */
+async function waitingForPackageRow(): Promise<void> {
+  for (let tries = 0; tries < 200; tries += 1) {
+    const [{ waiting }] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+      SELECT count(*) AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%InstalledGameSystem%FOR SHARE%'`;
+    if (waiting > 0n) return;
+    await new Promise((resolve) => { setTimeout(resolve, 25); });
+  }
+  throw new Error('No write waited for the package row');
+}
+
+describe('a save meeting a change of the package being made', () => {
   it.each(WRITERS)('%s: answers busy where its wait for the package runs out, nothing written', async (_name, write) => {
     const campaignId = await campaignOn(ID);
     const held = before();
@@ -351,6 +364,24 @@ describe('a save meeting a change of the package being made', () => {
     const written = await write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held);
     expect({ status: written.status, message: written.body.message }).toEqual(BUSY);
     expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
+  });
+
+  it('holds no map back from the live table while it waits for the package', async () => {
+    const campaignId = await campaignOn(ID);
+    const mapId = await mapIn(campaignId, [tokenOf('eel-1', before())]);
+    const socketWrite = { ms: -1 };
+    const saved = await rowHeldDuring(3_000, async () => {
+      const put = gm.put(`/api/campaigns/${campaignId}/maps/${mapId}/tokens/eel-1`)
+        .send({ statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }).then((res) => res);
+      await waitingForPackageRow();
+      // A write of the live table to the same map, as a token's move or a turn of initiative writes it.
+      const started = Date.now();
+      await withMapsLocked([mapId], async () => undefined);
+      socketWrite.ms = Date.now() - started;
+      return put;
+    });
+    expect(saved.status).toBe(200);
+    expect(socketWrite.ms).toBeLessThan(500);
   });
 
   it('the copies and a move between maps answer busy the same way', async () => {
