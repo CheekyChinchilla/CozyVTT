@@ -335,6 +335,35 @@ describe('the compact arrangement, below 1,024 px', () => {
   });
 });
 
+// The phone's Party sheet used to open on Campaign Info and Leave Campaign,
+// with the characters a screen further down.
+describe('the order of the Party content', () => {
+  const follows = (earlier: Element, later: Element) => Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it('has the roster first and Campaign Info after it, and the Token Roster between, on a phone', async () => {
+    screenWidth.state.compact = true;
+    await openPage();
+    const tokens = screen.getByText('Edit Goblin');
+    expect(follows(part('Roster'), tokens)).toBe(true);
+    expect(follows(tokens, part('Info'))).toBe(true);
+  });
+
+  it('has Campaign Info first on the desktop, as it was', async () => {
+    await openPage();
+    expect(follows(part('Info'), part('Roster'))).toBe(true);
+  });
+
+  it('puts them in order as the arrangement changes, mounting neither again', async () => {
+    await openPage();
+    arrange(true);
+    expect(follows(part('Roster'), part('Info'))).toBe(true);
+    arrange(false);
+    expect(follows(part('Info'), part('Roster'))).toBe(true);
+    expect(life.mounts.Info).toBe(1);
+    expect(life.mounts.Roster).toBe(1);
+  });
+});
+
 describe('a change of arrangement', () => {
   it('draws one arrangement at a time, mounts no part again and registers no socket listener again', async () => {
     await openPage();

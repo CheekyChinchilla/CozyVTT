@@ -15,6 +15,7 @@ import { useTableRoll } from '@/hooks/useTableRoll';
 import { useOnRejoin } from '@/hooks/useOnRejoin';
 import { secretRoll } from '@/utils/secretRolls';
 import { useCoarsePointer } from '@/hooks/useMediaQuery';
+import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useLongPress, type LongPressPoint } from '@/hooks/useLongPress';
 import { showRowWhileDraggedByGrip } from '@/utils/rowDrag';
 import { api } from '@/services/api';
@@ -31,6 +32,7 @@ import CharacterSheetEditorModal from '../character/CharacterSheetEditorModal';
 import CharacterContextMenu from './CharacterContextMenu';
 import CharacterRollPicker from './CharacterRollPicker';
 import TemporaryHpDialog from './TemporaryHpDialog';
+import HpAmountBox from './HpAmountBox';
 import { characterTemporaryHp } from '@/utils/temporaryHp';
 import Toast, { useToast } from '@/components/Toast';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -38,6 +40,7 @@ import type { Character, RosterMember, User, CampaignMembership } from '@/types'
 import type { FlatMenuItem } from '@/components/ui/menu';
 import { CampaignRole, TokenLayer } from '@/types';
 import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
+import { autoPlacement } from './map/viewCentre';
 
 /** A character's menu, open at a point. */
 interface CharacterMenu { x: number; y: number; characterId: string; characterUserId: string; opening: number }
@@ -171,6 +174,7 @@ export default function CampaignRoster() {
   // A finger's drags start from a grip on a touch screen, so a long-press
   // elsewhere on the row is free to open its menu.
   const coarsePointer = useCoarsePointer();
+  const compact = useCompactLayout();
 
   // Close context menu
   const handleCloseContextMenu = () => {
@@ -215,8 +219,9 @@ export default function CampaignRoster() {
    *
    * The drag works too, but only if you can see both the roster and the map at
    * once — and it is the only way there was, so a GM with the roster open over
-   * the map had no way to place anyone. Placed at the centre of the map, the
-   * same as the creature library, because a menu click has no cursor position.
+   * the map had no way to place anyone. Placed near the middle of the map's
+   * view, on a free square, the same as the creature library, because a menu
+   * click has no cursor position.
    */
   const handleAddTokenToMap = async () => {
     if (!contextMenu || !campaign || !viewedMap) return;
@@ -226,16 +231,11 @@ export default function CampaignRoster() {
     handleCloseContextMenu();
     if (!character) return;
 
-    const position = {
-      x: Math.floor(viewedMap.width / 2),
-      y: Math.floor(viewedMap.height / 2),
-    };
+    const { position, autoPlace } = autoPlacement(viewedMap);
 
     try {
-      const result = await api.addToken(
-        campaign.id,
-        viewedMap.id,
-        characterTokenRequest(
+      const result = await api.addToken(campaign.id, viewedMap.id, {
+        ...characterTokenRequest(
           characterTokenDrag({
             id: character.id,
             name: character.name,
@@ -245,7 +245,8 @@ export default function CampaignRoster() {
           position,
           TokenLayer.TOKEN,
         ),
-      );
+        autoPlace,
+      });
       useGameStore.getState().addToken(result.token, viewedMap.id);
       showToast(`${character.name} placed on the map`, 'success');
     } catch (error) {
@@ -339,12 +340,21 @@ export default function CampaignRoster() {
     }
   };
 
+  // On a phone the roster opens on the viewer's own characters, under their
+  // own heading, and not again with their role's.
+  const own = compact ? roster.find((m) => m.userId === user?.id && m.characters.length > 0) : undefined;
+  const others = own ? roster.filter((m) => m !== own) : roster;
+
   // Group members by role
   const groupedRoster = {
-    GM: roster.filter((m) => m.role === 'GM'),
-    PLAYER: roster.filter((m) => m.role === 'PLAYER'),
-    SPECTATOR: roster.filter((m) => m.role === 'SPECTATOR'),
+    GM: others.filter((m) => m.role === 'GM'),
+    PLAYER: others.filter((m) => m.role === 'PLAYER'),
+    SPECTATOR: others.filter((m) => m.role === 'SPECTATOR'),
   };
+
+  const memberCard = (member: RosterMember) => (
+    <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} onCharacterClick={handleCharacterClick} onCharacterMenu={handleCharacterMenu} coarsePointer={coarsePointer} isGM={userRole === 'GM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
+  );
 
   return (
     <>
@@ -376,6 +386,18 @@ export default function CampaignRoster() {
         </div>
       ) : (
         <div className="space-y-4">
+          {/* The viewer's own characters, on a phone */}
+          {own && (
+            <div>
+              <h4 className="text-xs font-semibold text-brand-ink/60 uppercase tracking-wider mb-2">
+                You
+              </h4>
+              <div className="space-y-2">
+                {memberCard(own)}
+              </div>
+            </div>
+          )}
+
           {/* GM Section */}
           {groupedRoster.GM.length > 0 && (
             <div>
@@ -383,9 +405,7 @@ export default function CampaignRoster() {
                 {CAMPAIGN_ROLE_LABEL[CampaignRole.GM]}
               </h4>
               <div className="space-y-2">
-                {groupedRoster.GM.map((member) => (
-                  <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} onCharacterClick={handleCharacterClick} onCharacterMenu={handleCharacterMenu} coarsePointer={coarsePointer} isGM={userRole === 'GM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
-                ))}
+                {groupedRoster.GM.map(memberCard)}
               </div>
             </div>
           )}
@@ -397,9 +417,7 @@ export default function CampaignRoster() {
                 Players
               </h4>
               <div className="space-y-2">
-                {groupedRoster.PLAYER.map((member) => (
-                  <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} onCharacterClick={handleCharacterClick} onCharacterMenu={handleCharacterMenu} coarsePointer={coarsePointer} isGM={userRole === 'GM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
-                ))}
+                {groupedRoster.PLAYER.map(memberCard)}
               </div>
             </div>
           )}
@@ -411,9 +429,7 @@ export default function CampaignRoster() {
                 Spectators
               </h4>
               <div className="space-y-2">
-                {groupedRoster.SPECTATOR.map((member) => (
-                  <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} onCharacterClick={handleCharacterClick} onCharacterMenu={handleCharacterMenu} coarsePointer={coarsePointer} isGM={userRole === 'GM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
-                ))}
+                {groupedRoster.SPECTATOR.map(memberCard)}
               </div>
             </div>
           )}
@@ -651,6 +667,10 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                         >+5</button>
                       </div>
                     </div>
+                  )}
+                  {/* A typed amount, sent as the buttons' change is */}
+                  {canAdjust && (
+                    <HpAmountBox label={character.name} onApply={(delta) => onHpDelta(character.id, delta)} className="justify-end" />
                   )}
                   {/* Read-only HP display for spectators/others who can't adjust */}
                   {!canAdjust && (

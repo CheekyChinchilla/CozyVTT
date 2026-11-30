@@ -4,7 +4,7 @@
 // ============================================
 
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { ZoomIn, ZoomOut, Maximize2, Grid3x3, Palette, Ghost, Ruler, Zap, MapPin, Pencil, Paintbrush, SlidersHorizontal } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Grid3x3, Palette, Ghost, Ruler, Zap, MapPin, Pencil, Paintbrush, Plus, SlidersHorizontal } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -118,6 +118,7 @@ import { characterTokenRequest, readCharacterTokenDrag } from '@/utils/character
 import { controlsToken } from '@/utils/tokenOwnership';
 import { ROTATION_STEP, turned } from '@/utils/tokenRotation';
 import { createTokenTurns } from './map/tokenTurns';
+import { publishViewCentre, forgetViewCentre } from './map/viewCentre';
 import { tokenMenuHasItems, tokenMenuItems, type TokenMenuActions, type TokenMenuView } from './map/tokenMenuItems';
 import { doorMenuItems } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
@@ -220,9 +221,11 @@ interface MapCanvasProps {
   onEditToken?: (token: Token) => void;
   /** The ? key: the page shows the keyboard shortcuts window, which it holds. */
   onShowShortcuts?: () => void;
+  /** The GM's Create Map button on a table with no map: the page opens what Map Library's Create Map opens. */
+  onCreateMap?: () => void;
 }
 
-export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasProps) {
+export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }: MapCanvasProps) {
   // `currentMap` here is the map this page shows (viewedMap): the table's,
   // or one the GM is preparing. Every emit, request and filter below is for
   // it; the table's own map is the context's to follow (receiveTableMap).
@@ -1149,6 +1152,16 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
     mapControls.fitToScreen(canvasSize.width, canvasSize.height);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mapControls is a new object each render; lastFittedMapIdRef keeps the fit to once per map
   }, [mapShown, currentMap?.id, canvasSize.width, canvasSize.height]);
+
+  // The square in the middle of the view, which a token added with no drop
+  // position starts from (map/viewCentre.ts).
+  const { screenToGrid } = mapControls;
+  const viewedMapId = currentMap?.id;
+  useEffect(() => {
+    if (!viewedMapId || canvasSize.width === 0 || canvasSize.height === 0) return undefined;
+    publishViewCentre(viewedMapId, screenToGrid({ x: canvasSize.width / 2, y: canvasSize.height / 2 }));
+    return () => forgetViewCentre(viewedMapId);
+  }, [viewedMapId, canvasSize.width, canvasSize.height, screenToGrid]);
 
   // ============================================
   // WebSocket Event Listeners
@@ -5154,6 +5167,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
                 ? `Open ${MAP_LIBRARY_TOOL.label} and choose Create Map.`
                 : 'Your GM has not put a map on the table yet.'}
             </p>
+            {isGM && onCreateMap && (
+              <Button type="button" onClick={onCreateMap} className={`mt-4 inline-flex items-center gap-2${compact ? ' min-h-11' : ''}`}>
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                Create Map
+              </Button>
+            )}
           </div>
         </div>
       )}

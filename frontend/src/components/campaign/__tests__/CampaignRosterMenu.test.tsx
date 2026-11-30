@@ -179,9 +179,9 @@ describe("what a roster character's menu items do", () => {
     expect(await screen.findByRole('dialog', { name: 'Editor of p1-char' })).toBeInTheDocument();
   });
 
-  it('Add to Map places the character at the middle of the map and closes the menu', async () => {
+  it('Add to Map places the character near the middle of the map, on a free square, and closes the menu', async () => {
     expect(await choose('Add to Map')).toBe(true);
-    expect(h.api.addToken).toHaveBeenCalledWith('c1', 'map-1', expect.objectContaining({ characterId: 'p1-char', position: { x: 10, y: 10 } }));
+    expect(h.api.addToken).toHaveBeenCalledWith('c1', 'map-1', expect.objectContaining({ characterId: 'p1-char', position: { x: 10, y: 10 }, autoPlace: true }));
   });
 
   it('Remove from Campaign asks first and closes the menu', async () => {

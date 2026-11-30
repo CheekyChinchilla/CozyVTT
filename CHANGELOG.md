@@ -32,6 +32,20 @@ Game systems and the game master's role are called by their current names throug
 
 - **A creature keeps the game system its stat block was made for.** In a Fantasy d20 or Horror d100 campaign, a creature from **Import 5E SRD** keeps its 5E stat block and editor, and **Roll...** with **Advantage** and **Disadvantage**. It rolls initiative from its Dexterity in a Fantasy d20 campaign, and a plain d20 in Horror d100. One made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
 
+- **The chat's To list goes back to Everyone once a whisper is sent.** The message area is tinted while a whisper is chosen. See [Whispering to one person](docs/USER_GUIDE.md#whispering-to-one-person).
+
+- **A table with no map has a Create Map button for the GM.** It opens the same window as **Create Map** in the **Map Library**; players see no button. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
+- **A token added without dragging it goes near the middle of what you are looking at, on a free square.** That covers **Add to Map**, the Creature Library, token templates and the Token Manager. A name already on the map is numbered, such as "Goblin 2". See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
+
+- **Damage and healing can be typed.** A box beside the hit point buttons on the roster and in **Edit Token** takes a whole number, and **Damage** and **Heal** apply it. See [The Campaign Roster](docs/GM_GUIDE.md#the-campaign-roster).
+
+- **A creature's Roll... list starts with its attacks and actions.** Saving throws, skills and ability checks follow. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
+
+- **The dashboard shows your pending invitations and your campaigns first.** The cards for characters, assets, documents and templates follow them, on a phone too. See [What's on the Dashboard](docs/USER_GUIDE.md#whats-on-the-dashboard).
+
+- **On a phone, Party opens on your own characters.** Campaign Info and **Leave Campaign** sit below the roster. See [On a phone](docs/PLAYER_GUIDE.md#on-a-phone).
+
 ### Fixed
 
 - **A Fantasy d20 attribute score saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too, a score over 30 included. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).

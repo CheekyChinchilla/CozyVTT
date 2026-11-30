@@ -14,7 +14,7 @@ import { Dices, X, ChevronDown } from 'lucide-react';
 import type { Token } from '@/types';
 import type { RollOption, CharacterRolls } from '@/utils/characterRolls';
 import { noNpcRolls } from '@/utils/npcRolls';
-import { creatureRollEntry, creatureRollModes, creatureRolls } from '@/game-systems/creatureRolls';
+import { creatureRollModes, creatureRollSections, creatureRolls } from '@/game-systems/creatureRolls';
 import { statBlockReading } from '@/game-systems/statBlockSystem';
 import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -128,12 +128,9 @@ export default function NpcRollPicker({
   const modes = creatureRollModes(reading);
   const modeLabels = modes ?? STANDARD_ROLL_MODE_LABELS;
 
-  const hasAnyRolls =
-    rolls.abilities.length > 0 ||
-    rolls.skills.length > 0 ||
-    rolls.savingThrows.length > 0 ||
-    rolls.combat.length > 0 ||
-    (rolls.groups ?? []).some((group) => group.rolls.length > 0);
+  // The attacks and actions first (game-systems/creatureRolls.ts).
+  const sections = creatureRollSections(reading, rolls);
+  const hasAnyRolls = sections.length > 0;
 
   // Position picker, flipping if needed
   useEffect(() => {
@@ -244,16 +241,8 @@ export default function NpcRollPicker({
 
         {hasAnyRolls && (
           <div className="divide-y divide-moss-green/10">
-            <Section title={creatureRollEntry(reading).abilitiesTitle} rolls={rolls.abilities} onRoll={handleRollOption} compact={compact} />
-            <Section title="Saving Throws" rolls={rolls.savingThrows} onRoll={handleRollOption} compact={compact} />
-            <Section title="Skills"        rolls={rolls.skills}       onRoll={handleRollOption} compact={compact} />
-            <Section title="Combat"        rolls={rolls.combat}       onRoll={handleRollOption} compact={compact} />
-            {/* Always empty for a creature — a stat block has no pool to spend —
-                but listed so the two pickers show the same categories. */}
-            <Section title="Hit Dice"      rolls={rolls.hitDice}      onRoll={handleRollOption} compact={compact} />
-            {/* An installed package's creature rolls, under its sections' titles, which are drawn as text. */}
-            {(rolls.groups ?? []).map((group, index) => (
-              <Section key={index} title={group.title} rolls={group.rolls} onRoll={handleRollOption} compact={compact} />
+            {sections.map((section, index) => (
+              <Section key={index} title={section.title} rolls={section.rolls} onRoll={handleRollOption} compact={compact} />
             ))}
           </div>
         )}

@@ -8004,7 +8004,9 @@ paths:
         whose footprint (`size`) would then hang off the far edge is moved
         back until it fits, and one larger than the map is put at its corner;
         the reply's `token.position` is where it was placed. The server
-        assigns the token's `id`.
+        assigns the token's `id`. With `autoPlace: true` the server also
+        chooses the nearest free square and numbers a repeated name (see
+        `TokenInput`).
 
         A map holds at most 1,000 tokens. Adding one to a full map answers
         400 with `error: Limit Exceeded` and adds nothing; the count is taken
@@ -15339,6 +15341,22 @@ components:
         obscured:
           type: boolean
           description: Hide what the token is from players who do not control it. GM only.
+        autoPlace:
+          type: boolean
+          description: >
+            Only on adding a token (`POST`). When `true`, `position` is where
+            to start looking, not where the token goes: the server puts it on
+            the nearest square, by straight-line distance, where its whole
+            footprint is clear of every other token on its layer (a hidden
+            token counts), and settles that under the map's lock, so two adds
+            at once cannot take the same square. A name that another token
+            on the map already has, whatever its case, is numbered from 2
+            (`Goblin 2`), within the 200 character limit; a name the map does
+            not have is kept as sent. With no free square, the token goes at
+            `position`. The reply's `token` holds the square and the name that
+            were chosen. Anything but a boolean is refused (400), and
+            `position` must still be on the map. Omitted or `false`, the token
+            stands where `position` puts it, under the name sent, as before.
         sightRadius:
           type: number
           minimum: 0

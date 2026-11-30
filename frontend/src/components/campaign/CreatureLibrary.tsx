@@ -60,6 +60,7 @@ import AssetPicker from '@/components/assets/AssetPicker';
 import { extractAssetId } from '@/utils/assetUrl';
 import { cn } from '@/utils/cn';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
+import { autoPlacement } from './map/viewCentre';
 
 // ============================================
 // Constants
@@ -288,11 +289,6 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     if (!campaign || !viewedMap) return;
     setPlacingId(creature.id);
 
-    const position = {
-      x: Math.floor(viewedMap.width / 2),
-      y: Math.floor(viewedMap.height / 2),
-    };
-
     // HP from the creature's stat block; creatures saved before HP was tracked
     // fall back to 10, which the GM can adjust via NpcQuickEditor
     const hpMax = creature.statBlock?.hpMax ?? 10;
@@ -301,7 +297,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       const tokenPayload = {
         name: creature.name,
         imageUrl: creature.imageUrl || '',
-        position,
+        ...autoPlacement(viewedMap),
         size: creature.size || { width: 1, height: 1 },
         type: TokenType.NPC,
         displayMode: creature.displayMode || 'pog',

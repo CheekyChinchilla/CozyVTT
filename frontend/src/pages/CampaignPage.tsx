@@ -125,6 +125,8 @@ function CampaignPageContent() {
     // changes identity and cannot re-trigger this on its own.)
   }, [socket, refreshCurrentMap]);
   const [isMapManagerOpen, setIsMapManagerOpen] = useState(false);
+  // The empty table's Create Map button opens the Library with Create Map on it.
+  const [mapManagerCreates, setMapManagerCreates] = useState(false);
   const [isTokenManagerOpen, setIsTokenManagerOpen] = useState(false);
   const [isSpiritLayerOpen, setIsSpiritLayerOpen] = useState(false);
   const [isAtmospherePanelOpen, setIsAtmospherePanelOpen] = useState(false);
@@ -243,6 +245,11 @@ function CampaignPageContent() {
     );
   }
 
+  const info = <CampaignInfo key="info" onLeft={endTable} />;
+  const roster = <CampaignRoster key="roster" />;
+  // Token Roster: GM only
+  const tokenRoster = userRole === 'GM' ? <TokenRoster key="tokens" onEditToken={editToken} /> : null;
+
   // The map, the session panels and the Party content, each drawn once here
   // and moved into the slots of the arrangement on screen, so a change of
   // arrangement remounts none of them.
@@ -259,20 +266,22 @@ function CampaignPageContent() {
               </div>
             }
           >
-            <MapCanvas onEditToken={editToken} onShowShortcuts={() => setIsShortcutsOpen(true)} />
+            <MapCanvas
+              onEditToken={editToken}
+              onShowShortcuts={() => setIsShortcutsOpen(true)}
+              onCreateMap={() => { setMapManagerCreates(true); setIsMapManagerOpen(true); }}
+            />
           </Suspense>
         </div>
       </div>
     ),
     session: <SessionPanels />,
+    // On a phone the sheet opens on the roster, the member's own characters
+    // first, with Campaign Info and Leave Campaign at its foot. The parts are
+    // keyed, so a change of arrangement moves them and mounts none again.
     party: (
       <div className="space-y-4">
-        <CampaignInfo onLeft={endTable} />
-        <CampaignRoster />
-        {/* Token Roster — GM only */}
-        {userRole === 'GM' && (
-          <TokenRoster onEditToken={editToken} />
-        )}
+        {compact ? [roster, tokenRoster, info] : [info, roster, tokenRoster]}
       </div>
     ),
   };
@@ -316,7 +325,8 @@ function CampaignPageContent() {
       {userRole === 'GM' && (
         <MapManager
           isOpen={isMapManagerOpen}
-          onClose={() => setIsMapManagerOpen(false)}
+          createOnOpen={mapManagerCreates}
+          onClose={() => { setIsMapManagerOpen(false); setMapManagerCreates(false); }}
         />
       )}
 

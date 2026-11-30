@@ -237,19 +237,21 @@ After logging in, the **Dashboard** is your home base. From here you can see eve
 
 ### What's on the Dashboard
 
-**Quick Stats** — A summary row showing how many campaigns you're running, how many you're playing in, and how many are currently active.
+The page lists, from the top, what you are most likely to come for.
 
-**Pending Invitations** — If a GM has invited you to a campaign, a banner appears here. You can accept (and choose which of your characters to bring) or decline.
+**Pending Invitations** — If a GM has invited you to a campaign, a banner appears first, above everything else on the page. You can accept (and choose which of your characters to bring) or decline.
 
 *Screenshot pending — Pending invitation banner.*
 
-**Your Campaigns** — A grid of campaign cards. Each card shows the campaign name, description, your role, and the current session status. Click any campaign card to jump right in.
+**Your Campaigns** — A grid of campaign cards, next. Each card shows the campaign name, description, your role, and the current session status. Click any campaign card to jump right in.
 
 *Screenshot pending — Campaign card grid with status indicators.*
 
+**Your Characters**, **Asset Library**, **Documents** and **Character Templates** — each section has a button that takes you to that page in one click. They come after your invitations and campaigns, so on a phone you do not scroll past them to reach a campaign.
+
 **Notes From Campaigns You Have Left** — Shown only if you left a campaign, or a GM removed you from one, in which you kept personal notes or saved rolls. **Open** beside a campaign shows each note and your saved rolls, and **Download** in the window it opens saves them all as one Markdown file. They cannot be changed here. If the campaign is deleted, they are deleted with it.
 
-**Your Characters**, **Asset Library**, **Documents** and **Character Templates** — each section has a button that takes you to that page in one click.
+**Quick Stats** — A summary row at the foot of the page showing how many campaigns you're running, how many you're playing in, and how many are currently active.
 
 ### Creating a New Campaign
 
@@ -790,12 +792,12 @@ The chat holds the newest 400 messages. While you are at the newest message, the
 A whisper is a message that only you and one other member of the campaign can see.
 
 1. In the **To** list above the message box, choose the person. The GM has a group of their own at the top, **GM** (or **GM, not in session**). The other members in the session right now come next, under **In session**, and the rest under **Not in session**.
-   You should see "Only you and Mara can see this." under the box (with their name in place of Mara's). When the person is the GM, the GM's shield shows beside it.
+   You should see "Only you and Mara can see this." under the box (with their name in place of Mara's). When the person is the GM, the GM's shield shows beside it. The whole message area is tinted for as long as a whisper is chosen, so you can tell it from a message to the table.
 2. Type your message and press **Enter**.
    It appears in the chat with a lock, **Whisper to Mara** and its own colour. Mara sees it with a lock and **Whisper from** your name.
-3. To talk to the whole table again, choose **Everyone** in the **To** list. The list keeps the person you chose until you change it.
+3. Once the whisper is sent, the **To** list goes back to **Everyone**, so the next message is for the whole table. To go on whispering to the same person, choose them again, or start the message with `/w` and their name (below).
 
-To whisper a single message without changing the list, start it with `/w` (or `/whisper`) and the person's name, such as `/w Mara Meet me by the well`. A name with a space in it works as you would type it (`/w Mara Lee Over here`), and the start of a name is enough when it fits only one person. When one member's name is another's with a word added, such as Mara and Mara Lee, either name fits both of them, so nobody can choose a name that catches whispers meant for someone else. As you type, the line under the box names who the message will reach, whatever the **To** list says, so check it before you press **Enter**. If the name fits more than one person, or nobody, the line says so, and the message is not sent; choose the person in the **To** list instead.
+To whisper a single message without using the list, start it with `/w` (or `/whisper`) and the person's name, such as `/w Mara Meet me by the well`. A name with a space in it works as you would type it (`/w Mara Lee Over here`), and the start of a name is enough when it fits only one person. When one member's name is another's with a word added, such as Mara and Mara Lee, either name fits both of them, so nobody can choose a name that catches whispers meant for someone else. As you type, the line under the box names who the message will reach, whatever the **To** list says, so check it before you press **Enter**. If the name fits more than one person, or nobody, the line says so, and the message is not sent; choose the person in the **To** list instead.
 
 **Two members with the same name** are never shown alike, since anyone can choose their own name:
 

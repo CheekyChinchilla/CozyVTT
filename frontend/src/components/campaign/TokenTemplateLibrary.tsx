@@ -38,6 +38,7 @@ import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { cn } from '@/utils/cn';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
+import { autoPlacement } from './map/viewCentre';
 
 // ============================================
 // Props
@@ -147,16 +148,12 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
     if (!campaign || !viewedMap) return;
     setPlacingId(template.id);
 
-    const position = {
-      x: Math.floor(viewedMap.width / 2),
-      y: Math.floor(viewedMap.height / 2),
-    };
 
     try {
       const tokenPayload = {
         name: template.name,
         imageUrl: template.imageUrl || '',
-        position,
+        ...autoPlacement(viewedMap),
         size: template.size || { width: 1, height: 1 },
         type: template.type || TokenType.OBJECT,
         displayMode: template.displayMode || 'pog',
