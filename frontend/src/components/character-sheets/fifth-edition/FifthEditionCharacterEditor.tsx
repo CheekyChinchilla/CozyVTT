@@ -78,6 +78,8 @@ import {
   FIFTH_EDITION_PROFICIENCY_BOX_MAX,
   FIFTH_EDITION_WEAPON_PROPERTIES_MAX,
   FIFTH_EDITION_WEAPON_PROPERTY_LENGTH_MAX,
+  SHEET_ABILITY_SCORE_MAX,
+  SHEET_ABILITY_SCORE_MIN,
   SHEET_LIST_MAX,
   SHEET_NAME_MAX,
   SHEET_SHORT_TEXT_MAX,
@@ -153,6 +155,13 @@ const TABS: SheetTab<TabId>[] = [
   { id: 'features', label: 'Features', icon: BookOpen },
   { id: 'bio', label: 'Biography', icon: User },
 ];
+
+/** What an ability score box says while it holds a score a sheet does not store. */
+const ABILITY_SCORE_BOUNDS = `Ability score must be between ${SHEET_ABILITY_SCORE_MIN} and ${SHEET_ABILITY_SCORE_MAX}`;
+
+/** Whether a sheet stores this ability score. */
+const abilityScoreStored = (score: number | undefined): boolean =>
+  score !== undefined && score >= SHEET_ABILITY_SCORE_MIN && score <= SHEET_ABILITY_SCORE_MAX;
 
 /**
  * Calculate ability modifier from ability score
@@ -879,12 +888,9 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
       newErrors.level = 'Level must be between 1 and 20';
     }
 
-    // Validate ability scores (1-30)
     if (formData.stats) {
       Object.entries(formData.stats).forEach(([ability, data]) => {
-        if (!data.score || data.score < 1 || data.score > 30) {
-          newErrors[`stats.${ability}`] = 'Ability score must be between 1 and 30';
-        }
+        if (!abilityScoreStored(data.score)) newErrors[`stats.${ability}`] = ABILITY_SCORE_BOUNDS;
       });
     }
 
@@ -1146,6 +1152,18 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
   /** What Save said about a box, under it. */
   const fieldError = (key: string) =>
     errors[key] ? <p className="mt-1 text-xs text-danger-ink">{errors[key]}</p> : null;
+
+  /**
+   * An ability score and its modifier, in one update. Worked out by the
+   * effect above alone, the modifier lagged the score: leaving the box puts
+   * a score past the bounds back within them, and a Save pressed in that
+   * click went out with the modifier of the score typed. Past the bounds the
+   * box says so at once, and leaving it puts the score back within them.
+   */
+  const setAbilityScore = (ability: keyof FifthEditionStats, score: number) => {
+    updateField(`stats.${ability}`, { ...formData.stats?.[ability], score, modifier: calculateModifier(score) });
+    if (!abilityScoreStored(score)) setErrors((prev) => ({ ...prev, [`stats.${ability}`]: ABILITY_SCORE_BOUNDS }));
+  };
 
   const updateField = (path: string, value: unknown) => {
     clearErrorsAt(path);
@@ -1530,11 +1548,10 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 </div>
                 <NumberField
                   aria-label={`${ability.charAt(0).toUpperCase()}${ability.slice(1)} score`}
-                  min={1}
-                  max={30}
+                  min={SHEET_ABILITY_SCORE_MIN}
+                  max={SHEET_ABILITY_SCORE_MAX}
                   value={abilityData.score}
-                  onChange={(v: number) => updateField(`stats.${ability}.score`, v)
-                  }
+                  onChange={(v: number) => setAbilityScore(ability, v)}
                   className={`w-16 px-2 py-1 text-center font-semibold border-2 ${
                     error ? 'border-danger' : 'border-ink/20'
                   } rounded focus:outline-hidden focus:ring-2 focus:ring-brand`}

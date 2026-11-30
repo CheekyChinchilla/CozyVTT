@@ -77,6 +77,8 @@ import { withFullSkillAttributes, fullAttributeName, editorTradition, editorCast
 import {
   FANTASY_D20_ITEM_BONUS_MAX,
   FANTASY_D20_ITEM_BONUS_MIN,
+  SHEET_ABILITY_SCORE_MAX,
+  SHEET_ABILITY_SCORE_MIN,
   SHEET_LIST_MAX,
   SHEET_LONG_TEXT_MAX,
   SHEET_NAME_MAX,
@@ -475,6 +477,10 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
   };
 
   // Auto-calculate ability modifiers
+  // TODO(sheets): the modifier lags its score until this effect runs, so a
+  // score past 30 put back on leaving its box, with Save pressed in that
+  // click, goes out with the modifier of the score typed and is refused. Set
+  // the modifier in the same update as the score, as the 5E editor does.
   useEffect(() => {
     const updatedAttributes = { ...formData.attributes };
     let changed = false;
@@ -1083,7 +1089,7 @@ id="fantasy-d20-hero-points" min={0} max={3} value={formData.heroPoints} onChang
                   <span className="text-2xl font-bold text-accent-text">{formatModifier(abilityData.modifier)}</span>
                 </div>
                 <NumberField
-aria-label={`${ability.charAt(0).toUpperCase()}${ability.slice(1)} score`} min={1} max={30} value={abilityData.score} onChange={(v: number) => updateField(`attributes.${ability}.score`, v)} className="w-16 px-2 py-1 text-center font-semibold border-2 border-ink/20 rounded-sm mt-2 focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={10} />
+aria-label={`${ability.charAt(0).toUpperCase()}${ability.slice(1)} score`} min={SHEET_ABILITY_SCORE_MIN} max={SHEET_ABILITY_SCORE_MAX} value={abilityData.score} onChange={(v: number) => updateField(`attributes.${ability}.score`, v)} className="w-16 px-2 py-1 text-center font-semibold border-2 border-ink/20 rounded-sm mt-2 focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={10} />
               </div>
             );
           })}

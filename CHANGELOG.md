@@ -34,6 +34,8 @@ Game systems and the game master's role are called by their current names throug
 
 ### Fixed
 
+- **A 5E ability score over 30 is caught as you type, and saves with its own modifier.** A refused save names each field in words, such as "Strength modifier". See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
 - **The dice roller takes `adv` or `dis` after a roll with one d20, such as `d20 adv` or `d20+5 dis`.** A refused roll quotes only what you typed. See [The Dice Roller](docs/PLAYER_GUIDE.md#the-dice-roller).
 
 - **A table with no map says "No map loaded" once, and tells players their GM has yet to put one on the table.** The GM's message points to **Map Library**. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).

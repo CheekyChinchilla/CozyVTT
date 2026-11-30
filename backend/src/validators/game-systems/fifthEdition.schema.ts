@@ -22,6 +22,10 @@ import {
   FIFTH_EDITION_PROFICIENCY_BOX_MAX,
   FIFTH_EDITION_WEAPON_PROPERTIES_MAX,
   FIFTH_EDITION_WEAPON_PROPERTY_LENGTH_MAX,
+  SHEET_ABILITY_MODIFIER_MAX,
+  SHEET_ABILITY_MODIFIER_MIN,
+  SHEET_ABILITY_SCORE_MAX,
+  SHEET_ABILITY_SCORE_MIN,
   SPELL_SLOTS_MAX,
 } from './sheetLimits';
 import { sheetList } from './sheetLists';
@@ -45,8 +49,8 @@ const proficiencyBoxSchema = z.string().max(FIFTH_EDITION_PROFICIENCY_BOX_MAX);
  * Ability score with modifier
  */
 const abilityScoreSchema = z.object({
-  score: z.number().int().min(1).max(30),
-  modifier: z.number().int().min(-5).max(10),
+  score: z.number().int().min(SHEET_ABILITY_SCORE_MIN).max(SHEET_ABILITY_SCORE_MAX),
+  modifier: z.number().int().min(SHEET_ABILITY_MODIFIER_MIN).max(SHEET_ABILITY_MODIFIER_MAX),
 });
 
 /**
