@@ -125,6 +125,8 @@ function CampaignPageContent() {
     // changes identity and cannot re-trigger this on its own.)
   }, [socket, refreshCurrentMap]);
   const [isMapManagerOpen, setIsMapManagerOpen] = useState(false);
+  // The empty table's Create Map button opens the Library with Create Map on it.
+  const [mapManagerCreates, setMapManagerCreates] = useState(false);
   const [isTokenManagerOpen, setIsTokenManagerOpen] = useState(false);
   const [isSpiritLayerOpen, setIsSpiritLayerOpen] = useState(false);
   const [isAtmospherePanelOpen, setIsAtmospherePanelOpen] = useState(false);
@@ -259,7 +261,11 @@ function CampaignPageContent() {
               </div>
             }
           >
-            <MapCanvas onEditToken={editToken} onShowShortcuts={() => setIsShortcutsOpen(true)} />
+            <MapCanvas
+              onEditToken={editToken}
+              onShowShortcuts={() => setIsShortcutsOpen(true)}
+              onCreateMap={() => { setMapManagerCreates(true); setIsMapManagerOpen(true); }}
+            />
           </Suspense>
         </div>
       </div>
@@ -316,7 +322,8 @@ function CampaignPageContent() {
       {userRole === 'GM' && (
         <MapManager
           isOpen={isMapManagerOpen}
-          onClose={() => setIsMapManagerOpen(false)}
+          createOnOpen={mapManagerCreates}
+          onClose={() => { setIsMapManagerOpen(false); setMapManagerCreates(false); }}
         />
       )}
 
