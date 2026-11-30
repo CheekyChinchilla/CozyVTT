@@ -20,6 +20,7 @@ const NONE_MOVED: RetiredValueCounts = { characters: { moved: 0, back: 0 }, char
 const adminService = vi.hoisted(() => ({
   listGameSystems: vi.fn(),
   previewGameSystem: vi.fn(),
+  packageFromArchive: vi.fn(),
   importGameSystem: vi.fn(),
   updateGameSystem: vi.fn(),
   previewGameSystemRestore: vi.fn(),
@@ -83,6 +84,8 @@ function refusal(status: number, data: Record<string, unknown>) {
 }
 
 const packageFile = (text = exampleText, name = 'brine.json') => new File([text], name, { type: 'application/json' });
+/** A campaign archive: a ZIP file, whatever it is called, starts with the bytes "PK". */
+const campaignArchive = (name = 'tide-flats-export.cozyvtt') => new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]), 'rest of the archive'], name, { type: '' });
 
 function renderTab(onOpenBackups?: () => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -683,6 +686,63 @@ describe('the Game Systems tab, sending a file', () => {
     await previewIn(importPanel(), packageFile());
     expect(await within(importPanel()).findByText(/is installed already, version 1\.0\.0\. Use Update on its row/)).toBeInTheDocument();
     expect(within(importPanel()).queryByRole('button', { name: 'Import' })).toBeNull();
+  });
+
+  it('takes the package out of a campaign archive on the server, previews it and imports it as the package file', async () => {
+    previewOk();
+    adminService.packageFromArchive.mockResolvedValue({ packageFile: exampleText });
+    adminService.importGameSystem.mockResolvedValue({ message: 'Game system imported', system: packageRow() });
+    renderTab();
+    await rowOf('Brine & Bellows');
+    const archive = campaignArchive();
+    await previewIn(importPanel(), archive);
+
+    expect(adminService.packageFromArchive).toHaveBeenCalledWith(archive);
+    const previewed: File = adminService.previewGameSystem.mock.calls[0][0];
+    expect(previewed.name).toBe('game-system.json');
+    expect(await previewed.text()).toBe(exampleText);
+    expect(await within(importPanel()).findByRole('region', { name: 'Blank sheet' })).toBeInTheDocument();
+    expect(within(importPanel()).getByText('tide-flats-export.cozyvtt')).toBeInTheDocument();
+
+    await userEvent.click(within(importPanel()).getByRole('button', { name: 'Import' }));
+    expect(adminService.importGameSystem.mock.calls[0][0]).toBe(previewed);
+  });
+
+  it('updates a package from a campaign archive as from its file', async () => {
+    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 0, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, updateRefused: false, refusal: null } });
+    adminService.packageFromArchive.mockResolvedValue({ packageFile: exampleText });
+    adminService.updateGameSystem.mockResolvedValue({ message: 'Game system updated', system: packageRow(), changes: null, characters: 0, characterTemplates: 0, creatures: 0, tokenTemplates: 0, creatureTokens: 0, retiredValues: NONE_MOVED });
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
+    await previewIn(panel, campaignArchive('harbour.zip'));
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Update' }));
+    const sent: File = adminService.updateGameSystem.mock.calls[0][1];
+    expect(sent).toBe(adminService.previewGameSystem.mock.calls[0][0]);
+    expect(await sent.text()).toBe(exampleText);
+  });
+
+  it('shows the server\'s refusal of an archive as sent, and previews nothing', async () => {
+    const message = 'This campaign archive carries no game system package. Only an archive exported from a campaign on an installed game system package has one.';
+    adminService.packageFromArchive.mockRejectedValue(refusal(400, { error: 'Invalid Archive', message }));
+    renderTab();
+    await rowOf('Brine & Bellows');
+    await previewIn(importPanel(), campaignArchive());
+    expect(await within(importPanel()).findByRole('alert')).toHaveTextContent(message);
+    expect(adminService.previewGameSystem).not.toHaveBeenCalled();
+    expect(within(importPanel()).queryByRole('button', { name: 'Import' })).toBeNull();
+  });
+
+  it('sends a package file straight to the preview, and offers campaign archives in the file box', async () => {
+    previewOk();
+    renderTab();
+    await rowOf('Brine & Bellows');
+    const input = importPanel().querySelector<HTMLInputElement>('input[type="file"]');
+    expect(input?.accept.split(',')).toEqual(expect.arrayContaining(['.json', '.cozyvtt', '.zip']));
+    await previewIn(importPanel(), packageFile());
+    await within(importPanel()).findByRole('button', { name: 'Import' });
+    expect(adminService.packageFromArchive).not.toHaveBeenCalled();
   });
 
   it('does not draw the blank sheet of a file holding a key written with an escape', async () => {

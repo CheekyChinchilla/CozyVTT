@@ -17,7 +17,7 @@ import type {
   AdminBackup,
   CreatedBackup,
 } from '@/types';
-import type { AdminGameSystem, PackagePreview, PackageRemoved, PackageSummary, PackageUpdated, RemovalPreview } from '@/types/adminGameSystems';
+import type { AdminGameSystem, ArchivePackageFile, PackagePreview, PackageRemoved, PackageSummary, PackageUpdated, RemovalPreview } from '@/types/adminGameSystems';
 
 class AdminService {
   async getStats(): Promise<SystemStats> {
@@ -141,6 +141,11 @@ class AdminService {
 
   async previewGameSystem(file: File): Promise<PackagePreview> {
     return api.previewGameSystemPackage(file);
+  }
+
+  /** The package file a campaign archive carries, taken out of it on the server. */
+  async packageFromArchive(archive: File): Promise<ArchivePackageFile> {
+    return api.packageFromCampaignArchive(archive);
   }
 
   async importGameSystem(file: File): Promise<{ message: string; system: AdminGameSystem }> {

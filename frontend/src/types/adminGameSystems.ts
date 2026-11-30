@@ -23,6 +23,11 @@ export interface GameSystemCounts {
   creatures: number;
 }
 
+/** What POST /api/campaigns/import/game-system answers: the package file a campaign archive carries, as text. */
+export interface ArchivePackageFile {
+  packageFile: string;
+}
+
 /** A system as GET /api/admin/game-systems lists it. Never its definition. */
 export interface AdminGameSystem {
   id: string;
