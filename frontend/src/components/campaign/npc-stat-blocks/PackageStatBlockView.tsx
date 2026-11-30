@@ -33,13 +33,24 @@ import { TableSection } from '@/components/character-sheets/package/sections/Tab
 export type StatBlockRollHandler = (expression: string, purpose: string) => void;
 
 /** The five lists of names and descriptions, under the titles a stat block gives them where no package names its own. */
-const LIST_TITLES: ReadonlyArray<[PackageCreatureList, string]> = [
+export const LIST_TITLES: ReadonlyArray<[PackageCreatureList, string]> = [
   ['traits', 'Traits'],
   ['actions', 'Actions'],
   ['bonusActions', 'Bonus Actions'],
   ['reactions', 'Reactions'],
   ['legendaryActions', 'Legendary Actions'],
 ];
+
+/**
+ * The lists a package's `creatures.texts` does not name that hold entries
+ * all the same, each under the title a stat block gives it: an update or a
+ * removal writes values that do not fit past the notes into traits ("Values
+ * (part 2)" and on), which must show where the package lists no traits.
+ */
+export function unnamedLists(texts: ReadonlyArray<{ list: PackageCreatureList }> | undefined, statBlock: NpcStatBlock): ReadonlyArray<[PackageCreatureList, string]> {
+  const named = new Set((texts ?? []).map((text) => text.list));
+  return LIST_TITLES.filter(([list]) => !named.has(list) && Array.isArray(statBlock[list]) && (statBlock[list] as unknown[]).length > 0);
+}
 
 /** A list as stored: its entries that have a name or a description as text. */
 function listOf(statBlock: NpcStatBlock, list: PackageCreatureList): Array<{ name: string; description: string }> {
@@ -131,6 +142,7 @@ export default function PackageStatBlockView({ statBlock, tokenName, entry, onRo
       )}
 
       {(creatures?.texts ?? []).map((text) => <TextList key={text.list} title={text.title} items={listOf(statBlock, text.list)} />)}
+      {unnamedLists(creatures?.texts, statBlock).map(([list, title]) => <TextList key={list} title={title} items={listOf(statBlock, list)} />)}
 
       <Notes notes={statBlock.notes} />
     </div>

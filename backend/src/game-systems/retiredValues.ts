@@ -12,8 +12,10 @@
  * its new bounds or no longer whole, a choice no longer offered, a table's cell or row the new
  * version has no place for (a fixed row taken away, a column taken away or
  * of another type), a resource's maximum or temporary points it no longer
- * stores, a list's tick it no longer keeps. The field, or the piece of it,
- * starts empty, and every value that fits stays where it is, the same value.
+ * stores, a list's tick it no longer keeps; and on a character, every value
+ * of a part only the GM read that the new version opens to everyone, whole,
+ * as the GM's, though it fits. The field, or the piece of it, starts empty,
+ * and every other value that fits stays where it is, the same value.
  *
  * `retireForDefinition` decides it for one sheet, and nothing else does:
  * the administrator's update and restore run it over every character and
@@ -57,7 +59,8 @@ import { PACKAGE_ROW_ID, buildSheetSchema, packageCell, packagePiece } from './p
 export const PACKAGE_RETIRED_MAX_BYTES = 1024 * 1024;
 
 type Sheet = Record<string, unknown>;
-type SheetPart = PackageField | Exclude<PackageSection, { type: 'group' }>;
+/** A part of a sheet with an id of its own: a group's field, or a section that is no group. */
+export type SheetPart = PackageField | Exclude<PackageSection, { type: 'group' }>;
 
 /** The keys CozyVTT keeps on every sheet, which no package's change touches. */
 const CHROME: ReadonlySet<string> = new Set(Object.keys(SHEET_CHROME));
@@ -73,14 +76,14 @@ const holds = (value: Readonly<Record<string, unknown>>, key: string): boolean =
 const objectOf = (entries: Iterable<[string, unknown]>): Sheet => Object.fromEntries(entries);
 
 /** A value that holds nothing to keep: none, an empty text, an empty list or an object with no keys. */
-function isEmpty(value: unknown): boolean {
+export function isEmpty(value: unknown): boolean {
   if (value === undefined || value === null || value === '') return true;
   if (Array.isArray(value)) return value.length === 0;
   return isObject(value) && Object.keys(value).length === 0;
 }
 
 /** Whether two JSON values hold the same, an object's keys in any order. */
-function sameJson(a: unknown, b: unknown): boolean {
+export function sameJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, at) => sameJson(item, b[at]));
   if (isObject(a) && isObject(b)) {
@@ -93,7 +96,7 @@ function sameJson(a: unknown, b: unknown): boolean {
 const fits = (schema: z.ZodType | null, value: unknown): boolean => schema !== null && schema.safeParse(value).success;
 
 /** Every part of the sheet with an id of its own, by that id. The first of an id is the one a sheet holds. */
-function partsById(definition: SystemPackage): Map<string, SheetPart> {
+export function partsById(definition: SystemPackage): Map<string, SheetPart> {
   const parts = new Map<string, SheetPart>();
   for (const section of definition.sheet.sections) {
     for (const part of section.type === 'group' ? section.fields : [section]) if (!parts.has(part.id)) parts.set(part.id, part);
@@ -119,7 +122,7 @@ const typeKeepsValues = (from: SheetPart['type'], to: SheetPart['type']): boolea
 const labelOf = (part: SheetPart): string => ('title' in part ? part.title : part.label);
 
 /** A value split between what stays on the sheet and what leaves it; either is undefined for none. */
-interface Split {
+export interface Split {
   readonly kept: unknown;
   readonly retired: unknown;
 }
@@ -202,10 +205,10 @@ function cellStays(after: PackageTableSection, before: PackageTableSection | nul
   };
 }
 
-/** A table: its rows split as rows a player adds are, or by the rows the package fixes and their cells. */
-function splitTable(value: unknown, after: PackageTableSection, before: PackageTableSection | null): Split {
+/** A table: its rows split as rows a player adds are, at most `mostRows` of them, or by the rows the package fixes and their cells. */
+function splitTable(value: unknown, after: PackageTableSection, before: PackageTableSection | null, mostRows: number): Split {
   const stays = cellStays(after, before);
-  if (after.rows === 'free') return splitRows(value, FLEXIBLE_MAX_ROWS, stays, []);
+  if (after.rows === 'free') return splitRows(value, mostRows, stays, []);
   if (!isObject(value)) return RETIRED(value);
   const fixed = new Set((after.fixedRows ?? []).map((row) => row.id));
   const kept: [string, unknown][] = [];
@@ -241,8 +244,14 @@ function splitLongText(value: unknown, after: SheetPart, isName: boolean): Split
   return kept !== '' && fits(piece.schema, kept) ? { kept, retired: value } : RETIRED(value);
 }
 
-/** What of a stored value stays under `after`'s part of its id, and what leaves. */
-function splitValue(value: unknown, before: SheetPart | undefined, after: SheetPart | undefined, isName: boolean): Split {
+/**
+ * What of a stored value stays under `after`'s part of its id, and what
+ * leaves; `before` is the part it was stored under, where that is known. A
+ * table whose rows are added keeps at most `mostRows`: a sheet's limit, or
+ * a creature's (splitCreatureValues in game-systems/creatureValues.ts,
+ * which splits a stat block's values by this).
+ */
+export function splitValue(value: unknown, before: SheetPart | undefined, after: SheetPart | undefined, isName: boolean, mostRows = FLEXIBLE_MAX_ROWS): Split {
   if (after === undefined || after.type === 'computed') return RETIRED(value);
   if (before?.type === 'longtext' && after.type === 'text') return splitLongText(value, after, isName);
   if (before !== undefined && !typeKeepsValues(before.type, after.type)) return RETIRED(value);
@@ -254,7 +263,7 @@ function splitValue(value: unknown, before: SheetPart | undefined, after: SheetP
       return splitRows(value, SHEET_LIST_MAX, (key, cell) => (key === 'text' ? fits(sheetShortTextSchema, cell) : key === 'checked' && checkable && typeof cell === 'boolean'), ['text']);
     }
     case 'table':
-      return splitTable(value, after, before?.type === 'table' ? before : null);
+      return splitTable(value, after, before?.type === 'table' ? before : null, mostRows);
     default: {
       const piece = packagePiece(after, isName);
       return piece !== null && fits(piece.schema, value) ? KEPT(value) : RETIRED(value);
@@ -554,7 +563,9 @@ export function retireForDefinition(input: RetirementInput): RetirementResult {
     const part = afterParts.get(key);
     // A value nothing proves open is the GM's, and never stays under a part everyone reads.
     const unproven = before === null && input.openBefore !== undefined && input.kind !== 'characterTemplate' && !input.openBefore.has(key);
-    const { kept, retired } = unproven && part !== undefined && part.gmOnly !== true ? RETIRED(value) : splitValue(value, was, part, key === nameField);
+    // Nor does a value of a part only the GM read, which the new version opens: it leaves whole, though it fits.
+    const opened = input.kind !== 'characterTemplate' && was?.gmOnly === true;
+    const { kept, retired } = (unproven || opened) && part !== undefined && part.gmOnly !== true ? RETIRED(value) : splitValue(value, was, part, key === nameField);
     // A value that fits stays as it is, the same value, an empty one too; what is left of one that did not, if anything.
     if (kept === value || (kept !== undefined && !isEmpty(kept))) stays.set(key, kept);
     else dropped = true;

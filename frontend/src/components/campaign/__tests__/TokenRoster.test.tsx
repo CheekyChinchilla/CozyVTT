@@ -12,12 +12,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TokenRoster from '../TokenRoster';
+import { MAP_REFRESHED } from '../npc-stat-blocks/statBlockReload';
 import { useGameStore } from '@/stores/gameStore';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 
 const showToast = vi.fn();
 const emitMapChange = vi.fn();
+const refreshCurrentMap = vi.hoisted(() => vi.fn());
+const refetchGameSystems = vi.hoisted(() => vi.fn());
 
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({
@@ -26,8 +29,10 @@ vi.mock('@/contexts/CampaignContext', () => ({
     // map-1), so a request naming the table's map is caught.
     currentMap: { id: 'map-table', width: 20, height: 20 },
     viewedMap: { id: 'map-1', width: 20, height: 20 },
+    refreshCurrentMap,
   }),
 }));
+vi.mock('@/hooks/queries', async (original) => ({ ...(await original<typeof import('@/hooks/queries')>()), refetchGameSystems }));
 vi.mock('@/contexts/WebSocketContext', () => ({
   useWebSocket: () => ({ socket: { emitMapChange } }),
 }));
@@ -130,5 +135,19 @@ describe('the roster row actions', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Obscure identity of Goblin' }));
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/identity/i), 'error'));
+  });
+});
+
+describe('duplicating a token whose stat block an update has written into', () => {
+  it('reads the map and the game systems again, and says to duplicate it again, never the raw refusal', async () => {
+    const eel: Token = { ...goblin, id: 'eel', name: 'Harbour eel', statBlock: { gameSystem: 'brine-and-bellows', ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, values: { grit: 60 } } };
+    useGameStore.getState().setTokens([eel], 'map-1');
+    api.addToken.mockRejectedValueOnce({ response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message: 'This game system was updated while your change was being saved. Nothing was saved. Try again.' } } });
+    render(<TokenRoster />);
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Harbour eel' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(MAP_REFRESHED, 'warning'));
+    expect(refreshCurrentMap).toHaveBeenCalled();
+    expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), 'brine-and-bellows');
+    expect(showToast).toHaveBeenCalledTimes(1);
   });
 });

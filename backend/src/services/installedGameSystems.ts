@@ -12,14 +12,16 @@
  * every character and character template on the system to the new
  * definition in their transaction: each value it has no place for moves to
  * the sheet's record of values no longer on the sheet, and each the record
- * keeps that fits again comes back (services/retiredSheetValues.ts). One
- * is refused while a character or a character template is on the system if
- * it would let everyone read a part only the GM reads now, or if a sheet's
- * record would grow past its limit. One that would drop or refuse a value a
- * stored creature may hold in its stat block is refused while a creature
- * template, a token template or a token carries a stat block labelled with
- * the system, or a creature template's row names it (storedOnSystem).
- * A system something is on is removed only once the administrator confirms
+ * keeps that fits again comes back (services/retiredSheetValues.ts). Every
+ * creature template, token template and token whose stat block is labelled
+ * with the system is brought to it in the same transaction and the same
+ * time: the values the new definition takes stay, and the rest are written
+ * into the stat block's notes and further traits
+ * (services/storedCreatureValues.ts). A part only the GM read that the new
+ * definition opens to everyone keeps nothing of what was in it: each
+ * character's value of it moves to the record as the GM's. One is refused
+ * only while a character or a character template is on the system whose
+ * record would grow past its limit. A system something is on is removed only once the administrator confirms
  * with its id, and what is on it is converted first, in the removal's
  * transaction (services/gameSystemRemoval.ts): its sheets become Flexible
  * ones, its campaigns have no system and its creatures name none. Each
@@ -43,14 +45,15 @@
 
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { errorCode } from '../utils/errors';
+import { errorCode, lockWaitRanOut } from '../utils/errors';
 import { toJson } from '../utils/prisma-json';
-import { packageChanges, changesStoredCreatures, showsGmOnlyValues, type PackageChangeReport } from '../game-systems/packageChanges';
+import { packageChanges, changesStoredCreatures, type PackageChangeReport } from '../game-systems/packageChanges';
 import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
 import { NO_VALUES_MOVED, retireStoredSheets, type RetiredValueCounts, type SheetChange } from './retiredSheetValues';
+import { NO_CREATURE_VALUES_MOVED, moveStoredCreatureValues, type CreatureValueCounts, type CreaturesCarrying } from './storedCreatureValues';
 import { PACKAGE_DESCRIPTION_MAX, PACKAGE_LABEL_MAX, PACKAGE_MAX_AUTHORS, SHEET_ID_MAX, SHEET_NAME_MAX } from '../validators/game-systems/sheetLimits';
 import { cutText } from '../utils/cutText';
 import { reloadAfterChange } from './loadedGameSystems';
@@ -346,13 +349,15 @@ async function changeHoldingLock<T>(change: (tx: Db) => Promise<T>): Promise<T |
 }
 
 /**
- * What an update is held back by: the characters and character templates on
- * a system, the rows that hold a sheet of it; and the creatures kept with a
- * stat block labelled with it, wherever they are kept (creature templates,
- * those whose row names it among them, token templates and tokens), which
- * the table reads as its creatures (statBlockEntry in game-systems/registry.ts).
- * The creatures are counted only for an update that would change what one
- * stores, or whose changes cannot be worked out; null otherwise.
+ * What is on a system for an update: the characters and character
+ * templates, the rows that hold a sheet of it; and the creatures kept with
+ * a stat block labelled with it, wherever they are kept (creature
+ * templates, those whose row names it among them, token templates and
+ * tokens), which the table reads as its creatures (statBlockEntry in
+ * game-systems/registry.ts). The creatures are counted by the walk that
+ * brings them to the new version (services/storedCreatureValues.ts), only
+ * for an update that would change what one stores or whose changes cannot
+ * be worked out; null otherwise.
  */
 export interface StoredOnSystem {
   characters: number;
@@ -364,91 +369,12 @@ export interface StoredOnSystem {
 
 const NOT_COUNTED = { creatures: null, tokenTemplates: null, creatureTokens: null } as const;
 
-/** What is on the system, the creatures counted only when `changes` would alter what one stores (or is null). */
-async function storedOnSystem(db: Db, id: string, changes: PackageChangeReport | null): Promise<StoredOnSystem> {
-  const characters = await db.character.count({ where: { gameSystem: id } });
-  const characterTemplates = await db.characterTemplate.count({ where: { gameSystem: id } });
-  if (changes !== null && !changesStoredCreatures(changes)) return { characters, characterTemplates, ...NOT_COUNTED };
-  const labelled = { statBlock: { path: ['gameSystem'], equals: id } };
+/** The characters and character templates on the system. */
+async function sheetsOnSystem(db: Db, id: string): Promise<Pick<StoredOnSystem, 'characters' | 'characterTemplates'>> {
   return {
-    characters,
-    characterTemplates,
-    creatures: await db.creatureTemplate.count({ where: { OR: [{ gameSystem: id }, labelled] } }),
-    tokenTemplates: await db.tokenTemplate.count({ where: labelled }),
-    creatureTokens: await creatureTokenCount(db, id),
+    characters: await db.character.count({ where: { gameSystem: id } }),
+    characterTemplates: await db.characterTemplate.count({ where: { gameSystem: id } }),
   };
-}
-
-/**
- * How many tokens, on any map, carry a stat block labelled with the system.
- * A map's tokens are one JSONB list, so they are counted by the database and
- * never read into the server: a map whose list holds no such token is passed
- * over by a containment test, and only the lists that do are walked, each of
- * at most MAP_LIMITS.maxTokens tokens. Every map is looked at, since a
- * stat block stored before stat blocks were held to their campaign's own
- * package (services/statBlockInCampaign.ts) may name it in a campaign on
- * another system: the administrator's update pays for one pass over the maps' tokens, and only
- * when the update would change what a creature stores. An update holding
- * the system's lock gives up after its transaction's time (changeHoldingLock).
- */
-async function creatureTokenCount(db: Db, id: string): Promise<number> {
-  const labelled = JSON.stringify([{ statBlock: { gameSystem: id } }]);
-  const rows = await db.$queryRaw<{ count: bigint }[]>`
-    SELECT COALESCE(SUM(
-      (SELECT COUNT(*) FROM jsonb_array_elements(m."tokens") AS token WHERE token -> 'statBlock' ->> 'gameSystem' = ${id})
-    ), 0)::bigint AS count
-    FROM "Map" m
-    WHERE jsonb_typeof(m."tokens") = 'array'
-      AND m."tokens" @> ${labelled}::jsonb`;
-  return Number(rows[0]?.count ?? 0);
-}
-
-/** How many of the creatures an update is refused for the refusal names (CreaturePlace). */
-export const CREATURE_PLACES_LISTED = 20;
-
-/**
- * Where one of the creatures an update is refused for is kept: a creature
- * template, a token template or a token on a map, by its name, its
- * campaign by id and name (null for a creature of no campaign), and a
- * token's map by id and name (null for anything else).
- */
-export interface CreaturePlace {
-  kind: 'creature' | 'tokenTemplate' | 'token';
-  name: string;
-  campaign: { id: string; name: string } | null;
-  map: { id: string; name: string } | null;
-}
-
-/**
- * Where the first CREATURE_PLACES_LISTED of the creatures storedOnSystem
- * counts are: the creature templates, then the token templates, then the
- * tokens, each by campaign name; a map's tokens in their order on it.
- */
-async function creaturePlaces(db: Db, id: string): Promise<CreaturePlace[]> {
-  const labelled = { statBlock: { path: ['gameSystem'], equals: id } };
-  const order = [{ campaign: { name: 'asc' as const } }, { name: 'asc' as const }, { id: 'asc' as const }];
-  const select = { name: true, campaign: { select: { id: true, name: true } } } as const;
-  const creatures = await db.creatureTemplate.findMany({ where: { OR: [{ gameSystem: id }, labelled] }, select, orderBy: order, take: CREATURE_PLACES_LISTED });
-  const templates = await db.tokenTemplate.findMany({ where: labelled, select, orderBy: order, take: CREATURE_PLACES_LISTED - creatures.length });
-  const room = CREATURE_PLACES_LISTED - creatures.length - templates.length;
-  const containing = JSON.stringify([{ statBlock: { gameSystem: id } }]);
-  const tokens = room === 0 ? [] : await db.$queryRaw<{ name: unknown; campaignId: string; campaignName: string; mapId: string; mapName: string }[]>`
-    SELECT token.value ->> 'name' AS name, c."id" AS "campaignId", c."name" AS "campaignName", m."id" AS "mapId", m."name" AS "mapName"
-    FROM "Map" m
-    JOIN "Campaign" c ON c."id" = m."campaignId"
-    CROSS JOIN LATERAL jsonb_array_elements(m."tokens") WITH ORDINALITY AS token(value, at)
-    WHERE jsonb_typeof(m."tokens") = 'array'
-      AND m."tokens" @> ${containing}::jsonb
-      AND token.value -> 'statBlock' ->> 'gameSystem' = ${id}
-    ORDER BY c."name", m."name", m."id", token.at
-    LIMIT ${room}`;
-  return [
-    ...creatures.map((row): CreaturePlace => ({ kind: 'creature', name: row.name, campaign: row.campaign, map: null })),
-    ...templates.map((row): CreaturePlace => ({ kind: 'tokenTemplate', name: row.name, campaign: row.campaign, map: null })),
-    ...tokens.map((row): CreaturePlace => ({
-      kind: 'token', name: typeof row.name === 'string' ? row.name : '', campaign: { id: row.campaignId, name: row.campaignName }, map: { id: row.mapId, name: row.mapName },
-    })),
-  ];
 }
 
 /** What a file would change for an installed system of its id. `changes` is null when the installed package cannot be read. */
@@ -464,6 +390,8 @@ export interface InstalledComparison {
   creatureTokens: number | null;
   /** What the update would do to the values the characters and character templates on the system hold; null when the installed package cannot be read. */
   retiredValues: RetiredValueCounts | null;
+  /** What the update would do to the values the creatures, token templates and tokens on the system keep. */
+  creatureValues: CreatureValueCounts;
   /** Whether an update with this file would be refused as things stand. */
   updateRefused: boolean;
   /** Why it would be, as the refusal's message says; null when it would not. */
@@ -475,11 +403,10 @@ const NO_CHANGES = (): PackageChangeReport => ({
 });
 
 /**
- * Why an update is refused: it would let everyone read a part only the GM
- * reads now, alter what a creature stores, or move values into a sheet's
- * record past its limit.
+ * Why an update is refused: it would move values into a sheet's record past
+ * its limit. Nothing else a sheet or a creature holds refuses one.
  */
-export type UpdateRefusal = 'gmOnly' | 'creatures' | 'retiredFull';
+export type UpdateRefusal = 'retiredFull';
 
 /**
  * What an update is compared against: the report of what it changes, or,
@@ -489,23 +416,34 @@ export type UpdateRefusal = 'gmOnly' | 'creatures' | 'retiredFull';
 type Compared = { changes: PackageChangeReport } | { changes: null; openBefore: ReadonlySet<string> };
 
 /**
- * Why an update is held back while that much is on the system; null when
- * it is not. `retired` is what it does to the sheets' values, once worked
- * out. Where the installed package cannot be read, nothing compares the
- * two: every value nothing proves open leaves as the GM's
- * (retireForDefinition), so no part is opened to anyone, and a creature's
- * values are read by the new version as a creature saved during an update
- * is.
+ * Why an update is held back by what it does to the sheets' values
+ * (`retired`); null when it is not. A part the GM alone read that the new
+ * version opens holds nothing back: each value of it leaves as the GM's
+ * (retireForDefinition), and where the installed package cannot be read so
+ * does every value nothing proves open, so no part is opened to anyone.
  */
-function heldBack(compared: Compared, stored: StoredOnSystem, retired: RetiredValueCounts | null = null): UpdateRefusal | null {
-  const sheets = stored.characters + stored.characterTemplates > 0;
-  const creatures = (stored.creatures ?? 0) + (stored.tokenTemplates ?? 0) + (stored.creatureTokens ?? 0) > 0;
-  if (compared.changes !== null) {
-    if (sheets && showsGmOnlyValues(compared.changes)) return 'gmOnly';
-    if (creatures && changesStoredCreatures(compared.changes)) return 'creatures';
-  }
-  if (retired !== null && retired.overLimit > 0) return 'retiredFull';
-  return null;
+function heldBack(retired: RetiredValueCounts): UpdateRefusal | null {
+  return retired.overLimit > 0 ? 'retiredFull' : null;
+}
+
+/**
+ * Whether an update's walk goes over the creatures on the system: where it
+ * changes what a creature stores, or where the installed package cannot be
+ * read and nothing says it does not.
+ */
+const walksCreatures = (compared: Compared): boolean => compared.changes === null || changesStoredCreatures(compared.changes);
+
+/**
+ * What a change from the installed definition (`stored`, null where it
+ * cannot be read) to `next` does to the creatures on the system, writing
+ * each that changes when `write`: who carries it and what moves, or none
+ * counted where the change cannot alter what a creature stores.
+ */
+async function creaturesBrought(
+  db: Db, id: string, compared: Compared, change: SheetChange, write: boolean, pace: Pace,
+): Promise<{ carrying: CreaturesCarrying | typeof NOT_COUNTED; moved: CreatureValueCounts; campaigns: ReadonlySet<string> }> {
+  if (!walksCreatures(compared)) return { carrying: NOT_COUNTED, moved: NO_CREATURE_VALUES_MOVED(), campaigns: new Set() };
+  return moveStoredCreatureValues(db, id, { before: change.before, beforeVersion: change.beforeVersion, after: change.after, at: change.retiredAt }, write, pace);
 }
 
 /** What `next` is compared against for the installed row's stored definition. */
@@ -531,7 +469,7 @@ function sheetChange(row: { version: string | null }, stored: SystemPackage | nu
  * What a change from the installed definition to `next` does to the sheets
  * on the system, read only; none where nothing on the system holds a sheet.
  */
-async function retiredValuesOf(db: Db, id: string, change: SheetChange, onSystem: StoredOnSystem, pace: Pace): Promise<RetiredValueCounts> {
+async function retiredValuesOf(db: Db, id: string, change: SheetChange, onSystem: Pick<StoredOnSystem, 'characters' | 'characterTemplates'>, pace: Pace): Promise<RetiredValueCounts> {
   if (onSystem.characters + onSystem.characterTemplates === 0) return NO_VALUES_MOVED();
   return retireStoredSheets(db, id, change, false, pace);
 }
@@ -557,9 +495,9 @@ async function readingAsOfNow<T>(read: (tx: Db, pace: Pace) => Promise<T>): Prom
 /**
  * What installing `accepted` would meet: nothing of its id (null), a system
  * CozyVTT ships (`builtIn`), or an installed package and what the file would
- * change of it, worked out by going through every sheet on it as an update
- * would (readingAsOfNow); `timedOut` when that runs past its time. Writes
- * nothing.
+ * change of it, worked out by going through every sheet and creature on it
+ * as an update would, in one time (readingAsOfNow); `timedOut` when that
+ * runs past its time. Writes nothing.
  */
 export async function compareWithInstalled(accepted: AcceptedPackage): Promise<InstalledComparison | 'builtIn' | 'timedOut' | null> {
   const id = accepted.definition.id;
@@ -571,15 +509,23 @@ export async function compareWithInstalled(accepted: AcceptedPackage): Promise<I
     if (row === null) return null;
     if (row.builtIn) return 'builtIn';
     if (row.checksum === accepted.checksum) {
-      const onSystem = await storedOnSystem(tx, id, NO_CHANGES());
-      return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes: NO_CHANGES(), ...onSystem, retiredValues: NO_VALUES_MOVED(), updateRefused: false, refusal: null };
+      const sheets = await sheetsOnSystem(tx, id);
+      return {
+        version: row.version, checksum: row.checksum, enabled: row.enabled, changes: NO_CHANGES(), ...sheets, ...NOT_COUNTED,
+        retiredValues: NO_VALUES_MOVED(), creatureValues: NO_CREATURE_VALUES_MOVED(), updateRefused: false, refusal: null,
+      };
     }
     const stored = storedPackage(row.definition);
     const compared = comparedWith(row.definition, stored, accepted.definition);
-    const onSystem = await storedOnSystem(tx, id, compared.changes);
-    const retiredValues = await retiredValuesOf(tx, id, sheetChange(row, stored, compared, accepted.definition, new Date().toISOString()), onSystem, pace);
-    const refusal = heldBack(compared, onSystem, retiredValues);
-    return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes: compared.changes, ...onSystem, retiredValues, updateRefused: refusal !== null, refusal };
+    const sheets = await sheetsOnSystem(tx, id);
+    const change = sheetChange(row, stored, compared, accepted.definition, new Date().toISOString());
+    const retiredValues = await retiredValuesOf(tx, id, change, sheets, pace);
+    const creatures = await creaturesBrought(tx, id, compared, change, false, pace);
+    const refusal = heldBack(retiredValues);
+    return {
+      version: row.version, checksum: row.checksum, enabled: row.enabled, changes: compared.changes, ...sheets, ...creatures.carrying,
+      retiredValues, creatureValues: creatures.moved, updateRefused: refusal !== null, refusal,
+    };
   });
 }
 
@@ -650,15 +596,11 @@ export type UpdateOutcome =
   /** The transaction ran past its time (REPLACING_TRANSACTION); nothing it wrote was kept. */
   | { kind: 'timedOut' }
   /** The file is the package already installed; nothing was written. */
-  | ({ kind: 'unchanged'; row: GameSystemRow; changes: PackageChangeReport; retiredValues: RetiredValueCounts } & StoredOnSystem)
-  /**
-   * Something on the system holds the update back (heldBack), or the
-   * installed package cannot be compared. `creaturePlaces` says where the
-   * first of the creatures are when it is they that hold it back, and is
-   * empty otherwise.
-   */
-  | ({ kind: 'refused'; reason: UpdateRefusal; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts | null; creaturePlaces: CreaturePlace[] } & StoredOnSystem)
-  | ({ kind: 'updated'; row: GameSystemRow; previous: PackageVersion; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts } & StoredOnSystem);
+  | ({ kind: 'unchanged'; row: GameSystemRow; changes: PackageChangeReport; retiredValues: RetiredValueCounts; creatureValues: CreatureValueCounts } & StoredOnSystem)
+  /** Something on the system holds the update back (heldBack). */
+  | ({ kind: 'refused'; reason: UpdateRefusal; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts } & StoredOnSystem)
+  /** `touchedCampaigns`: the campaigns whose creatures, token templates or maps the change wrote, which its tables are told of beside the campaigns on the package. */
+  | ({ kind: 'updated'; row: GameSystemRow; previous: PackageVersion; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts; creatureValues: CreatureValueCounts; touchedCampaigns: string[] } & StoredOnSystem);
 
 /**
  * The longest the bundled nginx waits for an answer under /api/
@@ -764,19 +706,6 @@ async function boundLockWaits(tx: Db): Promise<void> {
   await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${REPLACING_LOCK_WAIT_MS}ms'`);
 }
 
-/** Whether `error` is the database's refusal of a lock wait that ran past lock_timeout (SQLSTATE 55P03). */
-function lockWaitRanOut(error: unknown): boolean {
-  const seen = new Set<unknown>();
-  const look = (value: unknown, depth: number): boolean => {
-    if (depth > 6 || typeof value !== 'object' || value === null || seen.has(value)) return false;
-    seen.add(value);
-    const fields = value as Record<string, unknown>;
-    if (fields.code === '55P03' || fields.originalCode === '55P03') return true;
-    if (typeof fields.message === 'string' && /\b55P03\b|lock timeout/i.test(fields.message)) return true;
-    return look(fields.meta, depth + 1) || look(fields.cause, depth + 1) || look(fields.driverAdapterError, depth + 1);
-  };
-  return look(error, 0);
-}
 
 /** Whether the database client ended a change for running past its time (P2028). Nothing it wrote was kept. */
 const ranOutOfTime = (error: unknown): boolean => errorCode(error) === 'P2028';
@@ -797,9 +726,9 @@ interface ReplacedRow {
 /**
  * Replaces the installed package of `id` with what `choose` takes from its
  * row, read under the row's lock, and keeps the replaced definition as the
- * previous one. Every character and character template on the system is
- * brought to the new definition in the same transaction, so either all of
- * it is kept or none.
+ * previous one. Every character and character template on the system, and
+ * every creature labelled with it, is brought to the new definition in the
+ * same transaction, so either all of it is kept or none.
  */
 async function replaceDefinition(id: string, choose: (row: ReplacedRow) => AcceptedPackage | RestoreRefusal): Promise<UpdateOutcome | RestoreRefusal> {
   const refused = await unlockable(id);
@@ -824,24 +753,25 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
       if (row.checksum === checksum) {
         const unchanged = await rowOf(tx, id, describedBy(definition, previousVersionOf(row.previousDefinition)));
         if (unchanged !== null) {
-          return { kind: 'unchanged', row: unchanged, changes: NO_CHANGES(), ...(await storedOnSystem(tx, id, NO_CHANGES())), retiredValues: NO_VALUES_MOVED() };
+          return {
+            kind: 'unchanged', row: unchanged, changes: NO_CHANGES(), ...(await sheetsOnSystem(tx, id)), ...NOT_COUNTED,
+            retiredValues: NO_VALUES_MOVED(), creatureValues: NO_CREATURE_VALUES_MOVED(),
+          };
         }
       }
       // An installed package that cannot be read is compared with nothing: each value the new one has no place for leaves under its key.
       const stored = storedPackage(row.definition);
       const compared = comparedWith(row.definition, stored, definition);
       const { changes } = compared;
-      const onSystem = await storedOnSystem(tx, id, changes);
-      const reason = heldBack(compared, onSystem);
-      if (reason !== null) {
-        const creaturePlacesFound = reason === 'creatures' ? await creaturePlaces(tx, id) : [];
-        return { kind: 'refused', reason, changes, ...onSystem, retiredValues: null, creaturePlaces: creaturePlacesFound };
+      const sheets = await sheetsOnSystem(tx, id);
+      const change = sheetChange(row, stored, compared, definition, retiredAt);
+      const retiredValues = await retireStoredSheets(tx, id, change, true, pace);
+      if (heldBack(retiredValues) === 'retiredFull') {
+        throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...sheets, ...NOT_COUNTED, retiredValues });
       }
-
-      const retiredValues = await retireStoredSheets(tx, id, sheetChange(row, stored, compared, definition, retiredAt), true, pace);
-      if (heldBack(compared, onSystem, retiredValues) === 'retiredFull') {
-        throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...onSystem, retiredValues, creaturePlaces: [] });
-      }
+      // The creatures after the sheets, on the same deadline: one change, one time.
+      const creatures = await creaturesBrought(tx, id, compared, change, true, pace);
+      const onSystem: StoredOnSystem = { ...sheets, ...creatures.carrying };
 
       await tx.installedGameSystem.update({
         where: { id },
@@ -856,7 +786,7 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
       // The definition replaced is the previous one now.
       const updated = await rowOf(tx, id, describedBy(definition, previousVersionOf(row.definition)));
       if (updated === null) throw new Error('The updated game system has no row');
-      return { kind: 'updated', row: updated, previous: { version: row.version, checksum: row.checksum }, changes, ...onSystem, retiredValues };
+      return { kind: 'updated', row: updated, previous: { version: row.version, checksum: row.checksum }, changes, ...onSystem, retiredValues, creatureValues: creatures.moved, touchedCampaigns: [...creatures.campaigns] };
     }, REPLACING_TRANSACTION);
     if (outcome.kind === 'updated') await reloadAfterChange(id);
     return outcome;
@@ -984,7 +914,7 @@ export type RemoveOutcome =
   | { kind: 'timedOut' }
   /** Nothing was on it. */
   | { kind: 'removed'; removed: PackageVersion }
-  | { kind: 'converted'; removed: PackageVersion; counts: RemovalCounts; campaigns: ConvertedCampaign[] };
+  | { kind: 'converted'; removed: PackageVersion; counts: RemovalCounts; campaigns: ConvertedCampaign[]; touchedCampaigns: string[] };
 
 /**
  * Removes a package. One nothing is on goes as it always has. One that
@@ -1013,9 +943,9 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
       const source = removalSource(row.definition);
       const record = conversionRecord(id, row, new Date());
       if (!convert) return { kind: 'inUse', counts: await countRemoval(tx, id, source, record, pace) };
-      const { counts, campaigns } = await convertForRemoval(tx, id, source, record, pace);
+      const { counts, campaigns, touched } = await convertForRemoval(tx, id, source, record, pace);
       await tx.installedGameSystem.delete({ where: { id } });
-      return { kind: 'converted', removed, counts, campaigns };
+      return { kind: 'converted', removed, counts, campaigns, touchedCampaigns: [...touched] };
     }, REPLACING_TRANSACTION);
     if (outcome.kind === 'removed' || outcome.kind === 'converted') await reloadAfterChange(id);
     return outcome;

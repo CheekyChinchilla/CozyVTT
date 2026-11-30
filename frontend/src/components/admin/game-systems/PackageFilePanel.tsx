@@ -9,7 +9,8 @@
  * and shows what it answers: the file's issues, or what the file holds and
  * its blank sheet, and for an installed id what the file would change on the
  * sheets already stored and how many of them would have values moved to, or
- * brought back from, their values no longer on the sheet (ChangesFromInstalled,
+ * brought back from, their values no longer on the sheet, and how many
+ * creatures would have values written into their notes (ChangesFromInstalled,
  * which a restore's preview shows too). Import or Update then sends the same bytes the
  * preview read, so what is installed is what was previewed. Every refusal
  * is shown as the server sent it, with the issues, change report and counts
@@ -24,13 +25,13 @@ import Button from '@/components/ui/Button';
 import { useToast } from '@/contexts/ToastContext';
 import { adminService } from '@/services/admin.service';
 import type {
-  AdminGameSystem, InstalledComparison, PackageChangeReport, PackagePreview as Preview, PackageSummary, RetiredValueCounts,
+  AdminGameSystem, CreatureValueCounts, InstalledComparison, PackageChangeReport, PackagePreview as Preview, PackageSummary, RetiredValueCounts,
 } from '@/types/adminGameSystems';
-import { readChangeReport, readCreaturesOnSystem, readIssues, readRefusal, readRetiredValues, type GameSystemRefusal } from './answers';
+import { readChangeReport, readCreatureValues, readCreaturesOnSystem, readIssues, readRefusal, readRetiredValues, type GameSystemRefusal } from './answers';
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
 import { PackagePreview } from './PackagePreview';
-import { OverLimitSheets, RefusalNotice, creaturesSentence, movedSentences, overLimitSentence, sheetsSentence } from './RefusalNotice';
+import { OverLimitSheets, RefusalNotice, creatureMovedSentences, creaturesSentence, movedSentences, overLimitSentence } from './RefusalNotice';
 
 export type PackageFileMode = { kind: 'import' } | { kind: 'update'; system: AdminGameSystem; name: string };
 
@@ -121,21 +122,36 @@ function Comparison({ summary, mode }: { summary: PackageSummary; mode: PackageF
  * What a new version would change for the installed package: the parts it
  * adds, takes away and changes, how many characters and templates would
  * have values moved to or brought back from their values no longer on the
- * sheet, and why the server would refuse it as things stand. A restore's
- * preview is the update back to the version it puts back (`restoring`).
+ * sheet, how many creatures would have values written into their notes,
+ * and why the server would refuse it as things stand. A restore's preview
+ * is the update back to the version it puts back (`restoring`), and always
+ * says that what an update wrote into creatures' notes stays there.
  */
 export function ChangesFromInstalled({ installed, version, restoring = false }: { installed: InstalledComparison; version: string; restoring?: boolean }) {
   const changes = readChangeReport(installed.changes);
   const moved = readRetiredValues(installed.retiredValues);
+  const creatures = readCreaturesOnSystem({ ...installed });
+  const creatureValues = readCreatureValues(installed.creatureValues);
+  // Parts only the GM read that this version opens, while characters may hold what the GM wrote there.
+  const gmOnlyOpened = changes !== null && installed.characters > 0 && changes.gmOnlyChanged.some((part) => !part.gmOnly);
   return (
     <section aria-label={restoring ? 'What restoring changes' : 'What this file changes'} className="space-y-2 text-xs">
       <p className="text-warm-gray wrap-anywhere">
         {`Installed: version ${installed.version ?? 'unknown'}. ${restoring ? 'Restoring' : 'This file'}: version ${version}.`}
       </p>
       {changes === null
-        ? <p className="text-stone-gray">The installed package cannot be read, so this file cannot be compared with it. Every value on a sheet that this version has no place for moves to Values no longer on the sheet, under its stored name.</p>
+        ? <p className="text-stone-gray">The installed package cannot be read, so this file cannot be compared with it. Every value on a sheet that this version has no place for moves to Values no longer on the sheet, under its stored name, and every value a creature keeps that this version has no place for is written into the creature&apos;s notes, under its stored name.</p>
         : <ChangeReport report={changes} />}
+      {gmOnlyOpened && (
+        <p className="text-stone-gray">Values characters hold in parts that only the GM could read until now move to Values no longer on the sheet, where only the GM sees them; those parts start empty for everyone.</p>
+      )}
       {moved !== null && movedSentences(moved).map((line) => <p key={line} className="text-stone-gray">{line}</p>)}
+      {creatures !== null && <p className="text-stone-gray">{creaturesSentence(creatures)}</p>}
+      {creatureValues !== null && creatureMovedSentences(creatureValues).map((line) => <p key={line} className="text-stone-gray">{line}</p>)}
+      {/* Any restore may meet values an update wrote into notes: a part given back, a bound widened back, a type put back. */}
+      {restoring && (
+        <p className="text-stone-gray">Values an earlier update wrote into the notes of creatures, token templates and tokens stay in their notes: a restore never takes them back out, and the parts they came from start empty. A GM copies back the values they want.</p>
+      )}
       {installed.updateRefused && (
         <p className="text-warning-ink">
           {`As things stand, the server would refuse this ${restoring ? 'restore' : 'update'}: ${heldBackBy(installed)}`}
@@ -146,14 +162,9 @@ export function ChangesFromInstalled({ installed, version, restoring = false }: 
   );
 }
 
-/** What the server would refuse an update for, by its reason: the sheets, the creatures, or the sheets' records past their limit. */
+/** What the server would refuse an update for: the sheets' records past their limit. */
 function heldBackBy(installed: InstalledComparison): string {
-  const creatures = readCreaturesOnSystem({ ...installed });
-  const sheets = sheetsSentence(installed);
-  const counted = creatures === null ? '' : creaturesSentence(creatures);
-  if (installed.refusal === 'creatures') return counted;
-  if (installed.refusal === 'retiredFull') return overLimitSentence(readRetiredValues(installed.retiredValues)?.overLimit ?? 0);
-  return sheets;
+  return overLimitSentence(readRetiredValues(installed.retiredValues)?.overLimit ?? 0);
 }
 
 export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; onChanged: (id: string) => void }) {
@@ -164,7 +175,7 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
   const [previewed, setPreviewed] = useState<Previewed | null>(null);
   const [busy, setBusy] = useState<'preview' | 'send' | null>(null);
   const [refusal, setRefusal] = useState<GameSystemRefusal | null>(null);
-  const [result, setResult] = useState<{ message: string; changes: PackageChangeReport | null; moved: RetiredValueCounts | null } | null>(null);
+  const [result, setResult] = useState<{ message: string; changes: PackageChangeReport | null; moved: RetiredValueCounts | null; creatureValues: CreatureValueCounts | null } | null>(null);
   /** Counts the files chosen, so an answer for one no longer chosen is not shown. */
   const choice = useRef(0);
 
@@ -208,7 +219,9 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
         onChanged(system.id);
       } else {
         const answer = await adminService.updateGameSystem(mode.system.id, previewed.file);
-        setResult({ message: answer.message, changes: readChangeReport(answer.changes), moved: readRetiredValues(answer.retiredValues) });
+        setResult({
+          message: answer.message, changes: readChangeReport(answer.changes), moved: readRetiredValues(answer.retiredValues), creatureValues: readCreatureValues(answer.creatureValues),
+        });
         setPreviewed(null);
         onChanged(mode.system.id);
       }
@@ -301,6 +314,7 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
             <p className="text-brand-ink">{result.message}</p>
             {result.changes !== null && <ChangeReport report={result.changes} />}
             {result.moved !== null && movedSentences(result.moved).map((line) => <p key={line}>{line}</p>)}
+            {result.creatureValues !== null && creatureMovedSentences(result.creatureValues).map((line) => <p key={line}>{line}</p>)}
           </div>
         )}
       </div>

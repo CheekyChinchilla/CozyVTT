@@ -345,6 +345,48 @@ describe('each kind of change moves the value it gives no place to the record, a
     expect(recordOf(result.sheet).gm_notes).toEqual({ label: "GM's notes", value: 'Owes more than she says.', version: '1.0.0', retiredAt: AT, type: 'longtext' });
   });
 
+  describe('a part only the GM read that the new version opens to everyone', () => {
+    /** Version 1.0.0 with the tools table the GM's too, beside the GM's notes. */
+    const gmTools = packageWith((pkg) => { part(pkg, 'tools').gmOnly = true; });
+    /** Version 2.0.0, with both open. */
+    const opened = packageWith((pkg) => { pkg.version = '2.0.0'; delete part(pkg, 'gm_notes').gmOnly; });
+
+    it('moves every value of it whole to the record as the GM\'s, though it fits, and the open part starts empty', () => {
+      const sheet = changed(FILLED, opened, gmTools);
+      expect(sheet).not.toHaveProperty('gm_notes');
+      expect(sheet).not.toHaveProperty('tools');
+      expect(recordOf(sheet).gm_notes).toEqual({
+        label: "GM's notes", value: 'Owes more than she says.', version: '1.0.0', retiredAt: AT, gmOnly: true, type: 'longtext',
+      });
+      expect(recordOf(sheet).tools).toMatchObject({ label: 'Tools', value: FILLED.tools, gmOnly: true, type: 'table' });
+      untouchedBut(FILLED, sheet, ['gm_notes', 'tools', 'retired']);
+      // Nobody but the GM is sent any of it.
+      expect(JSON.stringify(sheetWithoutGmOnlyRetired(sheet))).not.toMatch(/Owes more|Adze|Mallet/);
+    });
+
+    it('never brings the value back by itself into the open part, and brings it back once a later version makes the part the GM\'s again', () => {
+      const once = changed(FILLED, opened, gmTools);
+      const written = { ...once, gm_notes: 'A player writes here now.' };
+      const later = packageWith((pkg) => { pkg.version = '2.1.0'; delete part(pkg, 'gm_notes').gmOnly; part(pkg, 'motto').label = 'Saying'; });
+      expect(retire(once, later, opened)).toEqual({ kind: 'unchanged' });
+      expect(retire(written, later, opened)).toEqual({ kind: 'unchanged' });
+      const closedAgain = packageWith((pkg) => { pkg.version = '3.0.0'; part(pkg, 'tools').gmOnly = true; });
+      const back = changed(once, closedAgain, opened);
+      expect(back.gm_notes).toBe('Owes more than she says.');
+      expect(back.tools).toEqual(FILLED.tools);
+      expect(back).not.toHaveProperty('retired');
+    });
+
+    it('on a template, which holds no value of a part only the GM read, a value written while the part was open stays', () => {
+      const result = retireForDefinition({ sheet: structuredClone(FILLED), before: gmTools, after: opened, version: '1.0.0', retiredAt: AT, kind: 'characterTemplate' });
+      expect(result).toEqual({ kind: 'unchanged' });
+    });
+
+    it('a part made the GM\'s alone keeps its values, which only the GM is sent from then on', () => {
+      expect(retire(FILLED, gmTools, V1)).toEqual({ kind: 'unchanged' });
+    });
+  });
+
   it('a key no version names leaves under its own id', () => {
     const sheet = changed({ ...FILLED, crew: 'Six hands' }, V1);
     expect(recordOf(sheet).crew).toEqual({ label: 'crew', value: 'Six hands', version: '1.0.0', retiredAt: AT });

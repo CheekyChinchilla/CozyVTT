@@ -8090,6 +8090,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
   /api/campaigns/{campaignId}/maps/{id}/tokens/{tokenId}:
     put:
@@ -8283,6 +8285,10 @@ paths:
                   type: string
                   enum: [pog, top-down, full-art]
                   description: GM only.
+                systemChecksum:
+                  $ref: '#/components/schemas/StatBlockSystemChecksum'
+                drawnFrom:
+                  $ref: '#/components/schemas/StatBlockDrawnFrom'
                 statBlock:
                   type: object
                   nullable: true
@@ -8315,6 +8321,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
     delete:
       tags:
@@ -8445,6 +8453,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/GameSystemBusy'
 
   /api/campaigns/{campaignId}/maps/{id}/walls:
     parameters:
@@ -9366,6 +9376,10 @@ paths:
                   minLength: 1
                   maxLength: 200
                   description: Trimmed.
+                systemChecksum:
+                  $ref: '#/components/schemas/StatBlockSystemChecksum'
+                drawnFrom:
+                  $ref: '#/components/schemas/StatBlockDrawnFrom'
                 statBlock:
                   type: object
                   description: >
@@ -9462,6 +9476,8 @@ paths:
               example:
                 error: Forbidden
                 message: You do not have access to that image
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
   /api/campaigns/{campaignId}/creatures/{creatureId}:
     get:
@@ -9527,6 +9543,10 @@ paths:
                   minLength: 1
                   maxLength: 200
                   description: Trimmed.
+                systemChecksum:
+                  $ref: '#/components/schemas/StatBlockSystemChecksum'
+                drawnFrom:
+                  $ref: '#/components/schemas/StatBlockDrawnFrom'
                 statBlock:
                   type: object
                   description: >
@@ -9632,6 +9652,8 @@ paths:
               example:
                 error: Not Found
                 message: Creature template not found
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
     delete:
       tags: [Creatures]
@@ -9722,6 +9744,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
   /api/campaigns/{campaignId}/creatures/favorites/list:
     get:
@@ -10040,6 +10064,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
   /api/campaigns/{campaignId}/token-templates/{id}:
     parameters:
@@ -10135,6 +10161,8 @@ paths:
               example:
                 error: Not Found
                 message: Token template not found
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
     delete:
       tags: [Token Templates]
       summary: Delete token template
@@ -10217,6 +10245,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
   /api/campaigns/{campaignId}/token-templates/{id}/copy-to/{targetCampaignId}:
     post:
@@ -10282,6 +10312,8 @@ paths:
               example:
                 error: Not Found
                 message: Token template not found
+        '409':
+          $ref: '#/components/responses/StatBlockGameSystemChanged'
 
   # ============================================
   # CAMPAIGN EXPORT/IMPORT ENDPOINTS
@@ -12470,7 +12502,7 @@ paths:
                             nullable: true
                             description: Null when no package of this id is installed.
                             type: object
-                            required: [version, checksum, enabled, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues, updateRefused, refusal]
+                            required: [version, checksum, enabled, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues, creatureValues, updateRefused, refusal]
                             properties:
                               version:
                                 type: string
@@ -12509,13 +12541,15 @@ paths:
                                   - $ref: '#/components/schemas/GameSystemRetiredValueCounts'
                                 nullable: true
                                 description: What the update would do to the values of the characters and character templates on the system. Where the installed package cannot be read, every key a sheet holds that the file does not take moves, under its own name.
+                              creatureValues:
+                                $ref: '#/components/schemas/GameSystemCreatureValueCounts'
                               updateRefused:
                                 type: boolean
                                 description: Whether `PUT /api/admin/game-systems/{id}` with this file would answer 409 now.
                               refusal:
                                 type: string
                                 nullable: true
-                                enum: [gmOnly, creatures, retiredFull, null]
+                                enum: [retiredFull, null]
                                 description: Why it would, the message it would answer with; null when it would not.
         '400':
           description: >-
@@ -12535,9 +12569,9 @@ paths:
           description: >-
             Working out what the file would change for the sheets on the
             installed package ran past the 40 seconds a change is given
-            ("Working out what this would change for the characters and
-            character templates on this game system took longer than the
-            server allows. Nothing was changed.", with `heaviestAccounts`,
+            ("Working out what this would change for the characters,
+            character templates and creatures on this game system took longer
+            than the server allows. Nothing was changed.", with `heaviestAccounts`,
             GameSystemHeavyAccount); or the file's id is that
             of a system CozyVTT ships, which the reader refuses, so that is
             not expected.
@@ -12579,9 +12613,9 @@ paths:
           `confirmId` not finished in its time is answered 409 (see its
           answers); an update or restore not finished in 40 seconds (after
           up to 5 seconds' wait for a connection) is answered 409 "Bringing
-          the characters and character templates on this game system to
-          this version took longer than the server allows. Nothing was
-          changed." An update, a restore and a removal with `confirmId`
+          the characters, character templates and creatures on this game
+          system to this version took longer than the server allows.
+          Nothing was changed." An update, a restore and a removal with `confirmId`
           wait at most 5 seconds in any one statement for a row or a map
           something else holds, and a longer wait ends them as something
           being saved does.
@@ -12615,33 +12649,35 @@ paths:
         as stored, and a sheet with nothing to move is not written.
         `retiredValues` counts the sheets with values moved and brought
         back. One sheet that cannot be written leaves everything as it was
-        (500). While any character or character template is on the system,
-        an update that lets everyone read a part only the GM reads now
-        (`gmOnlyChanged` with `gmOnly: false`), which would show players
-        what a GM wrote there, is refused: 409 "This update lets everyone
-        read parts of the sheet that only the GM reads now, and characters
-        or character templates on this game system may hold text there.
-        Nothing was changed." A part that becomes the GM's alone is reported
-        and goes through. So is an update that would grow a sheet's record
-        past 1 MB of JSON text: 409 "This update would move values from
+        (500). A part only the GM read that the update opens to everyone
+        (`gmOnlyChanged` with `gmOnly: false`) starts empty: each
+        character's value of it moves whole to `retired` with `gmOnly:
+        true`, even where it fits, so players are never sent what a GM wrote
+        there; a character template's value stays. A part that becomes the
+        GM's alone is reported and keeps its values. An update that would
+        grow a sheet's record past 1 MB of JSON text is refused: 409 "This update would move values from
         characters or character templates on this game system into their
         values no longer on the sheet, and some of them already keep as many
         there as a sheet can. Nothing was changed." The parts of a creature
-        are held the same way, in `changes.creatures`, while a stat block
-        labelled with the system is kept anywhere: a creature template whose
-        row or stat block names it (`creatures`), a token template
-        (`tokenTemplates`) or a token on any map (`creatureTokens`), counted
-        only when the file removes or changes a creature part (null
-        otherwise): 409 "This update takes away or changes parts of a
-        creature that creatures, token templates or tokens with this game
-        system's stat blocks may hold values for. Nothing was changed."
-        Campaigns hold no sheet and no creature, and do not hold an update
-        back. The file already
+        are reported in `changes.creatures`. Where the file removes or
+        changes one, or the installed package cannot be read, every stat
+        block labelled with the system is brought to the new version in the
+        same transaction and time: a creature template whose row or stat
+        block names it (`creatures`), a token template (`tokenTemplates`)
+        and a token on any map (`creatureTokens`), counted then and null
+        otherwise. Each keeps the `values` the new version takes; each
+        value, cell or row it has no place for is written after its `notes`
+        under the replaced version's labels, past them into further
+        `traits`, and `creatureValues` counts those written and cut. Nothing
+        a creature holds refuses an update. Campaigns hold no sheet and no
+        creature, and do not hold an update back. The file already
         installed is answered 200 with "This is the package already
         installed. Nothing was changed." A system CozyVTT ships is answered
         409. Logged to SystemLog with the id, both versions, both
-        checksums and the counts of `retiredValues` (`charactersMoved`,
-        `charactersBack`, `templatesMoved`, `templatesBack`).
+        checksums, the counts of `retiredValues` (`charactersMoved`,
+        `charactersBack`, `templatesMoved`, `templatesBack`) and of
+        `creatureValues` (`creaturesMoved`, `tokenTemplatesMoved`,
+        `tokensMoved`, `creatureValuesCut`).
       security:
         - cookieAuth: []
       requestBody:
@@ -13086,9 +13122,9 @@ paths:
             cannot be read ("The earlier version kept for this game system
             cannot be read, so it cannot be restored. Nothing was changed."),
             working out what restoring it would change ran past its 40
-            seconds ("Working out what this would change for the characters
-            and character templates on this game system took longer than the
-            server allows. Nothing was changed."), or the system is one
+            seconds ("Working out what this would change for the characters,
+            character templates and creatures on this game system took longer
+            than the server allows. Nothing was changed."), or the system is one
             CozyVTT ships ("This game system is part of CozyVTT and cannot
             be changed or removed.").
           content:
@@ -15383,6 +15419,36 @@ components:
           default: false
           description: The GM has hidden what this token is. GM only on write; players who do not control it receive it masked (see the schema description).
 
+    StatBlockSystemChecksum:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+      description: >-
+        The `checksum` `GET /api/game-systems` lists the campaign's installed
+        game system package by, for the definition the stat block was drawn
+        with. Optional, and never stored. Where `statBlock` is labelled with
+        the campaign's package and this is not the package's checksum now, as
+        after an administrator updated it, the request answers 409
+        `GAME_SYSTEM_CHANGED` and writes nothing. Whatever it names, a stat
+        block of the package is answered the same where the write would lose
+        a value: one under a key, table column or fixed row the package has
+        no part for; or, over a stored stat block of the package, unless
+        `drawnFrom` is the stored one's fingerprint, a value it holds that
+        the request leaves out, the lines an update wrote after its notes,
+        or a trait named "Values (part N)". Anything but 64 lowercase hex
+        digits answers 400 where the stat block sent is labelled with the
+        campaign's package. Not read, and taken as nothing, for a stat block
+        of a system CozyVTT ships, or of none.
+    StatBlockDrawnFrom:
+      type: string
+      pattern: '^[0-9a-f]{14}$'
+      description: >-
+        The fingerprint of the stat block as the editor took it, worked out
+        by `utils/rules/statBlockFingerprint.ts` (the same file in both
+        projects): a hash of the stat block's JSON with every object's keys
+        in order. Optional, and never stored. A save drawn from the stat
+        block as stored now may leave out what it holds (see
+        StatBlockSystemChecksum); anything but 14 lowercase hex digits
+        answers 400 where it is read, as StatBlockSystemChecksum is.
     TokenInput:
       type: object
       description: >
@@ -15519,6 +15585,10 @@ components:
         initiative:
           type: number
           nullable: true
+        systemChecksum:
+          $ref: '#/components/schemas/StatBlockSystemChecksum'
+        drawnFrom:
+          $ref: '#/components/schemas/StatBlockDrawnFrom'
         statBlock:
           type: object
           nullable: true
@@ -15830,6 +15900,10 @@ components:
         showHpBar:
           type: boolean
           default: false
+        systemChecksum:
+          $ref: '#/components/schemas/StatBlockSystemChecksum'
+        drawnFrom:
+          $ref: '#/components/schemas/StatBlockDrawnFrom'
         statBlock:
           type: object
           nullable: true
@@ -16654,7 +16728,7 @@ components:
     GameSystemReplaced:
       type: object
       description: What an update or a restore answers once it is made, or for the package already installed.
-      required: [message, system, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues]
+      required: [message, system, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues, creatureValues]
       properties:
         message:
           type: string
@@ -16678,6 +16752,39 @@ components:
           nullable: true
         retiredValues:
           $ref: '#/components/schemas/GameSystemRetiredValueCounts'
+        creatureValues:
+          $ref: '#/components/schemas/GameSystemCreatureValueCounts'
+
+    GameSystemCreatureValueMoves:
+      type: object
+      required: [moved, cut]
+      properties:
+        moved:
+          type: integer
+          description: How many had values the new version has no place for written into their notes and traits.
+        cut:
+          type: integer
+          description: Of those, how many could not hold all of it within 50 traits and 64 KB, the rest cut.
+
+    GameSystemCreatureValueCounts:
+      type: object
+      description: >-
+        What an update or a restore does to the values the creature templates,
+        token templates and tokens labelled with the system keep. Each keeps
+        the `values` the new version takes; each value, cell or row it has no
+        place for is taken out of `values` and written after the stat block's
+        `notes`, under the replaced version's labels (by stored key where the
+        installed package cannot be read), and past them into further `traits`
+        named "Values (part 2)" and on. All `0` when the new version changes
+        nothing a creature stores.
+      required: [creatures, tokenTemplates, tokens]
+      properties:
+        creatures:
+          $ref: '#/components/schemas/GameSystemCreatureValueMoves'
+        tokenTemplates:
+          $ref: '#/components/schemas/GameSystemCreatureValueMoves'
+        tokens:
+          $ref: '#/components/schemas/GameSystemCreatureValueMoves'
 
   responses:
     GameSystemReplacementRefused:
@@ -16685,22 +16792,12 @@ components:
         An update or a restore was not made. Something on the system holds
         it back, each with `changes`, `characters`, `characterTemplates`,
         `creatures`, `tokenTemplates`, `creatureTokens` and `retiredValues`
-        (`retiredValues` null unless the record's limit holds it back; the
-        three creature counts null unless the new version changes what a
-        creature stores): sheets are on the system and it would let
-        everyone read a part only the GM reads now ("This update lets
-        everyone read parts of the sheet that only the GM reads now, and
-        characters or character templates on this game system may hold text
-        there. Nothing was changed."), or would grow a sheet's `retired`
+        (the three creature counts null): it would grow a sheet's `retired`
         record past its limit ("This update would move values from
         characters or character templates on this game system into their
         values no longer on the sheet, and some of them already keep as many
-        there as a sheet can. Nothing was changed."); creatures are on it
-        and it would alter what they hold ("This update takes away or
-        changes parts of a creature that creatures, token templates or
-        tokens with this game system's stat blocks may hold values for.
-        Nothing was changed.", with `creaturePlaces`, where the first 20 of
-        them are). Where the installed package cannot be read, `changes` is
+        there as a sheet can. Nothing was changed."). Nothing a creature
+        holds, and no part it opens to everyone, refuses an update. Where the installed package cannot be read, `changes` is
         null and only the record's limit applies: every value whose part the
         stored definition does not prove open moves to the record as the
         GM's. Or, with no other field: the system is one
@@ -16747,52 +16844,17 @@ components:
                 description: Sent with the timeout alone, when they could be counted.
                 items:
                   $ref: '#/components/schemas/GameSystemHeavyAccount'
-              creaturePlaces:
-                type: array
-                maxItems: 20
-                description: >-
-                  Sent with the creature parts' refusal alone: the first 20
-                  of the creature templates, token templates and tokens
-                  counted, in that order.
-                items:
-                  type: object
-                  required: [kind, name, campaign, map]
-                  properties:
-                    kind:
-                      type: string
-                      enum: [creature, tokenTemplate, token]
-                    name:
-                      type: string
-                    campaign:
-                      type: object
-                      nullable: true
-                      description: Null for a creature template of no campaign.
-                      required: [id, name]
-                      properties:
-                        id:
-                          type: string
-                        name:
-                          type: string
-                    map:
-                      type: object
-                      nullable: true
-                      description: A token's map; null for a creature template or token template.
-                      required: [id, name]
-                      properties:
-                        id:
-                          type: string
-                        name:
-                          type: string
           example:
             error: Conflict
-            message: This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.
+            message: This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.
             changes:
               added: []
-              removed: []
+              removed:
+                - id: debts
+                  type: longtext
+                  stored: true
               changed: []
-              gmOnlyChanged:
-                - id: gm_notes
-                  gmOnly: false
+              gmOnlyChanged: []
               creatures:
                 added: []
                 removed: []
@@ -16802,7 +16864,21 @@ components:
             creatures: null
             tokenTemplates: null
             creatureTokens: null
-            retiredValues: null
+            retiredValues:
+              characters:
+                moved: 3
+                back: 0
+              characterTemplates:
+                moved: 0
+                back: 0
+              overLimit: 1
+              overLimitSheets:
+                - kind: character
+                  id: 3f2c1e9a-8b7d-4c6e-9f10-2a3b4c5d6e7f
+                  name: Maren Tolk
+                  owner:
+                    displayName: Ines
+                    email: ines@example.com
 
     GameSystemPackageBusy:
       description: Another game system package of the same administrator is still being read.
@@ -17003,6 +17079,46 @@ components:
             code: GAME_SYSTEM_CHANGED
             message: This game system was updated while your change was being saved. Nothing was saved. Try again.
 
+    GameSystemBusy:
+      description: >-
+        Conflict - A change of the campaign's installed game system package
+        being made held the write back for more than a few seconds, or the
+        database ended its wait as a deadlock. Nothing was written; send it
+        again in a moment.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Conflict
+            message: Something on this game system is being saved right now. Nothing was changed. Try again in a moment.
+    StatBlockGameSystemChanged:
+      description: >-
+        Conflict - The stat block is labelled with the campaign's installed
+        game system package, and was drawn with a definition the package no
+        longer has (`systemChecksum`), would lose a value the request does
+        not carry (see StatBlockSystemChecksum), or an administrator updated
+        or restored the package while the request was being saved
+        (`code: GAME_SYSTEM_CHANGED`): read the stat block again as it is
+        stored now, and make the change on it. Or a change of the package
+        being made held the write back for more than a few seconds, or the
+        database ended its wait as a deadlock (no `code`, "Something on this
+        game system is being saved right now. Nothing was changed. Try again
+        in a moment."): send it again in a moment. Nothing was written.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [GAME_SYSTEM_CHANGED]
+          example:
+            error: Conflict
+            code: GAME_SYSTEM_CHANGED
+            message: This game system was updated while your change was being saved. Nothing was saved. Try again.
     ServerError:
       description: Internal Server Error - Something went wrong on the server.
       content:

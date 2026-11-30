@@ -52,6 +52,7 @@ import { FieldEditCard } from '@/components/character-sheets/package/fields/Fiel
 import { PackageNumberInput, numberBoundsText } from '@/components/character-sheets/package/PackageNumberInput';
 import { BOX } from '@/components/character-sheets/package/editorBoxes';
 import type { PackageCreatureEntry } from './creatureModel';
+import { unnamedLists } from './PackageStatBlockView';
 
 interface PackageStatBlockEditorProps {
   statBlock: NpcStatBlock;
@@ -256,6 +257,10 @@ export default function PackageStatBlockEditor({ statBlock, onChange, entry }: P
           items={listOf(ownKeys(statBlock).get(text.list))}
           onChange={(next) => changeList(text.list, next)}
         />
+      ))}
+      {/* A list the package does not name that holds entries all the same, such as values an update wrote past the notes. */}
+      {unnamedLists(creatures.texts, statBlock).map(([list, title]) => (
+        <ListEditor key={list} title={title} items={listOf(ownKeys(statBlock).get(list))} onChange={(next) => changeList(list, next)} />
       ))}
 
       <SectionFrame title="Notes" gmOnly={false}>

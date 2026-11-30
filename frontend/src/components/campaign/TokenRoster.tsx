@@ -28,6 +28,7 @@ import { TokenType } from '@/types';
 import { tokenCopyRequest, clampTokenPosition, copyController } from '@/utils/tokenCopy';
 import { apiErrorMessage } from '@/utils/errors';
 import RemoveTokenDialog from './RemoveTokenDialog';
+import { MAP_REFRESHED, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
 
 // ============================================
 // Props
@@ -65,7 +66,7 @@ interface TokenRowProps {
 }
 
 function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
-  const { campaign, viewedMap } = useCampaign();
+  const { campaign, viewedMap, refreshCurrentMap } = useCampaign();
   const memberships = campaign?.memberships;
   const { showToast } = useToast();
   const [isDeleting, setIsDeleting] = useState(false);
@@ -96,13 +97,18 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
       });
       useGameStore.getState().addToken(result.token, mapId);
     } catch (err) {
+      // Copied as the table held it before an update of the game system: the map is read again, as the update left it.
+      if (await readAgainAfterUpdate(err, token.statBlock?.gameSystem, refreshCurrentMap)) {
+        showToast(MAP_REFRESHED, 'warning');
+        return;
+      }
       // A copy is a new token, so an older one whose fields predate validation
       // is refused: say which, so the GM can fix it in Edit Token.
       showToast(apiErrorMessage(err) || 'Failed to duplicate the token', 'error');
     } finally {
       setIsDuplicating(false);
     }
-  }, [token, campaignId, mapId, viewedMap, showToast, memberships]);
+  }, [token, campaignId, mapId, viewedMap, showToast, memberships, refreshCurrentMap]);
 
   const handleToggleVisible = useCallback(async () => {
     try {

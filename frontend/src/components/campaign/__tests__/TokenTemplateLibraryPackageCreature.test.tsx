@@ -1,11 +1,16 @@
 /**
  * A token template of a creature of an installed game system package, in a
  * campaign on that package: placed with its values on the token, and its
- * stat block edited in the package's own editor and saved with them.
+ * stat block edited in the package's own editor and saved with them, and
+ * with the definition it was drawn with. A save the server refuses because
+ * an update replaced that definition reads the template again and lists
+ * what the GM had changed. One placed from a list read before an update is
+ * refused the same way, and the list is read again so it can be placed as
+ * the update left it.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { waitForDialogFocus } from '@/test/dialogFocus';
 import { TokenType, TokenDisposition, type NpcStatBlock, type TokenTemplate } from '@/types';
@@ -18,18 +23,22 @@ vi.mock('@/contexts/CampaignContext', () => ({
 }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: null }) }));
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
-vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }) }));
+const refetchGameSystems = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }), refetchGameSystems }));
 
 const api = vi.hoisted(() => ({
   listTokenTemplates: vi.fn(),
   listCampaigns: vi.fn(),
   addToken: vi.fn(),
   updateTokenTemplate: vi.fn(),
+  getTokenTemplate: vi.fn(),
   storedAssetSrc: (s: string) => s,
 }));
 vi.mock('@/services/api', () => ({ api, default: api }));
 
 import TokenTemplateLibrary from '../TokenTemplateLibrary';
+import { LIST_REFRESHED, STAT_BLOCK_RELOADED } from '../npc-stat-blocks/statBlockReload';
+import { statBlockFingerprint } from '@/utils/rules/statBlockFingerprint';
 
 const eelBlock: NpcStatBlock = {
   gameSystem: EXAMPLE_ID, ac: 0, speed: '', hpMax: 11,
@@ -44,6 +53,13 @@ const eel: TokenTemplate = {
   createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
 };
 
+/** The checksum the list names the example by once an update replaced it, and the list and definition the page then holds. */
+const UPDATED_CHECKSUM = 'b'.repeat(64);
+function updatedVersionListed(): void {
+  holdListedSystems([exampleRow({ checksum: UPDATED_CHECKSUM })]);
+  holdDefinition(EXAMPLE_ID, UPDATED_CHECKSUM, examplePackage());
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   clearInstalledSystems();
@@ -54,7 +70,11 @@ beforeEach(() => {
   api.addToken.mockImplementation(async (_c: string, _m: string, data: object) => ({ message: 'ok', token: { id: 'token-1', ...data } }));
   api.updateTokenTemplate.mockImplementation(async (_c: string, id: string, data: object) => ({ ...eel, id, ...data }));
 });
-afterEach(() => clearInstalledSystems());
+// Unmounted first: a stat block still drawn would ask for the definition the store no longer holds.
+afterEach(() => {
+  cleanup();
+  clearInstalledSystems();
+});
 
 async function expand() {
   render(<TokenTemplateLibrary isOpen onClose={() => {}} />);
@@ -82,5 +102,52 @@ describe('a package creature\'s token template', () => {
     await waitFor(() => expect(api.updateTokenTemplate).toHaveBeenCalled());
     const sent = api.updateTokenTemplate.mock.calls[0][2] as { statBlock: NpcStatBlock };
     expect(sent.statBlock).toMatchObject({ gameSystem: EXAMPLE_ID, values: { grit: 70, knack: 40, nerve: 50 } });
+    expect(api.updateTokenTemplate.mock.calls[0][3]).toEqual({ systemChecksum: EXAMPLE_CHECKSUM, drawnFrom: statBlockFingerprint(eelBlock) });
+  });
+
+  it('is read again when an update replaced the definition it was drawn with, and what was changed is listed', async () => {
+    const asUpdated: NpcStatBlock = { ...eelBlock, values: { grit: 60, knack: 40 }, notes: 'Nerve: 50' };
+    api.updateTokenTemplate.mockRejectedValueOnce({ response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message: 'The game system was updated.' } } });
+    api.getTokenTemplate.mockResolvedValue({ ...eel, statBlock: asUpdated });
+    refetchGameSystems.mockImplementation(async () => { updatedVersionListed(); });
+    await expand();
+    await userEvent.click(screen.getByTitle('Edit template'));
+    await userEvent.click(screen.getByRole('button', { name: /Stat Block/ }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Grit' }), { target: { value: '70' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    expect(await screen.findByText(STAT_BLOCK_RELOADED)).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Your unsaved changes' }).textContent).toBe('Grit: 70');
+    expect(api.getTokenTemplate).toHaveBeenCalledWith('campaign-1', 'template-1');
+    expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
+    await waitFor(() => expect(screen.getByRole('spinbutton', { name: 'Grit' })).toHaveProperty('value', '60'));
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveProperty('value', 'Nerve: 50');
+
+    // Saved again, it is the stat block as stored now.
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Grit' }), { target: { value: '71' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(api.updateTokenTemplate).toHaveBeenCalledTimes(2));
+    expect(api.updateTokenTemplate.mock.calls[1][2]).toMatchObject({ statBlock: { gameSystem: EXAMPLE_ID, notes: 'Nerve: 50', values: { grit: 71, knack: 40 } } });
+    // Named by the version the list gave when the stat block was read again.
+    expect(api.updateTokenTemplate.mock.calls[1][3]).toEqual({ systemChecksum: UPDATED_CHECKSUM, drawnFrom: statBlockFingerprint(asUpdated) });
+  });
+
+  it('placed from a list read before an update, reads the list and the game systems again, says so, and is placed as the update left it', async () => {
+    const asUpdated: NpcStatBlock = { ...eelBlock, values: { grit: 60, knack: 40 }, notes: 'Nerve: 50' };
+    api.addToken.mockRejectedValueOnce({ response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message: 'This game system was updated while your change was being saved. Nothing was saved. Try again.' } } });
+    api.listTokenTemplates
+      .mockResolvedValueOnce({ templates: [eel], total: 1, limit: 100, offset: 0 })
+      .mockResolvedValue({ templates: [{ ...eel, statBlock: asUpdated }], total: 1, limit: 100, offset: 0 });
+    await expand();
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+
+    expect(await screen.findByText(LIST_REFRESHED)).toBeTruthy();
+    expect(api.listTokenTemplates).toHaveBeenCalledTimes(2);
+    expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
+    expect(screen.queryByText(/Nothing was saved/)).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
+    expect((api.addToken.mock.calls[1][2] as { statBlock: NpcStatBlock }).statBlock).toEqual(asUpdated);
   });
 });

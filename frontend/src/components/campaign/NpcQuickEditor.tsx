@@ -36,7 +36,11 @@ import { tokenControllerStanding } from '@/utils/tokenCopy';
 import { creatureTemporaryHpShown } from '@/utils/temporaryHp';
 import api from '@/services/api';
 import { useGameStore } from '@/stores/gameStore';
-import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset } from '@/types';
+import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset, GameSystemChangedBroadcast } from '@/types';
+import { queryClient } from '@/lib/queryClient';
+import { refetchGameSystems } from '@/hooks/queries';
+import { isGameSystemChanged } from '@/utils/staleCharacter';
+import { StatBlockReloaded, drawnFields, statBlockDrawnWith, unsavedStatBlockLines } from './npc-stat-blocks/statBlockReload';
 import { TokenType, TokenDisposition, AssetType, AssetScope } from '@/types';
 import { StatBlockViewer, StatBlockEditor } from './npc-stat-blocks';
 import { blankStatBlock } from './npc-stat-blocks/creatureModel';
@@ -52,6 +56,9 @@ import { extractAssetId } from '@/utils/assetUrl';
 
 /** How long typing in the stat block pauses before it is saved. */
 const STAT_BLOCK_SAVE_DELAY_MS = 750;
+
+/** What the editor says when a change to the game system drops a stat block change still waiting to be saved. */
+export const STAT_BLOCK_CHANGE_DROPPED = 'The game system was changed while you were editing this stat block, so your last change was not saved. It now shows the stat block as the change left it: check your change there.';
 
 // ============================================
 // Constants
@@ -144,7 +151,7 @@ function getEffectiveType(token: Token): TokenType {
 // ============================================
 
 export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTokenUpdate }: NpcQuickEditorProps) {
-  const { campaign, viewedMap, isPreparing } = useCampaign();
+  const { campaign, viewedMap, isPreparing, refreshCurrentMap } = useCampaign();
   const { showToast } = useToast();
   const { socket } = useWebSocket();
   const tableRoll = useTableRoll(socket);
@@ -220,6 +227,9 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   // below); otherwise the table's.
   const [statBlockDraft, setStatBlockDraft] = useState<{ value: NpcStatBlock | null } | null>(null);
   const statBlock = statBlockDraft ? statBlockDraft.value : ((current.statBlock as NpcStatBlock | null | undefined) ?? null);
+  // The stat block as the table holds it, for the first edit of a run to start from.
+  const tableStatBlock = useRef<NpcStatBlock | null>(null);
+  tableStatBlock.current = (current.statBlock as NpcStatBlock | null | undefined) ?? null;
   const [editingStatBlock, setEditingStatBlock] = useState(false);
   const [showCreateStatBlock, setShowCreateStatBlock] = useState(false);
 
@@ -239,16 +249,46 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const tokenType = getEffectiveType(current);
   const isNpc = tokenType === TokenType.NPC;
 
+  // ── Stat block edits ──
+  // See the stat block saves below. Declared here, as a save refused for
+  // being drawn on an earlier version of the game system ends them.
+  type PendingStatBlock = { statBlock: NpcStatBlock; opened: NpcStatBlock | null; drawnWith: string | undefined; edit: number };
+  const pendingStatBlock = useRef<PendingStatBlock | null>(null);
+  const statBlockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statBlockSaves = useRef<Promise<void>>(Promise.resolve());
+  // Counts stat block edits, so a save knows whether another came after it.
+  const statBlockEdits = useRef(0);
+  // The stat block a run of edits began from, as the table held it, and the definition it was drawn with.
+  const draftBase = useRef<{ opened: NpcStatBlock | null; drawnWith: string | undefined } | null>(null);
+  // What the GM had typed when a save was refused, or a waiting change dropped, for an update of the game system, to copy back; kept until dismissed.
+  const [reloadedLines, setReloadedLines] = useState<string[] | null>(null);
+
   // ── Generic update helper ──
   // Answers whether the change was stored, so a control that showed it at
-  // once can put itself back when it was not.
-  const saveUpdate = useCallback(async (changes: UpdateTokenRequest): Promise<boolean> => {
+  // once can put itself back when it was not. A stat block save drawn on a
+  // version of the game system an update has replaced is answered 409
+  // GAME_SYSTEM_CHANGED: the editor reads the game systems and the map
+  // again, shows the stat block as stored now, and lists what the GM had
+  // changed (statBlockReload.tsx).
+  const saveUpdate = useCallback(async (changes: UpdateTokenRequest, opened?: NpcStatBlock | null): Promise<boolean> => {
     try {
       const result = await api.updateToken(campaignId, mapId, token.id, changes);
       // The GM, the only one this editor opens for, always gets the token back.
       if (result.token) onTokenUpdate(result.token);
       return true;
     } catch (err) {
+      if (changes.statBlock !== undefined && isGameSystemChanged(err)) {
+        if (statBlockTimer.current) clearTimeout(statBlockTimer.current);
+        statBlockTimer.current = null;
+        pendingStatBlock.current = null;
+        statBlockEdits.current += 1;
+        draftBase.current = null;
+        setStatBlockDraft(null);
+        setReloadedLines(unsavedStatBlockLines(opened ?? null, changes.statBlock));
+        void refetchGameSystems(queryClient, changes.statBlock?.gameSystem ?? null);
+        void refreshCurrentMap();
+        return false;
+      }
       // Say why, or the edit stays in the field looking saved. A token from
       // an earlier release can hold more than the server now accepts (notes
       // past 5,000 characters, a name past 200), and the reason names the field.
@@ -256,7 +296,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       showToast(apiErrorMessage(err) || 'Could not save that change to the token', 'error');
       return false;
     }
-  }, [campaignId, mapId, token.id, onTokenUpdate, showToast]);
+  }, [campaignId, mapId, token.id, onTokenUpdate, showToast, refreshCurrentMap]);
 
   // ── HP adjustment ──
   // Each quick control shows its change at once and goes back to what it was
@@ -307,12 +347,6 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   //
   // The typed stat block is the GM's until the last edit made is stored;
   // then the table's again, so a change from elsewhere shows.
-  const pendingStatBlock = useRef<{ statBlock: NpcStatBlock; save: typeof saveUpdate; edit: number } | null>(null);
-  const statBlockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const statBlockSaves = useRef<Promise<void>>(Promise.resolve());
-  // Counts stat block edits, so a save knows whether another came after it.
-  const statBlockEdits = useRef(0);
-
   const flushStatBlock = useCallback(() => {
     if (statBlockTimer.current) clearTimeout(statBlockTimer.current);
     statBlockTimer.current = null;
@@ -322,10 +356,13 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     // Typed text stays in the fields when a save is refused, with the reason
     // shown, so it can be put right and saved again.
     statBlockSaves.current = statBlockSaves.current.then(async () => {
-      const stored = await pending.save({ statBlock: pending.statBlock });
-      if (stored && statBlockEdits.current === pending.edit) setStatBlockDraft(null);
+      const stored = await saveUpdate({ statBlock: pending.statBlock, ...drawnFields(pending.opened, pending.drawnWith) }, pending.opened);
+      if (stored && statBlockEdits.current === pending.edit) {
+        setStatBlockDraft(null);
+        draftBase.current = null;
+      }
     });
-  }, []);
+  }, [saveUpdate]);
 
   const dropPendingStatBlock = useCallback(() => {
     if (statBlockTimer.current) clearTimeout(statBlockTimer.current);
@@ -336,13 +373,41 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const handleStatBlockChange = useCallback((updated: NpcStatBlock) => {
     setStatBlockDraft({ value: updated });
     statBlockEdits.current += 1;
-    pendingStatBlock.current = { statBlock: updated, save: saveUpdate, edit: statBlockEdits.current };
+    // The first edit of a run takes the stat block as the table holds it, and the definition the editor drew it with.
+    draftBase.current ??= { opened: tableStatBlock.current, drawnWith: statBlockDrawnWith(tableStatBlock.current ?? updated) };
+    pendingStatBlock.current = { statBlock: updated, ...draftBase.current, edit: statBlockEdits.current };
     if (statBlockTimer.current) clearTimeout(statBlockTimer.current);
     statBlockTimer.current = setTimeout(flushStatBlock, STAT_BLOCK_SAVE_DELAY_MS);
-  }, [saveUpdate, flushStatBlock]);
+  }, [flushStatBlock]);
 
   // Closing the editor, or opening it on another token, saves what is waiting.
   useEffect(() => flushStatBlock, [token.id, flushStatBlock]);
+
+  // An administrator changed the campaign's game system, and the table reads
+  // the token again as the change left it (CampaignContext): an update may
+  // have written values its new version has no place for into the notes. A
+  // stat block change still waiting to be saved was typed on the stat block
+  // before that, and saving it would write it back over the notes, so it is
+  // dropped and the GM is told.
+  useEffect(() => {
+    if (!socket) return;
+    const handleSystemChanged = (data: GameSystemChangedBroadcast) => {
+      const pending = pendingStatBlock.current;
+      // A change of the game system the waiting stat block is drawn for; any other leaves it.
+      if (data?.campaignId !== campaignId || pending === null || pending.statBlock.gameSystem !== data.gameSystem) return;
+      dropPendingStatBlock();
+      statBlockEdits.current += 1;
+      draftBase.current = null;
+      setStatBlockDraft(null);
+      // What was dropped stays listed, to copy back where it still belongs, until the GM dismisses it.
+      setReloadedLines(unsavedStatBlockLines(pending.opened, pending.statBlock));
+      showToast(STAT_BLOCK_CHANGE_DROPPED, 'warning');
+    };
+    socket.on('gameSystem.changed', handleSystemChanged);
+    return () => {
+      socket.off('gameSystem.changed', handleSystemChanged);
+    };
+  }, [socket, campaignId, dropPendingStatBlock, showToast]);
 
   const handleCreateStatBlock = useCallback(async () => {
     const newBlock = blankStatBlock(campaignSystem);
@@ -351,7 +416,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     setStatBlockDraft({ value: newBlock });
     setEditingStatBlock(true);
     setShowCreateStatBlock(false);
-    const created = await saveUpdate({ statBlock: newBlock });
+    const created = await saveUpdate({ statBlock: newBlock, ...drawnFields(null, statBlockDrawnWith(newBlock)) }, null);
     // Typing into the new block while it was being created is a later edit,
     // which stays the GM's until its own save.
     if (statBlockEdits.current !== edit) return;
@@ -974,6 +1039,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               )}
             </div>
 
+            {reloadedLines !== null && <div className="mb-2"><StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} /></div>}
             {statBlock ? (
               editingStatBlock ? (
                 <div

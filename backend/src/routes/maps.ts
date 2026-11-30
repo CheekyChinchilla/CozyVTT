@@ -49,7 +49,9 @@ import { sendInitiativeState, resendInitiative } from '../websocket/handlers/ini
 import { currentMapChanged } from '../websocket/handlers/drawings';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
-import { campaignSystemOf, statBlockRequest } from '../services/statBlockInCampaign';
+import {
+  campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, drawnOnRefused, refuseDrawnEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
+} from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
@@ -1467,7 +1469,12 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // arrived. imageUrl is optional: a token without one gets a placeholder.
     // A stat block names the campaign's own package or none (statBlockInCampaign).
     const campaignSystem = await campaignSystemOf(campaignId);
+    const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(tokenData, campaignSystem);
+    const refusedField = drawnOnRefused(sent, hold);
+    if (refusedField !== null) return res.status(400).json(refusedField);
+    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
+    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
@@ -1605,7 +1612,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // footprint is kept on the map, as the client keeps it on a move:
     // placing from a library puts a token at the map's centre, so a large
     // creature on a small map would otherwise hang off the far edge.
-    const appended = await withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ map: MapRow; token: typeof newToken }>> => {
+    const appended = await untilPackageFree(() => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ map: MapRow; token: typeof newToken }>> => {
       const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, width: true, height: true } });
       if (requested.x < 0 || requested.x >= fresh.width || requested.y < 0 || requested.y >= fresh.height) {
         return {
@@ -1626,7 +1633,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
           }
         : { ...newToken, position: clampTokenPosition(requested, size, fresh) };
       return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...tokens, token]) } }), token } };
-    });
+    }, labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS));
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken } = appended.done;
     resendSoonIfCurrent(campaignId, mapId);
@@ -1642,6 +1649,8 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       map: updatedMap,
     });
   } catch (error) {
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error adding token', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1799,7 +1808,12 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // create route and the token templates use, and stored as parsed: a
     // position keeps only its square, a rotation is a number of degrees.
     // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
+    const hold = packageHold(map.campaign.gameSystem);
     const sent = statBlockRequest(updates, map.campaign.gameSystem, existingToken.statBlock);
+    const refusedField = drawnOnRefused(sent, hold);
+    if (refusedField !== null) return res.status(400).json(refusedField);
+    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
+    if (updates.statBlock !== undefined) refuseDrawnEarlier(hold, sentBlock, sent.drawn);
     const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
@@ -1866,12 +1880,14 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // between this route's read and the lock used to be judged by the old
     // token, leaving it off the map's edge or its metadata written over.
     const requested = shapes.value.position;
-    const written = await withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ token: Token; map: MapRow }>> => {
+    const written = await untilPackageFree(() => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ token: Token; map: MapRow }>> => {
       const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, width: true, height: true } });
       const tokens = readTokens(fresh.tokens);
       const index = tokens.findIndex((t) => t.id === tokenId);
       if (index === -1) return { status: 404, error: 'Not Found', message: 'Token not found on this map' };
       const current = tokens[index];
+      // What a stat block it carries would lose, of the token's as it is now that nothing can change it but this save.
+      if (updates.statBlock !== undefined) refuseLosing(hold, sentBlock, sent.drawn, current.statBlock);
 
       if (requested && (requested.x < 0 || requested.x >= fresh.width || requested.y < 0 || requested.y >= fresh.height)) {
         return {
@@ -1902,7 +1918,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       tokens[index] = token;
       const map = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
       return { done: { token, map } };
-    });
+    }, updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS));
     if (!('done' in written)) return sendRefusal(res, written);
     const { token: updatedToken, map: updatedMap } = written.done;
     resendSoonIfCurrent(campaignId, mapId);
@@ -1930,6 +1946,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       map: filterMapData(updatedMap, membership.role, spiritVisible, userId),
     });
   } catch (error) {
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error updating token', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1960,8 +1978,11 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       return res.status(400).json({ error: 'Validation Error', message: 'The target must be another map' });
     }
     const wanted = new Set(tokenIds);
+    // The rows of the packages the moved tokens' stat blocks name, taken before the maps, so a token is moved as the last change of its package left it.
+    const before = await prisma.map.findUnique({ where: { id: sourceId }, select: { tokens: true } });
+    const named = packagesNamed(before === null ? [] : readTokens(before.tokens).filter((token) => wanted.has(token.id)).map((token) => token.statBlock));
 
-    const outcome = await withMapsLocked([sourceId, targetMapId], async (tx) => {
+    const outcome = await untilPackageFree(() => withMapsLocked([sourceId, targetMapId], async (tx) => {
       const source = await tx.map.findUnique({ where: { id: sourceId } });
       if (!source || source.campaignId !== campaignId) {
         return { refused: 'Map not found in this campaign' };
@@ -1991,7 +2012,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         data: { tokens: toJson(targetTokens) },
       });
       return { moved, updatedSource, updatedTarget };
-    });
+    }, named.length > 0 ? (tx) => lockPackageRows(tx, named) : undefined, GUARDED_TRANSACTION_MS));
     if ('refused' in outcome) {
       return res.status(404).json({ error: 'Not Found', message: outcome.refused });
     }
@@ -2029,6 +2050,8 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
 
     return res.status(200).json({ message: `${moved.length} token(s) moved`, moved });
   } catch (error) {
+    const conflict = statBlockConflict(error);
+    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error moving tokens', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to move tokens' });
   }

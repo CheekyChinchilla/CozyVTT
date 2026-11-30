@@ -12,11 +12,11 @@ import { useEffect, useState } from 'react';
 import { History, Loader2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { adminService } from '@/services/admin.service';
-import type { AdminGameSystem, PackageChangeReport, PackageSummary, RetiredValueCounts } from '@/types/adminGameSystems';
-import { readChangeReport, readRefusal, readRetiredValues, type GameSystemRefusal } from './answers';
+import type { AdminGameSystem, CreatureValueCounts, PackageChangeReport, PackageSummary, RetiredValueCounts } from '@/types/adminGameSystems';
+import { readChangeReport, readCreatureValues, readRefusal, readRetiredValues, type GameSystemRefusal } from './answers';
 import { ChangeReport } from './ChangeReport';
 import { ChangesFromInstalled, listIsStale } from './PackageFilePanel';
-import { RefusalNotice, movedSentences } from './RefusalNotice';
+import { RefusalNotice, creatureMovedSentences, movedSentences } from './RefusalNotice';
 
 interface RestorePanelProps {
   system: AdminGameSystem;
@@ -35,7 +35,7 @@ export function RestorePanel({ system, name, version, onChanged }: RestorePanelP
   const [preview, setPreview] = useState<Preview>({ kind: 'loading' });
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<GameSystemRefusal | null>(null);
-  const [result, setResult] = useState<{ message: string; changes: PackageChangeReport | null; moved: RetiredValueCounts | null } | null>(null);
+  const [result, setResult] = useState<{ message: string; changes: PackageChangeReport | null; moved: RetiredValueCounts | null; creatureValues: CreatureValueCounts | null } | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -52,7 +52,9 @@ export function RestorePanel({ system, name, version, onChanged }: RestorePanelP
     setBusy(true);
     try {
       const answer = await adminService.restoreGameSystem(system.id);
-      setResult({ message: answer.message, changes: readChangeReport(answer.changes), moved: readRetiredValues(answer.retiredValues) });
+      setResult({
+        message: answer.message, changes: readChangeReport(answer.changes), moved: readRetiredValues(answer.retiredValues), creatureValues: readCreatureValues(answer.creatureValues),
+      });
       onChanged(system.id);
     } catch (err) {
       setRefusal(readRefusal(err, 'Failed to restore the game system'));
@@ -81,6 +83,7 @@ export function RestorePanel({ system, name, version, onChanged }: RestorePanelP
             <p className="text-brand-ink">{result.message}</p>
             {result.changes !== null && <ChangeReport report={result.changes} />}
             {result.moved !== null && movedSentences(result.moved).map((line) => <p key={line}>{line}</p>)}
+            {result.creatureValues !== null && creatureMovedSentences(result.creatureValues).map((line) => <p key={line}>{line}</p>)}
           </div>
         )}
       </div>

@@ -33,6 +33,7 @@ import { reloadInstalledSystem } from '../loadedGameSystems';
 import { STAT_BLOCK_LIMITS } from '../../validators/statBlockLimits';
 import { MAX_STAT_BLOCK_LENGTH } from '../../validators/statBlock';
 import { toJson } from '../../utils/prisma-json';
+import { valuesMovedLine } from '../../game-systems/creatureValues';
 
 jest.setTimeout(60_000);
 
@@ -241,7 +242,8 @@ describe('a campaign archive with package creatures whose values the installed p
     expect(creature).toMatchObject({
       gameSystem: PACKAGE,
       values: { knack: 40, knacks: [{ id: 'row-a', knack_name: 'Climb rigging', value: 70 }] },
-      notes: 'Lurks under the pier.\n\nGrit: 60',
+      // The archive's version and the one installed here have one number, which goes unsaid.
+      notes: `Lurks under the pier.\n\n${valuesMovedLine(null, '1.0.0', new Date().toISOString())}\nGrit: 60`,
     });
     expect(result.warnings).toContain(
       `Creature "Harbour eel": "${PACKAGE}" as it is installed here has no place for some of its values, so those were written into its notes; the rest were kept.`,
@@ -288,7 +290,7 @@ describe('what the report says, and what is converted', () => {
     ]);
   });
 
-  it('a creature of the campaign\'s own package keeps it as its game system when none of its values fit, with one line', async () => {
+  it('a creature of the campaign\'s own package keeps it as its game system, on its row and its stat block, when none of its values fit, with one line', async () => {
     await installPackage(PACKAGE, {
       change: (pkg) => {
         const creatures = pkg.creatures as { sections: { fields?: { id: string; max?: number }[] }[] };
@@ -300,9 +302,11 @@ describe('what the report says, and what is converted', () => {
       const report = new ImportReport();
       const row = prepareCreature({ name: 'Harbour eel', gameSystem: PACKAGE, statBlock: eelBlock({ values: { grit: 60 } }) }, context(report, PACKAGE));
       expect(row?.gameSystem).toBe(PACKAGE);
-      expect(row?.statBlock).not.toHaveProperty('gameSystem');
+      // As an update leaves such a creature: still the package's, so its editor opens it, with no values and every one in its notes.
+      expect(row?.statBlock).toMatchObject({ gameSystem: PACKAGE, notes: expect.stringMatching(/has no place for \(\d{4}-\d{2}-\d{2}\):\n(Grit|grit): 60$/) });
+      expect(row?.statBlock).not.toHaveProperty('values');
       expect(report.result().warnings).toEqual([
-        `Creature "Harbour eel": its values do not fit "${PACKAGE}" as it is installed here, so its stat block names no game system and its values were written into its notes.`,
+        `Creature "Harbour eel": "${PACKAGE}" as it is installed here has no place for any of its values, so they were written into its notes; its stat block still names it.`,
       ]);
     } finally {
       await installPackage(PACKAGE);

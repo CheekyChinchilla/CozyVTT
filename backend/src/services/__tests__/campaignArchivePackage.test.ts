@@ -33,6 +33,10 @@ import { toJson } from '../../utils/prisma-json';
 import { PACKAGE_MAX_BYTES } from '../../validators/game-systems/sheetLimits';
 import { numberPackageFile } from '../../validators/systemPackage/__fixtures__/largePackage';
 import { readSystemPackage } from '../../validators/systemPackage/read';
+import { valuesMovedLine } from '../../game-systems/creatureValues';
+
+/** The line an import writes before the values it moves into a creature's notes, today: from the archive's version, where it carries one, to the installed 1.1.0. */
+const movedLine = (archived: string | null): string => valuesMovedLine(archived, '1.1.0', new Date().toISOString());
 
 jest.setTimeout(60_000);
 
@@ -273,7 +277,7 @@ describe('importing a package campaign where another version is installed', () =
       `The campaign was exported with version 1.0.0 of its game system "${PACKAGE}", and this server has version 1.1.0, so it was imported on version 1.1.0.`,
     );
     // Grit 60 is past 1.1.0's 50, and 1.1.0 has no Knacks table: both are written out under the labels the archive's version gave them.
-    const notes = 'Lurks under the pier.\n\nGrit: 60\nKnacks: Knack Climb rigging, Value 70';
+    const notes = `Lurks under the pier.\n\n${movedLine('1.0.0')}\nGrit: 60\nKnacks: Knack Climb rigging, Value 70`;
     for (const statBlock of [creature, template, token]) {
       expect(statBlock).toMatchObject({ gameSystem: PACKAGE, values: { knack: 40 }, notes });
     }
@@ -288,7 +292,7 @@ describe('importing a package campaign where another version is installed', () =
 
   it('writes the rest as the archive stored them when it carries no system-package.json, so nothing is lost', async () => {
     const { result, creature } = await imported(await rewritten(archive, { 'system-package.json': null }));
-    expect(creature).toMatchObject({ gameSystem: PACKAGE, values: { knack: 40 }, notes: 'Lurks under the pier.\n\ngrit: 60\nknacks: value 70, knack_name Climb rigging' });
+    expect(creature).toMatchObject({ gameSystem: PACKAGE, values: { knack: 40 }, notes: `Lurks under the pier.\n\n${movedLine(null)}\ngrit: 60\nknacks: value 70, knack_name Climb rigging` });
     expect(result.warnings.some((line) => line.startsWith('The campaign was exported with'))).toBe(false);
   });
 
@@ -301,7 +305,7 @@ describe('importing a package campaign where another version is installed', () =
     try {
       const { result, creature, template, token } = await imported(archive);
       for (const statBlock of [creature, template, token]) {
-        expect(statBlock).toMatchObject({ gameSystem: PACKAGE, values: { grit: 60, knack: 40 }, notes: 'Lurks under the pier.\n\nKnacks: Knack Climb rigging, Value 70' });
+        expect(statBlock).toMatchObject({ gameSystem: PACKAGE, values: { grit: 60, knack: 40 }, notes: `Lurks under the pier.\n\n${movedLine('1.0.0')}\nKnacks: Knack Climb rigging, Value 70` });
       }
       expect(result.warnings).toContain(`Creature "Harbour eel": "${PACKAGE}" as it is installed here has no place for some of its values, so those were written into its notes; the rest were kept.`);
     } finally {
@@ -324,7 +328,8 @@ describe('importing a package campaign where another version is installed', () =
       expect(creature).toMatchObject({
         gameSystem: PACKAGE,
         values: { grit: 60, knack: 40, knacks: [{ id: 'row-a', knack_name: 'Climb rigging' }] },
-        notes: 'Lurks under the pier.\n\nKnacks: Value 70',
+        // The cell is written after the text its row is known by, which stays.
+        notes: `Lurks under the pier.\n\n${movedLine('1.0.0')}\nKnacks, Climb rigging: Value 70`,
       });
     } finally {
       await installPackage(PACKAGE, { change: tightened });

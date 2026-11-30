@@ -36,7 +36,9 @@ import {
 import type { ConvertedCampaign } from '../services/gameSystemRemoval';
 import type { UpdateRefusal } from '../services/installedGameSystems';
 import type { RetiredValueCounts } from '../services/retiredSheetValues';
+import type { CreatureValueCounts } from '../services/storedCreatureValues';
 import { writeAdminLog } from '../services/systemLog';
+import { GAME_SYSTEM_BUSY } from '../services/gameSystemAccess';
 import { broadcastToCampaign } from '../websocket/utils';
 import type { CampaignSettingsUpdatedBroadcast } from './campaigns';
 import logger from '../utils/logger';
@@ -48,16 +50,14 @@ router.use('/game-systems', requireAuth, requireAdmin);
 const NOT_FOUND = { error: 'Not Found', message: 'Game system not found' } as const;
 const BUILT_IN = { error: 'Conflict', message: 'This game system is part of CozyVTT and cannot be changed or removed.' } as const;
 const ALREADY_INSTALLED = { error: 'Conflict', message: 'A game system with this id is already installed. Update it instead.' } as const;
-const BUSY = { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' } as const;
+const BUSY = GAME_SYSTEM_BUSY;
 /** What a refused update answers, by why it was refused (heldBack in services/installedGameSystems.ts). */
 const UPDATE_REFUSED: Record<UpdateRefusal, string> = {
-  gmOnly: 'This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.',
-  creatures: "This update takes away or changes parts of a creature that creatures, token templates or tokens with this game system's stat blocks may hold values for. Nothing was changed.",
   retiredFull: 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.',
 };
-const TIMED_OUT = { error: 'Conflict', message: 'Bringing the characters and character templates on this game system to this version took longer than the server allows. Nothing was changed.' } as const;
+const TIMED_OUT = { error: 'Conflict', message: 'Bringing the characters, character templates and creatures on this game system to this version took longer than the server allows. Nothing was changed.' } as const;
 /** What a preview of an update or a restore answers when working out what it would change runs past its time. */
-const PREVIEW_TIMED_OUT = { error: 'Conflict', message: 'Working out what this would change for the characters and character templates on this game system took longer than the server allows. Nothing was changed.' } as const;
+const PREVIEW_TIMED_OUT = { error: 'Conflict', message: 'Working out what this would change for the characters, character templates and creatures on this game system took longer than the server allows. Nothing was changed.' } as const;
 /** What the removal's preview answers when counting what is on the package runs past its time. */
 const REMOVAL_PREVIEW_TIMED_OUT = { error: 'Conflict', message: 'Counting what is on this game system took longer than the server allows.' } as const;
 /** What a restore answers when there is nothing to restore, by why (services/installedGameSystems.ts). */
@@ -201,6 +201,14 @@ const movedContext = ({ characters, characterTemplates }: RetiredValueCounts) =>
   templatesBack: characterTemplates.back,
 });
 
+/** What an update's or a restore's log line counts of the creatures whose values it wrote into their notes. */
+const creaturesMovedContext = ({ creatures, tokenTemplates, tokens }: CreatureValueCounts) => ({
+  creaturesMoved: creatures.moved,
+  tokenTemplatesMoved: tokenTemplates.moved,
+  tokensMoved: tokens.moved,
+  creatureValuesCut: creatures.cut + tokenTemplates.cut + tokens.cut,
+});
+
 /**
  * The answer to an update or a restore, and its line in the activity log
  * once one is made. Both are an update to a definition: a file's, or the
@@ -220,19 +228,17 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
     case 'previousUnreadable':
       return res.status(409).json(RESTORE_REFUSED[outcome.kind]);
     case 'refused': {
-      const { reason, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues, creaturePlaces } = outcome;
+      const { reason, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues } = outcome;
       return res.status(409).json({
         error: 'Conflict', message: UPDATE_REFUSED[reason], changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues,
-        // Where the creatures are, for a refusal they hold back, so the administrator can find them.
-        ...(reason === 'creatures' && { creaturePlaces }),
       });
     }
     case 'unchanged': {
-      const { row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues } = outcome;
-      return res.status(200).json({ message: 'This is the package already installed. Nothing was changed.', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues });
+      const { row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues, creatureValues } = outcome;
+      return res.status(200).json({ message: 'This is the package already installed. Nothing was changed.', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues, creatureValues });
     }
     case 'updated': {
-      const { row, previous, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues } = outcome;
+      const { row, previous, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues, creatureValues } = outcome;
       await writeAdminLog(
         req.session.userId!,
         restoring
@@ -245,13 +251,14 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
           previousChecksum: previous.checksum,
           ...(changes === null ? {} : { added: changes.added.length, removed: changes.removed.length, changed: changes.changed.length }),
           ...movedContext(retiredValues),
+          ...creaturesMovedContext(creatureValues),
         }
       );
-      await tellCampaignsOn(id, restoring ? 'restored' : 'updated');
+      await tellCampaignsOn(id, restoring ? 'restored' : 'updated', outcome.touchedCampaigns);
       if (restoring) {
-        return res.status(200).json({ message: 'Game system restored', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues });
+        return res.status(200).json({ message: 'Game system restored', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues, creatureValues });
       }
-      return res.status(200).json({ message: 'Game system updated', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues });
+      return res.status(200).json({ message: 'Game system updated', system: row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues, creatureValues });
     }
   }
 }
@@ -337,11 +344,12 @@ router.post('/game-systems', ...takesPackage, async (req, res) => {
  * the definition it replaces. Every character and character template on it
  * is brought to the new version: a value it has no place for moves to the
  * sheet's values no longer on the sheet, and one kept there that fits
- * again comes back. Refused while a character or a character template is
- * on the system and the file would let everyone read a part only the GM
- * reads, or a sheet's record would grow past its limit; and while a
- * creature template or a token labelled with it is and the file would
- * alter what a creature stores.
+ * again comes back. Every creature template, token template and token
+ * labelled with it keeps the values the new version takes, and has the
+ * rest written into its notes and traits. A part only the GM read that the
+ * file opens to everyone starts empty, each character's value of it moved
+ * to the record as the GM's. Refused only where a sheet's record would grow
+ * past its limit.
  */
 router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, res) => {
   try {
@@ -481,18 +489,20 @@ function tellTables(gameSystem: string, change: GameSystemChange, tables: readon
 
 /**
  * Tells the open pages of every campaign on the package `gameSystem` that
- * it was updated or restored, which leaves each campaign's settings as
- * they were. The change stands whatever happens here.
+ * it was updated or restored, and of every other campaign whose creatures,
+ * token templates or maps the change wrote (`touched`), which leaves each
+ * campaign's settings as they were. The change stands whatever happens here.
  */
-async function tellCampaignsOn(gameSystem: string, change: Exclude<GameSystemChange, 'removed'>): Promise<void> {
+async function tellCampaignsOn(gameSystem: string, change: Exclude<GameSystemChange, 'removed'>, touched: readonly string[]): Promise<void> {
   let campaigns: string[];
   try {
     campaigns = await campaignsOn(gameSystem);
   } catch (error) {
     logger.warn('The campaigns on a game system were not told at the table of a change to it; the change stands', { err: error, gameSystem, change });
-    return;
+    campaigns = [];
   }
-  tellTables(gameSystem, change, campaigns.map((campaignId) => ({ campaignId, settings: null })));
+  const all = [...new Set([...campaigns, ...touched])];
+  tellTables(gameSystem, change, all.map((campaignId) => ({ campaignId, settings: null })));
 }
 
 /** The campaigns a removal took off its package, each with its settings as they now are. */
@@ -571,15 +581,21 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
         logContext(id, outcome.removed)
       );
       return res.status(204).send();
-    case 'converted':
+    case 'converted': {
       await writeAdminLog(
         req.session.userId!,
         `Removed the game system package ${id}, version ${outcome.removed.version}, and converted what was on it`,
         'WARNING',
         { ...logContext(id, outcome.removed), ...outcome.counts }
       );
-      tellTables(id, 'removed', removedFrom(outcome.campaigns));
+      // The campaigns taken off the package, and any other whose creatures, token templates or maps the removal wrote.
+      const taken = new Set(outcome.campaigns.map((campaign) => campaign.id));
+      tellTables(id, 'removed', [
+        ...removedFrom(outcome.campaigns),
+        ...outcome.touchedCampaigns.filter((campaignId) => !taken.has(campaignId)).map((campaignId) => ({ campaignId, settings: null })),
+      ]);
       return res.status(200).json({ message: 'Game system removed', counts: outcome.counts });
+    }
   }
 });
 

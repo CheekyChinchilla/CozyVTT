@@ -111,8 +111,8 @@ export interface PackageStartingSheet {
   data: Record<string, unknown>;
 }
 
-/** Why an update is refused (the server's heldBack): the installed package cannot be read, or it would show players what only the GM reads, alter what a creature stores, or move values into a sheet's record past its limit. */
-export type UpdateRefusal = 'gmOnly' | 'creatures' | 'retiredFull';
+/** Why an update is refused (the server's heldBack): it would move values into a sheet's record past its limit. */
+export type UpdateRefusal = 'retiredFull';
 
 /** How many sheets of one table are moved and brought back. */
 export interface SheetValueMoves {
@@ -131,19 +131,6 @@ export interface OverLimitSheet {
   owner: { displayName: string; email: string } | null;
 }
 
-/**
- * A creature template, token template or token whose stat block an update
- * was refused for (the server's CreaturePlace in services/installedGameSystems.ts):
- * its kind, its name, its campaign (null for a creature of no campaign) and
- * a token's map (null for anything else).
- */
-export interface CreaturePlace {
-  kind: 'creature' | 'tokenTemplate' | 'token';
-  name: string;
-  campaign: { id: string; name: string } | null;
-  map: { id: string; name: string } | null;
-}
-
 /** What a new version of a package does to the values its sheets hold (the server's services/retiredSheetValues.ts). */
 export interface RetiredValueCounts {
   characters: SheetValueMoves;
@@ -152,6 +139,21 @@ export interface RetiredValueCounts {
   overLimit: number;
   /** The first of them the server lists, the characters first, each by id. */
   overLimitSheets: OverLimitSheet[];
+}
+
+/** How many of one kind of creature have values moved into their notes, and how many of those could not hold them all. */
+export interface CreatureValueMoves {
+  /** Creatures with values the new version has no place for, written into their notes and traits. */
+  moved: number;
+  /** Of those, the ones whose notes and traits could not hold all of it, the rest cut. */
+  cut: number;
+}
+
+/** What a new version of a package does to the values its creatures keep (the server's services/storedCreatureValues.ts). */
+export interface CreatureValueCounts {
+  creatures: CreatureValueMoves;
+  tokenTemplates: CreatureValueMoves;
+  tokens: CreatureValueMoves;
 }
 
 /** What a file would change for the installed package of its id. `changes` is null when the installed package cannot be read. */
@@ -166,6 +168,7 @@ export interface InstalledComparison {
   tokenTemplates: number | null;
   creatureTokens: number | null;
   retiredValues: RetiredValueCounts | null;
+  creatureValues: CreatureValueCounts;
   updateRefused: boolean;
   refusal: UpdateRefusal | null;
 }
@@ -198,6 +201,7 @@ export interface PackageUpdated {
   tokenTemplates: number | null;
   creatureTokens: number | null;
   retiredValues: RetiredValueCounts;
+  creatureValues: CreatureValueCounts;
 }
 
 /**

@@ -72,6 +72,7 @@ import type {
   CampaignMembership,
   AssignableCampaignRole,
   CampaignDeletionFiles,
+  StatBlockDrawnOn,
 } from '@/types';
 import type { AdminGameSystem, ArchivePackageFile, PackagePreview, PackageRemoved, PackageSummary, PackageUpdated, RemovalPreview } from '@/types/adminGameSystems';
 import { withKnownCreatureChoices, withKnownTemplateChoices } from '@/utils/knownChoices';
@@ -1402,13 +1403,15 @@ class ApiClient {
     return withKnownCreatureChoices(response.data);
   }
 
-  async createCreature(campaignId: string, data: Partial<CreatureTemplate>): Promise<CreatureTemplate> {
-    const response = await this.client.post(`/api/campaigns/${campaignId}/creatures`, data);
+  /** `drawn`: the package definition its stat block was drawn with (components/campaign/npc-stat-blocks/statBlockReload.tsx). */
+  async createCreature(campaignId: string, data: Partial<CreatureTemplate>, drawn: StatBlockDrawnOn = {}): Promise<CreatureTemplate> {
+    const response = await this.client.post(`/api/campaigns/${campaignId}/creatures`, { ...data, ...drawn });
     return withKnownCreatureChoices(response.data);
   }
 
-  async updateCreature(campaignId: string, creatureId: string, data: Partial<CreatureTemplate>): Promise<CreatureTemplate> {
-    const response = await this.client.put(`/api/campaigns/${campaignId}/creatures/${creatureId}`, data);
+  /** `drawn`: what its stat block was drawn on, the package's definition and the stat block as the editor took it (components/campaign/npc-stat-blocks/statBlockReload.tsx). */
+  async updateCreature(campaignId: string, creatureId: string, data: Partial<CreatureTemplate>, drawn: StatBlockDrawnOn = {}): Promise<CreatureTemplate> {
+    const response = await this.client.put(`/api/campaigns/${campaignId}/creatures/${creatureId}`, { ...data, ...drawn });
     return withKnownCreatureChoices(response.data);
   }
 
@@ -1465,8 +1468,9 @@ class ApiClient {
     return response.data;
   }
 
-  async updateTokenTemplate(campaignId: string, id: string, data: Partial<TokenTemplate>): Promise<TokenTemplate> {
-    const response = await this.client.put(`/api/campaigns/${campaignId}/token-templates/${id}`, data);
+  /** `drawn`: what its stat block was drawn on, the package's definition and the stat block as the editor took it (components/campaign/npc-stat-blocks/statBlockReload.tsx). */
+  async updateTokenTemplate(campaignId: string, id: string, data: Partial<TokenTemplate>, drawn: StatBlockDrawnOn = {}): Promise<TokenTemplate> {
+    const response = await this.client.put(`/api/campaigns/${campaignId}/token-templates/${id}`, { ...data, ...drawn });
     return withKnownTemplateChoices(response.data);
   }
 
