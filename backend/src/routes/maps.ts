@@ -21,7 +21,7 @@ import { inBackgroundAfter } from '../utils/backgroundWork';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
 import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
-import { creatureTemporaryHitPoints } from '../game-systems/registry';
+import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
 import { withMapsLocked, clampTokenPosition } from '../utils/mapTokens';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
@@ -1471,9 +1471,6 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
     }
-    if (temporaryHitPointsRefused(shapes.value.hp, sent.stored(shapes.value.statBlock ?? null), campaignSystem, undefined)) {
-      return res.status(400).json({ error: 'Validation Error', message: TOKEN_NO_TEMPORARY_HIT_POINTS });
-    }
 
     const requested = shapes.value.position;
     if (!requested) {
@@ -1578,7 +1575,8 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       metadata: shapes.value.metadata ?? {},
       type: tokenType,
       disposition: disposition,
-      hp: shapes.value.hp ?? null,
+      // No temporary hit points where its stat block keeps none, as a token template keeps them.
+      hp: hitPointsKept(shapes.value.hp ?? null, campaignSystem, sent.stored(shapes.value.statBlock ?? null)),
       showHpBar: shapes.value.showHpBar ?? false,
       notes: shapes.value.notes ?? '',
       initiative: shapes.value.initiative ?? null,

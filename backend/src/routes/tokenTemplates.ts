@@ -18,6 +18,7 @@ import {
 import { TOKEN_TYPES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
 import { campaignSystemOf, statBlockCopyIn, statBlockRequest } from '../services/statBlockInCampaign';
+import { hitPointsKept } from '../game-systems/registry';
 import { jsonOrNull } from '../utils/prisma-json';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
@@ -101,7 +102,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const userId = req.session.userId!;
 
     // A stat block names the campaign's own package or none (statBlockInCampaign).
-    const sent = statBlockRequest(req.body, await campaignSystemOf(campaignId));
+    const campaignSystem = await campaignSystemOf(campaignId);
+    const sent = statBlockRequest(req.body, campaignSystem);
     const parsed = CreateTokenTemplateSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -132,7 +134,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         displayMode: data.displayMode,
         size: data.size,
         notes: data.notes ?? null,
-        hp: jsonOrNull(data.hp),
+        // No temporary hit points where its stat block keeps none, so the template is placed as it is.
+        hp: jsonOrNull(hitPointsKept(data.hp, campaignSystem, sent.stored(data.statBlock))),
         showHpBar: data.showHpBar,
         statBlock: jsonOrNull(sent.stored(data.statBlock)),
         sightRadius: data.sightRadius ?? null,
@@ -163,7 +166,8 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     }
 
     // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
-    const sent = statBlockRequest(req.body, await campaignSystemOf(campaignId), existing.statBlock);
+    const campaignSystem = await campaignSystemOf(campaignId);
+    const sent = statBlockRequest(req.body, campaignSystem, existing.statBlock);
     const parsed = UpdateTokenTemplateSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -182,6 +186,9 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     if (nextImageUrl !== undefined && !(await isTokenPicture(nextImageUrl, existing.imageUrl))) {
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
+    // The hit points it will have, with no temporary ones where the stat block it will have keeps none.
+    const nextStatBlock = data.statBlock !== undefined ? sent.stored(data.statBlock) : existing.statBlock;
+    const keptHp = hitPointsKept(data.hp !== undefined ? data.hp : existing.hp, campaignSystem, nextStatBlock);
     const updated = await prisma.tokenTemplate.update({
       where: { id },
       data: {
@@ -192,7 +199,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         ...(data.displayMode !== undefined && { displayMode: data.displayMode }),
         ...(data.size !== undefined && { size: data.size }),
         ...(data.notes !== undefined && { notes: data.notes }),
-        ...(data.hp !== undefined && { hp: jsonOrNull(data.hp) }),
+        ...((data.hp !== undefined || keptHp !== existing.hp) && { hp: jsonOrNull(keptHp) }),
         ...(data.showHpBar !== undefined && { showHpBar: data.showHpBar }),
         ...(data.statBlock !== undefined && { statBlock: jsonOrNull(sent.stored(data.statBlock)) }),
         ...(data.sightRadius !== undefined && { sightRadius: data.sightRadius }),
@@ -238,7 +245,8 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
     const { campaignId } = req.params;
     const userId = req.session.userId!;
 
-    const sent = statBlockRequest(req.body, await campaignSystemOf(campaignId));
+    const campaignSystem = await campaignSystemOf(campaignId);
+    const sent = statBlockRequest(req.body, campaignSystem);
     const parsed = SaveTokenAsTemplateSchema.safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -269,7 +277,8 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
         displayMode: data.displayMode,
         size: data.size,
         notes: data.notes ?? null,
-        hp: jsonOrNull(data.hp),
+        // No temporary hit points where its stat block keeps none, so the template is placed as it is.
+        hp: jsonOrNull(hitPointsKept(data.hp, campaignSystem, sent.stored(data.statBlock))),
         showHpBar: data.showHpBar,
         statBlock: jsonOrNull(sent.stored(data.statBlock)),
         sightRadius: data.sightRadius ?? null,
@@ -355,7 +364,7 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
         displayMode: source.displayMode,
         size: source.size as Prisma.InputJsonValue,
         notes: source.notes,
-        hp: jsonOrNull(source.hp),
+        hp: jsonOrNull(hitPointsKept(source.hp, targetCampaign.gameSystem, statBlock)),
         showHpBar: source.showHpBar,
         statBlock: jsonOrNull(statBlock),
         sightRadius: source.sightRadius,

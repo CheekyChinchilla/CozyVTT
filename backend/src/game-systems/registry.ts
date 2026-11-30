@@ -426,6 +426,18 @@ export function creatureTemporaryHitPoints(campaignSystem: string | null | undef
 }
 
 /**
+ * Hit points `hp` as a creature's token or token template keeps them: with
+ * no temporary hit points where its stat block keeps none
+ * (creatureTemporaryHitPoints), so what is saved or imported is placed as
+ * it is; as they are otherwise, and for anything that is no hit points.
+ */
+export function hitPointsKept<T>(hp: T, campaignSystem: string | null | undefined, statBlock: unknown): T {
+  const temp = ownKey(hp, 'temp');
+  if (typeof temp !== 'number' || temp === 0 || creatureTemporaryHitPoints(campaignSystem, statBlock) !== false) return hp;
+  return { ...(hp as T & object), temp: 0 };
+}
+
+/**
  * Whether a stat block's label names a package other than `campaignSystem`,
  * the only one a stat block of that campaign may name: an id written as a
  * package's, held enabled or disabled, not loaded or never installed alike,

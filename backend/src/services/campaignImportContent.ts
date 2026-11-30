@@ -42,7 +42,7 @@ import { cutText } from '../utils/cutText';
 import { RETIRED_GAME_SYSTEM } from '../legacy/retiredGameSystem';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { isSupportedGameSystem } from '../game-systems';
-import { heldPackage, namesAnotherPackage } from '../game-systems/registry';
+import { heldPackage, hitPointsKept, namesAnotherPackage } from '../game-systems/registry';
 import type { SystemPackage } from '../validators/systemPackage/schema';
 import { creatureValuesAsText } from '../utils/rules/packageCreatures';
 import { statBlockWithText } from '../game-systems/packageConversion';
@@ -633,6 +633,8 @@ function prepareTokens(
 
     tokens.push({
       ...token,
+      // No temporary hit points where its stat block keeps none, as the token routes keep them.
+      hp: hitPointsKept(token.hp, ctx.campaignSystem, token.statBlock),
       id: randomUUID(),
       imageUrl,
       position,
@@ -951,7 +953,7 @@ export function prepareTokenTemplate(raw: unknown, ctx: LibraryContext): TokenTe
     displayMode: t.displayMode || 'pog',
     size: (t.size || { width: 1, height: 1 }) as Prisma.InputJsonValue,
     notes: t.notes || null,
-    hp: t.hp ? (t.hp as Prisma.InputJsonValue) : Prisma.JsonNull,
+    hp: t.hp ? (hitPointsKept(t.hp, ctx.campaignSystem, t.statBlock) as Prisma.InputJsonValue) : Prisma.JsonNull,
     showHpBar: t.showHpBar ?? false,
     statBlock: t.statBlock ? (t.statBlock as Prisma.InputJsonValue) : Prisma.JsonNull,
     sightRadius: t.sightRadius ?? null,

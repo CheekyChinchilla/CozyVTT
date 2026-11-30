@@ -15195,12 +15195,13 @@ components:
           minimum: 0
           maximum: 99999
           description: >-
-            On the map's token routes, a value above both 0 and what the
-            token holds answers 400 (`This creature's game system keeps no
-            temporary hit points.`) where the token's stat block is read as
-            a system that keeps none: Horror d100, a package's creature, or,
-            for a stat block naming neither, a campaign whose hit points
-            have no temporary part.
+            Where the token's or template's stat block is read as a system
+            that keeps no temporary hit points (Horror d100, a package's
+            creature, or, for a stat block naming neither, a campaign whose
+            hit points have no temporary part), placing a token and every
+            write of a token template store 0, and a token update with a
+            value above both 0 and what the token holds answers 400 (`This
+            creature's game system keeps no temporary hit points.`).
 
     Token:
       type: object

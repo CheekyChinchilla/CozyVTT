@@ -4,7 +4,7 @@
  * other part of a stat block is, never the whole stat block lost for it.
  */
 
-import { ImportReport, prepareCreature, prepareTokenTemplate } from '../campaignImportContent';
+import { ImportReport, prepareCreature, prepareMap, prepareTokenTemplate } from '../campaignImportContent';
 import { holdPackages } from '../../game-systems/registry';
 import { packageEntry } from '../../game-systems/packageEntry';
 import { readSystemPackage } from '../../validators/systemPackage';
@@ -82,5 +82,31 @@ describe('a package creature\'s values in an archive', () => {
     expect(Array.from({ length: 40 }, (_, index) => `T${7_400_000 + index}`).filter((marker) => !written.includes(marker))).toEqual([]);
     expect(written.length).toBeLessThanOrEqual(MAX_STAT_BLOCK_LENGTH);
     expect(report.result().warnings.join('\n')).toContain('its values were written into its notes and traits');
+  });
+});
+
+// A token or token template whose stat block keeps no temporary hit points
+// (a Horror d100 creature, a package's creature) arrives holding none, so
+// it is placed and saved as it is.
+describe('temporary hit points in an archive', () => {
+  const hp = (temp: number) => ({ current: 11, max: 11, temp });
+  const block = (gameSystem: string) => ({ gameSystem, ac: 12, speed: '30 ft.', abilities: { str: 10, dex: 12, con: 10, int: 10, wis: 10, cha: 10 } });
+  const imported = (gameSystem: string, campaignSystem = 'FIFTH_EDITION') => {
+    const report = new ImportReport();
+    const template = prepareTokenTemplate({ name: 'Bog lurker', type: 'npc', hp: hp(4), statBlock: block(gameSystem) }, { campaignSystem, remapAsset: () => null, isTokenPicture: () => false, report });
+    const map = prepareMap(
+      { name: 'Marsh', width: 10, height: 10, gridSize: 50, feetPerSquare: 5, tokens: [{ id: 't-1', name: 'Bog lurker', imageUrl: '', position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, type: 'npc', hp: hp(4), statBlock: block(gameSystem) }] },
+      { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report, campaignSystem },
+    );
+    return { template: template?.hp, token: (map?.data.tokens as { hp: unknown }[])[0].hp };
+  };
+
+  it('are kept at 0 on a token template and a token whose stat block keeps none', () => {
+    expect(imported('HORROR_D100')).toEqual({ template: hp(0), token: hp(0) });
+    expect(imported(PACKAGE, PACKAGE)).toEqual({ template: hp(0), token: hp(0) });
+  });
+
+  it('are kept on one whose stat block keeps them', () => {
+    expect(imported('FIFTH_EDITION')).toEqual({ template: hp(4), token: hp(4) });
   });
 });

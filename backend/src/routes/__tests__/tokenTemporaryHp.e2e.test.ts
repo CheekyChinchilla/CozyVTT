@@ -181,13 +181,14 @@ describe("a creature token's temporary hit points, by its stat block", () => {
     expect((await gm.put(creature.url).send({ hp: hp(5), statBlock: block('FANTASY_D20') })).status).toBe(200);
   });
 
-  it('are refused to a creature placed with them where its stat block keeps none, and given where it keeps them', async () => {
+  it('are kept at 0 on a creature placed with them where its stat block keeps none, and kept where it keeps them', async () => {
     const creature = await creatureIn('FIFTH_EDITION', undefined);
-    const placed = (statBlock: object, temp: number) => gm.post(creature.tokens).send({ name: 'Bog lurker', imageUrl: '', position: { x: 3, y: 3 }, type: 'npc', hp: hp(temp), statBlock });
-    const refused = await placed(block('HORROR_D100'), 4);
-    expect(refused.status).toBe(400);
-    expect(refused.body).toEqual({ error: 'Validation Error', message: TOKEN_NO_TEMPORARY_HIT_POINTS });
-    expect((await placed(block('HORROR_D100'), 0)).status).toBe(201);
-    expect((await placed(block('FIFTH_EDITION'), 4)).status).toBe(201);
+    const placed = async (statBlock: object, temp: number) => {
+      const res = await gm.post(creature.tokens).send({ name: 'Bog lurker', imageUrl: '', position: { x: 3, y: 3 }, type: 'npc', hp: hp(temp), statBlock });
+      expect(res.status).toBe(201);
+      return (res.body as { token: { hp: unknown } }).token.hp;
+    };
+    expect(await placed(block('HORROR_D100'), 4)).toEqual(hp(0));
+    expect(await placed(block('FIFTH_EDITION'), 4)).toEqual(hp(4));
   });
 });
