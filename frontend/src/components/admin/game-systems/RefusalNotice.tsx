@@ -6,7 +6,7 @@
  */
 
 import { AlertCircle } from 'lucide-react';
-import type { GameSystemCounts, RetiredValueCounts } from '@/types/adminGameSystems';
+import type { GameSystemCounts, OverLimitSheet, RetiredValueCounts } from '@/types/adminGameSystems';
 import type { CreaturesOnSystem, GameSystemRefusal } from './answers';
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
@@ -48,6 +48,28 @@ export function overLimitSentence(overLimit: number): string {
   return `${count(overLimit, 'character or character template already keeps', 'characters and character templates already keep')} as many values no longer on the sheet as a sheet can.`;
 }
 
+const KIND_NAMES: Record<OverLimitSheet['kind'], string> = { character: 'Character', characterTemplate: 'Character template' };
+
+/** One sheet past its limit, as a line: its kind, its name, a character's owner and its id. */
+function overLimitLine({ kind, id, name, owner }: OverLimitSheet): string {
+  const owned = owner === null ? '' : `, owned by ${owner.displayName} (${owner.email})`;
+  return `${KIND_NAMES[kind]}: ${name}${owned}, id ${id}`;
+}
+
+/** The sheets past their limit an answer names, and how many more there are. Every text is shown as text. */
+export function OverLimitSheets({ counts }: { counts: RetiredValueCounts }) {
+  if (counts.overLimitSheets.length === 0) return null;
+  const more = counts.overLimit - counts.overLimitSheets.length;
+  return (
+    <div className="space-y-1">
+      <ul aria-label="Sheets that keep as many values no longer on the sheet as they can" className="list-disc pl-5 space-y-0.5 wrap-anywhere">
+        {counts.overLimitSheets.map((sheet) => <li key={`${sheet.kind}:${sheet.id}`}>{overLimitLine(sheet)}</li>)}
+      </ul>
+      {more > 0 && <p>{`and ${more.toLocaleString()} more`}</p>}
+    </div>
+  );
+}
+
 /** How many creatures, token templates and tokens carry a system's stat blocks, as a sentence. */
 export function creaturesSentence({ creatures, tokenTemplates, creatureTokens }: CreaturesOnSystem): string {
   return `${count(creatures, 'creature', 'creatures')}, ${count(tokenTemplates, 'token template', 'token templates')} and ${count(creatureTokens, 'token', 'tokens')} with its stat blocks are on this game system.`;
@@ -64,7 +86,12 @@ export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {
       {refusal.changes !== null && <ChangeReport report={refusal.changes} />}
       {refusal.sheets !== null && <p>{sheetsSentence(refusal.sheets)}</p>}
       {refusal.creatures !== null && <p>{creaturesSentence(refusal.creatures)}</p>}
-      {refusal.retiredValues !== null && refusal.retiredValues.overLimit > 0 && <p>{overLimitSentence(refusal.retiredValues.overLimit)}</p>}
+      {refusal.retiredValues !== null && refusal.retiredValues.overLimit > 0 && (
+        <>
+          <p>{overLimitSentence(refusal.retiredValues.overLimit)}</p>
+          <OverLimitSheets counts={refusal.retiredValues} />
+        </>
+      )}
       {refusal.counts !== null && (
         <p>{COUNT_LABELS.map(([key, label]) => `${label}: ${(refusal.counts?.[key] ?? 0).toLocaleString()}`).join(' · ')}</p>
       )}

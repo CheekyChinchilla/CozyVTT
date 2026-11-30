@@ -293,19 +293,44 @@ describe('an update that takes away or changes parts a sheet holds values in', (
 
   it('is refused while a sheet\'s record would grow past its limit, and nothing is changed', async () => {
     const id = await imported();
-    const full = { label: 'Old', value: 'x'.repeat(PACKAGE_RETIRED_MAX_BYTES - 500), version: '0.9.0', retiredAt: '2026-01-01T00:00:00.000Z' };
+    // A record a few bytes inside its limit, which any value that moves takes past it.
+    const full = { label: 'Old', value: 'x'.repeat(PACKAGE_RETIRED_MAX_BYTES - 100), version: '0.9.0', retiredAt: '2026-01-01T00:00:00.000Z' };
     const character = await characterOn(id, { ...FILLED, retired: { old: full } });
+    const template = await prisma.characterTemplate.create({ data: { name: 'Full start', gameSystem: id, data: toJson({ name: 'Start', motto: 'Steady', retired: { old: full } }) } });
     const kept = await characterOn(id);
+    const ownerRow = await prisma.user.findUniqueOrThrow({ where: { id: owner.id }, select: { displayName: true, email: true } });
+    // Each sheet that holds the update back is named, the characters with their owners.
+    const blocking = [
+      { kind: 'character', id: character.id, name: 'Maren Tolk', owner: { displayName: ownerRow.displayName, email: ownerRow.email } },
+      { kind: 'characterTemplate', id: template.id, name: 'Full start', owner: null },
+    ];
+
+    const preview = await send(admin.agent, 'post', `${ROOT}/preview`, fileOf(id, V2));
+    expect(preview.body.summary.installed).toMatchObject({ updateRefused: true, refusal: 'retiredFull', retiredValues: { overLimit: 2, overLimitSheets: blocking } });
+
     const res = await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2));
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({
       error: 'Conflict',
       message: 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.',
-      retiredValues: { overLimit: 1 },
+      retiredValues: { overLimit: 2, overLimitSheets: blocking },
     });
     expect((await storedSheet(character.id)).retired).toEqual({ old: full });
     expect(await storedSheet(kept.id)).toEqual(FILLED);
     expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).version).toBe('1.0.0');
+  });
+
+  it('names at most 20 of the sheets that hold an update back, with how many there are', async () => {
+    const id = await imported();
+    // A record a few bytes inside its limit, which any value that moves takes past it.
+    const full = { label: 'Old', value: 'x'.repeat(PACKAGE_RETIRED_MAX_BYTES - 100), version: '0.9.0', retiredAt: '2026-01-01T00:00:00.000Z' };
+    await prisma.characterTemplate.createMany({
+      data: Array.from({ length: 22 }, (_, n) => ({ name: `Full ${n}`, gameSystem: id, data: toJson({ name: 'Start', motto: 'Steady', retired: { old: full } }) })),
+    });
+    const res = await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2));
+    expect(res.status).toBe(409);
+    expect(res.body.retiredValues.overLimit).toBe(22);
+    expect(res.body.retiredValues.overLimitSheets).toHaveLength(20);
   });
 
   it('changes nothing when one sheet cannot be written', async () => {

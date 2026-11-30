@@ -1502,7 +1502,7 @@ describe('what the administrator\'s game system routes answer, as the server wri
     expect(interfaceFields(client, name)).toEqual(interfaceFields(service, name));
   });
 
-  it.each(['SheetValueMoves', 'RetiredValueCounts'])('%s has the same fields on both sides', (name) => {
+  it.each(['SheetValueMoves', 'OverLimitSheet', 'RetiredValueCounts'])('%s has the same fields on both sides', (name) => {
     expect(interfaceFields(client, name)).toEqual(interfaceFields(read('backend/src/services/retiredSheetValues.ts'), name));
   });
 

@@ -114,12 +114,23 @@ export interface SheetValueMoves {
   back: number;
 }
 
+/** A character or character template whose record would grow past its limit. */
+export interface OverLimitSheet {
+  kind: 'character' | 'characterTemplate';
+  id: string;
+  name: string;
+  /** A character's owner; null for a template, and for a character whose owner is gone. */
+  owner: { displayName: string; email: string } | null;
+}
+
 /** What a new version of a package does to the values its sheets hold (the server's services/retiredSheetValues.ts). */
 export interface RetiredValueCounts {
   characters: SheetValueMoves;
   characterTemplates: SheetValueMoves;
   /** Characters and character templates whose record would grow past its limit; one is enough to hold the change back. */
   overLimit: number;
+  /** The first OVER_LIMIT_LISTED of them, the characters first, each by id. */
+  overLimitSheets: OverLimitSheet[];
 }
 
 /** What a file would change for the installed package of its id. `changes` is null when the installed package cannot be read. */

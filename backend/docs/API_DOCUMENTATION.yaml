@@ -15915,7 +15915,7 @@ components:
       description: >-
         What a new version of a package does to the values of the characters
         and character templates on it.
-      required: [characters, characterTemplates, overLimit]
+      required: [characters, characterTemplates, overLimit, overLimitSheets]
       properties:
         characters:
           $ref: '#/components/schemas/GameSystemSheetValueMoves'
@@ -15924,6 +15924,31 @@ components:
         overLimit:
           type: integer
           description: Characters and character templates whose `retired` record would grow past 1 MB of JSON text; one is enough to hold the change back.
+        overLimitSheets:
+          type: array
+          maxItems: 20
+          description: The first 20 of those sheets, the characters first, each by id.
+          items:
+            type: object
+            required: [kind, id, name, owner]
+            properties:
+              kind:
+                type: string
+                enum: [character, characterTemplate]
+              id:
+                type: string
+              name:
+                type: string
+              owner:
+                type: object
+                nullable: true
+                description: A character's owner; null for a template, and for a character whose owner is gone.
+                required: [displayName, email]
+                properties:
+                  displayName:
+                    type: string
+                  email:
+                    type: string
 
     GameSystemReplaced:
       type: object

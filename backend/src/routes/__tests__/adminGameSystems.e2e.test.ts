@@ -123,7 +123,7 @@ const logged = (id: string) => prisma.systemLog.findMany({
 const exampleChecksum = (id: string): string => packageChecksum(canonicalJson(JSON.parse(fileOf(id).toString('utf8')) as JsonValue));
 
 /** What an update answers for the sheets' values when it moves and brings back none. */
-const NONE_MOVED = { characters: { moved: 0, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0 };
+const NONE_MOVED = { characters: { moved: 0, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0, overLimitSheets: [] };
 
 beforeAll(async () => {
   // The two-factor policy started long ago here, so an administrator made

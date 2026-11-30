@@ -10,8 +10,8 @@
 
 import { apiErrorMessage } from '@/utils/errors';
 import type {
-  CreaturePartsReport, GameSystemCounts, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved, RetiredValueCounts,
-  SheetValueMoves, StoredShapeChange,
+  CreaturePartsReport, GameSystemCounts, OverLimitSheet, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved,
+  RetiredValueCounts, SheetValueMoves, StoredShapeChange,
 } from '@/types/adminGameSystems';
 
 /** The most issues a refusal lists (the server's PACKAGE_ISSUES_LISTED). */
@@ -144,13 +144,26 @@ function readMoves(value: unknown): SheetValueMoves | null {
   return isCount(moved) && isCount(back) ? { moved, back } : null;
 }
 
+/** The most of the sheets past their limit an answer names (the server's OVER_LIMIT_LISTED). */
+export const OVER_LIMIT_SHOWN = 20;
+
+function readOverLimitSheet(value: unknown): OverLimitSheet | null {
+  if (!isRecord(value) || (value.kind !== 'character' && value.kind !== 'characterTemplate') || !isText(value.id) || !isText(value.name)) return null;
+  const owner = isRecord(value.owner) && isText(value.owner.displayName) && isText(value.owner.email)
+    ? { displayName: value.owner.displayName, email: value.owner.email }
+    : null;
+  return { kind: value.kind, id: value.id, name: value.name, owner };
+}
+
 /** What an answer says a new version does to the sheets' values, or null where it says nothing shaped as the server writes it. */
 export function readRetiredValues(value: unknown): RetiredValueCounts | null {
   if (!isRecord(value)) return null;
   const characters = readMoves(value.characters);
   const characterTemplates = readMoves(value.characterTemplates);
   const { overLimit } = value;
-  return characters !== null && characterTemplates !== null && isCount(overLimit) ? { characters, characterTemplates, overLimit } : null;
+  if (characters === null || characterTemplates === null || !isCount(overLimit)) return null;
+  const overLimitSheets = list(value.overLimitSheets).slice(0, OVER_LIMIT_SHOWN).flatMap((sheet) => readOverLimitSheet(sheet) ?? []);
+  return { characters, characterTemplates, overLimit, overLimitSheets };
 }
 
 function readCounts(value: unknown): GameSystemCounts | null {

@@ -104,7 +104,7 @@ it(`brings ${CHARACTERS.toLocaleString('en-US')} characters to a new version and
   const file = nextVersion();
   const preview = await timed(() => send('post', `${ROOT}/preview`, file));
   expect(preview.value.status).toBe(200);
-  expect(preview.value.body.summary.installed.retiredValues).toEqual({ characters: { moved: CHARACTERS, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0 });
+  expect(preview.value.body.summary.installed.retiredValues).toEqual({ characters: { moved: CHARACTERS, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0, overLimitSheets: [] });
 
   const update = await timed(() => send('put', `${ROOT}/${id}`, file));
   expect(update.value.status).toBe(200);

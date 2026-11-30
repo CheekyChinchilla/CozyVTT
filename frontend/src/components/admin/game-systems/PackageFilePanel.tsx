@@ -27,7 +27,7 @@ import { readChangeReport, readCreaturesOnSystem, readIssues, readRefusal, readR
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
 import { PackagePreview } from './PackagePreview';
-import { RefusalNotice, creaturesSentence, movedSentences, overLimitSentence, sheetsSentence } from './RefusalNotice';
+import { OverLimitSheets, RefusalNotice, creaturesSentence, movedSentences, overLimitSentence, sheetsSentence } from './RefusalNotice';
 
 export type PackageFileMode = { kind: 'import' } | { kind: 'update'; system: AdminGameSystem; name: string };
 
@@ -123,6 +123,7 @@ export function ChangesFromInstalled({ installed, version, restoring = false }: 
           {`As things stand, the server would refuse this ${restoring ? 'restore' : 'update'}: ${heldBackBy(installed)}`}
         </p>
       )}
+      {installed.refusal === 'retiredFull' && moved !== null && <OverLimitSheets counts={moved} />}
     </section>
   );
 }
