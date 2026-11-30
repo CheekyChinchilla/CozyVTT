@@ -70,6 +70,20 @@ describe('a package creature\'s values in an archive', () => {
     expect((row?.statBlock as { notes: string }).notes).toMatch(/^grit: 60\nknacks: knack_name x/);
   });
 
+  it('keep every cell of a table that fits, and write only a cell the version installed here refuses into the notes', () => {
+    const report = new ImportReport();
+    const knacks = [{ id: 'row-a', knack_name: 'Climb rigging', value: 70 }, { id: 'row-b', knack_name: 'Swim', value: 5000 }];
+    const row = prepareCreature({ name: 'Harbour eel', statBlock: { ...statBlock(), values: { grit: 60, knacks } } }, context(report));
+    expect(row?.statBlock).toMatchObject({
+      gameSystem: PACKAGE,
+      values: { grit: 60, knacks: [knacks[0], { id: 'row-b', knack_name: 'Swim' }] },
+      notes: 'knacks: value 5000',
+    });
+    expect(report.result().warnings).toEqual([
+      `Creature "Harbour eel": "${PACKAGE}" as it is installed here has no place for some of its values, so those were written into its notes; the rest were kept.`,
+    ]);
+  });
+
   it('are written into a creature\'s notes when the version installed here has a place for none of them, never dropped', () => {
     const report = new ImportReport();
     const values = { mast_height: 7, rigging: 'Tarred hemp' };

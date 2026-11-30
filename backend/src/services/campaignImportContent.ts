@@ -44,10 +44,9 @@ import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { isSupportedGameSystem } from '../game-systems';
 import { heldPackage, hitPointsKept, namesAnotherPackage } from '../game-systems/registry';
 import type { SystemPackage } from '../validators/systemPackage/schema';
-import { creatureValuesAsText } from '../utils/rules/packageCreatures';
 import { statBlockWithText } from '../game-systems/packageConversion';
-import { MAX_STAT_BLOCK_LENGTH } from '../validators/statBlock';
-import { PACKAGE_ID_PATTERN, PACKAGE_MAX_CREATURE_ROWS } from '../validators/game-systems/sheetLimits';
+import { creatureValuesText, splitCreatureValues } from '../game-systems/creatureValues';
+import { PACKAGE_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 
 // ── The report ──────────────────────────────────────────────────────────────
 
@@ -117,24 +116,24 @@ function changeAt(root: unknown, path: PropertyKey[], change: (value: unknown) =
 }
 
 /**
- * Parse `value` with `schema`, first cutting any text or list the schema
- * finds too long down to the length it allows. Gives the parsed value and
- * the paths that were cut, or the first problem that cutting cannot fix.
- * `value` itself is never changed.
+ * `value` with any text or list `schema` finds too long cut down to the
+ * length it allows, the paths that were cut, and the last parse of it.
+ * `value` itself is never changed; it is given back as it is when nothing
+ * was cut.
  */
-export function fitToSchema<T>(schema: z.ZodType<T>, value: unknown): Fitted<T> {
+function cutToSchema<T>(schema: z.ZodType<T>, value: unknown): { value: unknown; cut: PropertyKey[][]; parsed: z.ZodSafeParseResult<T> } {
   let current = value;
   const cut: PropertyKey[][] = [];
   // Cutting one field can bring the next problem to light; two rounds of
   // cuts cover a list of entries whose text is also too long.
   for (let round = 0; ; round++) {
     const parsed = schema.safeParse(current);
-    if (parsed.success) return { ok: true, value: parsed.data, cut };
+    if (parsed.success) return { value: current, cut, parsed };
     const cuttable = parsed.error.issues.filter(
       (issue): issue is z.core.$ZodIssueTooBig =>
         issue.code === 'too_big' && (issue.origin === 'string' || issue.origin === 'array') && typeof issue.maximum === 'number'
     );
-    if (cuttable.length === 0 || round === 2) return { ok: false, issue: parsed.error.issues[0] };
+    if (cuttable.length === 0 || round === 2) return { value: current, cut, parsed };
     if (current === value) current = structuredClone(value);
     for (const issue of cuttable) {
       const max = Number(issue.maximum);
@@ -144,6 +143,17 @@ export function fitToSchema<T>(schema: z.ZodType<T>, value: unknown): Fitted<T> 
       cut.push(issue.path);
     }
   }
+}
+
+/**
+ * Parse `value` with `schema`, first cutting any text or list the schema
+ * finds too long down to the length it allows. Gives the parsed value and
+ * the paths that were cut, or the first problem that cutting cannot fix.
+ * `value` itself is never changed.
+ */
+export function fitToSchema<T>(schema: z.ZodType<T>, value: unknown): Fitted<T> {
+  const { cut, parsed } = cutToSchema(schema, value);
+  return parsed.success ? { ok: true, value: parsed.data, cut } : { ok: false, issue: parsed.error.issues[0] };
 }
 
 /** A Zod problem in words, with where it was. */
@@ -161,59 +171,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const own = (value: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key);
 
-/** A value as a line of notes shows it: text, a finite number, Yes or No; null for anything else. */
-function shownValue(value: unknown): string | null {
-  if (typeof value === 'string') return value === '' ? null : value;
-  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : null;
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  return null;
-}
-
-/**
- * Values as lines of text, read from their stored keys alone, for values
- * whose package is not installed here: a value as "grit: 60", a row of a
- * table as "knacks: knack_name Climb, value 70" (a row of fixed rows as
- * "trades, caulk: value 30"). Only text, numbers and true or false are
- * written. Stops once the lines pass `limit` characters, so an archive's
- * values cost no more than the notes can keep.
- */
-function storedValuesAsText(values: Record<string, unknown>, limit: number): string {
-  const lines: string[] = [];
-  let length = 0;
-  const cells = (row: unknown): string => (isRecord(row)
-    ? Object.entries(row).flatMap(([column, cell]) => {
-      const shown = column === 'id' ? null : shownValue(cell);
-      return shown === null ? [] : [`${column} ${shown}`];
-    }).join(', ')
-    : '');
-  // Each line a value or a table's row gives, in the order they are stored, read one at a time.
-  function* linesOf(): Generator<string> {
-    for (const [key, value] of Object.entries(values)) {
-      const shown = shownValue(value);
-      if (shown !== null) {
-        yield `${key}: ${shown}`;
-      } else if (Array.isArray(value)) {
-        for (const row of value) {
-          const text = cells(row);
-          if (text !== '') yield `${key}: ${text}`;
-        }
-      } else if (isRecord(value)) {
-        for (const rowId in value) {
-          if (!own(value, rowId)) continue;
-          const text = cells(value[rowId]);
-          if (text !== '') yield `${key}, ${rowId}: ${text}`;
-        }
-      }
-    }
-  }
-  for (const line of linesOf()) {
-    lines.push(line);
-    length += line.length + 1;
-    if (length > limit) break;
-  }
-  return lines.join('\n');
-}
-
 /**
  * Why a stat block's values were written into its notes, for the report,
  * whether they went on into its traits, and whether the stat block could
@@ -221,21 +178,9 @@ function storedValuesAsText(values: Record<string, unknown>, limit: number): str
  */
 type ValuesAsText = ({ kind: 'notInstalled' | 'doNotFit' | 'partlyKept' | 'otherPackage'; system: string } | { kind: 'noPlace' }) & { inTraits: boolean; cut: boolean };
 
-/**
- * Values as lines of text under the labels of `definition`, the version of
- * their package they were stored under (creatureValuesAsText), and each
- * value under a key that version has no part for by that key, so none is
- * lost.
- */
-function labelledValuesAsText(definition: SystemPackage, label: unknown, values: Record<string, unknown>): string {
-  const sections = definition.creatures?.sections ?? [];
-  const parts = new Set(sections.flatMap((section) => (section.type === 'group' ? section.fields.map((field) => field.id) : [section.id])));
-  // Lists cut to what a creature keeps, so a long one in the archive costs no more.
-  const cutValues = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Array.isArray(value) ? value.slice(0, PACKAGE_MAX_CREATURE_ROWS) : value]));
-  const others = Object.fromEntries(Object.entries(values).filter(([key]) => !parts.has(key)));
-  return [creatureValuesAsText(definition, { gameSystem: label, values: cutValues }), storedValuesAsText(others, MAX_STAT_BLOCK_LENGTH)]
-    .filter((part) => part !== '').join('\n');
-}
+/** `carried` where it is the package `label` names and describes creatures, whose labels then name the values; null otherwise. */
+const carriedFor = (carried: SystemPackage | null, label: unknown): SystemPackage | null =>
+  (carried !== null && carried.id === label && carried.creatures !== undefined ? carried : null);
 
 /**
  * A stat block whose values the app cannot keep as they are, as one that
@@ -269,7 +214,8 @@ export function statBlockWithValuesAsText(
 /**
  * `statBlock` with `values` written in as text (statBlockWithText): under
  * the labels of `carried` where the stat block's `label` names it and it
- * describes creatures, and by their stored keys otherwise. `where` says
+ * describes creatures, and by their stored keys otherwise
+ * (creatureValuesText in game-systems/creatureValues.ts). `where` says
  * whether the text went on into traits, and whether any was cut.
  */
 function withValuesText(
@@ -279,66 +225,12 @@ function withValuesText(
   carried: SystemPackage | null,
   lead = '',
 ): { written: Record<string, unknown>; where: { inTraits: boolean; cut: boolean } } {
-  const valuesText = carried !== null && carried.id === label && carried.creatures !== undefined
-    ? labelledValuesAsText(carried, label, values)
-    : storedValuesAsText(values, MAX_STAT_BLOCK_LENGTH);
+  const valuesText = creatureValuesText(values, carriedFor(carried, label));
   const text = [lead, valuesText].filter((part) => part !== '').join('\n');
   const before = Array.isArray(statBlock.traits) ? statBlock.traits.length : 0;
   const written = statBlockWithText(statBlock, text);
   const after = written.statBlock.traits;
   return { written: written.statBlock, where: { inTraits: Array.isArray(after) && after.length > before, cut: written.cut } };
-}
-
-/**
- * What of `raw` the parse that gave `parsed` left out: a key it dropped,
- * whole; of a row, a cell it dropped, with the row's id; of a value kept,
- * nothing (a text cut to its limit is kept). Undefined when nothing was
- * left out. Rows are matched by their place, as a parse keeps them.
- */
-function leftOut(raw: unknown, parsed: unknown): unknown {
-  if (parsed === undefined) return raw;
-  if (Array.isArray(raw) && Array.isArray(parsed)) {
-    const rows = raw.slice(0, parsed.length).flatMap((row: unknown, at) => {
-      const left = leftOut(row, parsed[at]);
-      if (left === undefined) return [];
-      return [isRecord(row) && isRecord(left) && own(row, 'id') ? Object.fromEntries([['id', row.id], ...Object.entries(left)]) : left];
-    });
-    return rows.length > 0 ? rows : undefined;
-  }
-  if (isRecord(raw) && isRecord(parsed)) {
-    const entries = Object.entries(raw).flatMap(([key, value]): [string, unknown][] => {
-      const left = own(parsed, key) ? leftOut(value, parsed[key]) : value;
-      return left === undefined ? [] : [[key, left]];
-    });
-    return entries.length > 0 ? Object.fromEntries(entries) : undefined;
-  }
-  return undefined;
-}
-
-/**
- * A stat block's values held, part by part, to the values schema of the
- * package installed here: what each part keeps (cut to its limits, as an
- * import cuts text), and what the version installed here has no place
- * for: a part it took away, a value it refuses, a column or row a table
- * no longer has. `cut` is true when a kept value was cut.
- */
-function valuesSplit(values: Record<string, unknown>, schema: z.ZodType): { kept: Record<string, unknown>; left: Record<string, unknown>; cut: boolean } {
-  const kept: [string, unknown][] = [];
-  const left: [string, unknown][] = [];
-  let cut = false;
-  for (const [key, value] of Object.entries(values)) {
-    const one = fitToSchema(schema, Object.fromEntries([[key, value]]));
-    const parsed = one.ok && isRecord(one.value) && own(one.value, key) ? one.value[key] : undefined;
-    if (parsed === undefined) {
-      left.push([key, value]);
-      continue;
-    }
-    if (one.ok && one.cut.length > 0) cut = true;
-    kept.push([key, parsed]);
-    const rest = leftOut(value, parsed);
-    if (rest !== undefined) left.push([key, rest]);
-  }
-  return { kept: Object.fromEntries(kept), left: Object.fromEntries(left), cut };
 }
 
 /** What the report says of an item whose stat block's values were written into its notes. */
@@ -365,9 +257,9 @@ function valuesAsTextSentence(why: ValuesAsText): string {
  * into the notes and traits, and said in the same words for a package
  * installed here as for one that is not. A stat block labelled with the
  * campaign's package installed here with creatures has its values held to
- * that version part by part first (valuesSplit), since the values schema
- * drops what it does not name: the values it keeps stay, and only what it
- * has no place for is written into the notes and traits, the label kept.
+ * that version part by part first (fitKeepingValues), since the values
+ * schema drops what it does not name: the values it keeps stay, and only
+ * what it has no place for is written into the notes and traits, the label kept.
  * When it keeps none, or the stat block names a package not installed
  * here, or fails on its values otherwise, every value is written into the
  * notes (statBlockWithValuesAsText). Any other failure is answered as it
@@ -412,21 +304,26 @@ function withoutOtherPackage<T>(schema: z.ZodType<T>, raw: unknown, carried: Sys
 
 /**
  * `raw` with the values of its stat block that the package installed here
- * keeps (valuesSplit) kept, and the rest written into its notes and traits
- * under the labels of `carried`; null when its stat block names no package
- * installed here with creatures, or all its values fit. Where none fits,
- * every value is written and the stat block names no game system
- * (statBlockWithValuesAsText): the values schema drops a key it has no
- * part for, so a stat block whose every key is such a one would otherwise
- * pass with none of its values.
+ * keeps kept, and the rest written into its notes and traits under the
+ * labels of `carried`; null when its stat block names no package installed
+ * here with creatures, or all its values fit. Each text and list is cut to
+ * its limit first, as an import cuts any text, and the values are then
+ * split as every change of version splits them (splitCreatureValues in
+ * game-systems/creatureValues.ts), as stored under `carried` where it is
+ * the package they name. Where none fits, every value is written and the
+ * stat block names no game system (statBlockWithValuesAsText): the values
+ * schema drops a key it has no part for, so a stat block whose every key is
+ * such a one would otherwise pass with none of its values.
  */
 function fitKeepingValues<T>(schema: z.ZodType<T>, raw: unknown, carried: SystemPackage | null): { fitted: Fitted<T>; why: ValuesAsText } | null {
   if (!isRecord(raw) || !isRecord(raw.statBlock) || !isRecord(raw.statBlock.values)) return null;
   const statBlock = raw.statBlock;
   const label = statBlock.gameSystem;
-  const valuesSchema = typeof label === 'string' ? heldPackage(label)?.entry.creatures?.valuesSchema : undefined;
-  if (typeof label !== 'string' || valuesSchema === undefined) return null;
-  const { kept, left, cut } = valuesSplit(raw.statBlock.values, valuesSchema);
+  const held = typeof label === 'string' ? heldPackage(label)?.entry : undefined;
+  if (typeof label !== 'string' || held?.creatures == null) return null;
+  const within = cutToSchema(held.creatures.valuesSchema, raw.statBlock.values);
+  const cut = within.cut.length > 0;
+  const { kept, left } = splitCreatureValues(isRecord(within.value) ? within.value : {}, held.definition, carriedFor(carried, label));
   if (Object.keys(left).length === 0) return null;
   if (Object.keys(kept).length === 0) {
     const asText = statBlockWithValuesAsText(statBlock, carried);
