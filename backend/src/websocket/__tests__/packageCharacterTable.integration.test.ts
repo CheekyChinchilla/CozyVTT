@@ -21,6 +21,7 @@ import { installPackage, storePackageRow, uninstallPackage } from '../../__tests
 import { drop, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { toJson } from '../../utils/prisma-json';
 import { systemEntry, systemIsHeld } from '../../game-systems/registry';
+import { PACKAGE_SHEET_NUMBER_MAX } from '../../utils/rules/packageSheet';
 
 jest.setTimeout(30000);
 
@@ -259,6 +260,16 @@ describe('a package character whose hit points go below zero', () => {
     const healed = waitForEvent<HpUpdated>(owner, 'character.hp.updated');
     owner.emit('character.hp.update', { characterId, delta: 100 });
     expect(await healed).toEqual({ characterId, hp: { current: 9, max: 9, temp: 0 } });
+    owner.disconnect();
+  });
+
+  it('goes no lower than a sheet may store, so a later save is never refused for it', async () => {
+    const { campaignId, characterId } = await table(BELOW_ZERO, { ...sheet, stamina: { current: -PACKAGE_SHEET_NUMBER_MAX + 3 } });
+    const owner = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+    const hurt = waitForEvent<HpUpdated>(owner, 'character.hp.updated');
+    owner.emit('character.hp.update', { characterId, delta: -10 });
+    expect(await hurt).toEqual({ characterId, hp: { current: -PACKAGE_SHEET_NUMBER_MAX, max: 9, temp: 0 } });
+    expect(systemEntry(BELOW_ZERO).sheetSchema.safeParse(await storedSheet(characterId)).success).toBe(true);
     owner.disconnect();
   });
 });

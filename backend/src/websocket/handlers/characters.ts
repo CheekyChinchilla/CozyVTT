@@ -14,6 +14,7 @@ import { prisma } from '../../config/database';
 import logger from '../../utils/logger';
 import { toJson } from '../../utils/prisma-json';
 import { systemEntry } from '../../game-systems/registry';
+import { PACKAGE_SHEET_NUMBER_MAX } from '../../utils/rules/packageSheet';
 import { GAME_SYSTEM_NOT_AVAILABLE } from '../../game-systems';
 import { sheetUnavailable } from '../../utils/gmNotes';
 import type { FifthEditionCharacterData } from '../../validators/game-systems/fifthEdition.schema';
@@ -80,15 +81,16 @@ function maximumOf(rules: SystemRules, stored: unknown): number | null {
  * 5E and Fantasy d20, and for a package, damage takes temporary hit points
  * first and only the rest comes off current hit points, which stay between 0
  * and the maximum; healing does not restore temporary ones (both rulebooks
- * say so). A Horror d100 character's hit points stop at the maximum alone:
- * damage takes them below 0.
+ * say so). A Horror d100 character's hit points, and a package's that say
+ * belowZero, stop at the maximum alone: damage takes them below 0, a
+ * package's no further than `lowest`, the most its sheet may hold.
  *
  * Only the HP-bearing corner of the sheet is written, and in it only current
  * hit points and, where the system has them, temporary ones: a maximum the
  * system gives or works out is not stored. The values stay `unknown` until
  * the checks below establish they are numbers.
  */
-function applyHpDelta(rules: SystemRules, stored: unknown, delta: number): HpChange | Refusal {
+function applyHpDelta(rules: SystemRules, stored: unknown, delta: number, lowest: number): HpChange | Refusal {
   const rule = rules.hitPoints;
   if (!rule) return { error: 'HP tracking not supported for this game system' };
   const max = maximumOf(rules, stored);
@@ -105,7 +107,7 @@ function applyHpDelta(rules: SystemRules, stored: unknown, delta: number): HpCha
   // Where hit points do not stop at 0, a character can lose more than they
   // have and the number below 0 is kept track of (open d100 rules, p. 14,
   // Hit Points). Healing stops at the maximum everywhere.
-  const current = rule.stopsAtZero ? changed.current : Math.min(max, held + delta + (heldTemp - temp));
+  const current = rule.stopsAtZero ? changed.current : Math.max(lowest, Math.min(max, held + delta + (heldTemp - temp)));
   const hp = temp !== heldTemp ? { ...block, current, temporary: temp } : { ...block, current };
   return { data: { ...stored, [rule.field]: hp }, hp: { current, max, temp } };
 }
@@ -232,7 +234,8 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
         // and stored converted with its hit points changed.
         const entry = systemEntry(character.gameSystem);
         const read = entry.sheetConversion?.asRead(fresh.data) ?? fresh.data;
-        const applied = applyHpDelta(entry.rules, read, delta);
+        // A package's sheet holds no number further below zero than its limit; a Horror d100 sheet's hit points have no lowest.
+        const applied = applyHpDelta(entry.rules, read, delta, entry.kind === 'package' ? -PACKAGE_SHEET_NUMBER_MAX : -Infinity);
         if ('error' in applied) return applied;
         await tx.character.update({ where: { id: characterId }, data: { data: toJson(applied.data) } });
         // Written by the package as the registry holds it: one an update has just replaced is not stored.
