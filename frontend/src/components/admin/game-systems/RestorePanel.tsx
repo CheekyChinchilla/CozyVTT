@@ -67,12 +67,23 @@ export function RestorePanel({ system, name, version, onChanged }: RestorePanelP
       <p className="text-stone-gray wrap-anywhere">
         {`Restoring puts back version ${putBack}, the version the last update replaced. It is an update to that version: the characters and templates on ${name} are brought to it, and the version installed now becomes the one a restore puts back.`}
       </p>
-      {preview.kind === 'loading' && (
-        <p className="flex items-center gap-2 text-warm-gray">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-          Reading the earlier version…
-        </p>
-      )}
+      {/* Always on the page, so a screen reader hears the reading start and finish and the answer arrive. */}
+      <div role="status" className="space-y-3 empty:hidden">
+        {preview.kind === 'loading' && (
+          <p className="flex items-center gap-2 text-warm-gray">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            Reading the earlier version…
+          </p>
+        )}
+        {preview.kind === 'ready' && result === null && <p className="sr-only">The preview is ready.</p>}
+        {result && (
+          <div className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-3 space-y-2 text-stone-gray">
+            <p className="text-brand-ink">{result.message}</p>
+            {result.changes !== null && <ChangeReport report={result.changes} />}
+            {result.moved !== null && movedSentences(result.moved).map((line) => <p key={line}>{line}</p>)}
+          </div>
+        )}
+      </div>
       {preview.kind === 'refused' && <RefusalNotice refusal={preview.refusal} />}
       {preview.kind === 'ready' && preview.summary.installed !== null && result === null && (
         <>
@@ -84,13 +95,6 @@ export function RestorePanel({ system, name, version, onChanged }: RestorePanelP
         </>
       )}
       {refusal && <RefusalNotice refusal={refusal} />}
-      {result && (
-        <div role="status" className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-3 space-y-2 text-stone-gray">
-          <p className="text-brand-ink">{result.message}</p>
-          {result.changes !== null && <ChangeReport report={result.changes} />}
-          {result.moved !== null && movedSentences(result.moved).map((line) => <p key={line}>{line}</p>)}
-        </div>
-      )}
     </section>
   );
 }

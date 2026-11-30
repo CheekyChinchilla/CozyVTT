@@ -64,6 +64,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **Each entry box in a Flexible sheet's list is named for screen readers.** A screen reader read out only its placeholder, and now says the list's title and the entry's place, such as "Inventory, entry 2".
 
+- **A Flexible sheet's list can be used from the keyboard and by touch.** An entry's box shows where focus is, the tick, **Add Item** and the buttons are 44 pixels on a touch screen, each remove button is named for its entry, and **Move up** and **Move down** move an entry. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
 ## [1.7.0] - 2026-11-12
 
 ### Upgrading from 1.6.0

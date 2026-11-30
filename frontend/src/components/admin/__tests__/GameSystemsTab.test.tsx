@@ -146,7 +146,7 @@ describe('the Game Systems tab', () => {
     expect(shown(fifth, 'Creatures')).toBe('40');
     expect(within(fifth).queryByRole('button')).toBeNull();
 
-    const names = screen.getAllByRole('listitem').map((item) => item.querySelector('h3')?.textContent);
+    const names = screen.getAllByRole('listitem').map((item) => item.querySelector('h4')?.textContent);
     expect(names).toEqual(['5E (SRD 5.1)', 'Fantasy d20 (ORC)', 'Horror d100', 'Brine & Bellows']);
   });
 
@@ -915,5 +915,79 @@ describe('restoring the version an update replaced', () => {
     await userEvent.click(within(row).getByRole('button', { name: 'Restore version 0.9.0 of Brine & Bellows' }));
     expect(await within(within(row).getByRole('region', { name: 'Restore Brine & Bellows' })).findByRole('alert'))
       .toHaveTextContent('This game system has no earlier version to restore. Nothing was changed.');
+  });
+});
+
+describe('the Game Systems tab for a screen reader and a finger', () => {
+  it('heads each system with a level 4 heading, under the list\'s level 3', async () => {
+    renderTab();
+    expect(await screen.findByRole('heading', { level: 3, name: 'Installed game systems' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 4, name: 'Brine & Bellows' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3, name: 'Brine & Bellows' })).toBeNull();
+  });
+
+  it('announces a preview as it is read and when it is ready', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    adminService.previewGameSystem.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    renderTab();
+    await rowOf('Brine & Bellows');
+    const panel = importPanel();
+    expect(within(panel).getByRole('status')).toBeEmptyDOMElement();
+    choose(panel, packageFile());
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
+    expect(within(panel).getByRole('status')).toHaveTextContent('Reading the file.');
+    answer({ ok: true, summary: summary() });
+    await waitFor(() => expect(within(panel).getByRole('status')).toHaveTextContent('The preview is ready.'));
+  });
+
+  it('announces a file that cannot be read', async () => {
+    adminService.previewGameSystem.mockResolvedValue({ ok: false, issues: [{ path: 'name', message: 'A name is required.' }] });
+    renderTab();
+    await rowOf('Brine & Bellows');
+    choose(importPanel(), packageFile());
+    await userEvent.click(within(importPanel()).getByRole('button', { name: 'Preview' }));
+    await waitFor(() => expect(within(importPanel()).getByRole('status')).toHaveTextContent('The file cannot be read as a game system package.'));
+  });
+
+  it('announces a restore\'s preview as it is read and when it is ready', async () => {
+    adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ previousVersion: '0.9.0' })]);
+    let answer: (value: unknown) => void = () => undefined;
+    adminService.previewGameSystemRestore.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Restore version 0.9.0 of Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Restore Brine & Bellows' });
+    expect(within(panel).getByRole('status')).toHaveTextContent('Reading the earlier version');
+    answer(summary({
+      version: '0.9.0',
+      installed: {
+        version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true,
+        changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
+        characters: 0, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null,
+        retiredValues: NONE_MOVED, updateRefused: false, refusal: null,
+      },
+    }));
+    await waitFor(() => expect(within(panel).getByRole('status')).toHaveTextContent('The preview is ready.'));
+  });
+
+  it('makes the box that confirms a removal 44 px high on a touch screen', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 3 }), inUse: true, unreadable: false });
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    expect(within(dialog).getByRole('textbox', { name: `Type ${EXAMPLE_ID} to confirm:` })).toHaveClass('pointer-coarse:min-h-11');
+  });
+
+  it('returns focus to Remove when the removal dialog is cancelled', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 3 }), inUse: true, unreadable: false });
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    const remove = within(row).getByRole('button', { name: 'Remove Brine & Bellows' });
+    await userEvent.click(remove);
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(remove).toHaveFocus();
   });
 });

@@ -108,7 +108,7 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
   return (
     <li className="px-4 py-3 border-b border-warm-gray/10 last:border-b-0 space-y-2">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 className="font-semibold text-brand-ink text-sm min-w-0 wrap-anywhere">{name}</h3>
+        <h4 className="font-semibold text-brand-ink text-sm min-w-0 wrap-anywhere">{name}</h4>
         {system.builtIn ? (
           <span className="text-xs rounded-full px-2 py-0.5 bg-moss-green/10 text-brand-ink">Part of CozyVTT</span>
         ) : system.enabled ? (

@@ -32,6 +32,7 @@ import {
 } from '@/utils/reapplyEdits';
 import { isGameSystemChanged, isOutdatedSave } from '@/utils/staleCharacter';
 import { refetchGameSystems } from '@/hooks/queries';
+import { CHECKBOX } from '@/components/character-sheets/package/editorBoxes';
 import { queryClient } from '@/lib/queryClient';
 
 /** What was saved: a character, or a template's sheet. */
@@ -152,18 +153,20 @@ export function StaleSaveDialog({
               return (
                 <fieldset key={key} className="rounded-cozy border border-ink/10 p-2">
                   <legend className="px-1 font-medium text-ink">{describePath(conflict.path, merged, labels)}</legend>
-                  <label className="flex items-start gap-2">
+                  <label className="flex items-center gap-2 py-1">
                     <input
                       type="radio"
+                      className={CHECKBOX}
                       name={`stale-save-${key}`}
                       checked={choices[i] === true}
                       onChange={() => setChoices((prev) => prev.map((c, j) => (j === i ? true : c)))}
                     />
                     <span>Yours: {describeValue(conflict.mine)}</span>
                   </label>
-                  <label className="flex items-start gap-2">
+                  <label className="flex items-center gap-2 py-1">
                     <input
                       type="radio"
+                      className={CHECKBOX}
                       name={`stale-save-${key}`}
                       checked={choices[i] === false}
                       onChange={() => setChoices((prev) => prev.map((c, j) => (j === i ? false : c)))}

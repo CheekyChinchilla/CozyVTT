@@ -5,7 +5,11 @@
  * player's: added with Add Row, moved up and down, and removed, up to as
  * many as the server keeps; a sheet stores them in order, each with an id.
  * Each cell's box is its column's (CellInput). A table wider than the sheet
- * scrolls inside its own box.
+ * scrolls inside its own box. The rows a player added are cards below 640
+ * px, each column's name over its box and the row's buttons under them,
+ * because their buttons sat at the table's far end, off the screen; from
+ * there up they are the table's rows. The same cells are drawn either way,
+ * so every box and button has one name.
  *
  * A row the player added is found by its place, so two rows stored with
  * one id are still edited apart.
@@ -28,9 +32,15 @@ import { PACKAGE_TABLE, PACKAGE_TABLE_LABEL } from './tableClasses';
 
 const ROW_BUTTON = 'touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
 
+/** A free row's cell: a block on a card below `sm`, a table cell from there up. */
+const CARD_CELL = 'block sm:table-cell pb-2 sm:px-2 sm:py-1 sm:pb-1';
+/** The column's name over its box on a card, hidden where the heading row shows it. */
+const CARD_LABEL = 'before:content-[attr(data-label)] before:block before:text-xs before:font-semibold before:text-ink-secondary before:mb-0.5 sm:before:hidden';
+
 function Head({ columns, actions }: { columns: readonly PackageColumn[]; actions: boolean }) {
   return (
-    <thead>
+    // Where the rows are cards, each one names its columns, so the heading row is drawn from `sm` up only.
+    <thead className={actions ? 'hidden sm:table-header-group' : undefined}>
       <tr className="bg-moss-green/10 border-b-2 border-moss-green/30">
         {columns.map((column) => (
           <th key={column.id} scope="col" className="px-2 py-2 text-left font-semibold text-brand-ink"><span className={PACKAGE_TABLE_LABEL}>{column.label}</span></th>
@@ -74,7 +84,7 @@ function FreeRows({ section, editing }: { section: PackageTableSection; editing:
   const seen = new Set<string>();
   const changeRows = (next: (rows: readonly unknown[]) => unknown[]) => editing.change(section.id, (stored) => next(rowsOf(stored)));
   return (
-    <tbody>
+    <tbody className="block sm:table-row-group">
       {rows.map((entry, index) => {
         const cells = ownKeys(entry);
         const id = cells.get('id');
@@ -92,10 +102,13 @@ function FreeRows({ section, editing }: { section: PackageTableSection; editing:
           />
         ));
         return (
-          <tr key={key} className={`border-b border-stone-gray/20 ${index % 2 === 0 ? 'bg-ink/5' : ''}`}>
-            {section.columns.map((column) => <td key={column.id} className="px-2 py-1">{cell(column)}</td>)}
-            <td className="px-1 py-1">
-              <div className="flex items-center justify-end gap-1">
+          <tr
+            key={key}
+            className={`block sm:table-row mb-3 sm:mb-0 px-3 pt-3 pb-1 sm:p-0 rounded-md border border-ink/20 sm:rounded-none sm:border-0 sm:border-b sm:border-stone-gray/20 ${index % 2 === 0 ? 'sm:bg-ink/5' : ''}`}
+          >
+            {section.columns.map((column) => <td key={column.id} data-label={column.label} className={`${CARD_CELL} ${CARD_LABEL}`}>{cell(column)}</td>)}
+            <td className="block sm:table-cell py-2 sm:px-1 sm:py-1 border-t border-ink/10 sm:border-0">
+              <div className="flex items-center justify-start sm:justify-end gap-2 sm:gap-1">
                 <button
                   type="button"
                   onClick={() => changeRows((now) => movedRow(now, index, index - 1))}
@@ -148,8 +161,8 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, editing, maxR
     <SectionFrame title={section.title} gmOnly={section.gmOnly === true}>
       <div className="p-4 space-y-3">
         {showsTable ? (
-          <div className="overflow-x-auto">
-            <table className={PACKAGE_TABLE}>
+          <div className="relative overflow-x-auto">
+            <table className={fixed ? PACKAGE_TABLE : `${PACKAGE_TABLE} block sm:table`}>
               <Head columns={section.columns} actions={!fixed} />
               {fixed ? <FixedRows section={section} editing={editing} /> : <FreeRows section={section} editing={editing} />}
             </table>

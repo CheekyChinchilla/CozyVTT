@@ -293,13 +293,18 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
 
       {refusal && <RefusalNotice refusal={refusal} />}
 
-      {result && (
-        <div role="status" className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-3 text-xs space-y-2 text-stone-gray">
-          <p className="text-brand-ink">{result.message}</p>
-          {result.changes !== null && <ChangeReport report={result.changes} />}
-          {result.moved !== null && movedSentences(result.moved).map((line) => <p key={line}>{line}</p>)}
-        </div>
-      )}
+      {/* Always on the page, so a screen reader hears a preview start, a preview finish and an answer arrive. */}
+      <div role="status" className="space-y-3 empty:hidden">
+        {busy === 'preview' && <p className="sr-only">Reading the file.</p>}
+        {previewed && !busy && <p className="sr-only">{previewed.preview.ok ? 'The preview is ready.' : 'The file cannot be read as a game system package.'}</p>}
+        {result && (
+          <div className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-3 text-xs space-y-2 text-stone-gray">
+            <p className="text-brand-ink">{result.message}</p>
+            {result.changes !== null && <ChangeReport report={result.changes} />}
+            {result.moved !== null && movedSentences(result.moved).map((line) => <p key={line}>{line}</p>)}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

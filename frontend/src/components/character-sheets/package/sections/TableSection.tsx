@@ -45,7 +45,7 @@ export const TableSection: React.FC<{ section: PackageTableSection; reading: She
       {rows.length === 0 ? (
         <p className="p-4 text-center text-stone-gray">No rows yet.</p>
       ) : (
-        <div className="p-4 overflow-x-auto">
+        <div className="relative p-4 overflow-x-auto">
           <table className={PACKAGE_TABLE}>
             <thead>
               <tr className="bg-moss-green/10 border-b-2 border-moss-green/30">

@@ -41,7 +41,8 @@ import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { sameValue } from '@/utils/reapplyEdits';
 import Button from '@/components/ui/Button';
 import PortraitNotes from '../PortraitNotes';
-import { ownKeys, partsShown, storedText, type SheetReading } from './sheetValues';
+import { ownKeys, partsShown, sectionsDrawn, storedText, type SheetReading } from './sheetValues';
+import { Anchored, SECTION_LINKS_FROM, SectionLinks, anchorId } from './SectionLinks';
 import { ownValue, sheetSent, withKey, type EditedSheet, type SheetEditing } from './sheetEdits';
 import { GroupEditor } from './sections/GroupEditor';
 import { TableEditor } from './sections/TableEditor';
@@ -132,6 +133,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
   latestPictureRef.current = tokenImageFile;
   const { data: serverConfig } = useServerConfigQuery();
   const tokenInputId = useId();
+  const linkPrefix = useId();
 
   // Unsaved means the sheet differs from what it opened with or was last
   // saved as, or a new token picture is waiting to be uploaded.
@@ -165,6 +167,9 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
   const stored = useMemo(() => ownKeys(sheet), [sheet]);
   const reading: SheetReading = { stored, values, shown, roll: null };
   const editing: SheetEditing = { reading, change, nameField, nameMissing: askForName };
+  // On a phone a sheet of many sections starts with a button for each.
+  const drawn = sectionsDrawn(definition.sheet.sections, shown);
+  const links = drawn.length >= SECTION_LINKS_FROM;
 
   const handleTokenImageChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -263,7 +268,8 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
       </div>
 
       <div className="space-y-4">
-        {definition.sheet.sections.map((section) => sectionEditor(section, editing))}
+        {links && <SectionLinks sections={drawn} prefix={linkPrefix} />}
+        {drawn.map((section, index) => (links ? <Anchored key={section.id} id={anchorId(linkPrefix, index)}>{sectionEditor(section, editing)}</Anchored> : sectionEditor(section, editing)))}
         <RetiredValues sheet={character.data} definition={definition} readerIsGm={readerIsGm} onDiscard={onDiscardRetired} />
       </div>
     </div>

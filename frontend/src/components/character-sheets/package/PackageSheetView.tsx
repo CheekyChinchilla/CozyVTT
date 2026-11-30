@@ -22,7 +22,7 @@
  *   button's name; none of it is markup, a class, a style or a link.
  */
 
-import React, { useMemo } from 'react';
+import React, { useId, useMemo } from 'react';
 import { Edit, User } from 'lucide-react';
 import type { Character } from '@/types';
 import type { PackageSystemEntry } from '@/game-systems/entry';
@@ -31,7 +31,8 @@ import type { PackageSheetValues } from '@/utils/rules/packageSheet';
 import type { RollMode } from '@/utils/rollModes';
 import Button from '@/components/ui/Button';
 import { useSheetRolls, type SheetRollHandler } from '../useSheetRolls';
-import { isSheetObject, ownKeys, partsShown, type SheetReading } from './sheetValues';
+import { isSheetObject, ownKeys, partsShown, sectionsDrawn, type SheetReading } from './sheetValues';
+import { Anchored, SECTION_LINKS_FROM, SectionLinks, anchorId } from './SectionLinks';
 import { GroupSection } from './sections/GroupSection';
 import { TableSection } from './sections/TableSection';
 import { ListSection } from './sections/ListSection';
@@ -82,6 +83,7 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
   const { definition, sheet } = entry;
   const data = character.data;
   const { rollTest, rootProps, menu } = useSheetRolls(onRoll, entry.id, rollMode);
+  const linkPrefix = useId();
   const stored = useMemo(() => ownKeys(data), [data]);
   const values = useMemo<PackageSheetValues | null>(() => (sheet ? sheet.over(isSheetObject(data) ? data : {}) : null), [sheet, data]);
 
@@ -91,6 +93,10 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
     shown: partsShown(definition, stored, readerIsGm),
     roll: onRoll ? (expression, purpose, secret) => { void rollTest(expression, purpose, secret); } : null,
   };
+
+  // On a phone a sheet of many sections starts with a button for each.
+  const drawn = definition !== null && reading !== null ? sectionsDrawn(definition.sheet.sections, reading.shown) : [];
+  const links = drawn.length >= SECTION_LINKS_FROM;
 
   return (
     <div className="bg-paper border border-ink/10 rounded-cozy shadow-lg p-3 sm:p-6 wrap-anywhere" {...rootProps}>
@@ -125,7 +131,8 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
       ) : (
         <>
           <div className="space-y-4">
-            {definition.sheet.sections.map((section) => sectionOf(section, reading))}
+            {links && <SectionLinks sections={drawn} prefix={linkPrefix} />}
+            {drawn.map((section, index) => (links ? <Anchored key={section.id} id={anchorId(linkPrefix, index)}>{sectionOf(section, reading)}</Anchored> : sectionOf(section, reading)))}
             {showRetiredValues && <RetiredValues sheet={data} definition={definition} readerIsGm={readerIsGm} onDiscard={onDiscardRetired} />}
           </div>
           <footer className="mt-6 pt-4 border-t border-moss-green/20 space-y-1 text-xs text-stone-gray">

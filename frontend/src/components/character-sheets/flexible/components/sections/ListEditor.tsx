@@ -3,11 +3,12 @@
  *
  * The Flexible sheet's list, and an installed game system's list, whose
  * stored entry is the same: an id, a text and, in a list with checkboxes, a
- * tick.
+ * tick. An entry is dragged by its grip, and moved up or down by its buttons,
+ * which a keyboard reaches.
  */
 
 import React from 'react';
-import { Plus, Trash2, GripVertical, CheckSquare, Square } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, Trash2, GripVertical, CheckSquare, Square } from 'lucide-react';
 import { Reorder } from 'framer-motion';
 import { DragEntry } from '../DragEntry';
 import type { ListSection } from '../../../../../types/flexible-character-sheet';
@@ -23,6 +24,11 @@ interface ListEditorProps {
   /** The most entries the server keeps in this list: a Flexible sheet's unless said otherwise. */
   max?: number;
 }
+
+/** What an entry is called for a screen reader: its text, or its place while it is empty. */
+const entryName = (text: string, index: number) => text.trim() || `entry ${index + 1}`;
+
+const ROW_BUTTON = 'shrink-0 touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
 
 export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, checkable = true, max = FLEXIBLE_MAX_ROWS }) => {
   // The server keeps at most `max` entries in the list, so Add Item turns
@@ -49,6 +55,15 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
     onUpdate({ items: newItems });
   };
 
+  /** The list with the entry at `from` moved to `to`; as it was where either is not an entry. */
+  const moveItem = (from: number, to: number) => {
+    if (from < 0 || to < 0 || from >= section.items.length || to >= section.items.length) return;
+    const moved = [...section.items];
+    const [item] = moved.splice(from, 1);
+    moved.splice(to, 0, item);
+    onUpdate({ items: moved });
+  };
+
   return (
     <div className="p-4 space-y-4">
       {section.items.length > 0 ? (
@@ -56,7 +71,8 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
           {section.items.map((item, index) => (
             <DragEntry key={item.id} value={item}>
               {(grip) => (
-                <div className="flex items-center gap-2 p-2 bg-ink/5 border border-moss-green/20 rounded-lg group hover:bg-ink/10 transition-colors">
+                // On a phone the buttons go under the box where it has no room for both.
+                <div className="flex flex-wrap items-center gap-2 p-2 bg-ink/5 border border-moss-green/20 rounded-lg group hover:bg-ink/10 transition-colors">
                   <div
                     data-drag-grip
                     onPointerDown={grip.onPointerDown}
@@ -72,7 +88,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
                       }
                       aria-label={`${item.text.trim() || `Entry ${index + 1}`} done`}
                       aria-pressed={item.checked === true}
-                      className="shrink-0"
+                      className="shrink-0 touch-target inline-flex items-center justify-center rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       {item.checked ? (
                         <CheckSquare className="w-5 h-5 text-brand-ink" />
@@ -88,17 +104,40 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
                   onChange={(e) => updateItem(item.id, { text: e.target.value })}
                   maxLength={SHEET_SHORT_TEXT_MAX}
                   aria-label={`${listName}, entry ${index + 1}`}
-                  className="min-w-0 flex-1 bg-transparent border-none focus:outline-hidden text-warm-gray"
+                  className="min-w-0 flex-1 basis-32 pointer-coarse:min-h-11 px-1 rounded-sm bg-transparent border-none focus:outline-hidden focus:ring-2 focus:ring-brand text-warm-gray"
                   placeholder="Enter item text..."
                 />
 
-                <button
-                  onClick={() => removeItem(item.id)}
-                  className="shrink-0 touch-target inline-flex items-center justify-center p-1 rounded-sm bg-danger/10 text-danger-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity hover:bg-danger/15"
-                  title="Remove item"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => moveItem(index, index - 1)}
+                    disabled={index === 0}
+                    aria-label={`Move ${entryName(item.text, index)} up`}
+                    title="Move up"
+                    className={`${ROW_BUTTON} text-ink-secondary hover:bg-ink/5`}
+                  >
+                    <ChevronUp className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveItem(index, index + 1)}
+                    disabled={index === section.items.length - 1}
+                    aria-label={`Move ${entryName(item.text, index)} down`}
+                    title="Move down"
+                    className={`${ROW_BUTTON} text-ink-secondary hover:bg-ink/5`}
+                  >
+                    <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    onClick={() => removeItem(item.id)}
+                    aria-label={`Remove ${entryName(item.text, index)}`}
+                    className="shrink-0 touch-target inline-flex items-center justify-center p-1 rounded-sm bg-danger/10 text-danger-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity hover:bg-danger/15 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+                    title="Remove item"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
               )}
             </DragEntry>
@@ -106,15 +145,14 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
         </Reorder.Group>
       ) : (
         <div className="text-center py-4 text-stone-gray">
-          No items yet. Click "Add Item" to get started.
+          No items yet. Add one below.
         </div>
       )}
 
-      {/* TODO(ui): Add Item is 40 px high on a touch screen (the Flexible sheet's lists and a package sheet's); it should take pointer-coarse:min-h-11, as a package table's Add Row does. */}
       <button
         onClick={addItem}
         disabled={itemsFull}
-        className={`flex items-center gap-2 px-4 py-2 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
+        className={`flex items-center gap-2 px-4 py-2 pointer-coarse:min-h-11 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
       >
         <Plus className="w-4 h-4" />
         Add Item
