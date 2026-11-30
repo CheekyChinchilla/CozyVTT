@@ -100,6 +100,10 @@ See [ARCHITECTURE.md → Theming](ARCHITECTURE.md#theming) for the full token li
 
 Adding a new tabletop game system is one of the most valuable contributions. Follow the guide in [docs/GAME_SYSTEMS.md](GAME_SYSTEMS.md): it covers what a system is in the code, every file you need to create and how they fit together.
 
+### Game system packages
+
+The project ships no game system packages. A package is its author's file: authors write and share their own, and each server's administrator installs the ones they choose. A pull request that adds a package to the repository is not taken. To write one, follow [the authors' guide](GAME_SYSTEM_PACKAGES.md); a change to the package format itself is a code change like any other, and welcome.
+
 ---
 
 ## A Note on the AGPLv3 License

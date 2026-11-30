@@ -40,7 +40,7 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 - **Multi-campaign** — one server, unlimited campaigns, isolated from each other
 - **Role-based access control** — Platform Admin, Campaign GM, Player, and Spectator roles; the GM seat can be handed to another member without losing ownership of the campaign; players and spectators can leave a campaign on their own
 - **Setup wizard** — guided first-run initialization; no manual database seeding required. It asks for a one-time setup token printed in the backend log, so only the person running the server can create the first administrator
-- **Admin Panel** — user management, system settings, activity logs, uploaded files, instance backups (database and uploaded files)
+- **Admin Panel** — user management, system settings, activity logs, uploaded files, instance backups (database and uploaded files), game system packages
 - **Works on phones and tablets** — below 1,024 pixels wide the campaign page has a layout of its own: the map across the screen, a bar of Map, Chat, Dice, Initiative, Party and More along the bottom, and each panel in a sheet over the map; menus open as lists from the bottom of the screen, and Back closes what is open. On a phone on its side the bar moves into the header. A tablet turned across 1,024 pixels switches layout without losing anything; CozyVTT can also go on the home screen from the browser's own menu
 - **Keyboard and screen reader support** — dialogs and side panels are named, keep focus and close on Escape; the dice and chat logs announce new entries; initiative runs from the keyboard; a token can be selected, moved, turned and stepped through from the keyboard, a screen reader hears which one is selected, and **?** lists the map's shortcuts; reduced-motion settings are honoured
 
@@ -70,6 +70,7 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 - **Fantasy d20 (ORC)** — attributes, saves, perception, skills, lore skills, strikes
 - **Horror d100** — characteristics and their rolls, skills with specialties, weapons and armor, Sanity, story notes
 - **Flexible / Custom** — JSON-based freeform character sheets for any system
+- **Game system packages** — an administrator adds a game system from a package file: its sheet, rolls, hit points, initiative, conditions and creatures, with no code. CozyVTT ships none; [the authors' guide](docs/GAME_SYSTEM_PACKAGES.md) describes the file
 
 ### Dice System
 - **Full dice notation** — `1d20+5`, `2d6`, `4d6kh3` (keep highest), advantage/disadvantage
@@ -120,6 +121,7 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 | Fantasy d20 (ORC) | Full | Available |
 | Horror d100 | Full | Available |
 | Flexible / Custom | JSON freeform | Available |
+| Game system packages | Laid out by the package | Installed by your administrator |
 
 ---
 
@@ -254,6 +256,7 @@ Pictures also have fixed limits: at most 16,384 pixels on each side, and for an 
 | [Deployment](docs/DEPLOYMENT.md) | Production deployment guide |
 | [Contributing](docs/CONTRIBUTING.md) | How to contribute to CozyVTT |
 | [Game Systems](docs/GAME_SYSTEMS.md) | How to add new game system support |
+| [Game System Packages](docs/GAME_SYSTEM_PACKAGES.md) | How to write a game system package for an administrator to install |
 | [API Reference](docs/API_REFERENCE.md) | REST API and WebSocket event reference |
 | [API changes](docs/api-changes/README.md) | What changed for programs driving CozyVTT, release by release |
 | [WebSocket Events](backend/docs/WEBSOCKET_DOCUMENTATION.md) | Detailed Socket.io event schema |

@@ -688,6 +688,8 @@ When you edit a character of an installed game system, each field is a box of it
 
 The character's name can't be left empty: **Save** asks for one first. Otherwise **Save** and **Cancel** work as on any sheet (see [Editing Your Character](#editing-your-character)).
 
+**If your administrator removes the game system**, your character becomes a Flexible sheet that holds every value it held, and the parts kept for the GM go to the notes of your campaign's GM. See [A game system your administrator installed](USER_GUIDE.md#a-game-system-your-administrator-installed) in the User Guide.
+
 ### Levelling up (5E)
 
 Change **Level** at the top of the editor and **Proficiency Bonus** moves with it: +2 at levels 1 to 4, +3 at 5 to 8, +4 at 9 to 12, +5 at 13 to 16 and +6 at 17 to 20. Every save, skill and spell number worked out from it follows. If your table uses a different bonus, type it in the box and it stays as you set it; the sheet shows what your level gives under the box, with a button to switch back to it.

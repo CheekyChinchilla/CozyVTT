@@ -1808,7 +1808,7 @@ Database migrations run automatically via `prisma migrate deploy` on every start
 
 ### Going back to the version you came from
 
-A release's **Upgrading** notes say how to go back from it. Where the release changed the database, the older version cannot read it, and going back means restoring the backup you took before the upgrade. That is so for 1.7.0: 1.6.0 and older know neither the new names of the game systems and the GM's role nor the rebuilt Horror d100 sheet. It is so for 1.8.0 too, which keeps the game systems in a table of their own that 1.7.0 does not know; For that change 1.8.0 also has a second way back, which keeps what you did since the upgrade, described [below](#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional). Everything done since the upgrade goes with the restore.
+A release's **Upgrading** notes say how to go back from it. Where the release changed the database, the older version cannot read it, and going back means restoring the backup you took before the upgrade. That is so for 1.7.0: 1.6.0 and older know neither the new names of the game systems and the GM's role nor the rebuilt Horror d100 sheet. It is so for 1.8.0 too, which keeps the game systems in a table of their own that 1.7.0 does not know. For that change 1.8.0 also has a second way back, which keeps what you did since the upgrade, described [below](#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional). Everything done since the upgrade goes with the restore.
 
 From the CozyVTT folder, with your own backup's name in the second line and the version you came from in the third:
 
@@ -1842,7 +1842,7 @@ Campaign archives and character files go forward only, too. A file exported by a
 
 Restoring the backup, above, always works. This way is for an instance that has been played on since the upgrade to 1.8.0 and wants to keep that play. It runs a script that takes back one change to the database, the one that gave the game systems a table of their own, and covers nothing else: if 1.8.0's **Upgrading** notes name another change to the database, they say whether this way is still enough. Every campaign, character, template and creature keeps its game system, and every dice roll made since the upgrade stays with its total.
 
-The script needs every game system package you imported to be removed first, from the Admin Panel. If one is still installed it stops and changes nothing.
+The script needs every game system package you imported to be removed first, from the Admin Panel. If one is still installed it stops and changes nothing. Removing a package that something is on converts it for good: its characters become Flexible sheets and its campaigns have no game system (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide). If you need those characters as they were, restore the backup instead.
 
 From the CozyVTT folder, still on 1.8.0:
 

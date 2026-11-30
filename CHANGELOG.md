@@ -14,11 +14,13 @@ Game systems and the game master's role are called by their current names throug
 
 ### Added
 
-- **Administrators can add game systems from package files.** The Admin Panel's **Game Systems** tab previews a package, from its file or a campaign archive carrying it, before **Import**, and can **Disable**, **Update** or **Remove** it. GMs run campaigns on it, whose archives import only where it is installed and enabled; players make characters from it. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **Administrators can add game systems from package files.** The Admin Panel's **Game Systems** tab previews a package, from its file or from a campaign archive carrying it, before **Import**, and can **Disable**, **Update** or **Remove** it. **About CozyVTT** shows each enabled package's licence. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
-- **An update of a game system package keeps every value its new version has no place for.** Each is listed under **Values no longer on the sheet** at the foot of the character's sheet, for its owner and the GM, who can discard one they no longer need, and goes back into its field if a later version gives the field back. A sheet left open in an editor during the update lists, when saved, anything typed into a field the new version took away. **Restore version** in the **Game Systems** tab puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **Campaigns, characters and creatures can be on an installed game system.** Its sheets roll at the table, with each roll's target in the dice log, and follow its hit points, initiative and conditions. Campaign archives and character files import only where the package is installed and enabled. See [The sheet of an installed game system](docs/PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
 
-- **A game system in use can be removed without losing what is on it.** **Remove** lists every count and asks for the package's id; download a backup first. Its characters become Flexible sheets, what only the GM read becomes GM notes, and its campaigns and creatures carry on with no game system. A sheet left open in an editor saves nothing over its Flexible sheet and says so. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **An update of a game system package keeps every value its new version has no place for.** Each moves to **Values no longer on the sheet**, where the character's owner and GM can discard it, and goes back if a later version gives its field back. **Restore version** puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+
+- **A game system in use can be removed without losing what is on it.** **Remove** lists every count and asks for the package's id; download a backup first, as it cannot be undone. Its characters become Flexible sheets, what only the GM read becomes the GM's notes, and its campaigns and creatures go on with no game system. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
 - **Deleting a campaign can delete the files only it uses.** The last confirmation lists them, with a box to delete them along with the campaign; left unticked, every file moves to its uploader's personal library as before. See [Campaign Settings](docs/GM_GUIDE.md#campaign-settings).
 
@@ -26,7 +28,7 @@ Game systems and the game master's role are called by their current names throug
 
 - **Changes for scripts and integrations.** See [API changes in Unreleased](docs/api-changes/unreleased.md).
 
-- **A creature keeps the game system its stat block was made for: in its stat block, Roll..., initiative and editor.** A creature from **Import 5E SRD** keeps its 5E stat block, rolls, **Advantage** and **Disadvantage**, and rolls initiative from its Dexterity, in a Fantasy d20 or Horror d100 campaign, and stays 5E when you edit it there; one made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
+- **A creature keeps the game system its stat block was made for.** In a Fantasy d20 or Horror d100 campaign, a creature from **Import 5E SRD** keeps its 5E stat block and editor, **Roll...** with **Advantage** and **Disadvantage**, and initiative from its Dexterity; one made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
 
 ### Fixed
 

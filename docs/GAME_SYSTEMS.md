@@ -1164,7 +1164,7 @@ The registry answers for a package only while it holds its entry, and `backend/s
 | When | What runs |
 |---|---|
 | Before the server listens, after the built-in rows are ensured (`start()` in `server.ts`) | `loadInstalledSystemsAtStart`: every package row, enabled or not |
-| After an import, update, enable, disable or removal has committed, before the route answers (`services/installedGameSystems.ts`) | `reloadAfterChange(id)`: that one row |
+| After an import, update, restore, enable, disable or removal has committed, before the route answers (`services/installedGameSystems.ts`) | `reloadAfterChange(id)`: that one row |
 | After a restore has replaced the database (`routes/admin.ts`) | `forgetInstalledSystems` as soon as the load commits, then `loadInstalledSystems` once the migrations and the sheet conversion have run |
 
 Each row is read through `readStoredPackage` (`validators/systemPackage/read.ts`), every check an import makes but those on a file's bytes, and only what the reader accepts is handed to `packageEntry`. `packageEntry` alone would take a package the reader refuses (hit points, initiative or the name on a part only the GM reads), so nothing calls it on a stored definition directly. The registry keeps the entries in a `Map`, since a package's id may be the name of a member every object has, and freezes each definition. A change puts a new `Map` in the old one's place in one step, so a request reads a package as it was or as it is; loads run one after another, each reading the database when its turn comes.
@@ -1190,7 +1190,7 @@ Every caller that asks the registry for an entry handles a package's by its `kin
 | Hit dice at the table | None: a package has no hit dice |
 | Initiative (`websocket/handlers/initiative.ts`) | Read through the entry's `rules.characterInitiative`, as `table.initiative` says: a roll with the sheet's numbers in its placeholders, rolled and logged as a built-in system's roll is; a field's whole number, placed with no dice and no dice log entry, as Horror d100's DEX is; `none`, a roll past the dice roller's limits, or a field with no whole number roll the default, as no system does |
 | A creature | Its row may name a system CozyVTT ships, none, or the package its own campaign is on, enabled or not; any other package is refused (`creatureSystemAllowed` in `routes/creatures.ts`), since a row holds its package against removal. Its stat block may keep values for the package (below) |
-| A campaign archive | Takes no package: an archive naming a package imports with none |
+| A campaign archive | The export writes the package's stored definition as `system-package.json`. An import keeps the package where it is installed and enabled, whichever version, and refuses the archive before anything is written otherwise (`campaignPackage` in `services/archiveSystemPackage.ts`); stat block values the installed version does not take go into notes and traits under the archive's labels ([ARCHITECTURE.md](ARCHITECTURE.md#installed-packages)) |
 
 **What a request may name** is decided in two steps. `GameSystemSchema` (`validators/gameSystem.ts`) lets through a system CozyVTT ships, the value an older version gave one, and the id of a package the registry holds; anything else, of any type, is refused with the one sentence that names no id. The route then asks `systemIsOffered`: a new campaign and a new template take only an enabled package, and a new character takes a disabled one only in a campaign already on it. A campaign's system is never changed to or from a package.
 
