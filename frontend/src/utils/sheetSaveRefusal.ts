@@ -10,19 +10,39 @@
  */
 
 import type { ApiValidationIssue } from '@/utils/errors';
+import { findSkill } from '@/utils/rules/fifthEdition';
 
-/** Parts of a stored path a player never sees: the ability under them is named alone. */
-const UNSAID_PARTS = new Set(['stats', 'attributes']);
+/** Parts of a stored path a player never sees: the ability or skill under them is named alone. */
+const UNSAID_PARTS = new Set(['stats', 'attributes', 'skills']);
+
+/** Words a sheet shows as capitals. */
+const ACRONYMS = new Set(['ac', 'dc', 'hp', 'xp']);
+
+/** One part of a stored path in words; a skill by the label the sheet shows for it. */
+function partInWords(part: string, parent: string | undefined): string {
+  if (/^\d+$/.test(part)) return String(Number(part) + 1);
+  const skill = parent === 'skills' ? findSkill(part) : null;
+  if (skill) return skill.label;
+  return part
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(' ')
+    .map((word) => (ACRONYMS.has(word) ? word.toUpperCase() : word))
+    .join(' ');
+}
 
 /**
  * A field's stored path in a player's words: `stats.strength.modifier` reads
- * "Strength modifier", `hitDice.0.remaining` "Hit dice 1 remaining".
+ * "Strength modifier", `hitDice.0.remaining` "Hit dice 1 remaining",
+ * `spellcasting.spellAttackBonus.bonus` "Spellcasting spell attack bonus".
  */
 export function fieldInWords(path: string): string {
-  const words = path
-    .split('.')
-    .filter((part) => part !== '' && !UNSAID_PARTS.has(part))
-    .map((part) => (/^\d+$/.test(part) ? String(Number(part) + 1) : part.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()))
+  const parts = path.split('.').filter((part) => part !== '');
+  const words = parts
+    .map((part, i) => (UNSAID_PARTS.has(part) ? '' : partInWords(part, parts[i - 1])))
+    .join(' ')
+    .split(' ')
+    .filter((word, i, all) => word !== '' && word.toLowerCase() !== all[i - 1]?.toLowerCase())
     .join(' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

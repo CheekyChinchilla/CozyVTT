@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { refusedSaveMessage, REFUSED_BOXES_NAMED } from '../sheetSaveRefusal';
+import { fieldInWords, refusedSaveMessage, REFUSED_BOXES_NAMED } from '../sheetSaveRefusal';
 
 const issue = (path: string, message = 'Too long') => ({ path, message });
 
@@ -43,5 +43,20 @@ describe('refusedSaveMessage', () => {
 
   it('gives a reason about the whole sheet without a field name', () => {
     expect(refusedSaveMessage([issue('', 'Unknown key')], 'schema', 'x')).toBe('Not saved. Unknown key');
+  });
+});
+
+describe('fieldInWords', () => {
+  it.each([
+    ['spellcasting.spellSaveDC', 'Spellcasting spell save DC'],
+    ['hp.maximum', 'HP maximum'],
+    ['armorClass.total', 'Armor class total'],
+    ['spellcasting.spellAttackBonus.bonus', 'Spellcasting spell attack bonus'],
+    ['skills.sleightOfHand.bonus', 'Sleight of Hand bonus'],
+    ['skills.animalHandling.otherBonus', 'Animal Handling other bonus'],
+    ['skills.crafting.bonus', 'Crafting bonus'],
+    ['experiencePoints', 'Experience points'],
+  ])('reads %j as %j', (path, words) => {
+    expect(fieldInWords(path)).toBe(words);
   });
 });
