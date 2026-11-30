@@ -21,6 +21,8 @@ import { previewCampaignImport, importCampaign, importTempDirectory, packageFile
 import { GAME_SYSTEM_CHANGED } from '../services/gameSystemAccess';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { ArchiveRefusedError } from '../utils/archive';
+import { packageUnavailableMessage } from '../services/archiveSystemPackage';
+import { ImportSystemCheckSchema } from '../validators/gameSystem';
 import { CreateCampaignSchema, UpdateCampaignSchema, TransferGMSchema, CampaignInviteSchema, VibeSettingsSchema, DeleteCampaignSchema } from '../validators/campaigns';
 import { campaignFilesOnDeletion, deleteCampaignAndFiles } from '../services/campaignDeletion';
 import { CreatePersonalNoteSchema, UpdatePersonalNoteSchema, MAX_NOTES_PER_CAMPAIGN } from '../validators/personalNotes';
@@ -2408,6 +2410,24 @@ router.post('/import/game-system', adminOnly, oneCampaignArchiveAtATime, campaig
       return { status: 500, body: { error: 'Read Failed', message: 'The archive could not be read. The server log has the details.' } };
     }
   });
+});
+
+/**
+ * POST /api/campaigns/import/system-check
+ * Body (JSON): gameSystem (the archive manifest's), packageVersion (the
+ * version of the package file the archive carries, if it does).
+ * Answers { message }: the refusal POST /api/campaigns/import would give a
+ * campaign on that game system, or null where it would not refuse for it.
+ * Reads no archive: the import window asks it before filling in a name, so
+ * a large archive is not sent to learn its package is missing.
+ * Requires: Authentication.
+ */
+router.post('/import/system-check', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = ImportSystemCheckSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Validation Error', message: parsed.error.issues[0]?.message ?? 'Invalid request' });
+  }
+  return res.json({ message: packageUnavailableMessage(parsed.data.gameSystem, parsed.data.packageVersion ?? null) });
 });
 
 /**

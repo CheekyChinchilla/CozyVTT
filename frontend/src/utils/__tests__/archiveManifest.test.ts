@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { readArchiveManifest } from '../archiveManifest';
+import { readArchiveManifest, readArchivePackageVersion } from '../archiveManifest';
 import { zipFixture } from '@/test/zipFixture';
 
 const manifest = {
@@ -120,3 +120,37 @@ describe('readArchiveManifest', () => {
   });
 });
 
+
+describe('readArchivePackageVersion', () => {
+  const packageFile = (version: unknown) => JSON.stringify({ id: 'harbour-tales', name: 'Harbour Tales', version });
+
+  it('reads the version of the package file an archive carries', async () => {
+    const file = await archive([
+      { name: 'manifest.json', data: JSON.stringify(manifest) },
+      { name: 'system-package.json', data: packageFile('1.2.3') },
+    ]);
+    expect(await readArchivePackageVersion(file)).toBe('1.2.3');
+  });
+
+  it('reads a stored package file, among other files', async () => {
+    const file = await archive([
+      { name: 'assets/map.png', data: new Uint8Array(5000), method: 0 },
+      { name: 'system-package.json', data: packageFile('0.9.0'), method: 0 },
+    ]);
+    expect(await readArchivePackageVersion(file)).toBe('0.9.0');
+  });
+
+  it.each([
+    ['an archive with no package file', async () => archive([{ name: 'manifest.json', data: JSON.stringify(manifest) }])],
+    ['a file that is not an archive', async () => new Blob(['PK'])],
+    ['a package file that is not JSON', async () => archive([{ name: 'system-package.json', data: '{"version":' }])],
+    ['a package file with no version', async () => archive([{ name: 'system-package.json', data: JSON.stringify({ id: 'harbour-tales' }) }])],
+    ['a version that is not three numbers', async () => archive([{ name: 'system-package.json', data: packageFile('1.0') }])],
+    ['a version that is not text', async () => archive([{ name: 'system-package.json', data: packageFile(1) }])],
+    ['a package file that is an array', async () => archive([{ name: 'system-package.json', data: '[]' }])],
+    ['an encrypted package file', async () => archive([{ name: 'system-package.json', data: packageFile('1.0.0'), flags: 1 }])],
+    ['a package file over a megabyte', async () => archive([{ name: 'system-package.json', data: ' '.repeat(1024 * 1024 + 1) + packageFile('1.0.0') }])],
+  ])('gives nothing for %s, and the server then names no version', async (_label, make) => {
+    expect(await readArchivePackageVersion(await make())).toBeNull();
+  });
+});

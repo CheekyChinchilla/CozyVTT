@@ -247,6 +247,7 @@ import { HORROR_D100_FIXED_SKILLS, HORROR_D100_SPECIALISED_SKILLS } from '../uti
 import { HorrorD100SheetSchema } from '../validators/game-systems/horrorD100Sheet.schema';
 import { PACKAGE_FIELD_ID_PATTERN, PACKAGE_NUMBER_MAX } from '../validators/game-systems/sheetLimits';
 import { PACKAGE_ISSUES_LISTED } from '../validators/systemPackage';
+import { ARCHIVE_PACKAGE_FILE } from '../validators/campaignImport';
 import { PACKAGE_RESERVED_IDS } from '../validators/systemPackage/schema';
 import { readStoredPackage } from '../validators/systemPackage/read';
 import { exampleCopy } from '../validators/systemPackage/__fixtures__/refused/cases';
@@ -1488,6 +1489,10 @@ describe('a game system package, as both projects describe it', () => {
     expect(PACKAGE_SHEET_ISSUES_LISTED).toBe(PACKAGE_ISSUES_LISTED);
     expect(PACKAGE_FIELD_ID_PATTERN.test('a'.repeat(PACKAGE_SHEET_ID_MAX))).toBe(true);
     expect(PACKAGE_FIELD_ID_PATTERN.test('a'.repeat(PACKAGE_SHEET_ID_MAX + 1))).toBe(false);
+  });
+
+  it('has the page read the package file of a campaign archive under the name the export writes it to', () => {
+    expect(read('frontend/src/utils/archiveManifest.ts')).toContain(`export const ARCHIVE_PACKAGE_FILE = '${ARCHIVE_PACKAGE_FILE}';`);
   });
 
   it('has the example package the frontend\'s tests read in the same file as the server\'s', () => {

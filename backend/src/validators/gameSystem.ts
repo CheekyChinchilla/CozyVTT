@@ -61,3 +61,14 @@ export const DrawnWithChecksumSchema = z
 export const PackageVersionSchema = z
   .string()
   .regex(PACKAGE_VERSION_PATTERN, 'packageVersion must be three numbers of up to five digits with dots between them, such as 1.0.0');
+
+/**
+ * What a page asks before it sends a campaign archive, to learn whether the
+ * import would refuse its game system: the manifest's `gameSystem` (any
+ * text up to the manifest's own limit, as the import is the one to judge
+ * it) and, where the archive carries a package file, its version.
+ */
+export const ImportSystemCheckSchema = z.object({
+  gameSystem: z.string().max(50),
+  packageVersion: PackageVersionSchema.optional(),
+});

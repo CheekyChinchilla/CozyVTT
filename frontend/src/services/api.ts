@@ -1559,6 +1559,20 @@ class ApiClient {
     return response.data.preview;
   }
 
+  /**
+   * The message importing a campaign on `gameSystem` (the archive manifest's)
+   * would be refused with, for the version of the package file the archive
+   * carries, or null where the import would not refuse for its game system.
+   * Reads no archive.
+   */
+  async checkCampaignImportSystem(gameSystem: string, packageVersion: string | null): Promise<string | null> {
+    const response = await this.client.post('/api/campaigns/import/system-check', {
+      gameSystem,
+      ...(packageVersion === null ? {} : { packageVersion }),
+    });
+    return response.data.message;
+  }
+
   async importCampaign(formData: FormData): Promise<CampaignImportResult> {
     const response = await this.client.post('/api/campaigns/import', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
