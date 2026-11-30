@@ -180,6 +180,7 @@ export default function CharacterEditorPage() {
           // saved once they say so.
           if (!isOutdatedSave(err)) throw err;
           const stored = await reapplyStaleSave({
+            refused: err,
             opened: editingFrom.data,
             edited: data,
             withNewPicture: tokenImageUrl !== undefined,
