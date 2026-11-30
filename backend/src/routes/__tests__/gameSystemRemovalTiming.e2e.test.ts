@@ -3,7 +3,7 @@
  * it: 5,000 characters, each with values for the GM alone, in 20 campaigns;
  * 200 character templates; 500 creatures; and 50 maps of 100 tokens
  * labelled with the package. The removal converts all of it in one
- * transaction, which is given REMOVAL_TIMEOUT_MS; this holds it to half of
+ * transaction, which is given REPLACING_TRANSACTION's time; this holds it to half of
  * that, and writes the times it took to the test's output.
  *
  * Requires PostgreSQL at DATABASE_URL.
@@ -16,7 +16,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { withGmOnlyParts } from '../../__tests__/helpers/gmOnlyPackage';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
-import { REMOVAL_TIMEOUT_MS } from '../../services/installedGameSystems';
+import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
 import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(300_000);
@@ -135,9 +135,9 @@ describe('removing a package with 5,000 characters on it', () => {
     const took = Date.now() - removing;
     expect(removed.status).toBe(200);
     expect(removed.body.counts).toEqual(counts);
-    process.stdout.write(`Removal timing: counted in ${counted} ms, converted and removed in ${took} ms (limit ${REMOVAL_TIMEOUT_MS} ms)\n`);
-    expect(took).toBeLessThan(REMOVAL_TIMEOUT_MS / 2);
-    expect(counted).toBeLessThan(REMOVAL_TIMEOUT_MS / 2);
+    process.stdout.write(`Removal timing: counted in ${counted} ms, converted and removed in ${took} ms (limit ${REPLACING_TRANSACTION.timeout} ms)\n`);
+    expect(took).toBeLessThan(REPLACING_TRANSACTION.timeout / 2);
+    expect(counted).toBeLessThan(REPLACING_TRANSACTION.timeout / 2);
 
     expect(await prisma.character.count({ where: { gameSystem: system } })).toBe(0);
     expect(await prisma.character.count({ where: { userId: { in: users }, gameSystem: null } })).toBe(CHARACTERS);

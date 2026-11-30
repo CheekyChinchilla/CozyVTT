@@ -1806,13 +1806,14 @@ describe('the Universal VTT import\'s longest wait', () => {
   });
 });
 
-describe('an update or a restore of a game system package', () => {
+describe('an update, a restore or a removal of a game system package', () => {
   const UPDATE = '/api/admin/game-systems/brine-and-bellows';
 
   it('ends, waiting for a connection included, at least ten seconds before nginx stops waiting for the answer', () => {
     const proxy = proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), UPDATE));
     expect(REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + 10_000).toBeLessThanOrEqual(proxy);
-    expect(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), `${UPDATE}/restore`))).toBe(proxy);
+    // The removal is sent to the update's address, and its counts are read in a transaction of the same time.
+    for (const also of [`${UPDATE}/restore`, `${UPDATE}/removal`]) expect(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), also))).toBe(proxy);
   });
 
   it('names the proxy\'s time as the bundled nginx gives it', () => {
