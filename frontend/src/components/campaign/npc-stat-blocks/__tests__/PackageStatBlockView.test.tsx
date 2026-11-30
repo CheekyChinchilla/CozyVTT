@@ -130,6 +130,15 @@ describe("a package creature's stat block", () => {
 });
 
 describe('a stat block naming a package the page does not hold', () => {
+  it('shows its list titles and its notes at 12 px or larger, so a phone can read them', () => {
+    hold();
+    const { container } = render(<StatBlockViewer statBlock={crab(FILLED)} tokenName="Dock Crab" gameSystem={EXAMPLE_ID} />);
+    expect(screen.getByRole('region', { name: 'Habits' })).toBeInTheDocument();
+    const small = [...container.querySelectorAll('*')].filter((element) => /(^|\s)text-\[(\d|1[01])px\](\s|$)/.test(element.getAttribute('class') ?? ''));
+    expect(small.map((element) => element.textContent)).toEqual([]);
+    expect(screen.getByText('Lives under the north pier.').className).toContain('text-xs');
+  });
+
   it('shows a notice, its lists and its notes, and none of the envelope as numbers, where the definition cannot be had', async () => {
     const { container } = render(<StatBlockViewer statBlock={crab(FILLED)} tokenName="Dock Crab" gameSystem="FIFTH_EDITION" />);
     expect(await screen.findByText(

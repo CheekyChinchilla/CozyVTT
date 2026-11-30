@@ -59,7 +59,7 @@ function TextList({ title, items }: { title: string; items: Array<{ name: string
   if (items.length === 0) return null;
   return (
     <section aria-label={title}>
-      <div className="text-[10px] font-bold text-brand-ink uppercase tracking-wide border-b border-moss-green/20 pb-0.5 mb-1 wrap-anywhere">
+      <div className="text-xs font-bold text-brand-ink uppercase tracking-wide border-b border-moss-green/20 pb-0.5 mb-1 wrap-anywhere">
         {title}
       </div>
       <div className="space-y-1.5">
@@ -76,7 +76,7 @@ function TextList({ title, items }: { title: string; items: Array<{ name: string
 
 function Notes({ notes }: { notes: unknown }) {
   if (typeof notes !== 'string' || notes === '') return null;
-  return <div className="text-[10px] text-ink-muted italic border-t border-moss-green/20 pt-1.5 whitespace-pre-wrap wrap-anywhere">{notes}</div>;
+  return <div className="text-xs text-ink-muted italic border-t border-moss-green/20 pt-1.5 whitespace-pre-wrap wrap-anywhere">{notes}</div>;
 }
 
 function Header({ tokenName, line }: { tokenName: string; line: string }) {
