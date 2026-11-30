@@ -181,10 +181,10 @@ function checkCreatureIds(definition: SystemPackage, issues: Issues): void {
 
 function checkBounds(bounds: { min?: number; max?: number; default?: number; integer?: boolean }, path: PackagePath, issues: Issues): void {
   const { min, max } = bounds;
-  if (bounds.integer === true) {
+  if (bounds.integer !== false) {
     for (const key of ['min', 'max', 'default'] as const) {
       const value = bounds[key];
-      if (value !== undefined && !Number.isInteger(value)) issues.add([...path, key], 'This must be a whole number, since integer is true.');
+      if (value !== undefined && !Number.isInteger(value)) issues.add([...path, key], 'This must be a whole number, since integer is not false.');
     }
   }
   if (min !== undefined && max !== undefined && max < min) issues.add([...path, 'max'], 'This is less than min.');

@@ -61,6 +61,7 @@ export interface PackageNumberField extends FieldBase {
   type: 'number';
   min?: number;
   max?: number;
+  /** False to take fractions; whole numbers only otherwise. The server's reader writes it into every number it accepts. */
   integer?: boolean;
   default?: number;
   roll?: PackageRoll;
@@ -114,6 +115,7 @@ export interface PackageNumberColumn extends ColumnBase {
   type: 'number';
   min?: number;
   max?: number;
+  /** As a number field's. */
   integer?: boolean;
 }
 

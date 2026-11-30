@@ -65,12 +65,18 @@ export interface PackageNumberBounds {
   readonly integer: boolean;
 }
 
-/** The bounds of a number field or column: its own, or the package limit either side of zero. */
+/**
+ * The bounds of a number field or column: its own, or the package limit
+ * either side of zero; whole numbers only unless it says `integer: false`.
+ * The server's reader writes `integer` into every number of a package it
+ * accepts, so a package installed when a number took fractions by default
+ * says so too.
+ */
 export function packageNumberBounds(part: { min?: number; max?: number; integer?: boolean }): PackageNumberBounds {
   return {
     min: part.min ?? -PACKAGE_SHEET_NUMBER_MAX,
     max: part.max ?? PACKAGE_SHEET_NUMBER_MAX,
-    integer: part.integer === true,
+    integer: part.integer !== false,
   };
 }
 

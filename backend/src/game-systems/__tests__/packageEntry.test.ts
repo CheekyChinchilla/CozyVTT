@@ -4,7 +4,7 @@
  * in code.
  */
 
-import { bytesOf, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { bytesOf, exampleAsRead, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
@@ -288,7 +288,7 @@ describe('the registry entry of a package', () => {
 
   it('holds the package\'s formulas read, in memory alone', () => {
     expect(entry.sheet.compute(pilot).get('grit_half')).toBe(20);
-    expect(JSON.parse(JSON.stringify(entry.definition))).toEqual(exampleCopy());
+    expect(JSON.parse(JSON.stringify(entry.definition))).toEqual(exampleAsRead());
   });
 
   describe('creatures', () => {

@@ -21,11 +21,13 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
-import { REFUSED, bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { REFUSED, bytesOf, exampleAsRead, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { largePackageFile } from '../../validators/systemPackage/__fixtures__/largePackage';
 import { fixedTablesPackage, fullCreaturesPackage, fullPresetsPackage } from '../../validators/systemPackage/__fixtures__/maximalPackages';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { canonicalJson, definitionChecksum, packageChecksum } from '../../validators/systemPackage/canonical';
+import { writePackageDefaults } from '../../validators/systemPackage/defaults';
+import type { SystemPackage } from '../../validators/systemPackage/schema';
 import * as reader from '../../validators/systemPackage/read';
 import { PACKAGE_MAX_BYTES } from '../../validators/game-systems/sheetLimits';
 import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
@@ -121,7 +123,12 @@ const logged = (id: string) => prisma.systemLog.findMany({
   select: { level: true, message: true, userId: true, context: true },
 });
 
-const exampleChecksum = (id: string): string => packageChecksum(canonicalJson(JSON.parse(fileOf(id).toString('utf8')) as JsonValue));
+/** The checksum of the file's package as stored: the file with the defaults it leaves out written in. */
+const exampleChecksum = (id: string): string => {
+  const file = JSON.parse(fileOf(id).toString('utf8')) as SystemPackage;
+  writePackageDefaults(file, 'file');
+  return packageChecksum(canonicalJson(file as unknown as JsonValue));
+};
 
 /** What an update answers for the sheets' values when it moves and brings back none. */
 const NONE_MOVED = { characters: { moved: 0, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0, overLimitSheets: [] };
@@ -447,7 +454,7 @@ describe('POST /api/admin/game-systems', () => {
 
     const row = await stored(id);
     expect(row).toMatchObject({ builtIn: false, enabled: true, name: example.name, version: example.version, checksum: exampleChecksum(id), previousDefinition: null, importedById: adminId });
-    expect(row?.definition).toEqual({ ...example, id });
+    expect(row?.definition).toEqual({ ...exampleAsRead(), id });
     // What the database gives back is still the package the checksum names.
     expect(definitionChecksum(row?.definition as object)).toBe(row?.checksum);
   });

@@ -13,7 +13,9 @@
  * (formulas.ts); then to its starting sheets holding only what a sheet of
  * the package stores (presets.ts). Each stage runs only on what
  * the stage before let through, and nothing in the file is run, fetched or
- * put into a reason beyond an id.
+ * put into a reason beyond an id. Once the format has passed it, what a
+ * package leaves out that changes what it means is written into it
+ * (defaults.ts), by the rules of a file or of a package already installed.
  *
  * A formula is still the text the file gave when this answers. Reading them
  * proves they can be read; what was read is not kept.
@@ -30,6 +32,7 @@ import { canonicalWithChecksum, type JsonValue } from './canonical';
 import { checkPackage } from './check';
 import { checkFormulas } from './formulas';
 import { PACKAGE_ISSUES_LISTED, packageIssue as issue, type PackageIssue } from './issues';
+import { writePackageDefaults } from './defaults';
 import { checkPresets } from './presets';
 import { SHAPE_REASONS, holds, zodReason } from './reasons';
 import { PACKAGE_FORMAT, SystemPackageSchema, type SystemPackage } from './schema';
@@ -329,6 +332,8 @@ function readParsed(root: JsonValue, stored = false): PackageReadResult {
   if (!parsed.success) {
     return refused(schemaIssues(parsed.error.issues.slice(0, PACKAGE_ISSUES_LISTED).map((found) => ({ path: found.path, issue: found })), root));
   }
+  // What the package leaves out is written in, by the rules it is read under, before anything holds it to them.
+  writePackageDefaults(parsed.data, stored ? 'stored' : 'file');
 
   const issues = checkPackage(parsed.data);
   if (issues.length > 0) return refused(issues);
@@ -340,8 +345,9 @@ function readParsed(root: JsonValue, stored = false): PackageReadResult {
   if (presets.length > 0) return refused(presets);
 
   // The schema is strict and changes nothing, so the definition's values
-  // are the file's own, and its canonical text is the file's. The checksum
-  // is remembered for the definition: its registry entry asks for it next.
+  // are the file's own with its defaults written in (defaults.ts), and its
+  // canonical text is theirs. The checksum is remembered for the
+  // definition: its registry entry asks for it next.
   return { ok: true, definition: parsed.data, ...canonicalWithChecksum(parsed.data) };
 }
 

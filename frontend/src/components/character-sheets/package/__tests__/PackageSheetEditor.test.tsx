@@ -213,10 +213,13 @@ describe('the editor of an installed game system\'s sheet', () => {
   it('sends no number outside its field\'s bounds, and settles one typed there as the box is left', async () => {
     const { onSave } = edit();
     type(number('Grit'), '150');
+    type(number('Nerve'), '150.5');
     type(number('Luck'), '7.6');
     type(number('Tools 1, Edge'), '25');
     type(number('Strain, current'), '-1');
     expect(number('Grit')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('A whole number from 1 to 99')).toBeInTheDocument();
+    // Nerve says integer is false, so it takes fractions.
     expect(screen.getByText('A number from 1 to 99')).toBeInTheDocument();
     expect(screen.getByText('A whole number from 0 to 99')).toBeInTheDocument();
 
@@ -225,6 +228,7 @@ describe('the editor of an installed game system\'s sheet', () => {
     expect((first.tools as Sheet[])[0].edge).toBe(3);
 
     fireEvent.blur(number('Grit'));
+    fireEvent.blur(number('Nerve'));
     fireEvent.blur(number('Luck'));
     fireEvent.blur(number('Tools 1, Edge'));
     fireEvent.blur(number('Strain, current'));
@@ -233,7 +237,7 @@ describe('the editor of an installed game system\'s sheet', () => {
 
     const second = await saved(onSave, 2);
     // A whole number box moves to the nearest whole number.
-    expect(second).toMatchObject({ grit: 99, luck: 8, strain: { current: 0 } });
+    expect(second).toMatchObject({ grit: 99, nerve: 99, luck: 8, strain: { current: 0 } });
     expect((second.tools as Sheet[])[0].edge).toBe(20);
   });
 

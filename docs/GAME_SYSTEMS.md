@@ -1110,7 +1110,7 @@ A built-in system's sheet is decided by a hand-written schema. A package's is bu
 |---|---|
 | `text` field | Text, within `SHEET_SHORT_TEXT_MAX` (`sheetShortTextSchema`); the name field is held by `sheetCharacterNameSchema`, as every sheet's name is: 1 to `SHEET_NAME_MAX` characters |
 | `longtext` field or section | Text, within `SHEET_LONG_TEXT_MAX` |
-| `number` field | A finite number within the field's `min` and `max` (`PACKAGE_NUMBER_MAX` either side of zero where it has none), whole when `integer` is true |
+| `number` field | A finite number within the field's `min` and `max` (`PACKAGE_NUMBER_MAX` either side of zero where it has none), whole unless `integer` is false. The package reader writes `integer` into every number field and number column (`validators/systemPackage/defaults.ts`): `true` where a file leaves it out, and `false` where a stored definition does, so a stored definition keeps the meaning it was installed with |
 | `boolean` field | `true` or `false` |
 | `select` field | The id of one of its options |
 | `computed` field | Nothing. It is worked out from the sheet and never stored; a value sent for it is dropped |

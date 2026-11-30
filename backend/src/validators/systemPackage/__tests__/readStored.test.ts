@@ -41,12 +41,35 @@ it('reads a package whose file was at the limit and whose text is longer written
   if (fromRow.ok) expect(fromRow.checksum).toBe(fromFile.checksum);
 });
 
+it('reads a number a stored package leaves integer out of as taking fractions, as it did when it was installed', () => {
+  const stored = exampleCopy();
+  // A package stored before the reader wrote integer into every number keeps none of its own.
+  const strip = (value: JsonValue): void => {
+    if (Array.isArray(value)) value.forEach(strip);
+    else if (value !== null && typeof value === 'object') {
+      if (value.type === 'number') delete value.integer;
+      Object.values(value).forEach(strip);
+    }
+  };
+  strip(stored);
+  const read = readStoredPackage(asStored(stored));
+  if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+  const wear = read.definition.sheet.sections[2];
+  if (wear.type !== 'group') throw new Error('the example has changed');
+  expect(wear.fields.map((field) => (field.type === 'number' ? field.integer : 'none'))).toEqual(['none', 'none', false, 'none']);
+  expect(buildSheetSchema(read.definition).safeParse({ grit: 45.5, luck: 2.5 }).success).toBe(true);
+  // Read again from what it gives, it is the same package.
+  expect(readStoredPackage(asStored(read.definition))).toEqual(read);
+});
+
 /**
  * What a rule added after a package could be installed refuses: such a rule
  * applies to imports and updates only, never to a stored package.
  */
 const addedLater = (reason: string): boolean =>
-  reason.includes('can only come to true or false') || reason.startsWith('A maximum cannot read its own resource\'s current value');
+  reason.includes('can only come to true or false') || reason.startsWith('A maximum cannot read its own resource\'s current value')
+  // A number that leaves integer out took fractions when such a package was installed.
+  || reason === 'This must be a whole number, since integer is not false.';
 
 it('refuses whatever the reader refuses in a file once it is parsed, but for a rule added after a package could be installed', () => {
   let tried = 0;
@@ -68,7 +91,7 @@ it('refuses whatever the reader refuses in a file once it is parsed, but for a r
     expect({ name: refused.name, ok: read.ok }).toEqual({ name: refused.name, ok: stored });
   }
   expect(tried).toBeGreaterThan(50);
-  expect(later).toBe(8);
+  expect(later).toBe(12);
 });
 
 it('never throws, and refuses what is no package', () => {

@@ -5,7 +5,8 @@
  *
  * The schema is strict: a key it does not name is refused, so a package
  * holds nothing CozyVTT does not read. It changes nothing it reads and fills
- * nothing in, so a package that passes is, value for value, the file.
+ * nothing in, so a package that passes is, value for value, the file; the
+ * reader then writes in the defaults that decide what it means (defaults.ts).
  *
  * A formula (a computed field's, a resource's maximum, a roll's target) is
  * kept as the text the file gave. This schema does not read it; formulas.ts

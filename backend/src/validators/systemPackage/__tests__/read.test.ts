@@ -1,14 +1,14 @@
 import fs from 'fs';
 import path from 'path';
-import example from '../__fixtures__/examplePackage.json';
-import { REFUSED, at, bytesOf, drop, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { REFUSED, at, bytesOf, drop, exampleAsRead, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { writePackageDefaults } from '../defaults';
 import { largePackageFile } from '../__fixtures__/largePackage';
 import { fixedTablesPackage, fullCreaturesPackage, fullPresetsPackage } from '../__fixtures__/maximalPackages';
 import { canonicalJson, definitionChecksum, packageChecksum, type JsonValue } from '../canonical';
 import { PACKAGE_ISSUES_LISTED, readSystemPackage, type PackageReadResult } from '../read';
 import { packageDiceStrings, packageFormulas } from '../parts';
 import { packageEntry } from '../../../game-systems/packageEntry';
-import { SystemPackageSchema } from '../schema';
+import { SystemPackageSchema, type SystemPackage } from '../schema';
 import { shapeIssues } from '../shape';
 import {
   PACKAGE_DICE_MAX, PACKAGE_MAX_BYTES, PACKAGE_MAX_CREATURE_COLUMNS, PACKAGE_MAX_CREATURE_FIELDS, PACKAGE_MAX_CREATURE_FIXED_ROWS,
@@ -60,20 +60,22 @@ function expectWellFormed(result: PackageReadResult): void {
 describe('readSystemPackage', () => {
   it('accepts the example package', () => {
     const result = accepted(exampleBytes);
-    expect(result.definition).toEqual(example);
-    expect(result.canonical).toBe(canonicalJson(exampleCopy()));
+    expect(result.definition).toEqual(exampleAsRead());
+    expect(result.canonical).toBe(canonicalJson(exampleAsRead()));
     expect(result.canonical).toBe(canonicalJson(result.definition as unknown as JsonValue));
     expect(result.checksum).toBe(packageChecksum(result.canonical));
     expect(result.checksum).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('gives the canonical text of what the file holds, for the largest files too', () => {
+  it('gives the canonical text of what the file holds, with its defaults written in, for the largest files too', () => {
     for (const bytes of [
       exampleBytes, largePackageFile('large-package'), fixedTablesPackage('fixed-tables'), fullPresetsPackage('full-presets'),
       fullCreaturesPackage('full-creatures'),
     ]) {
       const result = accepted(bytes);
-      const canonical = canonicalJson(JSON.parse(bytes.toString('utf8')) as JsonValue);
+      const file = JSON.parse(bytes.toString('utf8')) as SystemPackage;
+      writePackageDefaults(file, 'file');
+      const canonical = canonicalJson(file as unknown as JsonValue);
       expect(result.canonical === canonical).toBe(true);
       expect(result.checksum).toBe(packageChecksum(canonical));
     }
@@ -143,8 +145,8 @@ describe('readSystemPackage', () => {
     // The example's starting sheets as they were then.
     put(pkg, 'presets.0.data', {});
     put(pkg, 'presets.1.data', { calling: 'pilot', grit: 40, knack: 65, nerve: 55 });
-    // The example's checksum before it gained its creatures.
-    expect(accepted(bytesOf(pkg)).checksum).toBe('3cfe78335a20b3e25b129a368a12100091514c94fdca344194e85ad21f798e12');
+    // The example's checksum without its creatures, with integer written into every number.
+    expect(accepted(bytesOf(pkg)).checksum).toBe('27b0feed32c0ed76b94229ce16f4aaff74ee5f8db7737d4d61bbd8aa29582682');
   });
 
   it('accepts creatures whose ids are the sheet\'s, and a lookup read by a creature\'s formula', () => {
@@ -216,7 +218,7 @@ describe('readSystemPackage', () => {
   });
 
   it('reads a zero written with a minus sign as zero', () => {
-    const text = JSON.stringify(exampleCopy()).replace('"min":0,"max":99,"integer"', '"min":-0,"max":99,"integer"');
+    const text = JSON.stringify(exampleCopy()).replace('"label":"Luck","type":"number","min":0,', '"label":"Luck","type":"number","min":-0,');
     expect(text).toContain('-0');
     const result = accepted(Buffer.from(text));
     const wear = result.definition.sheet.sections[2];
@@ -231,6 +233,31 @@ describe('readSystemPackage', () => {
     put(pkg, 'sheet.sections.1.fields.0.roll.label', 'Grit');
     put(pkg, 'sheet.sections.5.rowRoll.label', 'Use it');
     expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
+  it('takes whole numbers where a number leaves integer out, and writes that into the package', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.1.fields.0.default', 45.5);
+    put(pkg, 'sheet.sections.4.columns.1.max', 98.5);
+    expect(readSystemPackage(bytesOf(pkg))).toEqual({
+      ok: false,
+      issues: [
+        { path: 'sheet.sections.1.fields.0.default', reason: 'This must be a whole number, since integer is not false.' },
+        { path: 'sheet.sections.4.columns.1.max', reason: 'This must be a whole number, since integer is not false.' },
+      ],
+    });
+
+    put(pkg, 'sheet.sections.1.fields.0.integer', false);
+    put(pkg, 'sheet.sections.4.columns.1.integer', false);
+    const read = accepted(bytesOf(pkg));
+    const makings = read.definition.sheet.sections[1];
+    const trades = read.definition.sheet.sections[4];
+    const creature = read.definition.creatures?.sections[1];
+    if (makings.type !== 'group' || trades.type !== 'table' || creature?.type !== 'table') throw new Error('the example has changed');
+    expect(makings.fields.slice(0, 3).map((field) => (field.type === 'number' ? field.integer : 'none'))).toEqual([false, true, false]);
+    expect(trades.columns.map((column) => (column.type === 'number' ? column.integer : 'none'))).toEqual(['none', false, 'none']);
+    expect(creature.columns.map((column) => (column.type === 'number' ? column.integer : 'none'))).toEqual(['none', true]);
+    expect(read.canonical).toBe(canonicalJson(read.definition as unknown as JsonValue));
   });
 
   it('lets a roll read a field named adv or dis', () => {

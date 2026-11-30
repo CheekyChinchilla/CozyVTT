@@ -12,7 +12,7 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { installPackage, storePackageRow, uninstallPackage, storeRowUnderRefusedId } from '../../__tests__/helpers/installedPackage';
-import { put } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { exampleAsRead, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
 import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
 import { reloadInstalledSystem } from '../../services/loadedGameSystems';
@@ -136,7 +136,7 @@ describe('GET /api/game-systems/:id/definition', () => {
     expect(res.status).toBe(200);
     expect(res.headers.etag).toBe(`"${checksum}"`);
     expect(res.headers['cache-control']).toBe('private, no-cache');
-    expect(res.body).toEqual({ id: ENABLED, checksum, definition: { ...example, id: ENABLED } });
+    expect(res.body).toEqual({ id: ENABLED, checksum, definition: { ...exampleAsRead(), id: ENABLED } });
   });
 
   it('answers 304 with no body to a reader who holds that checksum, however the header writes it', async () => {

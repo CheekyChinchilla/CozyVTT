@@ -10,6 +10,8 @@ import path from 'path';
 import example from '../examplePackage.json';
 import type { JsonValue } from '../../canonical';
 import type { PackageIssue } from '../../read';
+import { writePackageDefaults } from '../../defaults';
+import type { SystemPackage } from '../../schema';
 import { PACKAGE_MAX_BYTES } from '../../../game-systems/sheetLimits';
 import { SUPPORTED_GAME_SYSTEMS } from '../../../../game-systems';
 import { LEGACY_GAME_SYSTEMS } from '../../../../legacy/gameSystemAliases';
@@ -28,6 +30,13 @@ type JsonObject = { [key: string]: JsonValue };
 /** A copy of the example package to change. */
 export function exampleCopy(): JsonObject {
   return JSON.parse(JSON.stringify(example)) as JsonObject;
+}
+
+/** A copy of the example package as the reader gives it: the file with the defaults it leaves out written in. */
+export function exampleAsRead(): JsonObject {
+  const copy = exampleCopy();
+  writePackageDefaults(copy as unknown as SystemPackage, 'file');
+  return copy;
 }
 
 /** The value at a dotted path. */
@@ -508,9 +517,9 @@ export const REFUSED: RefusedCase[] = [
   ...([['min', 0.5], ['max', 98.5], ['default', 5.5]] as const).map(([key, value]) => changed(`a whole-number field with a fraction for ${key}`, (pkg) => {
     put(pkg, 'sheet.sections.2.fields.2.default', 5);
     put(pkg, `sheet.sections.2.fields.2.${key}`, value);
-  }, [[`sheet.sections.2.fields.2.${key}`, 'This must be a whole number, since integer is true.']])),
+  }, [[`sheet.sections.2.fields.2.${key}`, 'This must be a whole number, since integer is not false.']])),
   changed('a whole-number column with a fraction', (pkg) => put(pkg, `${TOOLS}.columns.2.max`, 20.5), [
-    [`${TOOLS}.columns.2.max`, 'This must be a whole number, since integer is true.'],
+    [`${TOOLS}.columns.2.max`, 'This must be a whole number, since integer is not false.'],
   ]),
   changed('two conditions of one name', (pkg) => push(pkg, 'table.conditions', { name: 'SOAKED', abbreviation: 'S2' }), [
     ['table.conditions.3.name', 'An earlier condition has this name.'],
@@ -1084,7 +1093,10 @@ export const REFUSED: RefusedCase[] = [
     put(pkg, `${PRESET}.grit`, 0);
     put(pkg, `${PRESET}.knack`, 100);
   }, [[`${PRESET}.grit`, 'This can be no less than 1.'], [`${PRESET}.knack`, 'This can be at most 99.']]),
-  changed('a preset with a fraction for a whole number', (pkg) => put(pkg, `${PRESET}.luck`, 2.5), [[`${PRESET}.luck`, 'This must be a whole number.']]),
+  changed('a preset with a fraction for a number that says integer is true', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.integer', true);
+    put(pkg, `${PRESET}.luck`, 2.5);
+  }, [[`${PRESET}.luck`, 'This must be a whole number.']]),
   changed('a preset with a choice the select has none of', (pkg) => put(pkg, `${PRESET}.calling`, 'Pilot'), [
     [`${PRESET}.calling`, 'This is not one of the choices.'],
   ]),

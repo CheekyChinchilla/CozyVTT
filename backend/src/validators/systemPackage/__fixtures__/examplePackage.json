@@ -43,7 +43,7 @@
         "fields": [
           { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "grit" } },
           { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "knack" } },
-          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "nerve" } },
+          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 99, "default": 50, "integer": false, "roll": { "dice": "1d100", "target": "nerve" } },
           { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)", "roll": { "dice": "1d100", "target": "grit_half", "label": "Hard going" } },
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
           { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } }
@@ -57,7 +57,7 @@
         "fields": [
           { "id": "strain", "label": "Strain", "type": "resource", "max": 10 },
           { "id": "strain_level", "label": "How it shows", "type": "computed", "formula": "lookup(strain_table, strain.current)" },
-          { "id": "luck", "label": "Luck", "type": "number", "min": 0, "max": 99, "integer": true },
+          { "id": "luck", "label": "Luck", "type": "number", "min": 0, "max": 99 },
           { "id": "debts", "label": "Debts", "type": "longtext" }
         ]
       },
@@ -104,7 +104,7 @@
               { "id": "fine", "label": "Fine" }
             ]
           },
-          { "id": "edge", "label": "Edge", "type": "number", "min": 0, "max": 20, "integer": true }
+          { "id": "edge", "label": "Edge", "type": "number", "min": 0, "max": 20 }
         ],
         "rowRoll": { "dice": "1d6 + {edge}" }
       },
@@ -146,9 +146,9 @@
         "title": "Makings",
         "columns": 3,
         "fields": [
-          { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true, "roll": { "dice": "1d100", "target": "grit" } },
-          { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true, "roll": { "dice": "1d100", "target": "knack" } },
-          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true },
+          { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 300, "default": 50, "roll": { "dice": "1d100", "target": "grit" } },
+          { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 300, "default": 50, "roll": { "dice": "1d100", "target": "knack" } },
+          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 300, "default": 50 },
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" }
         ]
       },
@@ -159,7 +159,7 @@
         "rows": "free",
         "columns": [
           { "id": "knack_name", "label": "Knack", "type": "text" },
-          { "id": "value", "label": "Value", "type": "number", "min": 0, "max": 999, "integer": true }
+          { "id": "value", "label": "Value", "type": "number", "min": 0, "max": 999 }
         ],
         "rowRoll": { "dice": "1d100", "target": "value" }
       }

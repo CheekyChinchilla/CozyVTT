@@ -150,7 +150,7 @@ A field is one entry of a `group`. Every field has an `id`, a `label` (up to 200
 |---|---|---|
 | `text` | One line of text | |
 | `longtext` | A large box for text | |
-| `number` | A number | `min`, `max`: the lowest and highest value. `default`: the value a new sheet starts with, within `min` and `max`. `integer`: `true` for whole numbers only, in which case `min`, `max` and `default` are whole numbers too. `roll`: a [roll button](#rolls). |
+| `number` | A number | `min`, `max`: the lowest and highest value. `default`: the value a new sheet starts with, within `min` and `max`. `integer`: `false` lets it take fractions as well; without it a number field takes whole numbers only, and its `min`, `max` and `default` are whole numbers too. A placeholder in a roll reads a fraction rounded down. `roll`: a [roll button](#rolls). |
 | `boolean` | A checkbox | |
 | `select` | A choice from a list | `options` (required): 1 to 200 choices, each written as `{ "id": "pilot", "label": "Pilot" }`. The label, up to 200 characters, is what people read; the id is what a sheet holds for the choice. |
 | `computed` | A number or text worked out from other fields, which the player cannot type into | `formula` (required): a [formula](#formulas). `roll`: a [roll button](#rolls). |
@@ -334,7 +334,7 @@ A formula never stops a sheet from working. Where it has no answer it comes to n
 | What | Example |
 |---|---|
 | A field that holds no value yet | Grit, on a sheet where it is still empty |
-| A stored value its field does not allow: below `min`, above `max`, or with a fraction where `integer` is true | A Grit of 150 when `max` is 99 |
+| A stored value its field does not allow: below `min`, above `max`, or with a fraction where `integer` is not `false` | A Grit of 150 when `max` is 99 |
 | A division or a remainder by zero | `grit / 0` |
 | `clamp` with `low` above `high` | `clamp(grit, 10, 1)` |
 | A result too large to be a number | |
@@ -405,7 +405,7 @@ A starting sheet begins with the `default` of every `number` field that has one,
 |---|---|---|
 | `text` field | Text of up to 1,000 characters; 1 to 200 for the field `sheet.nameField` names, which cannot be empty | `"motto": "Read the water first."` |
 | `longtext` field or section | Text of up to 100,000 characters | `"story": "Came down the coast in the autumn."` |
-| `number` field | A number within the field's `min` and `max`, and whole if `integer` is `true` | `"grit": 40` |
+| `number` field | A number within the field's `min` and `max`, and whole unless `integer` is `false` | `"grit": 40` |
 | `boolean` field | `true` or `false` | `"veteran": true` |
 | `select` field | The `id` of one of its options | `"calling": "pilot"` |
 | `computed` field | Nothing: it is worked out, and a preset cannot give it a value | |
@@ -437,8 +437,8 @@ The optional `creatures` key describes the creatures of your game: what a creatu
       "title": "Makings",
       "columns": 3,
       "fields": [
-        { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true, "roll": { "dice": "1d100", "target": "grit" } },
-        { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true },
+        { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 300, "default": 50, "roll": { "dice": "1d100", "target": "grit" } },
+        { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 300, "default": 50 },
         { "id": "nerve_tens", "label": "Steadiness", "type": "computed", "formula": "floor(nerve / 10)" }
       ]
     }
@@ -642,7 +642,7 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
         "fields": [
           { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "grit" } },
           { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "knack" } },
-          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 99, "default": 50, "roll": { "dice": "1d100", "target": "nerve" } },
+          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 99, "default": 50, "integer": false, "roll": { "dice": "1d100", "target": "nerve" } },
           { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)", "roll": { "dice": "1d100", "target": "grit_half", "label": "Hard going" } },
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
           { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } }
@@ -656,7 +656,7 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
         "fields": [
           { "id": "strain", "label": "Strain", "type": "resource", "max": 10 },
           { "id": "strain_level", "label": "How it shows", "type": "computed", "formula": "lookup(strain_table, strain.current)" },
-          { "id": "luck", "label": "Luck", "type": "number", "min": 0, "max": 99, "integer": true },
+          { "id": "luck", "label": "Luck", "type": "number", "min": 0, "max": 99 },
           { "id": "debts", "label": "Debts", "type": "longtext" }
         ]
       },
@@ -703,7 +703,7 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
               { "id": "fine", "label": "Fine" }
             ]
           },
-          { "id": "edge", "label": "Edge", "type": "number", "min": 0, "max": 20, "integer": true }
+          { "id": "edge", "label": "Edge", "type": "number", "min": 0, "max": 20 }
         ],
         "rowRoll": { "dice": "1d6 + {edge}" }
       },
@@ -745,9 +745,9 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
         "title": "Makings",
         "columns": 3,
         "fields": [
-          { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true, "roll": { "dice": "1d100", "target": "grit" } },
-          { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true, "roll": { "dice": "1d100", "target": "knack" } },
-          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 300, "default": 50, "integer": true },
+          { "id": "grit", "label": "Grit", "type": "number", "min": 1, "max": 300, "default": 50, "roll": { "dice": "1d100", "target": "grit" } },
+          { "id": "knack", "label": "Knack", "type": "number", "min": 1, "max": 300, "default": 50, "roll": { "dice": "1d100", "target": "knack" } },
+          { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 300, "default": 50 },
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" }
         ]
       },
@@ -758,7 +758,7 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
         "rows": "free",
         "columns": [
           { "id": "knack_name", "label": "Knack", "type": "text" },
-          { "id": "value", "label": "Value", "type": "number", "min": 0, "max": 999, "integer": true }
+          { "id": "value", "label": "Value", "type": "number", "min": 0, "max": 999 }
         ],
         "rowRoll": { "dice": "1d100", "target": "value" }
       }

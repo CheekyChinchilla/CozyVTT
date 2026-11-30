@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { REFUSED, bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { REFUSED, bytesOf, exampleAsRead, exampleCopy, put } from '../__fixtures__/refused/cases';
 import { buildCreatureSheet } from '../../../utils/rules/packageCreatures';
 import { buildPackageSheet } from '../../../utils/rules/packageSheet';
 import type { SystemPackage } from '../schema';
@@ -153,7 +153,7 @@ describe('the formula stage of the reader', () => {
   it('reads a formula again every time, and keeps nothing it read in the package', () => {
     const { definition, canonical } = accepted(exampleBytes);
     for (const formula of packageFormulas(definition)) expect(typeof formula.source).toBe('string');
-    expect(JSON.parse(canonical)).toEqual(exampleCopy());
+    expect(JSON.parse(canonical)).toEqual(exampleAsRead());
     expect(checkFormulas(definition)).not.toBe(checkFormulas(definition));
   });
 
