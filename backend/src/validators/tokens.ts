@@ -34,6 +34,13 @@ export const TOKEN_DISPLAY_MODES = ['pog', 'top-down', 'full-art'] as const;
  */
 export const TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE = 'The token image must be a token picture from the asset library.';
 
+/**
+ * What a token's temporary hit points are refused with where its stat
+ * block is read as a system that keeps none (creatureTemporaryHitPoints in
+ * game-systems/registry.ts): more than the token holds now.
+ */
+export const TOKEN_NO_TEMPORARY_HIT_POINTS = "This creature's game system keeps no temporary hit points.";
+
 export const TokenSizeSchema = z.object({
   width: z.number().int().min(1).max(10),
   height: z.number().int().min(1).max(10),

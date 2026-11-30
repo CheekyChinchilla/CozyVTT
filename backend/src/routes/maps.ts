@@ -20,7 +20,8 @@ import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
-import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
+import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
+import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
 import { withMapsLocked, clampTokenPosition } from '../utils/mapTokens';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
@@ -48,6 +49,7 @@ import { sendInitiativeState, resendInitiative } from '../websocket/handlers/ini
 import { currentMapChanged } from '../websocket/handlers/drawings';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
+import { campaignSystemOf, statBlockRequest } from '../services/statBlockInCampaign';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
@@ -237,6 +239,18 @@ async function resendIfCurrent(campaignId: string, map: Parameters<typeof broadc
   } catch (err) {
     logger.warn('Map not re-sent to the table; the change stands', { err, mapId: map.id });
   }
+}
+
+/**
+ * Whether a token's hit points `hp` give it more temporary hit points than
+ * it holds now (`held`), where its stat block `statBlock` is read as a
+ * system that keeps none (creatureTemporaryHitPoints): a creature holding
+ * some may have them taken down, by damage or in Edit Token, never raised.
+ */
+function temporaryHitPointsRefused(hp: { temp: number } | null | undefined, statBlock: unknown, campaignSystem: string | null, held: unknown): boolean {
+  if (!hp || hp.temp <= 0) return false;
+  const heldTemp = typeof held === 'object' && held !== null && typeof (held as { temp?: unknown }).temp === 'number' ? (held as { temp: number }).temp : 0;
+  return hp.temp > heldTemp && creatureTemporaryHitPoints(campaignSystem, statBlock) === false;
 }
 
 /**
@@ -1450,7 +1464,10 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // Every other field is checked against the token schemas, shared with the
     // update route and the token templates, and stored as parsed, never as it
     // arrived. imageUrl is optional: a token without one gets a placeholder.
-    const shapes = validateTokenShapes(tokenData);
+    // A stat block names the campaign's own package or none (statBlockInCampaign).
+    const campaignSystem = await campaignSystemOf(campaignId);
+    const sent = statBlockRequest(tokenData, campaignSystem);
+    const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
     }
@@ -1558,7 +1575,8 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       metadata: shapes.value.metadata ?? {},
       type: tokenType,
       disposition: disposition,
-      hp: shapes.value.hp ?? null,
+      // No temporary hit points where its stat block keeps none, as a token template keeps them.
+      hp: hitPointsKept(shapes.value.hp ?? null, campaignSystem, sent.stored(shapes.value.statBlock ?? null)),
       showHpBar: shapes.value.showHpBar ?? false,
       notes: shapes.value.notes ?? '',
       initiative: shapes.value.initiative ?? null,
@@ -1566,7 +1584,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       // token's owner, so it is set here and by the GM, never by a player.
       sightRadius: shapes.value.sightRadius ?? 0,
       displayMode: displayMode,
-      statBlock: shapes.value.statBlock ?? null,
+      statBlock: sent.stored(shapes.value.statBlock ?? null),
       creatureTemplateId: shapes.value.creatureTemplateId ?? null,
       obscured: shapes.value.obscured ?? false,
     };
@@ -1632,11 +1650,11 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     const userId = req.session.userId!;
     const updates = req.body;
 
-    // Fetch the map, with the campaign's status for the pause rule below
-    // and its current map for the read rule
+    // Fetch the map, with the campaign's status for the pause rule below,
+    // its current map for the read rule and its game system for the stat block's
     const map = await prisma.map.findUnique({
       where: { id: mapId },
-      include: { campaign: { select: { status: true, currentMapId: true } } },
+      include: { campaign: { select: { status: true, currentMapId: true, gameSystem: true } } },
     });
 
     if (!map) {
@@ -1766,9 +1784,16 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // Every field the request carries, checked against the same schemas the
     // create route and the token templates use, and stored as parsed: a
     // position keeps only its square, a rotation is a number of degrees.
-    const shapes = validateTokenShapes(updates);
+    // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
+    const sent = statBlockRequest(updates, map.campaign.gameSystem, existingToken.statBlock);
+    const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
+    }
+    // Temporary hit points by the stat block the token will have.
+    const nextStatBlock = updates.statBlock !== undefined ? sent.stored(shapes.value.statBlock ?? null) : existingToken.statBlock;
+    if (temporaryHitPointsRefused(shapes.value.hp, nextStatBlock, map.campaign.gameSystem, existingToken.hp)) {
+      return res.status(400).json({ error: 'Validation Error', message: TOKEN_NO_TEMPORARY_HIT_POINTS });
     }
 
     // Control can only be handed to a player of this campaign: the GM needs
@@ -1804,13 +1829,6 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       ...(shapes.value.conditions && { conditions: shapes.value.conditions }),
       ...(updates.type !== undefined && { type: updates.type }),
       ...(updates.disposition !== undefined && { disposition: updates.disposition }),
-      // TODO(play): `hp.temp` is stored whatever the campaign's game system,
-      // so a request can give a creature temporary hit points in Horror d100,
-      // whose hit points have none; the token's bar and Edit Token then show
-      // them, and damage takes them first. Right: refuse a temp above 0 where
-      // the campaign's rules have no temporary hit points, in every route that
-      // writes a token's hit points (create, placing a template or creature,
-      // import), not in this one alone.
       ...(updates.hp !== undefined && { hp: shapes.value.hp ?? null }),
       ...(shapes.value.showHpBar !== undefined && { showHpBar: shapes.value.showHpBar }),
       ...(updates.notes !== undefined && { notes: shapes.value.notes ?? '' }),
@@ -1821,7 +1839,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       // declare, and storing what arrived instead of what was checked is how
       // undeclared fields survived into sheets and then drifted. The create
       // route above has always stored the parsed value.
-      ...(updates.statBlock !== undefined && { statBlock: shapes.value.statBlock ?? null }),
+      ...(updates.statBlock !== undefined && { statBlock: sent.stored(shapes.value.statBlock ?? null) }),
       ...(updates.creatureTemplateId !== undefined && { creatureTemplateId: shapes.value.creatureTemplateId ?? null }),
       ...(shapes.value.obscured !== undefined && { obscured: shapes.value.obscured }),
     };

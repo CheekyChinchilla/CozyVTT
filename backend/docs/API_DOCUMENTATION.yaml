@@ -9361,22 +9361,21 @@ paths:
                     (65,536 characters); a larger one answers 400 (`Stat
                     block is too large`).
                     `values`, an object of an installed package's creature parts by
-                    id, is kept only when the stat block's `gameSystem` names a
-                    package the server holds with a `creatures` block, each value
+                    id, is kept only when the stat block's `gameSystem` names the package its campaign is on,
+                    which the server holds with a `creatures` block, each value
                     held to its part and anything the package does not name dropped;
                     otherwise it answers 400 (`statBlock.values: A stat block holds
                     values only when it names an installed game system that
-                    describes creatures.`).
+                    describes creatures.`). A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none.
                 gameSystem:
                   type: string
                   nullable: true
                   description: >
                     `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, null, or the
                     id of the installed package the campaign is on, enabled or
-                    disabled. Another installed package answers 400 (`A
-                    creature can name a game system an administrator installed
-                    only when it is its campaign's own.`); any other value 400
-                    (`gameSystem: CozyVTT does not support that game system.`).
+                    disabled. Any other value, another installed package among
+                    them, enabled or disabled, answers 400 (`gameSystem: CozyVTT
+                    does not support that game system.`).
                 challengeRating:
                   type: string
                   maxLength: 10
@@ -9523,22 +9522,21 @@ paths:
                     (65,536 characters); a larger one answers 400 (`Stat
                     block is too large`).
                     `values`, an object of an installed package's creature parts by
-                    id, is kept only when the stat block's `gameSystem` names a
-                    package the server holds with a `creatures` block, each value
+                    id, is kept only when the stat block's `gameSystem` names the package its campaign is on,
+                    which the server holds with a `creatures` block, each value
                     held to its part and anything the package does not name dropped;
                     otherwise it answers 400 (`statBlock.values: A stat block holds
                     values only when it names an installed game system that
-                    describes creatures.`).
+                    describes creatures.`). A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem` (or, where it names none, the system CozyVTT ships it is read as), are kept as stored.
                 gameSystem:
                   type: string
                   nullable: true
                   description: >
                     `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, null, or the
                     id of the installed package the campaign is on, enabled or
-                    disabled. Another installed package answers 400 (`A
-                    creature can name a game system an administrator installed
-                    only when it is its campaign's own.`); any other value 400
-                    (`gameSystem: CozyVTT does not support that game system.`).
+                    disabled. Any other value, another installed package among
+                    them, enabled or disabled, answers 400 (`gameSystem: CozyVTT
+                    does not support that game system.`).
                 challengeRating:
                   type: string
                   maxLength: 10
@@ -9673,7 +9671,11 @@ paths:
         be a token picture from the asset library.`). The stat block is
         checked as one sent to the create route: the copy holds what that
         check keeps, and one the check refuses (such as one stored before a
-        check existed) is copied as it is stored, without `values`.
+        check existed) is copied as it is stored, without `values` a package
+        the server holds refuses. `values` the server cannot check (no
+        package it holds with creatures is named) are copied as stored.
+        A stat block naming another package than this campaign's is copied
+        naming none, its `values` written into its `notes` and `traits`.
       operationId: duplicateCreature
       security:
         - cookieAuth: []
@@ -10209,7 +10211,10 @@ paths:
         is not an asset uploaded as a token picture (type `TOKEN`), which a
         template stored before this rule may have, answers 400 (`The token
         image must be a token picture from the asset library.`) and nothing
-        is copied.
+        is copied. A stat block whose `gameSystem` names a package the
+        target campaign is not on is copied naming no game system, its
+        `values` written as `<id>: <value>` lines by their stored keys
+        into its `notes` and on into `traits`.
 
         Checked in this order: the same campaign as source and target (400);
         GM of the target (403); the template exists in the source campaign
@@ -15189,6 +15194,14 @@ components:
           type: integer
           minimum: 0
           maximum: 99999
+          description: >-
+            Where the token's or template's stat block is read as a system
+            that keeps no temporary hit points (Horror d100, a package's
+            creature, or, for a stat block naming neither, a campaign whose
+            hit points have no temporary part), placing a token and every
+            write of a token template store 0, and a token update with a
+            value above both 0 and what the token holds answers 400 (`This
+            creature's game system keeps no temporary hit points.`).
 
     Token:
       type: object
@@ -15450,14 +15463,14 @@ components:
             as stored JSON, may be at most 64 KB (65,536 characters); a larger
             one answers 400 (`Stat block is too large`).
             `values`, an object of an installed package's creature parts by
-            id, is kept only when the stat block's `gameSystem` names a
-            package the server holds with a `creatures` block, each value
+            id, is kept only when the stat block's `gameSystem` names the package its campaign is on,
+            which the server holds with a `creatures` block, each value
             held to its part and anything the package does not name dropped;
             otherwise it answers 400. On the map's token routes the message is
             `Invalid token statBlock (values): A stat block holds values only
             when it names an installed game system that describes
             creatures.`; on the token template routes it starts
-            `statBlock.values: ` instead.
+            `statBlock.values: ` instead. A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem` (or, where it names none, the system CozyVTT ships it is read as), are kept as stored.
         creatureTemplateId:
           type: string
           format: uuid
@@ -16564,7 +16577,8 @@ components:
         and it would alter what they hold ("This update takes away or
         changes parts of a creature that creatures, token templates or
         tokens with this game system's stat blocks may hold values for.
-        Nothing was changed."); or the installed package cannot be read, so
+        Nothing was changed.", with `creaturePlaces`, where the first 20 of
+        them are); or the installed package cannot be read, so
         the two cannot be compared (`changes: null`, "The installed package
         cannot be read, so what this update would change for the characters,
         templates and creatures on this game system cannot be worked out.
@@ -16606,6 +16620,42 @@ components:
                 allOf:
                   - $ref: '#/components/schemas/GameSystemRetiredValueCounts'
                 nullable: true
+              creaturePlaces:
+                type: array
+                maxItems: 20
+                description: >-
+                  Sent with the creature parts' refusal alone: the first 20
+                  of the creature templates, token templates and tokens
+                  counted, in that order.
+                items:
+                  type: object
+                  required: [kind, name, campaign, map]
+                  properties:
+                    kind:
+                      type: string
+                      enum: [creature, tokenTemplate, token]
+                    name:
+                      type: string
+                    campaign:
+                      type: object
+                      nullable: true
+                      description: Null for a creature template of no campaign.
+                      required: [id, name]
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                    map:
+                      type: object
+                      nullable: true
+                      description: A token's map; null for a creature template or token template.
+                      required: [id, name]
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
           example:
             error: Conflict
             message: This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.

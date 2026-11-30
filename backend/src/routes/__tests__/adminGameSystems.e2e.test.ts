@@ -751,6 +751,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
         tokenTemplates: 0,
         creatureTokens: 0,
         retiredValues: null,
+        creaturePlaces: [{ kind: 'creature', name: 'Eel', campaign: null, map: null }],
       });
       expect(await stored(id)).toEqual(before);
 
@@ -824,6 +825,28 @@ describe('PUT /api/admin/game-systems/:id', () => {
       expect(res.status).toBe(409);
       expect(res.body).toMatchObject({ message: CREATURES_REFUSED, ...counts });
       expect(await stored(id)).toMatchObject({ version: '1.0.0', previousDefinition: null });
+    });
+
+    it('lists where the creatures it is refused for are: each one\'s kind, name and campaign, the first 20', async () => {
+      const id = await imported();
+      const onIt = await campaignOn(id);
+      const campaignName = (await prisma.campaign.findUniqueOrThrow({ where: { id: onIt } })).name;
+      await prisma.creatureTemplate.create({ data: { name: 'Eel', gameSystem: id, statBlock: eel(id), campaignId: onIt } });
+      await prisma.tokenTemplate.create({ data: { name: 'Gull', type: 'npc', statBlock: eel(id), campaignId: onIt } });
+      await mapWith(onIt, Array.from({ length: 25 }, (_, n) => tokenOf(n, eel(id))));
+      const map = await prisma.map.findFirstOrThrow({ where: { campaignId: onIt }, select: { id: true, name: true } });
+      const res = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, narrowed));
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ message: CREATURES_REFUSED, creatures: 1, tokenTemplates: 1, creatureTokens: 25 });
+      const places = res.body.creaturePlaces as { kind: string; name: string; campaign: { id: string; name: string } | null; map: { id: string; name: string } | null }[];
+      expect(places).toHaveLength(20);
+      const where = { id: onIt, name: campaignName };
+      expect(places.slice(0, 3)).toEqual([
+        { kind: 'creature', name: 'Eel', campaign: where, map: null },
+        { kind: 'tokenTemplate', name: 'Gull', campaign: where, map: null },
+        { kind: 'token', name: 'Eel 0', campaign: where, map: { id: map.id, name: map.name } },
+      ]);
+      expect(places.every((place) => place.kind !== 'token' || place.campaign?.id === onIt)).toBe(true);
     });
 
     it('counts every labelled token of full maps, each map counted in the database', async () => {

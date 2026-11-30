@@ -16,6 +16,7 @@ import { put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
 import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
 import { reloadInstalledSystem } from '../../services/loadedGameSystems';
+import { prisma as appPrisma } from '../../config/database';
 
 const ENABLED = 'pkg-read-enabled';
 const DISABLED = 'pkg-read-disabled';
@@ -207,6 +208,27 @@ describe('GET /api/game-systems/:id/definition', () => {
       // The example's checksum is no secret; holding it must not tell an installed package from none.
       const guessed = await stranger.agent.get(`/api/game-systems/${DISABLED}/definition`).set('If-None-Match', '*');
       expect(guessed.status).toBe(404);
+    });
+
+    it('takes the same reads of the database as an id nobody installed, before the same answer', async () => {
+      const reads = [
+        jest.spyOn(appPrisma.character, 'findFirst'),
+        jest.spyOn(appPrisma.campaignMembership, 'findFirst'),
+        jest.spyOn(appPrisma.campaign, 'findFirst'),
+      ];
+      const readsFor = async (id: string) => {
+        for (const spy of reads) spy.mockClear();
+        expect((await stranger.agent.get(`/api/game-systems/${id}/definition`)).status).toBe(404);
+        return reads.map((spy) => spy.mock.calls.length);
+      };
+      try {
+        const disabled = await readsFor(DISABLED);
+        expect(disabled.reduce((sum, n) => sum + n, 0)).toBeGreaterThan(0);
+        expect(await readsFor('not-installed-here')).toEqual(disabled);
+        expect(await readsFor(NOT_LOADED)).toEqual(disabled);
+      } finally {
+        for (const spy of reads) spy.mockRestore();
+      }
     });
 
     it('is sent to the owner of a character on it', async () => {

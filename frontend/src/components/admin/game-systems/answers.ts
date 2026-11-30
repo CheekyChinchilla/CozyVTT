@@ -10,7 +10,7 @@
 
 import { apiErrorMessage } from '@/utils/errors';
 import type {
-  CreaturePartsReport, OverLimitSheet, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved,
+  CreaturePartsReport, CreaturePlace, OverLimitSheet, PackageChangeReport, PackageIssue, PackagePartChanged, PackagePartRef, PackagePartRemoved,
   RemovalCounts, RetiredValueCounts, SheetValueMoves, StoredShapeChange,
 } from '@/types/adminGameSystems';
 
@@ -23,6 +23,8 @@ export interface GameSystemRefusal {
   changes: PackageChangeReport | null;
   sheets: { characters: number; characterTemplates: number } | null;
   creatures: CreaturesOnSystem | null;
+  /** Where the first of the creatures an update was refused for are; empty where the answer names none. */
+  creaturePlaces: CreaturePlace[];
   /** What the update would have done to the sheets' values, sent where a sheet's record past its limit held it back. */
   retiredValues: RetiredValueCounts | null;
   /** What is on a system whose removal was refused, as GET .../removal counts it. */
@@ -139,14 +141,33 @@ export function readCreaturesOnSystem(value: Record<string, unknown>): Creatures
   return isCount(creatures) && isCount(tokenTemplates) && isCount(creatureTokens) ? { creatures, tokenTemplates, creatureTokens } : null;
 }
 
+const CREATURE_KINDS: readonly CreaturePlace['kind'][] = ['creature', 'tokenTemplate', 'token'];
+
+/** An `{ id, name }` as sent; null for null, and undefined for anything not shaped as one. */
+function readNamed(value: unknown): { id: string; name: string } | null | undefined {
+  if (value === null) return null;
+  return isRecord(value) && isText(value.id) && isText(value.name) ? { id: value.id, name: value.name } : undefined;
+}
+
+function readCreaturePlace(value: unknown): CreaturePlace | null {
+  if (!isRecord(value) || !isText(value.name)) return null;
+  const kind = CREATURE_KINDS.find((known) => known === value.kind);
+  const campaign = readNamed(value.campaign);
+  const map = readNamed(value.map ?? null);
+  if (kind === undefined || campaign === undefined || map === undefined) return null;
+  return { kind, name: value.name, campaign, map };
+}
+
+/** Where the creatures an answer names are, as many as it names; none where it names none shaped as the server writes them. */
+export function readCreaturePlaces(value: unknown): CreaturePlace[] {
+  return list(value).flatMap((place) => readCreaturePlace(place) ?? []);
+}
+
 function readMoves(value: unknown): SheetValueMoves | null {
   if (!isRecord(value)) return null;
   const { moved, back } = value;
   return isCount(moved) && isCount(back) ? { moved, back } : null;
 }
-
-/** The most of the sheets past their limit an answer names (the server's OVER_LIMIT_LISTED). */
-export const OVER_LIMIT_SHOWN = 20;
 
 function readOverLimitSheet(value: unknown): OverLimitSheet | null {
   if (!isRecord(value) || (value.kind !== 'character' && value.kind !== 'characterTemplate') || !isText(value.id) || !isText(value.name)) return null;
@@ -163,7 +184,7 @@ export function readRetiredValues(value: unknown): RetiredValueCounts | null {
   const characterTemplates = readMoves(value.characterTemplates);
   const { overLimit } = value;
   if (characters === null || characterTemplates === null || !isCount(overLimit)) return null;
-  const overLimitSheets = list(value.overLimitSheets).slice(0, OVER_LIMIT_SHOWN).flatMap((sheet) => readOverLimitSheet(sheet) ?? []);
+  const overLimitSheets = list(value.overLimitSheets).flatMap((sheet) => readOverLimitSheet(sheet) ?? []);
   return { characters, characterTemplates, overLimit, overLimitSheets };
 }
 
@@ -187,6 +208,7 @@ export function readRefusal(err: unknown, fallback: string): GameSystemRefusal {
     changes: readChangeReport(data.changes),
     sheets: isCount(characters) && isCount(characterTemplates) ? { characters, characterTemplates } : null,
     creatures: readCreaturesOnSystem(data),
+    creaturePlaces: readCreaturePlaces(data.creaturePlaces),
     retiredValues: readRetiredValues(data.retiredValues),
     removal: readRemovalCounts(data.counts),
   };

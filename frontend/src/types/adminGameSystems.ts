@@ -128,13 +128,26 @@ export interface OverLimitSheet {
   owner: { displayName: string; email: string } | null;
 }
 
+/**
+ * A creature template, token template or token whose stat block an update
+ * was refused for (the server's CreaturePlace in services/installedGameSystems.ts):
+ * its kind, its name, its campaign (null for a creature of no campaign) and
+ * a token's map (null for anything else).
+ */
+export interface CreaturePlace {
+  kind: 'creature' | 'tokenTemplate' | 'token';
+  name: string;
+  campaign: { id: string; name: string } | null;
+  map: { id: string; name: string } | null;
+}
+
 /** What a new version of a package does to the values its sheets hold (the server's services/retiredSheetValues.ts). */
 export interface RetiredValueCounts {
   characters: SheetValueMoves;
   characterTemplates: SheetValueMoves;
   /** Characters and character templates whose record would grow past its limit; one is enough to hold the change back. */
   overLimit: number;
-  /** The first OVER_LIMIT_LISTED of them, the characters first, each by id. */
+  /** The first of them the server lists, the characters first, each by id. */
   overLimitSheets: OverLimitSheet[];
 }
 

@@ -13,6 +13,7 @@ import { clearInstalledSystems, holdDefinition, holdListedSystems } from '../ins
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import { LEGACY_GAME_SYSTEMS } from '@/legacy/gameSystemAliases';
 import table from '@/test/fixtures/statBlockReadings.json';
+import { creatureTemporaryHp } from '@/utils/temporaryHp';
 
 afterEach(() => clearInstalledSystems());
 
@@ -45,6 +46,15 @@ describe('how a stat block is read on the page', () => {
       ...(row.values ? { values: { knack: 65 } } : {}),
     };
     expect(written(statBlockReading(row.campaign, statBlock))).toBe(row.page);
+  });
+
+  it.each(table.rows.map((row) => [row.case, row] as const))('keeps temporary hit points as the table says: %s', (_case, row) => {
+    hold(row.state);
+    const statBlock = {
+      ...(row.label !== null ? { gameSystem: row.label } : {}),
+      ...(row.values ? { values: { knack: 65 } } : {}),
+    };
+    expect(creatureTemporaryHp(row.campaign, statBlock)).toBe(row.temporary);
   });
 
   it('reads no stat block, or an empty label, as an unlabelled one', () => {

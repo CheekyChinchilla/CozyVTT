@@ -222,8 +222,12 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
     case 'previousUnreadable':
       return res.status(409).json(RESTORE_REFUSED[outcome.kind]);
     case 'refused': {
-      const { reason, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues } = outcome;
-      return res.status(409).json({ error: 'Conflict', message: UPDATE_REFUSED[reason], changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues });
+      const { reason, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues, creaturePlaces } = outcome;
+      return res.status(409).json({
+        error: 'Conflict', message: UPDATE_REFUSED[reason], changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues,
+        // Where the creatures are, for a refusal they hold back, so the administrator can find them.
+        ...(reason === 'creatures' && { creaturePlaces }),
+      });
     }
     case 'unchanged': {
       const { row, changes, characters, characterTemplates, creatures, tokenTemplates, creatureTokens, retiredValues } = outcome;

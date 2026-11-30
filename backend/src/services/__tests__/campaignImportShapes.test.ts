@@ -89,7 +89,7 @@ describe('a game system the server does not know', () => {
     expect(result).toMatchObject({ mapCount: 1, creatureCount: 2 });
     const creatures = await prisma.creatureTemplate.findMany({ where: { campaignId: result.campaignId }, orderBy: { name: 'asc' } });
     expect(creatures.map((c) => [c.name, c.gameSystem])).toEqual([['Bandit', null], ['Wolf', 'FIFTH_EDITION']]);
-    expect(result.warnings).toEqual(['Creature "Bandit": its game system "fifthedition" is not one this server knows, so it was imported with none.']);
+    expect(result.warnings).toEqual(['Creature "Bandit": its game system "fifthedition" is not this campaign\'s, so it was imported with none.']);
   });
 
   it('on a creature, imports it with none when it is the value of a system CozyVTT no longer supports', async () => {

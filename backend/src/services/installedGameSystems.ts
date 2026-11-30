@@ -380,9 +380,10 @@ async function storedOnSystem(db: Db, id: string, changes: PackageChangeReport |
  * A map's tokens are one JSONB list, so they are counted by the database and
  * never read into the server: a map whose list holds no such token is passed
  * over by a containment test, and only the lists that do are walked, each of
- * at most MAP_LIMITS.maxTokens tokens. Every map is looked at, since an
- * archive keeps a package's creatures in a campaign on another system: the
- * administrator's update pays for one pass over the maps' tokens, and only
+ * at most MAP_LIMITS.maxTokens tokens. Every map is looked at, since a
+ * stat block stored before stat blocks were held to their campaign's own
+ * package (services/statBlockInCampaign.ts) may name it in a campaign on
+ * another system: the administrator's update pays for one pass over the maps' tokens, and only
  * when the update would change what a creature stores. An update holding
  * the system's lock gives up after its transaction's time (changeHoldingLock).
  */
@@ -396,6 +397,54 @@ async function creatureTokenCount(db: Db, id: string): Promise<number> {
     WHERE jsonb_typeof(m."tokens") = 'array'
       AND m."tokens" @> ${labelled}::jsonb`;
   return Number(rows[0]?.count ?? 0);
+}
+
+/** How many of the creatures an update is refused for the refusal names (CreaturePlace). */
+export const CREATURE_PLACES_LISTED = 20;
+
+/**
+ * Where one of the creatures an update is refused for is kept: a creature
+ * template, a token template or a token on a map, by its name, its
+ * campaign by id and name (null for a creature of no campaign), and a
+ * token's map by id and name (null for anything else).
+ */
+export interface CreaturePlace {
+  kind: 'creature' | 'tokenTemplate' | 'token';
+  name: string;
+  campaign: { id: string; name: string } | null;
+  map: { id: string; name: string } | null;
+}
+
+/**
+ * Where the first CREATURE_PLACES_LISTED of the creatures storedOnSystem
+ * counts are: the creature templates, then the token templates, then the
+ * tokens, each by campaign name; a map's tokens in their order on it.
+ */
+async function creaturePlaces(db: Db, id: string): Promise<CreaturePlace[]> {
+  const labelled = { statBlock: { path: ['gameSystem'], equals: id } };
+  const order = [{ campaign: { name: 'asc' as const } }, { name: 'asc' as const }, { id: 'asc' as const }];
+  const select = { name: true, campaign: { select: { id: true, name: true } } } as const;
+  const creatures = await db.creatureTemplate.findMany({ where: { OR: [{ gameSystem: id }, labelled] }, select, orderBy: order, take: CREATURE_PLACES_LISTED });
+  const templates = await db.tokenTemplate.findMany({ where: labelled, select, orderBy: order, take: CREATURE_PLACES_LISTED - creatures.length });
+  const room = CREATURE_PLACES_LISTED - creatures.length - templates.length;
+  const containing = JSON.stringify([{ statBlock: { gameSystem: id } }]);
+  const tokens = room === 0 ? [] : await db.$queryRaw<{ name: unknown; campaignId: string; campaignName: string; mapId: string; mapName: string }[]>`
+    SELECT token.value ->> 'name' AS name, c."id" AS "campaignId", c."name" AS "campaignName", m."id" AS "mapId", m."name" AS "mapName"
+    FROM "Map" m
+    JOIN "Campaign" c ON c."id" = m."campaignId"
+    CROSS JOIN LATERAL jsonb_array_elements(m."tokens") WITH ORDINALITY AS token(value, at)
+    WHERE jsonb_typeof(m."tokens") = 'array'
+      AND m."tokens" @> ${containing}::jsonb
+      AND token.value -> 'statBlock' ->> 'gameSystem' = ${id}
+    ORDER BY c."name", m."name", m."id", token.at
+    LIMIT ${room}`;
+  return [
+    ...creatures.map((row): CreaturePlace => ({ kind: 'creature', name: row.name, campaign: row.campaign, map: null })),
+    ...templates.map((row): CreaturePlace => ({ kind: 'tokenTemplate', name: row.name, campaign: row.campaign, map: null })),
+    ...tokens.map((row): CreaturePlace => ({
+      kind: 'token', name: typeof row.name === 'string' ? row.name : '', campaign: { id: row.campaignId, name: row.campaignName }, map: { id: row.mapId, name: row.mapName },
+    })),
+  ];
 }
 
 /** What a file would change for an installed system of its id. `changes` is null when the installed package cannot be read. */
@@ -544,8 +593,13 @@ export type UpdateOutcome =
   | { kind: 'timedOut' }
   /** The file is the package already installed; nothing was written. */
   | ({ kind: 'unchanged'; row: GameSystemRow; changes: PackageChangeReport; retiredValues: RetiredValueCounts } & StoredOnSystem)
-  /** Something on the system holds the update back (heldBack), or the installed package cannot be compared. */
-  | ({ kind: 'refused'; reason: UpdateRefusal; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts | null } & StoredOnSystem)
+  /**
+   * Something on the system holds the update back (heldBack), or the
+   * installed package cannot be compared. `creaturePlaces` says where the
+   * first of the creatures are when it is they that hold it back, and is
+   * empty otherwise.
+   */
+  | ({ kind: 'refused'; reason: UpdateRefusal; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts | null; creaturePlaces: CreaturePlace[] } & StoredOnSystem)
   | ({ kind: 'updated'; row: GameSystemRow; previous: PackageVersion; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts } & StoredOnSystem);
 
 /**
@@ -621,12 +675,15 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
       const changes = stored === null ? null : packageChanges(stored, definition);
       const onSystem = await storedOnSystem(tx, id, changes);
       const reason = heldBack(changes, onSystem);
-      if (reason !== null) return { kind: 'refused', reason, changes, ...onSystem, retiredValues: null };
+      if (reason !== null) {
+        const creaturePlacesFound = reason === 'creatures' ? await creaturePlaces(tx, id) : [];
+        return { kind: 'refused', reason, changes, ...onSystem, retiredValues: null, creaturePlaces: creaturePlacesFound };
+      }
 
       // An installed package that cannot be read is replaced only with nothing on the system to bring to the new one.
       const retiredValues = stored === null ? NO_VALUES_MOVED() : await retireStoredSheets(tx, id, { before: stored, after: definition, retiredAt }, true);
       if (heldBack(changes, onSystem, retiredValues) === 'retiredFull') {
-        throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...onSystem, retiredValues });
+        throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...onSystem, retiredValues, creaturePlaces: [] });
       }
 
       await tx.installedGameSystem.update({

@@ -28,7 +28,7 @@
 import { Router, type Request, type Response } from 'express';
 import { authenticated } from '../middleware/compose';
 import { heldPackage, heldPackages, type PackageSystemEntry } from '../game-systems/registry';
-import { mayReadPackage } from '../services/gameSystemAccess';
+import { readsAsDisabled } from '../services/gameSystemAccess';
 import { BUILT_IN_SYSTEM_IDS } from '../utils/rules/systemRules';
 import logger from '../utils/logger';
 
@@ -100,9 +100,12 @@ router.get('/:id/definition', authenticated, async (req: Request, res: Response)
   try {
     // Looked up in a Map: an id named as a member every object has finds only a package of that id.
     const held = heldPackage(req.params.id);
-    if (held === undefined) return res.status(404).json(NOT_FOUND);
-    if (!(await mayReadPackage({ userId: req.session.userId!, platformRole: req.session.platformRole }, held))) {
-      return res.status(404).json(NOT_FOUND);
+    // Any id but an enabled package's is asked the same of the database,
+    // installed or not, so the work done tells a disabled package from none
+    // no more than the answer does (readsAsDisabled).
+    if (held?.enabled !== true) {
+      const mayRead = await readsAsDisabled({ userId: req.session.userId!, platformRole: req.session.platformRole }, String(req.params.id));
+      if (held === undefined || !mayRead) return res.status(404).json(NOT_FOUND);
     }
     const { entry } = held;
     const tag = `"${entry.checksum}"`;

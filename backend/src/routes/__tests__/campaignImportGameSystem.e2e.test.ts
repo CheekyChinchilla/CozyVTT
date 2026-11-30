@@ -174,11 +174,10 @@ describe('POST /api/campaigns/import/game-system', () => {
   });
 
   it('refuses a signed-in user who is not a platform administrator before reading the archive', async () => {
-    expect(await answerBeforeTheBody(await cookieOf(gmEmail))).toMatchObject({ status: 403 });
+    const answer = await answerBeforeTheBody(await cookieOf(gmEmail));
+    expect(answer).toMatchObject({ status: 403 });
+    expect(answer.body).not.toHaveProperty('packageFile');
     expect(tempFiles()).toEqual([]);
-    const res = await gm.post(ROUTE).attach('file', archive);
-    expect(res.status).toBe(403);
-    expect(res.body).not.toHaveProperty('packageFile');
   });
 
   it('answers the package file an archive carries, which previews and installs as the package', async () => {

@@ -11,7 +11,7 @@
 import { bytesOf, drop, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readSystemPackage } from '../../validators/systemPackage';
 import { packageEntry } from '../packageEntry';
-import { holdPackage, holdPackages, statBlockEntry } from '../registry';
+import { creatureTemporaryHitPoints, holdPackage, holdPackages, statBlockEntry } from '../registry';
 import table from './fixtures/statBlockReadings.json';
 
 type State = 'creatures' | 'noCreatures' | 'listed' | 'disabled' | 'absent';
@@ -43,6 +43,16 @@ describe('the entry a stat block is read by on the server', () => {
     const entry = statBlockEntry(row.campaign, statBlock);
     const read = entry.kind === 'package' ? 'package' : entry.kind === 'none' ? 'none' : entry.id;
     expect(read).toBe(row.server);
+  });
+
+  it.each(table.rows.map((row) => [row.case, row] as const))('keeps temporary hit points as the table says: %s', (_case, row) => {
+    hold(row.state as State);
+    const statBlock = {
+      ac: 12, speed: '30 ft.', abilities: { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 10 },
+      ...(row.label !== null ? { gameSystem: row.label } : {}),
+      ...(row.values ? { values: { knack: 65 } } : {}),
+    };
+    expect(creatureTemporaryHitPoints(row.campaign, statBlock)).toBe(row.temporary);
   });
 
   it('says why wherever it answers otherwise than the page', () => {

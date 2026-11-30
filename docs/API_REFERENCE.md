@@ -1115,7 +1115,7 @@ Create a new custom creature template (GM only).
 }
 ```
 
-`gameSystem` is optional: `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, `null`, or the id of the installed package the campaign is on, enabled or disabled. Another installed package answers `400` "A creature can name a game system an administrator installed only when it is its campaign's own."
+`gameSystem` is optional: `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, `null`, or the id of the installed package the campaign is on, enabled or disabled. Any other value, another installed package among them, answers `400` "gameSystem: CozyVTT does not support that game system."
 
 ---
 
