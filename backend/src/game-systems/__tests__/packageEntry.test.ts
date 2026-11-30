@@ -166,14 +166,21 @@ describe('the registry entry of a package', () => {
       expect(several.rules.characterInitiative(pilot)).toEqual({ kind: 'roll', expression: '2d6kh1 + 6 - 2 + 5 + 6', label: '2d6kh1 + 6 - 2 + 5 + 6' });
     });
 
-    it('by roll: a placeholder with no whole number counts as 0, which the package was checked to roll with', () => {
-      expect(entry.rules.characterInitiative({})).toEqual({ kind: 'roll', expression: '1d10 + 0', label: '1d10 + 0' });
-      expect(entry.rules.characterInitiative({ knack: 'quick' })).toEqual({ kind: 'roll', expression: '1d10 + 0', label: '1d10 + 0' });
+    it('by roll: a placeholder is its number rounded down, as the sheet\'s roll button reads it', () => {
       const halves = entryOf((pkg) => {
         put(pkg, 'sheet.sections.1.fields.4.formula', 'knack / 10');
       });
-      expect(halves.rules.characterInitiative(pilot)).toEqual({ kind: 'roll', expression: '1d10 + 0', label: '1d10 + 0' });
+      // knack 65 is 6.5 tenths.
+      expect(halves.rules.characterInitiative(pilot)).toEqual({ kind: 'roll', expression: '1d10 + 6', label: '1d10 + 6' });
+      expect(halves.sheet.over(pilot).placeholder('knack_tens')).toBe(6);
       expect(halves.rules.characterInitiative({ knack: 70 })).toEqual({ kind: 'roll', expression: '1d10 + 7', label: '1d10 + 7' });
+      const below = entryOf((pkg) => put(pkg, 'sheet.sections.1.fields.4.formula', '(knack - 100) / 10'));
+      expect(below.rules.characterInitiative(pilot)).toEqual({ kind: 'roll', expression: '1d10 - 4', label: '1d10 - 4' });
+    });
+
+    it('by roll: nothing applies where a placeholder has no number, so a plain d20 is rolled and never a 0 in its place', () => {
+      expect(entry.rules.characterInitiative({})).toBeNull();
+      expect(entry.rules.characterInitiative({ knack: 'quick' })).toBeNull();
     });
 
     it('by roll: a number below zero is written as a subtraction, which the dice roller takes', () => {

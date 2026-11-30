@@ -436,9 +436,10 @@ describe('the package authors\' guide', () => {
       expect(made.ok && made.entry.rules.characterInitiative({ nerve: 55.5 })).toBeNull();
     });
 
-    it('says a placeholder with no whole number counts as 0 in the initiative roll, as it does', () => {
-      expect(section('## What the table needs: `table`')).toContain('In the roll, a placeholder that has no whole number on a character\'s sheet counts as 0.');
-      expect(entry().rules.characterInitiative({})).toMatchObject({ kind: 'roll', expression: '1d10 + 0' });
+    it('says a placeholder is rounded down, and one with no number rolls a plain d20, in the initiative roll, as it does', () => {
+      expect(section('## What the table needs: `table`')).toContain('In the roll, each placeholder\'s number is rounded down, and a placeholder with no number on a character\'s sheet makes the character roll a plain d20.');
+      expect(section('## Rolls')).toContain('A number with a fraction is rounded down, as `floor` does, on the sheet\'s roll button and in initiative alike');
+      expect(entry().rules.characterInitiative({})).toBeNull();
       expect(entry().rules.characterInitiative({ knack: 65 })).toMatchObject({ kind: 'roll', expression: '1d10 + 6' });
     });
 

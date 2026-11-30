@@ -149,10 +149,10 @@ describe('creatureInitiative', () => {
     expect(initiative(block({ nerve: 64 }))).toEqual({ kind: 'roll', expression: '1d10 + 6', label: '1d10 + 6' });
   });
 
-  it('counts a value out of its bounds, or none, as 0', () => {
-    expect(initiative(block({ nerve: 400 }))).toEqual({ kind: 'roll', expression: '1d10 + 0', label: '1d10 + 0' });
+  it('settles nothing where a placeholder has no number: a value out of its bounds, or none', () => {
+    expect(initiative(block({ nerve: 400 }))).toBeNull();
     expect(initiative(block(undefined))).toBeNull();
-    expect(initiative(block({}))).toEqual({ kind: 'roll', expression: '1d10 + 0', label: '1d10 + 0' });
+    expect(initiative(block({}))).toBeNull();
   });
 
   it('settles nothing for a stat block that names another system, or none', () => {

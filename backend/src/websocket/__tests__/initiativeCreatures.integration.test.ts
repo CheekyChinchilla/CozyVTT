@@ -250,10 +250,10 @@ describe("initiative.roll for a creature of an installed package", () => {
     expect(stored).toBe(1);
   });
 
-  it("puts 0 in a placeholder that values out of the package's bounds give no number for", async () => {
+  it("rolls a plain d20 where values out of the package's bounds give a placeholder no number", async () => {
     const { initiative, rolled } = await rollFor(PACKAGE_ROLL, 'package-out-of-bounds');
-    expect(rolled).toMatchObject({ expression: '1d10 + 0', result: 3 });
-    expect(initiative).toBe(3);
+    expect(rolled).toMatchObject({ expression: '1d20', result: 5 });
+    expect(initiative).toBe(5);
   });
 
   it.each([

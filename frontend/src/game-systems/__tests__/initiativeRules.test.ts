@@ -42,8 +42,8 @@ describe('characterInitiative', () => {
     hold();
     // knack 65: the package's Quickness, floor(knack / 10), is 6.
     expect(characterInitiative(EXAMPLE_ID, { knack: 65 })).toEqual({ kind: 'roll', expression: '1d10 + 6', label: '1d10 + 6' });
-    // A placeholder with no number on the sheet counts as 0.
-    expect(characterInitiative(EXAMPLE_ID, {})).toEqual({ kind: 'roll', expression: '1d10 + 0', label: '1d10 + 0' });
+    // A placeholder with no number on the sheet leaves no roll of the package's: the default is rolled.
+    expect(characterInitiative(EXAMPLE_ID, {})).toBeNull();
   });
 
   it("is a package field's number, named as the package names the field", () => {

@@ -148,6 +148,22 @@ export function diceWithValues(source: string, valueOf: (placeholder: string) =>
   });
 }
 
+/**
+ * A dice text with the number `valueOf` gives for each placeholder in its
+ * place (diceWithValues), or null where one stands for no number: the
+ * sheet's roll buttons and initiative fill a roll by this, so a roll that
+ * needs a number the sheet does not have is none, in both.
+ */
+export function diceFilled(source: string, valueOf: (placeholder: string) => number | null): string | null {
+  const numbers = new Map<string, number>();
+  for (const placeholder of dicePlaceholders(source)) {
+    const value = valueOf(placeholder);
+    if (value === null) return null;
+    numbers.set(placeholder, value);
+  }
+  return diceWithValues(source, (placeholder) => numbers.get(placeholder) ?? 0);
+}
+
 /** A character's sheet as stored: one object keyed by the ids of the package's parts. */
 export type PackageSheetData = Readonly<Record<string, unknown>>;
 
@@ -183,7 +199,9 @@ export interface PackageSheetValues {
   /**
    * The number a placeholder of a roll's dice stands for, by what is written
    * between its braces; `row` names the row being rolled, whose number
-   * columns it may read. A whole number, or null. It names what the package
+   * columns it may read. A whole number: a number with a fraction rounded
+   * down, as `floor` does, so the sheet's roll buttons and initiative read
+   * one number; null where there is none. It names what the package
    * reader lets a placeholder name: a number or computed field, a part of
    * a resource, or a number column of the row; never a cell of a table.
    */
@@ -705,7 +723,8 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
           // A placeholder names a field, a part of a resource or a column of its row; a cell of a table is a formula's to read.
           if (typeof reference !== 'string' || reference.split('.').length > 2) return null;
           const value = valueAt(reference, row);
-          return typeof value === 'number' && Number.isInteger(value) ? value : null;
+          // Rounded down, and a zero below zero is plain zero.
+          return typeof value === 'number' ? Math.floor(value) + 0 : null;
         } catch {
           return null;
         }

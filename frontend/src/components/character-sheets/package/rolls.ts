@@ -3,8 +3,8 @@
  * it: the package's dice text, with the number each placeholder stands for
  * on the sheet written in its place, and what the dice log calls it.
  *
- * A placeholder that stands for no whole number on the sheet leaves the
- * roll with nothing to roll, and so does a text the dice roller would
+ * A placeholder that stands for no number on the sheet leaves the roll
+ * with nothing to roll (a number with a fraction is rounded down), and so does a text the dice roller would
  * refuse once filled; the sheet then offers no roll there, never a broken
  * expression. The placeholders are found, and the number each stands for
  * is read, by the shared rules (utils/rules/packageSheet.ts), as the
@@ -17,22 +17,14 @@
 
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { diceExpressionProblem } from '@/utils/diceExpression';
-import { dicePlaceholders, diceWithValues, type PackageSheet, type PackageSheetValues } from '@/utils/rules/packageSheet';
+import { diceFilled, type PackageSheet, type PackageSheetValues } from '@/utils/rules/packageSheet';
 import type { PackageComputedField, PackageNumberField, PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
 import type { CharacterRolls, RollGroup } from '@/utils/characterRolls';
 import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
 import { isSheetObject, numberText, ownKeys, partsShown, tableRows, type TableRow } from './sheetValues';
 
-/** The dice text with each placeholder's number in its place; null when one stands for none. */
-export function filledDice(source: string, valueOf: (reference: string) => number | null): string | null {
-  const numbers = new Map<string, number>();
-  for (const reference of dicePlaceholders(source)) {
-    const value = valueOf(reference);
-    if (value === null) return null;
-    numbers.set(reference, value);
-  }
-  return diceWithValues(source, (reference) => numbers.get(reference) ?? 0);
-}
+/** The dice text with each placeholder's number in its place; null when one stands for none (diceFilled, as initiative fills it). */
+export const filledDice = diceFilled;
 
 /** What a roll button rolls: the dice text filled, when the dice roller takes it; null otherwise. */
 export function rollExpression(source: string, valueOf: (reference: string) => number | null): string | null {

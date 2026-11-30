@@ -617,14 +617,17 @@ describe('buildPackageSheet', () => {
       expect(made.placeholder('knack_tens', sheet, { table: 'tools', row: 'row-2' })).toBe(6);
     });
 
-    it('is null for a value that is no whole number', () => {
-      expect(made.placeholder('grit', { ...sheet, grit: 41.5 })).toBeNull();
+    it('is a number with a fraction rounded down, as floor does, and null for what is no number', () => {
+      expect(made.placeholder('grit', { ...sheet, grit: 41.5 })).toBe(41);
       expect(made.placeholder('rank', sheet)).toBeNull();
       expect(made.placeholder('veteran', sheet)).toBeNull();
       expect(made.placeholder('grit', {})).toBeNull();
       const halves = built(pkg([group('stats', [number('grit'), computed('half', 'grit / 2')])]));
       expect(halves.placeholder('half', { grit: 4 })).toBe(2);
-      expect(halves.placeholder('half', { grit: 5 })).toBeNull();
+      expect(halves.placeholder('half', { grit: 5 })).toBe(2);
+      expect(halves.placeholder('half', { grit: -5 })).toBe(-3);
+      expect(Object.is(halves.placeholder('half', { grit: -0.5 }), -1)).toBe(true);
+      expect(Object.is(halves.placeholder('half', { grit: 0.5 }), 0)).toBe(true);
     });
 
     it('is null for what the sheet has no number for', () => {
@@ -666,10 +669,12 @@ describe('buildPackageSheet', () => {
       expect(made.value(7 as unknown as string, sheet)).toBeNull();
     });
 
-    it('is what a placeholder stands for, where that is a whole number', () => {
-      for (const reference of ['grit', 'knack_tens', 'strain.current', 'stamina.maximum', 'rank', 'veteran', 'heft']) {
-        const value = made.value(reference, sheet);
-        expect(made.placeholder(reference, sheet)).toBe(typeof value === 'number' && Number.isInteger(value) ? value : null);
+    it('is what a placeholder stands for, rounded down, where it is a number', () => {
+      for (const data of [sheet, { ...sheet, grit: 41.5 }]) {
+        for (const reference of ['grit', 'knack_tens', 'strain.current', 'stamina.maximum', 'rank', 'veteran', 'heft']) {
+          const value = made.value(reference, data);
+          expect(made.placeholder(reference, data)).toBe(typeof value === 'number' ? Math.floor(value) : null);
+        }
       }
     });
   });
