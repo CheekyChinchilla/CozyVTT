@@ -70,6 +70,18 @@ describe('a package creature\'s values in an archive', () => {
     expect((row?.statBlock as { notes: string }).notes).toMatch(/^grit: 60\nknacks: knack_name x/);
   });
 
+  it('are written into a creature\'s notes when the version installed here has a place for none of them, never dropped', () => {
+    const report = new ImportReport();
+    const values = { mast_height: 7, rigging: 'Tarred hemp' };
+    const row = prepareCreature({ name: 'Harbour eel', statBlock: { ...statBlock(), values } }, context(report));
+    expect(report.result().skipped).toEqual([]);
+    expect(row?.statBlock).not.toHaveProperty('values');
+    expect((row?.statBlock as { notes: string }).notes).toBe('mast_height: 7\nrigging: Tarred hemp');
+    expect(report.result().warnings).toEqual([
+      `Creature "Harbour eel": its values do not fit "${PACKAGE}" as it is installed here, so its stat block names no game system and its values were written into its notes.`,
+    ]);
+  });
+
   it('keep what the notes cannot hold in further traits, when they name a package the server does not hold', () => {
     const report = new ImportReport();
     const values: Record<string, string> = {};

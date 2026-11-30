@@ -414,8 +414,11 @@ function withoutOtherPackage<T>(schema: z.ZodType<T>, raw: unknown, carried: Sys
  * `raw` with the values of its stat block that the package installed here
  * keeps (valuesSplit) kept, and the rest written into its notes and traits
  * under the labels of `carried`; null when its stat block names no package
- * installed here with creatures, all its values fit, or none does (all are
- * then written, by fitWithValues).
+ * installed here with creatures, or all its values fit. Where none fits,
+ * every value is written and the stat block names no game system
+ * (statBlockWithValuesAsText): the values schema drops a key it has no
+ * part for, so a stat block whose every key is such a one would otherwise
+ * pass with none of its values.
  */
 function fitKeepingValues<T>(schema: z.ZodType<T>, raw: unknown, carried: SystemPackage | null): { fitted: Fitted<T>; why: ValuesAsText } | null {
   if (!isRecord(raw) || !isRecord(raw.statBlock) || !isRecord(raw.statBlock.values)) return null;
@@ -424,7 +427,12 @@ function fitKeepingValues<T>(schema: z.ZodType<T>, raw: unknown, carried: System
   const valuesSchema = typeof label === 'string' ? heldPackage(label)?.entry.creatures?.valuesSchema : undefined;
   if (typeof label !== 'string' || valuesSchema === undefined) return null;
   const { kept, left, cut } = valuesSplit(raw.statBlock.values, valuesSchema);
-  if (Object.keys(left).length === 0 || Object.keys(kept).length === 0) return null;
+  if (Object.keys(left).length === 0) return null;
+  if (Object.keys(kept).length === 0) {
+    const asText = statBlockWithValuesAsText(statBlock, carried);
+    const again = fitToSchema(schema, { ...raw, statBlock: asText.statBlock });
+    return again.ok ? { fitted: again, why: asText.why } : null;
+  }
   const { written, where } = withValuesText({ ...statBlock, values: kept }, label, left, carried);
   const again = fitToSchema(schema, { ...raw, statBlock: written });
   if (!again.ok) return null;
