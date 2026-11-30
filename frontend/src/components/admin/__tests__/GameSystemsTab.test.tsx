@@ -475,13 +475,16 @@ describe('the Game Systems tab', () => {
     const said = within(within(dialog).getByRole('list', { name: 'What the removal does' })).getAllByRole('listitem').map((item) => item.textContent);
     expect(said).toEqual([
       '1 campaign will have no game system, and go on as before.',
-      '3 characters and 2 character templates will become Flexible sheets holding every value; worked-out values and roll buttons are not kept.',
-      '4 creatures, 1 token template and 6 tokens will name no game system, with their values written into their notes, and past them into further traits.',
-      '2 values only the GM reads will go to the notes of the GM of the character\'s campaign.',
-      '1 value only the GM reads will be deleted: they are on characters in no campaign, or on templates, so there is no GM to keep them.',
-      '1 creature, token template or token holds more values than its stat block has room for, even past its notes, so what does not fit will be cut.',
+      '3 characters and 2 character templates will become Flexible sheets: free-form sheets with no game system that hold every value. Worked-out values and roll buttons are not kept.',
+      '4 creatures, 1 token template and 6 tokens will lose their game system. Their values are kept as text in their notes, and what does not fit in the notes is added to their traits.',
+      "2 values that only the GM can read go into a personal note of the GM of the character's campaign.",
+      '1 value that only the GM can read is on characters in no campaign or on templates, which have no GM to keep them, so it will be deleted.',
+      '1 creature, token template or token holds more than its notes and traits have room for, so what does not fit will be cut.',
     ]);
     expect(dialog).toHaveTextContent('Download a backup first: a removal cannot be undone, and a backup is the only way back.');
+    expect(dialog).toHaveTextContent('Restoring a backup takes the whole server back to when the backup was made, so anything done on it since is lost too.');
+    expect(dialog).toHaveTextContent("Importing the package again later does not turn the Flexible sheets back into the game system's sheets, or give the campaigns and creatures their game system back.");
+    expect(dialog).not.toHaveTextContent(/past them|further traits/);
 
     const removeButton = within(dialog).getByRole('button', { name: 'Remove' });
     expect(removeButton).toBeDisabled();
@@ -510,6 +513,35 @@ describe('the Game Systems tab', () => {
     expect(screen.queryByRole('dialog', { name: 'Remove game system' })).toBeNull();
   });
 
+  it('leaves out every line whose count is 0', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ campaigns: 1, creatureTemplates: 1, tokens: 1 }), inUse: true, unreadable: false });
+    renderTab();
+    await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    const said = within(within(dialog).getByRole('list', { name: 'What the removal does' })).getAllByRole('listitem').map((item) => item.textContent);
+    expect(said).toEqual([
+      '1 campaign will have no game system, and go on as before.',
+      '1 creature and 1 token will lose their game system. Their values are kept as text in their notes, and what does not fit in the notes is added to their traits.',
+    ]);
+    expect(dialog).not.toHaveTextContent(/\b0 /);
+    expect(dialog).not.toHaveTextContent('Flexible');
+    expect(dialog).toHaveTextContent('Importing the package again later does not give the campaigns and creatures their game system back.');
+  });
+
+  it('says what turns Remove on while it is off, and stops saying it once the id matches', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 3 }), inUse: true, unreadable: false });
+    renderTab();
+    await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    const removeButton = within(dialog).getByRole('button', { name: 'Remove' });
+    const hint = within(dialog).getByText('Remove stays off until you type the id above exactly.');
+    expect(removeButton).toBeDisabled();
+    expect(removeButton).toHaveAccessibleDescription('Remove stays off until you type the id above exactly.');
+    await userEvent.type(within(dialog).getByRole('textbox'), EXAMPLE_ID);
+    expect(removeButton).toBeEnabled();
+    expect(hint).not.toBeInTheDocument();
+  });
+
   it('offers a way to the Backups tab from the confirmation, which closes it', async () => {
     const onOpenBackups = vi.fn();
     adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 1 }), inUse: true, unreadable: false });
@@ -531,11 +563,11 @@ describe('the Game Systems tab', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
     const said = within(within(dialog).getByRole('list', { name: 'What the removal does' })).getAllByRole('listitem').map((item) => item.textContent);
     expect(said).toEqual(expect.arrayContaining([
-      "1 character in a campaign holds more than a Flexible sheet can. What does not fit will go to a personal note of the campaign's GM, and the sheet will say so; the player cannot read that note.",
+      "1 character in a campaign holds more than a Flexible sheet can. What does not fit will go into a personal note of the campaign's GM, and the sheet will say so; the player cannot read that note.",
       '2 characters in no campaign or character templates hold more than a Flexible sheet can. What does not fit will go onto further sheets named after each, "(rest of the sheet, part 2)" and on.',
       "The removal will write 3 personal notes for the campaigns' GMs.",
-      'It will make 2 further characters for their owners and 1 further character template, which everyone sees in the template list, to hold the rest of sheets too long for one.',
-      "1 character in a campaign cannot be converted part by part, so which values only the GM reads cannot be told. Every value will go to a personal note of the campaign's GM.",
+      'It will make 2 further characters for their owners and 1 further character template (which everyone sees in the template list) to hold the rest of sheets too long for one.',
+      "1 character in a campaign cannot be sorted into what only the GM reads and the rest, so every value will go into a personal note of the campaign's GM.",
     ]));
     expect(within(dialog).queryByRole('alert')).toBeNull();
     expect(within(dialog).getByRole('textbox')).toBeInTheDocument();
@@ -547,7 +579,7 @@ describe('the Game Systems tab', () => {
     await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
     const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
     expect(within(dialog).queryByText(/more than a Flexible sheet can/)).toBeNull();
-    expect(within(dialog).queryByText(/part by part/)).toBeNull();
+    expect(within(dialog).queryByText(/sorted into/)).toBeNull();
   });
 
   it('offers Remove where the installed package cannot be read, and says how what is on it is converted', async () => {
@@ -556,7 +588,7 @@ describe('the Game Systems tab', () => {
     await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
     const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
     expect(within(dialog).getByText(
-      "The installed package cannot be read, so each value is kept under the name it is stored by. Which values only the GM reads cannot be told for a character in a campaign, so every value of one goes to a personal note of the campaign's GM.",
+      "The installed package cannot be read, so each value is kept under the name it was stored by, as there is no label to show. For a character in a campaign it cannot be told which values only the GM reads, so every value of one goes into a personal note of the campaign's GM.",
     )).toBeInTheDocument();
     expect(within(dialog).queryByRole('alert')).toBeNull();
     expect(within(dialog).getByRole('textbox')).toBeInTheDocument();

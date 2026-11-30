@@ -139,7 +139,7 @@ export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {
         </>
       )}
       <HeaviestAccounts accounts={refusal.heaviestAccounts} />
-      {refusal.removal !== null && (
+      {refusal.removal !== null && removalSentences(refusal.removal).length > 0 && (
         <ul className="list-disc pl-5 space-y-0.5">
           {removalSentences(refusal.removal).map((sentence) => <li key={sentence}>{sentence}</li>)}
         </ul>

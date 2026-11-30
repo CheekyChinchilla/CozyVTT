@@ -67,7 +67,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **An update of a game system package keeps every value its new version has no place for.** A character's go to **Values no longer on the sheet**, for the GM alone where a part only the GM read is opened to everyone, and a creature's into its notes. The preview says in plain words what each change does to the values, and to download a backup first. **Restore version** puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
-- **A game system in use can be removed without losing what is on it.** Its characters become Flexible sheets, what only the GM read becomes the GM's notes, and its campaigns and creatures go on with no game system. **Remove** lists every count first and asks for the package's id; it cannot be undone, so download a backup first. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+- **A game system in use can be removed without losing what is on it.** Its characters become Flexible sheets, what only the GM read becomes the GM's notes, and its campaigns and creatures go on with no game system. **Remove** says what happens to each kind of thing first and asks for the package's id; it cannot be undone, so download a backup first, and importing the package again does not turn it back. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
 - **Deleting a campaign can delete the files only it uses.** The last confirmation lists them, with a box to delete them along with the campaign; left unticked, every file moves to its uploader's personal library as before. See [Campaign Settings](docs/GM_GUIDE.md#campaign-settings).
 
