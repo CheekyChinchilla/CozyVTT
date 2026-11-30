@@ -193,14 +193,15 @@ export function readRemovalCounts(value: unknown): RemovalCounts | null {
   if (!isRecord(value)) return null;
   const {
     campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut,
-    restToGmNotes, restToFurtherSheets, everyValueToGmNotes,
+    restToGmNotes, restToFurtherSheets, everyValueToGmNotes, notesCreated, furtherCharactersCreated, furtherTemplatesCreated,
   } = value;
   return isCount(campaigns) && isCount(characters) && isCount(characterTemplates) && isCount(creatureTemplates) && isCount(tokenTemplates)
     && isCount(tokens) && isCount(gmOnlyToNotes) && isCount(gmOnlyDropped) && isCount(creatureValuesCut)
     && isCount(restToGmNotes) && isCount(restToFurtherSheets) && isCount(everyValueToGmNotes)
+    && isCount(notesCreated) && isCount(furtherCharactersCreated) && isCount(furtherTemplatesCreated)
     ? {
       campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut,
-      restToGmNotes, restToFurtherSheets, everyValueToGmNotes,
+      restToGmNotes, restToFurtherSheets, everyValueToGmNotes, notesCreated, furtherCharactersCreated, furtherTemplatesCreated,
     }
     : null;
 }

@@ -22,13 +22,17 @@ const count = (n: number, one: string, many: string) => `${n.toLocaleString()} $
 export function removalSentences(counts: RemovalCounts): string[] {
   const {
     campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut,
-    restToGmNotes, restToFurtherSheets, everyValueToGmNotes,
+    restToGmNotes, restToFurtherSheets, everyValueToGmNotes, notesCreated, furtherCharactersCreated, furtherTemplatesCreated,
   } = counts;
   // Said only where there is one: most removals have none.
   const sheetsTooFull = [
     restToGmNotes === 0 ? null : `${count(restToGmNotes, 'character in a campaign holds', 'characters in a campaign hold')} more than a Flexible sheet can. What does not fit will go to a personal note of the campaign's GM, and the sheet will say so; the player cannot read that note.`,
-    restToFurtherSheets === 0 ? null : `${count(restToFurtherSheets, 'character in no campaign or character template holds', 'characters in no campaign or character templates hold')} more than a Flexible sheet can. What does not fit will go onto further sheets of the same name, numbered from part 2.`,
+    restToFurtherSheets === 0 ? null : `${count(restToFurtherSheets, 'character in no campaign or character template holds', 'characters in no campaign or character templates hold')} more than a Flexible sheet can. What does not fit will go onto further sheets named after each, "(rest of the sheet, part 2)" and on.`,
     everyValueToGmNotes === 0 ? null : `${count(everyValueToGmNotes, 'character in a campaign', 'characters in a campaign')} cannot be converted part by part, so which values only the GM reads cannot be told. Every value will go to a personal note of the campaign's GM.`,
+    notesCreated === 0 ? null : `The removal will write ${count(notesCreated, "personal note for the campaigns' GMs", "personal notes for the campaigns' GMs")}.`,
+    furtherCharactersCreated + furtherTemplatesCreated === 0
+      ? null
+      : `It will make ${count(furtherCharactersCreated, 'further character', 'further characters')} for their owners and ${count(furtherTemplatesCreated, 'further character template', 'further character templates')}, which everyone sees in the template list, to hold the rest of sheets too long for one.`,
   ].filter((sentence): sentence is string => sentence !== null);
   return [
     `${count(campaigns, 'campaign', 'campaigns')} will have no game system, and go on as before.`,

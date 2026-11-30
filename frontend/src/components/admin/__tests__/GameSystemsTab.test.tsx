@@ -40,7 +40,8 @@ const counts = (campaigns = 0, characters = 0, characterTemplates = 0, creatures
 /** What GET .../removal counts: nothing, with `change` made. */
 const removalCounts = (change: Partial<RemovalCounts> = {}): RemovalCounts => ({
   campaigns: 0, characters: 0, characterTemplates: 0, creatureTemplates: 0, tokenTemplates: 0, tokens: 0,
-  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 0, ...change,
+  gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 0,
+  notesCreated: 0, furtherCharactersCreated: 0, furtherTemplatesCreated: 0, ...change,
 });
 
 const IN_USE = 'This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.';
@@ -541,7 +542,7 @@ describe('the Game Systems tab', () => {
 
   it('offers Remove for sheets a Flexible sheet cannot hold whole, and says in words where the rest of each goes', async () => {
     adminService.gameSystemRemoval.mockResolvedValue({
-      counts: removalCounts({ characters: 4, characterTemplates: 1, restToGmNotes: 1, restToFurtherSheets: 2, everyValueToGmNotes: 1 }), inUse: true, unreadable: false,
+      counts: removalCounts({ characters: 4, characterTemplates: 1, restToGmNotes: 1, restToFurtherSheets: 2, everyValueToGmNotes: 1, notesCreated: 3, furtherCharactersCreated: 2, furtherTemplatesCreated: 1 }), inUse: true, unreadable: false,
     });
     renderTab();
     await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
@@ -549,7 +550,9 @@ describe('the Game Systems tab', () => {
     const said = within(within(dialog).getByRole('list', { name: 'What the removal does' })).getAllByRole('listitem').map((item) => item.textContent);
     expect(said).toEqual(expect.arrayContaining([
       "1 character in a campaign holds more than a Flexible sheet can. What does not fit will go to a personal note of the campaign's GM, and the sheet will say so; the player cannot read that note.",
-      '2 characters in no campaign or character templates hold more than a Flexible sheet can. What does not fit will go onto further sheets of the same name, numbered from part 2.',
+      '2 characters in no campaign or character templates hold more than a Flexible sheet can. What does not fit will go onto further sheets named after each, "(rest of the sheet, part 2)" and on.',
+      "The removal will write 3 personal notes for the campaigns' GMs.",
+      'It will make 2 further characters for their owners and 1 further character template, which everyone sees in the template list, to hold the rest of sheets too long for one.',
       "1 character in a campaign cannot be converted part by part, so which values only the GM reads cannot be told. Every value will go to a personal note of the campaign's GM.",
     ]));
     expect(within(dialog).queryByRole('alert')).toBeNull();

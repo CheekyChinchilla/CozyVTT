@@ -178,6 +178,7 @@ describe('an installed package of this format that the reader refuses', () => {
     const counts = {
       campaigns: 1, characters: 2, characterTemplates: 0, creatureTemplates: 1, tokenTemplates: 0, tokens: 0,
       gmOnlyToNotes: 0, gmOnlyDropped: 3, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 1,
+      notesCreated: 1, furtherCharactersCreated: 0, furtherTemplatesCreated: 0,
     };
     expect((await admin.get(`${ROOT}/${at.id}/removal`)).body).toEqual({ counts, inUse: true, unreadable: true });
     const res = await admin.delete(`${ROOT}/${at.id}`).send({ confirmId: at.id });

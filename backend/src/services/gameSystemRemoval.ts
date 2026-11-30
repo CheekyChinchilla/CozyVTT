@@ -66,11 +66,18 @@ export interface RemovalCounts {
   restToFurtherSheets: number;
   /** Characters in a campaign whose sheet could not be converted part by part: every value of each goes to a note of the campaign's GM. */
   everyValueToGmNotes: number;
+  /** Personal notes the removal writes for the campaigns' GMs: GM-only values, the rest of a sheet, or every value. */
+  notesCreated: number;
+  /** Further characters made for the rest of characters in no campaign. */
+  furtherCharactersCreated: number;
+  /** Further templates made for the rest of templates, which everyone can see. */
+  furtherTemplatesCreated: number;
 }
 
 const NO_COUNTS = (): RemovalCounts => ({
   campaigns: 0, characters: 0, characterTemplates: 0, creatureTemplates: 0, tokenTemplates: 0, tokens: 0,
   gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 0,
+  notesCreated: 0, furtherCharactersCreated: 0, furtherTemplatesCreated: 0,
 });
 
 /** Whether anything is on the package: a campaign, a sheet, a creature, a token template or a token. */
@@ -93,6 +100,9 @@ export interface ConvertedCampaign {
 
 /** How many rows are read at a time. */
 const BATCH = 200;
+
+/** How many characters or templates are read at a time: each sheet can be as large as a request. */
+const SHEET_BATCH = 20;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -141,14 +151,12 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
 
   let after = '';
   for (;;) {
-    if (write) await db.$queryRaw`SELECT id FROM "Character" WHERE "gameSystem" = ${id} AND id > ${after} ORDER BY id LIMIT ${BATCH} FOR UPDATE`;
+    if (write) await db.$queryRaw`SELECT id FROM "Character" WHERE "gameSystem" = ${id} AND id > ${after} ORDER BY id LIMIT ${SHEET_BATCH} FOR UPDATE`;
     const rows = await db.character.findMany({
-      where: { gameSystem: id, id: { gt: after } }, orderBy: { id: 'asc' }, take: BATCH, select: { id: true, name: true, userId: true, campaignId: true, data: true },
+      where: { gameSystem: id, id: { gt: after } }, orderBy: { id: 'asc' }, take: SHEET_BATCH, select: { id: true, name: true, userId: true, campaignId: true, data: true },
     });
     if (rows.length === 0) break;
     after = rows[rows.length - 1].id;
-    const notes: Prisma.PersonalNoteCreateManyInput[] = [];
-    const further: Prisma.CharacterCreateManyInput[] = [];
     for (const row of rows) {
       await pace.row();
       counts.characters++;
@@ -161,49 +169,53 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
         if (campaignId === null) counts.restToFurtherSheets++;
         else counts.restToGmNotes++;
       }
-      if (!write) continue;
-      await db.character.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) } });
+      // What this one sheet adds, written before the next is converted, so no more than one sheet's is held at once.
       if (campaignId === null) {
-        for (const sheet of furtherSheets({ name: row.name, text: result.rest, record })) {
-          further.push({ userId: row.userId, name: sheet.name, gameSystem: null, data: toJson(sheet.sheet) });
-        }
+        const further = furtherSheets({ name: row.name, text: result.rest, record });
+        counts.furtherCharactersCreated += further.length;
+        if (!write) continue;
+        await db.character.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) } });
+        for (const sheet of further) await db.character.create({ data: { userId: row.userId, name: sheet.name, gameSystem: null, data: toJson(sheet.sheet) } });
         continue;
       }
-      const userId = await gmOf(campaignId);
-      if (userId === null) continue;
       const noted = { characterName: row.name, packageName: record.name, version: record.version, date: now };
-      for (const note of [
+      const notes = [
         ...gmNotesFor({ ...noted, text: result.gmOnly.text, kind: result.every ? 'every' : 'gmOnly' }),
         ...gmNotesFor({ ...noted, text: result.rest, kind: 'rest' }),
-      ]) notes.push({ userId, campaignId, title: note.title, content: note.content });
+      ];
+      counts.notesCreated += notes.length;
+      if (!write) continue;
+      await db.character.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) } });
+      const userId = await gmOf(campaignId);
+      if (userId === null || notes.length === 0) continue;
+      await db.personalNote.createMany({ data: notes.map((note) => ({ userId, campaignId, title: note.title, content: note.content })) });
     }
-    if (notes.length > 0) await db.personalNote.createMany({ data: notes });
-    if (further.length > 0) await db.character.createMany({ data: further });
   }
 
   // ── Character templates ──
   after = '';
   for (;;) {
-    if (write) await db.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE "gameSystem" = ${id} AND id > ${after} ORDER BY id LIMIT ${BATCH} FOR UPDATE`;
+    if (write) await db.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE "gameSystem" = ${id} AND id > ${after} ORDER BY id LIMIT ${SHEET_BATCH} FOR UPDATE`;
     const rows = await db.characterTemplate.findMany({
-      where: { gameSystem: id, id: { gt: after } }, orderBy: { id: 'asc' }, take: BATCH, select: { id: true, name: true, description: true, createdById: true, data: true },
+      where: { gameSystem: id, id: { gt: after } }, orderBy: { id: 'asc' }, take: SHEET_BATCH, select: { id: true, name: true, description: true, createdById: true, data: true },
     });
     if (rows.length === 0) break;
     after = rows[rows.length - 1].id;
-    const further: Prisma.CharacterTemplateCreateManyInput[] = [];
     for (const row of rows) {
       await pace.row();
       counts.characterTemplates++;
       const result = sheetToFlexible(source, row.data, record, { keepPlayerName: false, inCampaign: false });
       counts.gmOnlyDropped += result.gmOnly.values;
       if (result.rest !== '') counts.restToFurtherSheets++;
+      // A template has no campaign and so no GM to keep a note: the rest goes onto further templates of its author, the last resort, named as the rest and counted.
+      const further = furtherSheets({ name: row.name, text: result.rest, record });
+      counts.furtherTemplatesCreated += further.length;
       if (!write) continue;
       await db.characterTemplate.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) } });
-      for (const sheet of furtherSheets({ name: row.name, text: result.rest, record })) {
-        further.push({ name: sheet.name, description: row.description, gameSystem: null, data: toJson(sheet.sheet), createdById: row.createdById });
+      for (const sheet of further) {
+        await db.characterTemplate.create({ data: { name: sheet.name, description: row.description, gameSystem: null, data: toJson(sheet.sheet), createdById: row.createdById } });
       }
     }
-    if (further.length > 0) await db.characterTemplate.createMany({ data: further });
   }
 
   // ── Creature templates: named for the package, or labelled with it ──

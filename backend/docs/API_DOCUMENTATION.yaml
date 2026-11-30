@@ -12790,7 +12790,10 @@ paths:
         personal note of that campaign's GM, titled with the character's
         name, the package's name and ", rest of the sheet"; for a character
         in no campaign or a template, further Flexible characters or
-        templates of the same owner or author, named "(part 2)" and on;
+        templates of the same owner or author, named "(rest of the sheet,
+        part 2)" and on, written one at a time; before that, a sheet that
+        does not fit is written with each choice as its option's id and the
+        labels once in a text section `choice-labels`;
         nothing is cut, and no sheet refuses a removal;
         campaigns have no game system; creature templates, token templates
         and tokens labelled with the package name no game system, their
@@ -12901,6 +12904,9 @@ paths:
                   restToGmNotes: 0
                   restToFurtherSheets: 0
                   everyValueToGmNotes: 0
+                  notesCreated: 2
+                  furtherCharactersCreated: 0
+                  furtherTemplatesCreated: 0
         '500':
           description: Unexpected server error. The removal is one transaction, so nothing was changed.
           content:
@@ -16169,7 +16175,7 @@ components:
         it. The first six say what is on it; the removal converts each of
         them. The rest say what happens to values the conversion cannot keep
         where they were.
-      required: [campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut, restToGmNotes, restToFurtherSheets, everyValueToGmNotes]
+      required: [campaigns, characters, characterTemplates, creatureTemplates, tokenTemplates, tokens, gmOnlyToNotes, gmOnlyDropped, creatureValuesCut, restToGmNotes, restToFurtherSheets, everyValueToGmNotes, notesCreated, furtherCharactersCreated, furtherTemplatesCreated]
       properties:
         campaigns:
           type: integer
@@ -16204,6 +16210,15 @@ components:
         everyValueToGmNotes:
           type: integer
           description: Characters in a campaign whose sheet could not be converted part by part; every value of each goes to a personal note of the campaign's GM, since which were the GM's alone cannot be told.
+        notesCreated:
+          type: integer
+          description: Personal notes the removal writes for the campaigns' GMs, of GM-only values, the rest of a sheet, or every value.
+        furtherCharactersCreated:
+          type: integer
+          description: Further characters made for their owners to hold the rest of characters in no campaign.
+        furtherTemplatesCreated:
+          type: integer
+          description: Further character templates made to hold the rest of templates; every user sees them in the template list.
 
     ListedGameSystem:
       type: object

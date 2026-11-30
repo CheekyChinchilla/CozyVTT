@@ -218,6 +218,9 @@ export interface RemovalCounts {
   restToGmNotes: number;
   restToFurtherSheets: number;
   everyValueToGmNotes: number;
+  notesCreated: number;
+  furtherCharactersCreated: number;
+  furtherTemplatesCreated: number;
 }
 
 /**

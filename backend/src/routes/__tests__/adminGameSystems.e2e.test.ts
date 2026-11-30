@@ -1037,6 +1037,7 @@ const IN_USE = 'This game system is in use. Nothing was removed. To convert ever
 const none = {
   campaigns: 0, characters: 0, characterTemplates: 0, creatureTemplates: 0, tokenTemplates: 0, tokens: 0,
   gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0, restToGmNotes: 0, restToFurtherSheets: 0, everyValueToGmNotes: 0,
+  notesCreated: 0, furtherCharactersCreated: 0, furtherTemplatesCreated: 0,
 };
 
 describe('DELETE /api/admin/game-systems/:id', () => {
