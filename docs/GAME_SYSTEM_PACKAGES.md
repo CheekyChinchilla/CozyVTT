@@ -499,17 +499,25 @@ CozyVTT checks the block when the package is installed and keeps a creature's va
 
 ### A new version of a package with creatures
 
-An administrator installs a new version of your file with **Update** (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide). While any stat block labelled with your package is kept (a creature in a Creature Library, a token template or a token on a map of a campaign on your package), or a creature names your package as its game system, an update is refused if it changes what a creature keeps:
+An administrator installs a new version of your file with **Update** (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide). Your creatures' parts may change as freely as the sheet's while creatures carry your package. Every stat block labelled with it (a creature in a Creature Library, a token template, or a token on a map of any campaign) is brought to the new version as it is installed, in the same step as the sheets:
 
-| Refused while creatures are kept | Always taken |
+| What the new version changes | What happens to a value a stat block keeps there |
 |---|---|
-| A creature's section or field taken away, or the whole `creatures` block | A section, field, column, row or option added, or a `creatures` block added |
-| A field or column of another type | Labels, titles and the order of anything |
-| A `number` whose lowest value is higher, whose highest is lower, or which must now be whole | Wider bounds, defaults, formulas, rolls, hit points, `initiative` and `texts` |
-| A `select` that loses an option | |
-| A table's columns taken away, its fixed rows taken away, or its rows changed between fixed and free | |
+| A creature's section or field taken away, or the whole `creatures` block | It is written into the creature's notes |
+| A field or column of another type | It is written there, even where it would fit the new type |
+| A `number` whose lowest value is higher, whose highest is lower, or which must now be whole | A number outside the new bounds, or not whole, is written there |
+| A `select` that loses an option | A creature holding that choice has it written there |
+| A table's column taken away, or a fixed row taken away | Those cells are written there; every other cell of the table stays |
+| A table's `number` column whose bounds narrow, or a `select` column that loses an option | Each cell outside them is written there; every other cell stays |
+| A table whose `rows` change between `fixed` and `free` | The whole table is written there |
 
-A change on the left needs a package with an id of its own, imported as a new game system. The character sheet is not held to these rules: see [A new version of a package](#a-new-version-of-a-package).
+The field, or the cell, then starts empty, and every other value stays exactly as it was. Labels, titles, the order of anything, formulas, rolls, hit points, `initiative`, `texts`, wider bounds and anything added change no value.
+
+Each value is written as a line after what the creature's notes held, a blank line between, under the label the version it was stored under gave its part: a field as "Grit: 150", a table's cell under its table, row and column ("Knacks: Value 906", "Senses, Smell: Keenness 38"), a choice by its option's label. What the notes' 5,000 characters cannot hold goes into further traits named "Values (part 2)" and on, after the creature's own. Only what a stat block's 50 traits and 64 KB cannot hold is cut, and the update's preview and its answer say how many creatures, token templates and tokens that happens to. If the server cannot read the version installed before (one a later version of CozyVTT installed, for example), each value is written under the key it is stored by, and a part of another type keeps a value that fits it. The creature keeps your package's label: it is still your game's creature, and a GM can copy a value back into a field from its notes.
+
+Hit points whose `max` is a formula are not worked out again by the update: the creature keeps the most hit points it had, and its editor shows what the new formula comes to and stores it the next time the GM changes the creature. A token already on a map keeps its own hit points.
+
+**Restore version** gives a creature's parts back as it gives the sheet's, but empty: what an update wrote into a creature's notes stays in its notes, and a GM copies back the values they want.
 
 ## A new version of a package
 
@@ -540,7 +548,7 @@ A value that moves is listed under **Values no longer on the sheet** at the foot
 
 **A value comes back.** When a later version gives its part back with the same id and the type it had (or a `longtext` where it was a `text`), the value fits the part, and the field is still empty, the value goes back into the field. A value of a part marked `gmOnly` comes back only to a part marked `gmOnly`, and any other value only to a part that is not. So does an administrator's **Restore version** on the package's row, which puts back the version the last update replaced, as an update to it held to the same rules; the version it replaced is then the one a restore puts back.
 
-**What is still refused** while characters or character templates are on your package: a part marked `gmOnly` that the new version makes open to everyone, since a GM may have written in it. A sheet keeps at most 1 MB of values no longer on the sheet, and a new version that would take one past that is refused too; only a sheet given many versions that each took away large texts comes near it, and discarding values makes room. Creatures are held to the rules under [A new version of a package with creatures](#a-new-version-of-a-package-with-creatures).
+**What is still refused** while characters or character templates are on your package: a part marked `gmOnly` that the new version makes open to everyone, since a GM may have written in it. A sheet keeps at most 1 MB of values no longer on the sheet, and a new version that would take one past that is refused too; only a sheet given many versions that each took away large texts comes near it, and discarding values makes room. What happens to creatures is under [A new version of a package with creatures](#a-new-version-of-a-package-with-creatures).
 
 ## When a package is removed
 
@@ -574,7 +582,7 @@ Campaigns on your package become campaigns with no game system. A creature, toke
 
 A GM's campaign archive of a campaign on your package carries a copy of the package as the server had it (see [Campaigns on an installed game system](GM_GUIDE.md#campaigns-on-an-installed-game-system) in the GM Guide). Another server's administrator can install your package from that archive, through the same preview, import and update as your file. A GM's import never installs it: the campaign is imported only where your package is installed and enabled, whichever version.
 
-On a server with another version of your package, the campaign is imported on that version. Characters never travel in an archive, so only creatures are affected: a creature keeps the values that version accepts, and any it does not, such as those of a part it took away, a column it no longer has, a part of another type or a number outside its new bounds, are written into the creature's notes, and past them into its traits, under the labels of the version the archive carries. A table keeps every cell that fits; only the cells that do not are written. A creature none of whose values that version accepts names no game system afterwards. The rules under [A new version of a package with creatures](#a-new-version-of-a-package-with-creatures) keep that from happening between versions installed one after another on the same server.
+On a server with another version of your package, the campaign is imported on that version. Characters never travel in an archive, so only creatures are affected: a creature keeps the values that version accepts, and any it does not, such as those of a part it took away, a column it no longer has, a part of another type or a number outside its new bounds, are written into the creature's notes, and past them into its traits, under the labels of the version the archive carries. A table keeps every cell that fits; only the cells that do not are written. A creature none of whose values that version accepts names no game system afterwards. An update on one server brings the creatures stored there to the new version the same way (see [A new version of a package with creatures](#a-new-version-of-a-package-with-creatures)), so an archive exported before an update and imported after it arrives as the update left its creatures.
 
 ## Limits
 

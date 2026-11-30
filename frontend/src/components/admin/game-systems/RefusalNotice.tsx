@@ -1,12 +1,12 @@
 /**
  * A refusal from the administrator's game system routes, as the server sent
  * it, with what it carries: a refused file's issues, an update's change
- * report and the sheets and creatures on the system, and what is on a
- * system whose removal was refused.
+ * report and the sheets on the system, and what is on a system whose
+ * removal was refused.
  */
 
 import { AlertCircle } from 'lucide-react';
-import type { CreaturePlace, GameSystemCounts, HeavyAccount, OverLimitSheet, RetiredValueCounts } from '@/types/adminGameSystems';
+import type { CreatureValueCounts, GameSystemCounts, HeavyAccount, OverLimitSheet, RetiredValueCounts } from '@/types/adminGameSystems';
 import type { CreaturesOnSystem, GameSystemRefusal } from './answers';
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
@@ -44,6 +44,28 @@ export function movedSentences({ characters, characterTemplates }: RetiredValueC
   ];
 }
 
+/**
+ * What a new version does to the values the creatures on a system keep: a
+ * sentence for the creatures, token templates and tokens whose values it
+ * has no place for, which are written into their notes, and one for those
+ * whose notes and traits cannot hold all of it; none for what does not
+ * happen.
+ */
+export function creatureMovedSentences({ creatures, tokenTemplates, tokens }: CreatureValueCounts): string[] {
+  const kinds = (pick: (moves: { moved: number; cut: number }) => number) =>
+    `${count(pick(creatures), 'creature', 'creatures')}, ${count(pick(tokenTemplates), 'token template', 'token templates')} and ${count(pick(tokens), 'token', 'tokens')}`;
+  const moved = creatures.moved + tokenTemplates.moved + tokens.moved;
+  const cut = creatures.cut + tokenTemplates.cut + tokens.cut;
+  return [
+    ...(moved > 0
+      ? [`Values this version has no place for are written into the notes of ${kinds((moves) => moves.moved)}, under the names they had; the values that fit stay where they are.`]
+      : []),
+    ...(cut > 0
+      ? [`The notes and traits of ${count(cut, 'creature, token template or token', 'creatures, token templates or tokens')} cannot hold all of it, and the rest is cut.`]
+      : []),
+  ];
+}
+
 /** How many sheets already keep as many values no longer on the sheet as one can, as a sentence. */
 export function overLimitSentence(overLimit: number): string {
   return `${count(overLimit, 'character or character template already keeps', 'characters and character templates already keep')} as many values no longer on the sheet as a sheet can.`;
@@ -74,29 +96,6 @@ export function OverLimitSheets({ counts }: { counts: RetiredValueCounts }) {
 /** How many creatures, token templates and tokens carry a system's stat blocks, as a sentence. */
 export function creaturesSentence({ creatures, tokenTemplates, creatureTokens }: CreaturesOnSystem): string {
   return `${count(creatures, 'creature', 'creatures')}, ${count(tokenTemplates, 'token template', 'token templates')} and ${count(creatureTokens, 'token', 'tokens')} with its stat blocks are on this game system.`;
-}
-
-const CREATURE_KIND_NAMES: Record<CreaturePlace['kind'], string> = { creature: 'Creature', tokenTemplate: 'Token template', token: 'Token' };
-
-/** Where one creature is, as a line: its kind, its name, a token's map and its campaign, each by name and id. */
-function creaturePlaceLine({ kind, name, campaign, map }: CreaturePlace): string {
-  const onMap = map === null ? '' : `on the map ${map.name} (id ${map.id}), `;
-  const where = campaign === null ? 'in no campaign' : `in the campaign ${campaign.name} (id ${campaign.id})`;
-  return `${CREATURE_KIND_NAMES[kind]}: ${name}, ${onMap}${where}`;
-}
-
-/** Where the creatures an update was refused for are, and how many more there are than listed. Every text is shown as text. */
-export function CreaturePlaces({ places, total }: { places: CreaturePlace[]; total: number }) {
-  if (places.length === 0) return null;
-  const more = total - places.length;
-  return (
-    <div className="space-y-1">
-      <ul aria-label="Where the creatures with its stat blocks are" className="list-disc pl-5 space-y-0.5 wrap-anywhere">
-        {places.map((place, at) => <li key={at}>{creaturePlaceLine(place)}</li>)}
-      </ul>
-      {more > 0 && <p>{`and ${more.toLocaleString()} more`}</p>}
-    </div>
-  );
 }
 
 /** A stored size in plain words. */
@@ -130,12 +129,6 @@ export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {
       {refusal.issues !== null && refusal.issues.length > 0 && <PackageIssues issues={refusal.issues} />}
       {refusal.changes !== null && <ChangeReport report={refusal.changes} />}
       {refusal.sheets !== null && <p>{sheetsSentence(refusal.sheets)}</p>}
-      {refusal.creatures !== null && (
-        <>
-          <p>{creaturesSentence(refusal.creatures)}</p>
-          <CreaturePlaces places={refusal.creaturePlaces} total={refusal.creatures.creatures + refusal.creatures.tokenTemplates + refusal.creatures.creatureTokens} />
-        </>
-      )}
       {refusal.retiredValues !== null && refusal.retiredValues.overLimit > 0 && (
         <>
           <p>{overLimitSentence(refusal.retiredValues.overLimit)}</p>

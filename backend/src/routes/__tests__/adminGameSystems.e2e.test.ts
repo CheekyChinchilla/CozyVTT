@@ -6,11 +6,10 @@
  * hostile whoever uploads it: it is held to its size before it is read
  * whole, and a refused one is answered with where and why. An update that
  * would show everyone a part only the GM reads is refused while a character
- * or a character template is on the system, and one that would drop or
- * refuse a value a creature may hold while a creature template or a token
- * labelled with the system is; one that changes what a sheet holds goes
- * through (packageUpdateRetired.e2e.test.ts). A system that
- * CozyVTT ships is never changed or removed.
+ * or a character template is on the system; one that changes what a sheet
+ * holds goes through (packageUpdateRetired.e2e.test.ts), and so does one
+ * that changes what a creature holds (packageUpdateCreatures.e2e.test.ts).
+ * A system that CozyVTT ships is never changed or removed.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -132,6 +131,9 @@ const exampleChecksum = (id: string): string => {
 
 /** What an update answers for the sheets' values when it moves and brings back none. */
 const NONE_MOVED = { characters: { moved: 0, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0, overLimitSheets: [] };
+
+/** What an update answers for the creatures' values when it writes none into their notes. */
+const NO_CREATURE_VALUES_WRITTEN = { creatures: { moved: 0, cut: 0 }, tokenTemplates: { moved: 0, cut: 0 }, tokens: { moved: 0, cut: 0 } };
 
 beforeAll(async () => {
   // The two-factor policy started long ago here, so an administrator made
@@ -435,6 +437,7 @@ describe('POST /api/admin/game-systems/preview', () => {
       tokenTemplates: null,
       creatureTokens: null,
       retiredValues: NONE_MOVED,
+      creatureValues: NO_CREATURE_VALUES_WRITTEN,
       updateRefused: false,
       refusal: null,
     });
@@ -593,6 +596,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
       tokenTemplates: null,
       creatureTokens: null,
       retiredValues: NONE_MOVED,
+      creatureValues: NO_CREATURE_VALUES_WRITTEN,
     });
 
     const after = await stored(id);
@@ -663,6 +667,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
         tokenTemplates: null,
         creatureTokens: null,
         retiredValues: NONE_MOVED,
+        creatureValues: NO_CREATURE_VALUES_WRITTEN,
       });
       expect(await stored(id)).toMatchObject({ version: '1.1.0', previousDefinition: before?.definition });
     });
@@ -717,8 +722,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
     });
   });
 
-  describe('is refused while a creature of the system is stored, when the file changes what a creature stores', () => {
-    const CREATURES_REFUSED = 'This update takes away or changes parts of a creature that creatures, token templates or tokens with this game system\'s stat blocks may hold values for. Nothing was changed.';
+  describe('goes through while creatures of the system are stored, when the file changes what a creature stores, and counts them', () => {
     const creatureSections = (pkg: Json): Json[] => (pkg.creatures as Json).sections as Json[];
     const grit = (pkg: Json): Json => ((creatureSections(pkg)[0].fields as Json[]).find((field) => field.id === 'grit'))!;
     /** The creatures' Grit made narrower, and their table of knacks taken away. */
@@ -728,8 +732,9 @@ describe('PUT /api/admin/game-systems/:id', () => {
       removed: [{ id: 'knacks', type: 'table', stored: true }],
       changed: [{ id: 'grit', type: 'number', changes: [{ kind: 'bounds' }] }],
     };
-    const eel = (gameSystem: string | undefined) => ({
+    const eel = (gameSystem: string | undefined, values?: Json) => ({
       ...(gameSystem === undefined ? {} : { gameSystem }), ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+      ...(values === undefined ? {} : { values }),
     });
     const tokenOf = (n: number, statBlock: object | null) => ({
       id: `token-${n}`, name: `Eel ${n}`, imageUrl: '', position: { x: n % 30, y: Math.floor(n / 30) % 30 }, size: { width: 1, height: 1 },
@@ -749,44 +754,43 @@ describe('PUT /api/admin/game-systems/:id', () => {
       });
     }
 
-    it('a creature template on the system: refused with the counts, and allowed once it is gone', async () => {
+    it('a creature template on the system: the preview and the update count it, and its values that no longer fit are written into its notes', async () => {
       const id = await imported();
-      const creature = await prisma.creatureTemplate.create({ data: { name: 'Eel', gameSystem: id, statBlock: eel(id) } });
+      const creature = await prisma.creatureTemplate.create({ data: { name: 'Eel', gameSystem: id, statBlock: eel(id, { grit: 150, nerve: 40 }) } });
       const before = await stored(id);
       const file = fileOf(id, narrowed);
+      const written = { ...NO_CREATURE_VALUES_WRITTEN, creatures: { moved: 1, cut: 0 } };
 
       const preview = await send(admin, 'post', `${ROOT}/preview`, file);
-      expect(preview.body.summary.installed).toMatchObject({ creatures: 1, tokenTemplates: 0, creatureTokens: 0, updateRefused: true, refusal: 'creatures', changes: { creatures: narrowedReport } });
+      expect(preview.body.summary.installed).toMatchObject({
+        creatures: 1, tokenTemplates: 0, creatureTokens: 0, creatureValues: written, updateRefused: false, refusal: null, changes: { creatures: narrowedReport },
+      });
 
       const res = await send(admin, 'put', `${ROOT}/${id}`, file);
-      expect(res.status).toBe(409);
+      expect(res.status).toBe(200);
       expect(res.body).toEqual({
-        error: 'Conflict',
-        message: CREATURES_REFUSED,
+        message: 'Game system updated',
+        system: expect.objectContaining({ id, version: '1.1.0' }),
         changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: narrowedReport },
         characters: 0,
         characterTemplates: 0,
         creatures: 1,
         tokenTemplates: 0,
         creatureTokens: 0,
-        retiredValues: null,
-        creaturePlaces: [{ kind: 'creature', name: 'Eel', campaign: null, map: null }],
+        retiredValues: NONE_MOVED,
+        creatureValues: written,
       });
-      expect(await stored(id)).toEqual(before);
-
-      await prisma.creatureTemplate.delete({ where: { id: creature.id } });
-      const allowed = await send(admin, 'put', `${ROOT}/${id}`, file);
-      expect(allowed.status).toBe(200);
-      expect(allowed.body).toMatchObject({ creatures: 0, tokenTemplates: 0, creatureTokens: 0, changes: { creatures: narrowedReport } });
+      expect((await stored(id))?.previousDefinition).toEqual(before?.definition);
+      expect((await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: creature.id } })).statBlock).toEqual({ ...eel(id, { nerve: 40 }), notes: 'Grit: 150' });
     });
 
-    it('a token labelled with the system on a map of a campaign on it: refused, and counted', async () => {
+    it('a token labelled with the system on a map of a campaign on it: counted, and the update goes through', async () => {
       const id = await imported();
       await mapWith(await campaignOn(id), [tokenOf(1, eel(id)), tokenOf(2, null)]);
       const res = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, narrowed));
-      expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ message: CREATURES_REFUSED, creatures: 0, tokenTemplates: 0, creatureTokens: 1 });
-      expect(await stored(id)).toMatchObject({ version: '1.0.0', previousDefinition: null });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ creatures: 0, tokenTemplates: 0, creatureTokens: 1, creatureValues: NO_CREATURE_VALUES_WRITTEN });
+      expect(await stored(id)).toMatchObject({ version: '1.1.0' });
     });
 
     it('a creature shape left alone, or only added to, goes through with creatures and tokens on the system', async () => {
@@ -800,14 +804,14 @@ describe('PUT /api/admin/game-systems/:id', () => {
         (creatureSections(pkg)[0].fields as Json[]).push({ id: 'heft', label: 'Heft', type: 'number' });
       }));
       expect(res.status).toBe(200);
-      // Nothing a creature stores changes, so the creatures are not counted.
+      // Nothing a creature stores changes, so the creatures are not walked or counted.
       expect(res.body).toMatchObject({
-        creatures: null, tokenTemplates: null, creatureTokens: null,
+        creatures: null, tokenTemplates: null, creatureTokens: null, creatureValues: NO_CREATURE_VALUES_WRITTEN,
         changes: { creatures: { added: [{ id: 'heft', type: 'number' }], removed: [], changed: [] } },
       });
     });
 
-    it('creatures whose stat block does not name the system hold nothing back: unlabelled, of another system or another package', async () => {
+    it('creatures whose stat block does not name the system are not counted: unlabelled, of another system or another package', async () => {
       const id = await imported();
       const onIt = await campaignOn(id);
       await mapWith(onIt, [tokenOf(1, eel(undefined)), tokenOf(2, eel('FIFTH_EDITION')), tokenOf(3, eel(`${id}-other`)), tokenOf(4, null)]);
@@ -837,38 +841,16 @@ describe('PUT /api/admin/game-systems/:id', () => {
         (system, elsewhere) => mapWith(elsewhere, [tokenOf(1, eel(system))]),
         { creatures: 0, tokenTemplates: 0, creatureTokens: 1 },
       ],
-    ])('%s: refused, and counted', async (_name, store, counts) => {
+    ])('%s: counted, and the update goes through', async (_name, store, counts) => {
       const id = await imported();
       await store(id, await campaignOn(null));
       const res = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, narrowed));
-      expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ message: CREATURES_REFUSED, ...counts });
-      expect(await stored(id)).toMatchObject({ version: '1.0.0', previousDefinition: null });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject(counts);
+      expect(await stored(id)).toMatchObject({ version: '1.1.0' });
     });
 
-    it('lists where the creatures it is refused for are: each one\'s kind, name and campaign, the first 20', async () => {
-      const id = await imported();
-      const onIt = await campaignOn(id);
-      const campaignName = (await prisma.campaign.findUniqueOrThrow({ where: { id: onIt } })).name;
-      await prisma.creatureTemplate.create({ data: { name: 'Eel', gameSystem: id, statBlock: eel(id), campaignId: onIt } });
-      await prisma.tokenTemplate.create({ data: { name: 'Gull', type: 'npc', statBlock: eel(id), campaignId: onIt } });
-      await mapWith(onIt, Array.from({ length: 25 }, (_, n) => tokenOf(n, eel(id))));
-      const map = await prisma.map.findFirstOrThrow({ where: { campaignId: onIt }, select: { id: true, name: true } });
-      const res = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, narrowed));
-      expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ message: CREATURES_REFUSED, creatures: 1, tokenTemplates: 1, creatureTokens: 25 });
-      const places = res.body.creaturePlaces as { kind: string; name: string; campaign: { id: string; name: string } | null; map: { id: string; name: string } | null }[];
-      expect(places).toHaveLength(20);
-      const where = { id: onIt, name: campaignName };
-      expect(places.slice(0, 3)).toEqual([
-        { kind: 'creature', name: 'Eel', campaign: where, map: null },
-        { kind: 'tokenTemplate', name: 'Gull', campaign: where, map: null },
-        { kind: 'token', name: 'Eel 0', campaign: where, map: { id: map.id, name: map.name } },
-      ]);
-      expect(places.every((place) => place.kind !== 'token' || place.campaign?.id === onIt)).toBe(true);
-    });
-
-    it('counts every labelled token of full maps, each map counted in the database', async () => {
+    it('counts every labelled token of full maps', async () => {
       const id = await imported();
       const onIt = await campaignOn(id);
       const full = Array.from({ length: 1000 }, (_, n) => tokenOf(n, n % 5 === 0 ? eel(id) : n % 5 === 1 ? eel('FIFTH_EDITION') : null));
@@ -877,7 +859,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
       await mapWith(onIt, Array.from({ length: 1000 }, (_, n) => tokenOf(n, null)));
       const preview = await send(admin, 'post', `${ROOT}/preview`, fileOf(id, narrowed));
       expect(preview.status).toBe(200);
-      expect(preview.body.summary.installed).toMatchObject({ creatures: 0, tokenTemplates: 0, creatureTokens: 400, updateRefused: true });
+      expect(preview.body.summary.installed).toMatchObject({ creatures: 0, tokenTemplates: 0, creatureTokens: 400, updateRefused: false });
     });
   });
 
@@ -1379,7 +1361,7 @@ describe('a change the database gives no more time', () => {
     const before = await stored(id);
     const timedOut = () => Object.assign(new Error('Transaction API error: Transaction already closed'), { code: 'P2028', meta: {} });
     // Nothing is on the package, so the timeout names no account; counting them is a second transaction.
-    const tooLong = { error: 'Conflict', message: 'Bringing the characters and character templates on this game system to this version took longer than the server allows. Nothing was changed.', heaviestAccounts: [] };
+    const tooLong = { error: 'Conflict', message: 'Bringing the characters, character templates and creatures on this game system to this version took longer than the server allows. Nothing was changed.', heaviestAccounts: [] };
     const calls: [string, () => request.Test, object, number][] = [
       ['update', () => send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.2.0'; })), tooLong, 2],
       ['restore', () => admin.post(`${ROOT}/${id}/restore`), tooLong, 2],
@@ -1432,7 +1414,7 @@ describe('the activity log', () => {
         message: `Updated the game system package ${id} from version 1.0.0 to 1.1.0`,
         context: {
           packageId: id, version: '1.1.0', checksum: second, previousVersion: '1.0.0', previousChecksum: first, added: 0, removed: 0, changed: 0,
-          charactersMoved: 0, charactersBack: 0, templatesMoved: 0, templatesBack: 0,
+          charactersMoved: 0, charactersBack: 0, templatesMoved: 0, templatesBack: 0, creaturesMoved: 0, tokenTemplatesMoved: 0, tokensMoved: 0, creatureValuesCut: 0,
         },
       },
       { level: 'INFO', userId: adminId, message: `Disabled the game system package ${id}, version 1.1.0`, context: { packageId: id, version: '1.1.0', checksum: second } },

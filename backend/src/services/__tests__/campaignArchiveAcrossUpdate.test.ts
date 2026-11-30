@@ -1,0 +1,111 @@
+/**
+ * A campaign archive exported before an update of its package and imported
+ * after it: the creatures it carries meet the new version as the stored
+ * ones met it in the update, by the one split both use
+ * (game-systems/creatureValues.ts), so each arrives as the update left the
+ * creature it was exported from: the values that fit kept, the rest written
+ * into its notes under the labels of the version the archive carries.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { randomUUID } from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-archive-across-update-'));
+process.env.UPLOAD_DIR = path.join(SCRATCH, 'uploads');
+
+import { importCampaign } from '../campaignImporter';
+import { prepareCampaignExport } from '../campaignExporter';
+import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
+import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { CREATURE_VALUES, creatureField, creatureSection, valuesLost, withCreature } from '../../__tests__/helpers/creaturePackage';
+import { readPackageFile, updateGameSystem } from '../installedGameSystems';
+import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import type { JsonValue } from '../../validators/systemPackage/canonical';
+import { toJson } from '../../utils/prisma-json';
+
+jest.setTimeout(60_000);
+
+type Json = { [key: string]: JsonValue };
+type StatBlock = Record<string, unknown>;
+
+const PACKAGE = 'pkg-archive-across-update';
+
+let userId: string;
+let sourceId: string;
+
+const statBlock = (): StatBlock => ({
+  gameSystem: PACKAGE, ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, hpMax: 34,
+  notes: 'Lurks under the pier.', values: CREATURE_VALUES(),
+});
+
+/** The three stat blocks of a campaign: its creature's, its token template's and its token's. */
+async function statBlocksOf(campaignId: string): Promise<StatBlock[]> {
+  const [creature] = await prisma.creatureTemplate.findMany({ where: { campaignId } });
+  const [template] = await prisma.tokenTemplate.findMany({ where: { campaignId } });
+  const [map] = await prisma.map.findMany({ where: { campaignId } });
+  return [creature.statBlock as StatBlock, template.statBlock as StatBlock, (map.tokens as { statBlock: StatBlock }[])[0].statBlock];
+}
+
+beforeAll(async () => {
+  await uninstallPackage(PACKAGE);
+  await installPackage(PACKAGE, { change: withCreature() });
+  userId = (await createTestUser({ displayName: 'Archive Across Update' })).id;
+  const source = await prisma.campaign.create({ data: { name: 'Tide Flats', ownerId: userId, gameSystem: PACKAGE, vibeSettings: {} } });
+  sourceId = source.id;
+  await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
+  await prisma.creatureTemplate.create({
+    data: { name: 'Harbour eel', gameSystem: PACKAGE, source: 'custom', statBlock: toJson(statBlock()), campaignId: source.id, createdById: userId },
+  });
+  await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(statBlock()), campaignId: source.id, createdById: userId } });
+  await prisma.map.create({
+    data: {
+      campaignId: source.id, name: 'Quay', imageUrl: '', baseLayerUrl: '', width: 20, height: 20, gridSize: 50, annotations: [], wallSegments: [],
+      tokens: toJson([{
+        id: randomUUID(), name: 'Harbour eel', imageUrl: '', position: { x: 2, y: 2 }, size: { width: 1, height: 1 },
+        layer: 'token', visible: true, type: 'npc', displayMode: 'pog', statBlock: statBlock(),
+      }]),
+    },
+  });
+});
+
+afterAll(async () => {
+  await prisma.campaign.deleteMany({ where: { ownerId: userId } });
+  await uninstallPackage(PACKAGE);
+  await cleanupUsers([userId]);
+  await prisma.$disconnect();
+  fs.rmSync(SCRATCH, { recursive: true, force: true });
+});
+
+it('imports each creature as the update left the one it was exported from', async () => {
+  const archive = path.join(SCRATCH, 'tide-flats.cozyvtt');
+  const prepared = await prepareCampaignExport(sourceId, { userId, isAdmin: false });
+  await prepared.writeTo(fs.createWriteStream(archive));
+
+  const pkg = exampleCopy();
+  pkg.id = PACKAGE;
+  pkg.version = '2.0.0';
+  withCreature((creatures: Json) => {
+    creatureField(creatures, 'nerve').max = 200;
+    const makings = creatureSection(creatures, 'makings');
+    makings.fields = (makings.fields as Json[]).filter((field) => field.id !== 'habitat');
+    const knacks = creatureSection(creatures, 'knacks');
+    knacks.columns = (knacks.columns as Json[]).map((column) => (column.id === 'value' ? { ...column, max: 500 } : column));
+  })(pkg);
+  const file = readPackageFile(bytesOf(pkg));
+  if (!file.ok) throw new Error(`refused: ${JSON.stringify(file.issues)}`);
+  expect(await updateGameSystem(PACKAGE, file.accepted)).toMatchObject({ kind: 'updated' });
+  const updated = await statBlocksOf(sourceId);
+  expect(updated[0].notes).toBe('Lurks under the pier.\n\nNerve: 283\nHabitat: Under the pier\nKnacks: Value 906');
+
+  const result = await importCampaign(archive, userId);
+  expect(result.skipped).toEqual([]);
+  const imported = await statBlocksOf(result.campaignId);
+  for (const [at, statBlock] of imported.entries()) {
+    expect(statBlock).toEqual(updated[at]);
+    expect(valuesLost(CREATURE_VALUES(), statBlock.values, JSON.stringify(statBlock))).toEqual([]);
+  }
+});

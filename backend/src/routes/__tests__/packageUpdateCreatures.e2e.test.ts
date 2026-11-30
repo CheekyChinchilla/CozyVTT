@@ -1,0 +1,342 @@
+/**
+ * An update or a restore of a package with creatures on it: every creature
+ * template, token template and token on a map whose stat block is labelled
+ * with the package keeps the values the new version takes, and has the rest
+ * written into its notes, under the labels of the version it was stored
+ * under, in the update's transaction and time. Nothing is refused for what
+ * a creature holds, nothing is lost (every value stored before is kept or
+ * found in the notes after), the preview counts what moves, a failure part
+ * way changes nothing, and a stat block saved from an editor afterwards is
+ * taken as it is.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { randomBytes, randomUUID } from 'crypto';
+import request from 'supertest';
+import { createTestApp } from '../../__tests__/helpers/test-app';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { CREATURE_CHANGES, CREATURE_VALUES, creatureField, creatureSection, valuesLost, withCreature } from '../../__tests__/helpers/creaturePackage';
+import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { readSystemPackage, type SystemPackage } from '../../validators/systemPackage';
+import type { JsonValue } from '../../validators/systemPackage/canonical';
+import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
+import { REPLACING_LOCK_WAIT_MS } from '../../services/installedGameSystems';
+import { splitCreatureValues } from '../../game-systems/creatureValues';
+import * as creatureValues from '../../game-systems/creatureValues';
+import * as walkPace from '../../services/walkPace';
+import { toJson } from '../../utils/prisma-json';
+
+jest.setTimeout(120_000);
+
+type Json = { [key: string]: JsonValue };
+type Agent = ReturnType<typeof request.agent>;
+type StatBlock = Record<string, unknown>;
+
+const app = createTestApp();
+const DAY = 24 * 60 * 60 * 1000;
+const ROOT = '/api/admin/game-systems';
+const NOTES = 'Lurks under the pier.';
+
+const users: string[] = [];
+const campaigns: string[] = [];
+const systems: string[] = [];
+let admin: Agent;
+let gm: Agent;
+let gmId = '';
+
+const send = (method: 'post' | 'put', url: string, bytes: Buffer): request.Test =>
+  admin[method](url).attach('file', bytes, { filename: 'package.json', contentType: 'application/json' });
+
+/** The package file of `id` with the test creature, at `version`, with `change` made to its creature. */
+function fileOf(id: string, version: string, change: (creatures: Json, pkg: Json) => void = () => {}): Buffer {
+  const pkg = exampleCopy();
+  pkg.id = id;
+  pkg.version = version;
+  withCreature(change)(pkg);
+  return bytesOf(pkg);
+}
+
+/** That file as the reader accepts it. */
+function definitionOf(bytes: Buffer): SystemPackage {
+  const read = readSystemPackage(bytes);
+  if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+  return read.definition;
+}
+
+const statBlockOf = (gameSystem: string, values: unknown = CREATURE_VALUES()): StatBlock => ({
+  gameSystem, ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, hpMax: 34, notes: NOTES, values,
+});
+
+const tokenOf = (statBlock: StatBlock | null, name = 'Harbour eel') => ({
+  id: randomUUID(), name, imageUrl: '', position: { x: 2, y: 2 }, size: { width: 1, height: 1 }, rotation: 0, layer: 'token',
+  visible: true, conditions: [], controlledBy: null, characterId: null, type: 'npc', statBlock,
+});
+
+/** A package with the test creature, a campaign on it, and a creature, a token template and a placed token of it, beside tokens of no package and of 5E. */
+async function scene() {
+  const id = `crt-${randomBytes(6).toString('hex')}`;
+  systems.push(id);
+  await installPackage(id, { change: withCreature() });
+  const campaign = await createTestCampaign(gmId, { gameSystem: id, name: 'Quay' });
+  campaigns.push(campaign.id);
+  await prisma.campaignMembership.create({ data: { userId: gmId, campaignId: campaign.id, role: 'GM', characterIds: [] } });
+  const creature = await prisma.creatureTemplate.create({
+    data: { name: 'Harbour eel', gameSystem: id, source: 'custom', statBlock: toJson(statBlockOf(id)), campaignId: campaign.id, createdById: gmId },
+  });
+  const template = await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(statBlockOf(id)), campaignId: campaign.id, createdById: gmId } });
+  const placed = tokenOf(statBlockOf(id));
+  const unlabelled = tokenOf({ ...statBlockOf(id), gameSystem: undefined, values: undefined }, 'Crate');
+  const fifth = tokenOf({ ...statBlockOf('FIFTH_EDITION'), values: undefined }, 'Wolf');
+  const map = await prisma.map.create({
+    data: {
+      campaignId: campaign.id, name: 'Quay', imageUrl: '', baseLayerUrl: '', width: 20, height: 20, gridSize: 50,
+      annotations: [], wallSegments: [], tokens: toJson([placed, unlabelled, fifth]),
+    },
+  });
+  return { id, campaignId: campaign.id, creatureId: creature.id, templateId: template.id, mapId: map.id, tokenId: placed.id };
+}
+
+type Scene = Awaited<ReturnType<typeof scene>>;
+
+/** The stat blocks of the scene's creature, token template and token, and its map's tokens, as stored now. */
+async function storedOf(at: Scene) {
+  const creature = await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: at.creatureId } });
+  const template = await prisma.tokenTemplate.findUniqueOrThrow({ where: { id: at.templateId } });
+  const map = await prisma.map.findUniqueOrThrow({ where: { id: at.mapId } });
+  const tokens = map.tokens as { id: string; statBlock: StatBlock }[];
+  return {
+    creature: creature.statBlock as StatBlock,
+    template: template.statBlock as StatBlock,
+    token: tokens.find((token) => token.id === at.tokenId)!.statBlock,
+    tokens,
+  };
+}
+
+/** What a preview or an update answers of creatures when one of each kind has values moved, none cut. */
+const ONE_OF_EACH_MOVED = { creatures: { moved: 1, cut: 0 }, tokenTemplates: { moved: 1, cut: 0 }, tokens: { moved: 1, cut: 0 } };
+const NONE_MOVED = { creatures: { moved: 0, cut: 0 }, tokenTemplates: { moved: 0, cut: 0 }, tokens: { moved: 0, cut: 0 } };
+
+beforeAll(async () => {
+  await prisma.systemLog.updateMany({ where: { message: ADMIN_MFA_POLICY_MESSAGE }, data: { createdAt: new Date(Date.now() - 30 * DAY) } });
+  if ((await prisma.systemLog.count({ where: { message: ADMIN_MFA_POLICY_MESSAGE } })) === 0) {
+    await prisma.systemLog.create({ data: { level: 'INFO', message: ADMIN_MFA_POLICY_MESSAGE, createdAt: new Date(Date.now() - 30 * DAY) } });
+  }
+  resetAdminMfaPolicyCache();
+  const adminUser = await createTestUser({ role: 'ADMIN', displayName: 'Creature update admin' });
+  const gmUser = await createTestUser({ displayName: 'Creature update GM' });
+  users.push(adminUser.id, gmUser.id);
+  gmId = gmUser.id;
+  admin = request.agent(app);
+  expect((await admin.post('/api/auth/login').send({ email: adminUser.email, password: TEST_PASSWORD })).status).toBe(200);
+  gm = request.agent(app);
+  expect((await gm.post('/api/auth/login').send({ email: gmUser.email, password: TEST_PASSWORD })).status).toBe(200);
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+afterAll(async () => {
+  try {
+    await prisma.creatureTemplate.deleteMany({ where: { campaignId: { in: campaigns } } });
+    await prisma.tokenTemplate.deleteMany({ where: { campaignId: { in: campaigns } } });
+    for (const id of systems) await uninstallPackage(id);
+    await cleanupCampaigns(campaigns);
+    await prisma.systemLog.deleteMany({ where: { userId: { in: users } } });
+    await cleanupUsers(users);
+  } finally {
+    await prisma.$disconnect();
+  }
+});
+
+describe('each kind of change to a creature\'s parts, on a creature, a token template and a placed token', () => {
+  it.each(CREATURE_CHANGES)('%s: the update goes through, keeps what fits and writes the rest into the notes', async (_name, change, _left, text) => {
+    const at = await scene();
+    const file = fileOf(at.id, '2.0.0', change);
+    const before = await storedOf(at);
+
+    const preview = await send('post', `${ROOT}/preview`, file);
+    expect(preview.status).toBe(200);
+    expect(preview.body.summary.installed).toMatchObject({
+      creatures: 1, tokenTemplates: 1, creatureTokens: 1, creatureValues: ONE_OF_EACH_MOVED, updateRefused: false, refusal: null,
+    });
+    expect(await storedOf(at)).toEqual(before);
+
+    const res = await send('put', `${ROOT}/${at.id}`, file);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ message: 'Game system updated', creatures: 1, tokenTemplates: 1, creatureTokens: 1, creatureValues: ONE_OF_EACH_MOVED });
+
+    const kept = splitCreatureValues(CREATURE_VALUES(), definitionOf(file), definitionOf(fileOf(at.id, '1.0.0'))).kept;
+    const after = await storedOf(at);
+    for (const statBlock of [after.creature, after.template, after.token]) {
+      expect(statBlock).toEqual({ ...statBlockOf(at.id, kept), notes: `${NOTES}\n\n${text}` });
+      expect(valuesLost(CREATURE_VALUES(), statBlock.values, JSON.stringify(statBlock))).toEqual([]);
+    }
+    // Tokens of no package and of 5E are left as they were.
+    expect(after.tokens.filter((token) => token.id !== at.tokenId)).toEqual(before.tokens.filter((token) => token.id !== at.tokenId));
+  });
+});
+
+it('a version that changes nothing a creature stores walks no creature, and leaves them as they are', async () => {
+  const at = await scene();
+  const before = await storedOf(at);
+  const res = await send('put', `${ROOT}/${at.id}`, fileOf(at.id, '2.0.0', (creatures) => { creatureField(creatures, 'grit').label = 'Sinew'; }));
+  expect(res.status).toBe(200);
+  expect(res.body).toMatchObject({ creatures: null, tokenTemplates: null, creatureTokens: null, creatureValues: NONE_MOVED });
+  expect(await storedOf(at)).toEqual(before);
+});
+
+it('is atomic: a failure part way through the creatures changes nothing, the sheets and the package included', async () => {
+  const at = await scene();
+  const character = await prisma.character.create({ data: { userId: gmId, name: 'Maren', gameSystem: at.id, data: toJson({ name: 'Maren', motto: 'Read the water first' }) } });
+  const before = await storedOf(at);
+  const row = await prisma.installedGameSystem.findUniqueOrThrow({ where: { id: at.id } });
+  const real = creatureValues.creatureForVersion;
+  let calls = 0;
+  jest.spyOn(creatureValues, 'creatureForVersion').mockImplementation((...args) => {
+    calls += 1;
+    // The creature and the token template are brought, then the token fails.
+    if (calls === 3) throw new Error('A failure part way through the creatures');
+    return real(...args);
+  });
+  const file = fileOf(at.id, '2.0.0', (creatures, pkg) => {
+    creatureField(creatures, 'nerve').max = 200;
+    const identity = ((pkg.sheet as Json).sections as Json[])[0].fields as Json[];
+    identity.splice(identity.findIndex((field) => field.id === 'motto'), 1);
+  });
+  const res = await send('put', `${ROOT}/${at.id}`, file);
+  expect(res.status).toBe(500);
+  expect(calls).toBe(3);
+  expect(await storedOf(at)).toEqual(before);
+  expect((await prisma.character.findUniqueOrThrow({ where: { id: character.id } })).data).toEqual({ name: 'Maren', motto: 'Read the water first' });
+  expect(await prisma.installedGameSystem.findUniqueOrThrow({ where: { id: at.id } })).toEqual(row);
+  expect((await gm.get(`/api/game-systems/${at.id}/definition`)).body.definition).toMatchObject({ version: '1.0.0' });
+});
+
+it('walks the creatures on the update\'s own deadline: one past it ends as a change that took too long, nothing changed', async () => {
+  const at = await scene();
+  const before = await storedOf(at);
+  // No sheet is on the package, so the creatures are the first rows the walk paces.
+  jest.spyOn(walkPace, 'walkDeadline').mockImplementation(() => Date.now() - 1);
+  const res = await send('put', `${ROOT}/${at.id}`, fileOf(at.id, '2.0.0', (creatures) => { creatureField(creatures, 'nerve').max = 200; }));
+  expect(res.status).toBe(409);
+  expect(res.body.message).toBe('Bringing the characters, character templates and creatures on this game system to this version took longer than the server allows. Nothing was changed.');
+  expect(await storedOf(at)).toEqual(before);
+  expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id: at.id } })).version).toBe('1.0.0');
+});
+
+it('waits only so long for a map whose tokens another write holds, then says to try again, nothing changed', async () => {
+  const at = await scene();
+  const before = await storedOf(at);
+  const held = REPLACING_LOCK_WAIT_MS + 8_000;
+  let taken: () => void = () => {};
+  const isTaken = new Promise<void>((resolve) => { taken = resolve; });
+  const released = prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${at.mapId}))`;
+    taken();
+    await new Promise((resolve) => { setTimeout(resolve, held); });
+  }, { timeout: held + 10_000 });
+  await isTaken;
+  const started = Date.now();
+  const res = await send('put', `${ROOT}/${at.id}`, fileOf(at.id, '2.0.0', (creatures) => { creatureField(creatures, 'nerve').max = 200; }));
+  const took = Date.now() - started;
+  await released;
+  expect({ status: res.status, body: res.body }).toEqual({
+    status: 409,
+    body: { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' },
+  });
+  expect(took).toBeLessThan(held - 3_000);
+  expect(await storedOf(at)).toEqual(before);
+});
+
+it('an update then a restore: the fields come back empty, and what the update wrote into the notes stays there', async () => {
+  const at = await scene();
+  const narrowed = fileOf(at.id, '2.0.0', (creatures) => {
+    creatureField(creatures, 'nerve').max = 200;
+    const makings = creatureSection(creatures, 'makings');
+    makings.fields = (makings.fields as Json[]).filter((field) => field.id !== 'habitat');
+  });
+  expect((await send('put', `${ROOT}/${at.id}`, narrowed)).status).toBe(200);
+  const updated = await storedOf(at);
+  expect(updated.creature.notes).toBe(`${NOTES}\n\nNerve: 283\nHabitat: Under the pier`);
+
+  const preview = await admin.get(`${ROOT}/${at.id}/restore`);
+  expect(preview.status).toBe(200);
+  // Giving parts back and widening bounds changes nothing a creature stores: the creatures are not walked.
+  expect(preview.body.summary.installed).toMatchObject({ creatureValues: NONE_MOVED, creatures: null, tokenTemplates: null, creatureTokens: null });
+  const restored = await admin.post(`${ROOT}/${at.id}/restore`);
+  expect(restored.status).toBe(200);
+  expect(restored.body).toMatchObject({ message: 'Game system restored', creatureValues: NONE_MOVED });
+  const after = await storedOf(at);
+  for (const statBlock of [after.creature, after.template, after.token]) {
+    expect(statBlock).toEqual(updated.creature);
+    expect(statBlock.values).not.toHaveProperty('nerve');
+    expect(statBlock.values).not.toHaveProperty('habitat');
+  }
+  // The restored version has the fields again: a GM may copy the values back from the notes.
+  expect((await gm.get(`/api/game-systems/${at.id}/definition`)).body.definition).toMatchObject({ version: '1.0.0' });
+});
+
+describe('a stat block saved from an editor after the update', () => {
+  const narrowed = (id: string) => fileOf(id, '2.0.0', (creatures) => {
+    creatureField(creatures, 'nerve').max = 200;
+    const makings = creatureSection(creatures, 'makings');
+    makings.fields = (makings.fields as Json[]).filter((field) => field.id !== 'habitat');
+  });
+  const edited = (statBlock: StatBlock): StatBlock => ({ ...statBlock, values: { ...(statBlock.values as Record<string, unknown>), grit: 62 } });
+  const expected = (statBlock: StatBlock): StatBlock => ({ ...edited(statBlock) });
+
+  it('is taken as it is from Edit Token, the token template\'s editor and the Creature Library, the moved values neither refused nor brought back', async () => {
+    const at = await scene();
+    expect((await send('put', `${ROOT}/${at.id}`, narrowed(at.id))).status).toBe(200);
+    const after = await storedOf(at);
+
+    // What each editor reads after the table reloads, changed in one field and saved.
+    const map = await gm.get(`/api/campaigns/${at.campaignId}/maps/${at.mapId}`);
+    expect(map.status).toBe(200);
+    const shown = (map.body.map.tokens as { id: string; statBlock: StatBlock }[]).find((token) => token.id === at.tokenId)!.statBlock;
+    const token = await gm.put(`/api/campaigns/${at.campaignId}/maps/${at.mapId}/tokens/${at.tokenId}`).send({ statBlock: edited(shown) });
+    expect(token.status).toBe(200);
+
+    const template = await gm.put(`/api/campaigns/${at.campaignId}/token-templates/${at.templateId}`).send({ statBlock: edited(after.template) });
+    expect(template.status).toBe(200);
+
+    const creature = await gm.put(`/api/campaigns/${at.campaignId}/creatures/${at.creatureId}`).send({ statBlock: edited(after.creature) });
+    expect(creature.status).toBe(200);
+
+    const saved = await storedOf(at);
+    expect(saved.token).toEqual(expected(after.token));
+    expect(saved.template).toEqual(expected(after.template));
+    expect(saved.creature).toEqual(expected(after.creature));
+    for (const statBlock of [saved.creature, saved.template, saved.token]) {
+      expect(statBlock.values).not.toHaveProperty('nerve');
+      expect(statBlock.values).not.toHaveProperty('habitat');
+      expect(statBlock.notes).toBe(`${NOTES}\n\nNerve: 283\nHabitat: Under the pier`);
+    }
+  });
+});
+
+describe('an installed package the server cannot read, updated with creatures on it', () => {
+  it('keeps each value the new version takes and writes the rest into the notes by its stored key', async () => {
+    const at = await scene();
+    const row = await prisma.installedGameSystem.findUniqueOrThrow({ where: { id: at.id } });
+    await prisma.installedGameSystem.update({ where: { id: at.id }, data: { definition: toJson({ ...(row.definition as Json), cozyVttPackage: 99 }) } });
+    const file = fileOf(at.id, '2.0.0', (creatures) => {
+      creatureField(creatures, 'nerve').max = 200;
+      const makings = creatureSection(creatures, 'makings');
+      makings.fields = (makings.fields as Json[]).filter((field) => field.id !== 'habitat');
+    });
+    const preview = await send('post', `${ROOT}/preview`, file);
+    expect(preview.body.summary.installed).toMatchObject({ changes: null, creatureValues: ONE_OF_EACH_MOVED, updateRefused: false });
+
+    const res = await send('put', `${ROOT}/${at.id}`, file);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ changes: null, creatureValues: ONE_OF_EACH_MOVED });
+    const { nerve: _nerve, habitat: _habitat, ...kept } = CREATURE_VALUES();
+    const after = await storedOf(at);
+    for (const statBlock of [after.creature, after.template, after.token]) {
+      expect(statBlock).toEqual({ ...statBlockOf(at.id, kept), notes: `${NOTES}\n\nnerve: 283\nhabitat: Under the pier` });
+      expect(valuesLost(CREATURE_VALUES(), statBlock.values, JSON.stringify(statBlock))).toEqual([]);
+    }
+  });
+});

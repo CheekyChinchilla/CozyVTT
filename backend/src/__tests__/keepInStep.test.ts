@@ -1539,6 +1539,10 @@ describe('what the administrator\'s game system routes answer, as the server wri
     expect(interfaceFields(client, name)).toEqual(interfaceFields(read('backend/src/services/retiredSheetValues.ts'), name));
   });
 
+  it.each(['CreatureValueMoves', 'CreatureValueCounts'])('%s, what an update does to the creatures\' values, has the same fields on both sides', (name) => {
+    expect(interfaceFields(client, name)).toEqual(interfaceFields(read('backend/src/services/storedCreatureValues.ts'), name));
+  });
+
   it.each(['RemovalCounts', 'RemovalPreview'])('%s, what a removal counts, has the same fields on both sides', (name) => {
     const removal = read('backend/src/services/gameSystemRemoval.ts');
     expect(interfaceFields(client, name)).toEqual(interfaceFields(name === 'RemovalCounts' ? removal : service, name));
