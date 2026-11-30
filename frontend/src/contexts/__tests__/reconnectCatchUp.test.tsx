@@ -335,3 +335,27 @@ it('reads the game systems and the campaign package again, and takes a game syst
   fetchQuery.mockRestore();
   invalidate.mockRestore();
 });
+
+// An update of the campaign's package rewrites its characters' sheets while
+// the campaign stays on it; a page offline then catches up on them too.
+it('takes the characters as they are now, though the game system is the same', async () => {
+  const { queryClient } = await import('@/lib/queryClient');
+  const fetchQuery = vi.spyOn(queryClient, 'fetchQuery').mockResolvedValue([]);
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
+  getCampaign.mockResolvedValueOnce({ ...campaignAs('ACTIVE', 'm1', 'PLAYER'), gameSystem: 'harbour-game', characters: [{ id: 'ch1', name: 'Wren', data: { motto: 'Old' } }] });
+  render(
+    <MemoryRouter initialEntries={['/campaigns/c1']}>
+      <Routes>
+        <Route path="/campaigns/:id" element={<CampaignProvider><Probe /></CampaignProvider>} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await waitFor(() => expect(latest?.currentMap?.id).toBe('m1'));
+
+  getCampaign.mockResolvedValueOnce({ ...campaignAs('ACTIVE', 'm1', 'PLAYER'), gameSystem: 'harbour-game', characters: [{ id: 'ch1', name: 'Wren', data: { retired: {} } }] });
+  await act(async () => { await latest!.catchUpAfterReconnect(); });
+
+  expect(latest!.campaign?.characters).toEqual([{ id: 'ch1', name: 'Wren', data: { retired: {} } }]);
+  fetchQuery.mockRestore();
+  invalidate.mockRestore();
+});

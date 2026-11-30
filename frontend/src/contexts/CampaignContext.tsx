@@ -576,15 +576,16 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     try {
       const fresh = await campaignService.getCampaign(campaignId);
       if (!stillShown()) return;
-      // A package removed meanwhile left the campaign on no game system,
-      // and its characters on Flexible sheets.
-      const systemChanged = (fresh.gameSystem ?? null) !== heldSystem;
-      if (systemChanged) void refetchGameSystems(queryClient, fresh.gameSystem);
+      // A package removed meanwhile left the campaign on no game system; an
+      // update or a removal rewrote its characters' sheets. They are taken
+      // as read now, as followSystemChange takes them.
+      if ((fresh.gameSystem ?? null) !== heldSystem) void refetchGameSystems(queryClient, fresh.gameSystem);
       setCampaign((prev) =>
         prev && prev.id === fresh.id
           ? {
               ...prev,
-              ...(systemChanged ? { gameSystem: fresh.gameSystem, characters: fresh.characters ?? prev.characters } : {}),
+              gameSystem: fresh.gameSystem,
+              characters: fresh.characters ?? prev.characters,
               status: fresh.status,
               memberships: fresh.memberships,
               currentMapId: fresh.currentMapId,
