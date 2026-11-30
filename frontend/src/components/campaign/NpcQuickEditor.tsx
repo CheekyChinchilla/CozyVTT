@@ -877,8 +877,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   ))}
                 </div>
 
-                {/* Temp HP, where the campaign's system has temporary hit points */}
-                {(heldTemporaryHp || creatureTemporaryHpShown(campaign?.gameSystem, hp)) && (
+                {/* Temp HP, where the creature's stat block keeps temporary hit points */}
+                {(heldTemporaryHp || creatureTemporaryHpShown(campaign?.gameSystem, statBlock, hp)) && (
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-xs text-stone-gray w-16 shrink-0">Temp HP:</span>
                     <input

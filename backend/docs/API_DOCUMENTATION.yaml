@@ -15196,6 +15196,13 @@ components:
           type: integer
           minimum: 0
           maximum: 99999
+          description: >-
+            On the map's token routes, a value above both 0 and what the
+            token holds answers 400 (`This creature's game system keeps no
+            temporary hit points.`) where the token's stat block is read as
+            a system that keeps none: Horror d100, a package's creature, or,
+            for a stat block naming neither, a campaign whose hit points
+            have no temporary part.
 
     Token:
       type: object

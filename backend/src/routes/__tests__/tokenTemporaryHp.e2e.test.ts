@@ -17,6 +17,8 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { MAX_TEMPORARY_HIT_POINTS } from '../../utils/rules/hitPoints';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { TOKEN_NO_TEMPORARY_HIT_POINTS } from '../../validators/tokens';
 
 const app = createTestApp();
 
@@ -99,5 +101,93 @@ describe("a creature token's layer", () => {
     const res = await player.put(tokenUrl()).send({ layer: 'spirit' });
     expect(res.status).toBe(403);
     expect(res.body.message).toBe('Only the GM can change token layer');
+  });
+});
+
+// A creature's temporary hit points follow the system its stat block is read
+// as (creatureTemporaryHitPoints in game-systems/registry.ts), as its rolls
+// do, and the campaign's system only where the stat block names none.
+describe("a creature token's temporary hit points, by its stat block", () => {
+  const PACKAGE = 'pkg-temporary-hp';
+  const block = (gameSystem: string | undefined) => ({
+    ...(gameSystem === undefined ? {} : { gameSystem }), ac: 12, speed: '30 ft.', abilities: { str: 10, dex: 12, con: 10, int: 10, wis: 10, cha: 10 },
+  });
+  const campaigns: string[] = [];
+
+  beforeAll(async () => {
+    await uninstallPackage(PACKAGE);
+    await installPackage(PACKAGE);
+  });
+  afterAll(async () => {
+    await prisma.map.deleteMany({ where: { campaignId: { in: campaigns } } });
+    await cleanupCampaigns(campaigns);
+    await uninstallPackage(PACKAGE);
+  });
+
+  /** A map of a new campaign on `system`, with one creature token whose stat block names `label` and whose hit points hold `temp`. */
+  async function creatureIn(system: string | null, label: string | undefined, temp = 0): Promise<{ url: string; tokens: string; stored: () => Promise<unknown> }> {
+    const id = (await createTestCampaign(gmId, { name: 'Temp HP by stat block', gameSystem: system })).id;
+    campaigns.push(id);
+    await prisma.campaignMembership.create({ data: { userId: gmId, campaignId: id, role: 'GM', characterIds: [] } });
+    const map = await prisma.map.create({
+      data: {
+        campaignId: id, name: 'Marsh', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none', width: 10, height: 10, gridSize: 50, annotations: [],
+        tokens: toJson([{
+          id: 'creature-1', name: 'Bog lurker', imageUrl: '', position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, layer: 'token',
+          visible: true, rotation: 0, conditions: [], metadata: {}, type: 'npc', controlledBy: null, hp: hp(temp), showHpBar: true, statBlock: block(label),
+        }]),
+      },
+    });
+    return {
+      url: `/api/campaigns/${id}/maps/${map.id}/tokens/creature-1`,
+      tokens: `/api/campaigns/${id}/maps/${map.id}/tokens`,
+      stored: async () => readTokens((await prisma.map.findUniqueOrThrow({ where: { id: map.id }, select: { tokens: true } })).tokens)[0]?.hp,
+    };
+  }
+
+  it.each<[string, string | null, string | undefined]>([
+    ['a Horror d100 creature in a 5E campaign', 'FIFTH_EDITION', 'HORROR_D100'],
+    ['an unlabelled creature in a Horror d100 campaign', 'HORROR_D100', undefined],
+    ['a creature of an installed game system, in its campaign', PACKAGE, PACKAGE],
+    ['a creature labelled with a game system not installed here', null, 'pkg-not-installed-here'],
+  ])('are refused to %s, and nothing is stored', async (_name, system, label) => {
+    const creature = await creatureIn(system, label);
+    const res = await gm.put(creature.url).send({ hp: hp(5) });
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Validation Error', message: TOKEN_NO_TEMPORARY_HIT_POINTS });
+    expect(await creature.stored()).toEqual(hp(0));
+  });
+
+  it.each<[string, string | null, string | undefined]>([
+    ['a 5E creature in a Horror d100 campaign', 'HORROR_D100', 'FIFTH_EDITION'],
+    ['a Fantasy d20 creature in a campaign with no system', null, 'FANTASY_D20'],
+    ['an unlabelled creature in a campaign with no system', null, undefined],
+  ])('are given to %s', async (_name, system, label) => {
+    const creature = await creatureIn(system, label);
+    expect((await gm.put(creature.url).send({ hp: hp(5) })).status).toBe(200);
+    expect(await creature.stored()).toEqual(hp(5));
+  });
+
+  it('may be taken down, and not raised, on a creature that holds some where its stat block keeps none', async () => {
+    const creature = await creatureIn('FIFTH_EDITION', 'HORROR_D100', 6);
+    expect((await gm.put(creature.url).send({ hp: hp(7) })).status).toBe(400);
+    expect((await gm.put(creature.url).send({ hp: hp(2) })).status).toBe(200);
+    expect(await creature.stored()).toEqual(hp(2));
+  });
+
+  it('follow the stat block sent with them', async () => {
+    const creature = await creatureIn('FIFTH_EDITION', 'FIFTH_EDITION');
+    expect((await gm.put(creature.url).send({ hp: hp(5), statBlock: block('HORROR_D100') })).status).toBe(400);
+    expect((await gm.put(creature.url).send({ hp: hp(5), statBlock: block('FANTASY_D20') })).status).toBe(200);
+  });
+
+  it('are refused to a creature placed with them where its stat block keeps none, and given where it keeps them', async () => {
+    const creature = await creatureIn('FIFTH_EDITION', undefined);
+    const placed = (statBlock: object, temp: number) => gm.post(creature.tokens).send({ name: 'Bog lurker', imageUrl: '', position: { x: 3, y: 3 }, type: 'npc', hp: hp(temp), statBlock });
+    const refused = await placed(block('HORROR_D100'), 4);
+    expect(refused.status).toBe(400);
+    expect(refused.body).toEqual({ error: 'Validation Error', message: TOKEN_NO_TEMPORARY_HIT_POINTS });
+    expect((await placed(block('HORROR_D100'), 0)).status).toBe(201);
+    expect((await placed(block('FIFTH_EDITION'), 4)).status).toBe(201);
   });
 });

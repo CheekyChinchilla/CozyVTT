@@ -401,6 +401,31 @@ export function statBlockEntry(campaignSystem: string | null | undefined, statBl
 }
 
 /**
+ * Whether a creature's token keeps temporary hit points, by the system its
+ * stat block is read as (statBlockEntry), as its rolls and initiative are,
+ * the rule the page decides Edit Token's Temp HP box by too
+ * (creatureTemporaryHp in frontend/src/utils/temporaryHp.ts; the table in
+ * __tests__/fixtures/statBlockReadings.json holds the two together):
+ *
+ * - a label naming a system CozyVTT ships answers by that system's hit
+ *   points, in any campaign: a Horror d100 creature keeps none;
+ * - a label written as a package's id that is read as that package's
+ *   creature, or as nothing here can read, answers false: a package's
+ *   creatures keep hit points with no temporary part;
+ * - anything else answers by the campaign's system, as before: null where
+ *   it keeps no hit points of its own, which says nothing against a token's.
+ */
+export function creatureTemporaryHitPoints(campaignSystem: string | null | undefined, statBlock: unknown): boolean | null {
+  const label = ownKey(statBlock, 'gameSystem');
+  if (typeof label === 'string' && label !== '') {
+    const named = normaliseGameSystem(label) ?? label;
+    if (isBuiltInSystemId(named)) return BUILT_IN[named].rules.hitPoints?.temporary ?? null;
+    if (PACKAGE_ID_PATTERN.test(named) && statBlockEntry(campaignSystem, statBlock).kind !== 'builtIn') return false;
+  }
+  return systemEntry(campaignSystem).rules.hitPoints?.temporary ?? null;
+}
+
+/**
  * Whether a stat block's label names a package other than `campaignSystem`,
  * the only one a stat block of that campaign may name: an id written as a
  * package's, held enabled or disabled, not loaded or never installed alike,

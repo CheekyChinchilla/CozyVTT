@@ -4,10 +4,10 @@
  *
  * A character's hit points are on its sheet, and its owner while a player
  * and the GM change them (character.hp.temporary). A creature's are its
- * token's, the GM's alone (the token update route). Only in 5E and
- * Fantasy d20, whose sheets keep temporary hit points, and on a package
- * character whose hit points have them, and only where there are hit points
- * to add them to.
+ * token's, the GM's alone (the token update route), by the system its stat
+ * block is read as. Only in 5E and Fantasy d20, whose sheets keep temporary
+ * hit points, and on a package character whose hit points have them, and
+ * only where there are hit points to add them to.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
@@ -125,28 +125,62 @@ describe('on an installed package', () => {
   it("is not offered on a creature's token where they have none, nor while the definition is not held", () => {
     hold(false);
     expect(tokenTemporaryHp(token(), { gameSystem: EXAMPLE_ID, characters: [] }, {}, gm)).toBeNull();
-    expect(creatureTemporaryHpShown(EXAMPLE_ID, hp(0))).toBe(false);
+    expect(creatureTemporaryHpShown(EXAMPLE_ID, null, hp(0))).toBe(false);
     clearInstalledSystems();
     holdListedSystems([exampleRow()]);
     expect(tokenTemporaryHp(token(), { gameSystem: EXAMPLE_ID, characters: [] }, {}, gm)).toBeNull();
   });
 });
 
-// Edit Token's Temp HP box on a creature: hidden only where the campaign's
-// system has hit points without temporary ones, unless the token holds some.
+// A creature's temporary hit points follow the system its stat block is
+// read as, as its rolls do (creatureTemporaryHp), and the campaign's system
+// only where the stat block names none.
+describe("a creature's temporary hit points, by its stat block", () => {
+  afterEach(() => clearInstalledSystems());
+  const gm = { userId: 'dm', role: CampaignRole.GM };
+  const labelled = (gameSystem: string) => ({ ac: 12, speed: '30 ft.', abilities: { str: 10, dex: 12, con: 10, int: 10, wis: 10, cha: 10 }, gameSystem });
+
+  it('are offered on a 5E creature in a Horror d100 campaign, by 5E\'s rule', () => {
+    const wolf = token({ statBlock: labelled(GameSystem.FIFTH_EDITION) });
+    expect(tokenTemporaryHp(wolf, { gameSystem: GameSystem.HORROR_D100, characters: [] }, {}, gm))
+      .toEqual({ kind: 'token', tokenId: 'tok-1', hp: hp(3), system: GameSystem.FIFTH_EDITION });
+    expect(creatureTemporaryHpShown(GameSystem.HORROR_D100, wolf.statBlock, hp(0))).toBe(true);
+  });
+
+  it('are not offered on a Horror d100 creature in a 5E campaign, and its box shows only while it holds some', () => {
+    const lurker = token({ statBlock: labelled(GameSystem.HORROR_D100) });
+    expect(tokenTemporaryHp(lurker, { gameSystem: GameSystem.FIFTH_EDITION, characters: [] }, {}, gm)).toBeNull();
+    expect(creatureTemporaryHpShown(GameSystem.FIFTH_EDITION, lurker.statBlock, hp(0))).toBe(false);
+    expect(creatureTemporaryHpShown(GameSystem.FIFTH_EDITION, lurker.statBlock, hp(2))).toBe(true);
+  });
+
+  it("are not offered on a package's creature, even where the package's character hit points have them", () => {
+    const definition = examplePackage();
+    definition.sheet.sections[3] = { id: 'stamina', type: 'resource', title: 'Stamina', max: 12, temporary: true };
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    const eel = token({ statBlock: { ...labelled(EXAMPLE_ID), values: { grit: 60 } } });
+    expect(tokenTemporaryHp(eel, { gameSystem: EXAMPLE_ID, characters: [] }, {}, gm)).toBeNull();
+    expect(creatureTemporaryHpShown(EXAMPLE_ID, eel.statBlock, hp(0))).toBe(false);
+  });
+});
+
+// Edit Token's Temp HP box on a creature whose stat block names no system:
+// hidden only where the campaign's system has hit points without temporary
+// ones, unless the token holds some.
 describe("Edit Token's Temp HP box on a creature", () => {
   afterEach(() => clearInstalledSystems());
 
   it('is shown in 5E, Fantasy d20 and with no system, and not in Horror d100', () => {
-    expect(creatureTemporaryHpShown(GameSystem.FIFTH_EDITION, hp(0))).toBe(true);
-    expect(creatureTemporaryHpShown(GameSystem.FANTASY_D20, hp(0))).toBe(true);
-    expect(creatureTemporaryHpShown(null, hp(0))).toBe(true);
-    expect(creatureTemporaryHpShown('SOMETHING_ELSE', hp(0))).toBe(true);
-    expect(creatureTemporaryHpShown(GameSystem.HORROR_D100, hp(0))).toBe(false);
+    expect(creatureTemporaryHpShown(GameSystem.FIFTH_EDITION, null, hp(0))).toBe(true);
+    expect(creatureTemporaryHpShown(GameSystem.FANTASY_D20, null, hp(0))).toBe(true);
+    expect(creatureTemporaryHpShown(null, null, hp(0))).toBe(true);
+    expect(creatureTemporaryHpShown('SOMETHING_ELSE', null, hp(0))).toBe(true);
+    expect(creatureTemporaryHpShown(GameSystem.HORROR_D100, null, hp(0))).toBe(false);
   });
 
   it('is shown in Horror d100 while the token holds temporary hit points, so they can come off', () => {
-    expect(creatureTemporaryHpShown(GameSystem.HORROR_D100, hp(2))).toBe(true);
+    expect(creatureTemporaryHpShown(GameSystem.HORROR_D100, null, hp(2))).toBe(true);
   });
 
   it("follows an installed package's hit points once its definition is held", () => {
@@ -157,11 +191,11 @@ describe("Edit Token's Temp HP box on a creature", () => {
       holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
     };
     holdListedSystems([exampleRow()]);
-    expect(creatureTemporaryHpShown(EXAMPLE_ID, hp(0))).toBe(true);
+    expect(creatureTemporaryHpShown(EXAMPLE_ID, null, hp(0))).toBe(true);
     hold(true);
-    expect(creatureTemporaryHpShown(EXAMPLE_ID, hp(0))).toBe(true);
+    expect(creatureTemporaryHpShown(EXAMPLE_ID, null, hp(0))).toBe(true);
     clearInstalledSystems();
     hold(false);
-    expect(creatureTemporaryHpShown(EXAMPLE_ID, hp(0))).toBe(false);
+    expect(creatureTemporaryHpShown(EXAMPLE_ID, null, hp(0))).toBe(false);
   });
 });

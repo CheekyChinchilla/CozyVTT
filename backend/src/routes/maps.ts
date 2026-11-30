@@ -20,7 +20,8 @@ import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
-import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
+import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
+import { creatureTemporaryHitPoints } from '../game-systems/registry';
 import { withMapsLocked, clampTokenPosition } from '../utils/mapTokens';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
@@ -238,6 +239,18 @@ async function resendIfCurrent(campaignId: string, map: Parameters<typeof broadc
   } catch (err) {
     logger.warn('Map not re-sent to the table; the change stands', { err, mapId: map.id });
   }
+}
+
+/**
+ * Whether a token's hit points `hp` give it more temporary hit points than
+ * it holds now (`held`), where its stat block `statBlock` is read as a
+ * system that keeps none (creatureTemporaryHitPoints): a creature holding
+ * some may have them taken down, by damage or in Edit Token, never raised.
+ */
+function temporaryHitPointsRefused(hp: { temp: number } | null | undefined, statBlock: unknown, campaignSystem: string | null, held: unknown): boolean {
+  if (!hp || hp.temp <= 0) return false;
+  const heldTemp = typeof held === 'object' && held !== null && typeof (held as { temp?: unknown }).temp === 'number' ? (held as { temp: number }).temp : 0;
+  return hp.temp > heldTemp && creatureTemporaryHitPoints(campaignSystem, statBlock) === false;
 }
 
 /**
@@ -1452,10 +1465,14 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // update route and the token templates, and stored as parsed, never as it
     // arrived. imageUrl is optional: a token without one gets a placeholder.
     // A stat block names the campaign's own package or none (statBlockInCampaign).
-    const sent = statBlockRequest(tokenData, await campaignSystemOf(campaignId));
+    const campaignSystem = await campaignSystemOf(campaignId);
+    const sent = statBlockRequest(tokenData, campaignSystem);
     const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
+    }
+    if (temporaryHitPointsRefused(shapes.value.hp, sent.stored(shapes.value.statBlock ?? null), campaignSystem, undefined)) {
+      return res.status(400).json({ error: 'Validation Error', message: TOKEN_NO_TEMPORARY_HIT_POINTS });
     }
 
     const requested = shapes.value.position;
@@ -1775,6 +1792,11 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
     }
+    // Temporary hit points by the stat block the token will have.
+    const nextStatBlock = updates.statBlock !== undefined ? sent.stored(shapes.value.statBlock ?? null) : existingToken.statBlock;
+    if (temporaryHitPointsRefused(shapes.value.hp, nextStatBlock, map.campaign.gameSystem, existingToken.hp)) {
+      return res.status(400).json({ error: 'Validation Error', message: TOKEN_NO_TEMPORARY_HIT_POINTS });
+    }
 
     // Control can only be handed to a player of this campaign: the GM needs
     // no naming, and a spectator controls nothing.
@@ -1809,13 +1831,6 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       ...(shapes.value.conditions && { conditions: shapes.value.conditions }),
       ...(updates.type !== undefined && { type: updates.type }),
       ...(updates.disposition !== undefined && { disposition: updates.disposition }),
-      // TODO(play): `hp.temp` is stored whatever the campaign's game system,
-      // so a request can give a creature temporary hit points in Horror d100,
-      // whose hit points have none; the token's bar and Edit Token then show
-      // them, and damage takes them first. Right: refuse a temp above 0 where
-      // the campaign's rules have no temporary hit points, in every route that
-      // writes a token's hit points (create, placing a template or creature,
-      // import), not in this one alone.
       ...(updates.hp !== undefined && { hp: shapes.value.hp ?? null }),
       ...(shapes.value.showHpBar !== undefined && { showHpBar: shapes.value.showHpBar }),
       ...(updates.notes !== undefined && { notes: shapes.value.notes ?? '' }),
