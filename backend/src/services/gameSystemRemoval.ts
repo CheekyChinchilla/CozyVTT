@@ -38,6 +38,7 @@
 
 import type { Prisma } from '@prisma/client';
 import { toJson } from '../utils/prisma-json';
+import type { Pace } from './walkPace';
 import { creatureAsNoSystem, furtherSheets, gmNotesFor, sheetToFlexible, type ConversionSource, type ConvertedRecord } from '../game-systems/packageConversion';
 
 type Db = Prisma.TransactionClient;
@@ -110,6 +111,8 @@ function creatureConverted(source: RemovalSource, statBlock: Readonly<Record<str
 interface Walk {
   write: boolean;
   record: ConvertedRecord;
+  /** Called before each row and each map (services/walkPace.ts). */
+  pace: Pace;
 }
 
 /**
@@ -119,7 +122,7 @@ interface Walk {
  */
 async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[] }> {
   const counts = NO_COUNTS();
-  const { write, record } = walk;
+  const { write, record, pace } = walk;
   const now = new Date(record.convertedAt);
 
   // ── Characters ──
@@ -147,6 +150,7 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
     const notes: Prisma.PersonalNoteCreateManyInput[] = [];
     const further: Prisma.CharacterCreateManyInput[] = [];
     for (const row of rows) {
+      await pace.row();
       counts.characters++;
       const { campaignId } = row;
       const result = sheetToFlexible(source, row.data, record, { keepPlayerName: true, inCampaign: campaignId !== null });
@@ -188,6 +192,7 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
     after = rows[rows.length - 1].id;
     const further: Prisma.CharacterTemplateCreateManyInput[] = [];
     for (const row of rows) {
+      await pace.row();
       counts.characterTemplates++;
       const result = sheetToFlexible(source, row.data, record, { keepPlayerName: false, inCampaign: false });
       counts.gmOnlyDropped += result.gmOnly.values;
@@ -217,6 +222,7 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
     if (rows.length === 0) break;
     after = rows[rows.length - 1].id;
     for (const row of rows) {
+      await pace.row();
       counts.creatureTemplates++;
       const converted = labelledWith(row.statBlock, id) ? creatureConverted(source, row.statBlock) : null;
       if (converted?.cut === true) counts.creatureValuesCut++;
@@ -238,6 +244,7 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
     if (rows.length === 0) break;
     after = rows[rows.length - 1].id;
     for (const row of rows) {
+      await pace.row();
       if (!labelledWith(row.statBlock, id)) continue;
       counts.tokenTemplates++;
       const converted = creatureConverted(source, row.statBlock);
@@ -251,6 +258,7 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
   const maps = await db.$queryRaw<{ id: string }[]>`
     SELECT id FROM "Map" WHERE jsonb_typeof("tokens") = 'array' AND "tokens" @> ${labelled}::jsonb ORDER BY id`;
   for (const { id: mapId } of maps) {
+    await pace.row();
     // The lock every write to a map's tokens takes (utils/mapTokens.ts), so none is lost.
     if (write) await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
     const map = await db.map.findUnique({ where: { id: mapId }, select: { tokens: true } });
@@ -278,8 +286,8 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
 }
 
 /** What is on the package and what removing it would do, counted without writing, each sheet converted with `record` as the removal would. */
-export async function countRemoval(db: Db, id: string, source: RemovalSource, record: ConvertedRecord): Promise<RemovalCounts> {
-  return (await walkPackage(db, id, source, { write: false, record })).counts;
+export async function countRemoval(db: Db, id: string, source: RemovalSource, record: ConvertedRecord, pace: Pace): Promise<RemovalCounts> {
+  return (await walkPackage(db, id, source, { write: false, record, pace })).counts;
 }
 
 /**
@@ -287,8 +295,10 @@ export async function countRemoval(db: Db, id: string, source: RemovalSource, re
  * package row's lock in, and answers what it converted and the campaigns
  * it took off the package.
  */
-export async function convertForRemoval(db: Db, id: string, source: RemovalSource, record: ConvertedRecord): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[] }> {
-  return walkPackage(db, id, source, { write: true, record });
+export async function convertForRemoval(
+  db: Db, id: string, source: RemovalSource, record: ConvertedRecord, pace: Pace,
+): Promise<{ counts: RemovalCounts; campaigns: ConvertedCampaign[] }> {
+  return walkPackage(db, id, source, { write: true, record, pace });
 }
 
 /** Whether anything names the package or carries a stat block labelled with it, asked of the database alone. */

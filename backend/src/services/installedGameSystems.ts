@@ -54,6 +54,7 @@ import { NO_VALUES_MOVED, retireStoredSheets, type RetiredValueCounts, type Shee
 import { PACKAGE_DESCRIPTION_MAX, PACKAGE_LABEL_MAX, PACKAGE_MAX_AUTHORS, SHEET_ID_MAX, SHEET_NAME_MAX } from '../validators/game-systems/sheetLimits';
 import { cutText } from '../utils/cutText';
 import { reloadAfterChange } from './loadedGameSystems';
+import { WalkTimedOut, paceUntil, walkDeadline, type Pace } from './walkPace';
 import {
   anythingOn, convertForRemoval, countRemoval, somethingOn, type ConvertedCampaign, type RemovalCounts,
 } from './gameSystemRemoval';
@@ -530,34 +531,56 @@ function sheetChange(row: { version: string | null }, stored: SystemPackage | nu
  * What a change from the installed definition to `next` does to the sheets
  * on the system, read only; none where nothing on the system holds a sheet.
  */
-async function retiredValuesOf(db: Db, id: string, change: SheetChange, onSystem: StoredOnSystem): Promise<RetiredValueCounts> {
+async function retiredValuesOf(db: Db, id: string, change: SheetChange, onSystem: StoredOnSystem, pace: Pace): Promise<RetiredValueCounts> {
   if (onSystem.characters + onSystem.characterTemplates === 0) return NO_VALUES_MOVED();
-  return retireStoredSheets(db, id, change, false);
+  return retireStoredSheets(db, id, change, false, pace);
+}
+
+/**
+ * The transaction a preview reads in: one reading of the database, given
+ * the time an update is given, its lock waits bounded as an update's, and
+ * its walk stopped at the transaction's end (`timedOut`).
+ */
+async function readingAsOfNow<T>(read: (tx: Db, pace: Pace) => Promise<T>): Promise<T | 'timedOut'> {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const pace = paceUntil(walkDeadline(REPLACING_TRANSACTION.timeout));
+      await boundLockWaits(tx);
+      return read(tx, pace);
+    }, { ...REPLACING_TRANSACTION, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  } catch (error) {
+    if (error instanceof WalkTimedOut || ranOutOfTime(error) || lockWaitRanOut(error)) return 'timedOut';
+    throw error;
+  }
 }
 
 /**
  * What installing `accepted` would meet: nothing of its id (null), a system
  * CozyVTT ships (`builtIn`), or an installed package and what the file would
- * change of it. Writes nothing.
+ * change of it, worked out by going through every sheet on it as an update
+ * would (readingAsOfNow); `timedOut` when that runs past its time. Writes
+ * nothing.
  */
-export async function compareWithInstalled(accepted: AcceptedPackage): Promise<InstalledComparison | 'builtIn' | null> {
+export async function compareWithInstalled(accepted: AcceptedPackage): Promise<InstalledComparison | 'builtIn' | 'timedOut' | null> {
   const id = accepted.definition.id;
-  const row = await prisma.installedGameSystem.findUnique({
-    where: { id },
-    select: { builtIn: true, enabled: true, version: true, checksum: true, definition: true },
+  return readingAsOfNow(async (tx, pace): Promise<InstalledComparison | 'builtIn' | null> => {
+    const row = await tx.installedGameSystem.findUnique({
+      where: { id },
+      select: { builtIn: true, enabled: true, version: true, checksum: true, definition: true },
+    });
+    if (row === null) return null;
+    if (row.builtIn) return 'builtIn';
+    if (row.checksum === accepted.checksum) {
+      const onSystem = await storedOnSystem(tx, id, NO_CHANGES());
+      return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes: NO_CHANGES(), ...onSystem, retiredValues: NO_VALUES_MOVED(), updateRefused: false, refusal: null };
+    }
+    const stored = storedPackage(row.definition);
+    const compared = comparedWith(row.definition, stored, accepted.definition);
+    const onSystem = await storedOnSystem(tx, id, compared.changes);
+    const retiredValues = await retiredValuesOf(tx, id, sheetChange(row, stored, compared, accepted.definition, new Date().toISOString()), onSystem, pace);
+    const refusal = heldBack(compared, onSystem, retiredValues);
+    return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes: compared.changes, ...onSystem, retiredValues, updateRefused: refusal !== null, refusal };
   });
-  if (row === null) return null;
-  if (row.builtIn) return 'builtIn';
-  if (row.checksum === accepted.checksum) {
-    const onSystem = await storedOnSystem(prisma, id, NO_CHANGES());
-    return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes: NO_CHANGES(), ...onSystem, retiredValues: NO_VALUES_MOVED(), updateRefused: false, refusal: null };
-  }
-  const stored = storedPackage(row.definition);
-  const compared = comparedWith(row.definition, stored, accepted.definition);
-  const onSystem = await storedOnSystem(prisma, id, compared.changes);
-  const retiredValues = await retiredValuesOf(prisma, id, sheetChange(row, stored, compared, accepted.definition, new Date().toISOString()), onSystem);
-  const refusal = heldBack(compared, onSystem, retiredValues);
-  return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes: compared.changes, ...onSystem, retiredValues, updateRefused: refusal !== null, refusal };
 }
 
 /** The version a stored definition gives, as the list reads it; null where it gives none. */
@@ -676,6 +699,14 @@ export const REPLACING_TRANSACTION = { maxWait: 5_000, timeout: 40_000 } as cons
  */
 export const REPLACING_LOCK_WAIT_MS = 5_000;
 
+/**
+ * The most reading and checking an uploaded package takes, before an
+ * update's or a preview's transaction starts: the largest files take up to
+ * about 3.3 s with every core busy (adminGameSystems.e2e.test.ts holds a
+ * preview of one under it).
+ */
+export const PACKAGE_FILE_READ_MS = 5_000;
+
 /** Bounds every lock wait of the transaction `tx` to REPLACING_LOCK_WAIT_MS, for the rest of it. */
 async function boundLockWaits(tx: Db): Promise<void> {
   await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${REPLACING_LOCK_WAIT_MS}ms'`);
@@ -724,6 +755,7 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
   const retiredAt = new Date().toISOString();
   try {
     const outcome = await prisma.$transaction(async (tx): Promise<UpdateOutcome | RestoreRefusal> => {
+      const pace = paceUntil(walkDeadline(REPLACING_TRANSACTION.timeout));
       await boundLockWaits(tx);
       const lock = await lockSystem(tx, id);
       if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
@@ -754,7 +786,7 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
         return { kind: 'refused', reason, changes, ...onSystem, retiredValues: null, creaturePlaces: creaturePlacesFound };
       }
 
-      const retiredValues = await retireStoredSheets(tx, id, sheetChange(row, stored, compared, definition, retiredAt), true);
+      const retiredValues = await retireStoredSheets(tx, id, sheetChange(row, stored, compared, definition, retiredAt), true, pace);
       if (heldBack(compared, onSystem, retiredValues) === 'retiredFull') {
         throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...onSystem, retiredValues, creaturePlaces: [] });
       }
@@ -779,7 +811,7 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
   } catch (error) {
     if (error instanceof RetiredFull) return error.refused;
     if (lockWaitRanOut(error)) return { kind: 'busy' };
-    if (ranOutOfTime(error)) return { kind: 'timedOut' };
+    if (error instanceof WalkTimedOut || ranOutOfTime(error)) return { kind: 'timedOut' };
     throw error;
   }
 }
@@ -880,14 +912,14 @@ function conversionRecord(id: string, row: { name: string | null; version: strin
  * reading of the database, as the removal would convert it now. Writes
  * nothing and takes no lock.
  */
-export async function previewRemoval(id: string): Promise<RemovalPreview | null> {
-  return prisma.$transaction(async (tx) => {
+export async function previewRemoval(id: string): Promise<RemovalPreview | 'timedOut' | null> {
+  return readingAsOfNow(async (tx, pace): Promise<RemovalPreview | null> => {
     const row = await tx.installedGameSystem.findUnique({ where: { id }, select: { builtIn: true, name: true, version: true, definition: true } });
     if (row === null || row.builtIn) return null;
     const source = removalSource(row.definition);
-    const counts = await countRemoval(tx, id, source, conversionRecord(id, row, new Date()));
+    const counts = await countRemoval(tx, id, source, conversionRecord(id, row, new Date()), pace);
     return { counts, inUse: anythingOn(counts), unreadable: source.definition === null };
-  }, { ...REPLACING_TRANSACTION, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  });
 }
 
 export type RemoveOutcome =
@@ -915,6 +947,7 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
   if (refused !== null) return refused;
   try {
     const outcome = await prisma.$transaction(async (tx): Promise<RemoveOutcome> => {
+      const pace = paceUntil(walkDeadline(REPLACING_TRANSACTION.timeout));
       await boundLockWaits(tx);
       const lock = await lockSystem(tx, id);
       if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
@@ -927,8 +960,8 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
       }
       const source = removalSource(row.definition);
       const record = conversionRecord(id, row, new Date());
-      if (!convert) return { kind: 'inUse', counts: await countRemoval(tx, id, source, record) };
-      const { counts, campaigns } = await convertForRemoval(tx, id, source, record);
+      if (!convert) return { kind: 'inUse', counts: await countRemoval(tx, id, source, record, pace) };
+      const { counts, campaigns } = await convertForRemoval(tx, id, source, record, pace);
       await tx.installedGameSystem.delete({ where: { id } });
       return { kind: 'converted', removed, counts, campaigns };
     }, REPLACING_TRANSACTION);
@@ -937,7 +970,7 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
   } catch (error) {
     // Out of time, or a lock wait past its bound: nothing it wrote stays.
     if (lockWaitRanOut(error)) return { kind: 'busy' };
-    if (ranOutOfTime(error)) return { kind: convert ? 'timedOut' : 'busy' };
+    if (error instanceof WalkTimedOut || ranOutOfTime(error)) return { kind: convert ? 'timedOut' : 'busy' };
     // The database's own refusal, should a row have come to name the system all the same: answered at once, as
     // something being saved is, with no second walk to count it, which could take the request past the proxy.
     if (errorCode(error) === 'P2003') return { kind: 'busy' };

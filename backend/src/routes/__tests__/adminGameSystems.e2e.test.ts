@@ -29,6 +29,7 @@ import { canonicalJson, definitionChecksum, packageChecksum } from '../../valida
 import * as reader from '../../validators/systemPackage/read';
 import { PACKAGE_MAX_BYTES } from '../../validators/game-systems/sheetLimits';
 import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
+import { PACKAGE_FILE_READ_MS } from '../../services/installedGameSystems';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { MFA_ENROLMENT_REQUIRED } from '../../middleware/adminMfa';
 import logger from '../../utils/logger';
@@ -984,6 +985,8 @@ describe('a file as large as a package can be', () => {
       const grew = process.memoryUsage().heapUsed - heapBefore;
       expect({ step, status: res.status }).toEqual({ step, status });
       expect({ step, inTime: took < TIME_MS, took }).toEqual({ step, inTime: true, took });
+      // A preview with nothing installed is the reading of the file alone, which the time an update is given leaves room for.
+      if (step === 'preview') expect({ step, read: took < PACKAGE_FILE_READ_MS, took }).toEqual({ step, read: true, took });
       expect({ step, inMemory: grew < HEAP_BYTES, grew }).toEqual({ step, inMemory: true, grew });
       bodies[step] = res.body as Json;
     }

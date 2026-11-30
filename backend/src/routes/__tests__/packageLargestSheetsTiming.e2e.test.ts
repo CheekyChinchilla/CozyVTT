@@ -36,6 +36,10 @@ import {
   REPLACING_TRANSACTION, readPackageFile, removeGameSystem, restoreGameSystem, updateGameSystem,
 } from '../../services/installedGameSystems';
 import { toJson } from '../../utils/prisma-json';
+import { paceUntil } from '../../services/walkPace';
+
+/** A pace with no deadline, for the unbounded runs. */
+const UNPACED = paceUntil(Number.POSITIVE_INFINITY);
 
 const measuring = process.env.MEASURE_LARGEST_SHEETS === '1';
 const describeMeasured = measuring ? describe : describe.skip;
@@ -149,8 +153,8 @@ describeMeasured('one account of the largest sheets on a package', () => {
     say(`Largest sheets: ${CHARACTERS} characters and ${TEMPLATES} templates of ${Buffer.byteLength(JSON.stringify(largestSheet().data))} bytes each; bound ${REPLACING_TRANSACTION.timeout} ms`);
 
     // Unbounded, rolled back: what each needs.
-    say(`  update, unbounded: ${await unbounded((tx) => retireStoredSheets(tx, system, { before, beforeVersion: before.version, after, retiredAt: new Date().toISOString() }, true))} ms`);
-    say(`  removal, unbounded: ${await unbounded((tx) => convertForRemoval(tx, system, { definition: built.entry.definition, sheet: built.entry.sheet }, record))} ms`);
+    say(`  update, unbounded: ${await unbounded((tx) => retireStoredSheets(tx, system, { before, beforeVersion: before.version, after, retiredAt: new Date().toISOString() }, true, UNPACED))} ms`);
+    say(`  removal, unbounded: ${await unbounded((tx) => convertForRemoval(tx, system, { definition: built.entry.definition, sheet: built.entry.sheet }, record, UNPACED))} ms`);
 
     // As the routes run them.
     for (const [name, change, done] of [

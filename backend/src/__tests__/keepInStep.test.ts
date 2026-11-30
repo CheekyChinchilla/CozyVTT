@@ -252,7 +252,7 @@ import { readStoredPackage } from '../validators/systemPackage/read';
 import { exampleCopy } from '../validators/systemPackage/__fixtures__/refused/cases';
 import { withGmOnlyParts } from './helpers/gmOnlyPackage';
 import { openPartIds, provenOpenPartIds } from '../game-systems/gmOnlyMarks';
-import { BUNDLED_PROXY_ANSWER_MS, REPLACING_LOCK_WAIT_MS, REPLACING_TRANSACTION } from '../services/installedGameSystems';
+import { BUNDLED_PROXY_ANSWER_MS, PACKAGE_FILE_READ_MS, REPLACING_LOCK_WAIT_MS, REPLACING_TRANSACTION } from '../services/installedGameSystems';
 import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX } from '../utils/rules/packageSheet';
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
@@ -1853,9 +1853,13 @@ describe('which parts of a package everyone reads, read from its definition and 
 describe('an update, a restore or a removal of a game system package', () => {
   const UPDATE = '/api/admin/game-systems/brine-and-bellows';
 
-  it('ends, waiting for a connection and a statement waiting on a lock at the end included, at least five seconds before nginx stops waiting for the answer', () => {
+  it('ends, on its slowest path, at least two seconds before nginx stops waiting for the answer', () => {
     const proxy = proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), UPDATE));
-    expect(REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + REPLACING_LOCK_WAIT_MS + 5_000).toBeLessThanOrEqual(proxy);
+    // An update or a preview of a file: the file read and checked, the wait for a connection, the walk to its deadline
+    // (services/walkPace.ts, checked after each row) and a statement still waiting on a lock then. A restore and a
+    // removal read no file, and every preview reads in a transaction of the same time.
+    const slowest = PACKAGE_FILE_READ_MS + REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + REPLACING_LOCK_WAIT_MS;
+    expect(slowest + 2_000).toBeLessThanOrEqual(proxy);
     // The removal is sent to the update's address, and its counts are read in a transaction of the same time.
     for (const also of [`${UPDATE}/restore`, `${UPDATE}/removal`]) expect(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), also))).toBe(proxy);
   });

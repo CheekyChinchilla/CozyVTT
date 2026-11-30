@@ -579,7 +579,7 @@ describe('the Game Systems tab', () => {
   });
 
   it('shows the server\'s refusal when what is on the package cannot be counted', async () => {
-    adminService.gameSystemRemoval.mockRejectedValue(refusal(503, { error: 'Service Unavailable', message: 'Counting what is on this game system took longer than the server allows.' }));
+    adminService.gameSystemRemoval.mockRejectedValue(refusal(409, { error: 'Conflict', message: 'Counting what is on this game system took longer than the server allows.' }));
     renderTab();
     const row = await rowOf('Brine & Bellows');
     await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));

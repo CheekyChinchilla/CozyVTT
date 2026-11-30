@@ -38,7 +38,6 @@ import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import { writeAdminLog } from '../services/systemLog';
 import { broadcastToCampaign } from '../websocket/utils';
 import type { CampaignSettingsUpdatedBroadcast } from './campaigns';
-import { errorCode } from '../utils/errors';
 import logger from '../utils/logger';
 
 const router = Router();
@@ -56,6 +55,10 @@ const UPDATE_REFUSED: Record<UpdateRefusal, string> = {
   retiredFull: 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.',
 };
 const TIMED_OUT = { error: 'Conflict', message: 'Bringing the characters and character templates on this game system to this version took longer than the server allows. Nothing was changed.' } as const;
+/** What a preview of an update or a restore answers when working out what it would change runs past its time. */
+const PREVIEW_TIMED_OUT = { error: 'Conflict', message: 'Working out what this would change for the characters and character templates on this game system took longer than the server allows. Nothing was changed.' } as const;
+/** What the removal's preview answers when counting what is on the package runs past its time. */
+const REMOVAL_PREVIEW_TIMED_OUT = { error: 'Conflict', message: 'Counting what is on this game system took longer than the server allows.' } as const;
 /** What a restore answers when there is nothing to restore, by why (services/installedGameSystems.ts). */
 const RESTORE_REFUSED: Record<RestoreRefusal['kind'], { error: string; message: string }> = {
   noPrevious: { error: 'Conflict', message: 'This game system has no earlier version to restore. Nothing was changed.' },
@@ -285,6 +288,7 @@ router.post('/game-systems/preview', ...takesPackage, async (req, res) => {
     const installed = await compareWithInstalled(file.accepted);
     // The reader lets no file name a system CozyVTT ships; a row that says otherwise is not offered for update.
     if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
+    if (installed === 'timedOut') return res.status(409).json(PREVIEW_TIMED_OUT);
     return res.status(200).json({ ok: true, summary: { ...summaryOf(file.accepted), installed } });
   } catch (error) {
     return failed(res, 'Error previewing a game system package', 'Failed to read the package', error);
@@ -364,6 +368,7 @@ router.get('/game-systems/:id/restore', installedPackage, async (req, res) => {
     const installed = await compareWithInstalled(previous);
     if (installed === null) return res.status(404).json(NOT_FOUND);
     if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
+    if (installed === 'timedOut') return res.status(409).json(PREVIEW_TIMED_OUT);
     return res.status(200).json({ summary: { ...summaryOf(previous), installed } });
   } catch (error) {
     return failed(res, 'Error previewing a game system restore', 'Failed to read the earlier version', error);
@@ -504,9 +509,9 @@ router.get('/game-systems/:id/removal', installedPackage, async (req, res) => {
     if (id === null) return res.status(404).json(NOT_FOUND);
     const preview = await previewRemoval(id);
     if (preview === null) return res.status(404).json(NOT_FOUND);
+    if (preview === 'timedOut') return res.status(409).json(REMOVAL_PREVIEW_TIMED_OUT);
     return res.status(200).json(preview);
   } catch (error) {
-    if (errorCode(error) === 'P2028') return res.status(503).json({ error: 'Service Unavailable', message: 'Counting what is on this game system took longer than the server allows.' });
     return failed(res, 'Error counting what is on a game system', 'Failed to count what is on the game system', error);
   }
 });

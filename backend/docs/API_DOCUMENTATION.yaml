@@ -12510,7 +12510,14 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: The file's id is that of a system CozyVTT ships. The reader refuses such a file, so this is not expected.
+          description: >-
+            Working out what the file would change for the sheets on the
+            installed package ran past the 40 seconds a change is given
+            ("Working out what this would change for the characters and
+            character templates on this game system took longer than the
+            server allows. Nothing was changed."); or the file's id is that
+            of a system CozyVTT ships, which the reader refuses, so that is
+            not expected.
           content:
             application/json:
               schema:
@@ -12962,14 +12969,18 @@ paths:
                 error: Not Found
                 message: Game system not found
         '409':
-          description: The system is one CozyVTT ships.
+          description: >-
+            Counting ran past the 40 seconds it is given ("Counting what is on
+            this game system took longer than the server allows."), or the
+            system is one CozyVTT ships ("This game system is part of CozyVTT
+            and cannot be changed or removed.").
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Conflict
-                message: This game system is part of CozyVTT and cannot be changed or removed.
+                message: Counting what is on this game system took longer than the server allows.
         '500':
           description: Unexpected server error.
           content:
@@ -12979,15 +12990,6 @@ paths:
               example:
                 error: Internal Server Error
                 message: Failed to count what is on the game system
-        '503':
-          description: Counting ran past the 40 seconds it is given.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error: Service Unavailable
-                message: Counting what is on this game system took longer than the server allows.
 
   /api/admin/game-systems/{id}/restore:
     parameters:
@@ -13047,8 +13049,12 @@ paths:
             earlier version to restore. Nothing was changed."), the one kept
             cannot be read ("The earlier version kept for this game system
             cannot be read, so it cannot be restored. Nothing was changed."),
-            or the system is one CozyVTT ships ("This game system is part of
-            CozyVTT and cannot be changed or removed.").
+            working out what restoring it would change ran past its 40
+            seconds ("Working out what this would change for the characters
+            and character templates on this game system took longer than the
+            server allows. Nothing was changed."), or the system is one
+            CozyVTT ships ("This game system is part of CozyVTT and cannot
+            be changed or removed.").
           content:
             application/json:
               schema:
