@@ -111,6 +111,23 @@ const IMPORT_TRANSACTION_TIMEOUT_MS = 5 * 60 * 1000;
 export const IMPORT_FAILED_MESSAGE =
   'The campaign could not be saved, so nothing was imported. The server log has the details.';
 
+/** What an import answers when its campaign's package was updated or disabled while it was being written. */
+export const IMPORT_SYSTEM_CHANGED_MESSAGE =
+  "The campaign's game system was updated or disabled while the campaign was being imported, so nothing was imported. Try again.";
+
+/**
+ * An administrator updated or disabled the campaign's package while the
+ * import was being written, and nothing of it was kept. The route answers
+ * it as a save on a package replaced meanwhile is answered (409,
+ * GAME_SYSTEM_CHANGED).
+ */
+export class CampaignSystemChangedError extends Error {
+  constructor() {
+    super(IMPORT_SYSTEM_CHANGED_MESSAGE);
+    this.name = 'CampaignSystemChangedError';
+  }
+}
+
 /**
  * The import failed for a reason the archive did not cause, such as a
  * database or disk error, and nothing of it was kept.
@@ -878,7 +895,7 @@ export async function importCampaign(
             },
           });
           // The package the creatures below are checked by is the one its row holds until this commits.
-          if (system.package) await holdToLoadedPackage(tx, system.package.entry);
+          if (system.package) await holdToLoadedPackage(tx, system.package.entry, { enabled: true });
           await tx.campaignMembership.create({
             data: { id: randomUUID(), userId: importingUserId, campaignId: newCampaignId, role: 'GM' },
           });
@@ -994,9 +1011,7 @@ export async function importCampaign(
       // Nothing was written. A problem with the archive is said in words;
       // anything else is the server's, and its detail is for the log.
       if (error instanceof ArchiveRefusedError) throw error;
-      if (error instanceof GameSystemChanged) {
-        throw new ArchiveRefusedError(`The game system "${gameSystem ?? ''}" was updated while the campaign was being imported, so nothing was imported. Try again.`);
-      }
+      if (error instanceof GameSystemChanged) throw new CampaignSystemChangedError();
       // A system of the archive's whose row went between the check and the write.
       if (namesUnknownGameSystem(error)) {
         throw new ArchiveRefusedError('The archive names a game system that is not installed on this server, so nothing was imported.');

@@ -93,14 +93,16 @@ export class GameSystemChanged extends Error {}
  * GM-only parts kept or dropped, by the package the update replaced. The
  * write holds the row from being changed until it commits, so the checksum
  * read after it is the one the sheet lives under. Nothing is asked for a
- * system that is no package.
+ * system that is no package. With `enabled`, a row disabled meanwhile
+ * throws too, for a write that may name only an enabled package.
  */
-export async function holdToLoadedPackage(tx: Prisma.TransactionClient, entry: SystemEntry): Promise<void> {
+export async function holdToLoadedPackage(tx: Prisma.TransactionClient, entry: SystemEntry, options: { enabled?: boolean } = {}): Promise<void> {
   if (entry.kind !== 'package') return;
   const held = heldPackage(entry.id);
-  const row = await tx.installedGameSystem.findUnique({ where: { id: entry.id }, select: { checksum: true } });
+  const row = await tx.installedGameSystem.findUnique({ where: { id: entry.id }, select: { checksum: true, enabled: true } });
   // The registry may have loaded the row again meanwhile; the same package then has the same checksum.
   if (row === null || held === undefined || held.entry.checksum !== entry.checksum || row.checksum !== held.rowChecksum) {
     throw new GameSystemChanged();
   }
+  if (options.enabled === true && !row.enabled) throw new GameSystemChanged();
 }

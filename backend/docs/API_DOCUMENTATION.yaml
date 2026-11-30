@@ -10719,7 +10719,8 @@ paths:
         fixed row it no longer has is written into the `notes`, and past
         them into `traits`, under the labels of the archive's file, or by
         their stored keys without one; with none kept, all are written so
-        and the label goes. A
+        and the label goes. An administrator's update or disabling of the
+        package while the import is written answers 409. A
         package not installed, or disabled, refuses the import with 400 and
         writes nothing (`This campaign is for the game system package
         "harbour-tales", version 1.0.0, which is not installed on this
@@ -10865,6 +10866,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: >-
+            The campaign's game system package was updated or disabled by an
+            administrator while the import was being written, answered as a
+            save on a package replaced meanwhile is (`code`
+            `GAME_SYSTEM_CHANGED`). Nothing is kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                code: GAME_SYSTEM_CHANGED
+                message: "The campaign's game system was updated or disabled while the campaign was being imported, so nothing was imported. Try again."
         '500':
           description: >-
             The import failed for a reason of the server's own, such as a

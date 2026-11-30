@@ -17,7 +17,8 @@ import { issueMessages } from '../validators/issueMessages';
 import { saveVibeSettings, vibeAudioRefusal } from '../services/vibeSave';
 import { prepareCampaignExport, ExportTooLargeError, type PreparedExport } from '../services/campaignExporter';
 import { CAMPAIGN_ARCHIVE_MAX_BYTES, megabytes } from '../utils/campaignArchiveSize';
-import { previewCampaignImport, importCampaign, importTempDirectory, packageFileOfArchive, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
+import { previewCampaignImport, importCampaign, importTempDirectory, packageFileOfArchive, CampaignSystemChangedError, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
+import { GAME_SYSTEM_CHANGED } from '../services/gameSystemAccess';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { ArchiveRefusedError } from '../utils/archive';
 import { CreateCampaignSchema, UpdateCampaignSchema, TransferGMSchema, CampaignInviteSchema, VibeSettingsSchema, DeleteCampaignSchema } from '../validators/campaigns';
@@ -2444,6 +2445,9 @@ router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportL
       if (error instanceof ArchiveRefusedError) {
         logger.warn('Campaign import refused', { error: error.message, userId: req.session?.userId });
         return { status: 400, body: { error: 'Import Failed', message: error.message } };
+      }
+      if (error instanceof CampaignSystemChangedError) {
+        return { status: 409, body: { error: 'Conflict', code: GAME_SYSTEM_CHANGED.code, message: error.message } };
       }
       // Nothing was kept (the importer undoes a failed import), and the
       // detail of the server's own failure is for the log, not the caller.

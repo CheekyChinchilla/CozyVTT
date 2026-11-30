@@ -27,7 +27,7 @@ process.env.UPLOAD_DIR = UPLOAD_DIR;
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { installPackage, packageOf, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { installPackage, packageOf, storePackageRow, uninstallPackage, type PackageFile } from '../../__tests__/helpers/installedPackage';
 import { claimUnpackedSize, readZip, repeatedBytes, writeManyEntryZip, writeZip } from '../../__tests__/helpers/zipFixtures';
 import { prepareCampaignExport } from '../../services/campaignExporter';
 import { PACKAGE_MAX_BYTES } from '../../validators/game-systems/sheetLimits';
@@ -138,6 +138,30 @@ describe('POST /api/campaigns/import of a campaign on a package this server does
       message: `This campaign is for the game system package "${PACKAGE}", version 1.0.0, which is not installed on this server or is disabled, so nothing was imported. ` +
         'An administrator can install it from this archive in the Admin Panel\'s Game Systems tab, or enable it there.',
     });
+    expect(await prisma.campaign.count({ where: { ownerId: gmId } })).toBe(before);
+    expect(tempFiles()).toEqual([]);
+  });
+});
+
+describe('POST /api/campaigns/import while an administrator changes the package', () => {
+  const CHANGED = {
+    error: 'Conflict',
+    code: 'GAME_SYSTEM_CHANGED',
+    message: 'The campaign\'s game system was updated or disabled while the campaign was being imported, so nothing was imported. Try again.',
+  };
+  beforeEach(async () => { await installPackage(PACKAGE); });
+  afterAll(async () => { await uninstallPackage(PACKAGE); });
+
+  // The row is written as the administrator's change commits; the server has not loaded it yet.
+  it.each([
+    ['disabled', { enabled: false }],
+    ['updated', { change: (pkg: PackageFile) => { pkg.description = 'A copy changed meanwhile.'; } }],
+  ])('answers 409 when the package was %s meanwhile, and keeps nothing', async (_what, change) => {
+    await storePackageRow(PACKAGE, change);
+    const before = await prisma.campaign.count({ where: { ownerId: gmId } });
+    const res = await gm.post('/api/campaigns/import').attach('file', archive);
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual(CHANGED);
     expect(await prisma.campaign.count({ where: { ownerId: gmId } })).toBe(before);
     expect(tempFiles()).toEqual([]);
   });
