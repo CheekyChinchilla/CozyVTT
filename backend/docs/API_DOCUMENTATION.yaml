@@ -12515,7 +12515,8 @@ paths:
             installed package ran past the 40 seconds a change is given
             ("Working out what this would change for the characters and
             character templates on this game system took longer than the
-            server allows. Nothing was changed."); or the file's id is that
+            server allows. Nothing was changed.", with `heaviestAccounts`,
+            GameSystemHeavyAccount); or the file's id is that
             of a system CozyVTT ships, which the reader refuses, so that is
             not expected.
           content:
@@ -12888,6 +12889,12 @@ paths:
                     type: string
                   counts:
                     $ref: '#/components/schemas/GameSystemRemovalCounts'
+                  heaviestAccounts:
+                    type: array
+                    maxItems: 10
+                    description: Sent with the conversion's timeout alone, when they could be counted.
+                    items:
+                      $ref: '#/components/schemas/GameSystemHeavyAccount'
               example:
                 error: Conflict
                 message: This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.
@@ -12977,7 +12984,8 @@ paths:
         '409':
           description: >-
             Counting ran past the 40 seconds it is given ("Counting what is on
-            this game system took longer than the server allows."), or the
+            this game system took longer than the server allows.", with
+            `heaviestAccounts`, GameSystemHeavyAccount), or the
             system is one CozyVTT ships ("This game system is part of CozyVTT
             and cannot be changed or removed.").
           content:
@@ -16168,6 +16176,26 @@ components:
         creatures:
           type: integer
 
+    GameSystemHeavyAccount:
+      type: object
+      description: >-
+        An account holding characters or character templates on a package,
+        as an update, restore, removal or preview that ran out of time names
+        it in `heaviestAccounts` (up to 10, the largest first; left out when
+        they could not be counted within 2.5 seconds).
+      required: [displayName, email, sheets, bytes]
+      properties:
+        displayName:
+          type: string
+        email:
+          type: string
+        sheets:
+          type: integer
+          description: Its characters on the package and the templates it made on it.
+        bytes:
+          type: integer
+          description: Their stored size, as the database keeps them.
+
     GameSystemRemovalCounts:
       type: object
       description: >-
@@ -16646,6 +16674,12 @@ components:
                 allOf:
                   - $ref: '#/components/schemas/GameSystemRetiredValueCounts'
                 nullable: true
+              heaviestAccounts:
+                type: array
+                maxItems: 10
+                description: Sent with the timeout alone, when they could be counted.
+                items:
+                  $ref: '#/components/schemas/GameSystemHeavyAccount'
               creaturePlaces:
                 type: array
                 maxItems: 20

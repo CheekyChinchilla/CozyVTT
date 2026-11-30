@@ -581,6 +581,20 @@ describe('the Game Systems tab', () => {
     expect(within(dialog).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
   });
 
+  it('names the accounts that hold the most when counting runs out of time, and says what to do', async () => {
+    adminService.gameSystemRemoval.mockRejectedValue(refusal(409, {
+      error: 'Conflict', message: 'Counting what is on this game system took longer than the server allows.',
+      heaviestAccounts: [{ displayName: 'Ines', email: 'ines@example.test', sheets: 1000, bytes: 650 * 1024 * 1024 }, { displayName: 'Odd', email: 7 }],
+    }));
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const alert = await within(row).findByRole('alert');
+    expect(alert).toHaveTextContent('These accounts hold the most on this game system. Ask them to trim or delete characters and templates they no longer need, or delete an account in the Users tab, then try again.');
+    const listed = within(within(alert).getByRole('list', { name: 'Accounts that hold the most on this game system' })).getAllByRole('listitem').map((item) => item.textContent);
+    expect(listed).toEqual(['Ines (ines@example.test): 1,000 sheets, 650 MB']);
+  });
+
   it('shows the server\'s refusal when what is on the package cannot be counted', async () => {
     adminService.gameSystemRemoval.mockRejectedValue(refusal(409, { error: 'Conflict', message: 'Counting what is on this game system took longer than the server allows.' }));
     renderTab();

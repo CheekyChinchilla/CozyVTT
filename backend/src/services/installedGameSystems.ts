@@ -707,6 +707,58 @@ export const REPLACING_LOCK_WAIT_MS = 5_000;
  */
 export const PACKAGE_FILE_READ_MS = 5_000;
 
+/**
+ * The transaction of the count of who holds the most on a package
+ * (heaviestAccountsOn), after a change ran out of time and before its answer
+ * is sent: a short wait for a connection, and its one statement ended by the
+ * database at HEAVIEST_ACCOUNTS_QUERY_MS.
+ */
+export const HEAVIEST_ACCOUNTS_QUERY_MS = 2_000;
+export const HEAVIEST_ACCOUNTS_TRANSACTION = { maxWait: 500, timeout: HEAVIEST_ACCOUNTS_QUERY_MS + 500 } as const;
+
+/** How many accounts a timeout's answer names. */
+export const HEAVIEST_ACCOUNTS_LISTED = 10;
+
+/** An account holding characters or character templates on a package: how many, and their stored size in bytes. */
+export interface HeavyAccount {
+  displayName: string;
+  email: string;
+  sheets: number;
+  bytes: number;
+}
+
+/**
+ * The accounts that hold the most on the package `id`, by the stored size of
+ * their characters and the templates they made, the largest first: whom an
+ * administrator can ask to trim or delete sheets when a change to the
+ * package runs out of time. One query, in a transaction of its own given
+ * HEAVIEST_ACCOUNTS_QUERY_MS; null when it cannot be answered in that time.
+ * For the administrator's routes alone: it names accounts by their email.
+ */
+export async function heaviestAccountsOn(id: string): Promise<HeavyAccount[] | null> {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${HEAVIEST_ACCOUNTS_QUERY_MS}ms'`);
+      const rows = await tx.$queryRaw<{ displayName: string; email: string; sheets: bigint; bytes: bigint }[]>`
+        SELECT u."displayName", u."email", SUM(held.sheets)::bigint AS sheets, SUM(held.bytes)::bigint AS bytes
+        FROM (
+          SELECT "userId" AS owner, COUNT(*) AS sheets, COALESCE(SUM(pg_column_size("data")), 0) AS bytes
+            FROM "Character" WHERE "gameSystem" = ${id} GROUP BY "userId"
+          UNION ALL
+          SELECT "createdById" AS owner, COUNT(*) AS sheets, COALESCE(SUM(pg_column_size("data")), 0) AS bytes
+            FROM "CharacterTemplate" WHERE "gameSystem" = ${id} AND "createdById" IS NOT NULL GROUP BY "createdById"
+        ) AS held
+        JOIN "User" u ON u."id" = held.owner
+        GROUP BY u."id", u."displayName", u."email"
+        ORDER BY bytes DESC, u."id"
+        LIMIT ${HEAVIEST_ACCOUNTS_LISTED}`;
+      return rows.map((row) => ({ displayName: row.displayName, email: row.email, sheets: Number(row.sheets), bytes: Number(row.bytes) }));
+    }, HEAVIEST_ACCOUNTS_TRANSACTION);
+  } catch {
+    return null;
+  }
+}
+
 /** Bounds every lock wait of the transaction `tx` to REPLACING_LOCK_WAIT_MS, for the rest of it. */
 async function boundLockWaits(tx: Db): Promise<void> {
   await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${REPLACING_LOCK_WAIT_MS}ms'`);

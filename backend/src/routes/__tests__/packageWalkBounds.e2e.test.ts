@@ -27,6 +27,7 @@ const users: string[] = [];
 const systems: string[] = [];
 let admin: ReturnType<typeof request.agent>;
 let ownerId = '';
+let ownerEmail = '';
 
 const send = (method: 'post' | 'put', url: string, bytes: Buffer): request.Test =>
   admin[method](url).attach('file', bytes, { filename: 'package.json', contentType: 'application/json' });
@@ -61,6 +62,7 @@ beforeAll(async () => {
   const owner = await createTestUser({ displayName: 'Walk owner' });
   users.push(adminUser.id, owner.id);
   ownerId = owner.id;
+  ownerEmail = owner.email;
   admin = request.agent(app);
   expect((await admin.post('/api/auth/login').send({ email: adminUser.email, password: TEST_PASSWORD })).status).toBe(200);
 });
@@ -85,7 +87,9 @@ describe('a walk past its time', () => {
     // Every walk's time has already run out when it starts.
     const deadline = jest.spyOn(walkPace, 'walkDeadline').mockImplementation(() => Date.now() - 1);
     try {
-      const preview = { error: 'Conflict', message: 'Working out what this would change for the characters and character templates on this game system took longer than the server allows. Nothing was changed.' };
+      // Who holds the most on the package, so the administrator knows whom to ask.
+      const heaviestAccounts = [{ displayName: 'Walk owner', email: ownerEmail, sheets: SHEETS, bytes: expect.any(Number) }];
+      const preview = { error: 'Conflict', message: 'Working out what this would change for the characters and character templates on this game system took longer than the server allows. Nothing was changed.', heaviestAccounts };
       const answers = [
         await send('post', `${ROOT}/preview`, file(id, '3.0.0')),
         await admin.get(`${ROOT}/${id}/restore`),
@@ -97,10 +101,10 @@ describe('a walk past its time', () => {
       expect(answers).toEqual([
         { status: 409, body: preview },
         { status: 409, body: preview },
-        { status: 409, body: { error: 'Conflict', message: 'Counting what is on this game system took longer than the server allows.' } },
-        { status: 409, body: expect.objectContaining({ error: 'Conflict', message: expect.stringMatching(/^Bringing the characters .* took longer than the server allows\. Nothing was changed\.$/) }) },
-        { status: 409, body: expect.objectContaining({ error: 'Conflict', message: expect.stringMatching(/^Bringing the characters .* took longer than the server allows\. Nothing was changed\.$/) }) },
-        { status: 409, body: expect.objectContaining({ error: 'Conflict', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' }) },
+        { status: 409, body: { error: 'Conflict', message: 'Counting what is on this game system took longer than the server allows.', heaviestAccounts } },
+        { status: 409, body: expect.objectContaining({ error: 'Conflict', message: expect.stringMatching(/^Bringing the characters .* took longer than the server allows\. Nothing was changed\.$/), heaviestAccounts }) },
+        { status: 409, body: expect.objectContaining({ error: 'Conflict', message: expect.stringMatching(/^Bringing the characters .* took longer than the server allows\. Nothing was changed\.$/), heaviestAccounts }) },
+        { status: 409, body: expect.objectContaining({ error: 'Conflict', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.', heaviestAccounts }) },
       ]);
     } finally {
       deadline.mockRestore();

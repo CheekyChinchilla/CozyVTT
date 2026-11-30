@@ -1359,18 +1359,19 @@ describe('a change the database gives no more time', () => {
     await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; }));
     const before = await stored(id);
     const timedOut = () => Object.assign(new Error('Transaction API error: Transaction already closed'), { code: 'P2028', meta: {} });
-    const tooLong = { error: 'Conflict', message: 'Bringing the characters and character templates on this game system to this version took longer than the server allows. Nothing was changed.' };
-    const calls: [string, () => request.Test, object][] = [
-      ['update', () => send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.2.0'; })), tooLong],
-      ['restore', () => admin.post(`${ROOT}/${id}/restore`), tooLong],
-      ['disable', () => admin.patch(`${ROOT}/${id}`).send({ enabled: false }), busy],
-      ['removal', () => admin.delete(`${ROOT}/${id}`), busy],
+    // Nothing is on the package, so the timeout names no account; counting them is a second transaction.
+    const tooLong = { error: 'Conflict', message: 'Bringing the characters and character templates on this game system to this version took longer than the server allows. Nothing was changed.', heaviestAccounts: [] };
+    const calls: [string, () => request.Test, object, number][] = [
+      ['update', () => send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.2.0'; })), tooLong, 2],
+      ['restore', () => admin.post(`${ROOT}/${id}/restore`), tooLong, 2],
+      ['disable', () => admin.patch(`${ROOT}/${id}`).send({ enabled: false }), busy, 1],
+      ['removal', () => admin.delete(`${ROOT}/${id}`), busy, 1],
     ];
-    for (const [name, call, answer] of calls) {
+    for (const [name, call, answer, transactions] of calls) {
       const transaction = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(timedOut());
       try {
         const res = await call();
-        expect(transaction).toHaveBeenCalledTimes(1);
+        expect({ name, transactions: transaction.mock.calls.length }).toEqual({ name, transactions });
         expect({ name, status: res.status, body: res.body }).toEqual({ name, status: 409, body: answer });
       } finally {
         transaction.mockRestore();

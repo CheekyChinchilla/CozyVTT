@@ -240,3 +240,16 @@ export interface PackageRemoved {
   message: string;
   counts: RemovalCounts;
 }
+
+/**
+ * An account holding characters or character templates on a package, as a
+ * change or preview that ran out of time names it (`heaviestAccounts`, the
+ * server's HeavyAccount in services/installedGameSystems.ts): its display
+ * name and email, how many sheets, and their stored size in bytes.
+ */
+export interface HeavyAccount {
+  displayName: string;
+  email: string;
+  sheets: number;
+  bytes: number;
+}

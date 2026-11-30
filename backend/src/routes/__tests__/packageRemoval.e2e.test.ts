@@ -451,7 +451,11 @@ describe('a removal that cannot finish changes nothing, and says so', () => {
     try {
       const res = await remove(at.system, { confirmId: at.system });
       expect({ status: res.status, body: res.body }).toEqual({
-        status: 409, body: { error: 'Conflict', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' },
+        status: 409,
+        body: {
+          error: 'Conflict', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.',
+          heaviestAccounts: [expect.objectContaining({ displayName: 'Removal owner', sheets: 2 }), expect.objectContaining({ displayName: 'Removal GM', sheets: 1 })],
+        },
       });
     } finally {
       transaction.mockRestore();

@@ -6,7 +6,7 @@
  */
 
 import { AlertCircle } from 'lucide-react';
-import type { CreaturePlace, GameSystemCounts, OverLimitSheet, RetiredValueCounts } from '@/types/adminGameSystems';
+import type { CreaturePlace, GameSystemCounts, HeavyAccount, OverLimitSheet, RetiredValueCounts } from '@/types/adminGameSystems';
 import type { CreaturesOnSystem, GameSystemRefusal } from './answers';
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
@@ -99,6 +99,27 @@ export function CreaturePlaces({ places, total }: { places: CreaturePlace[]; tot
   );
 }
 
+/** A stored size in plain words. */
+function sizeText(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString()} KB`;
+}
+
+/** Who holds the most on the package, from a change or a preview that ran out of time, and what the administrator can do. Every text is shown as text. */
+export function HeaviestAccounts({ accounts }: { accounts: HeavyAccount[] }) {
+  if (accounts.length === 0) return null;
+  return (
+    <div className="space-y-1">
+      <p>These accounts hold the most on this game system. Ask them to trim or delete characters and templates they no longer need, or delete an account in the Users tab, then try again.</p>
+      <ul aria-label="Accounts that hold the most on this game system" className="list-disc pl-5 space-y-0.5 wrap-anywhere">
+        {accounts.map((account) => (
+          <li key={account.email}>{`${account.displayName} (${account.email}): ${count(account.sheets, 'sheet', 'sheets')}, ${sizeText(account.bytes)}`}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {
   return (
     <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-xs space-y-2 wrap-anywhere">
@@ -121,6 +142,7 @@ export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {
           <OverLimitSheets counts={refusal.retiredValues} />
         </>
       )}
+      <HeaviestAccounts accounts={refusal.heaviestAccounts} />
       {refusal.removal !== null && (
         <ul className="list-disc pl-5 space-y-0.5">
           {removalSentences(refusal.removal).map((sentence) => <li key={sentence}>{sentence}</li>)}

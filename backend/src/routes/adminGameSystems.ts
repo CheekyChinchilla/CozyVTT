@@ -28,7 +28,7 @@ import {
 } from '../validators/installedGameSystems';
 import { packageTooLarge, type PackageIssue } from '../validators/systemPackage/read';
 import {
-  campaignsOn, compareWithInstalled, findGameSystem, importGameSystem, listGameSystems, previewRemoval, previousOf, readPackageFile, removeGameSystem,
+  campaignsOn, compareWithInstalled, findGameSystem, heaviestAccountsOn, importGameSystem, listGameSystems, previewRemoval, previousOf, readPackageFile, removeGameSystem,
   restoreGameSystem, setGameSystemEnabled, updateGameSystem, type AcceptedPackage, type PackageFileResult, type PackageVersion, type RestoreRefusal,
   type UpdateOutcome,
 } from '../services/installedGameSystems';
@@ -212,7 +212,7 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
     case 'busy':
       return res.status(409).json(BUSY);
     case 'timedOut':
-      return res.status(409).json(TIMED_OUT);
+      return timedOut(res, id, TIMED_OUT);
     case 'noPrevious':
     case 'previousUnreadable':
       return res.status(409).json(RESTORE_REFUSED[outcome.kind]);
@@ -253,6 +253,16 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
   }
 }
 
+/**
+ * A change or a preview that ran out of time, answered with who holds the
+ * most on the package (heaviestAccountsOn), so the administrator knows whom
+ * to ask; without them where that could not be counted in its time.
+ */
+async function timedOut(res: Response, id: string, answer: { error: string; message: string }): Promise<Response> {
+  const heaviestAccounts = await heaviestAccountsOn(id);
+  return res.status(409).json(heaviestAccounts === null ? answer : { ...answer, heaviestAccounts });
+}
+
 function failed(res: Response, what: string, message: string, error: unknown): Response {
   logger.error(what, { err: error });
   return res.status(500).json({ error: 'Internal Server Error', message });
@@ -288,7 +298,7 @@ router.post('/game-systems/preview', ...takesPackage, async (req, res) => {
     const installed = await compareWithInstalled(file.accepted);
     // The reader lets no file name a system CozyVTT ships; a row that says otherwise is not offered for update.
     if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
-    if (installed === 'timedOut') return res.status(409).json(PREVIEW_TIMED_OUT);
+    if (installed === 'timedOut') return await timedOut(res, file.accepted.definition.id, PREVIEW_TIMED_OUT);
     return res.status(200).json({ ok: true, summary: { ...summaryOf(file.accepted), installed } });
   } catch (error) {
     return failed(res, 'Error previewing a game system package', 'Failed to read the package', error);
@@ -368,7 +378,7 @@ router.get('/game-systems/:id/restore', installedPackage, async (req, res) => {
     const installed = await compareWithInstalled(previous);
     if (installed === null) return res.status(404).json(NOT_FOUND);
     if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
-    if (installed === 'timedOut') return res.status(409).json(PREVIEW_TIMED_OUT);
+    if (installed === 'timedOut') return await timedOut(res, id, PREVIEW_TIMED_OUT);
     return res.status(200).json({ summary: { ...summaryOf(previous), installed } });
   } catch (error) {
     return failed(res, 'Error previewing a game system restore', 'Failed to read the earlier version', error);
@@ -509,7 +519,7 @@ router.get('/game-systems/:id/removal', installedPackage, async (req, res) => {
     if (id === null) return res.status(404).json(NOT_FOUND);
     const preview = await previewRemoval(id);
     if (preview === null) return res.status(404).json(NOT_FOUND);
-    if (preview === 'timedOut') return res.status(409).json(REMOVAL_PREVIEW_TIMED_OUT);
+    if (preview === 'timedOut') return await timedOut(res, id, REMOVAL_PREVIEW_TIMED_OUT);
     return res.status(200).json(preview);
   } catch (error) {
     return failed(res, 'Error counting what is on a game system', 'Failed to count what is on the game system', error);
@@ -549,7 +559,7 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
     case 'inUse':
       return res.status(409).json({ error: 'Conflict', message: IN_USE, counts: outcome.counts });
     case 'timedOut':
-      return res.status(409).json(REMOVAL_TIMED_OUT);
+      return timedOut(res, id, REMOVAL_TIMED_OUT);
     case 'removed':
       await writeAdminLog(
         req.session.userId!,
