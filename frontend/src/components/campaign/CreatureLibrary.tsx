@@ -122,6 +122,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // package as none until the page holds its creatures.
   const creatureSystem = campaign?.gameSystem ?? null;
 
+
   // ── Search & filter state ──
   const [searchQuery, setSearchQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
@@ -136,6 +137,12 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
    * legitimately want to borrow a stat block as a starting point.
    */
   const [matchGameSystem, setMatchGameSystem] = useState(true);
+  // Challenge Rating is a 5E idea. A campaign on an installed game system
+  // that reads its creatures by its own stat block has none, so the filter
+  // is not offered there while the list is limited to that system; it is
+  // once the list holds every system's creatures, 5E ones among them. A
+  // rating chosen before the filter went away is not sent.
+  const offersCr = creatureModel(campaignSystem) !== 'package' || !matchGameSystem;
 
   // ── Data state ──
   const [creatures, setCreatures] = useState<CreatureTemplate[]>([]);
@@ -197,7 +204,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       const result = await api.listCreatures(campaign.id, {
         search: searchQuery || undefined,
         source: sourceFilter || undefined,
-        cr: crFilter || undefined,
+        cr: offersCr ? crFilter || undefined : undefined,
         // A campaign with no system set has nothing to match against, so it
         // always sees everything.
         gameSystem: matchGameSystem ? (campaignSystem ?? undefined) : undefined,
@@ -215,7 +222,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     } finally {
       setIsLoading(false);
     }
-  }, [campaign, campaignSystem, searchQuery, sourceFilter, crFilter, matchGameSystem, offset]);
+  }, [campaign, campaignSystem, searchQuery, sourceFilter, crFilter, offersCr, matchGameSystem, offset]);
 
   // Fetch on open and when filters change
   useEffect(() => {
@@ -239,7 +246,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     // never refetched the list. campaignSystem too: a package campaign's
     // system is known once the page holds the package.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- fetches on opening and on a filter change; typing searches through the debounce below
-  }, [isOpen, campaign?.id, sourceFilter, crFilter, matchGameSystem, campaignSystem]);
+  }, [isOpen, campaign?.id, sourceFilter, crFilter, offersCr, matchGameSystem, campaignSystem]);
 
   // Debounced search
   useEffect(() => {
@@ -497,16 +504,18 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                   <option key={f.value} value={f.value}>{f.label}</option>
                 ))}
               </select>
-              <select
-                value={crFilter}
-                onChange={(e) => setCrFilter(e.target.value)}
-                className="input-cozy text-xs w-20"
-              >
-                <option value="">All CR</option>
-                {CR_OPTIONS.map((cr) => (
-                  <option key={cr} value={cr}>CR {cr}</option>
-                ))}
-              </select>
+              {offersCr && (
+                <select
+                  value={crFilter}
+                  onChange={(e) => setCrFilter(e.target.value)}
+                  className="input-cozy text-xs w-20"
+                >
+                  <option value="">All CR</option>
+                  {CR_OPTIONS.map((cr) => (
+                    <option key={cr} value={cr}>CR {cr}</option>
+                  ))}
+                </select>
+              )}
             </div>
             {/* Only meaningful when the campaign has a system to match. */}
             {campaignSystem && (

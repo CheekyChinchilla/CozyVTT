@@ -29,6 +29,8 @@ import CreatureLibrary from '../CreatureLibrary';
 
 /** The `gameSystem` each list load sent. */
 const sentSystems = () => api.listCreatures.mock.calls.map((call) => (call[1] as { gameSystem?: string }).gameSystem);
+/** The `cr` each list load sent. */
+const sentRatings = () => api.listCreatures.mock.calls.map((call) => (call[1] as { cr?: string }).cr);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -67,5 +69,25 @@ describe('the Creature Library in a package campaign', () => {
     expect(sentSystems()).toEqual([undefined]);
     await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
     expect(screen.queryByRole('combobox', { name: 'Game system filter' })).toBeNull();
+  });
+
+  it('offers no Challenge Rating filter while the list is limited to the package, and does once it lists every system', async () => {
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    await waitFor(() => expect(api.listCreatures).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    expect(screen.queryByRole('option', { name: 'All CR' })).toBeNull();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Game system filter' }), 'all');
+    expect(screen.getByRole('option', { name: 'All CR' })).toBeInTheDocument();
+  });
+
+  it('sends no rating chosen while the filter was on, once it is gone', async () => {
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    await waitFor(() => expect(api.listCreatures).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Game system filter' }), 'all');
+    await userEvent.selectOptions(screen.getByRole('option', { name: 'All CR' }).closest('select') as HTMLSelectElement, '1');
+    await waitFor(() => expect(sentRatings().at(-1)).toBe('1'));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Game system filter' }), 'campaign');
+    await waitFor(() => expect(sentRatings().at(-1)).toBeUndefined());
   });
 });
