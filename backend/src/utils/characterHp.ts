@@ -17,6 +17,7 @@
  */
 
 import type { SystemRules } from './rules/systemRules';
+import { currentOrMaximum } from './rules/hitPoints';
 
 /** The part of a system's rules hit points are read by. */
 export type HitPointRules = Pick<SystemRules, 'hitPoints' | 'hitPointMaximum'>;
@@ -65,8 +66,9 @@ function record(value: unknown): Record<string, unknown> | null {
  * Returns null unless the maximum is a positive number, which is what tells a
  * sheet that has HP from one that simply has the field present: an unfilled
  * sheet stores zero, and a bar drawn against a maximum of zero is meaningless.
- * `current` falls back to full, and temporary hit points to none, as they do
- * when there is no block at all.
+ * `current` not written reads as full (currentOrMaximum, the rule the
+ * package sheet reads it by too), and temporary hit points as none, as they
+ * do when there is no block at all.
  */
 function readHp(hp: Record<string, unknown> | null, max: number | null, ignoreTemporary: boolean): CharacterHpInfo | null {
   // `!(max > 0)` and not `max <= 0`: the two differ on NaN, which fails
@@ -74,7 +76,7 @@ function readHp(hp: Record<string, unknown> | null, max: number | null, ignoreTe
   // return a bar with a NaN maximum.
   if (typeof max !== 'number' || !(max > 0)) return null;
   return {
-    current: typeof hp?.current === 'number' ? hp.current : max,
+    current: currentOrMaximum(hp?.current, max),
     max,
     temp: !ignoreTemporary && typeof hp?.temporary === 'number' ? hp.temporary : 0,
   };

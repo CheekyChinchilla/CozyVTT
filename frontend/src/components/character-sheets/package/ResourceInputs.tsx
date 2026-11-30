@@ -4,15 +4,18 @@
  * each a whole number from 0 up. Its current value always; its maximum only
  * where the package gives none, and otherwise the package's number, or what
  * its formula comes to, read out beside the current value; its temporary
- * points where it has them. The shared bar shows how much is left.
+ * points where it has them. The shared bar shows how much is left. A current
+ * value nothing is written in shows as the maximum (currentOrMaximum), and
+ * stays unwritten until it is changed.
  */
 
 import React from 'react';
 import type { PackageResourceField, PackageResourceSection } from '@/utils/rules/packageDefinition';
 import { PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, packageResourceStores } from '@/utils/rules/packageSheet';
+import { currentOrMaximum } from '@/utils/rules/hitPoints';
 import { ResourceBar } from '../ResourceBar';
 import { PackageNumberInput } from './PackageNumberInput';
-import { numberText, ownKeys, storedNumber } from './sheetValues';
+import { numberText, ownKeys } from './sheetValues';
 import { withKey, type SheetEditing } from './sheetEdits';
 import { BOX } from './editorBoxes';
 
@@ -30,8 +33,8 @@ interface ResourceInputsProps {
 export const ResourceInputs: React.FC<ResourceInputsProps> = ({ resource, label, editing }) => {
   const stores = packageResourceStores(resource);
   const parts = ownKeys(editing.reading.stored.get(resource.id));
-  const current = storedNumber(parts.get('current'));
   const maximum = editing.reading.values.maximum(resource.id);
+  const current = currentOrMaximum(parts.get('current'), maximum);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-end gap-3">
@@ -40,7 +43,7 @@ export const ResourceInputs: React.FC<ResourceInputsProps> = ({ resource, label,
             <span aria-hidden="true" className="block text-xs text-stone-gray">{PART_WORDS[part]}</span>
             <PackageNumberInput
               aria-label={`${label}, ${part}`}
-              value={parts.get(part)}
+              value={part === 'current' ? current : parts.get(part)}
               bounds={PACKAGE_RESOURCE_NUMBER}
               onChange={(next) => editing.change(resource.id, (stored) => withKey(stored, part, next))}
               className={BOX}

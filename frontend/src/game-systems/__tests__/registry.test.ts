@@ -184,7 +184,7 @@ describe('what the entries import', () => {
   /** The registry's files and those outside its folder the entries and the store import, as text, by path. */
   const SOURCES = import.meta.glob<string>(
     ['/src/game-systems/*.{ts,tsx}', '/src/constants/gameContentNotices.ts', '/src/constants/sheetLimits.ts', '/src/types/gameSystem.ts', '/src/utils/rules/packageSheet.ts', '/src/utils/rules/packageCreatures.ts',
-      '/src/utils/rules/packageInitiative.ts', '/src/utils/rules/packageRetired.ts', '/src/utils/dice-parser.ts', '/src/utils/formula.ts'],
+      '/src/utils/rules/packageInitiative.ts', '/src/utils/rules/packageRetired.ts', '/src/utils/rules/hitPoints.ts', '/src/utils/dice-parser.ts', '/src/utils/formula.ts'],
     { query: '?raw', import: 'default', eager: true },
   );
   const text = (file: string): string => {
@@ -223,7 +223,8 @@ describe('what the entries import', () => {
       .toEqual(['./entry', './noSystem', '@/constants/sheetLimits', '@/utils/rules/packageCreatures', '@/utils/rules/packageRetired', '@/utils/rules/packageSheet']);
     expect(runtimeImports('constants/sheetLimits.ts')).toEqual([]);
     expect(runtimeImports('utils/rules/packageRetired.ts')).toEqual([]);
-    expect(runtimeImports('utils/rules/packageSheet.ts')).toEqual(['../formula']);
+    expect(runtimeImports('utils/rules/packageSheet.ts').sort()).toEqual(['../formula', './hitPoints']);
+    expect(runtimeImports('utils/rules/hitPoints.ts')).toEqual([]);
     expect(runtimeImports('utils/rules/packageCreatures.ts').sort()).toEqual(['./packageInitiative', './packageSheet']);
     expect(runtimeImports('utils/rules/packageInitiative.ts').sort()).toEqual(['../dice-parser', './packageSheet']);
     expect(runtimeImports('utils/dice-parser.ts')).toEqual([]);

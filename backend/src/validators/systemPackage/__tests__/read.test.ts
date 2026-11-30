@@ -140,6 +140,9 @@ describe('readSystemPackage', () => {
   it('keeps the checksum a package without creatures had before a package could describe them', () => {
     const pkg = exampleCopy();
     drop(pkg, 'creatures');
+    // The example's starting sheets as they were then.
+    put(pkg, 'presets.0.data', {});
+    put(pkg, 'presets.1.data', { calling: 'pilot', grit: 40, knack: 65, nerve: 55 });
     // The example's checksum before it gained its creatures.
     expect(accepted(bytesOf(pkg)).checksum).toBe('3cfe78335a20b3e25b129a368a12100091514c94fdca344194e85ad21f798e12');
   });

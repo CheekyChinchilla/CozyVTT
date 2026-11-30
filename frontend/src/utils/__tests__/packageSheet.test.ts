@@ -145,9 +145,10 @@ describe('buildPackageSheet', () => {
     expect(values({ grit: { valueOf: () => 41 } }).grit_half).toBeNull();
     expect(values({ grit: NaN }).grit_half).toBeNull();
     expect(values({ grit: Infinity }).grit_half).toBeNull();
-    expect(values({ strain: 4 }).spare).toBeNull();
-    expect(values({ strain: { current: '4' } }).spare).toBeNull();
-    expect(values({ strain: [4] }).spare).toBeNull();
+    // A resource's current value that holds no number reads as its maximum: Strain's 10 less 10, plus Stamina's 10.
+    expect(values({ strain: 4 }).spare).toBe(10);
+    expect(values({ strain: { current: '4' } }).spare).toBe(10);
+    expect(values({ strain: [4] }).spare).toBe(10);
     expect(values({ trades: [] }).best_trade).toBeNull();
     expect(values({ trades: { caulk: { value: '30' }, rig: { value: 55 } } }).best_trade).toBeNull();
     expect(values({ trades: { caulk: { value: 30 }, rig: { value: 55, practised: 1 } } }).practised_rig).toBeNull();
@@ -785,6 +786,52 @@ describe('buildPackageSheet', () => {
     });
   });
 
+  describe('a resource\'s current value that is not written', () => {
+    const made = built(game());
+
+    it('reads as its maximum: the package\'s number, what its formula comes to, or the one the sheet stores', () => {
+      expect(made.value('strain.current', {})).toBe(10);
+      expect(made.value('stamina.current', { grit: 41, knack: 65 })).toBe(10);
+      expect(made.value('luck.current', { luck: { maximum: 5 } })).toBe(5);
+      expect(made.placeholder('strain.current', {})).toBe(10);
+      expect(made.placeholder('stamina.current', { grit: 41, knack: 65, stamina: {} })).toBe(10);
+      // Strain's maximum less its current value, plus Stamina's maximum.
+      expect(made.compute({ grit: 41, knack: 65 }).get('spare')).toBe(10);
+    });
+
+    it('reads as nothing where there is no maximum either', () => {
+      expect(made.value('luck.current', {})).toBeNull();
+      expect(made.value('stamina.current', {})).toBeNull();
+    });
+
+    it('is read as written once it is, and a written value outside a resource\'s numbers reads as nothing', () => {
+      expect(made.value('strain.current', { strain: { current: 0 } })).toBe(0);
+      expect(made.value('strain.current', { strain: { current: -1 } })).toBeNull();
+      expect(made.value('strain.current', { strain: { current: 4.5 } })).toBeNull();
+    });
+
+    it('is worked out after the maximum it reads as, whatever order the package writes them in', () => {
+      const early = built(pkg([
+        group('stats', [number('grit'), computed('wounded', 'stamina.current < 5'), computed('left', 'stamina.current')]),
+        { id: 'stamina', type: 'resource', title: 'Stamina', max: { formula: 'floor(grit / 10)' } },
+      ]));
+      expect(early.order.indexOf('stamina.maximum')).toBeLessThan(early.order.indexOf('wounded'));
+      expect(early.order).not.toContain('stamina.current');
+      expect(Object.fromEntries(early.compute({ grit: 41 }))).toEqual({ 'stamina.maximum': 4, wounded: true, left: 4 });
+      expect(Object.fromEntries(early.compute({ grit: 41, stamina: { current: 1 } }))).toEqual({ 'stamina.maximum': 4, wounded: true, left: 1 });
+    });
+
+    it('is refused in its own maximum\'s formula, and in a circle of maximums', () => {
+      expect(refusals([{ id: 'strain', label: 'Strain', type: 'resource', max: { formula: 'strain.current + 1' } }])).toEqual([
+        [`${FIELD}.0.max.formula`, 'A maximum cannot read its own resource\'s current value, which reads as the maximum until one is written.'],
+      ]);
+      expect(refusals([
+        { id: 'a', label: 'A', type: 'resource', max: { formula: 'b.current' } },
+        { id: 'b', label: 'B', type: 'resource', max: { formula: 'a.current' } },
+      ])).toEqual([[`${FIELD}.0.max.formula`, 'These formulas read each other in a circle: a.maximum, b.current, b.maximum, a.current.']]);
+    });
+  });
+
   describe('a sheet worked out once', () => {
     const made = built(game());
 
@@ -848,7 +895,8 @@ describe('buildPackageSheet', () => {
       ) as Record<string, unknown>;
       expect(Object.fromEntries(made.compute(hostile))).toEqual(Object.fromEntries(made.compute({})));
       expect(made.placeholder('grit', hostile)).toBeNull();
-      expect(made.placeholder('strain.current', hostile)).toBeNull();
+      // Strain's current value is not written in its own keys, so it reads as Strain's maximum.
+      expect(made.placeholder('strain.current', hostile)).toBe(10);
       expect(made.rollTarget('trades', hostile, 'caulk')).toBeNull();
       expect(made.rollTarget('trades', hostile, 'constructor')).toBeNull();
     });
@@ -857,8 +905,9 @@ describe('buildPackageSheet', () => {
       const made = built(game());
       const inherited = Object.create({ grit: 41, knack: 65, strain: { current: 4 } }) as Record<string, unknown>;
       expect(made.compute(inherited).get('grit_half')).toBeNull();
+      // An inherited current value is none written: it reads as the maximum, 10 less 10, plus Stamina's 10.
       const block = Object.create({ current: 4 }) as Record<string, unknown>;
-      expect(made.compute({ ...sheet, strain: block }).get('spare')).toBeNull();
+      expect(made.compute({ ...sheet, strain: block }).get('spare')).toBe(10);
       const marked = Object.prototype as unknown as Record<string, unknown>;
       marked.grit = 41;
       marked.current = 4;
@@ -914,7 +963,8 @@ describe('buildPackageSheet', () => {
         expect(made.placeholder('grit', data)).toBeNull();
         expect(made.placeholder('edge', data, { table: 'tools', row: 'row-1' })).toBeNull();
       }
-      expect(made.compute({ ...sheet, strain: throwing }).get('spare')).toBeNull();
+      // A resource that cannot be read has no current value written, so it reads as its maximum.
+      expect(made.compute({ ...sheet, strain: throwing }).get('spare')).toBe(10);
       expect(made.rollTarget('tools', { ...sheet, tools: [throwing, proxy, null, 7] }, 'row-1')).toBeNull();
       expect(made.placeholder(7 as unknown as string, sheet)).toBeNull();
       expect(made.rollTarget(null as unknown as string, sheet)).toBeNull();

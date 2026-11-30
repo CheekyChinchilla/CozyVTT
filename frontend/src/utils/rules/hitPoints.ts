@@ -38,6 +38,21 @@ export interface HitPoints {
 }
 
 /**
+ * Current hit points, or the current value of any resource of a package's
+ * sheet: the number written, or the maximum where none is. A character made
+ * from a package's starting sheet has nothing written there until its first
+ * change, and so may a sheet stored before; each reads as full, by this one
+ * rule, in the hit point handlers, on the roster and the token's bar, and on
+ * the package's sheet, in its formulas and in its rolls. Nothing is written
+ * for it, so no stored sheet is rewritten.
+ */
+export function currentOrMaximum(written: unknown, maximum: number): number;
+export function currentOrMaximum(written: unknown, maximum: number | null): number | null;
+export function currentOrMaximum(written: unknown, maximum: number | null): number | null {
+  return typeof written === 'number' && Number.isFinite(written) ? written : maximum;
+}
+
+/**
  * `hp` after a change of `delta`: negative is damage, positive healing.
  * Current hit points stay between 0 and the maximum; temporary hit points
  * fall to 0 once spent.

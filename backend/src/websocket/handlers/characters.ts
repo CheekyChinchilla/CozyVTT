@@ -20,7 +20,7 @@ import type { FifthEditionCharacterData } from '../../validators/game-systems/fi
 import { withinCeiling } from '../shared';
 import { emitCharacterUpdated } from '../utils';
 import { characterInCampaign } from '../../utils/characterCampaign';
-import { applyHitPointChange, grantTemporaryHitPoints } from '../../utils/rules/hitPoints';
+import { applyHitPointChange, currentOrMaximum, grantTemporaryHitPoints } from '../../utils/rules/hitPoints';
 import type { SystemRules } from '../../utils/rules/systemRules';
 import { CharacterTemporaryHpSchema, TEMPORARY_HP_PAYLOAD_REFUSAL } from '../../validators/characters';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage } from '../../services/gameSystemAccess';
@@ -94,9 +94,9 @@ function applyHpDelta(rules: SystemRules, stored: unknown, delta: number): HpCha
   const max = maximumOf(rules, stored);
   if (!isSheet(stored) || max === null) return { error: 'Character does not have HP tracking' };
   // A package's resource may not be written yet: its maximum is the
-  // package's, and its current value is full until a change is made.
+  // package's, and its current value reads as full until a change is made.
   const block = hpBlockOf(stored, rule.field) ?? {};
-  const held = typeof block.current === 'number' ? block.current : max;
+  const held = currentOrMaximum(block.current, max);
   // A sheet with no temporary hit points has none to take damage first,
   // whatever its block holds under that name.
   const heldTemp = rule.temporary && typeof block.temporary === 'number' ? Math.max(0, block.temporary) : 0;
@@ -138,7 +138,7 @@ function takeTemporaryHp(rules: SystemRules, stored: unknown, temporary: number)
   if (!rule || !grant) return { error: 'Temporary hit points are not tracked for this game system' };
   const max = maximumOf(rules, stored);
   if (!isSheet(stored) || max === null) return { error: 'Character does not have HP tracking' };
-  const current = typeof block?.current === 'number' ? block.current : max;
+  const current = currentOrMaximum(block?.current, max);
   return { data: { ...stored, [rule.field]: { ...block, temporary: grant.take } }, hp: { current, max, temp: grant.take } };
 }
 

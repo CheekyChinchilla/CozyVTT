@@ -14,8 +14,9 @@
  * ---------------------------------------------------------------------------
  * The server works a sheet's values out by this file and the page shows them
  * by it, so the two cannot disagree. It imports the formula language
- * (../formula) and the package's type, by paths that are the same in both
- * projects, and nothing else. keepInStep.test.ts compares the two copies.
+ * (../formula), the package's type and the rule a current value is read by
+ * (./hitPoints), by paths that are the same in both projects, and nothing
+ * else. keepInStep.test.ts compares the two copies.
  *
  * A package's formulas and a sheet's values are both written by a stranger.
  * A name from either is looked up in a Map and nowhere else: the parts of
@@ -27,11 +28,15 @@
  *
  * A value a formula reads is the stored value when it is of the right kind
  * and within its field's bounds, and null otherwise; a formula over null
- * comes to null.
+ * comes to null. A resource's current value that holds no number reads as
+ * its maximum (currentOrMaximum in ./hitPoints, the rule the server's hit
+ * points read it by), so a formula reading it is worked out after that
+ * maximum.
  */
 
 import { FORMULA_WORDS, evaluateFormula, formulaMayBeText, formulaReferences, orderFormulas, parseFormula } from '../formula';
 import type { Formula, FormulaScope, FormulaTextSources, FormulaValue } from '../formula';
+import { currentOrMaximum } from './hitPoints';
 import type {
   PackageColumn, PackageField, PackageLookupRow, PackageResourceMax, PackageSection, PackageTableSection, SystemPackage,
 } from './packageDefinition';
@@ -308,6 +313,7 @@ const REASONS = {
   word: 'A formula reads and, or and not as words of its own, so no section, field, column, fixed row or lookup can have one as its id.',
   long: 'A name in this formula is longer than an id can be, so it names nothing.',
   itself: 'This formula reads its own value.',
+  ownCurrent: 'A maximum cannot read its own resource\'s current value, which reads as the maximum until one is written.',
   targetText: 'This formula can come to text, and a target is a number.',
   maximumText: 'This formula can come to text, and a maximum is a number.',
   unknown: (reference: string) => `"${reference}" names no part of the sheet.`,
@@ -498,14 +504,24 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
 
     if (names.length === 2) {
       if (part?.kind !== 'resource' || !part.reads.has(second)) return { ok: false, reason: REASONS.part(reference) };
-      // A part the sheet stores: the current value, temporary points, and a maximum the package does not give.
-      if (second !== 'maximum' || part.maximum === 'stored') {
-        return { ok: true, gmOnly: part.gmOnly, read: (sheet) => numberOrNull(mapOf(sheet, sheet.top.get(first))?.get(second), PACKAGE_RESOURCE_NUMBER) };
-      }
+      const stored = (sheet: Sheet, name: string): unknown => mapOf(sheet, sheet.top.get(first))?.get(name);
       const { fixed } = part;
-      return part.maximum === 'formula'
-        ? { ok: true, gmOnly: part.gmOnly, read: (sheet) => sheet.computed.get(reference) ?? null }
-        : { ok: true, gmOnly: part.gmOnly, read: () => fixed };
+      const maximumKey = `${first}.maximum`;
+      const maximum: (sheet: Sheet) => number | null = part.maximum === 'fixed'
+        ? () => fixed
+        : part.maximum === 'formula'
+          ? (sheet) => {
+            const value = sheet.computed.get(maximumKey);
+            return typeof value === 'number' ? value : null;
+          }
+          : (sheet) => numberOrNull(stored(sheet, 'maximum'), PACKAGE_RESOURCE_NUMBER);
+      const read: Read = second === 'maximum'
+        ? maximum
+        // The current value, as written, or the maximum where none is.
+        : second === 'current'
+          ? (sheet) => numberOrNull(currentOrMaximum(stored(sheet, 'current'), maximum(sheet)), PACKAGE_RESOURCE_NUMBER)
+          : (sheet) => numberOrNull(stored(sheet, second), PACKAGE_RESOURCE_NUMBER);
+      return { ok: true, gmOnly: part.gmOnly, read };
     }
 
     const column = names.length === 3 && part?.kind === 'table' && part.fixed && part.rows.has(second) ? part.columns.get(third) : undefined;
@@ -566,10 +582,25 @@ function build(definition: SystemPackage, limit: number): PackageSheetResult {
     keyed.set(each.key, each.formula);
     siteOf.set(each.key, each);
   }
+  // A current value nothing is written in reads as its maximum, so whatever
+  // reads it is worked out after a maximum a formula gives: it is ordered
+  // as a formula of its own that reads the maximum, and worked out by none.
+  for (const each of sites) {
+    if (each.kind !== 'maximum' || each.formula === null || keyed.has(`${each.owner}.current`)) continue;
+    if (each.readers.has(`${each.owner}.current`)) {
+      add(each.path, REASONS.ownCurrent);
+      continue;
+    }
+    const current = parseFormula(`${each.owner}.maximum`);
+    if (current.ok) keyed.set(`${each.owner}.current`, current.formula);
+  }
   const ordered = orderFormulas(keyed);
-  if (!ordered.ok) add(siteOf.get(ordered.cycle[0])?.path ?? [], circleReason(ordered.cycle));
+  if (!ordered.ok) {
+    const first = ordered.cycle.find((key) => siteOf.has(key));
+    add(siteOf.get(first ?? '')?.path ?? [], circleReason(ordered.cycle));
+  }
   if (issues.length > 0 || !ordered.ok) return { ok: false, issues };
-  const order: readonly string[] = Object.freeze([...ordered.order]);
+  const order: readonly string[] = Object.freeze(ordered.order.filter((key) => siteOf.has(key)));
 
   // ── What may come to text, and what reads what is the GM's ──
   const text = new Set<string>();

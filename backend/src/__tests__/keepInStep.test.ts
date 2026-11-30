@@ -1400,9 +1400,9 @@ describe('a game system package, as both projects describe it', () => {
     expect(read('frontend/src/utils/rules/packageSheet.ts')).toBe(read('backend/src/utils/rules/packageSheet.ts'));
   });
 
-  it('has that file import the formula language and the type alone, by paths both projects have', () => {
+  it('has that file import the formula language, the type and the rule a current value is read by alone, by paths both projects have', () => {
     const imports = [...read('backend/src/utils/rules/packageSheet.ts').matchAll(/^import\b[^;]*?from '([^']+)';/gms)].map((match) => match[1]);
-    expect([...new Set(imports)].sort()).toEqual(['../formula', './packageDefinition']);
+    expect([...new Set(imports)].sort()).toEqual(['../formula', './hitPoints', './packageDefinition']);
     expect(read('backend/src/utils/rules/packageSheet.ts')).not.toMatch(/\brequire\(|\bimport\(/);
   });
 
