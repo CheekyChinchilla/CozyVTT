@@ -100,7 +100,21 @@ describe('a package creature\'s stat block, opened in a campaign on the package'
     expect((screen.getByRole('textbox', { name: 'Attacks 1, name' }) as HTMLInputElement).value).toBe('Boathook');
     expect((screen.getByRole('textbox', { name: 'Notes' }) as HTMLTextAreaElement).value).toBe('Found under the old pier at low tide.');
     for (const gone of ['STR', 'AC', 'CR', 'Speed', 'Creature Type']) expect(screen.queryByLabelText(gone)).toBeNull();
-    expect(screen.queryByText('Reactions')).toBeNull();
+    // A list the package does not name is shown all the same, under its plain title, where it holds entries.
+    expect((screen.getByRole('textbox', { name: 'Reactions 1, name' }) as HTMLInputElement).value).toBe('Duck under the boom');
+    expect(screen.queryByText('Bonus Actions')).toBeNull();
+  });
+
+  it('edits the traits an update wrote values into where the package names no lists', () => {
+    const definition = examplePackage();
+    if (definition.creatures) delete definition.creatures.texts;
+    holdExample(definition);
+    const overflow = { name: 'Values (part 2)', description: 'Knacks, Climb rigging: Value 75' };
+    const { onChange } = edit({ ...storedBlock(), traits: [overflow], actions: [], reactions: [] });
+    expect((screen.getByRole('textbox', { name: 'Traits 1, name' }) as HTMLInputElement).value).toBe('Values (part 2)');
+    expect(screen.queryByText('Actions')).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Traits 1, description' }), { target: { value: 'Copied back.' } });
+    expect(lastEdit(onChange).traits).toEqual([{ name: 'Values (part 2)', description: 'Copied back.' }]);
   });
 
   it('writes nothing as it opens', () => {

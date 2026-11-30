@@ -88,8 +88,23 @@ describe("a package creature's stat block", () => {
     expect(text).toContain('Stamina 11');
     expect(screen.getByRole('region', { name: 'Habits' }).textContent).toContain('Sidestep');
     expect(screen.getByRole('region', { name: 'Attacks' }).textContent).toContain('Pinch');
-    expect(text).not.toContain('Burrow');
+    // A list the package does not name is shown all the same, under its plain title, where it holds entries.
+    expect(screen.getByRole('region', { name: 'Reactions' }).textContent).toContain('Burrow');
+    expect(screen.queryByRole('region', { name: 'Bonus Actions' })).toBeNull();
     expect(text).toContain('Lives under the north pier.');
+  });
+
+  it('shows the traits an update wrote values into where the package names no lists', () => {
+    const definition = examplePackage();
+    if (definition.creatures) delete definition.creatures.texts;
+    holdListedSystems([exampleRow()]);
+    expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
+    const overflow = { name: 'Values (part 2)', description: 'Knacks, Climb rigging: Value 75' };
+    render(<StatBlockViewer statBlock={crab(FILLED, { traits: [overflow], actions: [] })} tokenName="Dock Crab" gameSystem={EXAMPLE_ID} />);
+    const traits = screen.getByRole('region', { name: 'Traits' });
+    expect(traits.textContent).toContain('Values (part 2)');
+    expect(traits.textContent).toContain('Knacks, Climb rigging: Value 75');
+    expect(screen.queryByRole('region', { name: 'Actions' })).toBeNull();
   });
 
   it('shows none of the envelope: no AC, speed, rating or six scores', () => {
