@@ -237,19 +237,21 @@ After logging in, the **Dashboard** is your home base. From here you can see eve
 
 ### What's on the Dashboard
 
-**Quick Stats** — A summary row showing how many campaigns you're running, how many you're playing in, and how many are currently active.
+The page lists, from the top, what you are most likely to come for.
 
-**Pending Invitations** — If a GM has invited you to a campaign, a banner appears here. You can accept (and choose which of your characters to bring) or decline.
+**Pending Invitations** — If a GM has invited you to a campaign, a banner appears first, above everything else on the page. You can accept (and choose which of your characters to bring) or decline.
 
 *Screenshot pending — Pending invitation banner.*
 
-**Your Campaigns** — A grid of campaign cards. Each card shows the campaign name, description, your role, and the current session status. Click any campaign card to jump right in.
+**Your Campaigns** — A grid of campaign cards, next. Each card shows the campaign name, description, your role, and the current session status. Click any campaign card to jump right in.
 
 *Screenshot pending — Campaign card grid with status indicators.*
 
+**Your Characters**, **Asset Library**, **Documents** and **Character Templates** — each section has a button that takes you to that page in one click. They come after your invitations and campaigns, so on a phone you do not scroll past them to reach a campaign.
+
 **Notes From Campaigns You Have Left** — Shown only if you left a campaign, or a GM removed you from one, in which you kept personal notes or saved rolls. **Open** beside a campaign shows each note and your saved rolls, and **Download** in the window it opens saves them all as one Markdown file. They cannot be changed here. If the campaign is deleted, they are deleted with it.
 
-**Your Characters**, **Asset Library**, **Documents** and **Character Templates** — each section has a button that takes you to that page in one click.
+**Quick Stats** — A summary row at the foot of the page showing how many campaigns you're running, how many you're playing in, and how many are currently active.
 
 ### Creating a New Campaign
 
