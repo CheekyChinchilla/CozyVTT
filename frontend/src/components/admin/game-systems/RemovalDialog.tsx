@@ -59,7 +59,8 @@ export function RemovalDialog({ name, id, preview, busy, onConfirm, onCancel, on
   const [typed, setTyped] = useState('');
   const boxId = useId();
   const refusal = removalRefusal(preview);
-  const matches = typed.trim() === id;
+  // Exactly, as the server compares confirmId with the id.
+  const matches = typed === id;
   const cancel = () => { if (!busy) onCancel(); };
 
   return (

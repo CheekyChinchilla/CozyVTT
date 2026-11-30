@@ -453,6 +453,10 @@ describe('the Game Systems tab', () => {
     const box = within(dialog).getByRole('textbox', { name: `Type ${EXAMPLE_ID} to confirm:` });
     await userEvent.type(box, `${EXAMPLE_ID}x`);
     expect(removeButton).toBeDisabled();
+    // Compared exactly, as the server compares confirmId.
+    await userEvent.clear(box);
+    await userEvent.type(box, ` ${EXAMPLE_ID} `);
+    expect(removeButton).toBeDisabled();
     await userEvent.clear(box);
     await userEvent.type(box, EXAMPLE_ID);
     expect(removeButton).toBeEnabled();
