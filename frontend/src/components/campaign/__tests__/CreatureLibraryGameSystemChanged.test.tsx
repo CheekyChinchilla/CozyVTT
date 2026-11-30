@@ -4,6 +4,8 @@
  * where the server refuses the save because an update replaced that
  * definition, read again as stored now, with what the GM had changed listed
  * to copy back. A creature of a system CozyVTT ships sends no definition.
+ * One placed from a list read before an update is refused the same way, and
+ * the list is read again so it can be placed as the update left it.
  */
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -15,7 +17,7 @@ import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test
 
 const campaign = vi.hoisted(() => ({ id: 'campaign-1', gameSystem: 'brine-and-bellows' as string | null }));
 vi.mock('@/contexts/CampaignContext', () => ({
-  useCampaign: () => ({ campaign, currentMap: null, viewedMap: null }),
+  useCampaign: () => ({ campaign, currentMap: null, viewedMap: { id: 'map-1', width: 20, height: 20 } }),
 }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: null }) }));
 const refetchGameSystems = vi.hoisted(() => vi.fn());
@@ -29,12 +31,13 @@ const api = vi.hoisted(() => ({
   listCampaigns: vi.fn(),
   updateCreature: vi.fn(),
   getCreature: vi.fn(),
+  addToken: vi.fn(),
   storedAssetSrc: (s: string) => s,
 }));
 vi.mock('@/services/api', () => ({ api, default: api }));
 
 import CreatureLibrary from '../CreatureLibrary';
-import { STAT_BLOCK_RELOADED } from '../npc-stat-blocks/statBlockReload';
+import { LIST_REFRESHED, STAT_BLOCK_RELOADED } from '../npc-stat-blocks/statBlockReload';
 import { statBlockFingerprint } from '@/utils/rules/statBlockFingerprint';
 
 const eelBlock: NpcStatBlock = {
@@ -128,4 +131,24 @@ it('sends no definition for a creature of a system CozyVTT ships', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
   await waitFor(() => expect(api.updateCreature).toHaveBeenCalled());
   expect(api.updateCreature.mock.calls[0][3]).toEqual({});
+});
+
+it('placed from a list read before an update, reads the list and the game systems again, says so, and is placed as the update left it', async () => {
+  const asUpdated: NpcStatBlock = { ...eelBlock, values: { grit: 60, knack: 40 }, notes: 'Nerve: 50' };
+  api.addToken.mockRejectedValueOnce(CHANGED).mockResolvedValue({ message: 'ok', token: { id: 'token-1' } });
+  api.listCreatures
+    .mockResolvedValueOnce({ creatures: [creature(eelBlock, EXAMPLE_ID)], total: 1 })
+    .mockResolvedValue({ creatures: [creature(asUpdated, EXAMPLE_ID)], total: 1 });
+  render(<CreatureLibrary isOpen onClose={() => {}} />);
+  await userEvent.click(await screen.findByText('Harbour Eel'));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+
+  expect(await screen.findByText(LIST_REFRESHED)).toBeTruthy();
+  expect(api.listCreatures).toHaveBeenCalledTimes(2);
+  expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
+  expect(screen.queryByText('The game system was updated.')).toBeNull();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+  await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
+  expect((api.addToken.mock.calls[1][2] as { statBlock: NpcStatBlock }).statBlock).toEqual(asUpdated);
 });

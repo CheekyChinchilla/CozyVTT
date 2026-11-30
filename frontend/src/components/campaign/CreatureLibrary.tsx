@@ -44,7 +44,9 @@ import { FANTASY_D20_ATTRIBUTE_LABELS, readAttributeModifiers } from './npc-stat
 import PrintedSkillsEditor from './npc-stat-blocks/PrintedSkillsEditor';
 import { blankStatBlock, creatureModel, scoreLabel, statBlockEditing, withGameSystem } from './npc-stat-blocks/creatureModel';
 import PackageStatBlockEditor from './npc-stat-blocks/PackageStatBlockEditor';
-import { StatBlockReloaded, drawnFields, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines } from './npc-stat-blocks/statBlockReload';
+import {
+  LIST_REFRESHED, StatBlockReloaded, drawnFields, readAgainAfterUpdate, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines,
+} from './npc-stat-blocks/statBlockReload';
 import { queryClient } from '@/lib/queryClient';
 import { refetchGameSystems } from '@/hooks/queries';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
@@ -189,6 +191,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // Kept apart from `error`, which every list load clears, so a failed
   // import's reason stays up when the list loads again.
   const [seedError, setSeedError] = useState<string | null>(null);
+  // Said once the list was read again after a place refused for an update of the game system; the next place clears it.
+  const [placeNotice, setPlaceNotice] = useState<string | null>(null);
 
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The search the list last loaded with. Opening the library loads the list
@@ -292,6 +296,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const handlePlace = useCallback(async (creature: CreatureTemplate) => {
     if (!campaign || !viewedMap) return;
     setPlacingId(creature.id);
+    setPlaceNotice(null);
 
     // HP from the creature's stat block; creatures saved before HP was tracked
     // fall back to 10, which the GM can adjust via NpcQuickEditor
@@ -324,11 +329,24 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       );
       useGameStore.getState().addToken(result.token, viewedMap.id);
     } catch (err) {
+      // Placed from a list read before an update of the game system: the list and the favourites are read again, as the update left them.
+      const readAgain = async () => {
+        await fetchCreatures(true);
+        const favorites = await api.listCreatureFavorites(campaign.id).catch(() => null);
+        if (favorites !== null) {
+          setFavoriteIds(new Set(favorites.favoriteIds));
+          setFavoriteCreatures(favorites.creatures);
+        }
+      };
+      if (await readAgainAfterUpdate(err, creature.statBlock?.gameSystem, readAgain)) {
+        setPlaceNotice(LIST_REFRESHED);
+        return;
+      }
       setError(apiErrorMessage(err) || 'Failed to place creature on map');
     } finally {
       setPlacingId(null);
     }
-  }, [campaign, viewedMap]);
+  }, [campaign, viewedMap, fetchCreatures]);
 
   // ── Duplicate creature ──
   const handleDuplicate = useCallback(async (creatureId: string) => {
@@ -575,6 +593,11 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           {message}
         </div>
       ))}
+      {placeNotice && (
+        <div role="status" className="mx-4 mt-2 text-xs text-warning-ink bg-warning/10 border border-warning/30 rounded-cozy px-3 py-2">
+          {placeNotice}
+        </div>
+      )}
 
       {/* ── Favorites Section ── */}
       {favoriteCreatures.length > 0 && (

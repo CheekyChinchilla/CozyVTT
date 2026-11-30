@@ -29,7 +29,9 @@ import type { TokenTemplate, NpcStatBlock, Campaign } from '@/types';
 import { TokenType, AssetType, AssetScope, CampaignRole } from '@/types';
 import type { TokenDisplayMode } from '@/types';
 import StatBlockEditor from './npc-stat-blocks/StatBlockEditor';
-import { StatBlockReloaded, drawnFields, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines } from './npc-stat-blocks/statBlockReload';
+import {
+  LIST_REFRESHED, StatBlockReloaded, drawnFields, readAgainAfterUpdate, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines,
+} from './npc-stat-blocks/statBlockReload';
 import { queryClient } from '@/lib/queryClient';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
 import { blankStatBlock, statBlockEditing } from './npc-stat-blocks/creatureModel';
@@ -179,11 +181,16 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
       );
       useGameStore.getState().addToken(result.token, viewedMap.id);
     } catch (err) {
+      // Placed from a list read before an update of the game system: the list is read again, as the update left it.
+      if (await readAgainAfterUpdate(err, template.statBlock?.gameSystem, fetchTemplates)) {
+        setNotice(LIST_REFRESHED);
+        return;
+      }
       setError(apiErrorMessage(err) || 'Failed to place token on map');
     } finally {
       setPlacingId(null);
     }
-  }, [campaign, viewedMap]);
+  }, [campaign, viewedMap, fetchTemplates]);
 
   // ── Delete template ──
   const handleDelete = useCallback(async (id: string) => {

@@ -4,7 +4,9 @@
  * stat block edited in the package's own editor and saved with them, and
  * with the definition it was drawn with. A save the server refuses because
  * an update replaced that definition reads the template again and lists
- * what the GM had changed.
+ * what the GM had changed. One placed from a list read before an update is
+ * refused the same way, and the list is read again so it can be placed as
+ * the update left it.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -35,7 +37,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/services/api', () => ({ api, default: api }));
 
 import TokenTemplateLibrary from '../TokenTemplateLibrary';
-import { STAT_BLOCK_RELOADED } from '../npc-stat-blocks/statBlockReload';
+import { LIST_REFRESHED, STAT_BLOCK_RELOADED } from '../npc-stat-blocks/statBlockReload';
 import { statBlockFingerprint } from '@/utils/rules/statBlockFingerprint';
 
 const eelBlock: NpcStatBlock = {
@@ -130,4 +132,22 @@ describe('a package creature\'s token template', () => {
     expect(api.updateTokenTemplate.mock.calls[1][3]).toEqual({ systemChecksum: UPDATED_CHECKSUM, drawnFrom: statBlockFingerprint(asUpdated) });
   });
 
+  it('placed from a list read before an update, reads the list and the game systems again, says so, and is placed as the update left it', async () => {
+    const asUpdated: NpcStatBlock = { ...eelBlock, values: { grit: 60, knack: 40 }, notes: 'Nerve: 50' };
+    api.addToken.mockRejectedValueOnce({ response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message: 'This game system was updated while your change was being saved. Nothing was saved. Try again.' } } });
+    api.listTokenTemplates
+      .mockResolvedValueOnce({ templates: [eel], total: 1, limit: 100, offset: 0 })
+      .mockResolvedValue({ templates: [{ ...eel, statBlock: asUpdated }], total: 1, limit: 100, offset: 0 });
+    await expand();
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+
+    expect(await screen.findByText(LIST_REFRESHED)).toBeTruthy();
+    expect(api.listTokenTemplates).toHaveBeenCalledTimes(2);
+    expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
+    expect(screen.queryByText(/Nothing was saved/)).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
+    expect((api.addToken.mock.calls[1][2] as { statBlock: NpcStatBlock }).statBlock).toEqual(asUpdated);
+  });
 });

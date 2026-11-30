@@ -19,6 +19,9 @@ import type { NpcStatBlock, StatBlockDrawnOn } from '@/types';
 import { statBlockFingerprint } from '@/utils/rules/statBlockFingerprint';
 import { heldDefinition, listedSystem } from '@/game-systems/installedSystems';
 import { describePath, reapplyEdits } from '@/utils/reapplyEdits';
+import { isGameSystemChanged } from '@/utils/staleCharacter';
+import { refetchGameSystems } from '@/hooks/queries';
+import { queryClient } from '@/lib/queryClient';
 
 /**
  * The checksum of the definition a stat block of a package is drawn with:
@@ -52,6 +55,27 @@ export function statBlockListedWith(statBlock: NpcStatBlock | null | undefined):
 export function drawnFields(opened: NpcStatBlock | null, drawnWith: string | undefined): StatBlockDrawnOn {
   if (drawnWith === undefined) return {};
   return opened === null ? { systemChecksum: drawnWith } : { systemChecksum: drawnWith, drawnFrom: statBlockFingerprint(opened) };
+}
+
+/** What a library says when a stat block placed from its list was refused for an update of the game system, and it read the list again. */
+export const LIST_REFRESHED = 'The game system was updated, so the list was refreshed. Place it again.';
+
+/** What the map says when a token copied as the table held it was refused for an update of the game system, and it read the map again. */
+export const MAP_REFRESHED = 'The game system was updated, so the map was read again. Duplicate the token again.';
+
+/**
+ * After the server refused a stat block placed or copied from what the page
+ * read before an update of its game system (409 GAME_SYSTEM_CHANGED: it held
+ * a value the new version has no place for), fetches the game systems and
+ * waits for `readAgain` to read the list or the map again, whose stat
+ * blocks the update has brought, and answers true; false for any other
+ * refusal, which the host says as before.
+ */
+export async function readAgainAfterUpdate(err: unknown, gameSystem: unknown, readAgain: () => unknown): Promise<boolean> {
+  if (!isGameSystemChanged(err)) return false;
+  void refetchGameSystems(queryClient, typeof gameSystem === 'string' ? gameSystem : null);
+  await readAgain();
+  return true;
 }
 
 /** What an editor says when its save was drawn on a version an update has replaced. */

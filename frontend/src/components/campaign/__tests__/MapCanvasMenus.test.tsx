@@ -48,6 +48,8 @@ const h = vi.hoisted(() => {
     state,
     sent,
     raw,
+    refreshCurrentMap: vi.fn(),
+    refetchGameSystems: vi.fn(),
     api: {
       getCharacter: vi.fn(),
       updateToken: vi.fn(),
@@ -68,6 +70,7 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => undefined }) }));
+vi.mock('@/hooks/queries', async (original) => ({ ...(await original<typeof import('@/hooks/queries')>()), refetchGameSystems: h.refetchGameSystems }));
 vi.mock('@/contexts/CampaignContext', async () => {
   const { useSyncExternalStore } = await import('react');
   const mapActions = (await import('@/test/viewedMapContext')).mapActionsFor(() => h.state.currentMap, () => undefined);
@@ -98,6 +101,7 @@ vi.mock('@/contexts/CampaignContext', async () => {
         updateVibe: noop,
         activeAtmosphereEffect: null,
         characterHpCache: {},
+        refreshCurrentMap: h.refreshCurrentMap,
       };
     },
   };
@@ -147,6 +151,7 @@ vi.mock('@/services/api', () => {
 import MapCanvas from '../MapCanvas';
 import CampaignRoster from '../CampaignRoster';
 import { useGameStore } from '@/stores/gameStore';
+import { MAP_REFRESHED } from '../npc-stat-blocks/statBlockReload';
 
 function mapNamed(id: string, extra: Partial<CampaignMap> = {}): CampaignMap {
   return {
@@ -329,6 +334,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   h.sent.length = 0;
+  h.refreshCurrentMap.mockReset();
+  h.refetchGameSystems.mockReset().mockResolvedValue(undefined);
   // A sheet never arrives, so neither the viewer nor the roll picker gets past loading.
   h.api.getCharacter.mockReset().mockReturnValue(new Promise(() => undefined));
   for (const name of ['updateToken', 'saveTokenAsTemplate', 'moveTokens', 'deleteToken']) h.api[name].mockReset().mockResolvedValue({});
@@ -702,6 +709,17 @@ describe('what each item does', () => {
     }));
     expect(useGameStore.getState().tokens['tok-copy']).toBeDefined();
     expect(closed).toBe(true);
+  });
+
+  it('Duplicate Token of a stat block an update has written into reads the map and the game systems again, and says to duplicate it again', async () => {
+    h.api.addToken.mockRejectedValueOnce({ response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message: 'This game system was updated while your change was being saved. Nothing was saved. Try again.' } } });
+    const statBlock = { gameSystem: EXAMPLE_ID, ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, values: { grit: 60 } };
+    await chooseOn(goblin({ statBlock }), 'Duplicate Token');
+    // The canvas says it in its own toast.
+    expect(await screen.findByText(MAP_REFRESHED)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was saved/)).toBeNull();
+    expect(h.refreshCurrentMap).toHaveBeenCalled();
+    expect(h.refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
   });
 
   it('Save as Template saves the token and closes the menu', async () => {

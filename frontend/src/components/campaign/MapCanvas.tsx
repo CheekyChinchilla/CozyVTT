@@ -167,6 +167,7 @@ import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
 import { systemEntry } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { MAP_REFRESHED, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
 
 /** Returns the accent color for the spirit layer style string. Used for spirit token ring. */
 function getSpiritAccentColor(style: string | null | undefined): string {
@@ -229,7 +230,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // `currentMap` here is the map this page shows (viewedMap): the table's,
   // or one the GM is preparing. Every emit, request and filter below is for
   // it; the table's own map is the context's to follow (receiveTableMap).
-  const { viewedMap: currentMap, isPreparing, receiveTableMap, updateMap, registerViewedMapGuard, userRole, campaign, updateCampaignSpiritLayer, gmViewBothPlanes, playerSpiritVisible, setPlayerSpiritVisible, activeVibeEffect, updateVibe, activeAtmosphereEffect } = useCampaign();
+  const { viewedMap: currentMap, isPreparing, receiveTableMap, updateMap, registerViewedMapGuard, refreshCurrentMap, userRole, campaign, updateCampaignSpiritLayer, gmViewBothPlanes, playerSpiritVisible, setPlayerSpiritVisible, activeVibeEffect, updateVibe, activeAtmosphereEffect } = useCampaign();
   const characterHpCache = useCharacterHp();
   // Live token state comes from the game store, not the campaign context —
   // socket handlers write there directly (outside React), and this
@@ -3645,6 +3646,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         });
         useGameStore.getState().addToken(result.token, currentMap.id);
       } catch (err) {
+        // Copied as the table held it before an update of the game system: the map is read again, as the update left it.
+        if (await readAgainAfterUpdate(err, token.statBlock?.gameSystem, refreshCurrentMap)) {
+          showToast(MAP_REFRESHED, 'warning');
+          return;
+        }
         // A copy is a new token, so an older one whose fields predate
         // validation is refused: say which, so the GM can fix it in Edit Token.
         showToast(apiErrorMessage(err) || 'Failed to duplicate the token', 'error');
