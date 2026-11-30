@@ -198,7 +198,7 @@ const EXPECTED_COUNTS = {
   tokens: 2,
   gmOnlyToNotes: 3,
   gmOnlyDropped: 4,
-  creatureValuesCut: 1,
+  creatureValuesCut: 0,
   tooLarge: 0,
 };
 
@@ -366,9 +366,12 @@ describe('DELETE /api/admin/game-systems/:id while something is on the package',
     expect(elsewhereCreature.statBlock).toMatchObject({ notes: `Kept from an archive\n\n${CREATURE_LINES}` });
     expect(elsewhereCreature.statBlock).not.toHaveProperty('gameSystem');
 
-    // The token template's notes held what fitted.
+    // The token template's notes held what fitted, and a further trait the rest.
     const tokenTemplate = await prisma.tokenTemplate.findUniqueOrThrow({ where: { id: at.tokenTemplateId } });
-    expect((tokenTemplate.statBlock as Sheet).notes).toHaveLength(STAT_BLOCK_LIMITS.maxNotesLength);
+    const templateBlock = tokenTemplate.statBlock as { notes: string; traits: { name: string; description: string }[] };
+    expect(templateBlock.notes.length).toBeLessThanOrEqual(STAT_BLOCK_LIMITS.maxNotesLength);
+    expect(templateBlock.traits).toEqual([{ name: 'Values (part 2)', description: expect.stringContaining('Knacks: Knack Climb, Value 70') }]);
+    expect(`${templateBlock.notes}\n${templateBlock.traits[0].description}`).toContain('Grit: 60');
     expect(tokenTemplate.statBlock).not.toHaveProperty('values');
 
     // Tokens: the labelled ones, on both maps, converted; the 5E one and the character's untouched.
@@ -449,7 +452,7 @@ describe('a removal that cannot finish changes nothing, and says so', () => {
     const at = await scene();
     await prisma.installedGameSystem.update({ where: { id: at.system }, data: { definition: toJson({ cozyVttPackage: 1, id: at.system }) } });
     const before = await storedState(at);
-    expect((await removal(at.system)).body).toEqual({ counts: { ...EXPECTED_COUNTS, gmOnlyToNotes: 0, gmOnlyDropped: 0, creatureValuesCut: 0 }, unreadable: true });
+    expect((await removal(at.system)).body).toEqual({ counts: { ...EXPECTED_COUNTS, gmOnlyToNotes: 0, gmOnlyDropped: 0 }, unreadable: true });
     const res = await remove(at.system, { confirmId: at.system });
     expect({ status: res.status, body: res.body }).toEqual({
       status: 409, body: { error: 'Conflict', message: 'The installed package cannot be read, so what is on this game system cannot be converted. Nothing was removed.' },

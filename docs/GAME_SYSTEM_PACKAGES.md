@@ -538,7 +538,7 @@ A part the sheet holds nothing for is left out. A Flexible sheet has limits of i
 
 A part marked `gmOnly` is never written to the Flexible sheet, which its owner reads. For a character in a campaign it becomes a personal note of that campaign's GM, titled with the character's name and your package's name. A character in no campaign has no GM, so its GM-only values are deleted, and the administrator is told how many before removing anything.
 
-Campaigns on your package become campaigns with no game system. A creature, token template or token labelled with your package names no game system afterwards: its values are written into its notes as "Label: value" lines, as far as the notes' 5,000 characters allow, and its stat block is read as a creature of a campaign with no game system is.
+Campaigns on your package become campaigns with no game system. A creature, token template or token labelled with your package names no game system afterwards: its values are written into its notes as "Label: value" lines, and what the notes' 5,000 characters cannot hold into further traits named "Values (part 2)" and on, and its stat block is read as a creature of a campaign with no game system is.
 
 ## Limits
 

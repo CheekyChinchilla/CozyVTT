@@ -25,12 +25,12 @@ export function removalSentences(counts: RemovalCounts): string[] {
   return [
     `${count(campaigns, 'campaign', 'campaigns')} will have no game system, and go on as before.`,
     `${count(characters, 'character', 'characters')} and ${count(characterTemplates, 'character template', 'character templates')} will become Flexible sheets holding every value; worked-out values and roll buttons are not kept.`,
-    `${count(creatureTemplates, 'creature', 'creatures')}, ${count(tokenTemplates, 'token template', 'token templates')} and ${count(tokens, 'token', 'tokens')} will name no game system, with their values written into their notes.`,
+    `${count(creatureTemplates, 'creature', 'creatures')}, ${count(tokenTemplates, 'token template', 'token templates')} and ${count(tokens, 'token', 'tokens')} will name no game system, with their values written into their notes, and past them into further traits.`,
     `${count(gmOnlyToNotes, 'value', 'values')} only the GM reads will go to the notes of the GM of the character's campaign.`,
     `${count(gmOnlyDropped, 'value', 'values')} only the GM reads will be deleted: they are on characters in no campaign, or on templates, so there is no GM to keep them.`,
     creatureValuesCut === 1
-      ? '1 creature, token template or token holds more values than its notes can, so its notes will be cut at 5,000 characters.'
-      : `${creatureValuesCut.toLocaleString()} creatures, token templates or tokens hold more values than their notes can, so their notes will be cut at 5,000 characters.`,
+      ? '1 creature, token template or token holds more values than its stat block has room for, even past its notes, so what does not fit will be cut.'
+      : `${creatureValuesCut.toLocaleString()} creatures, token templates or tokens hold more values than their stat block has room for, even past their notes, so what does not fit will be cut.`,
   ];
 }
 

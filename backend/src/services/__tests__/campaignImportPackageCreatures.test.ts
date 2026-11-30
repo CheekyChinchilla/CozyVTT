@@ -27,6 +27,7 @@ import { installPackage, uninstallPackage } from '../../__tests__/helpers/instal
 import { holdPackage } from '../../game-systems/registry';
 import { reloadInstalledSystem } from '../loadedGameSystems';
 import { STAT_BLOCK_LIMITS } from '../../validators/statBlockLimits';
+import { MAX_STAT_BLOCK_LENGTH } from '../../validators/statBlock';
 import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(60_000);
@@ -161,15 +162,19 @@ describe('a campaign archive with package creatures whose values the installed p
 describe('values written into notes', () => {
   const context = (report: ImportReport) => ({ remapAsset: () => null, isTokenPicture: () => false, report, campaignSystem: null });
 
-  it('are held to the notes\' limit, however many the archive holds', async () => {
+  it('go on into further traits past the notes, held to what a stat block holds, however many the archive holds, and the report says so', async () => {
     holdPackage(PACKAGE, null);
     try {
       const values = Object.fromEntries(Array.from({ length: 20_000 }, (_, n) => [`part_${n}`, 'x'.repeat(40)]));
       const report = new ImportReport();
       const row = prepareCreature({ name: 'Harbour eel', statBlock: eelBlock({ values }) }, context(report));
-      const notes = (row?.statBlock as { notes: string }).notes;
-      expect(notes.length).toBe(STAT_BLOCK_LIMITS.maxNotesLength);
-      expect(notes.startsWith('Lurks under the pier.\n\npart_0: ')).toBe(true);
+      const kept = row?.statBlock as { notes: string; traits: { name: string }[] };
+      expect(kept.notes.length).toBeLessThanOrEqual(STAT_BLOCK_LIMITS.maxNotesLength);
+      expect(kept.notes.startsWith('Lurks under the pier.\n\npart_0: ')).toBe(true);
+      expect(kept.traits.length).toBeGreaterThan(5);
+      expect(kept.traits[0].name).toBe('Values (part 2)');
+      expect(JSON.stringify(kept).length).toBeLessThanOrEqual(MAX_STAT_BLOCK_LENGTH);
+      expect(report.result().warnings.join('\n')).toContain('its values were written into its notes and traits, as far as the stat block holds them.');
     } finally {
       await reloadInstalledSystem(PACKAGE);
     }

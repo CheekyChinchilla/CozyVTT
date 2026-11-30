@@ -12598,8 +12598,10 @@ paths:
         character in no campaign, and any a template holds, are deleted;
         campaigns have no game system; creature templates, token templates
         and tokens labelled with the package name no game system, their
-        values written into their stat block's notes (cut at 5,000
-        characters), and a creature template's row names none. Once the
+        values written into their stat block's notes and, past the notes'
+        5,000 characters, into further traits named Values (part 2) and on
+        (cut only past 50 traits or 64 KB), and a creature template's row
+        names none. Once the
         removal is committed, each converted campaign's connected members
         are sent `campaign.settings.updated` with `gameSystem: null`, then
         `gameSystem.changed` with the package's id and `change: removed`. A
@@ -15981,7 +15983,7 @@ components:
           description: Parts for the GM alone that hold a value, on characters in no campaign and on character templates; these are deleted.
         creatureValuesCut:
           type: integer
-          description: Creatures, token templates and tokens whose notes cannot hold all their values; the notes are cut at 5,000 characters.
+          description: Creatures, token templates and tokens whose stat block cannot hold all their values, which are written past the notes into further traits named Values (part 2) and on; only past 50 traits or 64 KB is anything cut.
         tooLarge:
           type: integer
           description: Characters and character templates holding more than a Flexible sheet can, within its 100 sections and the 1 MB (less 16 KB) a save of it may send; while there is one, nothing is removed.

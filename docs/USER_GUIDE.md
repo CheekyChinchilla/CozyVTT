@@ -166,7 +166,7 @@ A restore is an update back to that version: values that left the sheets in the 
 
 To remove a package something is on:
 
-1. Click **Remove** on its row. A window opens listing every count: how many campaigns, characters, character templates, creatures, token templates and tokens will be converted, how many values only the GM reads will go to GM notes and how many will be deleted, and how many creatures' notes will be cut at 5,000 characters.
+1. Click **Remove** on its row. A window opens listing every count: how many campaigns, characters, character templates, creatures, token templates and tokens will be converted, how many values only the GM reads will go to GM notes and how many will be deleted, and how many creatures hold more values than their stat block can (their values go into their notes and then further traits, so this is almost always 0).
 2. Download a backup first: the window says so, and **Open Backups** takes you to the Admin Panel's **Backups** tab, where **Create Backup** makes one to download (see [Database Backups](DEPLOYMENT.md#via-the-admin-panel)). A removal cannot be undone, and a backup is the only way back.
 3. Back on **Game Systems**, click **Remove** again, and type the package's id, as the window shows it, in the box. **Remove** in the window is offered only once the id matches.
 4. Click **Remove**. You should see "Game system removed, and what was on it converted", and the package leaves the list. Tables open on its campaigns follow at once.

@@ -67,6 +67,7 @@ import {
 } from '../validators/game-systems/flexible.schema';
 import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '../validators/personalNotes';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
+import { MAX_STAT_BLOCK_LENGTH } from '../validators/statBlock';
 import { MAX_REQUEST_BODY_BYTES } from '../middleware/bodyParsers';
 import type { PackageSystemEntry } from './registry';
 
@@ -701,25 +702,54 @@ export function gmNotesFor(args: { characterName: string; packageName: string; v
 
 // ── Creatures ───────────────────────────────────────────────────────────────
 
+/** The name of the further traits a stat block's values are written into past its notes, from the second part. */
+const valuesPart = (part: number): string => `Values (part ${part})`;
+
 /**
- * Notes with `text` written after what they held, a blank line between,
- * cut to `max` characters; `cut` says whether anything was cut away.
+ * A stat block with `text` written in after what its notes held, a blank
+ * line between: in its notes as far as they hold, and the rest in further
+ * traits, "Values (part 2)" and on, each within a trait's description,
+ * after the traits it has. Nothing is cut while the stat block stays within
+ * what it may hold (STAT_BLOCK_LIMITS.maxListEntries traits, and
+ * MAX_STAT_BLOCK_LENGTH written as JSON); past that the last parts are left
+ * out, then the notes cut, and `cut` says so.
  */
-export function notesWithText(before: unknown, text: string, max: number = STAT_BLOCK_LIMITS.maxNotesLength): { notes: string; cut: boolean } {
-  const whole = [typeof before === 'string' ? before : '', text].filter((part) => part !== '').join('\n\n');
-  const notes = cutText(whole, max);
-  return { notes, cut: notes.length < whole.length };
+export function statBlockWithText(statBlock: Readonly<Record<string, unknown>>, text: string): { statBlock: Record<string, unknown>; cut: boolean } {
+  const notesBefore = own(statBlock, 'notes');
+  const whole = [typeof notesBefore === 'string' ? notesBefore : '', text].filter((part) => part !== '').join('\n\n');
+  if (whole === '') return { statBlock: { ...statBlock }, cut: false };
+  const inNotes = textPieces(whole, STAT_BLOCK_LIMITS.maxNotesLength);
+  let notes = inNotes[0].value;
+  const rest = inNotes.length > 1 ? whole.slice(inNotes[1].from) : '';
+  const held = own(statBlock, 'traits');
+  const traits: unknown[] = Array.isArray(held) ? held : [];
+  const parts = rest === '' ? [] : textPieces(rest, STAT_BLOCK_LIMITS.maxEntryDescriptionLength).map(({ value }) => value);
+  const room = Math.max(0, STAT_BLOCK_LIMITS.maxListEntries - traits.length);
+  let cut = parts.length > room;
+  const added = parts.slice(0, room).map((description, at) => ({ name: valuesPart(at + 2), description }));
+  const written = (): Record<string, unknown> => ({ ...statBlock, notes, ...(added.length > 0 ? { traits: [...traits, ...added] } : {}) });
+  let result = written();
+  while (JSON.stringify(result).length > MAX_STAT_BLOCK_LENGTH) {
+    cut = true;
+    if (added.length > 0) added.pop();
+    else {
+      const over = JSON.stringify(result).length - MAX_STAT_BLOCK_LENGTH;
+      if (notes.length === 0) break;
+      notes = cutText(notes, Math.max(0, notes.length - over));
+    }
+    result = written();
+  }
+  return { statBlock: result, cut };
 }
 
 /**
  * A stat block labelled with the package as one of no game system: its
- * values written as lines into its notes (creatureValuesAsText), after
- * what they held and within the notes limit, and its values and label
- * taken away. `cut` says whether the notes could not hold them all.
+ * values written as lines (creatureValuesAsText) after its notes, and into
+ * further traits past them (statBlockWithText), and its values and label
+ * taken away. `cut` says whether the stat block could not hold them all.
  */
 export function creatureAsNoSystem(definition: SystemPackage, statBlock: Readonly<Record<string, unknown>>): { statBlock: Record<string, unknown>; cut: boolean } {
-  const { notes, cut } = notesWithText(own(statBlock, 'notes'), creatureValuesAsText(definition, statBlock));
-  const rest = Object.fromEntries(Object.entries(statBlock).filter(([key]) => key !== 'values' && key !== 'gameSystem' && key !== 'notes'));
-  return { statBlock: notes === '' ? rest : { ...rest, notes }, cut };
+  const rest = Object.fromEntries(Object.entries(statBlock).filter(([key]) => key !== 'values' && key !== 'gameSystem'));
+  return statBlockWithText(rest, creatureValuesAsText(definition, statBlock));
 }
 

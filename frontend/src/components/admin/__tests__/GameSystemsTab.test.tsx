@@ -440,10 +440,10 @@ describe('the Game Systems tab', () => {
     expect(said).toEqual([
       '1 campaign will have no game system, and go on as before.',
       '3 characters and 2 character templates will become Flexible sheets holding every value; worked-out values and roll buttons are not kept.',
-      '4 creatures, 1 token template and 6 tokens will name no game system, with their values written into their notes.',
+      '4 creatures, 1 token template and 6 tokens will name no game system, with their values written into their notes, and past them into further traits.',
       '2 values only the GM reads will go to the notes of the GM of the character\'s campaign.',
       '1 value only the GM reads will be deleted: they are on characters in no campaign, or on templates, so there is no GM to keep them.',
-      '1 creature, token template or token holds more values than its notes can, so its notes will be cut at 5,000 characters.',
+      '1 creature, token template or token holds more values than its stat block has room for, even past its notes, so what does not fit will be cut.',
     ]);
     expect(dialog).toHaveTextContent('Download a backup first: a removal cannot be undone, and a backup is the only way back.');
 

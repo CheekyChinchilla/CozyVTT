@@ -19,6 +19,7 @@ import {
 } from '../../validators/game-systems/sheetLimits';
 import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '../../validators/personalNotes';
 import { STAT_BLOCK_LIMITS } from '../../validators/statBlockLimits';
+import { MAX_STAT_BLOCK_LENGTH, NpcStatBlockSchema } from '../../validators/statBlock';
 import { MAX_REQUEST_BODY_BYTES } from '../../middleware/bodyParsers';
 import { gmOnlyPackageEntry, GM_ONLY_VALUES, gmOnlySheet } from '../../__tests__/helpers/gmOnlyPackage';
 import { largestPackage, largestSheet } from '../../__tests__/helpers/largestPackageSheet';
@@ -360,11 +361,55 @@ describe('a creature of the package, as one of no game system', () => {
     });
   });
 
-  it('says so when its notes cannot hold all of them, cut to the notes limit', () => {
-    const statBlock = { gameSystem: example.definition.id, values, notes: 'n'.repeat(STAT_BLOCK_LIMITS.maxNotesLength) };
-    const { statBlock: after, cut } = creatureAsNoSystem(example.definition, statBlock);
+  /** A package whose creature has the most fields a creature may: 100 texts and 100 numbers. */
+  const wide = entryOf((pkg) => {
+    const fields = Array.from({ length: 200 }, (_, index): Json => (index % 2 === 0
+      ? { id: `f${index}`, label: `Field ${index} of the creature`, type: 'text' }
+      : { id: `f${index}`, label: `Field ${index} of the creature`, type: 'number', integer: true, min: 0, max: 9_999_999 }));
+    put(pkg, 'creatures', { sections: [{ id: 'all', type: 'group', title: 'All', fields }] });
+  });
+
+  /** A creature of that package, each text `length` long and starting with a marker, as a stat block keeps it. */
+  function wideCreature(length: number): { statBlock: Json; markers: string[] } {
+    const markers: string[] = [];
+    const creatureValues: Json = {};
+    for (let index = 0; index < 200; index++) {
+      const marker = `M${7_300_000 + index}`;
+      markers.push(index % 2 === 0 ? marker : String(7_300_000 + index));
+      creatureValues[`f${index}`] = index % 2 === 0 ? `${marker} `.padEnd(length, 'v') : 7_300_000 + index;
+    }
+    return {
+      statBlock: {
+        gameSystem: wide.definition.id, values: creatureValues, ac: 0, speed: '', hpMax: 20, notes: 'Lurks under the pier.',
+        abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, traits: [{ name: 'Slippery', description: 'Hard to hold.' }],
+      },
+      markers,
+    };
+  }
+
+  it('keeps every value of a creature with the most fields, past its notes in further traits, within the stat block\'s limits', () => {
+    const { statBlock, markers } = wideCreature(400);
+    expect(JSON.stringify(statBlock).length).toBeLessThanOrEqual(MAX_STAT_BLOCK_LENGTH);
+    const { statBlock: after, cut } = creatureAsNoSystem(wide.definition, statBlock);
+    expect(cut).toBe(false);
+    expect(String(after.notes).startsWith('Lurks under the pier.\n\nField 0 of the creature: M7300000')).toBe(true);
+    expect(String(after.notes).length).toBeLessThanOrEqual(STAT_BLOCK_LIMITS.maxNotesLength);
+    const traits = after.traits as { name: string; description: string }[];
+    expect(traits[0]).toEqual({ name: 'Slippery', description: 'Hard to hold.' });
+    expect(traits.slice(1).map((trait) => trait.name)).toEqual(traits.slice(1).map((_, index) => `Values (part ${index + 2})`));
+    const written = JSON.stringify(after);
+    expect(markers.filter((marker) => !written.includes(marker))).toEqual([]);
+    expect(written.length).toBeLessThanOrEqual(MAX_STAT_BLOCK_LENGTH);
+    expect(NpcStatBlockSchema.safeParse(after).success).toBe(true);
+  });
+
+  it('cuts only past what the stat block can hold, and says so', () => {
+    const { statBlock } = wideCreature(600);
+    expect(JSON.stringify(statBlock).length).toBeLessThanOrEqual(MAX_STAT_BLOCK_LENGTH);
+    const { statBlock: after, cut } = creatureAsNoSystem(wide.definition, statBlock);
     expect(cut).toBe(true);
-    expect(after.notes).toBe('n'.repeat(STAT_BLOCK_LIMITS.maxNotesLength));
+    expect(JSON.stringify(after).length).toBeLessThanOrEqual(MAX_STAT_BLOCK_LENGTH);
+    expect(NpcStatBlockSchema.safeParse(after).success).toBe(true);
     expect(after).not.toHaveProperty('values');
     expect(after).not.toHaveProperty('gameSystem');
   });
