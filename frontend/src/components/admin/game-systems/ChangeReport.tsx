@@ -15,10 +15,19 @@ const list = (ids: readonly string[]) => ids.join(', ');
 const inColumn = (column: string | undefined) => (column === undefined ? '' : ` in column ${column}`);
 const rowsBy = (side: 'fixed' | 'free') => (side === 'fixed' ? "the package's" : "the player's");
 
+/** What a change of a part's type keeps of the values stored, where it keeps any. */
+function typeChangeKeeps(from: string, to: string): string {
+  if (from === 'text' && to === 'longtext') return ': every value stays';
+  if (from === 'longtext' && to === 'text') {
+    return ': a value of one line that fits stays; any other keeps its first line, cut to fit, and the whole value moves to Values no longer on the sheet';
+  }
+  return '';
+}
+
 /** One change to a part's stored shape, in words. */
 export function describeChange(change: StoredShapeChange): string {
   switch (change.kind) {
-    case 'type': return `now a ${change.to}, was a ${change.from}`;
+    case 'type': return `now a ${change.to}, was a ${change.from}${typeChangeKeeps(change.from, change.to)}`;
     case 'nameField': return "now holds the character's name";
     case 'bounds': return `a narrower range of numbers, or whole numbers only${inColumn(change.column)}`;
     case 'optionsRemoved': return `choices taken away${inColumn(change.column)}: ${list(change.options)}`;

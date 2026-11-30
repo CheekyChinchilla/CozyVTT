@@ -7,7 +7,9 @@
  * `retired` (utils/rules/packageRetired.ts, which the page reads too) every
  * value an update or a restore of its package gave no place: a part taken
  * away, a part of another type (but for a text made a long text, whose
- * every value fits), a number outside its new bounds or no longer whole, a choice no longer offered, a table's cell or row the new
+ * every value fits, and a long text made a text, which keeps what fits and
+ * whose whole value goes to the record where any is cut), a number outside
+ * its new bounds or no longer whole, a choice no longer offered, a table's cell or row the new
  * version has no place for (a fixed row taken away, a column taken away or
  * of another type), a resource's maximum or temporary points it no longer
  * stores, a list's tick it no longer keeps. The field, or the piece of it,
@@ -40,7 +42,8 @@ import {
   type PackageRetiredColumn, type PackageRetiredName, type PackageRetiredValue,
 } from '../utils/rules/packageRetired';
 import { SHEET_CHROME } from '../validators/game-systems/sheetChrome';
-import { FLEXIBLE_MAX_ROWS, SHEET_LIST_MAX } from '../validators/game-systems/sheetLimits';
+import { FLEXIBLE_MAX_ROWS, SHEET_LIST_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX } from '../validators/game-systems/sheetLimits';
+import { cutText } from '../utils/cutText';
 import { sheetShortTextSchema } from '../validators/game-systems/sheetText';
 import { PACKAGE_ROW_ID, buildSheetSchema, packageCell, packagePiece } from './packageSchema';
 
@@ -212,9 +215,24 @@ function splitTable(value: unknown, after: PackageTableSection, before: PackageT
   return retired.length === 0 ? KEPT(value) : { kept: objectOf(kept), retired: objectOf(retired) };
 }
 
+/**
+ * A long text made a text, which is one line: a text of one line that fits
+ * stays as it is; any other keeps its first line, cut to what the text
+ * takes, and the whole of it leaves for the record, so nothing is lost.
+ */
+function splitLongText(value: unknown, after: SheetPart, isName: boolean): Split {
+  const piece = packagePiece(after, isName);
+  if (typeof value !== 'string' || piece === null) return RETIRED(value);
+  const firstLine = value.split(/\r\n|\r|\n/, 1)[0] ?? '';
+  const kept = cutText(firstLine, isName ? SHEET_NAME_MAX : SHEET_SHORT_TEXT_MAX);
+  if (kept === value) return fits(piece.schema, value) ? KEPT(value) : RETIRED(value);
+  return kept !== '' && fits(piece.schema, kept) ? { kept, retired: value } : RETIRED(value);
+}
+
 /** What of a stored value stays under `after`'s part of its id, and what leaves. */
 function splitValue(value: unknown, before: SheetPart | undefined, after: SheetPart | undefined, isName: boolean): Split {
   if (after === undefined || after.type === 'computed') return RETIRED(value);
+  if (before?.type === 'longtext' && after.type === 'text') return splitLongText(value, after, isName);
   if (before !== undefined && !typeKeepsValues(before.type, after.type)) return RETIRED(value);
   switch (after.type) {
     case 'resource':

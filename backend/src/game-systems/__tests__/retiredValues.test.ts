@@ -17,6 +17,7 @@ import {
   PACKAGE_RETIRED_MAX_BYTES, retireForDefinition, sheetKeepingRetired, sheetWithoutGmOnlyRetired, type RetirementResult,
 } from '../retiredValues';
 import { packageRetiredEntries } from '../../utils/rules/packageRetired';
+import { SHEET_SHORT_TEXT_MAX } from '../../validators/game-systems/sheetLimits';
 
 type Json = { [key: string]: JsonValue };
 type Sheet = Record<string, unknown>;
@@ -129,8 +130,8 @@ describe('each kind of change moves the value it gives no place to the record, a
     const toText = packageWith((pkg) => { const luck = part(pkg, 'luck'); delete luck.min; delete luck.max; delete luck.integer; luck.type = 'text'; });
     expect(recordOf(changed(FILLED, toText)).luck).toMatchObject({ value: 12, type: 'number' });
 
-    const toShortText = packageWith((pkg) => { part(pkg, 'debts').type = 'text'; });
-    const sheet = changed(FILLED, toShortText);
+    const toSelect = packageWith((pkg) => { Object.assign(part(pkg, 'debts'), { type: 'select', options: [{ id: 'none', label: 'None' }] }); });
+    const sheet = changed(FILLED, toSelect);
     expect(sheet).not.toHaveProperty('debts');
     expect(recordOf(sheet).debts).toMatchObject({ value: 'Owes the harbourmaster a barrel.', type: 'longtext' });
   });
@@ -138,6 +139,37 @@ describe('each kind of change moves the value it gives no place to the record, a
   it('but a text made a long text keeps its value, which always fits', () => {
     const toLongText = packageWith((pkg) => { part(pkg, 'motto').type = 'longtext'; });
     expect(retire(FILLED, toLongText)).toEqual({ kind: 'unchanged' });
+  });
+
+  describe('a long text made a short text', () => {
+    const toShortText = packageWith((pkg) => { part(pkg, 'debts').type = 'text'; });
+
+    it('keeps a value of one line that fits, and moves nothing', () => {
+      expect(retire(FILLED, toShortText)).toEqual({ kind: 'unchanged' });
+    });
+
+    it('keeps the first line of a value of several lines, and moves the whole value to the record', () => {
+      const debts = 'Owes the harbourmaster a barrel.\nAnd the chandler for rope.';
+      const sheet = changed({ ...FILLED, debts }, toShortText);
+      expect(sheet.debts).toBe('Owes the harbourmaster a barrel.');
+      expect(recordOf(sheet).debts).toEqual({ label: 'Debts', value: debts, version: '1.0.0', retiredAt: AT, type: 'longtext' });
+      untouchedBut({ ...FILLED, debts }, sheet, ['debts', 'retired']);
+    });
+
+    it('keeps what fits of a value longer than a short text takes, and moves the whole value to the record', () => {
+      const debts = `${'a'.repeat(SHEET_SHORT_TEXT_MAX - 1)}\u{1F41F}tail`;
+      const sheet = changed({ ...FILLED, debts }, toShortText);
+      // Cut at the limit, never through a character that takes two units.
+      expect(sheet.debts).toBe('a'.repeat(SHEET_SHORT_TEXT_MAX - 1));
+      expect(recordOf(sheet).debts).toMatchObject({ value: debts, type: 'longtext' });
+    });
+
+    it('moves a value whose first line is empty whole, leaving the field empty', () => {
+      const debts = '\nOwes the harbourmaster a barrel.';
+      const sheet = changed({ ...FILLED, debts }, toShortText);
+      expect(sheet).not.toHaveProperty('debts');
+      expect(recordOf(sheet).debts).toMatchObject({ value: debts, type: 'longtext' });
+    });
   });
 
   it('a number outside its new bounds, or no longer whole', () => {
