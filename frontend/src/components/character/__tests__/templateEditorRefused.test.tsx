@@ -74,7 +74,7 @@ describe('a refused template sheet save', () => {
 
     const [text, kind] = await saveRefused();
     expect(kind).toBe('error');
-    expect(text).toBe('Not saved. inventory: Can hold at most 500 entries; backstory: Can be at most 100,000 characters');
+    expect(text).toBe('Not saved. Inventory: Can hold at most 500 entries; Backstory: Can be at most 100,000 characters');
   });
 
   it("gives the server's message when it names no box", async () => {

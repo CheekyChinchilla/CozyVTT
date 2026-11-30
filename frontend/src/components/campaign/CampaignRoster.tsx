@@ -12,6 +12,7 @@ import { useGameStore, useCharacterHp, useOnlineUserIds } from '@/stores/gameSto
 import { characterTokenDrag, characterTokenRequest } from '@/utils/characterTokenDrag';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
+import { useOnRejoin } from '@/hooks/useOnRejoin';
 import { secretRoll } from '@/utils/secretRolls';
 import { useCoarsePointer } from '@/hooks/useMediaQuery';
 import { useLongPress, type LongPressPoint } from '@/hooks/useLongPress';
@@ -44,7 +45,7 @@ interface CharacterMenu { x: number; y: number; characterId: string; characterUs
 export default function CampaignRoster() {
   const { campaign, viewedMap, userRole } = useCampaign();
   const characterHpCache = useCharacterHp();
-  const { socket } = useWebSocket();
+  const { socket, joinedEpoch } = useWebSocket();
   const tableRoll = useTableRoll(socket);
   const { user } = useAuth();
   const { toast, showToast, hideToast } = useToast();
@@ -80,6 +81,8 @@ export default function CampaignRoster() {
   const fetchRoster = async () => {
     if (!campaign?.id) return;
     const seq = ++rosterSeq.current;
+    // Hit points heard while this is read are newer than its answer.
+    const heardAtRead = useGameStore.getState().characterHpHeard;
 
     try {
       const response = await api.getCampaignCharacters(campaign.id);
@@ -91,7 +94,7 @@ export default function CampaignRoster() {
       const hpEntries = response.roster.flatMap((m) =>
         m.characters.map((c) => ({ id: c.id, hp: c.hp }))
       );
-      useGameStore.getState().seedCharacterHp(hpEntries);
+      useGameStore.getState().seedCharacterHp(hpEntries, heardAtRead);
     } catch (error) {
       if (seq !== rosterSeq.current) return;
       setLoadFailed(true);
@@ -108,6 +111,10 @@ export default function CampaignRoster() {
   useEffect(() => {
     refetchRoster();
   }, [campaign?.id]);
+
+  // Hit points changed while the page was offline are not sent again: the
+  // roster, and the map's bars it feeds, are read again on each rejoin.
+  useOnRejoin(joinedEpoch, () => { void fetchRoster(); });
 
   // Listen for roster updates via WebSocket
   useEffect(() => {

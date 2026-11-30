@@ -56,7 +56,7 @@ it('shows damage the dice cannot read as no roll, and hands a click on it to the
   );
   const damage = screen.getByText('1d4+half DB');
   const cell = damage.closest('td') as HTMLElement;
-  expect(shownTitle(damage)).toBe('Invalid dice expression: Missing an operator between "half" and "db"');
+  expect(shownTitle(damage)).toBe('Invalid dice expression: Missing an operator between "half" and "DB"');
   expect(cell).toHaveClass('cursor-default');
   expect(cell).toHaveAttribute('data-not-a-roll');
   // The weapon's row does not light up, nor show its dice, while the pointer is on it.

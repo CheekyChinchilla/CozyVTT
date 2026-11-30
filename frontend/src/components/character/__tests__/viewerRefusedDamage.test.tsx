@@ -55,7 +55,7 @@ it("says why a Fantasy d20 strike's damage does not roll, and sends nothing", as
   fireEvent.click(screen.getByText('1d8+4 S'));
 
   await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith(
-    'Roll not made: Invalid dice expression: Missing an operator between "4" and "s"', 'error'
+    'Roll not made: Invalid dice expression: Missing an operator between "4" and "S"', 'error'
   ));
   expect(rollDice).not.toHaveBeenCalled();
 });

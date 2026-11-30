@@ -84,7 +84,7 @@ describe('a refused save', () => {
 
     expect(screen.queryByText('Failed to Load Character')).toBeNull();
     expect((screen.getByPlaceholderText('Character Name') as HTMLInputElement).value).toBe('Maren the Bold');
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('class: Too small'), 'error');
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Class: Too small'), 'error');
   });
 });
 

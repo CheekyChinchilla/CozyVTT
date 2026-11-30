@@ -24,6 +24,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **Deleting a campaign can delete the files only it uses.** The last confirmation lists them, with a box to delete them along with the campaign; left unticked, every file moves to its uploader's personal library as before. See [Campaign Settings](docs/GM_GUIDE.md#campaign-settings).
 
+- **`d%` rolls a d100 in the dice roller.** See [The Dice Roller](docs/PLAYER_GUIDE.md#the-dice-roller).
+
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in Unreleased](docs/api-changes/unreleased.md).
@@ -31,6 +33,20 @@ Game systems and the game master's role are called by their current names throug
 - **A creature keeps the game system its stat block was made for.** In a Fantasy d20 or Horror d100 campaign, a creature from **Import 5E SRD** keeps its 5E stat block and editor, **Roll...** with **Advantage** and **Disadvantage**, and initiative from its Dexterity; one made in the campaign follows the campaign's system. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
 
 ### Fixed
+
+- **A Fantasy d20 attribute score saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too, a score over 30 included. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
+- **After a reconnect, the roster and the map's hit point bars show each character's hit points as they are now.** A change to hit points made while the roster is being read stays on screen. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
+
+- **A 5E ability score over 30 is caught as you type, and saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
+- **A refused save of a character sheet or template names each field in words, such as "Strength modifier" or "Spellcasting spell save DC".** See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
+- **The dice roller takes `adv` or `dis` after a roll with one d20, such as `d20 adv` or `d20+5 dis`.** A refused roll quotes only what you typed. See [The Dice Roller](docs/PLAYER_GUIDE.md#the-dice-roller).
+
+- **A table with no map says "No map loaded" once, and tells players their GM has yet to put one on the table.** The GM's message points to **Map Library**. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
+- **After a reconnect, the map shows its tokens as they are now.** Tokens moved, placed, removed, hurt or given a condition while you were away show at once, with no reload. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
 
 - **A token no longer keeps its initiative number once it leaves the initiative tracker.** Removing it, or ending the fight, clears the number its **Initiative** box in the quick editor showed long after. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
 

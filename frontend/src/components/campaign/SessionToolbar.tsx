@@ -35,12 +35,15 @@ export interface ToolDef {
   icon: LucideIcon;
 }
 
+/** The Map Library's tool, named where the page points a GM to it. */
+export const MAP_LIBRARY_TOOL: ToolDef = { key: 'maps', label: 'Map Library', icon: MapIcon };
+
 // Grouped by intent: campaign content, scene ambience, configuration. The
 // compact layout's More lists the same tools in the same order
 // (compact/MoreSheet.tsx).
 export const TOOL_GROUPS: ToolDef[][] = [
   [
-    { key: 'maps', label: 'Map Library', icon: MapIcon },
+    MAP_LIBRARY_TOOL,
     { key: 'tokens', label: 'Token Manager', icon: Swords },
     { key: 'creatures', label: 'Creature Library', icon: Skull },
     { key: 'templates', label: 'Token Templates', icon: Stamp },

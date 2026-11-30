@@ -472,9 +472,10 @@ describe('parseDiceExpression agrees with rollDice', () => {
     // Ordinary things people roll
     '1d20', '2d6+3', '4d6kh3', '1d20+5', '2d20kh1', '2d20kl1', '1d100', '3d8-1',
     '1d12*2', '10d6', '1d6+1d8', '5', '1d20 + 5',
+    'd20 adv', '1d20 dis', 'd20+5 adv', 'd%', '2d%+1',
     // Malformed in various ways
     '2d6+', '+2d6', '2d6++3', 'dddd', 'invalid', '', '   ', 'd', '2d', 'd6',
-    '2d6+-', '()', '2d6*', '/2d6',
+    '2d6+-', '()', '2d6*', '/2d6', '2d6 adv', 'd20+d20 dis', 'adv 5', 'd20adv',
     // Past the limits
     '101d20', '50d6+51d6', '1d1001', '1d0', '1d20+10000',
   ];
@@ -534,5 +535,70 @@ describe('totals the dice log can store', () => {
   it.each([['9999*9999', 99980001], ['1d1/1d1', 1], ['1d1000*2000', null], ['-9999*999', -9989001]] as const)('accepts %j', (expression, total) => {
     const result = rollDice(expression);
     if (total !== null) expect(result.total).toBe(total);
+  });
+});
+
+/**
+ * "adv" or "dis" after a roll with one d20, and "d%" for a d100.
+ *
+ * "adv" and "dis" were rewritten as 2d20kh1 and 2d20kl1 before anything was
+ * read, so "d20 adv" was refused with a message about "2d20kh1", which the
+ * user never typed, and "d%" was refused outright.
+ */
+describe('advantage after a roll, and d%', () => {
+  it.each([
+    ['d20 adv', 'kh'], ['1d20 adv', 'kh'], ['D20 ADV', 'kh'], ['d20 dis', 'kl'], ['1d20  dis ', 'kl'],
+  ] as const)('reads %j as one d20 rolled twice', (expression, keep) => {
+    const result = rollDice(expression);
+    expect(result.expression).toBe(expression);
+    expect(result.rolls).toHaveLength(1);
+    expect(result.rolls[0]).toMatchObject({ notation: `2d20${keep}1`, count: 2, sides: 20, modifier: keep, modifierCount: 1 });
+    expect(result.rolls[0].kept).toHaveLength(1);
+  });
+
+  it('keeps the higher die for adv and the lower for dis', () => {
+    const random = jest.spyOn(Math, 'random');
+    try {
+      random.mockReturnValueOnce(0.1).mockReturnValueOnce(0.9);
+      expect(rollDice('d20 adv').total).toBe(19);
+      random.mockReturnValueOnce(0.1).mockReturnValueOnce(0.9);
+      expect(rollDice('d20 dis').total).toBe(3);
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it.each(['d20+5 adv', '1d20 + 5 adv', '5+d20 dis', '1d20+1d4 adv'])('reads %j with the rest of the roll as written', (expression) => {
+    const result = rollDice(expression);
+    const d20 = result.rolls.find((r) => r.sides === 20);
+    expect(d20).toMatchObject({ count: 2, modifierCount: 1 });
+    expect(result.rolls.filter((r) => r.sides === 20)).toHaveLength(1);
+  });
+
+  it('adds the modifier to the kept die', () => {
+    const random = jest.spyOn(Math, 'random');
+    try {
+      random.mockReturnValueOnce(0.1).mockReturnValueOnce(0.9);
+      const result = rollDice('d20+5 adv');
+      expect(result.total).toBe(24);
+      expect(result.formula).toBe('19 + 5');
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it.each([
+    ['2d6 adv', 'adv'], ['d20+d20 adv', 'adv'], ['2d20 dis', 'dis'], ['2d20kh1 adv', 'adv'], ['d% adv', 'adv'], ['5 ADV', 'ADV'],
+  ])('refuses %j, quoting only what was typed', (expression, word) => {
+    expect(() => rollDice(expression)).toThrow(new DiceParserError(`"${word}" rolls one d20 twice, so the roll before it needs exactly one d20`));
+  });
+
+  it.each([['adv 5', '"adv" and "5"'], ['1d20 5', '"1d20" and "5"'], ['d20 adv 5', '"d20" and "adv"']])('quotes %j as typed when an operator is missing', (expression, quoted) => {
+    expect(() => rollDice(expression)).toThrow(`Missing an operator between ${quoted}`);
+  });
+
+  it.each([['d%', 'd100', 1], ['D%', 'd100', 1], ['2d%', '2d100', 2], ['d%+5', 'd100', 1]] as const)('reads %j as %j', (expression, notation, count) => {
+    const result = rollDice(expression);
+    expect(result.rolls[0]).toMatchObject({ notation, count, sides: 100 });
   });
 });

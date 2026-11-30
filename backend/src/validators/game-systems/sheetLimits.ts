@@ -88,6 +88,16 @@ export const HORROR_D100_FIREARM_LIST_MAX = SHEET_LIST_MAX + 3;
 export const HORROR_D100_OWN_SKILL_LIST_MAX = SHEET_LIST_MAX + 4;
 
 /**
+ * 5E and Fantasy d20: the lowest and highest ability score a sheet stores,
+ * and the modifier each gives, (score - 10) / 2 rounded down. The editors
+ * hold a score to these, so a save is not refused for one.
+ */
+export const SHEET_ABILITY_SCORE_MIN = 1;
+export const SHEET_ABILITY_SCORE_MAX = 30;
+export const SHEET_ABILITY_MODIFIER_MIN = Math.floor((SHEET_ABILITY_SCORE_MIN - 10) / 2);
+export const SHEET_ABILITY_MODIFIER_MAX = Math.floor((SHEET_ABILITY_SCORE_MAX - 10) / 2);
+
+/**
  * Fantasy d20: an item bonus, or an item penalty. In the rules they run
  * from +4 down to -2, so this admits homebrew several times over and stays
  * far below the dice roller's own limit of 9,999 on a modifier.
