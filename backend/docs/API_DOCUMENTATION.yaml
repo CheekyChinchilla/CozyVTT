@@ -12517,7 +12517,7 @@ paths:
                               refusal:
                                 type: string
                                 nullable: true
-                                enum: [gmOnly, retiredFull, null]
+                                enum: [retiredFull, null]
                                 description: Why it would, the message it would answer with; null when it would not.
         '400':
           description: >-
@@ -12617,15 +12617,13 @@ paths:
         as stored, and a sheet with nothing to move is not written.
         `retiredValues` counts the sheets with values moved and brought
         back. One sheet that cannot be written leaves everything as it was
-        (500). While any character or character template is on the system,
-        an update that lets everyone read a part only the GM reads now
-        (`gmOnlyChanged` with `gmOnly: false`), which would show players
-        what a GM wrote there, is refused: 409 "This update lets everyone
-        read parts of the sheet that only the GM reads now, and characters
-        or character templates on this game system may hold text there.
-        Nothing was changed." A part that becomes the GM's alone is reported
-        and goes through. So is an update that would grow a sheet's record
-        past 1 MB of JSON text: 409 "This update would move values from
+        (500). A part only the GM read that the update opens to everyone
+        (`gmOnlyChanged` with `gmOnly: false`) starts empty: each
+        character's value of it moves whole to `retired` with `gmOnly:
+        true`, even where it fits, so players are never sent what a GM wrote
+        there; a character template's value stays. A part that becomes the
+        GM's alone is reported and keeps its values. An update that would
+        grow a sheet's record past 1 MB of JSON text is refused: 409 "This update would move values from
         characters or character templates on this game system into their
         values no longer on the sheet, and some of them already keep as many
         there as a sheet can. Nothing was changed." The parts of a creature
@@ -16724,17 +16722,12 @@ components:
         An update or a restore was not made. Something on the system holds
         it back, each with `changes`, `characters`, `characterTemplates`,
         `creatures`, `tokenTemplates`, `creatureTokens` and `retiredValues`
-        (`retiredValues` null unless the record's limit holds it back; the
-        three creature counts null): sheets are on the system and it would
-        let everyone read a part only the GM reads now ("This update lets
-        everyone read parts of the sheet that only the GM reads now, and
-        characters or character templates on this game system may hold text
-        there. Nothing was changed."), or would grow a sheet's `retired`
+        (the three creature counts null): it would grow a sheet's `retired`
         record past its limit ("This update would move values from
         characters or character templates on this game system into their
         values no longer on the sheet, and some of them already keep as many
         there as a sheet can. Nothing was changed."). Nothing a creature
-        holds refuses an update. Where the installed package cannot be read, `changes` is
+        holds, and no part it opens to everyone, refuses an update. Where the installed package cannot be read, `changes` is
         null and only the record's limit applies: every value whose part the
         stored definition does not prove open moves to the record as the
         GM's. Or, with no other field: the system is one
@@ -16783,14 +16776,15 @@ components:
                   $ref: '#/components/schemas/GameSystemHeavyAccount'
           example:
             error: Conflict
-            message: This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.
+            message: This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.
             changes:
               added: []
-              removed: []
+              removed:
+                - id: debts
+                  type: longtext
+                  stored: true
               changed: []
-              gmOnlyChanged:
-                - id: gm_notes
-                  gmOnly: false
+              gmOnlyChanged: []
               creatures:
                 added: []
                 removed: []
@@ -16800,7 +16794,21 @@ components:
             creatures: null
             tokenTemplates: null
             creatureTokens: null
-            retiredValues: null
+            retiredValues:
+              characters:
+                moved: 3
+                back: 0
+              characterTemplates:
+                moved: 0
+                back: 0
+              overLimit: 1
+              overLimitSheets:
+                - kind: character
+                  id: 3f2c1e9a-8b7d-4c6e-9f10-2a3b4c5d6e7f
+                  name: Maren Tolk
+                  owner:
+                    displayName: Ines
+                    email: ines@example.com
 
     GameSystemPackageBusy:
       description: Another game system package of the same administrator is still being read.

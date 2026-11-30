@@ -17,10 +17,11 @@
  * with the system is brought to it in the same transaction and the same
  * time: the values the new definition takes stay, and the rest are written
  * into the stat block's notes and further traits
- * (services/storedCreatureValues.ts). One is refused while a character or
- * a character template is on the system if it would let everyone read a
- * part only the GM reads now, or if a sheet's record would grow past its
- * limit. A system something is on is removed only once the administrator confirms
+ * (services/storedCreatureValues.ts). A part only the GM read that the new
+ * definition opens to everyone keeps nothing of what was in it: each
+ * character's value of it moves to the record as the GM's. One is refused
+ * only while a character or a character template is on the system whose
+ * record would grow past its limit. A system something is on is removed only once the administrator confirms
  * with its id, and what is on it is converted first, in the removal's
  * transaction (services/gameSystemRemoval.ts): its sheets become Flexible
  * ones, its campaigns have no system and its creatures name none. Each
@@ -46,7 +47,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { errorCode } from '../utils/errors';
 import { toJson } from '../utils/prisma-json';
-import { packageChanges, changesStoredCreatures, showsGmOnlyValues, type PackageChangeReport } from '../game-systems/packageChanges';
+import { packageChanges, changesStoredCreatures, type PackageChangeReport } from '../game-systems/packageChanges';
 import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
@@ -402,10 +403,10 @@ const NO_CHANGES = (): PackageChangeReport => ({
 });
 
 /**
- * Why an update is refused: it would let everyone read a part only the GM
- * reads now, or move values into a sheet's record past its limit.
+ * Why an update is refused: it would move values into a sheet's record past
+ * its limit. Nothing else a sheet or a creature holds refuses one.
  */
-export type UpdateRefusal = 'gmOnly' | 'retiredFull';
+export type UpdateRefusal = 'retiredFull';
 
 /**
  * What an update is compared against: the report of what it changes, or,
@@ -415,17 +416,14 @@ export type UpdateRefusal = 'gmOnly' | 'retiredFull';
 type Compared = { changes: PackageChangeReport } | { changes: null; openBefore: ReadonlySet<string> };
 
 /**
- * Why an update is held back while that much is on the system; null when
- * it is not. `retired` is what it does to the sheets' values, once worked
- * out. Where the installed package cannot be read, nothing compares the
- * two: every value nothing proves open leaves as the GM's
- * (retireForDefinition), so no part is opened to anyone.
+ * Why an update is held back by what it does to the sheets' values
+ * (`retired`); null when it is not. A part the GM alone read that the new
+ * version opens holds nothing back: each value of it leaves as the GM's
+ * (retireForDefinition), and where the installed package cannot be read so
+ * does every value nothing proves open, so no part is opened to anyone.
  */
-function heldBack(compared: Compared, stored: Pick<StoredOnSystem, 'characters' | 'characterTemplates'>, retired: RetiredValueCounts | null = null): UpdateRefusal | null {
-  const sheets = stored.characters + stored.characterTemplates > 0;
-  if (compared.changes !== null && sheets && showsGmOnlyValues(compared.changes)) return 'gmOnly';
-  if (retired !== null && retired.overLimit > 0) return 'retiredFull';
-  return null;
+function heldBack(retired: RetiredValueCounts): UpdateRefusal | null {
+  return retired.overLimit > 0 ? 'retiredFull' : null;
 }
 
 /**
@@ -522,7 +520,7 @@ export async function compareWithInstalled(accepted: AcceptedPackage): Promise<I
     const sheets = await sheetsOnSystem(tx, id);
     const retiredValues = await retiredValuesOf(tx, id, sheetChange(row, stored, compared, accepted.definition, new Date().toISOString()), sheets, pace);
     const creatures = await creaturesBrought(tx, id, compared, stored, accepted.definition, false, pace);
-    const refusal = heldBack(compared, sheets, retiredValues);
+    const refusal = heldBack(retiredValues);
     return {
       version: row.version, checksum: row.checksum, enabled: row.enabled, changes: compared.changes, ...sheets, ...creatures.carrying,
       retiredValues, creatureValues: creatures.moved, updateRefused: refusal !== null, refusal,
@@ -599,7 +597,7 @@ export type UpdateOutcome =
   /** The file is the package already installed; nothing was written. */
   | ({ kind: 'unchanged'; row: GameSystemRow; changes: PackageChangeReport; retiredValues: RetiredValueCounts; creatureValues: CreatureValueCounts } & StoredOnSystem)
   /** Something on the system holds the update back (heldBack). */
-  | ({ kind: 'refused'; reason: UpdateRefusal; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts | null } & StoredOnSystem)
+  | ({ kind: 'refused'; reason: UpdateRefusal; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts } & StoredOnSystem)
   | ({ kind: 'updated'; row: GameSystemRow; previous: PackageVersion; changes: PackageChangeReport | null; retiredValues: RetiredValueCounts; creatureValues: CreatureValueCounts } & StoredOnSystem);
 
 /**
@@ -777,11 +775,8 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
       const compared = comparedWith(row.definition, stored, definition);
       const { changes } = compared;
       const sheets = await sheetsOnSystem(tx, id);
-      const reason = heldBack(compared, sheets);
-      if (reason !== null) return { kind: 'refused', reason, changes, ...sheets, ...NOT_COUNTED, retiredValues: null };
-
       const retiredValues = await retireStoredSheets(tx, id, sheetChange(row, stored, compared, definition, retiredAt), true, pace);
-      if (heldBack(compared, sheets, retiredValues) === 'retiredFull') {
+      if (heldBack(retiredValues) === 'retiredFull') {
         throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...sheets, ...NOT_COUNTED, retiredValues });
       }
       // The creatures after the sheets, on the same deadline: one change, one time.

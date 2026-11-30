@@ -31,7 +31,7 @@ import { readChangeReport, readCreatureValues, readCreaturesOnSystem, readIssues
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
 import { PackagePreview } from './PackagePreview';
-import { OverLimitSheets, RefusalNotice, creatureMovedSentences, creaturesSentence, movedSentences, overLimitSentence, sheetsSentence } from './RefusalNotice';
+import { OverLimitSheets, RefusalNotice, creatureMovedSentences, creaturesSentence, movedSentences, overLimitSentence } from './RefusalNotice';
 
 export type PackageFileMode = { kind: 'import' } | { kind: 'update'; system: AdminGameSystem; name: string };
 
@@ -134,6 +134,8 @@ export function ChangesFromInstalled({ installed, version, restoring = false }: 
   const creatureValues = readCreatureValues(installed.creatureValues);
   // A restore that gives creatures parts back, or one compared with nothing, may meet values an update wrote into their notes.
   const creaturePartsBack = restoring && (changes === null || changes.creatures.added.length > 0);
+  // Parts only the GM read that this version opens, while characters may hold what the GM wrote there.
+  const gmOnlyOpened = changes !== null && installed.characters > 0 && changes.gmOnlyChanged.some((part) => !part.gmOnly);
   return (
     <section aria-label={restoring ? 'What restoring changes' : 'What this file changes'} className="space-y-2 text-xs">
       <p className="text-warm-gray wrap-anywhere">
@@ -142,6 +144,9 @@ export function ChangesFromInstalled({ installed, version, restoring = false }: 
       {changes === null
         ? <p className="text-stone-gray">The installed package cannot be read, so this file cannot be compared with it. Every value on a sheet that this version has no place for moves to Values no longer on the sheet, under its stored name, and every value a creature keeps that this version has no place for is written into the creature&apos;s notes, under its stored name.</p>
         : <ChangeReport report={changes} />}
+      {gmOnlyOpened && (
+        <p className="text-stone-gray">Values characters hold in parts that only the GM could read until now move to Values no longer on the sheet, where only the GM sees them; those parts start empty for everyone.</p>
+      )}
       {moved !== null && movedSentences(moved).map((line) => <p key={line} className="text-stone-gray">{line}</p>)}
       {creatures !== null && <p className="text-stone-gray">{creaturesSentence(creatures)}</p>}
       {creatureValues !== null && creatureMovedSentences(creatureValues).map((line) => <p key={line} className="text-stone-gray">{line}</p>)}
@@ -158,10 +163,9 @@ export function ChangesFromInstalled({ installed, version, restoring = false }: 
   );
 }
 
-/** What the server would refuse an update for, by its reason: the sheets, or the sheets' records past their limit. */
+/** What the server would refuse an update for: the sheets' records past their limit. */
 function heldBackBy(installed: InstalledComparison): string {
-  if (installed.refusal === 'retiredFull') return overLimitSentence(readRetiredValues(installed.retiredValues)?.overLimit ?? 0);
-  return sheetsSentence(installed);
+  return overLimitSentence(readRetiredValues(installed.retiredValues)?.overLimit ?? 0);
 }
 
 export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; onChanged: (id: string) => void }) {

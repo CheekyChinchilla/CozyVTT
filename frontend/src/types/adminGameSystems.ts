@@ -111,8 +111,8 @@ export interface PackageStartingSheet {
   data: Record<string, unknown>;
 }
 
-/** Why an update is refused (the server's heldBack): it would show players what only the GM reads, or move values into a sheet's record past its limit. */
-export type UpdateRefusal = 'gmOnly' | 'retiredFull';
+/** Why an update is refused (the server's heldBack): it would move values into a sheet's record past its limit. */
+export type UpdateRefusal = 'retiredFull';
 
 /** How many sheets of one table are moved and brought back. */
 export interface SheetValueMoves {

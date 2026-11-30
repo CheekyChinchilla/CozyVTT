@@ -794,9 +794,10 @@ Two things to get right when adding a check of this kind:
   cannot install a game system. A system CozyVTT ships is never updated,
   disabled or removed (`409`). An update, and a restore of the definition an
   update replaced, bring every character and character template on the
-  system to the new definition in their transaction, and are refused while a
-  sheet is on the system and the new definition would let everyone read a
-  part only the GM reads now; a removal is refused while anything is on the
+  system to the new definition in their transaction; a part only the GM
+  reads that the new definition opens starts empty, and each character's
+  value of it moves to the sheet's record as a value only the GM is sent
+  (`game-systems/retiredValues.ts`); a removal is refused while anything is on the
   system, unless the administrator sends the system's id as `confirmId`:
   then what is on it is converted first (`services/gameSystemRemoval.ts`).
   The removal writes the GM-only parts of a character in a campaign to a

@@ -289,15 +289,15 @@ describe('the Game Systems tab', () => {
     creatures: { added: [], removed: [], changed: [] },
   };
 
-  it('shows the change report a preview answers for an update, and the server\'s refusal of the update with its report', async () => {
+  it('shows the change report a preview answers for an update, says a part the GM alone read starts empty when opened, and shows the server\'s refusal with its report', async () => {
     adminService.previewGameSystem.mockResolvedValue({
       ok: true,
       summary: summary({
         version: '1.1.0',
-        installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: report, characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, creatureValues: NO_CREATURES_MOVED, updateRefused: true, refusal: 'gmOnly' },
+        installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: report, characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, creatureValues: NO_CREATURES_MOVED, updateRefused: false, refusal: null },
       }),
     });
-    const message = 'This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.';
+    const message = 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.';
     adminService.updateGameSystem.mockRejectedValue(refusal(409, { error: 'Conflict', message, changes: report, characters: 3, characterTemplates: 2 }));
     renderTab();
     const row = await rowOf('Brine & Bellows');
@@ -311,8 +311,8 @@ describe('the Game Systems tab', () => {
     expect(changes).toHaveTextContent('Removed: luck (number)');
     expect(changes).toHaveTextContent('Changed: calling (select): choices taken away: chandler');
     expect(changes).toHaveTextContent('Everyone can now read: gm_notes');
-    expect(within(panel).getByText(/the server would refuse this update/))
-      .toHaveTextContent('the server would refuse this update: 3 characters and 2 character templates are on this game system.');
+    expect(changes).toHaveTextContent('Values characters hold in parts that only the GM could read until now move to Values no longer on the sheet, where only the GM sees them; those parts start empty for everyone.');
+    expect(within(panel).queryByText(/the server would refuse/)).toBeNull();
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Update' }));
     expect(adminService.updateGameSystem).toHaveBeenCalledWith(EXAMPLE_ID, expect.any(File));
@@ -320,6 +320,28 @@ describe('the Game Systems tab', () => {
     expect(alert).toHaveTextContent(message);
     expect(alert).toHaveTextContent('Removed: luck (number)');
     expect(alert).toHaveTextContent('3 characters and 2 character templates are on this game system.');
+  });
+
+  it('says nothing of a part opened where no character is on the package, and nothing where a part is made the GM\'s', async () => {
+    const closed: PackageChangeReport = { ...report, gmOnlyChanged: [{ id: 'debts', gmOnly: true }] };
+    for (const [changes, characters] of [[report, 0], [closed, 3]] as const) {
+      adminService.previewGameSystem.mockResolvedValue({
+        ok: true,
+        summary: summary({
+          version: '1.1.0',
+          installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes, characters, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, creatureValues: NO_CREATURES_MOVED, updateRefused: false, refusal: null },
+        }),
+      });
+      const { unmount } = renderTab();
+      const row = await rowOf('Brine & Bellows');
+      await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
+      const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
+      choose(panel, packageFile());
+      await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
+      const shown = await within(panel).findByRole('region', { name: 'What this file changes' });
+      expect(shown).not.toHaveTextContent('only the GM could read until now');
+      unmount();
+    }
   });
 
   it('shows what an update does to the creatures\' values, in the preview and in the answer, and nothing is refused for them', async () => {
@@ -715,7 +737,7 @@ describe('the Game Systems tab, sending a file', () => {
 
   it('under Update, says a file of another game system is one, shows nothing of it, and offers no Update', async () => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow(), packageRow({ id: 'tidy-tables', name: 'Tidy Tables' })]);
-    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [{ id: 'spite', type: 'number' }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, creatureValues: NO_CREATURES_MOVED, updateRefused: true, refusal: 'gmOnly' } });
+    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [{ id: 'spite', type: 'number' }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, creatureValues: NO_CREATURES_MOVED, updateRefused: true, refusal: 'retiredFull' } });
     renderTab();
     const row = await rowOf('Tidy Tables');
     await userEvent.click(within(row).getByRole('button', { name: 'Update Tidy Tables' }));
@@ -919,15 +941,16 @@ describe('restoring the version an update replaced', () => {
 
   it('shows the server\'s refusal of the preview or of the restore, as sent', async () => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ previousVersion: '0.9.0' })]);
-    adminService.previewGameSystemRestore.mockResolvedValue(restoreSummary({ updateRefused: true, refusal: 'gmOnly', changes: { added: [], removed: [], changed: [], gmOnlyChanged: [{ id: 'debts', gmOnly: false }], creatures: { added: [], removed: [], changed: [] } } }));
-    const message = 'This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.';
-    adminService.restoreGameSystem.mockRejectedValue(refusal(409, { error: 'Conflict', message, characters: 3, characterTemplates: 2 }));
+    const full: RetiredValueCounts = { characters: { moved: 3, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 2, overLimitSheets: [] };
+    adminService.previewGameSystemRestore.mockResolvedValue(restoreSummary({ updateRefused: true, refusal: 'retiredFull', retiredValues: full }));
+    const message = 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.';
+    adminService.restoreGameSystem.mockRejectedValue(refusal(409, { error: 'Conflict', message, characters: 3, characterTemplates: 2, retiredValues: full }));
     renderTab();
     const row = await rowOf('Brine & Bellows');
     await userEvent.click(within(row).getByRole('button', { name: 'Restore version 0.9.0 of Brine & Bellows' }));
     const panel = within(row).getByRole('region', { name: 'Restore Brine & Bellows' });
     expect(await within(panel).findByText(/the server would refuse this restore/))
-      .toHaveTextContent('the server would refuse this restore: 3 characters and 2 character templates are on this game system.');
+      .toHaveTextContent('the server would refuse this restore: 2 characters and character templates already keep as many values no longer on the sheet as a sheet can.');
     await userEvent.click(within(panel).getByRole('button', { name: 'Restore' }));
     expect(await within(panel).findByRole('alert')).toHaveTextContent(message);
 

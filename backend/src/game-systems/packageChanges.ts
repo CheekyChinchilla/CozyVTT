@@ -240,13 +240,3 @@ export function changesStoredSheets(report: PackageChangeReport): boolean {
 export function changesStoredCreatures(report: PackageChangeReport): boolean {
   return report.creatures.changed.length > 0 || report.creatures.removed.some((part) => part.stored);
 }
-
-/**
- * Whether the update would let everyone read what only the GM reads now: a
- * part of both packages stops being the GM's. A sheet may hold text the GM
- * wrote there for themselves, which its owner would then be sent. A part
- * that becomes the GM's shows nobody anything new.
- */
-export function showsGmOnlyValues(report: PackageChangeReport): boolean {
-  return report.gmOnlyChanged.some((part) => !part.gmOnly);
-}

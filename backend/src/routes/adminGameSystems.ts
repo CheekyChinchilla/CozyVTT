@@ -52,7 +52,6 @@ const ALREADY_INSTALLED = { error: 'Conflict', message: 'A game system with this
 const BUSY = { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' } as const;
 /** What a refused update answers, by why it was refused (heldBack in services/installedGameSystems.ts). */
 const UPDATE_REFUSED: Record<UpdateRefusal, string> = {
-  gmOnly: 'This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.',
   retiredFull: 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.',
 };
 const TIMED_OUT = { error: 'Conflict', message: 'Bringing the characters, character templates and creatures on this game system to this version took longer than the server allows. Nothing was changed.' } as const;
@@ -346,10 +345,10 @@ router.post('/game-systems', ...takesPackage, async (req, res) => {
  * sheet's values no longer on the sheet, and one kept there that fits
  * again comes back. Every creature template, token template and token
  * labelled with it keeps the values the new version takes, and has the
- * rest written into its notes and traits. Refused while a character or a
- * character template is on the system and the file would let everyone
- * read a part only the GM reads, or a sheet's record would grow past its
- * limit.
+ * rest written into its notes and traits. A part only the GM read that the
+ * file opens to everyone starts empty, each character's value of it moved
+ * to the record as the GM's. Refused only where a sheet's record would grow
+ * past its limit.
  */
 router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, res) => {
   try {

@@ -12,8 +12,10 @@
  * its new bounds or no longer whole, a choice no longer offered, a table's cell or row the new
  * version has no place for (a fixed row taken away, a column taken away or
  * of another type), a resource's maximum or temporary points it no longer
- * stores, a list's tick it no longer keeps. The field, or the piece of it,
- * starts empty, and every value that fits stays where it is, the same value.
+ * stores, a list's tick it no longer keeps; and on a character, every value
+ * of a part only the GM read that the new version opens to everyone, whole,
+ * as the GM's, though it fits. The field, or the piece of it, starts empty,
+ * and every other value that fits stays where it is, the same value.
  *
  * `retireForDefinition` decides it for one sheet, and nothing else does:
  * the administrator's update and restore run it over every character and
@@ -561,7 +563,9 @@ export function retireForDefinition(input: RetirementInput): RetirementResult {
     const part = afterParts.get(key);
     // A value nothing proves open is the GM's, and never stays under a part everyone reads.
     const unproven = before === null && input.openBefore !== undefined && input.kind !== 'characterTemplate' && !input.openBefore.has(key);
-    const { kept, retired } = unproven && part !== undefined && part.gmOnly !== true ? RETIRED(value) : splitValue(value, was, part, key === nameField);
+    // Nor does a value of a part only the GM read, which the new version opens: it leaves whole, though it fits.
+    const opened = input.kind !== 'characterTemplate' && was?.gmOnly === true;
+    const { kept, retired } = (unproven || opened) && part !== undefined && part.gmOnly !== true ? RETIRED(value) : splitValue(value, was, part, key === nameField);
     // A value that fits stays as it is, the same value, an empty one too; what is left of one that did not, if anything.
     if (kept === value || (kept !== undefined && !isEmpty(kept))) stays.set(key, kept);
     else dropped = true;

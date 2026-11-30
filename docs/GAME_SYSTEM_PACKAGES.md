@@ -541,6 +541,7 @@ An administrator installs a new version of your file with **Update** (see [Game 
 | A `resource` whose `starts` changes, on a sheet where nothing wrote its current value | Nothing moves: what the sheet showed, its maximum or 0, is written in as the current value, so the sheet shows what it did |
 | A `list` that is no longer `checkable` | Each entry's tick moves there; the entries stay |
 | A `text` field made the `nameField` | A text that cannot be a name, such as one longer than 200 characters, moves there |
+| A part marked `gmOnly` that the new version makes open to everyone | Every value of it on a character moves there whole, as the GM's alone, even where it fits: a GM may have written there for themselves. The part starts empty for everyone |
 
 The field, or the piece of it, then starts empty, and the sheet can be saved at once. Every other value stays exactly as it was. Labels, titles, the order of anything, formulas, rolls, lookups, conditions, presets, defaults, wider bounds and anything added change no value.
 
@@ -548,7 +549,9 @@ A value that moves is listed under **Values no longer on the sheet** at the foot
 
 **A value comes back.** When a later version gives its part back with the same id and the type it had (or a `longtext` where it was a `text`), the value fits the part, and the field is still empty, the value goes back into the field. A value of a part marked `gmOnly` comes back only to a part marked `gmOnly`, and any other value only to a part that is not. So does an administrator's **Restore version** on the package's row, which puts back the version the last update replaced, as an update to it held to the same rules; the version it replaced is then the one a restore puts back.
 
-**What is still refused** while characters or character templates are on your package: a part marked `gmOnly` that the new version makes open to everyone, since a GM may have written in it. A sheet keeps at most 1 MB of values no longer on the sheet, and a new version that would take one past that is refused too; only a sheet given many versions that each took away large texts comes near it, and discarding values makes room. What happens to creatures is under [A new version of a package with creatures](#a-new-version-of-a-package-with-creatures).
+**A part opened to everyone.** The value a part marked `gmOnly` held is shown to the GM alone under **Values no longer on the sheet**, and the GM may copy back what is safe for the player to read, or discard it. It never comes back into the opened part by itself, since a value of a part marked `gmOnly` comes back only to a part marked `gmOnly`; a later version that marks the part `gmOnly` again brings it back while the field is empty. A character template holds no value of a part marked `gmOnly` (one is left out when the template is saved), so a value it holds there was written while the part was open, and stays. The other way about, a part the new version marks `gmOnly` keeps every value it holds, and from then on only the GM is sent them.
+
+**What is still refused** while characters or character templates are on your package: a new version that would take a sheet's values no longer on the sheet past 1 MB, the most a sheet keeps; only a sheet given many versions that each took away large texts comes near it, and discarding values makes room. What happens to creatures is under [A new version of a package with creatures](#a-new-version-of-a-package-with-creatures).
 
 ## When a package is removed
 

@@ -12,7 +12,7 @@ import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { sheetSchemaOf, buildCreatureValuesSchema } from '../packageSchema';
 import {
-  changesStoredCreatures, changesStoredSheets, packageChanges, showsGmOnlyValues, type PackageChangeReport, type StoredShapeChange,
+  changesStoredCreatures, changesStoredSheets, packageChanges, type PackageChangeReport, type StoredShapeChange,
 } from '../packageChanges';
 
 type Json = { [key: string]: JsonValue };
@@ -200,15 +200,13 @@ describe('an update that changes nothing a sheet stores', () => {
     expect(changesStoredSheets(report)).toBe(false);
   });
 
-  it('a part of the GM\'s that everyone would read shows what the GM wrote; a part made the GM\'s shows nothing', () => {
+  it('names a part of the GM\'s that everyone now reads, and a part made the GM\'s, each once', () => {
     const opened = packageChanges(before, packageWith((pkg) => { delete part(pkg, 'gm_notes').gmOnly; }));
     expect(opened.gmOnlyChanged).toEqual([{ id: 'gm_notes', gmOnly: false }]);
-    expect(showsGmOnlyValues(opened)).toBe(true);
 
     const closed = packageChanges(before, packageWith((pkg) => { part(pkg, 'debts').gmOnly = true; }));
     expect(closed.gmOnlyChanged).toEqual([{ id: 'debts', gmOnly: true }]);
-    expect(showsGmOnlyValues(closed)).toBe(false);
-    expect(showsGmOnlyValues(packageChanges(before, before))).toBe(false);
+    expect(packageChanges(before, before).gmOnlyChanged).toEqual([]);
   });
 });
 

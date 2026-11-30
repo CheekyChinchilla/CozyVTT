@@ -282,14 +282,15 @@ describe('an update that takes away or changes parts a sheet holds values in', (
     expect(await storedSheet(character.id)).toEqual(FILLED);
   });
 
-  it('a GM-only part that everyone would read is still refused, with nothing changed', async () => {
+  it('a GM-only part that everyone would read goes through: its value moves to the record as the GM\'s, and every other value stays', async () => {
     const id = await imported();
     const character = await characterOn(id);
     const res = await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; delete part(pkg, 'gm_notes').gmOnly; }));
-    expect(res.status).toBe(409);
-    expect(res.body.message).toBe('This update lets everyone read parts of the sheet that only the GM reads now, and characters or character templates on this game system may hold text there. Nothing was changed.');
-    expect(await storedSheet(character.id)).toEqual(FILLED);
-    expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).version).toBe('1.0.0');
+    expect(res.status).toBe(200);
+    const { gm_notes: gmNotes, ...rest } = FILLED;
+    const sheet = await storedSheet(character.id);
+    expect(sheet).toEqual({ ...rest, retired: { gm_notes: expect.objectContaining({ value: gmNotes, gmOnly: true, version: '1.0.0' }) } });
+    expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).version).toBe('1.1.0');
   });
 
   it('is refused while a sheet\'s record would grow past its limit, and nothing is changed', async () => {
@@ -444,18 +445,18 @@ describe('restoring the previous version', () => {
     expect(Object.keys((await storedSheet(character.id)).retired as Sheet).sort()).toEqual(['grit', 'motto']);
   });
 
-  it('is held to the same rules as an update: one that would show everyone a part only the GM reads is refused', async () => {
+  it('is held to the same rules as an update: one that would show everyone a part only the GM reads moves its values to the record as the GM\'s', async () => {
     const id = await imported();
-    // 1.1.0 makes the debts the GM's; going back would show them to everyone.
+    // 1.1.0 makes the debts the GM's; going back shows them to everyone.
     expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; part(pkg, 'debts').gmOnly = true; }))).status).toBe(200);
     const character = await characterOn(id);
     const preview = await admin.agent.get(`${ROOT}/${id}/restore`);
-    expect(preview.body.summary.installed).toMatchObject({ updateRefused: true, refusal: 'gmOnly' });
+    expect(preview.body.summary.installed).toMatchObject({ updateRefused: false, refusal: null, retiredValues: { characters: { moved: 1, back: 0 } } });
     const res = await admin.agent.post(`${ROOT}/${id}/restore`);
-    expect(res.status).toBe(409);
-    expect(res.body.message).toMatch(/^This update lets everyone read parts of the sheet that only the GM reads now/);
-    expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).version).toBe('1.1.0');
-    expect(await storedSheet(character.id)).toEqual(FILLED);
+    expect(res.status).toBe(200);
+    expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).version).toBe('1.0.0');
+    const { debts, ...rest } = FILLED;
+    expect(await storedSheet(character.id)).toEqual({ ...rest, retired: { debts: expect.objectContaining({ value: debts, gmOnly: true, version: '1.1.0' }) } });
   });
 
   it('is refused for a package with no earlier version, a system CozyVTT ships and an id not installed, by an administrator alone', async () => {
