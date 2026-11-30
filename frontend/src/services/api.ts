@@ -72,7 +72,7 @@ import type {
   AssignableCampaignRole,
   CampaignDeletionFiles,
 } from '@/types';
-import type { AdminGameSystem, PackagePreview, PackageUpdated } from '@/types/adminGameSystems';
+import type { AdminGameSystem, PackagePreview, PackageSummary, PackageUpdated } from '@/types/adminGameSystems';
 import { withKnownCreatureChoices, withKnownTemplateChoices } from '@/utils/knownChoices';
 import { saveBlob } from '@/utils/download';
 
@@ -577,6 +577,16 @@ class ApiClient {
     const response = await this.client.put<PackageUpdated>(`/api/admin/game-systems/${encodeURIComponent(id)}`, this.packageForm(file), {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
+    return response.data;
+  }
+
+  async previewGameSystemRestore(id: string): Promise<PackageSummary> {
+    const response = await this.client.get<{ summary: PackageSummary }>(`/api/admin/game-systems/${encodeURIComponent(id)}/restore`);
+    return response.data.summary;
+  }
+
+  async restoreGameSystem(id: string): Promise<PackageUpdated> {
+    const response = await this.client.post<PackageUpdated>(`/api/admin/game-systems/${encodeURIComponent(id)}/restore`);
     return response.data;
   }
 

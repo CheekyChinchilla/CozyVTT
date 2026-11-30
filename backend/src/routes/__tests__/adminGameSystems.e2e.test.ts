@@ -253,11 +253,12 @@ describe('GET /api/admin/game-systems', () => {
       importedAt: expect.any(String),
       updatedAt: expect.any(String),
       counts: { campaigns: 0, characters: 0, characterTemplates: 0, creatures: 0 },
+      previousVersion: null,
     });
 
     for (const system of BUILT_IN_SYSTEM_IDS) {
       expect(res.body.systems.find((entry: { id: string }) => entry.id === system)).toMatchObject({
-        id: system, builtIn: true, enabled: true, name: null, version: null, authors: [], licenceName: null, description: null, checksum: null, importedBy: null,
+        id: system, builtIn: true, enabled: true, name: null, version: null, authors: [], licenceName: null, description: null, checksum: null, importedBy: null, previousVersion: null,
         counts: { campaigns: expect.any(Number), characters: expect.any(Number), characterTemplates: expect.any(Number), creatures: expect.any(Number) },
       });
     }

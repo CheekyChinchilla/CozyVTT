@@ -39,6 +39,8 @@ export interface AdminGameSystem {
   importedAt: string;
   updatedAt: string;
   counts: GameSystemCounts;
+  /** The version of the definition its last update replaced, which a restore puts back; null before any update and for a system CozyVTT ships. */
+  previousVersion: string | null;
 }
 
 /** Where in a refused file, and why. An empty path is the file as a whole. */

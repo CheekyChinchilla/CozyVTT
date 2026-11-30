@@ -15662,7 +15662,7 @@ components:
         A game system this instance holds, as the administrator's routes
         answer with it: one CozyVTT ships, or an imported package. Never the
         package's definition.
-      required: [id, builtIn, enabled, name, version, authors, licenceName, description, checksum, importedBy, importedAt, updatedAt, counts]
+      required: [id, builtIn, enabled, name, version, authors, licenceName, description, checksum, importedBy, importedAt, updatedAt, counts, previousVersion]
       properties:
         id:
           type: string
@@ -15714,6 +15714,14 @@ components:
           format: date-time
         counts:
           $ref: '#/components/schemas/GameSystemCounts'
+        previousVersion:
+          type: string
+          nullable: true
+          description: >-
+            The version of the definition the package's last update replaced,
+            which `POST /api/admin/game-systems/{id}/restore` puts back. Null
+            before any update, and for a built-in system.
+          example: 0.9.0
 
     GameSystemPackageIssue:
       type: object

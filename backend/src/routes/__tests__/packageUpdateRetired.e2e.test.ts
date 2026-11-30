@@ -358,8 +358,13 @@ describe('restoring the previous version', () => {
     });
     expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).version).toBe('2.0.0');
 
+    const listed = async () => ((await admin.agent.get(ROOT)).body.systems as { id: string; previousVersion: string | null }[]).find((system) => system.id === id);
+    expect(await listed()).toMatchObject({ version: '2.0.0', previousVersion: '1.0.0' });
+
     const restored = await admin.agent.post(`${ROOT}/${id}/restore`);
     expect(restored.status).toBe(200);
+    expect(restored.body.system).toMatchObject({ version: '1.0.0', previousVersion: '2.0.0' });
+    expect(await listed()).toMatchObject({ version: '1.0.0', previousVersion: '2.0.0' });
     expect(restored.body).toMatchObject({
       message: 'Game system restored',
       system: { id, version: '1.0.0' },
@@ -384,6 +389,35 @@ describe('restoring the previous version', () => {
     ]);
   });
 
+  it('after two updates in a row, puts back the version the last one replaced, one step at a time', async () => {
+    const id = await imported();
+    const character = await characterOn(id);
+    // 2.0.0 takes the motto away; 3.0.0 also holds Grit to 30.
+    const v2 = (pkg: Json): void => { pkg.version = '2.0.0'; removePart(pkg, 'motto'); };
+    const v3 = (pkg: Json): void => {
+      v2(pkg);
+      pkg.version = '3.0.0';
+      part(pkg, 'grit').max = 30;
+      delete part(pkg, 'grit').default;
+      for (const preset of pkg.presets as Json[]) delete (preset.data as Json).grit;
+    };
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, v2))).status).toBe(200);
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, v3))).status).toBe(200);
+    expect(Object.keys((await storedSheet(character.id)).retired as Sheet).sort()).toEqual(['grit', 'motto']);
+
+    // Back to 2.0.0: Grit comes back, the motto, which 2.0.0 has no place for either, stays.
+    const back = await admin.agent.post(`${ROOT}/${id}/restore`);
+    expect(back.body.system).toMatchObject({ version: '2.0.0' });
+    const sheet = await storedSheet(character.id);
+    expect(sheet.grit).toBe(40);
+    expect(Object.keys(sheet.retired as Sheet)).toEqual(['motto']);
+
+    // Again: forward to 3.0.0, never back to 1.0.0.
+    const forward = await admin.agent.post(`${ROOT}/${id}/restore`);
+    expect(forward.body.system).toMatchObject({ version: '3.0.0' });
+    expect(Object.keys((await storedSheet(character.id)).retired as Sheet).sort()).toEqual(['grit', 'motto']);
+  });
+
   it('is held to the same rules as an update: one that would show everyone a part only the GM reads is refused', async () => {
     const id = await imported();
     // 1.1.0 makes the debts the GM's; going back would show them to everyone.
@@ -400,6 +434,8 @@ describe('restoring the previous version', () => {
 
   it('is refused for a package with no earlier version, a system CozyVTT ships and an id not installed, by an administrator alone', async () => {
     const id = await imported();
+    const row = ((await admin.agent.get(ROOT)).body.systems as { id: string; previousVersion: string | null }[]).find((system) => system.id === id);
+    expect(row?.previousVersion).toBeNull();
     const none = { error: 'Conflict', message: 'This game system has no earlier version to restore. Nothing was changed.' };
     expect((await admin.agent.get(`${ROOT}/${id}/restore`)).body).toEqual(none);
     const post = await admin.agent.post(`${ROOT}/${id}/restore`);

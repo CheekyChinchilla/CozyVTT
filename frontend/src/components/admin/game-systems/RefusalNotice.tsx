@@ -6,7 +6,7 @@
  */
 
 import { AlertCircle } from 'lucide-react';
-import type { GameSystemCounts } from '@/types/adminGameSystems';
+import type { GameSystemCounts, RetiredValueCounts } from '@/types/adminGameSystems';
 import type { CreaturesOnSystem, GameSystemRefusal } from './answers';
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
@@ -25,6 +25,29 @@ export function sheetsSentence({ characters, characterTemplates }: { characters:
   return `${count(characters, 'character', 'characters')} and ${count(characterTemplates, 'character template', 'character templates')} are on this game system.`;
 }
 
+/**
+ * What a new version does to the values on a system's sheets, a sentence
+ * for the values moved to "Values no longer on the sheet" and one for those
+ * brought back; none for what does not happen.
+ */
+export function movedSentences({ characters, characterTemplates }: RetiredValueCounts): string[] {
+  const sheets = (characterCount: number, templateCount: number) =>
+    `${count(characterCount, 'character', 'characters')} and ${count(templateCount, 'character template', 'character templates')}`;
+  return [
+    ...(characters.moved + characterTemplates.moved > 0
+      ? [`Values this version has no place for move to Values no longer on the sheet on ${sheets(characters.moved, characterTemplates.moved)}.`]
+      : []),
+    ...(characters.back + characterTemplates.back > 0
+      ? [`Values come back from Values no longer on the sheet on ${sheets(characters.back, characterTemplates.back)}.`]
+      : []),
+  ];
+}
+
+/** How many sheets already keep as many values no longer on the sheet as one can, as a sentence. */
+export function overLimitSentence(overLimit: number): string {
+  return `${count(overLimit, 'character or character template already keeps', 'characters and character templates already keep')} as many values no longer on the sheet as a sheet can.`;
+}
+
 /** How many creatures, token templates and tokens carry a system's stat blocks, as a sentence. */
 export function creaturesSentence({ creatures, tokenTemplates, creatureTokens }: CreaturesOnSystem): string {
   return `${count(creatures, 'creature', 'creatures')}, ${count(tokenTemplates, 'token template', 'token templates')} and ${count(creatureTokens, 'token', 'tokens')} with its stat blocks are on this game system.`;
@@ -41,6 +64,7 @@ export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {
       {refusal.changes !== null && <ChangeReport report={refusal.changes} />}
       {refusal.sheets !== null && <p>{sheetsSentence(refusal.sheets)}</p>}
       {refusal.creatures !== null && <p>{creaturesSentence(refusal.creatures)}</p>}
+      {refusal.retiredValues !== null && refusal.retiredValues.overLimit > 0 && <p>{overLimitSentence(refusal.retiredValues.overLimit)}</p>}
       {refusal.counts !== null && (
         <p>{COUNT_LABELS.map(([key, label]) => `${label}: ${(refusal.counts?.[key] ?? 0).toLocaleString()}`).join(' · ')}</p>
       )}

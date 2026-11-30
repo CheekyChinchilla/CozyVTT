@@ -2,15 +2,16 @@
  * One system in the Game Systems tab: its name, version, authors and
  * licence, and how many campaigns, characters, templates and creatures are
  * on it. A system CozyVTT ships is marked as part of CozyVTT and has no
- * controls. A package has Disable or Enable, Update, and Remove, which is
- * offered only while nothing is on it.
+ * controls. A package has Disable or Enable, Update, Restore version X once
+ * an update has replaced a version, and Remove, which is offered only while
+ * nothing is on it.
  *
  * A package's name, authors, licence and description are its author's text,
  * shown as text or in a control's accessible name.
  */
 
 import { useState } from 'react';
-import { Loader2, Power, RefreshCw, Trash2 } from 'lucide-react';
+import { History, Loader2, Power, RefreshCw, Trash2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useToast } from '@/contexts/ToastContext';
@@ -20,6 +21,7 @@ import type { AdminGameSystem, GameSystemCounts } from '@/types/adminGameSystems
 import { readRefusal, type GameSystemRefusal } from './answers';
 import { PackageFilePanel, listIsStale } from './PackageFilePanel';
 import { COUNT_LABELS, RefusalNotice } from './RefusalNotice';
+import { RestorePanel } from './RestorePanel';
 
 const nothingOn = (counts: GameSystemCounts) => COUNT_LABELS.every(([key]) => counts[key] === 0);
 
@@ -37,6 +39,7 @@ export function GameSystemRow({ system, onChanged }: { system: AdminGameSystem; 
   const [busy, setBusy] = useState<'enable' | 'remove' | null>(null);
   const [refusal, setRefusal] = useState<GameSystemRefusal | null>(null);
   const [updating, setUpdating] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const name = system.builtIn ? gameSystemName(system.id) : system.name ?? system.id;
 
@@ -121,6 +124,17 @@ export function GameSystemRow({ system, onChanged }: { system: AdminGameSystem; 
             <RefreshCw className="w-3 h-3" aria-hidden="true" />
             Update
           </Button>
+          {system.previousVersion !== null && (
+            <Button
+              onClick={() => setRestoring((open) => !open)}
+              aria-label={`Restore version ${system.previousVersion} of ${name}`}
+              aria-expanded={restoring}
+              variant="secondary" className="flex items-center gap-1.5 text-xs py-1 px-2 wrap-anywhere"
+            >
+              <History className="w-3 h-3 shrink-0" aria-hidden="true" />
+              {`Restore version ${system.previousVersion}`}
+            </Button>
+          )}
           {nothingOn(system.counts) ? (
             <Button
               onClick={() => setConfirmRemove(true)}
@@ -138,6 +152,13 @@ export function GameSystemRow({ system, onChanged }: { system: AdminGameSystem; 
       )}
 
       {refusal && <RefusalNotice refusal={refusal} />}
+
+      {restoring && !system.builtIn && system.previousVersion !== null && (
+        <div className="border border-moss-green/20 rounded-lg p-3 space-y-2">
+          <RestorePanel system={system} name={name} version={system.previousVersion} onChanged={onChanged} />
+          <Button onClick={() => setRestoring(false)} variant="ghost" className="text-xs py-1 px-2">Close</Button>
+        </div>
+      )}
 
       {updating && !system.builtIn && (
         <div className="border border-moss-green/20 rounded-lg p-3 space-y-2">

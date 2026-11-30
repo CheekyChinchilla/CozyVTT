@@ -5,7 +5,9 @@
  * Preview sends the file to the server, which reads it and installs nothing,
  * and shows what it answers: the file's issues, or what the file holds and
  * its blank sheet, and for an installed id what the file would change on the
- * sheets already stored. Import or Update then sends the same bytes the
+ * sheets already stored and how many of them would have values moved to, or
+ * brought back from, their values no longer on the sheet (ChangesFromInstalled,
+ * which a restore's preview shows too). Import or Update then sends the same bytes the
  * preview read, so what is installed is what was previewed. Every refusal
  * is shown as the server sent it, with the issues, change report and counts
  * it carries.
@@ -18,12 +20,14 @@ import { Eye, Loader2, Upload } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { useToast } from '@/contexts/ToastContext';
 import { adminService } from '@/services/admin.service';
-import type { AdminGameSystem, InstalledComparison, PackageChangeReport, PackagePreview as Preview, PackageSummary } from '@/types/adminGameSystems';
-import { readChangeReport, readCreaturesOnSystem, readIssues, readRefusal, type GameSystemRefusal } from './answers';
+import type {
+  AdminGameSystem, InstalledComparison, PackageChangeReport, PackagePreview as Preview, PackageSummary, RetiredValueCounts,
+} from '@/types/adminGameSystems';
+import { readChangeReport, readCreaturesOnSystem, readIssues, readRefusal, readRetiredValues, type GameSystemRefusal } from './answers';
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
 import { PackagePreview } from './PackagePreview';
-import { RefusalNotice, creaturesSentence, sheetsSentence } from './RefusalNotice';
+import { RefusalNotice, creaturesSentence, movedSentences, overLimitSentence, sheetsSentence } from './RefusalNotice';
 
 export type PackageFileMode = { kind: 'import' } | { kind: 'update'; system: AdminGameSystem; name: string };
 
@@ -92,31 +96,45 @@ function Comparison({ summary, mode }: { summary: PackageSummary; mode: PackageF
       </p>
     );
   }
+  return <ChangesFromInstalled installed={installed} version={summary.version} />;
+}
+
+/**
+ * What a new version would change for the installed package: the parts it
+ * adds, takes away and changes, how many characters and templates would
+ * have values moved to or brought back from their values no longer on the
+ * sheet, and why the server would refuse it as things stand. A restore's
+ * preview is the update back to the version it puts back (`restoring`).
+ */
+export function ChangesFromInstalled({ installed, version, restoring = false }: { installed: InstalledComparison; version: string; restoring?: boolean }) {
   const changes = readChangeReport(installed.changes);
+  const moved = readRetiredValues(installed.retiredValues);
   return (
-    <section aria-label="What this file changes" className="space-y-2 text-xs">
+    <section aria-label={restoring ? 'What restoring changes' : 'What this file changes'} className="space-y-2 text-xs">
       <p className="text-warm-gray wrap-anywhere">
-        {`Installed: version ${installed.version ?? 'unknown'}. This file: version ${summary.version}.`}
+        {`Installed: version ${installed.version ?? 'unknown'}. ${restoring ? 'Restoring' : 'This file'}: version ${version}.`}
       </p>
       {changes === null
         ? <p className="text-stone-gray">The installed package cannot be read, so what this file changes cannot be shown.</p>
         : <ChangeReport report={changes} />}
+      {moved !== null && movedSentences(moved).map((line) => <p key={line} className="text-stone-gray">{line}</p>)}
       {installed.updateRefused && (
         <p className="text-warning-ink">
-          {`As things stand, the server would refuse this update: ${heldBackBy(installed)}`}
+          {`As things stand, the server would refuse this ${restoring ? 'restore' : 'update'}: ${heldBackBy(installed)}`}
         </p>
       )}
     </section>
   );
 }
 
-/** What the server would refuse an update for, by its reason: the sheets, the creatures, or both where the installed package cannot be read. */
+/** What the server would refuse an update for, by its reason: the sheets, the creatures, both where the installed package cannot be read, or the sheets' records past their limit. */
 function heldBackBy(installed: InstalledComparison): string {
   const creatures = readCreaturesOnSystem({ ...installed });
   const sheets = sheetsSentence(installed);
   const counted = creatures === null ? '' : creaturesSentence(creatures);
   if (installed.refusal === 'creatures') return counted;
   if (installed.refusal === 'unreadable') return [sheets, counted].filter((part) => part !== '').join(' ');
+  if (installed.refusal === 'retiredFull') return overLimitSentence(readRetiredValues(installed.retiredValues)?.overLimit ?? 0);
   return sheets;
 }
 
@@ -128,7 +146,7 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
   const [previewed, setPreviewed] = useState<Previewed | null>(null);
   const [busy, setBusy] = useState<'preview' | 'send' | null>(null);
   const [refusal, setRefusal] = useState<GameSystemRefusal | null>(null);
-  const [result, setResult] = useState<{ message: string; changes: PackageChangeReport | null } | null>(null);
+  const [result, setResult] = useState<{ message: string; changes: PackageChangeReport | null; moved: RetiredValueCounts | null } | null>(null);
   /** Counts the files chosen, so an answer for one no longer chosen is not shown. */
   const choice = useRef(0);
 
@@ -171,7 +189,7 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
         onChanged(system.id);
       } else {
         const answer = await adminService.updateGameSystem(mode.system.id, previewed.file);
-        setResult({ message: answer.message, changes: readChangeReport(answer.changes) });
+        setResult({ message: answer.message, changes: readChangeReport(answer.changes), moved: readRetiredValues(answer.retiredValues) });
         setPreviewed(null);
         onChanged(mode.system.id);
       }
@@ -254,6 +272,7 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
         <div role="status" className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-3 text-xs space-y-2 text-stone-gray">
           <p className="text-brand-ink">{result.message}</p>
           {result.changes !== null && <ChangeReport report={result.changes} />}
+          {result.moved !== null && movedSentences(result.moved).map((line) => <p key={line}>{line}</p>)}
         </div>
       )}
     </section>

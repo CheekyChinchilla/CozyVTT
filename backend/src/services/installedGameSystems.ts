@@ -75,6 +75,8 @@ export interface GameSystemRow {
   importedAt: Date;
   updatedAt: Date;
   counts: GameSystemCounts;
+  /** The version of the definition its last update replaced, which a restore puts back; null before any update and for a system CozyVTT ships. */
+  previousVersion: string | null;
 }
 
 /** A starting sheet of a package. */
@@ -144,19 +146,22 @@ const ROW_SELECT = {
 
 type SelectedRow = Prisma.InstalledGameSystemGetPayload<{ select: typeof ROW_SELECT }>;
 
-/** What a row's answer takes from its definition. */
+/** What a row's answer takes from its definitions. */
 interface Described {
   authors: string[];
   licenceName: string | null;
   description: string | null;
+  previousVersion: string | null;
 }
 
-const NOT_DESCRIBED: Described = { authors: [], licenceName: null, description: null };
+const NOT_DESCRIBED: Described = { authors: [], licenceName: null, description: null, previousVersion: null };
 
-const describedBy = (definition: SystemPackage): Described => ({
+/** What a row's answer takes from `definition`, the one it holds, and the version of the one before it. */
+const describedBy = (definition: SystemPackage, previousVersion: string | null = null): Described => ({
   authors: definition.authors ?? [],
   licenceName: definition.licence.name,
   description: definition.description ?? null,
+  previousVersion: cut(previousVersion, VERSION_SHOWN_MAX),
 });
 
 type Db = Prisma.TransactionClient;
@@ -176,11 +181,13 @@ const cut = (text: string | null, max: number): string | null => (text === null 
  * and to the format's limits where it is read, and nothing larger leaves
  * the database: authors are the first PACKAGE_MAX_AUTHORS texts of a list,
  * each cut to a label's length; the licence name and the description are
- * texts, cut to theirs. Anything of another type is answered as none.
+ * texts, cut to theirs. Anything of another type is answered as none. The
+ * version of the previous definition is read the same way, cut to a
+ * version's length.
  */
 async function describedRows(db: Db, id?: string): Promise<Map<string, Described>> {
   const only = id === undefined ? Prisma.empty : Prisma.sql`AND "id" = ${id}`;
-  const rows = await db.$queryRaw<{ id: string; authors: unknown; licenceName: unknown; description: unknown }[]>`
+  const rows = await db.$queryRaw<{ id: string; authors: unknown; licenceName: unknown; description: unknown; previousVersion: unknown }[]>`
     SELECT "id",
            CASE WHEN jsonb_typeof("definition"->'authors') = 'array' THEN (
              SELECT jsonb_agg(left(author.value #>> '{}', ${PACKAGE_LABEL_MAX}) ORDER BY author.at)
@@ -195,7 +202,9 @@ async function describedRows(db: Db, id?: string): Promise<Map<string, Described
            CASE WHEN jsonb_typeof("definition"->'licence'->'name') = 'string'
              THEN left("definition"->'licence'->>'name', ${PACKAGE_LABEL_MAX}) END AS "licenceName",
            CASE WHEN jsonb_typeof("definition"->'description') = 'string'
-             THEN left("definition"->>'description', ${PACKAGE_DESCRIPTION_MAX}) END AS "description"
+             THEN left("definition"->>'description', ${PACKAGE_DESCRIPTION_MAX}) END AS "description",
+           CASE WHEN jsonb_typeof("previousDefinition"->'version') = 'string'
+             THEN left("previousDefinition"->>'version', ${VERSION_SHOWN_MAX}) END AS "previousVersion"
     FROM "InstalledGameSystem"
     WHERE "definition" IS NOT NULL ${only}`;
   const text = (value: unknown, max: number): string | null => (typeof value === 'string' ? value.slice(0, max) : null);
@@ -205,6 +214,7 @@ async function describedRows(db: Db, id?: string): Promise<Map<string, Described
       : [],
     licenceName: text(row.licenceName, PACKAGE_LABEL_MAX),
     description: text(row.description, PACKAGE_DESCRIPTION_MAX),
+    previousVersion: text(row.previousVersion, VERSION_SHOWN_MAX),
   }]));
 }
 
@@ -468,6 +478,13 @@ export async function compareWithInstalled(accepted: AcceptedPackage): Promise<I
   return { version: row.version, checksum: row.checksum, enabled: row.enabled, changes, ...onSystem, retiredValues, updateRefused: refusal !== null, refusal };
 }
 
+/** The version a stored definition gives, as the list reads it; null where it gives none. */
+function previousVersionOf(definition: Prisma.JsonValue | null): string | null {
+  if (typeof definition !== 'object' || definition === null || Array.isArray(definition)) return null;
+  const version = definition.version;
+  return typeof version === 'string' ? version : null;
+}
+
 /** Why the previous definition of a package cannot be restored: it has none, or the one it keeps cannot be read. */
 export type RestoreRefusal = { kind: 'noPrevious' } | { kind: 'previousUnreadable' };
 
@@ -582,7 +599,7 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
 
       // The file already installed, by its checksum: nothing of the stored definition is needed to say so.
       if (row.checksum === checksum) {
-        const unchanged = await rowOf(tx, id, describedBy(definition));
+        const unchanged = await rowOf(tx, id, describedBy(definition, previousVersionOf(row.previousDefinition)));
         if (unchanged !== null) {
           return { kind: 'unchanged', row: unchanged, changes: NO_CHANGES(), ...(await storedOnSystem(tx, id, NO_CHANGES())), retiredValues: NO_VALUES_MOVED() };
         }
@@ -609,7 +626,8 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
           previousDefinition: row.definition === null ? Prisma.JsonNull : toJson(row.definition),
         },
       });
-      const updated = await rowOf(tx, id, describedBy(definition));
+      // The definition replaced is the previous one now.
+      const updated = await rowOf(tx, id, describedBy(definition, previousVersionOf(row.definition)));
       if (updated === null) throw new Error('The updated game system has no row');
       return { kind: 'updated', row: updated, previous: { version: row.version, checksum: row.checksum }, changes, ...onSystem, retiredValues };
     }, REPLACING_TRANSACTION);
