@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   CREATURE_HIT_POINTS_MAX, buildCreatureSheet, creatureHitPointMaximum, creatureInitiative, creatureSheetDefinition, creatureValuesAsText,
+  creatureValuesWithPlace,
 } from '../rules/packageCreatures';
 import type { PackageSheet } from '../rules/packageSheet';
 import type { PackageCreatureField, PackageCreatures, PackageCreatureSection, SystemPackage } from '../rules/packageDefinition';
@@ -237,5 +238,30 @@ describe('creatureValuesAsText', () => {
     expect(creatureValuesAsText(definition, block(undefined))).toBe('');
     expect(creatureValuesAsText(pkg(null), block({ grit: 60 }))).toBe('');
     expect(creatureValuesAsText(definition, null)).toBe('');
+  });
+});
+
+describe('creatureValuesWithPlace', () => {
+  it('keeps every value a part stores, a computed field\'s included, and says nothing was taken out', () => {
+    const values = { grit: 60, mood: 'wild', quick: 9, knacks: [{ id: 'a', knack: 'Climb', value: 70 }], senses: { smell: { keen: true } } };
+    expect(creatureValuesWithPlace(definition, values)).toEqual({ kept: values, dropped: false });
+  });
+
+  it('takes out a key with no part, a cell of a column the table does not store, and a row it does not fix', () => {
+    const values = {
+      grit: 60,
+      gone: 5,
+      knacks: [{ id: 'a', knack: 'Climb', value: 70, depth: 3 }, 'not a row'],
+      senses: { smell: { keen: true, sense: 'Smell' }, taste: { keen: false } },
+    };
+    expect(creatureValuesWithPlace(definition, values)).toEqual({
+      kept: { grit: 60, knacks: [{ id: 'a', knack: 'Climb', value: 70 }, 'not a row'], senses: { smell: { keen: true } } },
+      dropped: true,
+    });
+  });
+
+  it('keeps nothing for a package without creatures', () => {
+    expect(creatureValuesWithPlace(pkg(null), { grit: 60 })).toEqual({ kept: {}, dropped: true });
+    expect(creatureValuesWithPlace(pkg(null), {})).toEqual({ kept: {}, dropped: false });
   });
 });

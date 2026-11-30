@@ -17,6 +17,7 @@
 
 import type { NpcStatBlock, StatBlockDrawnOn } from '@/types';
 import { statBlockFingerprint } from '@/utils/rules/statBlockFingerprint';
+import { creatureHitPointMaximum, creatureValuesWithPlace } from '@/utils/rules/packageCreatures';
 import { heldDefinition, listedSystem } from '@/game-systems/installedSystems';
 import { describePath, reapplyEdits } from '@/utils/reapplyEdits';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
@@ -78,6 +79,30 @@ export async function readAgainAfterUpdate(err: unknown, gameSystem: unknown, re
   return true;
 }
 
+/** What the Creature Library's form says when a new creature it drew on a version an update has replaced was redrawn on the new one. */
+export const STAT_BLOCK_REDRAWN = 'The game system was updated, so this new creature was redrawn on its new version, keeping what you typed where the new version has a place for it. Check it and create it again.';
+
+/**
+ * A new creature's stat block redrawn on a new version of its package: the
+ * new version's blank stat block (`fresh`) with the GM's changes from the
+ * blank they started from (`opened`) to what they typed (`edited`) made on
+ * it, only where the new version has a place for them
+ * (creatureValuesWithPlace), and its most hit points worked out again; with
+ * a line for each change that had none, to copy where it belongs.
+ */
+export function redrawnStatBlock(opened: NpcStatBlock | null, edited: NpcStatBlock | null, fresh: NpcStatBlock): { statBlock: NpcStatBlock; lines: string[] } {
+  const { merged } = reapplyEdits<NpcStatBlock>(opened ?? fresh, edited ?? opened ?? fresh, fresh);
+  const held = heldDefinition(fresh.gameSystem);
+  if (held === undefined) return { statBlock: merged, lines: [] };
+  const values = typeof merged.values === 'object' && merged.values !== null && !Array.isArray(merged.values)
+    ? creatureValuesWithPlace(held.definition, merged.values as Record<string, unknown>).kept
+    : {};
+  const { hpMax: _hpMax, ...rest } = merged;
+  const hpMax = creatureHitPointMaximum(held.definition, held.creatureSheet, values);
+  const statBlock: NpcStatBlock = { ...rest, values, ...(hpMax === null ? {} : { hpMax }) };
+  return { statBlock, lines: unsavedStatBlockLines(statBlock, edited, false) };
+}
+
 /** What an editor says when its save was drawn on a version an update has replaced. */
 export const STAT_BLOCK_RELOADED = 'The game system was updated, so this creature was reloaded and your change to its stat block was not saved.';
 
@@ -107,13 +132,14 @@ function partLabels(label: unknown): ReadonlyMap<string, string> {
  * value whole; none where nothing changed. A value is named by the label
  * its package gives its part ("Grit: 70", "Knacks › Climb › Value: 75").
  * The most hit points are left out: the editor works them out from the
- * values.
+ * values. With `added` false, a place `edited` leaves empty is left out
+ * too.
  */
-export function unsavedStatBlockLines(opened: NpcStatBlock | null, edited: NpcStatBlock | null): string[] {
+export function unsavedStatBlockLines(opened: NpcStatBlock | null, edited: NpcStatBlock | null, added = true): string[] {
   const { applied } = reapplyEdits<unknown>(opened ?? {}, edited ?? {}, opened ?? {});
   const labels = partLabels(edited?.gameSystem ?? opened?.gameSystem);
   return applied
-    .filter(({ path }) => path[0] !== 'hpMax')
+    .filter(({ path, mine }) => path[0] !== 'hpMax' && (added || mine !== undefined))
     .map(({ path, mine }) => {
       const place = path[0] === 'values' && path.length > 1
         ? describePath(path.slice(1), edited?.values, (at) => {
@@ -125,12 +151,16 @@ export function unsavedStatBlockLines(opened: NpcStatBlock | null, edited: NpcSt
     });
 }
 
-/** The line saying the creature was reloaded, and what the GM had typed, to copy back, until they dismiss it. Every text is shown as text. */
-export function StatBlockReloaded({ lines, onDismiss }: { lines: readonly string[]; onDismiss: () => void }) {
+/**
+ * The line saying the creature was reloaded (or, `redrawn`, a new one
+ * redrawn), and what the GM had typed, to copy back, until they dismiss it.
+ * Every text is shown as text.
+ */
+export function StatBlockReloaded({ lines, onDismiss, redrawn = false }: { lines: readonly string[]; onDismiss: () => void; redrawn?: boolean }) {
   return (
     <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning-ink space-y-1 wrap-anywhere">
       <div className="flex items-start gap-2">
-        <p className="flex-1">{STAT_BLOCK_RELOADED}</p>
+        <p className="flex-1">{redrawn ? STAT_BLOCK_REDRAWN : STAT_BLOCK_RELOADED}</p>
         <button
           type="button"
           onClick={onDismiss}
@@ -142,7 +172,7 @@ export function StatBlockReloaded({ lines, onDismiss }: { lines: readonly string
       </div>
       {lines.length > 0 && (
         <>
-          <p>What you had changed, to copy back where it still belongs:</p>
+          <p>{redrawn ? 'What you typed that the new version has no place for, to copy where it belongs:' : 'What you had changed, to copy back where it still belongs:'}</p>
           <ul aria-label="Your unsaved changes" className="list-disc pl-5 space-y-0.5 select-text whitespace-pre-wrap">
             {lines.map((line, at) => <li key={at}>{line}</li>)}
           </ul>

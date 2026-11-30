@@ -5,7 +5,9 @@
  * definition, read again as stored now, with what the GM had changed listed
  * to copy back. A creature of a system CozyVTT ships sends no definition.
  * One placed from a list read before an update is refused the same way, and
- * the list is read again so it can be placed as the update left it.
+ * the list is read again so it can be placed as the update left it. A new
+ * creature's form drawn before an update is redrawn on the new version,
+ * keeping what was typed where it has a place.
  */
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -21,7 +23,12 @@ vi.mock('@/contexts/CampaignContext', () => ({
 }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: null }) }));
 const refetchGameSystems = vi.hoisted(() => vi.fn());
-vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }), refetchGameSystems }));
+vi.mock('@/hooks/queries', () => ({
+  useServerConfigQuery: () => ({ data: undefined }),
+  refetchGameSystems,
+  // A definition the page does not hold yet is being fetched.
+  useGameSystemDefinitionQuery: () => ({ data: undefined, isLoading: true, isError: false, error: null, refetch: () => undefined }),
+}));
 vi.mock('@/components/assets/AssetPicker', () => ({ default: () => null }));
 
 const api = vi.hoisted(() => ({
@@ -32,12 +39,14 @@ const api = vi.hoisted(() => ({
   updateCreature: vi.fn(),
   getCreature: vi.fn(),
   addToken: vi.fn(),
+  createCreature: vi.fn(),
+  getGameSystemDefinition: vi.fn(),
   storedAssetSrc: (s: string) => s,
 }));
 vi.mock('@/services/api', () => ({ api, default: api }));
 
 import CreatureLibrary from '../CreatureLibrary';
-import { LIST_REFRESHED, STAT_BLOCK_RELOADED } from '../npc-stat-blocks/statBlockReload';
+import { LIST_REFRESHED, STAT_BLOCK_REDRAWN, STAT_BLOCK_RELOADED } from '../npc-stat-blocks/statBlockReload';
 import { statBlockFingerprint } from '@/utils/rules/statBlockFingerprint';
 
 const eelBlock: NpcStatBlock = {
@@ -151,4 +160,35 @@ it('placed from a list read before an update, reads the list and the game system
   await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
   await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
   expect((api.addToken.mock.calls[1][2] as { statBlock: NpcStatBlock }).statBlock).toEqual(asUpdated);
+});
+
+it('redraws a new creature drawn before an update on the new version, keeping what was typed where it has a place, and creates it named by the new version', async () => {
+  // The new version takes Nerve away, and works Stamina out from Grit alone.
+  const updated = examplePackage();
+  const makings = updated.creatures?.sections.find((section) => section.id === 'makings');
+  if (makings?.type === 'group') makings.fields = makings.fields.filter((field) => field.id !== 'nerve');
+  if (updated.creatures) updated.creatures.hitPoints = { label: 'Stamina', max: { formula: 'floor(grit / 10)' } };
+  api.listCreatures.mockResolvedValue({ creatures: [], total: 0 });
+  api.createCreature.mockRejectedValueOnce(CHANGED).mockImplementation((_c: string, payload: object) => Promise.resolve({ id: 'new', ...payload }));
+  api.getGameSystemDefinition.mockResolvedValue({ id: EXAMPLE_ID, checksum: UPDATED_CHECKSUM, definition: updated });
+  refetchGameSystems.mockImplementation(async () => { holdListedSystems([exampleRow({ checksum: UPDATED_CHECKSUM })]); });
+  render(<CreatureLibrary isOpen onClose={() => {}} />);
+  await userEvent.click(await screen.findByRole('button', { name: /Create Custom/ }));
+  await userEvent.type(screen.getByPlaceholderText('e.g. Hobgoblin'), 'Pier lurker');
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Grit' }), { target: { value: '70' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Nerve' }), { target: { value: '55' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Create Creature' }));
+
+  expect(await screen.findByText(STAT_BLOCK_REDRAWN)).toBeTruthy();
+  expect(api.createCreature.mock.calls[0][2]).toEqual({ systemChecksum: EXAMPLE_CHECKSUM });
+  expect(screen.getByRole('list', { name: 'Your unsaved changes' }).textContent).toBe('Nerve: 55');
+  await waitFor(() => expect(screen.getByRole('spinbutton', { name: 'Grit' })).toHaveProperty('value', '70'));
+  expect(screen.queryByRole('spinbutton', { name: 'Nerve' })).toBeNull();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Create Creature' }));
+  await waitFor(() => expect(api.createCreature).toHaveBeenCalledTimes(2));
+  const sent = api.createCreature.mock.calls[1][1] as { statBlock: NpcStatBlock };
+  expect(sent.statBlock.values).toMatchObject({ grit: 70 });
+  expect(sent.statBlock.values).not.toHaveProperty('nerve');
+  expect(api.createCreature.mock.calls[1][2]).toEqual({ systemChecksum: UPDATED_CHECKSUM });
 });

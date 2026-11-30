@@ -1403,8 +1403,9 @@ class ApiClient {
     return withKnownCreatureChoices(response.data);
   }
 
-  async createCreature(campaignId: string, data: Partial<CreatureTemplate>): Promise<CreatureTemplate> {
-    const response = await this.client.post(`/api/campaigns/${campaignId}/creatures`, data);
+  /** `drawn`: the package definition its stat block was drawn with (components/campaign/npc-stat-blocks/statBlockReload.tsx). */
+  async createCreature(campaignId: string, data: Partial<CreatureTemplate>, drawn: StatBlockDrawnOn = {}): Promise<CreatureTemplate> {
+    const response = await this.client.post(`/api/campaigns/${campaignId}/creatures`, { ...data, ...drawn });
     return withKnownCreatureChoices(response.data);
   }
 

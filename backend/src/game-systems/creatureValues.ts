@@ -27,7 +27,7 @@
  * object is read through its own keys.
  */
 
-import { creatureSheetDefinition } from '../utils/rules/packageCreatures';
+import { creatureSheetDefinition, creatureValuesWithPlace } from '../utils/rules/packageCreatures';
 import type { PackageColumn, PackageField, SystemPackage } from '../utils/rules/packageDefinition';
 import { PACKAGE_MAX_CREATURE_ROWS } from '../validators/game-systems/sheetLimits';
 import { MAX_STAT_BLOCK_LENGTH } from '../validators/statBlock';
@@ -339,19 +339,5 @@ export function creatureAsNoSystem(definition: SystemPackage | null, statBlock: 
  * out (`computed`) is not one: it is worked out again from the rest.
  */
 export function droppedBy(values: Readonly<Record<string, unknown>>, definition: SystemPackage): boolean {
-  const parts = partsOf(definition);
-  for (const [key, value] of Object.entries(values)) {
-    const part = parts.get(key);
-    if (part === undefined) return true;
-    if (part.type !== 'table') continue;
-    const columns = new Set(part.columns.filter((column) => column.type !== 'label').map((column) => column.id));
-    const cellsKept = (row: unknown): boolean => !isRecord(row) || Object.keys(row).every((cell) => cell === 'id' || columns.has(cell));
-    if (part.rows === 'fixed' && isRecord(value)) {
-      const fixed = new Set((part.fixedRows ?? []).map((row) => row.id));
-      if (Object.entries(value).some(([rowId, row]) => !fixed.has(rowId) || !cellsKept(row))) return true;
-    } else if (part.rows !== 'fixed' && Array.isArray(value)) {
-      if (!value.every(cellsKept)) return true;
-    }
-  }
-  return false;
+  return creatureValuesWithPlace(definition, values).dropped;
 }
