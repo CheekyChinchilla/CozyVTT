@@ -111,12 +111,12 @@ describe('availableLevels', () => {
     { method: 'POST', path: '/api/auth/login' },
   ];
 
-  it('offers Read and Write only where a route writes, and administration to administrators only', () => {
+  it('offers Read and Write only where a route writes, and administration to administrators only, to read', () => {
     expect(availableLevels(routes, false)).toEqual({ campaigns: ['none', 'read', 'write'] });
     expect(availableLevels(routes, true)).toEqual({
       campaigns: ['none', 'read', 'write'],
       'admin-overview': ['none', 'read'],
-      'admin-settings': ['none', 'read', 'write'],
+      'admin-settings': ['none', 'read'],
     });
   });
 });

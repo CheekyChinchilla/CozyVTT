@@ -313,10 +313,37 @@ describe('calling the API with a key', () => {
 
   it('never downloads a backup, which holds every password hash', async () => {
     const { agent } = await account({ role: 'ADMIN' });
-    const { key } = await makeKey(agent, { 'admin-backups': 'write' });
+    const { key } = await makeKey(agent, { 'admin-backups': 'read' });
     expect((await request(app).get('/api/admin/backups').set(withKey(key))).status).toBe(200);
     const res = await request(app).get('/api/admin/backups/any.zip/download').set(withKey(key));
     expect([res.status, res.body.message]).toEqual([403, KEY_ROUTE_REFUSED]);
+  });
+
+  it('only reads the administration areas: no settings, backups, file clean-up or account deletion', async () => {
+    const admin = await account({ role: 'ADMIN' });
+    const target = await account();
+    const adminIds = ['admin-overview', 'admin-users', 'admin-settings', 'admin-backups'];
+    const offer = (await admin.agent.get('/api/api-keys/permissions')).body.permissions as Array<{ id: string; levels: string[] }>;
+    expect(offer.filter((p) => adminIds.includes(p.id)).map((p) => [p.id, p.levels])).toEqual(adminIds.map((id) => [id, ['none', 'read']]));
+    for (const id of adminIds) {
+      expect([id, (await admin.agent.post('/api/api-keys').send({ name: 'x', permissions: { [id]: 'write' } })).status]).toEqual([id, 400]);
+    }
+
+    const { key } = await makeKey(admin.agent, Object.fromEntries(adminIds.map((id) => [id, 'read'])));
+    expect((await request(app).get('/api/users').set(withKey(key))).status).toBe(200);
+    expect((await request(app).get('/api/admin/settings').set(withKey(key))).status).toBe(200);
+    for (const [method, path] of [
+      ['put', '/api/admin/settings'],
+      ['post', '/api/admin/smtp/test'],
+      ['post', '/api/admin/backups'],
+      ['delete', '/api/admin/backups/any.zip'],
+      ['delete', '/api/admin/orphaned-files'],
+      ['delete', `/api/users/${target.user.id}`],
+    ] as const) {
+      const res = await request(app)[method](path).set(withKey(key)).send({ instanceName: 'Renamed by a key' });
+      expect([method, path, res.status, res.body.message]).toEqual([method, path, 403, KEY_ROUTE_REFUSED]);
+    }
+    expect(await prisma.user.count({ where: { id: target.user.id } })).toBe(1);
   });
 
   it('refuses sign-in and account routes, and routes outside /api', async () => {

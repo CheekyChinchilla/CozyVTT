@@ -18,11 +18,13 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import {
   EXCLUDED,
+  PERMISSIONS,
   PERMISSION_IDS,
   ROUTE_RULES,
   namesManyRoutes,
   routeAccess,
   ruleFor,
+  type PermissionSpec,
 } from '../../services/apiKeyPermissions';
 import { KEY_ROUTE_REFUSED, apiKeyRouteGateInstalled, apiKeyRouteList } from '../../middleware/apiKeys';
 
@@ -36,9 +38,9 @@ const routes = mountedRoutes(app).filter((route) => route.method !== 'ALL');
  * changes, and anything that converts stored data.
  */
 const PLACEMENTS: Record<string, string> = {
-  'DELETE /api/admin/backups/:filename': 'admin-backups write',
+  'DELETE /api/admin/backups/:filename': 'excluded',
   'DELETE /api/admin/game-systems/:id': 'excluded',
-  'DELETE /api/admin/orphaned-files': 'admin-backups write',
+  'DELETE /api/admin/orphaned-files': 'excluded',
   'DELETE /api/admin/users/:id/sign-in-lock': 'excluded',
   'DELETE /api/api-keys/:id': 'excluded',
   'DELETE /api/assets/:id': 'assets write',
@@ -60,7 +62,7 @@ const PLACEMENTS: Record<string, string> = {
   'DELETE /api/character-templates/:id/retired/:partId': 'excluded',
   'DELETE /api/characters/:id': 'characters write',
   'DELETE /api/characters/:id/retired/:partId': 'excluded',
-  'DELETE /api/users/:id': 'admin-users write',
+  'DELETE /api/users/:id': 'excluded',
   'GET /api/admin/activity': 'admin-overview read',
   'GET /api/admin/backups': 'admin-backups read',
   'GET /api/admin/backups/:filename/download': 'excluded',
@@ -141,12 +143,12 @@ const PLACEMENTS: Record<string, string> = {
   'PATCH /api/assets/:id/scope': 'assets write',
   'PATCH /api/campaigns/:campaignId/maps/:id/lights/:lightId': 'maps write',
   'PATCH /api/campaigns/:campaignId/maps/:id/walls/:sid': 'maps write',
-  'POST /api/admin/backups': 'admin-backups write',
+  'POST /api/admin/backups': 'excluded',
   'POST /api/admin/backups/restore': 'excluded',
   'POST /api/admin/game-systems': 'excluded',
   'POST /api/admin/game-systems/:id/restore': 'excluded',
   'POST /api/admin/game-systems/preview': 'excluded',
-  'POST /api/admin/smtp/test': 'admin-settings write',
+  'POST /api/admin/smtp/test': 'excluded',
   'POST /api/admin/users': 'excluded',
   'POST /api/admin/users/:id/approve': 'excluded',
   'POST /api/admin/users/:id/resend-invite': 'excluded',
@@ -202,7 +204,7 @@ const PLACEMENTS: Record<string, string> = {
   'POST /api/users/:id/reset-password': 'excluded',
   'POST /api/users/:id/send-reset-link': 'excluded',
   'PUT /api/admin/game-systems/:id': 'excluded',
-  'PUT /api/admin/settings': 'admin-settings write',
+  'PUT /api/admin/settings': 'excluded',
   'PUT /api/assets/:id/picture': 'assets write',
   'PUT /api/assets/documents/:id/content': 'documents write',
   'PUT /api/campaigns/:campaignId': 'campaigns write',
@@ -229,6 +231,8 @@ const PLACEMENTS: Record<string, string> = {
   'PUT /api/users/:id': 'profile write',
   'PUT /api/users/:id/preferences': 'profile write',
 };
+
+const isAdminOnly = (spec: PermissionSpec): boolean => spec.adminOnly === true;
 
 function placementOf(method: string, path: string): string {
   const access = routeAccess(method, path);
@@ -277,6 +281,14 @@ describe('the route table', () => {
 
   it('places a route a key may use by its own method and path, never by a catch-all', () => {
     expect(ROUTE_RULES.filter((rule) => rule.outcome !== EXCLUDED && namesManyRoutes(rule)).map((rule) => rule.match)).toEqual([]);
+  });
+
+  it('lets a key only read the administration permissions', () => {
+    const writes = routes.filter((r) => {
+      const access = routeAccess(r.method, r.path);
+      return access.kind === 'permission' && access.level !== 'read' && isAdminOnly(PERMISSIONS[access.permission]);
+    });
+    expect(writes.map(routeKey)).toEqual([]);
   });
 
   it('puts at least one route under every permission', () => {

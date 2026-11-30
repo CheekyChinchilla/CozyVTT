@@ -493,14 +493,19 @@ Never with a key, whatever it holds: `/api/auth/*`, `/api/setup/*`,
 `GET /api/admin/backups/:filename/download` (a backup holds every password
 hash), every `/api/admin/game-systems` route, `POST /api/campaigns/import/game-system`,
 and the discards `DELETE /api/characters/:id/retired/:partId` and
-`DELETE /api/character-templates/:id/retired/:partId`. `*` floors every permission but the administration ones.
+`DELETE /api/character-templates/:id/retired/:partId`. The administration
+permissions are read only: `PUT /api/admin/settings`, `POST /api/admin/smtp/test`,
+`POST /api/admin/backups`, `DELETE /api/admin/backups/:filename`,
+`DELETE /api/admin/orphaned-files` and `DELETE /api/users/:id` are excluded too,
+and the route test fails if a route under an administration permission needs
+more than Read. `*` floors every permission but the administration ones.
 
 A route a key may use that also holds a change only a person may make calls
 `assertSignedInSession(req, res)` before making it, and returns if that
 answered. Today: in `PUT /api/users/:id`, a change of email address,
 `platformRole`, `globalAssetManager`, `templateEditor` or `apiKeysEnabled`;
-in `PUT /api/admin/settings`, a change of `allowRegistration`,
-`requireAdminApproval` or `apiKeysEnabled`. Sending the stored value is no
+in `PUT /api/admin/settings` (excluded for keys, so a second lock), a change
+of `allowRegistration`, `requireAdminApproval` or `apiKeysEnabled`. Sending the stored value is no
 change, so a key may save a whole form back.
 
 Router-level middleware (`router.use`) runs before the gate, so a router puts

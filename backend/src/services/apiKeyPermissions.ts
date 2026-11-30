@@ -52,7 +52,10 @@ export interface PermissionSpec {
   /** What it covers, in a line under the name. */
   description: string;
   group: PermissionGroup;
-  /** Offered to administrators only: every route under it is an admin's. */
+  /**
+   * Offered to administrators only: every route under it is an admin's. A key
+   * only ever reads these; a route that changes anything here is excluded.
+   */
   adminOnly?: boolean;
 }
 
@@ -81,16 +84,16 @@ export const PERMISSIONS = {
     group: 'admin',
     adminOnly: true,
   },
-  'admin-users': { name: 'Users', description: 'List and delete accounts', group: 'admin', adminOnly: true },
+  'admin-users': { name: 'Users', description: 'The list of accounts', group: 'admin', adminOnly: true },
   'admin-settings': {
     name: 'Settings',
-    description: 'Instance settings, except sign-in, and the email test',
+    description: 'The instance settings',
     group: 'admin',
     adminOnly: true,
   },
   'admin-backups': {
     name: 'Backups & storage',
-    description: 'Make, list and delete backups, and clear out orphaned files',
+    description: 'The list of backups and of orphaned files',
     group: 'admin',
     adminOnly: true,
   },
@@ -155,6 +158,14 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   // Discarding the values a package update kept for a character or template.
   { match: 'DELETE /api/characters/:id/retired/:partId', outcome: EXCLUDED },
   { match: 'DELETE /api/character-templates/:id/retired/:partId', outcome: EXCLUDED },
+  // A key only reads the administration areas: no instance setting, test
+  // email, backup, orphaned-file deletion or account deletion by key.
+  { match: 'PUT /api/admin/settings', outcome: EXCLUDED },
+  { match: 'POST /api/admin/smtp/test', outcome: EXCLUDED },
+  { match: 'POST /api/admin/backups', outcome: EXCLUDED },
+  { match: 'DELETE /api/admin/backups/:filename', outcome: EXCLUDED },
+  { match: 'DELETE /api/admin/orphaned-files', outcome: EXCLUDED },
+  { match: 'DELETE /api/users/:id', outcome: EXCLUDED },
 
   // ── Administration ──
   { match: 'GET /api/admin/stats', outcome: 'admin-overview' },
@@ -163,15 +174,9 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { match: 'GET /api/admin/config', outcome: 'admin-overview' },
   { match: 'GET /api/campaigns/admin/all', outcome: 'admin-overview' },
   { match: 'GET /api/admin/settings', outcome: 'admin-settings' },
-  { match: 'PUT /api/admin/settings', outcome: 'admin-settings' },
-  { match: 'POST /api/admin/smtp/test', outcome: 'admin-settings' },
   { match: 'GET /api/admin/backups', outcome: 'admin-backups' },
-  { match: 'POST /api/admin/backups', outcome: 'admin-backups' },
-  { match: 'DELETE /api/admin/backups/:filename', outcome: 'admin-backups' },
   { match: 'GET /api/admin/orphaned-files', outcome: 'admin-backups' },
-  { match: 'DELETE /api/admin/orphaned-files', outcome: 'admin-backups' },
   { match: 'GET /api/users', outcome: 'admin-users' },
-  { match: 'DELETE /api/users/:id', outcome: 'admin-users' },
 
   // ── The account ──
   { match: 'GET /api/users/:id', outcome: 'profile' },

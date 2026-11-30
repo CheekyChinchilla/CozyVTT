@@ -1,5 +1,5 @@
 /**
- * Turning API keys off for the instance, and the settings a key may not change — End-to-End Tests
+ * Turning API keys off for the instance, and that no key saves the settings — End-to-End Tests
  *
  * The switch is one settings row for the whole instance, and the other API key
  * suites use keys at the same time in the shared schema, so this runs on a
@@ -92,33 +92,16 @@ it('writes turning keys off to the activity log', async () => {
   await admin.put('/api/admin/settings').send({ apiKeysEnabled: true });
 });
 
-it('refuses a key changing the sign-in or API key settings, and allows the rest', async () => {
-  const made = await admin.post('/api/api-keys').send({ name: 'Settings', permissions: { 'admin-settings': 'write' } });
+it('refuses a key saving the settings at all, the switch and the sign-in settings among them', async () => {
+  const made = await admin.post('/api/api-keys').send({ name: 'Settings', permissions: { 'admin-settings': 'read' } });
   expect(made.status).toBe(201);
   const withKey = { 'X-API-Key': made.body.key as string };
-  const settings = (await admin.get('/api/admin/settings')).body.settings;
-  for (const change of [
-    { allowRegistration: !settings.allowRegistration },
-    { requireAdminApproval: !settings.requireAdminApproval },
-    { apiKeysEnabled: false },
-  ]) {
+  expect((await request(app).get('/api/admin/settings').set(withKey)).status).toBe(200);
+  const before = await db.systemSettings.findFirstOrThrow({ orderBy: { id: 'asc' } });
+  for (const change of [{ apiKeysEnabled: false }, { allowRegistration: !before.allowRegistration }, { instanceName: 'Keyed Tavern' }]) {
     const res = await request(app).put('/api/admin/settings').set(withKey).send(change);
-    expect([Object.keys(change)[0], res.status, res.body.message]).toEqual([
-      Object.keys(change)[0],
-      403,
-      'Sign-in and API key settings need a signed-in session',
-    ]);
+    expect([Object.keys(change)[0], res.status, res.body.message]).toEqual([Object.keys(change)[0], 403, 'API keys cannot be used for this endpoint']);
   }
-  const stored = await db.systemSettings.findFirstOrThrow({ orderBy: { id: 'asc' } });
-  expect([stored.allowRegistration, stored.requireAdminApproval, stored.apiKeysEnabled]).toEqual([
-    settings.allowRegistration,
-    settings.requireAdminApproval,
-    true,
-  ]);
-  const ok = await request(app)
-    .put('/api/admin/settings')
-    .set(withKey)
-    .send({ instanceName: 'Keyed Tavern', allowRegistration: settings.allowRegistration, apiKeysEnabled: true });
-  expect(ok.status).toBe(200);
-  expect(ok.body.settings.instanceName).toBe('Keyed Tavern');
+  const after = await db.systemSettings.findFirstOrThrow({ orderBy: { id: 'asc' } });
+  expect([after.apiKeysEnabled, after.allowRegistration, after.instanceName]).toEqual([before.apiKeysEnabled, before.allowRegistration, before.instanceName]);
 });
