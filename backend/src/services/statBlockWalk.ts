@@ -8,8 +8,8 @@
  *
  * It runs inside the change's transaction, which holds the package's row,
  * so every stat block write that holds to the package (the share lock
- * services/statBlockInCampaign.ts takes before any map's turn and lock)
- * waits for it. Each creature or token template is read in the statement
+ * services/statBlockInCampaign.ts takes before any map's lock) waits for
+ * it. Each creature or token template is read in the statement
  * that locks it (`FOR UPDATE`), a batch at a time by id.
  *
  * A map's tokens are one list, read only where the database finds one
@@ -17,16 +17,18 @@
  * the lock every write to a map's tokens takes (utils/mapTokens.ts), which
  * is held to the commit. So that the table's writes to a map wait for as
  * little as can be, the maps are brought in two steps: each map's tokens
- * are read and brought with no lock, a batch at a time; then each map is
- * locked and written, where its tokens are still as they were read (the
+ * are read and brought with no lock, a few maps at a time; then each map
+ * is locked and written, where its tokens are still as they were read (the
  * database compares a digest of them), and read and brought again under
  * the lock where something wrote them meanwhile. A map's lock is held
- * through the writing alone.
+ * through the writing alone. What the walk holds at once is bounded by the
+ * maps' sizes (mapSteps, MAP_LIMITS): a map larger than a share of it is
+ * brought by itself under its lock, once everything before it is written.
  *
  * Writing, it goes over the tables again after its passes for any row or
  * map it has not seen, until a pass finds none: a row made, or a token put
- * on a map, by a write that committed while it ran is brought too. `pace`
- * is called before each row and each map (services/walkPace.ts).
+ * on a map, by a write that committed while it ran is brought too. `pace` is called
+ * before each row and each map (services/walkPace.ts).
  */
 
 import type { Prisma } from '@prisma/client';
@@ -81,11 +83,61 @@ export interface StatBlockWalkResult {
   campaigns: ReadonlySet<string>;
 }
 
-/** How much of the maps' stored tokens, as text, the first step brings before the second writes it, so the walk's memory stays bounded. */
-const MAP_STEP_BYTES = 32 * 1024 * 1024;
+/**
+ * How much of the maps' stored tokens, as text, the walk holds at once:
+ * `held`, what the first step has brought and not yet written; `read`, what
+ * one read of several maps fetches; `alone`, past which a map is neither
+ * read with others nor kept, but brought under its own lock on its own,
+ * once everything brought before it is written. So the walk's memory stays
+ * bounded whatever the maps hold, a map of the most tokens and largest
+ * stat blocks a map keeps (some 64 MB) included, which it holds by itself.
+ */
+export interface MapLimits {
+  held: number;
+  read: number;
+  alone: number;
+}
 
-/** How many maps are read at a time. */
-const MAP_BATCH = 10;
+export const MAP_LIMITS: MapLimits = { held: 32 * 1024 * 1024, read: 8 * 1024 * 1024, alone: 8 * 1024 * 1024 };
+
+/** What the walk does next with the maps, in id order: read some together and bring them with no lock; lock and write all brought so far; or bring one map by itself under its lock. */
+export type MapStep = { kind: 'read'; ids: string[] } | { kind: 'write' } | { kind: 'alone'; id: string };
+
+/** The steps for maps of these sizes (their stored tokens as text, in bytes), in the order given, held to `limits`. */
+export function mapSteps(sizes: readonly { id: string; size: number }[], limits: MapLimits = MAP_LIMITS): MapStep[] {
+  const steps: MapStep[] = [];
+  let reading: string[] = [];
+  let readBytes = 0;
+  let held = 0;
+  let pending = 0;
+  const read = (): void => {
+    if (reading.length === 0) return;
+    steps.push({ kind: 'read', ids: reading });
+    held += readBytes;
+    pending += reading.length;
+    reading = [];
+    readBytes = 0;
+  };
+  const writeAll = (): void => {
+    read();
+    if (pending > 0) steps.push({ kind: 'write' });
+    held = 0;
+    pending = 0;
+  };
+  for (const { id, size } of sizes) {
+    if (size > limits.alone) {
+      writeAll();
+      steps.push({ kind: 'alone', id });
+      continue;
+    }
+    if (held + readBytes + size > limits.held) writeAll();
+    if (readBytes + size > limits.read) read();
+    reading.push(id);
+    readBytes += size;
+  }
+  writeAll();
+  return steps;
+}
 
 /** How many rows are read at a time. */
 const BATCH = 200;
@@ -168,7 +220,6 @@ interface MapRead {
   campaignId: string;
   tokens: Prisma.JsonValue;
   digest: string;
-  size: number;
 }
 
 /** Goes over every stat block labelled with `system` as `walk` says, and answers who carries the package, what it brought and which campaigns were written. */
@@ -246,6 +297,14 @@ export async function walkStatBlocks(db: Db, system: string, walk: StatBlockWalk
     campaigns.add(plan.campaignId);
   };
 
+  /** A map read and brought under its lock, and written. */
+  const bringLocked = async (mapId: string): Promise<void> => {
+    await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
+    const map = await db.map.findUnique({ where: { id: mapId }, select: { tokens: true, campaignId: true } });
+    const plan = map === null ? null : planMap(mapId, map.campaignId, '', map.tokens);
+    if (plan !== null) await store(plan);
+  };
+
   /** The second step: each map locked, and written as the first step brought it where its tokens are as they were read, or read and brought again. */
   const writeMaps = async (plans: MapPlan[]): Promise<void> => {
     for (const plan of plans) {
@@ -264,34 +323,43 @@ export async function walkStatBlocks(db: Db, system: string, walk: StatBlockWalk
   };
 
   const maps = async (ids: string[]): Promise<void> => {
-    const fresh = ids.filter((id) => !seen.maps.has(id));
+    const fresh = ids.filter((id) => !seen.maps.has(id)).sort();
     for (const id of fresh) seen.maps.add(id);
+    if (fresh.length === 0) return;
+    const sizes = (await db.$queryRaw<{ id: string; size: number | bigint }[]>`
+      SELECT id, octet_length("tokens"::text) AS size FROM "Map" WHERE id = ANY(${fresh}::text[])`)
+      .map((row) => ({ id: row.id, size: Number(row.size) }))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     let plans: MapPlan[] = [];
-    let bytes = 0;
-    for (let at = 0; at < fresh.length; at += MAP_BATCH) {
-      const batch = fresh.slice(at, at + MAP_BATCH);
+    for (const step of mapSteps(sizes)) {
+      if (step.kind === 'alone') {
+        await pace.row();
+        if (write) {
+          await bringLocked(step.id);
+          continue;
+        }
+        const map = await db.map.findUnique({ where: { id: step.id }, select: { tokens: true, campaignId: true } });
+        const plan = map === null ? null : planMap(step.id, map.campaignId, '', map.tokens);
+        if (plan !== null) await store(plan);
+        continue;
+      }
+      if (step.kind === 'write') {
+        if (write) await writeMaps(plans);
+        plans = [];
+        continue;
+      }
       const rows = await db.$queryRaw<MapRead[]>`
-        SELECT id, "campaignId", "tokens", md5("tokens"::text) AS digest, octet_length("tokens"::text) AS size
-        FROM "Map" WHERE id = ANY(${batch}::text[]) ORDER BY id`;
+        SELECT id, "campaignId", "tokens", md5("tokens"::text) AS digest
+        FROM "Map" WHERE id = ANY(${step.ids}::text[])`;
+      rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       for (const row of rows) {
         await pace.row();
         const plan = planMap(row.id, row.campaignId, row.digest, row.tokens);
         if (plan === null) continue;
-        if (!write) {
-          await store(plan);
-          continue;
-        }
-        plans.push(plan);
-        bytes += Number(row.size);
-      }
-      // Past the bytes the walk keeps brought, the maps so far are written, and their locks held from then on.
-      if (write && bytes > MAP_STEP_BYTES) {
-        await writeMaps(plans);
-        plans = [];
-        bytes = 0;
+        if (write) plans.push(plan);
+        else await store(plan);
       }
     }
-    if (write) await writeMaps(plans);
   };
 
   // The passes, a batch at a time.
