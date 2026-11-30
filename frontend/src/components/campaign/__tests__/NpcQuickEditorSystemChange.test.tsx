@@ -9,7 +9,10 @@
  * A save names the definition it was drawn with; one already sent when the
  * update lands is refused by the server, and the editor reloads, says so,
  * and lists what the GM had typed. A change of another game system leaves
- * the waiting change alone.
+ * the waiting change alone. A save names the stat block it was drawn from
+ * by its fingerprint, so one made from the table's copy from before an
+ * update, after the page has the new definition and before the table has
+ * read the map again, is refused by the server and reloaded the same way.
  */
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -64,6 +67,7 @@ vi.mock('@/components/assets/AssetGrid', () => ({ default: () => null }));
 
 import NpcQuickEditor, { STAT_BLOCK_CHANGE_DROPPED } from '../NpcQuickEditor';
 import { STAT_BLOCK_RELOADED } from '../npc-stat-blocks/statBlockReload';
+import { statBlockFingerprint } from '@/utils/rules/statBlockFingerprint';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
@@ -181,7 +185,9 @@ it('names the definition a save was drawn with, and when a save already sent is 
   await userEvent.type(grit, '61');
   await pastTheSaveDelay();
   await waitFor(() => expect(updateToken).toHaveBeenCalledTimes(1));
-  expect(updateToken.mock.calls[0][3]).toEqual({ statBlock: { ...BEFORE, values: { grit: 61, knack: 40, nerve: 50 } }, systemChecksum: EXAMPLE_CHECKSUM });
+  expect(updateToken.mock.calls[0][3]).toEqual({
+    statBlock: { ...BEFORE, values: { grit: 61, knack: 40, nerve: 50 } }, systemChecksum: EXAMPLE_CHECKSUM, drawnFrom: statBlockFingerprint(BEFORE),
+  });
 
   // The update lands while the save is on its way; the server refuses it, having written nothing.
   updateArrives();
@@ -206,4 +212,31 @@ it('names the definition a save was drawn with, and when a save already sent is 
   // Its most hit points are worked out again from the values, which no longer give them.
   const { hpMax: _hpMax, ...afterWithoutHp } = AFTER;
   expect(statBlocksSaved()[1]).toEqual({ ...afterWithoutHp, values: { grit: 64, knack: 40 } });
+});
+
+it('names the table\'s copy a save was drawn from, so one made after the new definition arrived and before the map was read again is reloaded', async () => {
+  const grit = await openEditing();
+  // The page holds the new version's definition; the table still holds the eel as it was before the update.
+  const NEW_CHECKSUM = 'c'.repeat(64);
+  act(() => {
+    holdListedSystems([exampleRow({ checksum: NEW_CHECKSUM })]);
+    holdDefinition(EXAMPLE_ID, NEW_CHECKSUM, examplePackage());
+  });
+  updateToken.mockRejectedValueOnce(CHANGED);
+  await userEvent.clear(grit);
+  await userEvent.type(grit, '61');
+  await pastTheSaveDelay();
+  await waitFor(() => expect(updateToken).toHaveBeenCalledTimes(1));
+  expect(updateToken.mock.calls[0][3]).toMatchObject({ systemChecksum: NEW_CHECKSUM, drawnFrom: statBlockFingerprint(BEFORE) });
+  expect(await screen.findByText(STAT_BLOCK_RELOADED)).toBeInTheDocument();
+  expect(refreshCurrentMap).toHaveBeenCalled();
+
+  // The table reads the map again; the next change is drawn from the eel as the update left it.
+  act(() => { useGameStore.getState().replaceToken({ ...eel, statBlock: AFTER }); });
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('Lurks.\n\nNerve: 50'));
+  await userEvent.click(screen.getByRole('textbox', { name: 'Notes' }));
+  await userEvent.type(screen.getByRole('textbox', { name: 'Notes' }), ' Seen at dusk.');
+  await pastTheSaveDelay();
+  await waitFor(() => expect(updateToken).toHaveBeenCalledTimes(2));
+  expect(updateToken.mock.calls[1][3]).toMatchObject({ systemChecksum: NEW_CHECKSUM, drawnFrom: statBlockFingerprint(AFTER) });
 });

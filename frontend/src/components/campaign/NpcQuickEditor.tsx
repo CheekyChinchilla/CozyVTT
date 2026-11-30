@@ -40,7 +40,7 @@ import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset, GameSyste
 import { queryClient } from '@/lib/queryClient';
 import { refetchGameSystems } from '@/hooks/queries';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
-import { StatBlockReloaded, drawnWithField, statBlockDrawnWith, unsavedStatBlockLines } from './npc-stat-blocks/statBlockReload';
+import { StatBlockReloaded, drawnFields, statBlockDrawnWith, unsavedStatBlockLines } from './npc-stat-blocks/statBlockReload';
 import { TokenType, TokenDisposition, AssetType, AssetScope } from '@/types';
 import { StatBlockViewer, StatBlockEditor } from './npc-stat-blocks';
 import { blankStatBlock } from './npc-stat-blocks/creatureModel';
@@ -356,7 +356,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     // Typed text stays in the fields when a save is refused, with the reason
     // shown, so it can be put right and saved again.
     statBlockSaves.current = statBlockSaves.current.then(async () => {
-      const stored = await saveUpdate({ statBlock: pending.statBlock, ...drawnWithField(pending.drawnWith) }, pending.opened);
+      const stored = await saveUpdate({ statBlock: pending.statBlock, ...drawnFields(pending.opened, pending.drawnWith) }, pending.opened);
       if (stored && statBlockEdits.current === pending.edit) {
         setStatBlockDraft(null);
         draftBase.current = null;
@@ -415,7 +415,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     setStatBlockDraft({ value: newBlock });
     setEditingStatBlock(true);
     setShowCreateStatBlock(false);
-    const created = await saveUpdate({ statBlock: newBlock, ...drawnWithField(statBlockDrawnWith(newBlock)) }, null);
+    const created = await saveUpdate({ statBlock: newBlock, ...drawnFields(null, statBlockDrawnWith(newBlock)) }, null);
     // Typing into the new block while it was being created is a later edit,
     // which stays the GM's until its own save.
     if (statBlockEdits.current !== edit) return;

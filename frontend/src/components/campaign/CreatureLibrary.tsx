@@ -44,7 +44,7 @@ import { FANTASY_D20_ATTRIBUTE_LABELS, readAttributeModifiers } from './npc-stat
 import PrintedSkillsEditor from './npc-stat-blocks/PrintedSkillsEditor';
 import { blankStatBlock, creatureModel, scoreLabel, statBlockEditing, withGameSystem } from './npc-stat-blocks/creatureModel';
 import PackageStatBlockEditor from './npc-stat-blocks/PackageStatBlockEditor';
-import { StatBlockReloaded, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines } from './npc-stat-blocks/statBlockReload';
+import { StatBlockReloaded, drawnFields, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines } from './npc-stat-blocks/statBlockReload';
 import { queryClient } from '@/lib/queryClient';
 import { refetchGameSystems } from '@/hooks/queries';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
@@ -1203,7 +1203,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
 
     try {
       if (isEdit && editingCreature) {
-        const updated = await api.updateCreature(campaignId, editingCreature.id, payload, editing.kind === 'package' ? drawnWith : undefined);
+        const updated = await api.updateCreature(campaignId, editingCreature.id, payload, editing.kind === 'package' ? drawnFields(openedBlock, drawnWith) : {});
         onEdited(updated);
       } else {
         const creature = await api.createCreature(campaignId, payload);

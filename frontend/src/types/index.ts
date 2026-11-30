@@ -1397,6 +1397,14 @@ export interface UpdateTokenRequest {
    * GAME_SYSTEM_CHANGED when the package has been updated since.
    */
   systemChecksum?: string;
+  /** The fingerprint of the stat block as the editor took it (statBlockReload.tsx's drawnFields). */
+  drawnFrom?: string;
+}
+
+/** What a save of a stat block names it was drawn on: its package's definition and the stat block as the editor took it (statBlockReload.tsx). */
+export interface StatBlockDrawnOn {
+  systemChecksum?: string;
+  drawnFrom?: string;
 }
 
 // ============================================

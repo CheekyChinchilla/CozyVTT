@@ -30,6 +30,7 @@ import { splitCreatureValues, valuesMovedLine } from '../../game-systems/creatur
 import * as creatureValues from '../../game-systems/creatureValues';
 import * as walkPace from '../../services/walkPace';
 import { toJson } from '../../utils/prisma-json';
+import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 
 jest.setTimeout(120_000);
 
@@ -344,6 +345,41 @@ describe('a stat block saved from an editor after the update', () => {
   });
   const edited = (statBlock: StatBlock): StatBlock => ({ ...statBlock, values: { ...(statBlock.values as Record<string, unknown>), grit: 62 } });
   const expected = (statBlock: StatBlock): StatBlock => ({ ...edited(statBlock) });
+
+  it('drawn from a copy from before the update, by a page that holds the new definition already, is refused with 409 on each, nothing written', async () => {
+    const at = await scene();
+    const before = await storedOf(at);
+    // Only a field taken away: the copy from before passes every bound, and its habitat would be dropped with no word.
+    const file = fileOf(at.id, '2.0.0', (creatures) => {
+      const makings = creatureSection(creatures, 'makings');
+      makings.fields = (makings.fields as Json[]).filter((field) => field.id !== 'habitat');
+    });
+    expect((await send('put', `${ROOT}/${at.id}`, file)).status).toBe(200);
+    const after = await storedOf(at);
+    const listed = (await gm.get('/api/game-systems')).body.systems as { id: string; checksum: string }[];
+    const systemChecksum = listed.find((system) => system.id === at.id)?.checksum;
+    expect(systemChecksum).toMatch(/^[0-9a-f]{64}$/);
+
+    const saves = [
+      gm.put(`/api/campaigns/${at.campaignId}/maps/${at.mapId}/tokens/${at.tokenId}`).send({ statBlock: edited(before.token), systemChecksum, drawnFrom: statBlockFingerprint(before.token) }),
+      gm.put(`/api/campaigns/${at.campaignId}/token-templates/${at.templateId}`).send({ statBlock: edited(before.template), systemChecksum, drawnFrom: statBlockFingerprint(before.template) }),
+      gm.put(`/api/campaigns/${at.campaignId}/creatures/${at.creatureId}`).send({ statBlock: edited(before.creature), systemChecksum, drawnFrom: statBlockFingerprint(before.creature) }),
+    ];
+    for (const save of saves) {
+      const res = await save;
+      expect({ status: res.status, code: res.body.code }).toEqual({ status: 409, code: 'GAME_SYSTEM_CHANGED' });
+    }
+    expect(await storedOf(at)).toEqual(after);
+
+    // Drawn from the stat blocks as the update left them, the same edit is taken.
+    const fresh = [
+      gm.put(`/api/campaigns/${at.campaignId}/maps/${at.mapId}/tokens/${at.tokenId}`).send({ statBlock: edited(after.token), systemChecksum, drawnFrom: statBlockFingerprint(after.token) }),
+      gm.put(`/api/campaigns/${at.campaignId}/token-templates/${at.templateId}`).send({ statBlock: edited(after.template), systemChecksum, drawnFrom: statBlockFingerprint(after.template) }),
+      gm.put(`/api/campaigns/${at.campaignId}/creatures/${at.creatureId}`).send({ statBlock: edited(after.creature), systemChecksum, drawnFrom: statBlockFingerprint(after.creature) }),
+    ];
+    for (const save of fresh) expect((await save).status).toBe(200);
+    expect((await storedOf(at)).creature).toEqual(expected(after.creature));
+  });
 
   it('is taken as it is from Edit Token, the token template\'s editor and the Creature Library, the moved values neither refused nor brought back', async () => {
     const at = await scene();

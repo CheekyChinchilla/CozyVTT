@@ -18,7 +18,7 @@ import { createCreatureSchema, updateCreatureSchema } from '../validators/creatu
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
 import {
-  BAD_SYSTEM_CHECKSUM, campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockCopyIn, statBlockRequest,
+  campaignSystemOf, holdToPackage, labelledFor, packageHold, refuseDrawnEarlier, statBlockCopyIn, statBlockRequest,
 } from '../services/statBlockInCampaign';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged } from '../services/gameSystemAccess';
 import { toJson } from '../utils/prisma-json';
@@ -260,9 +260,9 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const hold = packageHold(campaignSystem);
     // Its game system is one CozyVTT ships, the campaign's own package or none (createCreatureSchema).
     const sent = statBlockRequest(req.body, campaignSystem);
-    if (sent.badChecksum) return res.status(400).json(BAD_SYSTEM_CHECKSUM);
+    if (sent.refused !== null) return res.status(400).json(sent.refused);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawnWith, undefined);
+    refuseDrawnEarlier(hold, sentBlock, sent.drawn, undefined);
     const parsed = createCreatureSchema(campaignSystem).safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -336,9 +336,9 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
     const campaignSystem = await campaignSystemOf(campaignId);
     const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(req.body, campaignSystem, existing.statBlock);
-    if (sent.badChecksum) return res.status(400).json(BAD_SYSTEM_CHECKSUM);
+    if (sent.refused !== null) return res.status(400).json(sent.refused);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawnWith, existing.statBlock);
+    refuseDrawnEarlier(hold, sentBlock, sent.drawn, existing.statBlock);
     const parsed = updateCreatureSchema(campaignSystem).safeParse(sent.body);
     if (!parsed.success) {
       return res.status(400).json({

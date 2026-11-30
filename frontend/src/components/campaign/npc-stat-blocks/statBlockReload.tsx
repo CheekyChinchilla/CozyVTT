@@ -4,16 +4,19 @@
  *
  * A save of a stat block labelled with a package names the checksum of the
  * definition its editor drew it with (`systemChecksum`), the definition the
- * page held when the editor took the stat block as stored. The server
- * answers 409 GAME_SYSTEM_CHANGED where that is no longer the package it
- * holds, and writes nothing: the update may have written some of the
+ * page held when the editor took the stat block as stored, and the
+ * fingerprint of the stat block it took (`drawnFrom`). The server answers
+ * 409 GAME_SYSTEM_CHANGED where that is no longer the package it holds, or
+ * where the stat block was taken from a copy an update has since written
+ * into and the save would lose what the update wrote, and writes nothing: the update may have written some of the
  * creature's values into its notes, which the editor's copy would write
  * back over. The editor then fetches the game systems and the stat block
  * as stored now, and shows the GM what they had changed, to copy back where
  * it still belongs (StatBlockReloaded).
  */
 
-import type { NpcStatBlock } from '@/types';
+import type { NpcStatBlock, StatBlockDrawnOn } from '@/types';
+import { statBlockFingerprint } from '@/utils/rules/statBlockFingerprint';
 import { heldDefinition, listedSystem } from '@/game-systems/installedSystems';
 import { describePath, reapplyEdits } from '@/utils/reapplyEdits';
 
@@ -38,8 +41,18 @@ export function statBlockListedWith(statBlock: NpcStatBlock | null | undefined):
   return typeof label === 'string' ? listedSystem(label)?.checksum ?? undefined : undefined;
 }
 
-/** A save's body field naming that checksum, or nothing where there is none. */
-export const drawnWithField = (checksum: string | undefined): { systemChecksum?: string } => (checksum === undefined ? {} : { systemChecksum: checksum });
+/**
+ * What a save of a stat block names it was drawn on: the checksum of the
+ * package definition its editor drew it with, and the fingerprint of the
+ * stat block as the editor took it (`opened`), so the server can tell an
+ * edit of what it stores now from one of a copy an update has since
+ * written into. Nothing for a stat block of no package the page holds, and
+ * no fingerprint for a new one.
+ */
+export function drawnFields(opened: NpcStatBlock | null, drawnWith: string | undefined): StatBlockDrawnOn {
+  if (drawnWith === undefined) return {};
+  return opened === null ? { systemChecksum: drawnWith } : { systemChecksum: drawnWith, drawnFrom: statBlockFingerprint(opened) };
+}
 
 /** What an editor says when its save was drawn on a version an update has replaced. */
 export const STAT_BLOCK_RELOADED = 'The game system was updated, so this creature was reloaded and your change to its stat block was not saved.';

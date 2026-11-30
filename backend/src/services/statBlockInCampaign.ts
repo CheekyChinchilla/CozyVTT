@@ -28,14 +28,18 @@
  * a restore holding the row waits for, and the other way about; and it is
  * refused with 409 GAME_SYSTEM_CHANGED where the row is no longer the one
  * the request was checked against. A save sends `systemChecksum`, the
- * package definition its editor drew the stat block with, and is refused
- * the same way where that is not the package's now (refuseDrawnEarlier). A
- * save that names none (a script, an older page) is refused where it would
- * lose what the stored stat block holds: a value under a part, column or
- * row the package has no place for, which the check would drop; a value the
- * stored block holds and the save leaves out; or text an update wrote after
- * the stored block's notes, or in its "Values (part N)" traits, that the
- * save does not carry.
+ * package definition its editor drew the stat block with, and `drawnFrom`,
+ * the fingerprint of the stat block as its editor took it
+ * (utils/rules/statBlockFingerprint.ts), and is refused the same way where
+ * the checksum is not the package's now (refuseDrawnEarlier). Whatever it
+ * names, it is refused where it would lose what the stored stat block
+ * holds: a value under a part, column or row the package has no place for,
+ * which the check would drop; and, unless it was drawn from the stat block
+ * as stored now, a value the stored block holds and the save leaves out, or
+ * text an update wrote after the stored block's notes, or in its "Values
+ * (part N)" traits, that the save does not carry. That catches a script, an
+ * older page, and a page that holds the new definition but still the
+ * table's copy from before the update.
  */
 
 import { isDeepStrictEqual } from 'util';
@@ -46,6 +50,7 @@ import { droppedBy } from '../game-systems/creatureValues';
 import type { SystemPackage } from '../utils/rules/packageDefinition';
 import { PACKAGE_CHECKSUM_PATTERN } from '../validators/game-systems/sheetLimits';
 import { GameSystemChanged } from './gameSystemAccess';
+import { STAT_BLOCK_FINGERPRINT_PATTERN, statBlockFingerprint } from '../utils/rules/statBlockFingerprint';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { checksCreatureValues, storedStatBlockCopy } from '../validators/statBlock';
 import { statBlockWithValuesAsText } from './campaignImportContent';
@@ -102,10 +107,10 @@ export function statBlockCopyIn(statBlock: unknown, campaignSystem: string | nul
 export interface StatBlockRequest {
   body: unknown;
   stored<T>(checked: T): T;
-  /** The checksum the request names (`systemChecksum`); undefined where it names none. */
-  drawnWith: string | undefined;
-  /** Whether `systemChecksum` was sent as something no checksum can be. */
-  badChecksum: boolean;
+  /** What the request names it was drawn on (`systemChecksum`, `drawnFrom`); each undefined where it names none. */
+  drawn: DrawnOn;
+  /** The 400 answer for a `systemChecksum` or `drawnFrom` that no such text can be; null where both are as they may be. */
+  refused: typeof BAD_SYSTEM_CHECKSUM | typeof BAD_DRAWN_FROM | null;
 }
 
 /** What a route answers, with 400, for a `systemChecksum` no checksum can be. */
@@ -114,12 +119,36 @@ export const BAD_SYSTEM_CHECKSUM = {
   message: 'systemChecksum must be the checksum GET /api/game-systems lists the package by',
 } as const;
 
-/** The checksum a body names, and the body without it, which the stat block's own checks never see. */
-function withoutChecksum(body: Record<string, unknown>): { body: Record<string, unknown>; drawnWith: string | undefined; badChecksum: boolean } {
-  if (!own(body, 'systemChecksum')) return { body, drawnWith: undefined, badChecksum: false };
-  const { systemChecksum, ...rest } = body;
-  const valid = typeof systemChecksum === 'string' && PACKAGE_CHECKSUM_PATTERN.test(systemChecksum);
-  return { body: rest, drawnWith: valid ? systemChecksum : undefined, badChecksum: !valid };
+/** What a route answers, with 400, for a `drawnFrom` no fingerprint can be. */
+export const BAD_DRAWN_FROM = {
+  error: 'Validation Error',
+  message: 'drawnFrom must be the fingerprint of the stat block the save was drawn from',
+} as const;
+
+/** What a save names it was drawn on: the package's definition (`systemChecksum`) and the stat block as the editor took it (`drawnFrom`, its fingerprint). */
+export interface DrawnOn {
+  drawnWith: string | undefined;
+  drawnFrom: string | undefined;
+}
+
+/** A field a body names as `pattern` holds it; undefined where it names none, and `bad` where it names something else. */
+function namedField(body: Record<string, unknown>, key: string, pattern: RegExp): string | undefined | 'bad' {
+  if (!own(body, key)) return undefined;
+  const value = body[key];
+  return typeof value === 'string' && pattern.test(value) ? value : 'bad';
+}
+
+/** What a body names it was drawn on, and the body without those fields, which the stat block's own checks never see; with the answer for a field no such text can be. */
+function withoutDrawnOn(body: Record<string, unknown>): { body: Record<string, unknown>; drawn: DrawnOn; refused: typeof BAD_SYSTEM_CHECKSUM | typeof BAD_DRAWN_FROM | null } {
+  const drawnWith = namedField(body, 'systemChecksum', PACKAGE_CHECKSUM_PATTERN);
+  const drawnFrom = namedField(body, 'drawnFrom', STAT_BLOCK_FINGERPRINT_PATTERN);
+  const { systemChecksum: _checksum, drawnFrom: _from, ...rest } = body;
+  const refused = drawnWith === 'bad' ? BAD_SYSTEM_CHECKSUM : drawnFrom === 'bad' ? BAD_DRAWN_FROM : null;
+  return {
+    body: rest,
+    drawn: { drawnWith: drawnWith === 'bad' ? undefined : drawnWith, drawnFrom: drawnFrom === 'bad' ? undefined : drawnFrom },
+    refused,
+  };
 }
 
 /** What a write of a stat block in a campaign holds to: the package the campaign is on, as the registry held it when the request began. */
@@ -174,23 +203,27 @@ const valuesTrait = (trait: unknown): boolean => isRecord(trait) && typeof trait
 
 /**
  * Throws GameSystemChanged where a save's stat block, labelled with the
- * package of `hold`, was drawn on another version of it: a checksum it
- * names (`drawnWith`) other than the package's; or, naming none, one that
- * would lose what the stored stat block (`stored`, of the same package)
- * holds: a value under a part, column or row the package has no place for
- * (droppedBy), a value the stored block holds that it leaves out, or text
- * an update wrote after the stored block's notes, or in its "Values (part
- * N)" traits, that it does not carry.
+ * package of `hold`, was drawn on another version of it, or would lose what
+ * the stored stat block (`stored`, of the same package) holds:
+ *
+ * - a checksum it names (`drawn.drawnWith`) other than the package's;
+ * - a value under a part, column or row the package has no place for, which
+ *   the check would drop with no word (droppedBy), whatever it names;
+ * - unless it was drawn from the stat block as stored now (`drawn.drawnFrom`
+ *   is the stored one's fingerprint), in which case what it leaves out the
+ *   GM took out: a value the stored block holds that it leaves out, text an
+ *   update wrote after the stored block's notes that it does not carry, or
+ *   a "Values (part N)" trait of the stored block it does not carry. A page
+ *   that holds the new version's definition but still the table's copy from
+ *   before the update is caught here, as a script or an older page is.
  */
-export function refuseDrawnEarlier(hold: PackageHold | null, sent: unknown, drawnWith: string | undefined, stored: unknown): void {
+export function refuseDrawnEarlier(hold: PackageHold | null, sent: unknown, drawn: DrawnOn, stored: unknown): void {
   if (!labelledFor(hold, sent)) return;
-  if (drawnWith !== undefined) {
-    if (drawnWith !== hold.checksum) throw new GameSystemChanged();
-    return;
-  }
+  if (drawn.drawnWith !== undefined && drawn.drawnWith !== hold.checksum) throw new GameSystemChanged();
   const values = own(sent, 'values') && isRecord(sent.values) ? sent.values : {};
   if (droppedBy(values, hold.definition)) throw new GameSystemChanged();
   if (!labelledFor(hold, stored)) return;
+  if (drawn.drawnFrom !== undefined && drawn.drawnFrom === statBlockFingerprint(stored)) return;
   const storedValues = own(stored, 'values') && isRecord(stored.values) ? stored.values : {};
   if (Object.keys(storedValues).some((key) => !own(values, key))) throw new GameSystemChanged();
   const notes = own(sent, 'notes') && typeof sent.notes === 'string' ? sent.notes : '';
@@ -245,9 +278,9 @@ function uncheckedValuesSentBack(raw: unknown, stored: unknown, campaignSystem: 
  */
 export function statBlockRequest(sentBody: unknown, campaignSystem: string | null, stored: unknown = undefined): StatBlockRequest {
   const asChecked = <T>(checked: T): T => checked;
-  if (!isRecord(sentBody)) return { body: sentBody, stored: asChecked, drawnWith: undefined, badChecksum: false };
-  const { body, drawnWith, badChecksum } = withoutChecksum(sentBody);
-  if (!own(body, 'statBlock')) return { body, stored: asChecked, drawnWith, badChecksum };
+  if (!isRecord(sentBody)) return { body: sentBody, stored: asChecked, drawn: { drawnWith: undefined, drawnFrom: undefined }, refused: null };
+  const { body, drawn, refused } = withoutDrawnOn(sentBody);
+  if (!own(body, 'statBlock')) return { body, stored: asChecked, drawn, refused };
   const raw = body.statBlock;
   const kept = isRecord(raw) && !namesAnotherPackage(raw.gameSystem, campaignSystem) ? uncheckedValuesSentBack(raw, stored, campaignSystem) : undefined;
   if (isRecord(raw) && kept !== undefined) {
@@ -255,9 +288,9 @@ export function statBlockRequest(sentBody: unknown, campaignSystem: string | nul
     return {
       body: { ...body, statBlock: rest },
       stored: <T>(checked: T): T => (isRecord(checked) ? ({ ...checked, values: kept.values } as T) : checked),
-      drawnWith,
-      badChecksum,
+      drawn,
+      refused,
     };
   }
-  return { body: { ...body, statBlock: requestedStatBlock(raw, campaignSystem, stored) }, stored: asChecked, drawnWith, badChecksum };
+  return { body: { ...body, statBlock: requestedStatBlock(raw, campaignSystem, stored) }, stored: asChecked, drawn, refused };
 }

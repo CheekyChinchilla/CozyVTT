@@ -8287,6 +8287,8 @@ paths:
                   description: GM only.
                 systemChecksum:
                   $ref: '#/components/schemas/StatBlockSystemChecksum'
+                drawnFrom:
+                  $ref: '#/components/schemas/StatBlockDrawnFrom'
                 statBlock:
                   type: object
                   nullable: true
@@ -9374,6 +9376,8 @@ paths:
                   description: Trimmed.
                 systemChecksum:
                   $ref: '#/components/schemas/StatBlockSystemChecksum'
+                drawnFrom:
+                  $ref: '#/components/schemas/StatBlockDrawnFrom'
                 statBlock:
                   type: object
                   description: >
@@ -9539,6 +9543,8 @@ paths:
                   description: Trimmed.
                 systemChecksum:
                   $ref: '#/components/schemas/StatBlockSystemChecksum'
+                drawnFrom:
+                  $ref: '#/components/schemas/StatBlockDrawnFrom'
                 statBlock:
                   type: object
                   description: >
@@ -15420,14 +15426,26 @@ components:
         with. Optional, and never stored. Where `statBlock` is labelled with
         the campaign's package and this is not the package's checksum now, as
         after an administrator updated it, the request answers 409
-        `GAME_SYSTEM_CHANGED` and writes nothing. Without it, a stat block of
-        the package is answered the same where the write would lose a value:
-        one under a key, table column or fixed row the package has no part
-        for, or, over a stored stat block of the package, a value it holds
-        that the request leaves out, the lines an update wrote after its
-        notes, or a trait named "Values (part N)". Anything but 64 lowercase
-        hex digits answers 400. Taken and ignored for a stat block of a
-        system CozyVTT ships, or of none.
+        `GAME_SYSTEM_CHANGED` and writes nothing. Whatever it names, a stat
+        block of the package is answered the same where the write would lose
+        a value: one under a key, table column or fixed row the package has
+        no part for; or, over a stored stat block of the package, unless
+        `drawnFrom` is the stored one's fingerprint, a value it holds that
+        the request leaves out, the lines an update wrote after its notes,
+        or a trait named "Values (part N)". Anything but 64 lowercase hex
+        digits answers 400. Taken and ignored for a stat block of a system
+        CozyVTT ships, or of none.
+    StatBlockDrawnFrom:
+      type: string
+      pattern: '^[0-9a-f]{14}$'
+      description: >-
+        The fingerprint of the stat block as the editor took it, worked out
+        by `utils/rules/statBlockFingerprint.ts` (the same file in both
+        projects): a hash of the stat block's JSON with every object's keys
+        in order. Optional, and never stored. A save drawn from the stat
+        block as stored now may leave out what it holds (see
+        StatBlockSystemChecksum); anything but 14 lowercase hex digits
+        answers 400.
     TokenInput:
       type: object
       description: >
@@ -15566,6 +15584,8 @@ components:
           nullable: true
         systemChecksum:
           $ref: '#/components/schemas/StatBlockSystemChecksum'
+        drawnFrom:
+          $ref: '#/components/schemas/StatBlockDrawnFrom'
         statBlock:
           type: object
           nullable: true
@@ -15879,6 +15899,8 @@ components:
           default: false
         systemChecksum:
           $ref: '#/components/schemas/StatBlockSystemChecksum'
+        drawnFrom:
+          $ref: '#/components/schemas/StatBlockDrawnFrom'
         statBlock:
           type: object
           nullable: true

@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { waitForDialogFocus } from '@/test/dialogFocus';
 import { TokenType, TokenDisposition, type NpcStatBlock, type TokenTemplate } from '@/types';
@@ -36,6 +36,7 @@ vi.mock('@/services/api', () => ({ api, default: api }));
 
 import TokenTemplateLibrary from '../TokenTemplateLibrary';
 import { STAT_BLOCK_RELOADED } from '../npc-stat-blocks/statBlockReload';
+import { statBlockFingerprint } from '@/utils/rules/statBlockFingerprint';
 
 const eelBlock: NpcStatBlock = {
   gameSystem: EXAMPLE_ID, ac: 0, speed: '', hpMax: 11,
@@ -67,7 +68,11 @@ beforeEach(() => {
   api.addToken.mockImplementation(async (_c: string, _m: string, data: object) => ({ message: 'ok', token: { id: 'token-1', ...data } }));
   api.updateTokenTemplate.mockImplementation(async (_c: string, id: string, data: object) => ({ ...eel, id, ...data }));
 });
-afterEach(() => clearInstalledSystems());
+// Unmounted first: a stat block still drawn would ask for the definition the store no longer holds.
+afterEach(() => {
+  cleanup();
+  clearInstalledSystems();
+});
 
 async function expand() {
   render(<TokenTemplateLibrary isOpen onClose={() => {}} />);
@@ -95,7 +100,7 @@ describe('a package creature\'s token template', () => {
     await waitFor(() => expect(api.updateTokenTemplate).toHaveBeenCalled());
     const sent = api.updateTokenTemplate.mock.calls[0][2] as { statBlock: NpcStatBlock };
     expect(sent.statBlock).toMatchObject({ gameSystem: EXAMPLE_ID, values: { grit: 70, knack: 40, nerve: 50 } });
-    expect(api.updateTokenTemplate.mock.calls[0][3]).toBe(EXAMPLE_CHECKSUM);
+    expect(api.updateTokenTemplate.mock.calls[0][3]).toEqual({ systemChecksum: EXAMPLE_CHECKSUM, drawnFrom: statBlockFingerprint(eelBlock) });
   });
 
   it('is read again when an update replaced the definition it was drawn with, and what was changed is listed', async () => {
@@ -122,6 +127,7 @@ describe('a package creature\'s token template', () => {
     await waitFor(() => expect(api.updateTokenTemplate).toHaveBeenCalledTimes(2));
     expect(api.updateTokenTemplate.mock.calls[1][2]).toMatchObject({ statBlock: { gameSystem: EXAMPLE_ID, notes: 'Nerve: 50', values: { grit: 71, knack: 40 } } });
     // Named by the version the list gave when the stat block was read again.
-    expect(api.updateTokenTemplate.mock.calls[1][3]).toBe(UPDATED_CHECKSUM);
+    expect(api.updateTokenTemplate.mock.calls[1][3]).toEqual({ systemChecksum: UPDATED_CHECKSUM, drawnFrom: statBlockFingerprint(asUpdated) });
   });
+
 });

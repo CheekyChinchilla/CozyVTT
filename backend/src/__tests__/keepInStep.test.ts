@@ -1458,6 +1458,12 @@ describe('a game system package, as both projects describe it', () => {
     expect(PACKAGE_RESERVED_IDS).toContain(PACKAGE_RETIRED_KEY);
   });
 
+  it('fingerprints a stat block by the same file in the browser and on the server, which imports nothing', () => {
+    const source = read('backend/src/utils/rules/statBlockFingerprint.ts');
+    expect(read('frontend/src/utils/rules/statBlockFingerprint.ts')).toBe(source);
+    expect(source).not.toMatch(/^import\b|\brequire\(|\bimport\(/m);
+  });
+
   it('has its creatures read by the same file in the browser and on the server', () => {
     expect(read('frontend/src/utils/rules/packageCreatures.ts')).toBe(read('backend/src/utils/rules/packageCreatures.ts'));
   });

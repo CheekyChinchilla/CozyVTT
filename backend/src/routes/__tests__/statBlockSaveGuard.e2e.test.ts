@@ -16,6 +16,13 @@
  *   copies (a duplicate, a copy to another campaign), which read their
  *   source again holding the package.
  *
+ * - one naming the loaded definition is refused the same way where it was
+ *   drawn from a copy an update has since written into (a page whose table
+ *   had not read the map again yet), and would lose what an update wrote:
+ *   the save names the fingerprint of the stat block it was drawn from
+ *   (`drawnFrom`), and only one drawn from the stat block as stored now may
+ *   leave out what it holds.
+ *
  * A stat block of a system CozyVTT ships is taken as before, `systemChecksum`
  * or not.
  *
@@ -29,6 +36,7 @@ import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tes
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { withCreature } from '../../__tests__/helpers/creaturePackage';
 import { readTokens, toJson } from '../../utils/prisma-json';
+import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 
 jest.setTimeout(60000);
 
@@ -55,6 +63,9 @@ const blockOf = (gameSystem: string, more: Block = {}): Block => ({
   values: { grit: 61, knack: 42 },
   ...more,
 });
+
+/** A stat block of the package as stored, before any update wrote into it. */
+const before = (): Block => blockOf(ID);
 
 async function campaignOn(gameSystem: string | null): Promise<string> {
   const campaign = await prisma.campaign.create({ data: { name: 'Tide Flats', ownerId: gmId, gameSystem, vibeSettings: {} } });
@@ -249,6 +260,49 @@ describe('a save naming no definition', () => {
     const written = await write(campaignId, { name: 'Pier eel' }, held);
     expect(written.status).toBe(200);
     expect(await written.stored()).toEqual(held);
+  });
+});
+
+describe('a save naming the definition loaded now', () => {
+  const overflow = { name: 'Values (part 2)', description: 'Knacks, Swim: Value 906' };
+  /** The stat block as an update left it; `before` is the copy a page held from before it. */
+  const updated = (): Block => blockOf(ID, { notes: `${NOTES}\n\n${UPDATE_LINES}`, traits: [overflow] });
+
+  it.each(UPDATES)('%s: drawn from a copy from before an update, and losing what the update wrote, is refused with 409, nothing written', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const edited = { ...before(), values: { grit: 70, knack: 42 } };
+    for (const drawnFrom of [statBlockFingerprint(before()), undefined]) {
+      const written = await write(campaignId, { statBlock: edited, systemChecksum: loaded, ...(drawnFrom === undefined ? {} : { drawnFrom }) }, updated());
+      expect(answered(written)).toEqual(GAME_SYSTEM_CHANGED);
+      expect(await written.stored()).toEqual(updated());
+    }
+  });
+
+  it.each(UPDATES)('%s: drawn from the stat block as stored now, may clear a value and take out the lines and the trait an update wrote', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const cleaned = blockOf(ID, { notes: NOTES, traits: [], values: { grit: 61 } });
+    const written = await write(campaignId, { statBlock: cleaned, systemChecksum: loaded, drawnFrom: statBlockFingerprint(updated()) }, updated());
+    expect(written.status).toBe(200);
+    expect(await written.stored()).toMatchObject({ notes: NOTES, traits: [], values: { grit: 61 } });
+    expect(await written.stored()).not.toHaveProperty('values.knack');
+  });
+
+  it.each(WRITERS)('%s: a value the package has no place for is refused with 409, never dropped', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const written = await write(campaignId, {
+      statBlock: blockOf(ID, { values: { grit: 61, gone: 5 } }), systemChecksum: loaded, drawnFrom: statBlockFingerprint(before()),
+    }, before());
+    expect(answered(written)).toEqual(GAME_SYSTEM_CHANGED);
+  });
+
+  it.each(WRITERS)('%s: a drawnFrom no fingerprint can be is refused with 400', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    for (const bad of ['nope', 7, 'F'.repeat(14), '0'.repeat(64)]) {
+      const written = await write(campaignId, { statBlock: before(), drawnFrom: bad }, before());
+      expect({ status: written.status, message: written.body.message }).toEqual({
+        status: 400, message: 'drawnFrom must be the fingerprint of the stat block the save was drawn from',
+      });
+    }
   });
 });
 

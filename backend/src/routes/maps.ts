@@ -50,7 +50,7 @@ import { currentMapChanged } from '../websocket/handlers/drawings';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
 import {
-  BAD_SYSTEM_CHECKSUM, campaignSystemOf, holdToPackage, labelledFor, lockPackageRow, packageHold, refuseDrawnEarlier, statBlockRequest,
+  campaignSystemOf, holdToPackage, labelledFor, lockPackageRow, packageHold, refuseDrawnEarlier, statBlockRequest,
 } from '../services/statBlockInCampaign';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged } from '../services/gameSystemAccess';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
@@ -1472,9 +1472,9 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     const campaignSystem = await campaignSystemOf(campaignId);
     const hold = packageHold(campaignSystem);
     const sent = statBlockRequest(tokenData, campaignSystem);
-    if (sent.badChecksum) return res.status(400).json(BAD_SYSTEM_CHECKSUM);
+    if (sent.refused !== null) return res.status(400).json(sent.refused);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawnWith, undefined);
+    refuseDrawnEarlier(hold, sentBlock, sent.drawn, undefined);
     const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });
@@ -1809,9 +1809,9 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
     const hold = packageHold(map.campaign.gameSystem);
     const sent = statBlockRequest(updates, map.campaign.gameSystem, existingToken.statBlock);
-    if (sent.badChecksum) return res.status(400).json(BAD_SYSTEM_CHECKSUM);
+    if (sent.refused !== null) return res.status(400).json(sent.refused);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    if (updates.statBlock !== undefined) refuseDrawnEarlier(hold, sentBlock, sent.drawnWith, existingToken.statBlock);
+    if (updates.statBlock !== undefined) refuseDrawnEarlier(hold, sentBlock, sent.drawn, existingToken.statBlock);
     const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });

@@ -7,7 +7,7 @@
  */
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CreatureTemplate, NpcStatBlock } from '@/types';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
@@ -35,6 +35,7 @@ vi.mock('@/services/api', () => ({ api, default: api }));
 
 import CreatureLibrary from '../CreatureLibrary';
 import { STAT_BLOCK_RELOADED } from '../npc-stat-blocks/statBlockReload';
+import { statBlockFingerprint } from '@/utils/rules/statBlockFingerprint';
 
 const eelBlock: NpcStatBlock = {
   gameSystem: EXAMPLE_ID, ac: 0, speed: '', hpMax: 11,
@@ -68,7 +69,11 @@ beforeEach(() => {
   api.listCampaigns.mockResolvedValue({ campaigns: [] });
   api.updateCreature.mockImplementation((_c: string, id: string, payload: object) => Promise.resolve({ ...creature(eelBlock, EXAMPLE_ID), id, ...payload }));
 });
-afterEach(() => clearInstalledSystems());
+// Unmounted first: a stat block still drawn would ask for the definition the store no longer holds.
+afterEach(() => {
+  cleanup();
+  clearInstalledSystems();
+});
 
 async function openForEditing(stored: CreatureTemplate) {
   api.listCreatures.mockResolvedValue({ creatures: [stored], total: 1 });
@@ -83,7 +88,8 @@ it('saves a package creature with the definition its stat block was drawn with',
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
   await waitFor(() => expect(api.updateCreature).toHaveBeenCalled());
   expect(api.updateCreature.mock.calls[0][2]).toMatchObject({ statBlock: { values: { grit: 70, knack: 40, nerve: 50 } } });
-  expect(api.updateCreature.mock.calls[0][3]).toBe(EXAMPLE_CHECKSUM);
+  // And the stat block it was drawn from, by its fingerprint.
+  expect(api.updateCreature.mock.calls[0][3]).toEqual({ systemChecksum: EXAMPLE_CHECKSUM, drawnFrom: statBlockFingerprint(eelBlock) });
 });
 
 it('reads the creature again when an update replaced that definition, and lists what was changed', async () => {
@@ -109,7 +115,7 @@ it('reads the creature again when an update replaced that definition, and lists 
   await waitFor(() => expect(api.updateCreature).toHaveBeenCalledTimes(2));
   expect(api.updateCreature.mock.calls[1][2]).toMatchObject({ statBlock: { gameSystem: EXAMPLE_ID, notes: 'Nerve: 50', values: { grit: 71, knack: 40 } } });
   // Named by the version the list gave when the stat block was read again.
-  expect(api.updateCreature.mock.calls[1][3]).toBe(UPDATED_CHECKSUM);
+  expect(api.updateCreature.mock.calls[1][3]).toEqual({ systemChecksum: UPDATED_CHECKSUM, drawnFrom: statBlockFingerprint(asUpdated) });
 });
 
 it('sends no definition for a creature of a system CozyVTT ships', async () => {
@@ -121,5 +127,5 @@ it('sends no definition for a creature of a system CozyVTT ships', async () => {
   await openForEditing({ ...creature(wolf, 'FIFTH_EDITION'), name: 'Grey Wolf' });
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
   await waitFor(() => expect(api.updateCreature).toHaveBeenCalled());
-  expect(api.updateCreature.mock.calls[0][3]).toBeUndefined();
+  expect(api.updateCreature.mock.calls[0][3]).toEqual({});
 });
