@@ -38,7 +38,9 @@ Game systems and the game master's role are called by their current names throug
 
 - **After a reconnect, the roster and the map's hit point bars show each character's hit points as they are now.** A change to hit points made while the roster is being read stays on screen. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
 
-- **A 5E ability score over 30 is caught as you type, and saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too. A refused save names each field in words, such as "Strength modifier". See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+- **A 5E ability score over 30 is caught as you type, and saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
+- **A refused save of a character sheet or template names each field in words, such as "Strength modifier" or "Spellcasting spell save DC".** See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
 
 - **The dice roller takes `adv` or `dis` after a roll with one d20, such as `d20 adv` or `d20+5 dis`.** A refused roll quotes only what you typed. See [The Dice Roller](docs/PLAYER_GUIDE.md#the-dice-roller).
 
