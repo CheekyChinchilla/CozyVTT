@@ -50,7 +50,14 @@ cannot read: a path held in a variable or worked out in a template,
 would leave a route out of both counts while the check passed. It also checks
 every request the frontend's API client (`frontend/src/services/api.ts`)
 sends against the catalogue, so a route renamed in the routers and the YAML
-fails here before the page's request answers 404.
+fails here before the page's request answers 404. And it holds the operations
+the YAML marks for personal API keys (`apiKeyAuth` in `security`, with
+`x-api-key-permission` and `x-api-key-level`) to `ROUTE_RULES` in
+`backend/src/services/apiKeyPermissions.ts`, read as `routeAccess()` reads it:
+the first rule that matches wins, a route no rule names is refused, `GET`
+needs Read, and so does a rule marked `readOnly`. A route the table places and
+the YAML leaves unmarked fails, and so does the reverse, or a different
+permission or level; so does an entry of the table this cannot read.
 
 The second regenerates the event inventory from the handlers and fails on any
 difference from the one in the doc: a new or removed event, a handler that
