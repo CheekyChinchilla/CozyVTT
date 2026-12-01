@@ -473,7 +473,12 @@ as for the owner's own sign-in. Once the gate has placed a route outside the
 administration permissions, it sets the request's `req.session.platformRole`
 to `USER` for that request alone, so an administrator's key acts there as an
 ordinary user's; `requireAdminMfa` runs before the gate and still sees the real
-role. Code that decides an administrator's power reads the role from the
+role. The account grants are not touched: `globalAssetManager` and
+`templateEditor` are read from the database where they are used, so a key
+carries its owner's grants, including ones given after it was made. A key for
+a bot on an account with `templateEditor` can rewrite or delete shared
+templates, and an administrator granting either gives it to that account's
+existing keys; `apiKeys.e2e.test.ts` pins this. Code that decides an administrator's power reads the role from the
 session, never from the database (`canPlaceAssetAtScope` takes it from its
 caller). On top of that, the route gate in
 `middleware/apiKeys.ts` places each route under one permission

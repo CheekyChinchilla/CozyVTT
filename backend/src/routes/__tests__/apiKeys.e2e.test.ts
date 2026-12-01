@@ -480,6 +480,37 @@ describe('calling the API with a key', () => {
   });
 });
 
+describe('the account grants a key carries', () => {
+  it('lets a key use its owner\'s Template Editor and Global Assets grants, given after the key was made', async () => {
+    const owner = await account({ apiKeysEnabled: true });
+    const author = await account();
+    const { key } = await makeKey(owner.agent, { characters: 'write', documents: 'write' });
+    const template = await prisma.characterTemplate.create({
+      data: { name: 'Shared template', gameSystem: null, data: { sections: [] }, createdById: author.user.id },
+    });
+    const rename = () =>
+      request(app).put(`/api/character-templates/${template.id}`).set(withKey(key)).send({ name: 'Renamed by a key' });
+    const globalDoc = () =>
+      request(app).post('/api/assets/documents').set(withKey(key)).send({ name: 'Table rules', format: 'md', content: 'Shared', scope: 'GLOBAL' });
+
+    // Without the grants, neither.
+    expect((await rename()).status).toBe(403);
+    expect((await globalDoc()).status).toBe(403);
+
+    // The grants reach the key already made, at once.
+    await prisma.user.update({ where: { id: owner.user.id }, data: { templateEditor: true, globalAssetManager: true } });
+    const renamed = await rename();
+    expect(renamed.status).toBe(200);
+    expect((await prisma.characterTemplate.findUniqueOrThrow({ where: { id: template.id } })).name).toBe('Renamed by a key');
+    const doc = await globalDoc();
+    expect(doc.status).toBe(201);
+    expect(doc.body.asset.scope).toBe('GLOBAL');
+
+    await prisma.asset.deleteMany({ where: { id: doc.body.asset.id } });
+    await prisma.characterTemplate.deleteMany({ where: { id: template.id } });
+  });
+});
+
 describe('what only a signed-in person may do with a campaign', () => {
   it('refuses a key deleting a campaign, previewing what goes with it, or handing it to another GM', async () => {
     const gm = await account({ apiKeysEnabled: true });
