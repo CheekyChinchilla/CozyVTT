@@ -109,6 +109,8 @@ const CREDENTIAL_CHECK = { skipAuthRedirect: true } as const;
 export interface RestoreReply {
   message: string;
   safetyBackup: string;
+  /** That the backup's API keys came back as they were, and to review them. */
+  apiKeys: string;
 }
 
 class ApiClient {

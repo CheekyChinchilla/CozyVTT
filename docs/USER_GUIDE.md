@@ -117,7 +117,7 @@ The key is shown once, when you make it. Copy it then and keep it secret; CozyVT
 
 A key cannot sign in, join a live table, or change your password, email address or two-factor settings. It cannot delete a campaign or hand it to another GM either; you sign in for those.
 
-**For admins.** In the **Users** tab of the Admin Panel, the **API Keys** badge beside an account gives it keys or takes them away; taking them away stops its keys at once. In the **Settings** tab, **Allow API Keys** turns keys off for everyone, and **API keys on this instance** lists every account's keys, with **Revoke** for each, also while keys are off: if a key leaks, turn keys off, revoke it, then turn them on again. A key can never download a backup. Revoking someone else's key is written to the activity log.
+**For admins.** In the **Users** tab of the Admin Panel, the **API Keys** badge beside an account gives it keys or takes them away; taking them away stops its keys at once. In the **Settings** tab, **Allow API Keys** turns keys off for everyone, and **API keys on this instance** lists every account's keys, with **Revoke** for each, also while keys are off: if a key leaks, turn keys off, revoke it, then turn them on again. A key can never download a backup. Revoking someone else's key is written to the activity log. Backups keep the keys, so restoring one brings its keys back as they were: a key revoked since works again and one made since is gone. After a restore, look through **API keys on this instance** and revoke any key that should not be working.
 
 ### The activity log (admins)
 

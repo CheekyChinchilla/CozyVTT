@@ -1344,6 +1344,8 @@ A database-only backup (the kind a restore makes first) has no uploaded files, a
 
 **A restore signs everyone out.** Backups made from now on leave the login sessions out, and a restore empties whatever sessions an older backup carried, so a sign-in that was ended after the backup was made (a password change, a removed account) cannot come back with it. Every open game connection is dropped just before the database is replaced, and until the restore has finished nobody can reconnect and every page's requests are answered "The instance is being restored from a backup. Try again in a minute": a change someone made during the load would otherwise be written over the restored data. Everyone signs in again afterwards. Stopping play before you restore spares your players the interruption.
 
+**A restore brings back the API keys the backup held.** Personal API keys are kept in every backup, so a script or tool that uses one goes on working after a restore. The other side of that: a key revoked since the backup was made works again, and a key made since is gone. The Admin Panel's restore says so when it finishes. Afterwards, sign in and open **Admin Panel → Settings → API keys on this instance**, and revoke any key there that should not be working, such as one you revoked because it leaked. A restore from the command line brings the keys back the same way and does not remind you, so check the list then too. See [API keys](USER_GUIDE.md#api-keys).
+
 If the backend is stopped while a restore is running, the uploaded backup it was working from is left in the backups folder as `restore-temp-….zip`; it is deleted the next time the backend starts.
 
 **Restore only backups made by the Admin Panel or by the backup script, on an instance you trust.** A backup is a set of instructions the database carries out with its owner's full rights. The restore refuses the database tool's own commands, and a line that starts with a copy statement that is not table data, but it cannot tell harmless SQL from harmful SQL. A file made to do harm can put anything at all in your database, and on the Docker setup it can also run programs inside the database container.
@@ -1391,7 +1393,10 @@ database container's own `psql`, and `docker compose pull database` followed by
 
 **Restart the backend as soon as a restore finishes.** The restore empties the
 login sessions an older backup carried, as part of that same single step, so
-every sign-in has ended and everyone signs in again. The script cannot reach
+every sign-in has ended and everyone signs in again. The backup's API keys come
+back as it held them; once the backend is up, review **API keys on this
+instance** in the Admin Panel's **Settings** tab (see the Admin Panel's restore
+above). The script cannot reach
 the running backend, though: a game table that is already open keeps its live
 connection, with the identity and campaign role it had before the restore,
 until the backend restarts. The restart also brings a backup from an older

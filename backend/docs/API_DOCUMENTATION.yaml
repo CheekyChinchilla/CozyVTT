@@ -14821,7 +14821,9 @@ paths:
         statements, so it restores under this instance's database user whatever
         user the archive came from. The login sessions are not restored: new
         archives carry none, and an older archive's are emptied in the same
-        transaction. Before the load starts, every live socket is sent
+        transaction. The personal API keys are restored as the archive holds
+        them, so a key revoked since it was made works again; the answer says
+        so. Before the load starts, every live socket is sent
         `campaign.access.revoked` (reason `signed-out`) and disconnected, and
         until the restore ends a new socket is sent an `error` and closed and
         every other API request answers 503 with `Retry-After: 60`, so no change made
@@ -14865,6 +14867,14 @@ paths:
                   safetyBackup:
                     type: string
                     description: Filename, in the backup list, of the backup of the database as it was before the restore
+                  apiKeys:
+                    type: string
+                    description: >-
+                      That the personal API keys are as the backup held them,
+                      a key revoked since working again, and to review them.
+                      The same sentence ends `message`, and every 500 Restore
+                      Incomplete after the load.
+                    example: 'API keys are as the backup held them: a key revoked since the backup works again, and one made since is gone. Review API keys on this instance in the Settings tab.'
         '400':
           description: >-
             `Bad Request` `No backup file provided` when the request holds no

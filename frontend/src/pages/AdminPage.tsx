@@ -2594,6 +2594,7 @@ export default function AdminPage() {
                       <span className="font-mono">{restoreResult.safetyBackup}</span> in the backup list, in case this was
                       the wrong file. Your current session is no longer valid.
                     </p>
+                    <p className="text-xs text-warm-gray">{restoreResult.apiKeys}</p>
                     {/* A full page load: this session went with the old database. */}
                     <a
                       href="/auth/login"

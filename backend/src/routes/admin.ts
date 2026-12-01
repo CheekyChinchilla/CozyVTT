@@ -1224,6 +1224,15 @@ router.delete('/backups/:filename', async (req, res) => {
 });
 
 // ============================================
+/**
+ * A backup holds the instance's personal API keys as they were, so that a
+ * restore keeps people's integrations working. A key revoked since the
+ * backup works again, and one made since is gone: every restore that
+ * replaced the database says so.
+ */
+export const API_KEYS_AFTER_RESTORE =
+  'API keys are as the backup held them: a key revoked since the backup works again, and one made since is gone. Review API keys on this instance in the Settings tab.';
+
 // POST /api/admin/backups/restore
 // Restores the entire instance from an uploaded backup ZIP.
 // The ZIP must contain database.sql (created by pg_dump --clean --if-exists)
@@ -1447,6 +1456,8 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // old data.
     await endEveryLiveSocket('The instance was restored from a backup. Sign in again.');
     clearAllCombatState();
+    // The backup's API keys came with it: every answer from here on says so.
+    const restoredUndo = `${API_KEYS_AFTER_RESTORE} ${undo}`;
     // The restored database may be one that was never set up.
     forgetSetupComplete();
     // The registry holds the replaced database's game system packages. None
@@ -1493,7 +1504,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
           (filesError
             ? `Copying the uploaded files failed too (${filesError}); once the backend is up, restore again or copy the archive's uploads folder in by hand. `
             : '') +
-          undo,
+          restoredUndo,
       });
     }
 
@@ -1523,7 +1534,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
           (filesError
             ? `Copying the uploaded files failed too (${filesError}); once the backend is up, restore again or copy the archive's uploads folder in by hand. `
             : '') +
-          undo,
+          restoredUndo,
       });
     }
 
@@ -1551,7 +1562,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
           (filesError
             ? `Copying the uploaded files failed too (${filesError}); once the backend is up, restore again or copy the archive's uploads folder in by hand. `
             : '') +
-          undo,
+          restoredUndo,
       });
     }
 
@@ -1568,7 +1579,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
           (filesError
             ? `Copying the uploaded files failed too (${filesError}); once the backend is up, restore again or copy the archive's uploads folder in by hand. `
             : '') +
-          undo,
+          restoredUndo,
       });
     }
 
@@ -1581,13 +1592,14 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
         message:
           `The database was restored and is up to date, but copying the uploaded files from the backup failed (${filesError}). ` +
           'Check that the uploads directory is writable and has room, then restore again, ' +
-          `or copy the archive's uploads folder into it by hand. ${undo}`,
+          `or copy the archive's uploads folder into it by hand. ${restoredUndo}`,
       });
     }
 
     return res.json({
-      message: `Restore complete. ${undo} Your session is no longer valid — please refresh and log in again.`,
+      message: `Restore complete. ${restoredUndo} Your session is no longer valid — please refresh and log in again.`,
       safetyBackup,
+      apiKeys: API_KEYS_AFTER_RESTORE,
     });
   } catch (error) {
     logger.error('Restore error', { err: error });
