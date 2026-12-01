@@ -1,6 +1,6 @@
 # RBAC Quick Reference Guide
 
-_Last verified against the code on 2026-10-13: the files and helpers it names exist (a backend test checks that), and every section was read against the routes and middleware except these, which were spot-checked: what a player is sent of a token, the map broadcasts, copies and exports, the atmosphere audio import and the socket room fan-out. Re-date it only after reading those the same way. The sections on drawing, whispers, leaving a campaign and the map's field lists were added since, and were read against the code again on 2026-10-31. The sections on saving over a drawn picture, a campaign's map pictures, deleting an asset as its uploader and temporary hit points were added after that, and were read against the code on 2026-11-08, as was the section on what ends a live socket. Four paragraphs were added after that: the one on the walls batch route's guard, under Campaign GM Only; the one on the email-change cap; the one on the GM making the campaign's owner a spectator; and the one on older documents in the section on deleting an asset as its uploader. All four were read against the code on 2026-11-10, as was the sentence on a refused `authenticate` under Membership changes under open sockets._
+_Last verified against the code on 2026-10-13: the files and helpers it names exist (a backend test checks that), and every section was read against the routes and middleware except these, which were spot-checked: what a player is sent of a token, the map broadcasts, copies and exports, the atmosphere audio import and the socket room fan-out. Re-date it only after reading those the same way. The sections on drawing, whispers, leaving a campaign and the map's field lists were added since, and were read against the code again on 2026-10-31. The sections on saving over a drawn picture, a campaign's map pictures, deleting an asset as its uploader and temporary hit points were added after that, and were read against the code on 2026-11-08, as was the section on what ends a live socket. Four paragraphs were added after that: the one on the walls batch route's guard, under Campaign GM Only; the one on the email-change cap; the one on the GM making the campaign's owner a spectator; and the one on older documents in the section on deleting an asset as its uploader. All four were read against the code on 2026-11-10, as was the sentence on a refused `authenticate` under Membership changes under open sockets. 1.8.0's sections, the API keys, the game system packages and their removal, and the paragraphs on the values versions before 1.7.0 used, were read against the code on 2026-11-30._
 
 ## Middleware Cheat Sheet
 
@@ -15,7 +15,7 @@ router sees it, in this order (see `docs/ARCHITECTURE.md`, Request Flow):
 4. The session lookup
 5. The setup gate: until setup has run, `403` "Setup Required" for everything but `/health` and `/api/setup/*`; `POST /api/setup/init` also asks for the setup token (`middleware/setup.ts`, `routes/setup.ts`)
 6. The general rate limiter: `429` past `RATE_LIMIT_MAX_REQUESTS` a minute per address, an IPv6 address counted by its /56 network
-7. The API key check (`middleware/apiKeys.ts`): a request that sends `X-API-Key` skipped the session lookup in step 4, and here becomes the key's owner or is refused (401 for a key that does not exist or has expired, 403 while the owner may hold no keys); see "API keys" below
+7. The API key check (`middleware/apiKeys.ts`): a request that sends `X-API-Key` skipped the session lookup in step 4, and here becomes the key's owner or is refused (403 "API keys are turned off on this server" while **Allow API Keys** is off, before any key is looked up; 401 for a key that does not exist or has expired, and 429 in place of the 401 once one address has sent 20 such keys in 15 minutes; 403 while the owner may hold no keys); see "API keys" below
 8. The password-change gate (`middleware/passwordChange.ts`), then the admin MFA gate (`middleware/adminMfa.ts`); both are described below, and both apply to a key request as to its owner's sign-in
 
 ### Import Statement
@@ -387,10 +387,10 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
 | 403 | Forbidden | User logged in but lacks permission, for a record they may read |
 | 404 | Not Found | Resource doesn't exist, or the caller may not read it (see below) |
 | 400 | Bad Request | Invalid input data |
-| 409 | Conflict | The request conflicts with what is stored now: the last admin, a GM seat that stops an account deletion, the owner or the GM asking to leave their campaign, an asset still in use, a character changed since it was loaded, an email address already taken, a backup, restore or SRD import already running, a fog operation while fog is off |
+| 409 | Conflict | The request conflicts with what is stored now: the last admin, a GM seat that stops an account deletion, the owner or the GM asking to leave their campaign, an asset still in use, a character changed since it was loaded, an email address already taken, a backup, restore or SRD import already running, a fog operation while fog is off, a game system package changed while a write on it was being saved (`code: 'GAME_SYSTEM_CHANGED'`), something on a game system "being saved right now", a package already installed, built in, or with no earlier version to restore, and a package update, restore, removal or their preview that ran past its time or was refused |
 | 429 | Too Many Requests | A rate limit: the general `/api` limiter or a route's own |
 | 500 | Internal Server Error | Unexpected error |
-| 503 | Service Unavailable | A restore is replacing the database (the restore gate), email is needed and SMTP is not set up, or a Universal VTT import could not start or finish in time |
+| 503 | Service Unavailable | A restore is replacing the database (the restore gate), email is needed and SMTP is not set up, a Universal VTT import could not start or finish in time, or a sheet is on a game system package the server could not load ("This game system is not available on this server right now.") |
 
 ---
 
@@ -483,7 +483,9 @@ session, never from the database (`canPlaceAssetAtScope` takes it from its
 caller). On top of that, the route gate in
 `middleware/apiKeys.ts` places each route under one permission
 (`ROUTE_RULES` in `services/apiKeyPermissions.ts`) and refuses a key without
-the level it needs (Read for `GET`, Read and Write otherwise), and refuses
+the level it needs (Read for `GET` and for the two import checks marked
+`readOnly`, `POST /api/campaigns/import/preview` and `.../import/system-check`,
+which store nothing; Read and Write otherwise), and refuses
 every route no rule names. A route a key may use is named by its own method and
 path; only an exclusion may cover a whole prefix. A new route therefore answers
 403 to every key until someone adds its rule.
@@ -857,7 +859,7 @@ Two things to get right when adding a check of this kind:
   then what is on it is converted first (`services/gameSystemRemoval.ts`).
   The removal writes the GM-only parts of a character in a campaign to a
   personal note of that campaign's GM, which only that GM reads, and never
-  to the Flexible sheet the owner reads (`services/installedGameSystems.ts`).
+  to the Flexible sheet the owner reads (`services/gameSystemRemoval.ts`).
   Each decides holding the row's lock, so nothing comes to name the system
   in between. A value of a part only the GM read that leaves a sheet stays
   the GM's alone (`utils/gmNotes.ts`). Each import, update, restore, enable,
@@ -996,6 +998,9 @@ then on also asks for the current password:
 | Turn MFA off | `POST /api/auth/mfa/disable` | `password`, and a current code in `token`; refused (403) for an admin |
 | Regenerate backup codes | `POST /api/auth/mfa/backup-codes` | `password` |
 | Delete own account | `DELETE /api/auth/account` | `password` |
+| Make an API key | `POST /api/api-keys` | `currentPassword` |
+| Give an API key a new secret | `POST /api/api-keys/:id/regenerate` | `currentPassword` |
+| Widen an API key (more access or a later expiry) | `PATCH /api/api-keys/:id` | `currentPassword`, asked only when the change widens it |
 
 An `ADMIN` account must have MFA on. Its 7-day deadline is counted from the
 latest of the policy start, the account's `createdAt`, its promotion, a
@@ -1019,8 +1024,8 @@ The admin reset routes, `POST /api/users/:id/reset-password` and
 `POST /api/admin/users/:id/reset-mfa`, ask for no password because the admin
 does not have the target's. They refuse the caller's own id (400), so a stolen
 admin session cannot use them to get round the two rows above for its own
-account. Wrong passwords on `POST /api/auth/change-password`, `DELETE /api/auth/account` and the own-email change are limited to 10 per 15 minutes per
-account (`passwordCheckLimiter`); the two-factor routes in the table keep their
+account. Wrong passwords on `POST /api/auth/change-password`, `DELETE /api/auth/account`, the own-email change, and the three API key rows above are limited to 10 per 15 minutes per
+account between them (`passwordCheckLimiter`); the two-factor routes in the table keep their
 per-address limiters (`credentialLimiter` on `POST /api/auth/mfa/setup`, disable
 and backup codes; `mfaSetupLimiter` on enrolment's code step,
 `POST /api/auth/mfa/verify`), with no per-account count.

@@ -30,7 +30,7 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
 
 ### Creatures
 
-- `after the next release` **A Horror d100 creature has no SIZ or EDU.** It keeps its characteristics in the stat block's six score slots, POW in Wisdom's and CHA in Charisma's, so SIZ and EDU have nowhere to go, and its percentile skills sit in the same list as 5E's skill bonuses. It needs a Horror d100 creature model, with its eight characteristics, its damage modifier and percentile skills (`validators/statBlock.ts`).
+- `after the next release` **A Horror d100 creature has no SIZ or EDU.** It keeps its characteristics in the stat block's six score slots, POW in Wisdom's and CHA in Charisma's, and its percentile skills sit in the same list as 5E's skill bonuses. The work is the backlog entry **Horror d100 creature stat blocks**, under [Polish / tech debt](#polish--tech-debt).
 
 ### Maps
 
@@ -111,14 +111,6 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
 - **Hex and gridless maps.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Every map is a square grid, and a token always lands on its squares. Each person can hide the grid lines with **Toggle Grid**, which helps on a picture printed with hexes or with no grid, but tokens still snap. The smallest step, a switch on a map to place its tokens anywhere, needs a setting stored on the map (a migration) and more besides: the server checks a token's position as whole squares, and what a token covers, the fog of war, moving a token with the keyboard and measuring all count in squares. A hex grid needs its own coordinates, drawing, distances and spell areas.
 
 ### Polish / tech debt
-
-- **Stop sending the GM's hand-over under its old name.** 1.7.0 sends
-  `campaign.gm.transferred` and, for that release only, the same payload as
-  `campaign.dm.transferred`, both with `previousDmId` and `newDmId` beside
-  `previousGmId` and `newGmId`; `GET /api/invitations` names the GM as `dm`
-  beside `gm` the same way. The release after drops the old event, the two
-  old fields and `dm`, with an API note. Old values sent to the server stay
-  accepted for good, the `PUT /api/campaigns/:campaignId/dm` path among them.
 
 - **Player fog as a cached raster.** A player's fog is drawn on the overlay
   layer (so walls, doors and glows sit under it), one filled rectangle per
@@ -241,8 +233,9 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
   characteristics in the six shared score slots, so it has no SIZ or EDU, and
   with no SIZ it cannot work out a damage bonus, which a damage roll never
   adds. Doing this fully means a creature shape of its own, with SIZ, EDU and
-  the damage bonus, plus its own stat block editor and viewer. It has no SRD
-  seed data to test against. See the "Creature and NPC stat blocks" section
+  the damage bonus, plus its own stat block editor and viewer, with its eight
+  characteristics and percentile skills (`validators/statBlock.ts`). It has
+  no SRD seed data to test against. See the "Creature and NPC stat blocks" section
   of `docs/GAME_SYSTEMS.md` for where the branch points are.
 
 - **A shared character-sheet header / action bar.** Each system editor (5E,
@@ -278,7 +271,7 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
   attribute and item bonus, which the editor does not edit, and would change
   every stored strike's bonus, so it waits for its own change.
 
-- **`docs/API_REFERENCE.md` covers 86 of the 171 routes.** Deliberate: it is a
+- **`docs/API_REFERENCE.md` covers about half the routes.** Deliberate: it is a
   hand-written guide to the endpoints people ask about, and
   `backend/docs/API_DOCUMENTATION.yaml` is the complete list.
   `scripts/spec-coverage.py` enforces the split and prints the current counts:

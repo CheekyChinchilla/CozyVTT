@@ -7,8 +7,8 @@
  * 1.8.0) and in the code that reads or writes them, and the
  * old ones nowhere in either package but the two copies of the alias table
  * that read them as the new (legacy/gameSystemAliases.ts), which must take
- * each one. The route, the event and its fields, and the invitation's field
- * that older versions named for the role are still sent for this release.
+ * each one. The route older versions named for the role is still taken;
+ * nothing the server sends carries an older version's name for it.
  *
  * A source file, type, function or variable may be renamed freely. What a
  * database row, a campaign archive, a character file, a browser's storage or
@@ -121,7 +121,7 @@ const KEPT: Kept[] = [
   { name: 'newGmId', pkg: 'backend', written: /^\s+newGmId: /m },
   { name: 'newGmId', pkg: 'frontend', written: /\.newGmId\b/ },
   // The GM a pending invitation names, in the invitation's campaign.
-  { name: 'gm', pkg: 'backend', written: /campaign: \{ \.\.\.campaign, gm, dm: gm \}/ },
+  { name: 'gm', pkg: 'backend', written: /campaign: \{ \.\.\.campaign, gm \}/ },
   { name: 'gm', pkg: 'frontend', written: /^\s+gm\?: \{$/m },
   // What the app keeps in a browser.
   { name: 'cozyvtt_user_theme', pkg: 'frontend', written: /'cozyvtt_user_theme'/ },
@@ -132,18 +132,6 @@ const KEPT: Kept[] = [
   { name: 'cozyvtt-paint-tab', pkg: 'frontend', written: /'cozyvtt-paint-tab'/ },
   { name: 'cozyvtt-paint-tab:', pkg: 'frontend', written: /'cozyvtt-paint-tab:'/ },
   { name: 'cozyvtt-paint-drafts', pkg: 'frontend', written: /'cozyvtt-paint-drafts'/ },
-];
-
-/**
- * The names versions before 1.7.0 sent, still sent beside the new ones for
- * this release so a script or a browser tab made for one keeps working. Each
- * goes in the release after.
- */
-const SENT_FOR_THIS_RELEASE: Kept[] = [
-  { name: 'campaign.dm.transferred', pkg: 'backend', written: /broadcastToCampaign\(campaignId, 'campaign\.dm\.transferred', transferred\)/ },
-  { name: 'previousDmId', pkg: 'backend', written: /^\s+previousDmId: outgoing\?\.userId \?\? null,$/m },
-  { name: 'newDmId', pkg: 'backend', written: /^\s+newDmId: incomingId,$/m },
-  { name: 'dm', pkg: 'backend', written: /campaign: \{ \.\.\.campaign, gm, dm: gm \}/ },
 ];
 
 describe('the names stored data and the wire use', () => {
@@ -158,10 +146,6 @@ describe('the names stored data and the wire use', () => {
   });
 
   it.each(KEPT)('$name is written as $written in the $pkg code', ({ pkg, written }) => {
-    expect(filesWriting(pkg, written)).not.toEqual([]);
-  });
-
-  it.each(SENT_FOR_THIS_RELEASE)('$name, as older versions sent it, is still written as $written in the $pkg code', ({ pkg, written }) => {
     expect(filesWriting(pkg, written)).not.toEqual([]);
   });
 

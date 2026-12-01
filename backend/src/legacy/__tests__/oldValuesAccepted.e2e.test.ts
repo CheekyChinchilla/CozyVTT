@@ -191,7 +191,7 @@ describe('the GM\'s old value', () => {
     expect(back.status).toBe(200);
   });
 
-  it('names a pending invitation\'s GM under its new field and its old one', async () => {
+  it('names a pending invitation\'s GM under its new field alone', async () => {
     const invitee = await createTestUser({ displayName: 'Old Values Invitee' });
     try {
       const agent = await signIn(invitee.email);
@@ -199,7 +199,7 @@ describe('the GM\'s old value', () => {
       const res = await agent.get('/api/invitations');
       expect(res.status).toBe(200);
       expect(res.body[0].campaign.gm).toEqual({ displayName: 'Old Values GM' });
-      expect(res.body[0].campaign.dm).toEqual(res.body[0].campaign.gm);
+      expect(res.body[0].campaign).not.toHaveProperty('dm');
     } finally {
       await cleanupUsers([invitee.id]);
     }

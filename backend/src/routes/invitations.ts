@@ -64,11 +64,10 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
       },
     });
 
-    // The GM goes as `gm`, and as `dm` too for this release, the name
-    // versions before 1.7.0 gave it, so a script made for one still reads it.
+    // The member who holds the GM seat goes as `gm`.
     return res.json(invitations.map(({ campaign: { memberships, ...campaign }, ...invitation }) => {
       const gm = memberships[0]?.user ?? null;
-      return { ...invitation, campaign: { ...campaign, gm, dm: gm } };
+      return { ...invitation, campaign: { ...campaign, gm } };
     }));
   } catch (error) {
     logger.error('Error fetching invitations', { err: error });

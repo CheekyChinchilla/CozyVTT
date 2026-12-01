@@ -53,13 +53,15 @@ There is no new or removed setting in `.env`, and no manual step. The backend an
 
 Coming from 1.6.0 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
-An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs the migration. That command makes no check of the PostgreSQL version, so check it beforehand: on the database's machine, `sudo -u postgres psql -c 'SHOW server_version;'` prints it.
+An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs both migrations. That command makes no check of the PostgreSQL version, so check it beforehand: on the database's machine, `sudo -u postgres psql -c 'SHOW server_version;'` prints it.
 
 **Going back to 1.7.0** has two ways, both in [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from), since 1.7.0 cannot read the changed database. Restoring the backup from step 1 always works, and takes back everything done since the upgrade. The script in [Putting the game systems back as 1.7.0 keeps them](docs/DEPLOYMENT.md#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional) keeps the play since, and needs every game system package you imported removed first. Restoring the backup takes the API keys table away with the rest; the script leaves it in place, unused by 1.7.0. Going back never undoes a removal: a character a removed package was on stays a Flexible sheet, and only a backup from before the removal has it as it was.
 
 #### What you will notice
 
 - **The Admin Panel has a Game Systems tab.** It lists the three game systems CozyVTT ships; nothing else changes until an administrator imports a package. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+
+- **The Admin Panel's Settings tab has Allow API Keys, off, and API keys on this instance.** Once it is on, the **Users** tab shows an **API Keys** badge beside each account that is not an administrator's. See [API keys](docs/USER_GUIDE.md#api-keys).
 
 #### What to do afterwards, if it applies to you
 
@@ -69,7 +71,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **Administrators can add game systems from package files.** The **Game Systems** admin tab previews a package, from a file or campaign archive, then imports, disables, updates or removes it. An update's preview explains each change and asks for a backup first. **About CozyVTT** shows each enabled package's licence. See [Game systems](docs/USER_GUIDE.md#game-systems-admins), and [Game System Packages](docs/GAME_SYSTEM_PACKAGES.md) for writing one.
 
-- **Campaigns, characters and creatures can be on an installed game system.** Its sheets roll at the table and follow its hit points, initiative and conditions, and its creatures have stat blocks of its own. Archives and character files import only where the package is installed and enabled; the import window warns otherwise. See [The sheet of an installed game system](docs/PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
+- **Campaigns, characters and creatures can be on an installed game system.** Its sheets roll at the table and follow its hit points, initiative and conditions, and its creatures have stat blocks of its own. Archives and character files import only where the package is installed and enabled. See [The sheet of an installed game system](docs/PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
 
 - **An update of a game system package keeps every value its new version has no place for.** A character's go to **Values no longer on the sheet**, a creature's into its notes. **Restore version** puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
 
@@ -103,6 +105,10 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **On a phone, Party opens on your own characters.** Campaign Info and **Leave Campaign** sit below the roster. See [On a phone](docs/PLAYER_GUIDE.md#on-a-phone).
 
+### Removed
+
+- **The GM's hand-over and a pending invitation's GM are no longer sent with the names versions before 1.7.0 used, for the event or for its fields.** A script or tool made for 1.6.0 or earlier that reads them needs the new names, which 1.7.0 already sent beside the old. See [API changes in Unreleased](docs/api-changes/unreleased.md).
+
 ### Fixed
 
 - **A field you tap while a window is still opening keeps the focus.** On a slow device the window could move the focus to its first button a moment later, sending what you typed there.
@@ -127,7 +133,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **A condition typed with a "+" at the start, such as "+2 AC", shows an amber badge on its token.** It was drawn grey, like the count of conditions not shown. See [The Initiative Tracker](docs/PLAYER_GUIDE.md#the-initiative-tracker).
 
-- **Edit Token shows no Temp HP box on a Horror d100 creature.** Horror d100 has no temporary hit points. The box and **Temporary HP...** follow the game system a creature's stat block was made for, so a 5E creature keeps them in a Horror d100 campaign, and one holding some shows the box to take them off. See [Editing Tokens During Play](docs/GM_GUIDE.md#editing-tokens-during-play).
+- **Edit Token shows no Temp HP box on a Horror d100 creature.** The box and **Temporary HP...** follow the game system a creature's stat block was made for, so a 5E creature keeps them in a Horror d100 campaign, and one holding some shows the box to take them off. See [Editing Tokens During Play](docs/GM_GUIDE.md#editing-tokens-during-play).
 
 - **Roll... on a Horror d100 creature offers its rolls.** In a Horror d100 campaign it said "No stat block on this token" although the creature had one. It now lists each characteristic and skill as a 1d100 roll with its target, and the damage of its attacks. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
 

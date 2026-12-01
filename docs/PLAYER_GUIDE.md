@@ -690,7 +690,7 @@ When you edit a character of an installed game system, each field is a box of it
 
 The character's name can't be left empty: **Save** asks for one first. Otherwise **Save** and **Cancel** work as on any sheet (see [Editing Your Character](#editing-your-character)).
 
-**If your administrator removes the game system**, your character becomes a Flexible sheet that holds every value it held, and the parts kept for the GM go to the notes of your campaign's GM. See [A game system your administrator installed](USER_GUIDE.md#a-game-system-your-administrator-installed) in the User Guide.
+**If your administrator removes the game system**, your character becomes a Flexible sheet that holds every value it held, and the parts kept for the GM go to the notes of your campaign's GM (they are deleted for a character in no campaign). See [A game system your administrator installed](USER_GUIDE.md#a-game-system-your-administrator-installed) in the User Guide.
 
 ### Levelling up (5E)
 

@@ -40,7 +40,13 @@ info:
     as its owner, with the owner's role as it is at each request, and is
     narrowed to its permissions: each route falls under one permission
     (`backend/src/services/apiKeyPermissions.ts`), `GET` needs Read and every
-    other method Read and Write. Outside the administration permissions it
+    other method Read and Write, except `POST /api/campaigns/import/preview`
+    and `POST /api/campaigns/import/system-check`, which store nothing and
+    need Read. Each operation a key may use lists `apiKeyAuth` beside
+    `cookieAuth` in its `security`, and names the permission in
+    `x-api-key-permission` and the level in `x-api-key-level` (`read` or
+    `write`); an operation without them refuses every key.
+    `scripts/spec-coverage.py` holds the marks to that file. Outside the administration permissions it
     acts as an ordinary user whatever its owner's role, so an administrator's
     key reaches there only what their own account holds. A request that sends the header never uses a
     session, even alongside a valid cookie, and gets none.
@@ -115,10 +121,11 @@ info:
     each system's earlier value, and `DM`, and reads them as the new ones,
     though the enums below list only the new values; answers carry the new
     values. The GM's hand-over still answers at its old path,
-    `PUT /api/campaigns/{campaignId}/dm`. For this release its event also goes
-    out as `campaign.dm.transferred`, both names with `previousDmId` and
-    `newDmId` beside `previousGmId` and `newGmId`, and a pending invitation
-    names its GM as `dm` beside `gm`.
+    `PUT /api/campaigns/{campaignId}/dm`. Its event, `campaign.gm.transferred`,
+    carries `previousGmId` and `newGmId`. 1.7.0 also sent that event as
+    `campaign.dm.transferred`, both with `previousDmId` and `newDmId`, and
+    named a pending invitation's GM as `dm` beside `gm`; 1.8.0 sends none of
+    those.
 
     ## Rate Limiting
     The HTTP limits are counted per client address as the backend sees it: the
@@ -324,7 +331,9 @@ servers:
 
 # Default security — every endpoint requires the session cookie unless it
 # explicitly overrides with `security: []` (used for public endpoints like
-# /health, /api/setup/*, and the unauthenticated auth routes).
+# /health, /api/setup/*, and the unauthenticated auth routes). An operation a
+# personal API key may use lists `apiKeyAuth` as well, with its
+# `x-api-key-permission` and `x-api-key-level`.
 security:
   - cookieAuth: []
 
@@ -1839,6 +1848,9 @@ paths:
       operationId: listUsers
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: admin-users
+      x-api-key-level: read
       responses:
         '200':
           description: List of users
@@ -1872,6 +1884,9 @@ paths:
       operationId: getUserById
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: profile
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -1914,6 +1929,9 @@ paths:
       operationId: updateUser
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: profile
+      x-api-key-level: write
       parameters:
         - name: id
           in: path
@@ -2247,6 +2265,9 @@ paths:
       operationId: getUserPreferences
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: profile
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -2282,6 +2303,9 @@ paths:
       operationId: updateUserPreferences
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: profile
+      x-api-key-level: write
       parameters:
         - name: id
           in: path
@@ -2398,6 +2422,9 @@ paths:
       operationId: listCampaigns
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
       responses:
         '200':
           description: List of campaigns
@@ -2447,6 +2474,9 @@ paths:
       operationId: createCampaign
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -2515,6 +2545,9 @@ paths:
       operationId: getCampaignById
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -2625,6 +2658,9 @@ paths:
       operationId: updateCampaign
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       requestBody:
@@ -2857,6 +2893,9 @@ paths:
       operationId: listCampaignRoster
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -2935,6 +2974,9 @@ paths:
       operationId: listInvitableUsers
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: search
@@ -3003,6 +3045,9 @@ paths:
       operationId: inviteUserToCampaign
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       requestBody:
@@ -3107,6 +3152,9 @@ paths:
       operationId: listCampaignInvitations
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -3146,6 +3194,9 @@ paths:
       operationId: withdrawCampaignInvitation
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: invitationId
@@ -3188,6 +3239,9 @@ paths:
       operationId: removeMember
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: userId
@@ -3241,6 +3295,9 @@ paths:
       operationId: leaveCampaign
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -3298,6 +3355,9 @@ paths:
       operationId: changeMemberRole
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: userId
@@ -3355,7 +3415,6 @@ paths:
         the table as a player. Callable by the sitting GM, the campaign owner
         (even when they are not the GM), or a platform admin. Both members'
         open connections take their new roles at once; `campaign.gm.transferred`
-        (and, for this release, the same event as `campaign.dm.transferred`)
         and a `roster.updated` for each go to the campaign, and the initiative
         order, the map on screen and its drawings (`drawings:state`) are sent
         again as each new role sees them, so a drawing for the GM alone goes
@@ -3563,6 +3622,9 @@ paths:
       operationId: updateVibe
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       requestBody:
@@ -3644,6 +3706,9 @@ paths:
       operationId: listAllCampaigns
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: admin-overview
+      x-api-key-level: read
       responses:
         '200':
           description: All campaigns
@@ -4115,6 +4180,9 @@ paths:
       operationId: listMyInvitations
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
       responses:
         '200':
           description: Pending invitations.
@@ -4163,14 +4231,6 @@ paths:
                             shows as the campaign's GM; null if nobody does.
                           properties:
                             displayName: { type: string }
-                        dm:
-                          type: object
-                          nullable: true
-                          description: >-
-                            The same as `gm`, under the name versions before
-                            1.7.0 gave it, sent for this release only.
-                          properties:
-                            displayName: { type: string }
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -4215,6 +4275,9 @@ paths:
       operationId: acceptInvitation
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/InvitationId'
       requestBody:
@@ -4293,6 +4356,9 @@ paths:
       operationId: declineInvitation
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/InvitationId'
       responses:
@@ -4367,6 +4433,9 @@ paths:
       operationId: getMessages
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: limit
@@ -4432,6 +4501,9 @@ paths:
       operationId: listCampaignDocuments
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: documents
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -4470,6 +4542,9 @@ paths:
       operationId: linkCampaignDocument
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: documents
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       requestBody:
@@ -4531,6 +4606,9 @@ paths:
       operationId: unlinkCampaignDocument
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: documents
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: assetId
@@ -4569,6 +4647,9 @@ paths:
       operationId: listDiceMacros
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -4609,6 +4690,9 @@ paths:
       operationId: createDiceMacro
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       requestBody:
@@ -4673,6 +4757,9 @@ paths:
       operationId: getDiceMacro
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: macroId
@@ -4711,6 +4798,9 @@ paths:
       operationId: updateDiceMacro
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: macroId
@@ -4768,6 +4858,9 @@ paths:
       operationId: deleteDiceMacro
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: macroId
@@ -4814,6 +4907,9 @@ paths:
       operationId: listLeftCampaignNotes
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
       responses:
         '200':
           description: Campaigns left, with your notes and macros in each
@@ -4869,6 +4965,9 @@ paths:
       operationId: getLeftCampaignNotes
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -4938,6 +5037,9 @@ paths:
       operationId: downloadLeftCampaignNotes
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: notes
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -4995,6 +5097,9 @@ paths:
       operationId: getLeftCampaignNote
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: notes
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: noteId
@@ -5047,6 +5152,9 @@ paths:
       operationId: listPersonalNotes
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: notes
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -5076,6 +5184,9 @@ paths:
       operationId: createPersonalNote
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: notes
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       requestBody:
@@ -5128,6 +5239,9 @@ paths:
       operationId: getPersonalNote
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: notes
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: noteId
@@ -5163,6 +5277,9 @@ paths:
       operationId: updatePersonalNote
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: notes
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: noteId
@@ -5220,6 +5337,9 @@ paths:
       operationId: deletePersonalNote
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: notes
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: noteId
@@ -5271,6 +5391,9 @@ paths:
       operationId: listSessions
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -5324,6 +5447,9 @@ paths:
       operationId: startSession
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -5370,6 +5496,9 @@ paths:
       operationId: pauseSession
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: sessionId
@@ -5426,6 +5555,9 @@ paths:
       operationId: endSession
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: sessionId
@@ -5496,6 +5628,9 @@ paths:
       operationId: updateSessionNotes
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: sessionId
@@ -5565,6 +5700,9 @@ paths:
       operationId: resumeSession
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -5615,6 +5753,9 @@ paths:
       operationId: listCharacters
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: read
       responses:
         '200':
           description: List of characters, without their sheets
@@ -5721,6 +5862,9 @@ paths:
       operationId: createCharacter
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -5849,6 +5993,9 @@ paths:
       operationId: getCharacterById
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -5948,6 +6095,9 @@ paths:
       operationId: updateCharacter
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: write
       parameters:
         - name: id
           in: path
@@ -6112,6 +6262,9 @@ paths:
       operationId: deleteCharacter
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: write
       parameters:
         - name: id
           in: path
@@ -6274,6 +6427,9 @@ paths:
       operationId: assignCharacterToCampaign
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: write
       parameters:
         - name: id
           in: path
@@ -6355,6 +6511,9 @@ paths:
       operationId: validateCharacter
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CharacterId'
       responses:
@@ -6435,6 +6594,9 @@ paths:
       operationId: copyCharacter
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CharacterId'
       responses:
@@ -6529,6 +6691,9 @@ paths:
       operationId: listAssets
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: read
       parameters:
         - name: type
           in: query
@@ -6748,6 +6913,9 @@ paths:
       operationId: uploadAsset
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -6889,6 +7057,9 @@ paths:
       operationId: getAssetById
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -6960,6 +7131,9 @@ paths:
       operationId: deleteAsset
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: write
       parameters:
         - name: id
           in: path
@@ -7137,6 +7311,9 @@ paths:
       operationId: changeAssetScope
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -7281,6 +7458,9 @@ paths:
       operationId: replaceDrawnPicture
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: write
       parameters:
         - name: id
           in: path
@@ -7379,6 +7559,9 @@ paths:
       operationId: downloadAsset
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -7427,6 +7610,9 @@ paths:
       operationId: createDocument
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: documents
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -7529,6 +7715,9 @@ paths:
       operationId: updateDocumentContent
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: documents
+      x-api-key-level: write
       parameters:
         - name: id
           in: path
@@ -7617,6 +7806,9 @@ paths:
       operationId: serveDocument
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: documents
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -7703,6 +7895,9 @@ paths:
       operationId: serveMap
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -7746,6 +7941,9 @@ paths:
       operationId: serveToken
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -7790,6 +7988,9 @@ paths:
       operationId: serveMapThumbnail
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -7833,6 +8034,9 @@ paths:
       operationId: serveTokenThumbnail
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -7896,6 +8100,9 @@ paths:
       operationId: streamAudio
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -7971,6 +8178,9 @@ paths:
       operationId: serveAvatar
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: assets
+      x-api-key-level: read
       parameters:
         - name: userId
           in: path
@@ -8015,6 +8225,9 @@ paths:
       operationId: listMaps
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -8101,6 +8314,9 @@ paths:
       operationId: createMap
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       requestBody:
@@ -8191,6 +8407,9 @@ paths:
       operationId: getMapById
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: id
@@ -8306,6 +8525,9 @@ paths:
       operationId: updateMap
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: id
@@ -8394,6 +8616,9 @@ paths:
       operationId: deleteMap
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: id
@@ -8434,6 +8659,9 @@ paths:
       operationId: setCurrentMap
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: id
@@ -8525,6 +8753,9 @@ paths:
       operationId: addToken
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: id
@@ -8629,6 +8860,9 @@ paths:
       operationId: updateToken
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: id
@@ -8809,6 +9043,9 @@ paths:
       operationId: deleteToken
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: id
@@ -8870,6 +9107,9 @@ paths:
       operationId: moveTokens
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: id
@@ -8937,6 +9177,9 @@ paths:
       operationId: listWalls
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: read
       responses:
         '200':
           description: All wall segments on the map.
@@ -8986,6 +9229,9 @@ paths:
       operationId: replaceWalls
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -9033,6 +9279,9 @@ paths:
       operationId: addWall
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -9118,6 +9367,9 @@ paths:
       operationId: addWallsBatch
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -9200,6 +9452,9 @@ paths:
       operationId: deleteWall
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       responses:
         '200':
           description: Segment deleted.
@@ -9232,6 +9487,9 @@ paths:
       operationId: updateWallType
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -9285,6 +9543,9 @@ paths:
       operationId: listDrawings
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: read
       responses:
         '200':
           description: The drawings the caller may be sent.
@@ -9316,6 +9577,9 @@ paths:
       operationId: listLights
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: read
       responses:
         '200':
           description: All lights on the map.
@@ -9367,6 +9631,9 @@ paths:
       operationId: replaceLights
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -9416,6 +9683,9 @@ paths:
       operationId: addLight
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -9488,6 +9758,9 @@ paths:
       operationId: updateLight
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -9531,6 +9804,9 @@ paths:
       operationId: deleteLight
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       responses:
         '200':
           description: Light deleted.
@@ -9572,6 +9848,9 @@ paths:
       operationId: getFogState
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: read
       responses:
         '200':
           description: Current fog state.
@@ -9622,6 +9901,9 @@ paths:
       operationId: applyFogOperation
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -9684,6 +9966,9 @@ paths:
       operationId: setLightingEnabled
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -9730,6 +10015,9 @@ paths:
       operationId: listCreatures
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: search
@@ -9828,6 +10116,9 @@ paths:
       operationId: createCreature
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       requestBody:
@@ -9956,6 +10247,9 @@ paths:
       operationId: getCreature
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: creatureId
@@ -9991,6 +10285,9 @@ paths:
       operationId: updateCreature
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: creatureId
@@ -10135,6 +10432,9 @@ paths:
       operationId: deleteCreature
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: creatureId
@@ -10192,6 +10492,9 @@ paths:
       operationId: duplicateCreature
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: creatureId
@@ -10224,6 +10527,9 @@ paths:
       operationId: listCreatureFavorites
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -10254,6 +10560,9 @@ paths:
       operationId: toggleCreatureFavorite
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: creatureId
@@ -10290,6 +10599,9 @@ paths:
       operationId: getSrdSeedStatus
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -10351,6 +10663,9 @@ paths:
       operationId: seedSrdCreatures
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -10438,6 +10753,9 @@ paths:
       operationId: listTokenTemplates
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: search
@@ -10505,6 +10823,9 @@ paths:
       operationId: createTokenTemplate
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       requestBody:
@@ -10550,6 +10871,9 @@ paths:
       operationId: getTokenTemplate
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: read
       responses:
         '200':
           description: Token template
@@ -10593,6 +10917,9 @@ paths:
       operationId: updateTokenTemplate
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: write
       requestBody:
         content:
           application/json:
@@ -10638,6 +10965,9 @@ paths:
       operationId: deleteTokenTemplate
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: write
       responses:
         '200':
           description: Template deleted
@@ -10686,6 +11016,9 @@ paths:
       operationId: saveTokenAsTemplate
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       requestBody:
@@ -10744,6 +11077,9 @@ paths:
       operationId: copyTokenTemplate
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: creatures
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - $ref: '#/components/parameters/TemplateId'
@@ -10834,6 +11170,9 @@ paths:
       operationId: exportCampaign
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaign-archives
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: includeAudio
@@ -10951,6 +11290,9 @@ paths:
       operationId: previewCampaignImport
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaign-archives
+      x-api-key-level: read
       requestBody:
         required: true
         content:
@@ -11152,6 +11494,9 @@ paths:
       operationId: checkCampaignImportSystem
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaign-archives
+      x-api-key-level: read
       requestBody:
         required: true
         content:
@@ -11366,6 +11711,9 @@ paths:
       operationId: importCampaign
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaign-archives
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -11526,6 +11874,9 @@ paths:
       operationId: adminGetHealth
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: admin-overview
+      x-api-key-level: read
       responses:
         '200':
           description: The state of each part
@@ -11563,6 +11914,9 @@ paths:
       operationId: adminGetStats
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: admin-overview
+      x-api-key-level: read
       responses:
         '200':
           description: System statistics
@@ -11631,6 +11985,9 @@ paths:
       operationId: adminGetSettings
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: admin-settings
+      x-api-key-level: read
       responses:
         '200':
           description: Current system settings
@@ -11818,6 +12175,9 @@ paths:
       operationId: adminGetActivity
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: admin-overview
+      x-api-key-level: read
       responses:
         '200':
           description: System activity data
@@ -11955,6 +12315,9 @@ paths:
       operationId: adminGetConfig
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: admin-overview
+      x-api-key-level: read
       responses:
         '200':
           description: Server configuration
@@ -12438,6 +12801,9 @@ paths:
       description: Returns the backup archives (`backup-YYYY-MM-DDTHH-MM-SS.zip`, or the same with a `-2`, `-3` suffix) in the server's backup directory with filename, size and creation time, newest first. A backup is written under a temporary name and appears only once it is complete; an unfinished one left by a backend stopped partway through is deleted when the list is read, and so is an uploaded backup (`restore-temp-…`) a backend stopped mid-restore left behind, when no restore is running. A backup directory that cannot be read answers 500, not an empty list.
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: admin-backups
+      x-api-key-level: read
       responses:
         '200':
           description: List of backups
@@ -12541,6 +12907,9 @@ paths:
         path; `total` and `totalBytes` count them all.
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: admin-backups
+      x-api-key-level: read
       responses:
         '200':
           description: The leftover files
@@ -12697,6 +13066,9 @@ paths:
         no-cache`.
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: read
       responses:
         '200':
           description: The game systems
@@ -12738,6 +13110,9 @@ paths:
         characters are closed.
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -12866,8 +13241,7 @@ paths:
         409, and so is one of two imports of the same id made at once. One
         file of an administrator's is read at a time, across this route, the
         preview and the update: another sent meanwhile is answered 429.
-        Logged to SystemLog with the package's id, version and checksum. No
-        campaign or character can choose the imported system yet.
+        Logged to SystemLog with the package's id, version and checksum.
       security:
         - cookieAuth: []
       requestBody:
@@ -13118,7 +13492,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Conflict
-                message: This game system is part of CozyVTT and cannot be changed or removed.
+                message: Working out what this would change for the characters, character templates and creatures on this game system took longer than the server allows. Nothing was changed.
         '429':
           $ref: '#/components/responses/GameSystemPackageBusy'
         '500':
@@ -13752,6 +14126,9 @@ paths:
       operationId: listCharacterTemplates
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: read
       parameters:
         - name: search
           in: query
@@ -13878,6 +14255,9 @@ paths:
       operationId: createCharacterTemplate
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: write
       requestBody:
         required: true
         content:
@@ -14028,6 +14408,9 @@ paths:
         the moment is sent with an empty object as its `data`, to everyone.
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: read
       parameters:
         - name: id
           in: path
@@ -14105,6 +14488,9 @@ paths:
       operationId: updateCharacterTemplate
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: write
       parameters:
         - name: id
           in: path
@@ -14218,6 +14604,9 @@ paths:
       operationId: deleteCharacterTemplate
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: write
       parameters:
         - name: id
           in: path
@@ -14270,6 +14659,9 @@ paths:
       operationId: getBuiltInCharacterTemplate
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: characters
+      x-api-key-level: read
       parameters:
         - name: gameSystem
           in: path
@@ -14326,6 +14718,9 @@ paths:
       operationId: getCampaignDiceRolls
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: limit
@@ -14397,6 +14792,9 @@ paths:
       operationId: clearJoinLeaveMessages
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -14543,6 +14941,9 @@ paths:
       operationId: importUvttMap
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: write
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       requestBody:
@@ -14729,6 +15130,9 @@ paths:
       operationId: exportUvttMap
       security:
         - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: maps
+      x-api-key-level: read
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - name: id

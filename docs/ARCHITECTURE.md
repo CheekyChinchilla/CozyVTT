@@ -293,6 +293,7 @@ sequenceDiagram
     C->>M: HTTP Request
     M->>M: Headers, origin check, body, restore gate
     M->>M: Session, setup gate, general rate limiter
+    M->>M: API key check (X-API-Key)
     M->>M: Password-change and admin MFA gates
     M->>R: Route guards (requireAuth, campaignGM, ...) and route limiters
     R->>R: Zod schema.parse(req.body)
@@ -772,6 +773,7 @@ erDiagram
         bool requireAdminApproval
         string themeId
         string fontId
+        bool apiKeysEnabled
     }
 
     SystemLog {

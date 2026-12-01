@@ -1,6 +1,6 @@
 /**
- * Every migration after 1.8.0's first holds all its statements in one DO
- * block, so a failure of any of them leaves none applied.
+ * Every migration after 1.7.0's holds all its statements in one DO block, so
+ * a failure of any of them leaves none applied.
  *
  * `prisma migrate deploy` may send a file's statements to the database one
  * at a time, outside any transaction: a file that fails part-way then keeps
@@ -12,7 +12,7 @@
  * script and the recovery steps in docs/DEPLOYMENT.md read; so the check
  * refuses them.
  *
- * The migrations up to and including 1.8.0's first were released before the
+ * The migrations up to and including 1.7.0's last were released before the
  * rule; databases everywhere have applied them, so they stay as they are.
  *
  * Reads the files only.
@@ -23,7 +23,7 @@ import path from 'path';
 
 const MIGRATIONS = path.resolve(__dirname, '../../prisma/migrations');
 const ALL = fs.readdirSync(MIGRATIONS, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
-const LAST_EXEMPT = '20261113200959_add_installed_game_systems';
+const LAST_EXEMPT = '20261112013825_name_systems_and_gm_role';
 
 /** The SQL without its comments. */
 function withoutComments(sql: string): string {
@@ -47,7 +47,7 @@ function notOneBlock(sql: string): string | null {
   return null;
 }
 
-describe('every migration after 1.8.0\'s first', () => {
+describe('every migration after 1.7.0\'s', () => {
   it('exists after the last one exempt', () => {
     expect(ALL).toContain(LAST_EXEMPT);
   });

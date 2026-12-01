@@ -1354,18 +1354,12 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
       }
       await applyRoleToLiveSockets(incomingId, campaignId, 'GM');
 
-      // Sent under the name and with the fields versions before 1.7.0 used
-      // as well, for this release, so a tab or script made for one still
-      // hears that the seat moved.
       const transferred = {
         campaignId,
         previousGmId: outgoing?.userId ?? null,
         newGmId: incomingId,
-        previousDmId: outgoing?.userId ?? null,
-        newDmId: incomingId,
       };
       broadcastToCampaign(campaignId, 'campaign.gm.transferred', transferred);
-      broadcastToCampaign(campaignId, 'campaign.dm.transferred', transferred);
       await followNewRoles(campaignId, [...steppedDown, incomingId]);
     } catch (error) {
       logger.error('GM transfer committed but live sockets were not updated', {

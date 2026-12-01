@@ -41,6 +41,7 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 - **Role-based access control** — Platform Admin, Campaign GM, Player, and Spectator roles; the GM seat can be handed to another member without losing ownership of the campaign; players and spectators can leave a campaign on their own
 - **Setup wizard** — guided first-run initialization; no manual database seeding required. It asks for a one-time setup token printed in the backend log, so only the person running the server can create the first administrator
 - **Admin Panel** — user management, system settings, activity logs, uploaded files, instance backups (database and uploaded files), game system packages
+- **Personal API keys** — a script or another tool can act as you with a key made under Profile → Security, each limited to the areas you choose; off until an administrator turns on **Allow API Keys** (see [API keys](docs/USER_GUIDE.md#api-keys))
 - **Works on phones and tablets** — below 1,024 pixels wide the campaign page has a layout of its own: the map across the screen, a bar of Map, Chat, Dice, Initiative, Party and More along the bottom, and each panel in a sheet over the map; menus open as lists from the bottom of the screen, and Back closes what is open. On a phone on its side the bar moves into the header. A tablet turned across 1,024 pixels switches layout without losing anything; CozyVTT can also go on the home screen from the browser's own menu
 - **Keyboard and screen reader support** — dialogs and side panels are named, keep focus and close on Escape; the dice and chat logs announce new entries; initiative runs from the keyboard; a token can be selected, moved, turned and stepped through from the keyboard, a screen reader hears which one is selected, and **?** lists the map's shortcuts; reduced-motion settings are honoured
 
@@ -51,7 +52,7 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 - **Token system** — player, NPC, and object token types with disposition (friendly/neutral/hostile), HP bars, conditions, stat blocks, and notes; three display modes (pog, top-down, full-art); tokens turn to face any direction; colored-letter placeholders for tokens without images; the GM can hide a token from players or obscure what it is, and players are sent only what they may see of each token
 - **Creature library** — browse, search, and place creatures from the SRD bestiary (imported from Open5e by an administrator, with one button) or custom campaign-specific templates; per-campaign favorites with star toggle; duplicate SRD creatures to customize; edit custom creatures in-place; save token images back to templates
 - **Token templates** — save reusable token configurations (image, stats, HP, size, disposition, full NPC stat block); place from library or save from map context menu; copy templates between campaigns the GM owns
-- **NPC right-click rolls** — GMs right-click any NPC token to roll abilities, saves, skills, attacks, and damage parsed from its stat block; advantage/disadvantage selector for d20 systems; free-form custom roll fallback for systems whose stat blocks have nothing to parse
+- **NPC right-click rolls** — GMs right-click any NPC token to roll abilities, saves, skills, attacks, and damage parsed from its stat block; advantage/disadvantage selector for d20 systems; a Horror d100 creature's characteristics and skills as 1d100 rolls with their targets, and a game system package's creatures with the rolls their package gives them; free-form custom roll fallback for stat blocks with nothing to parse
 - **Campaign export/import** — export campaigns as portable `.cozyvtt` archives; import on any CozyVTT instance; includes maps, tokens, drawings, creatures, templates, and assets; multi-step preview flow; optional audio toggle; secured against path traversal, zip bombs, and malicious files
 - **Walls & dynamic lighting** — GM-drawn wall segments (walls, doors, windows) with raycasting visibility; draw, polygon, and brush drawing modes; snap-to-grid and snap-to-endpoint; split, select, erase, and merge point tools; multi-select with Shift, a drag-box or Ctrl+A, then move or delete the lot together; snap-to-wall door/window placement (auto-splits existing walls); players only see what their character can: bright light clearly, dim light and the token's darkvision at half, nothing beyond, and light never reveals through a wall — a lit room is visible only to someone with line of sight into it; per-map Global Illumination lights everything in line of sight for tables that prefer it; explored areas are remembered per player and shown in grey until seen again; door interactions for both GM and players; bright/dim light radii matching 5E and Fantasy d20 rules; named light presets (Candle, Torch, Lamp, Lantern, Campfire); overlapping dim zones combine to bright
 - **Universal VTT import/export** — bring in a `.uvtt`, `.dd2vtt` or `.df2vtt` map from Dungeondraft, Dungeon Alchemist, Czepeku and others, with its walls, doors and lights already placed, and export any map back out. One file is one map, as the format intends; if a file's walls reach outside its own picture, CozyVTT says so before importing rather than leaving you to wonder
@@ -73,7 +74,7 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 - **Game system packages** — an administrator adds a game system from a package file: its sheet, rolls, hit points, initiative, conditions and creatures, with no code. CozyVTT ships none; [the authors' guide](docs/GAME_SYSTEM_PACKAGES.md) describes the file
 
 ### Dice System
-- **Full dice notation** — `1d20+5`, `2d6`, `4d6kh3` (keep highest), advantage/disadvantage
+- **Full dice notation** — `1d20+5`, `2d6`, `4d6kh3` (keep highest), `d%` (a d100), and advantage or disadvantage written after a roll (`d20+5 adv`, `d20 dis`)
 - **Real-time results** — rolls appear in the Dice panel for the whole table
 - **Secret rolls** — hidden from the other players; your GM can still see them, and they stay in your own list marked as secret
 - **Dice history** — a running log of the session's rolls that survives a refresh, filtered per person by the server
@@ -104,7 +105,7 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 - **Password reset** via email (SMTP configurable)
 - **Admin-approval registration** (optional)
 - **File upload validation** — magic-byte content checks (not just MIME header), size limits by type; text uploads must genuinely be text, and documents are served as plain text or PDF, never as a web page
-- **Per-endpoint rate limiting** — global API limit, strict auth limit, 5 changes of one's own email address an hour per account, asset upload limit (configurable via `ASSET_UPLOAD_RATE_LIMIT`), a limit on campaign invitation emails per GM, and per-account limits on everything sent to the live table, set far above what a game sends
+- **Per-endpoint rate limiting** — global API limit, strict auth limit, 20 wrong API keys per 15 minutes from one address, 5 changes of one's own email address an hour per account, asset upload limit (configurable via `ASSET_UPLOAD_RATE_LIMIT`), a limit on campaign invitation emails per GM, and per-account limits on everything sent to the live table, set far above what a game sends
 - **Security headers on the app page** — a Content-Security-Policy that allows script only from your own instance, plus `X-Frame-Options`, `nosniff`, `Referrer-Policy` and `Permissions-Policy`. Injected script cannot run, the app cannot be framed by another site, and the browser will not send data to an address CozyVTT does not use. The Docker setup sends them; an install without Docker gets them from the Nginx example in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#5-serve-with-nginx)
 - **WebSocket campaign isolation** — server-authenticated campaign membership; no client-spoofing
 - **The backend runs as an unprivileged user** — the container starts as root only long enough to fix ownership on your mounted folders, then drops to `appuser` before the app itself runs. In the two nginx containers the master process runs as root, as nginx's own image does, and the worker processes that handle requests run as the unprivileged `nginx` user. The database container runs PostgreSQL as the unprivileged `postgres` user, as its official image does. Every container runs with `no-new-privileges` and drops every Linux capability except the few its start-up needs, such as changing a folder's owner and switching user, and the frontend, the proxy and the backend have read-only filesystems, apart from the folders each writes to
@@ -201,6 +202,9 @@ Most runtime configuration is managed through the Admin Panel after setup. Email
 | Settings | Require Admin Approval | New registrations must be approved before login |
 | Settings | SMTP | Shows the email settings from `.env`, with **Send Test Email** |
 | Settings | Upload Size Limits | Shows the per-type file size limits from `.env` (maps, tokens, audio, avatars, documents) |
+| Settings | Allow API Keys | Off at first. On, administrators, and the accounts given the **API Keys** badge in **Users**, can make personal API keys for scripts |
+| Settings | API keys on this instance | Every account's keys, with **Revoke** for each, also while keys are off |
+| Game Systems | Game system packages | Lists the three built-in game systems; preview, import, update, restore, disable and remove packages (see [Game systems](docs/USER_GUIDE.md#game-systems-admins)) |
 | Appearance | Default Theme | Theme shown on the login page and used for new users (each user can override from their profile) |
 | Appearance | Default Font | Default font family applied alongside the default theme |
 | Appearance | Custom Theme | Build a palette from primary, accent, background, and text colors, with a live readability check |
@@ -232,7 +236,7 @@ Pictures also have fixed limits: at most 16,384 pixels on each side, and for an 
 ### Platform Roles
 | Role | Description |
 |------|-------------|
-| `ADMIN` | Full platform access — manage users, campaigns, system settings |
+| `ADMIN` | Full platform access — manage users, campaigns, system settings, game system packages |
 | `USER` | Can create and join campaigns |
 
 ### Campaign Roles
@@ -257,7 +261,7 @@ Pictures also have fixed limits: at most 16,384 pixels on each side, and for an 
 | [Contributing](docs/CONTRIBUTING.md) | How to contribute to CozyVTT |
 | [Game Systems](docs/GAME_SYSTEMS.md) | How to add new game system support |
 | [Game System Packages](docs/GAME_SYSTEM_PACKAGES.md) | How to write a game system package for an administrator to install |
-| [API Reference](docs/API_REFERENCE.md) | REST API and WebSocket event reference |
+| [API Reference](docs/API_REFERENCE.md) | REST API, personal API keys and WebSocket event reference |
 | [API changes](docs/api-changes/README.md) | What changed for programs driving CozyVTT, release by release |
 | [WebSocket Events](backend/docs/WEBSOCKET_DOCUMENTATION.md) | Detailed Socket.io event schema |
 | [Future Features](docs/FUTURE_FEATURES.md) | Backlog of planned work |

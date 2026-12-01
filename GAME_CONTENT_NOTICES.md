@@ -88,7 +88,7 @@ If you use our Licensed Material in your own published works, please credit us a
 
 ## Game systems an administrator installs
 
-An administrator can install further game systems on an instance as packages (see [docs/GAME_SYSTEM_PACKAGES.md](docs/GAME_SYSTEM_PACKAGES.md)). A package is its author's content, not part of CozyVTT, and this file does not cover it. Each package carries its own licence name and notice, and **About CozyVTT** shows them to anyone signed in, under **Installed game systems** after CozyVTT's own credits, as plain text exactly as the package gives them.
+An administrator can install further game systems on an instance as packages (see [docs/GAME_SYSTEM_PACKAGES.md](docs/GAME_SYSTEM_PACKAGES.md)). A package is its author's content, not part of CozyVTT, and this file does not cover it. Each package carries its own licence name and notice. **About CozyVTT** shows each enabled package's to anyone signed in, under **Installed game systems** after CozyVTT's own credits, as plain text exactly as the package gives them; a sheet of any installed package, a disabled one's included, shows its package's licence at its foot.
 
 ## Scope
 
