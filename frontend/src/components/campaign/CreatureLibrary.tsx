@@ -145,12 +145,14 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
    * legitimately want to borrow a stat block as a starting point.
    */
   const [matchGameSystem, setMatchGameSystem] = useState(true);
-  // Challenge Rating is a 5E idea. A campaign on an installed game system
-  // that reads its creatures by its own stat block has none, so the filter
-  // is not offered there while the list is limited to that system; it is
-  // once the list holds every system's creatures, 5E ones among them. A
-  // rating chosen before the filter went away is not sent.
-  const offersCr = creatureModel(campaignSystem) !== 'package' || !matchGameSystem;
+  // Challenge Rating is a 5E idea: only the stat blocks a rating drives (5E's,
+  // and those of a campaign with no system) have one to set. While the list
+  // is limited to a campaign's own system whose creatures carry none (Fantasy
+  // d20's level, Horror d100's, an installed game system's own stat block),
+  // the filter is not offered; it is once the list holds every system's
+  // creatures, 5E ones among them. A rating chosen before the filter went
+  // away is not sent.
+  const offersCr = creatureModel(campaignSystem) === 'derived' || !matchGameSystem;
 
   // ── Data state ──
   const [creatures, setCreatures] = useState<CreatureTemplate[]>([]);
