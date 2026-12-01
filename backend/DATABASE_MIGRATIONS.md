@@ -638,6 +638,13 @@ This will:
 1. Generate a new migration file
 2. Apply it to your development database
 
+Every statement of a migration goes in one `DO $$ … END $$;` block, so a
+failure of any of them leaves none applied. Generate it without applying it
+(`npx prisma migrate dev --create-only --name describe_your_change`), wrap it,
+then apply it with `npx prisma migrate dev`; `docs/DEVELOPMENT.md` (Running
+Migrations) says why, and `src/__tests__/migrationsUndoneAsWhole.test.ts`
+checks it.
+
 Since Prisma 7 it no longer regenerates the Prisma client; run
 `npx prisma generate` afterwards.
 
