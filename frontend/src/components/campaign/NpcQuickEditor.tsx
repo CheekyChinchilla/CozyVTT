@@ -953,7 +953,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     <input
                       type="number"
                       min={0}
-                      aria-label="Temporary hit points"
+                      aria-label="Temp HP (temporary hit points)"
                       value={hp.temp}
                       onChange={(e) => setTempHp(parseInt(e.target.value, 10) || 0)}
                       className="input-cozy input-cozy-number w-20 text-sm text-center"

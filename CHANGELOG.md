@@ -129,7 +129,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **A Flexible sheet's list can be used from the keyboard, by touch and with a screen reader.** A screen reader names each entry by the list's title and its place, such as "Inventory, entry 2". **Move up** and **Move down** move an entry, and the list's controls are 44 pixels on a touch screen. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
 
-- **A screen reader reads the Temp HP box in Edit Token as "Temporary hit points".** The box had no name.
+- **A screen reader reads the Temp HP box in Edit Token as "Temp HP (temporary hit points)".** The box had no name.
 
 - **On a touch screen, the choices offered when a character changed while you were editing it are big enough for a finger.** See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
 
