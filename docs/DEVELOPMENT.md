@@ -481,7 +481,8 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > the test database's role must be allowed to create a database (the
 > throwaway container's is). The migration tests
 > (`installedGameSystemsMigration.test.ts`, `storedNamesMigration.test.ts`)
-> run the earlier migrations into a schema of their own.
+> run the earlier migrations into a schema of their own, and
+> `apiKeysMigration.test.ts` has Prisma itself run them into one.
 
 ### Frontend Tests (Vitest)
 

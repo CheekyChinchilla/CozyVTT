@@ -367,13 +367,19 @@ about; the list is not exhaustive.
   the instance allows none until an administrator turns them on. Purely
   additive: no existing row or column is changed, and PostgreSQL adds a column
   with a constant default without writing the table again. Like every
-  migration it runs by itself when the backend starts, and it runs as one
-  transaction. **Going back.** Restoring the backup taken before the upgrade,
-  by the Admin Panel or `restore.sh`, replaces the whole schema, so the table
-  and columns go with it. The reverse script in the entry above leaves the
-  table, the two columns and this migration's record in place; the version
-  before reads only the columns and tables it knows. `src/__tests__/migrationsMatchSchema.test.ts`
-  has Prisma compare the migrations with `schema.prisma`.
+  migration it runs by itself when the backend starts. Its statements are in
+  one `DO` block, so a failure of any of them, such as a table named `ApiKey`
+  that another program made, leaves neither column behind, and the migration
+  runs again from its beginning once the cause is moved aside and the failure
+  marked rolled back. **Going back.** Restoring the backup taken before the
+  upgrade, by the Admin Panel or `restore.sh`, replaces the whole schema, so
+  the table and columns go with it. The reverse script in the entry above
+  leaves the table, the two columns and this migration's record in place; the
+  version before reads only the columns and tables it knows.
+  `src/__tests__/apiKeysMigration.test.ts` has Prisma run it where such a
+  table is in its way, then recover as above, and
+  `src/__tests__/migrationsMatchSchema.test.ts` has Prisma compare the
+  migrations with `schema.prisma`.
 
 ## Data migrations (one-off scripts)
 
@@ -577,7 +583,8 @@ npx prisma migrate deploy
 
 The migration then runs again from its beginning. This is the recovery for
 1.7.0's migration, named above, and for any other that failed with nothing
-changed, `20261113200959_add_installed_game_systems` among them: put the name
+changed, `20261113200959_add_installed_game_systems` and
+`20261117065317_add_api_keys` among them: put the name
 the log gives in the command. If it fails a second time, take the last lines of
 `docker compose logs backend` and the output of `migrate status`, run the same
 way as the `resolve` command above, and open an issue with both. If you have to
