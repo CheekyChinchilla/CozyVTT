@@ -106,28 +106,32 @@ function notReadSentence(found: ArchivePackage, id: string): string | null {
 }
 
 /**
- * The refusal of a campaign on package `id` this server does not have
+ * What is said of a campaign on package `id` this server does not have
  * installed and enabled, for the archive's copy of it at `version`, where
- * the archive carries a readable one.
+ * the archive carries a readable one: `refused`, the import's refusal;
+ * `ahead`, the window's warning before the import is sent, saying what
+ * importing would do.
  */
-export function packageMissingMessage(id: string, version: string | null): string {
+export function packageMissingMessage(id: string, version: string | null, mode: 'refused' | 'ahead'): string {
   const named = version === null ? `"${id}"` : `"${id}", version ${version}`;
   const after = version === null
     ? "An administrator can install or enable it in the Admin Panel's Game Systems tab."
     : "An administrator can install it from this archive in the Admin Panel's Game Systems tab, or enable it there.";
-  return `This campaign is for the game system package ${named}, which is not installed on this server or is disabled, so nothing was imported. ${after}`;
+  return mode === 'refused'
+    ? `This campaign is for the game system package ${named}, which is not installed on this server or is disabled, so nothing was imported. ${after}`
+    : `Importing will be refused: this campaign is for the game system package ${named}, which is not installed on this server or is disabled. ${after}`;
 }
 
 /**
- * The refusal an import of a campaign on package `id` would give, or null
- * where it would not refuse for the package: `id` is no package's, or this
- * server has the package installed and enabled. The window that previews
- * an archive asks this before the archive is sent.
+ * What the window that previews an archive says, before the archive is
+ * sent, of a campaign on package `id` an import would refuse; null where
+ * it would not refuse for the package: `id` is no package's, or this
+ * server has the package installed and enabled.
  */
 export function packageUnavailableMessage(id: unknown, version: string | null): string | null {
   if (!namesPackage(id)) return null;
   const held = heldPackage(id);
-  return held === undefined || !held.enabled ? packageMissingMessage(id, version) : null;
+  return held === undefined || !held.enabled ? packageMissingMessage(id, version, 'ahead') : null;
 }
 
 /**
@@ -141,7 +145,7 @@ export function campaignPackage(id: string, found: ArchivePackage, report: Impor
   const notRead = notReadSentence(found, id);
   const carried = found.kind === 'accepted' && notRead === null ? found.accepted : null;
   const held = heldPackage(id);
-  if (held === undefined || !held.enabled) throw new ArchiveRefusedError(packageMissingMessage(id, carried?.definition.version ?? null));
+  if (held === undefined || !held.enabled) throw new ArchiveRefusedError(packageMissingMessage(id, carried?.definition.version ?? null, 'refused'));
   if (notRead !== null) report.warn(notRead);
   if (carried !== null && carried.checksum !== held.entry.checksum) {
     const exported = carried.definition.version;

@@ -11138,9 +11138,11 @@ paths:
       description: >-
         Any signed-in user. Takes the `gameSystem` an archive's manifest names
         and, where the archive carries a package file, its version, and
-        answers the message `POST /api/campaigns/import` would refuse that
-        campaign with, or `null` where it would not refuse for its game
-        system: the value is not one a package can be (a system CozyVTT
+        answers a warning that `POST /api/campaigns/import` would refuse that
+        campaign, beginning "Importing will be refused: this campaign is for
+        the game system package" and saying what an administrator can do (the
+        import's own refusal says "so nothing was imported" in its place), or
+        `null` where it would not refuse for its game system: the value is not one a package can be (a system CozyVTT
         ships, `NONE`, or anything else that is no package's id), or this
         server has the package installed and enabled. Reads no archive and
         stores nothing. The import window asks it when it has read an
@@ -11166,7 +11168,7 @@ paths:
                   description: Three numbers of up to five digits with dots between them, such as 1.0.0. Named in the message when given.
       responses:
         '200':
-          description: The refusal's message, or `null`.
+          description: The warning, or `null`.
           content:
             application/json:
               schema:

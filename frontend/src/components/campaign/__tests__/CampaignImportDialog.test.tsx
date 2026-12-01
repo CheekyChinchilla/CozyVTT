@@ -275,7 +275,7 @@ describe('CampaignImportDialog preview of a campaign on a game system package', 
     formatVersion: 1, exportedAt: '2026-10-06T00:00:00.000Z', exportedFrom: 'CozyVTT v1.8.0', campaignName: 'Salt Marsh',
     gameSystem, mapCount: 2, tokenCount: 4, creatureCount: 1, tokenTemplateCount: 0, assetCount: 2, includesAudio: false, totalSizeBytes: 5000,
   });
-  const MISSING = 'This campaign is for the game system package "harbour-tales", version 1.0.0, which is not installed on this server or is disabled, so nothing was imported. An administrator can install it from this archive in the Admin Panel\'s Game Systems tab, or enable it there.';
+  const MISSING = 'Importing will be refused: this campaign is for the game system package "harbour-tales", version 1.0.0, which is not installed on this server or is disabled. An administrator can install it from this archive in the Admin Panel\'s Game Systems tab, or enable it there.';
 
   /** An archive whose manifest, and package file if `version` is given, are readable in the browser, so the server is not asked to preview it. */
   async function chooseReadable(gameSystem: string, version: string | null) {
@@ -288,7 +288,7 @@ describe('CampaignImportDialog preview of a campaign on a game system package', 
     fireEvent.change(input, { target: { files: [new File([bytes as BlobPart], 'salt-marsh.cozyvtt', { type: 'application/zip' })] } });
   }
 
-  it('warns, with the message the import gives, before the campaign is named, and still offers the import', async () => {
+  it('warns, with what the server says the import would do, before the campaign is named, and still offers the import', async () => {
     checkCampaignImportSystem.mockResolvedValue(MISSING);
     render(<CampaignImportDialog isOpen onClose={() => undefined} />);
     await chooseReadable('harbour-tales', '1.0.0');
