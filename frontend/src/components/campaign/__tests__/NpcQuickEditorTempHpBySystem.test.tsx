@@ -113,6 +113,12 @@ it('keeps the box while the GM clears those temporary hit points in a Horror d10
   expect(box).toHaveFocus();
 });
 
+it('names the box for a screen reader', () => {
+  campaign.gameSystem = 'FIFTH_EDITION';
+  open({ ...ghoul, hp: { current: 12, max: 12, temp: 4 } });
+  expect(screen.getByRole('spinbutton', { name: 'Temporary hit points' })).toHaveValue(4);
+});
+
 it.each(['FIFTH_EDITION', 'FANTASY_D20', null])('shows the box in a campaign of %s', (system) => {
   campaign.gameSystem = system;
   open();
