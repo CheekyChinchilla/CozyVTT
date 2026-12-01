@@ -105,11 +105,10 @@ Five things people expect on the socket are not there:
 - **Handing the GM's seat to another member** is a REST call
   (`PUT /api/campaigns/{campaignId}/gm`, also answered at `.../dm`, the path
   versions before 1.7.0 gave it). The campaign is then sent
-  `campaign.gm.transferred` with `campaignId`, `previousGmId` and `newGmId`.
-  For this release the same payload, which also carries the fields older
-  versions read, `previousDmId` and `newDmId`, goes out a second time as
-  `campaign.dm.transferred`, the name those versions listen for; it goes in
-  the release after.
+  `campaign.gm.transferred` with `campaignId`, `previousGmId` and `newGmId`,
+  and with the same two ids as `previousDmId` and `newDmId`, the fields
+  versions before 1.7.0 read. 1.7.0 also sent the payload as
+  `campaign.dm.transferred`; 1.8.0 no longer does.
 
 ### Architecture
 
@@ -1406,7 +1405,6 @@ _Sent to: map readers are every member while the map is the one the campaign is 
 | `atmosphere.effect.updated` | The campaign | `atmosphere.ts` |
 | `authenticated` | The sender | `events.ts` |
 | `campaign.access.revoked` | One socket | `utils.ts` |
-| `campaign.dm.transferred` | The campaign | `campaigns.ts` |
 | `campaign.gm.transferred` | The campaign | `campaigns.ts` |
 | `campaign.role.changed` | The campaign | `campaigns.ts` |
 | `campaign.settings.updated` | The campaign | `adminGameSystems.ts` |

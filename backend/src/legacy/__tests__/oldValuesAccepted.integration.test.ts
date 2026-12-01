@@ -3,7 +3,7 @@
  * browser tab opened before the upgrade or a script made for one, and
  * answers with the new: a chat message's type, and a drawing's audience in
  * an add and a preview. A hand-over of the GM's seat is sent under the
- * event's new name and its old one, each with the new fields and the old.
+ * event's new name alone, with the new fields and the old.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -14,7 +14,7 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createTestUser, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import type { AckAnswer } from '../../websocket/ack';
 import { LEGACY_GM } from '../gameSystemAliases';
 
@@ -106,17 +106,16 @@ it('shows the GM\'s other pages, and no player, a preview for the GM alone sent 
   }
 });
 
-it('sends a hand-over of the GM\'s seat under the event\'s new name and its old one, each with both sets of fields', async () => {
+it('sends a hand-over of the GM\'s seat under the event\'s new name alone, with both sets of fields', async () => {
   const player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
   try {
     const asNew = waitForEvent<Record<string, unknown>>(player, 'campaign.gm.transferred');
-    const asOld = waitForEvent<Record<string, unknown>>(player, 'campaign.dm.transferred');
+    const noOld = expectNoEvent(player, 'campaign.dm.transferred', 1000);
 
     expect((await gmRest.put(`/api/campaigns/${campaignId}/gm`).send({ userId: playerId })).status).toBe(200);
 
-    const sent = { campaignId, previousGmId: gmId, newGmId: playerId, previousDmId: gmId, newDmId: playerId };
-    expect(await asNew).toEqual(sent);
-    expect(await asOld).toEqual(sent);
+    expect(await asNew).toEqual({ campaignId, previousGmId: gmId, newGmId: playerId, previousDmId: gmId, newDmId: playerId });
+    await noOld;
   } finally {
     player.disconnect();
   }

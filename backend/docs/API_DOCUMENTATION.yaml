@@ -115,10 +115,11 @@ info:
     each system's earlier value, and `DM`, and reads them as the new ones,
     though the enums below list only the new values; answers carry the new
     values. The GM's hand-over still answers at its old path,
-    `PUT /api/campaigns/{campaignId}/dm`. For this release its event also goes
-    out as `campaign.dm.transferred`, both names with `previousDmId` and
-    `newDmId` beside `previousGmId` and `newGmId`, and a pending invitation
-    names its GM as `dm` beside `gm`.
+    `PUT /api/campaigns/{campaignId}/dm`, and its event,
+    `campaign.gm.transferred`, carries `previousDmId` and `newDmId` beside
+    `previousGmId` and `newGmId`. 1.7.0 also sent that event as
+    `campaign.dm.transferred` and named a pending invitation's GM as `dm`
+    beside `gm`; 1.8.0 sends neither.
 
     ## Rate Limiting
     The HTTP limits are counted per client address as the backend sees it: the
@@ -3355,7 +3356,6 @@ paths:
         the table as a player. Callable by the sitting GM, the campaign owner
         (even when they are not the GM), or a platform admin. Both members'
         open connections take their new roles at once; `campaign.gm.transferred`
-        (and, for this release, the same event as `campaign.dm.transferred`)
         and a `roster.updated` for each go to the campaign, and the initiative
         order, the map on screen and its drawings (`drawings:state`) are sent
         again as each new role sees them, so a drawing for the GM alone goes
@@ -4161,14 +4161,6 @@ paths:
                           description: >-
                             The member who holds the GM seat, which the app
                             shows as the campaign's GM; null if nobody does.
-                          properties:
-                            displayName: { type: string }
-                        dm:
-                          type: object
-                          nullable: true
-                          description: >-
-                            The same as `gm`, under the name versions before
-                            1.7.0 gave it, sent for this release only.
                           properties:
                             displayName: { type: string }
         '401':

@@ -103,6 +103,10 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **On a phone, Party opens on your own characters.** Campaign Info and **Leave Campaign** sit below the roster. See [On a phone](docs/PLAYER_GUIDE.md#on-a-phone).
 
+### Removed
+
+- **The GM's hand-over and a pending invitation's GM are no longer also sent under the names versions before 1.7.0 used.** A script or tool made for 1.6.0 or earlier that reads them needs the new names, which 1.7.0 already sent beside the old. See [API changes in Unreleased](docs/api-changes/unreleased.md).
+
 ### Fixed
 
 - **A field you tap while a window is still opening keeps the focus.** On a slow device the window could move the focus to its first button a moment later, sending what you typed there.
