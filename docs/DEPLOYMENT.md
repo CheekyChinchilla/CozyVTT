@@ -1687,14 +1687,23 @@ docker compose logs backend | grep -B2 -A8 "Database error"
 
 Every failed start also says which migration failed, on a line such as `The migration that failed is 20261113200959_add_installed_game_systems.` under `Migration failed`; that is the name to use below. (The `migrate status` command the log suggests lists only the migrations that have not run yet, not the one that failed.) The search should show the migration's name, a line starting `Database error code:` and, under `Database error:`, the database's own message, such as `could not extend file` or `No space left on device` for a full disk. If the command prints nothing, either the migration was cut short by a stop or a power cut and there is no cause to remove, or the backend has restarted so often that the first failure is no longer in the log.
 
-Each migration runs as a single step that is undone as a whole when any part of it fails, so your data is as it was before that migration. 1.8.0 has two, run one after the other: `20261113200959_add_installed_game_systems`, which gives the game systems a table of their own, then `20261117065317_add_api_keys`, which adds the API keys. Each is undone on its own: if the second fails, the first stays done, and the log names the second. The database keeps a note of the migration that did not finish, though, and while the note is there every start stops at it with `Migration failed`. Do not reset or delete anything. If the message names a cause, remove it first, or the migration fails the same way again (see the two causes below). Then clear the note, naming the migration the log names, and start again, which runs the migration from its beginning:
+Each migration runs as a single step that is undone as a whole when any part of it fails, so your data is as it was before that migration. 1.8.0 has two, run one after the other: `20261113200959_add_installed_game_systems`, which gives the game systems a table of their own, then `20261117065317_add_api_keys`, which adds the API keys. Each is undone on its own: if the second fails, the first stays done, and the log names the second. The database keeps a note of the migration that did not finish, though, and while the note is there every start stops at it with `Migration failed`. Do not reset or delete anything. If the message names a cause, remove it first, or the migration fails the same way again (see the causes below). Then clear the note, naming the migration the log names, and start again, which runs the migration from its beginning:
 
 ```bash
-docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate resolve --rolled-back 20261112013825_name_systems_and_gm_role
+docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate resolve --rolled-back 20261113200959_add_installed_game_systems
 docker compose up -d
 ```
 
-The name above is 1.7.0's migration, which renames the stored game systems and the GM's role; put the name from your log in its place if it differs.
+The name above is 1.8.0's first migration; put the name from your log in its place if it differs, such as `20261117065317_add_api_keys` for the second. `docker compose run` starts a container of its own for the one command, because `docker compose exec` needs a backend that is running. The first command should say the migration is marked as rolled back, and within a minute or two `docker compose ps` should show the backend as `healthy`. Check the log as in [Updating CozyVTT](#updating-cozyvtt).
+
+Without Docker, the same two steps from the `backend` folder are:
+
+```bash
+npx prisma migrate resolve --rolled-back 20261113200959_add_installed_game_systems
+npx prisma migrate deploy
+```
+
+Then restart the backend the way you run it.
 
 **A full disk.** The database's message says `could not extend file` or `No space left on device`. `df -h` shows how full each disk is; free space on the one that holds the database (in the Docker setup, the disk Docker keeps its volumes on) before you clear the note. 1.8.0's first migration needs free space of about the size of the campaigns, characters, character templates and creatures tables.
 
@@ -1707,20 +1716,25 @@ docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "SELECT table_name
 Use your own `DATABASE_USER` and `DATABASE_NAME` from `.env` in place of `cozyvtt` if you changed them. Keep the view's definition, so the program that needs it can have it back after the upgrade, then remove it, with the view's name from the `DETAIL:` line in place of `campaign_systems_report`:
 
 ```bash
-docker compose exec -T database psql -U cozyvtt -d cozyvtt -At -c "SELECT pg_get_viewdef('campaign_systems_report', true);" > campaign_systems_report.sql
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -At -c "SELECT 'CREATE VIEW campaign_systems_report AS ' || pg_get_viewdef('campaign_systems_report', true);" > campaign_systems_report.sql
 docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "DROP VIEW campaign_systems_report;"
 ```
 
-The first line writes the view's query to `campaign_systems_report.sql`; the second should print `DROP VIEW`. Then clear the note and start again as above. After the upgrade, the program that made the view can make it again from that file. 1.8.0's is `20261113200959_add_installed_game_systems`. `docker compose run` starts a container of its own for the one command, because `docker compose exec` needs a backend that is running. The first command should say the migration is marked as rolled back, and within a minute or two `docker compose ps` should show the backend as `healthy`. Check the log as in [Updating CozyVTT](#updating-cozyvtt).
-
-Without Docker, the same two steps from the `backend` folder are:
+The first line writes to `campaign_systems_report.sql` a whole `CREATE VIEW` statement that makes the view again as it is now; the second should print `DROP VIEW`. Then clear the note and start again as above. After the upgrade, this makes the view again from that file:
 
 ```bash
-npx prisma migrate resolve --rolled-back 20261112013825_name_systems_and_gm_role
-npx prisma migrate deploy
+docker compose exec -T database psql -U cozyvtt -d cozyvtt < campaign_systems_report.sql
 ```
 
-Then restart the backend the way you run it.
+If it says `type "GameSystem" does not exist`, the view compared a game system with a value of a type 1.8.0 removes: delete each `::"GameSystem"` from the file and run it again, since the game system is plain text now.
+
+**A table named `ApiKey` made by another program.** The log names `20261117065317_add_api_keys`, and the database's message is `relation "ApiKey" already exists`. That migration makes CozyVTT's table of that name, so one that is already there was made by something else. The migration was undone as a whole, and the first one stays done. Move the other program's table, with its rows, into a schema (a separate set of tables in the same database) of its own:
+
+```bash
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "CREATE SCHEMA set_aside;" -c 'ALTER TABLE "ApiKey" SET SCHEMA set_aside;'
+```
+
+It should print `CREATE SCHEMA` and `ALTER TABLE`. Renaming the table in place is not enough, because its primary key and indexes keep their names, which the migration may need for its own. Then clear the note, naming `20261117065317_add_api_keys`, and start again as above. The program that made the table now finds it as `set_aside."ApiKey"`.
 
 If the migration fails again, take the last lines of the log and open an issue with them. To have a working instance meanwhile, go back to the version you came from, as [Going back to the version you came from](#going-back-to-the-version-you-came-from) describes. When the log names 1.8.0's second migration, the first one has already changed the database, so going back to 1.7.0 means restoring the backup you took before the upgrade, as described there.
 
