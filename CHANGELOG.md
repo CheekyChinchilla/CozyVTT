@@ -22,7 +22,13 @@ Game systems and the game master's role are called by their current names throug
    ./backend/scripts/backup.sh
    ```
 
-   It ends with `Backup complete:` and the file it wrote, `./backups/cozyvtt_YYYYMMDD_HHMMSS.sql.gz`. Copy the `backend/uploads/` folder somewhere safe as well. A backup made with **Create Backup** in the Admin Panel holds both and does as well.
+   It ends with `Backup complete:` and the file it wrote, `./backups/cozyvtt_YYYYMMDD_HHMMSS.sql.gz`. Copy the `backend/uploads/` folder somewhere safe as well; this puts it in one file in your home folder (`sudo`, because on Docker the folder belongs to the backend's user):
+
+   ```bash
+   sudo tar -czf ~/cozyvtt-uploads-before-1.8.0.tar.gz -C backend uploads
+   ```
+
+   It prints nothing, and `ls -lh ~/cozyvtt-uploads-before-1.8.0.tar.gz` then shows the file. A backup made with **Create Backup** in the Admin Panel holds the database and the uploads and does as well.
 
 2. Rebuild and restart:
 
@@ -31,9 +37,9 @@ Game systems and the game master's role are called by their current names throug
    docker compose up -d --build
    ```
 
-On the first start a database migration runs before CozyVTT answers anyone. It gives the game systems a table of their own, which campaigns, characters, character templates and creatures name theirs from, so it writes those four tables out again. It also adds indexes the database lacked, removes the instance timezone setting, which nothing read, and adds a table for personal API keys; keys stay turned off until an administrator allows them under **Allow API Keys** in **Settings**. No row is deleted, and the migration is undone as a whole if any part of it fails.
+On the first start two database migrations run, one after the other, before CozyVTT answers anyone. The first gives the game systems a table of their own, which campaigns, characters, character templates and creatures name theirs from, so it writes those four tables out again; it also adds indexes the database lacked and removes the instance timezone setting, which nothing read. The second adds a table for personal API keys; keys stay turned off until an administrator allows them under **Allow API Keys** in **Settings**. No row is deleted. Each migration is undone as a whole if any part of it fails, on its own: if the second fails, the first stays done.
 
-The first start takes longer than usual on a large instance, and the database's disk needs free space of about the size of those four tables; if the disk fills, the migration fails with nothing changed. To see how it went:
+The first start takes longer than usual on a large instance, and the database's disk needs free space of about the size of those four tables; if the disk fills, the first migration fails with nothing changed. It fails the same way if another program has made a view on those tables, such as a reporting tool; the section linked below shows how to find and remove one. To see how it went:
 
 ```bash
 docker compose logs backend | grep -i migrat
