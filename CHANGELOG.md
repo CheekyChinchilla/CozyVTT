@@ -31,7 +31,7 @@ Game systems and the game master's role are called by their current names throug
    docker compose up -d --build
    ```
 
-On the first start a database migration runs before CozyVTT answers anyone. It gives the game systems a table of their own, which campaigns, characters, character templates and creatures name theirs from, so it writes those four tables out again. It also adds indexes the database lacked, and removes the instance timezone setting, which nothing read. No row is deleted, and the migration is undone as a whole if any part of it fails.
+On the first start a database migration runs before CozyVTT answers anyone. It gives the game systems a table of their own, which campaigns, characters, character templates and creatures name theirs from, so it writes those four tables out again. It also adds indexes the database lacked, removes the instance timezone setting, which nothing read, and adds a table for personal API keys; keys stay turned off until an administrator allows them under **Allow API Keys** in **Settings**. No row is deleted, and the migration is undone as a whole if any part of it fails.
 
 The first start takes longer than usual on a large instance, and the database's disk needs free space of about the size of those four tables; if the disk fills, the migration fails with nothing changed. To see how it went:
 
@@ -49,7 +49,7 @@ Coming from 1.6.0 or earlier, read the **Upgrading** notes of every release in b
 
 An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs the migration. That command makes no check of the PostgreSQL version, so check it beforehand: on the database's machine, `sudo -u postgres psql -c 'SHOW server_version;'` prints it.
 
-**Going back to 1.7.0** has two ways, both in [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from), since 1.7.0 cannot read the changed database. Restoring the backup from step 1 always works, and takes back everything done since the upgrade. The script in [Putting the game systems back as 1.7.0 keeps them](docs/DEPLOYMENT.md#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional) keeps the play since, and needs every game system package you imported removed first. Going back never undoes a removal: a character a removed package was on stays a Flexible sheet, and only a backup from before the removal has it as it was.
+**Going back to 1.7.0** has two ways, both in [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from), since 1.7.0 cannot read the changed database. Restoring the backup from step 1 always works, and takes back everything done since the upgrade. The script in [Putting the game systems back as 1.7.0 keeps them](docs/DEPLOYMENT.md#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional) keeps the play since, and needs every game system package you imported removed first. Restoring the backup takes the API keys table away with the rest; the script leaves it in place, unused by 1.7.0. Going back never undoes a removal: a character a removed package was on stays a Flexible sheet, and only a backup from before the removal has it as it was.
 
 #### What you will notice
 

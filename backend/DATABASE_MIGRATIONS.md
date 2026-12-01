@@ -368,9 +368,11 @@ about; the list is not exhaustive.
   additive: no existing row or column is changed, and PostgreSQL adds a column
   with a constant default without writing the table again. Like every
   migration it runs by itself when the backend starts, and it runs as one
-  transaction. **Going back.** The version before reads only the columns and
-  tables it knows, so the new table and columns can stay; neither way back in
-  the entry above touches them. `src/__tests__/migrationsMatchSchema.test.ts`
+  transaction. **Going back.** Restoring the backup taken before the upgrade,
+  by the Admin Panel or `restore.sh`, replaces the whole schema, so the table
+  and columns go with it. The reverse script in the entry above leaves the
+  table, the two columns and this migration's record in place; the version
+  before reads only the columns and tables it knows. `src/__tests__/migrationsMatchSchema.test.ts`
   has Prisma compare the migrations with `schema.prisma`.
 
 ## Data migrations (one-off scripts)
