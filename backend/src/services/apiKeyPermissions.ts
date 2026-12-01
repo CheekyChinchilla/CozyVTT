@@ -238,6 +238,9 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { match: 'GET /api/campaigns/:campaignId/export', outcome: 'campaign-archives' },
   // Reads an archive and says what importing it would bring; stores nothing.
   { match: 'POST /api/campaigns/import/preview', outcome: 'campaign-archives', readOnly: true },
+  // Says whether an import would refuse a campaign of a game system; reads no
+  // archive and stores nothing.
+  { match: 'POST /api/campaigns/import/system-check', outcome: 'campaign-archives', readOnly: true },
   { match: 'POST /api/campaigns/import', outcome: 'campaign-archives' },
 
   { match: 'GET /api/campaigns/:campaignId/maps', outcome: 'maps' },

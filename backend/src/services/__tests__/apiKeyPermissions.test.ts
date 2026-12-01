@@ -72,6 +72,10 @@ describe('routeAccess', () => {
     });
   });
 
+  it('places the import\'s game system check under Import & export, Read', () => {
+    expect(routeAccess('POST', '/api/campaigns/import/system-check')).toEqual({ kind: 'permission', permission: 'campaign-archives', level: 'read' });
+  });
+
   it('places the game system list and definitions under Characters, Read', () => {
     expect(routeAccess('GET', '/api/game-systems')).toEqual({ kind: 'permission', permission: 'characters', level: 'read' });
     expect(routeAccess('GET', '/api/game-systems/:id/definition')).toEqual({ kind: 'permission', permission: 'characters', level: 'read' });

@@ -194,6 +194,7 @@ const PLACEMENTS: Record<string, string> = {
   'POST /api/campaigns/import': 'campaign-archives write',
   'POST /api/campaigns/import/game-system': 'excluded',
   'POST /api/campaigns/import/preview': 'campaign-archives read',
+  'POST /api/campaigns/import/system-check': 'campaign-archives read',
   'POST /api/character-templates': 'characters write',
   'POST /api/characters': 'characters write',
   'POST /api/characters/:id/assign': 'characters write',
