@@ -39,7 +39,7 @@ const PERMISSIONS: ApiKeyPermission[] = [
 const KEY: ApiKey = {
   id: 'k1',
   userId: 'u1',
-  name: 'Discord bot',
+  name: 'Party dashboard',
   prefix: 'cozy_abc1234',
   permissions: { campaigns: 'read' },
   createdAt: '2026-11-01T10:00:00.000Z',
@@ -62,7 +62,7 @@ describe('ApiKeysSection', () => {
   it('lists each key by name and prefix, never the key', async () => {
     render(<ApiKeysSection />);
     const list = await screen.findByRole('list', { name: 'Your API keys' });
-    expect(within(list).getByText('Discord bot')).toBeInTheDocument();
+    expect(within(list).getByText('Party dashboard')).toBeInTheDocument();
     expect(within(list).getByText('cozy_abc1234…')).toBeInTheDocument();
     expect(within(list).getByText('1 permission')).toBeInTheDocument();
     expect(within(list).getByText('Never used')).toBeInTheDocument();
@@ -80,7 +80,7 @@ describe('ApiKeysSection', () => {
     expect(await screen.findByText('Server unreachable')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New key' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('Discord bot')).toBeInTheDocument();
+    expect(await screen.findByText('Party dashboard')).toBeInTheDocument();
   });
 
   it('makes a key with a 90-day expiry by default, and shows it once', async () => {
@@ -127,7 +127,7 @@ describe('ApiKeysSection', () => {
     copyText.mockResolvedValue(false);
     regenerateApiKey.mockResolvedValue({ apiKey: KEY, key: 'cozy_replaced' });
     render(<ApiKeysSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Regenerate Discord bot' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Regenerate Party dashboard' }));
     fireEvent.change(await screen.findByLabelText('Current password'), { target: { value: 'my password' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
     const reveal = await screen.findByRole('dialog', { name: 'Your new key' });
@@ -141,7 +141,7 @@ describe('ApiKeysSection', () => {
     regenerateApiKey.mockRejectedValueOnce({ response: { status: 401, data: { message: 'Current password is incorrect' } } });
     regenerateApiKey.mockResolvedValueOnce({ apiKey: KEY, key: 'cozy_replaced' });
     render(<ApiKeysSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Regenerate Discord bot' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Regenerate Party dashboard' }));
     const confirm = await screen.findByRole('dialog', { name: 'Regenerate this key?' });
     fireEvent.click(within(confirm).getByRole('button', { name: 'Regenerate' }));
     expect(await within(confirm).findByRole('alert')).toHaveTextContent('Enter your current password');
@@ -161,14 +161,14 @@ describe('ApiKeysSection', () => {
   it('sends the password with a change only when one was typed', async () => {
     updateApiKey.mockResolvedValue({ apiKey: KEY });
     render(<ApiKeysSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Discord bot' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Party dashboard' }));
     let dialog = await screen.findByRole('dialog', { name: 'Edit API key' });
     expect(within(dialog).getByText(/Needed to give this key more access or a later expiry/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateApiKey).toHaveBeenCalledTimes(1));
     expect(updateApiKey.mock.calls[0][1]).not.toHaveProperty('currentPassword');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Discord bot' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Party dashboard' }));
     dialog = await screen.findByRole('dialog', { name: 'Edit API key' });
     fireEvent.click(within(within(dialog).getByRole('radiogroup', { name: 'Maps' })).getByRole('radio', { name: 'Read' }));
     fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'my password' } });
@@ -194,7 +194,7 @@ describe('ApiKeysSection', () => {
     updateApiKey.mockRejectedValueOnce({ response: { data: { message: 'Level "write" is not available for maps' } } });
     updateApiKey.mockResolvedValueOnce({ apiKey: { ...KEY, name: 'Renamed' } });
     render(<ApiKeysSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Discord bot' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Party dashboard' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit API key' });
     expect(within(dialog).getByLabelText('Expires')).toHaveValue('keep');
     fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Renamed' } });
@@ -210,7 +210,7 @@ describe('ApiKeysSection', () => {
     listApiKeys.mockResolvedValue({ apiKeys: [{ ...KEY, permissions: { campaigns: 'read', 'admin-users': 'read' } }] });
     updateApiKey.mockResolvedValue({ apiKey: KEY });
     render(<ApiKeysSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Discord bot' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Party dashboard' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit API key' });
     expect(within(dialog).getByText(/a permission your account can no longer use/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
@@ -235,7 +235,7 @@ describe('ApiKeysSection', () => {
   it('will not regenerate an expired key', async () => {
     listApiKeys.mockResolvedValue({ apiKeys: [{ ...KEY, expired: true, expiresAt: '2026-11-02T12:00:00.000Z' }] });
     render(<ApiKeysSection />);
-    expect(await screen.findByRole('button', { name: 'Regenerate Discord bot' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Regenerate Party dashboard' })).toBeDisabled();
   });
 
   it('shows an account that can no longer use keys the ones it holds, to revoke, and nothing when it holds none', async () => {
@@ -243,10 +243,10 @@ describe('ApiKeysSection', () => {
     const { container, unmount } = render(<ApiKeysSection canMake={false} />);
     expect(await screen.findByText(/Your account can no longer use API keys/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New key' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Edit Discord bot' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Regenerate Discord bot' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit Party dashboard' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Regenerate Party dashboard' })).not.toBeInTheDocument();
     expect(listApiKeyPermissions).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke Discord bot' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke Party dashboard' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
     await waitFor(() => expect(deleteApiKey).toHaveBeenCalledWith('k1'));
     await waitFor(() => expect(container).toBeEmptyDOMElement());
@@ -261,7 +261,7 @@ describe('ApiKeysSection', () => {
   it('revokes a key after asking', async () => {
     deleteApiKey.mockResolvedValue(undefined);
     render(<ApiKeysSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Revoke Discord bot' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke Party dashboard' }));
     expect(deleteApiKey).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
     await waitFor(() => expect(deleteApiKey).toHaveBeenCalledWith('k1'));

@@ -172,7 +172,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
               value={name}
               maxLength={NAME_MAX_LENGTH}
               onChange={(e) => setName(e.target.value)}
-              placeholder="What uses it, such as Discord dice bot"
+              placeholder="What uses it, such as Dice bot for our group chat"
               className="input-cozy w-full text-sm"
               disabled={saving}
             />

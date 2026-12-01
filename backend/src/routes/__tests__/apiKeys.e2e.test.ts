@@ -106,10 +106,10 @@ describe('who may hold keys', () => {
 describe('making and managing keys', () => {
   it('answers the key once, keeps only its hash, and never lists it', async () => {
     const { agent, user } = await account({ apiKeysEnabled: true });
-    const res = await agent.post('/api/api-keys').send({ name: '  Foundry bridge  ', permissions: { maps: 'read' }, currentPassword: TEST_PASSWORD });
+    const res = await agent.post('/api/api-keys').send({ name: '  Map importer  ', permissions: { maps: 'read' }, currentPassword: TEST_PASSWORD });
     expect(res.status).toBe(201);
     expect(res.body.key).toMatch(/^cozy_/);
-    expect(res.body.apiKey).toMatchObject({ name: 'Foundry bridge', prefix: res.body.key.slice(0, 12), permissions: { maps: 'read' } });
+    expect(res.body.apiKey).toMatchObject({ name: 'Map importer', prefix: res.body.key.slice(0, 12), permissions: { maps: 'read' } });
 
     const row = await prisma.apiKey.findUniqueOrThrow({ where: { id: res.body.apiKey.id } });
     expect(row.keyHash).toBe(hashApiKey(res.body.key));

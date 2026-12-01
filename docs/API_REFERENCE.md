@@ -344,7 +344,7 @@ Your keys, newest first, never the key itself:
     {
       "id": "7d1c...",
       "userId": "a3f0...",
-      "name": "Discord dice bot",
+      "name": "Dice bot for our group chat",
       "prefix": "cozy_Xy3abQ9",
       "permissions": { "campaigns": "read", "characters": "write" },
       "createdAt": "2026-11-16T10:00:00.000Z",
@@ -365,7 +365,7 @@ The permissions your keys can be given, each with the levels your account is off
 ### `POST /api/api-keys`
 
 ```json
-{ "name": "Discord dice bot", "permissions": { "campaigns": "read" }, "expiresAt": "2027-02-14T10:00:00Z", "currentPassword": "..." }
+{ "name": "Dice bot for our group chat", "permissions": { "campaigns": "read" }, "expiresAt": "2027-02-14T10:00:00Z", "currentPassword": "..." }
 ```
 
 Answers `201` with `{ "apiKey": { ... }, "key": "cozy_..." }`. This is the only time the key is shown: only its hash is stored. `expiresAt` null or left out never expires; one in the past, an unknown permission, or a level your account is not offered answers `400`.

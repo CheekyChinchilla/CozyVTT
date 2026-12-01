@@ -325,8 +325,8 @@ const GATED = Symbol.for('cozyvtt.apiKeyRouteGate');
 export function installApiKeyRouteGate(): void {
   const RouteClass = (express as unknown as { Route?: { prototype: ExpressRoute & { [GATED]?: true } } }).Route;
   if (!RouteClass || typeof RouteClass.prototype.dispatch !== 'function') {
-    // Without the gate a key would reach every route its owner can: refuse to
-    // start rather than run like that.
+    // Without the gate a key would reach every route its owner can, so the
+    // server does not start at all.
     throw new Error('Express no longer exposes Route.prototype.dispatch; the API key route gate cannot be installed');
   }
   if (RouteClass.prototype[GATED]) return;
