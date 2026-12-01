@@ -56,8 +56,10 @@ afterAll(async () => {
 describe('who may hold keys', () => {
   it('refuses an account an administrator has not given keys, and lets an administrator', async () => {
     const plain = await account();
-    expect((await plain.agent.get('/api/api-keys')).status).toBe(403);
-    expect((await plain.agent.post('/api/api-keys').send({ name: 'x' })).status).toBe(403);
+    expect((await plain.agent.get('/api/api-keys/permissions')).status).toBe(403);
+    expect((await plain.agent.post('/api/api-keys').send({ name: 'x', currentPassword: TEST_PASSWORD })).status).toBe(403);
+    // Its own list answers, and is empty.
+    expect((await plain.agent.get('/api/api-keys')).body.apiKeys).toEqual([]);
     expect((await plain.agent.get('/api/auth/me')).body.user.apiKeysAllowed).toBe(false);
 
     const admin = await account({ role: 'ADMIN' });
@@ -79,10 +81,13 @@ describe('who may hold keys', () => {
     const refused = await request(app).get('/api/campaigns').set(withKey(key));
     expect(refused.status).toBe(403);
     expect(refused.body.message).toBe('API keys are not enabled for your account');
-    // The owner cannot revoke it either now; an administrator can.
+    // The owner can no longer make or change keys, but still sees and revokes
+    // the ones it holds.
     const [row] = await prisma.apiKey.findMany({ where: { userId: user.user.id } });
-    expect((await user.agent.delete(`/api/api-keys/${row.id}`)).status).toBe(403);
-    expect((await admin.agent.delete(`/api/api-keys/${row.id}`)).status).toBe(204);
+    expect((await user.agent.patch(`/api/api-keys/${row.id}`).send({ name: 'Renamed' })).status).toBe(403);
+    expect((await user.agent.get('/api/api-keys')).body.apiKeys.map((k: { id: string }) => k.id)).toEqual([row.id]);
+    expect((await user.agent.delete(`/api/api-keys/${row.id}`)).status).toBe(204);
+    expect(await prisma.apiKey.count({ where: { id: row.id } })).toBe(0);
   });
 
   it('does not let a user give themselves keys', async () => {
@@ -208,6 +213,27 @@ describe('making and managing keys', () => {
       expect([KEY_ROUTE_REFUSED, 'API keys cannot manage API keys']).toContain(res.body.message);
     }
     expect(await prisma.apiKey.count({ where: { id } })).toBe(1);
+  });
+
+  it('writes making, changing, regenerating and revoking a key to the activity log, never the key', async () => {
+    const { agent, user } = await account({ apiKeysEnabled: true });
+    const made = await agent.post('/api/api-keys').send({ name: 'Logged', permissions: { maps: 'read' }, currentPassword: TEST_PASSWORD });
+    const id: string = made.body.apiKey.id;
+    await agent.patch(`/api/api-keys/${id}`).send({ name: 'Logged again' });
+    const regenerated = await agent.post(`/api/api-keys/${id}/regenerate`).send({ currentPassword: TEST_PASSWORD });
+    await agent.delete(`/api/api-keys/${id}`);
+    const lines = await prisma.systemLog.findMany({ where: { userId: user.id, message: { contains: 'the API key' } }, orderBy: { createdAt: 'asc' } });
+    expect(lines.map((l) => l.message)).toEqual([
+      `Made the API key "Logged" (${made.body.apiKey.prefix}…)`,
+      `Changed the API key "Logged again" (${made.body.apiKey.prefix}…)`,
+      `Regenerated the API key "Logged again" (${regenerated.body.apiKey.prefix}…)`,
+      `Revoked the API key "Logged again" (${regenerated.body.apiKey.prefix}…)`,
+    ]);
+    expect(lines[0].context).toMatchObject({ apiKeyId: id, permissions: { maps: 'read' } });
+    const text = JSON.stringify(lines);
+    for (const secret of [made.body.key, regenerated.body.key, hashApiKey(made.body.key), hashApiKey(regenerated.body.key)]) {
+      expect(text).not.toContain(secret);
+    }
   });
 
   it('deletes an account\'s keys with the account', async () => {

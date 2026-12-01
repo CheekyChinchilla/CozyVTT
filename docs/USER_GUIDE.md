@@ -117,6 +117,8 @@ The key is shown once, when you make it. Copy it then and keep it secret; CozyVT
 
 A key cannot sign in, join a live table, or change your password, email address or two-factor settings. It cannot delete a campaign or hand it to another GM either; you sign in for those.
 
+If an administrator takes API keys away from your account, its keys stop working at once, and **API Keys** still lists them so you can revoke them. Making, changing, regenerating and revoking a key each write a line to the activity log, naming the key and its first characters, never the key itself.
+
 **For admins.** In the **Users** tab of the Admin Panel, the **API Keys** badge beside an account gives it keys or takes them away; taking them away stops its keys at once. In the **Settings** tab, **Allow API Keys** turns keys off for everyone, and **API keys on this instance** lists every account's keys, with **Revoke** for each, also while keys are off: if a key leaks, turn keys off, revoke it, then turn them on again. A key can never download a backup. Revoking someone else's key is written to the activity log. Backups keep the keys, so restoring one brings its keys back as they were: a key revoked since works again and one made since is gone. After a restore, look through **API keys on this instance** and revoke any key that should not be working.
 
 ### The activity log (admins)
@@ -125,7 +127,7 @@ The **Activity** tab of the Admin Panel, headed **Platform Activity** and reload
 
 - creates, invites, approves or deletes an account;
 - makes someone an administrator, or takes the role away;
-- grants or takes away **Global Assets** or template editing;
+- grants or takes away **Global Assets**, template editing or **API Keys**;
 - changes someone else's email address, display name, avatar or bio (the line says the bio changed and keeps none of its text);
 - resets someone's password or two-factor authentication, or sends them a reset link or an invitation;
 - clears an account's sign-in lock;
@@ -135,7 +137,7 @@ The **Activity** tab of the Admin Panel, headed **Platform Activity** and reload
 - moves someone else's personal file into a campaign or to **Global** (the line names the file, its owner and where it went);
 - sends a test email from the **Settings** tab.
 
-The instance writes lines of its own too, such as an account locked after too many wrong passwords. Each line of **Recent Admin Actions** shows:
+The instance writes lines of its own too, such as an account locked after too many wrong passwords, and a line each time anyone makes, changes, regenerates or revokes a personal API key (see [API keys](#api-keys)). Each line of **Recent Admin Actions** shows:
 
 | Column | What it shows |
 |---|---|

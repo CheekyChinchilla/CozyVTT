@@ -356,7 +356,7 @@ Your keys, newest first, never the key itself:
 }
 ```
 
-An administrator adds `?all=true` for every account's keys, each with its `owner`.
+An administrator adds `?all=true` for every account's keys, each with its `owner`. Your own list answers whether or not your account still holds API keys, and while keys are turned off for the instance, so a key can always be found and revoked.
 
 ### `GET /api/api-keys/permissions`
 
@@ -380,7 +380,7 @@ Change `name`, `permissions` or `expiresAt`. An `expiresAt` left out stays; null
 
 ### `DELETE /api/api-keys/:id`
 
-Revokes the key at once (`204`), also while API keys are turned off for the instance. An administrator may revoke anyone's, and lists every account's with `?all=true` then too.
+Revokes the key at once (`204`), also while API keys are turned off for the instance or after your account has lost API keys. An administrator may revoke anyone's, and lists every account's with `?all=true` then too.
 
 ---
 

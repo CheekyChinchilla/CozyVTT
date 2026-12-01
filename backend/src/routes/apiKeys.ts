@@ -2,9 +2,13 @@
  * Personal API key management: /api/api-keys.
  *
  * Administrators may always hold keys; anyone else once an administrator has
- * turned API keys on for their account. With API keys turned off for the
- * instance every route here refuses but revoking and an administrator's list
- * of every key, so a leaked key can be found and revoked while keys are off.
+ * turned API keys on for their account. Listing and revoking one's own keys
+ * needs neither, so an account that has lost API keys can still see and end
+ * the ones it holds. With API keys turned off for the instance every route
+ * here refuses but listing and revoking, so a leaked key can be found and
+ * revoked while keys are off. Making, changing, regenerating and revoking a
+ * key each write a line to the activity log, with its name, first characters
+ * and permissions, never the key.
  * A person manages only their own keys,
  * and someone else's key is answered as one that does not exist, so ids cannot
  * be probed; an administrator may also list everyone's and revoke any, but
@@ -51,7 +55,7 @@ import {
   type KeyPermissions,
   type Level,
 } from '../services/apiKeyPermissions';
-import { writeAdminLog } from '../services/systemLog';
+import { writeAdminLog, writeSystemLog } from '../services/systemLog';
 import { createApiKeySchema, regenerateApiKeySchema, updateApiKeySchema, MAX_API_KEYS_PER_ACCOUNT } from '../validators/apiKeys';
 
 const router = Router();
@@ -69,12 +73,12 @@ function signedInSessionOnly(req: Request, res: Response, next: NextFunction): v
 }
 
 /**
- * Refuse while API keys are off for the instance, except revoking and an
- * administrator's list of every key: a leak is answered by turning keys off,
- * and the leaked key must still be found and revoked before they go on again.
+ * Refuse while API keys are off for the instance, except listing and
+ * revoking: a leak is answered by turning keys off, and the leaked key must
+ * still be found and revoked before they go on again.
  */
 async function keysOnInstance(req: Request, res: Response, next: NextFunction): Promise<void> {
-  if (req.method === 'DELETE' || (req.method === 'GET' && req.path === '/' && req.query.all === 'true')) {
+  if (req.method === 'DELETE' || (req.method === 'GET' && req.path === '/')) {
     next();
     return;
   }
@@ -120,6 +124,21 @@ async function ownKey(req: Request<{ id: string }>, res: Response, account: Acco
   const row = await prisma.apiKey.findFirst({ where: { id: req.params.id, userId: account.id } });
   if (!row) res.status(404).json(NOT_FOUND);
   return row;
+}
+
+/** A line in the activity log about one of the caller's own keys: never the key or its hash. */
+async function logKey(req: Request, action: string, row: { id: string; name: string; prefix: string; permissions: unknown; expiresAt: Date | null }): Promise<void> {
+  await writeSystemLog({
+    level: 'INFO',
+    message: `${action} the API key "${row.name}" (${row.prefix}…)`,
+    userId: req.session.userId ?? null,
+    context: {
+      apiKeyId: row.id,
+      prefix: row.prefix,
+      permissions: storedPermissions(row.permissions),
+      expiresAt: row.expiresAt?.toISOString() ?? null,
+    },
+  });
 }
 
 function validationError(res: Response, message: string): void {
@@ -216,9 +235,9 @@ router.get('/', async (req: Request, res: Response) => {
       });
       return res.json({ apiKeys: rows.map((row) => serializeApiKey(row, row.user)) });
     }
-    const account = await keyHolder(req, res);
-    if (!account) return;
-    const rows = await prisma.apiKey.findMany({ where: { userId: account.id }, orderBy: { createdAt: 'desc' } });
+    // One's own list needs no API keys: an account that has lost them still
+    // sees the keys it holds, to revoke them.
+    const rows = await prisma.apiKey.findMany({ where: { userId: req.session.userId! }, orderBy: { createdAt: 'desc' } });
     return res.json({ apiKeys: rows.map((row) => serializeApiKey(row)) });
   } catch (error) {
     logger.error('Error listing API keys', { err: error });
@@ -275,6 +294,7 @@ router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
     const row = await prisma.apiKey.create({
       data: { userId: account.id, name: parsed.data.name, permissions, expiresAt, keyHash, prefix },
     });
+    await logKey(req, 'Made', row);
     return res.status(201).json({ apiKey: serializeApiKey(row), key });
   } catch (error) {
     logger.error('Error creating an API key', { err: error });
@@ -312,6 +332,7 @@ router.patch('/:id', ...passwordChecked, async (req: Request<{ id: string }>, re
     const stored = { permissions: storedPermissions(row.permissions), expiresAt: row.expiresAt };
     if (widens(stored, data) && !(await confirmedPassword(req, res, account, parsed.data.currentPassword, 'widen an API key'))) return;
     const updated = await prisma.apiKey.update({ where: { id: row.id }, data });
+    await logKey(req, 'Changed', updated);
     return res.json({ apiKey: serializeApiKey(updated) });
   } catch (error) {
     logger.error('Error updating an API key', { err: error });
@@ -339,6 +360,7 @@ router.post('/:id/regenerate', ...passwordChecked, async (req: Request<{ id: str
     if (!(await confirmedPassword(req, res, account, parsed.data.currentPassword, 'regenerate an API key'))) return;
     const { key, keyHash, prefix } = issueApiKey();
     const updated = await prisma.apiKey.update({ where: { id: row.id }, data: { keyHash, prefix, lastUsedAt: null } });
+    await logKey(req, 'Regenerated', updated);
     return res.json({ apiKey: serializeApiKey(updated), key });
   } catch (error) {
     logger.error('Error regenerating an API key', { err: error });
@@ -348,8 +370,8 @@ router.post('/:id/regenerate', ...passwordChecked, async (req: Request<{ id: str
 
 /**
  * DELETE /api/api-keys/:id
- * Revoke a key. Administrators may revoke anyone's, even one whose owner has
- * since lost API keys; that goes to the activity log.
+ * Revoke a key: one's own, whether or not the account still holds API keys,
+ * or, for an administrator, anyone's.
  */
 router.delete('/:id', async (req: Request<{ id: string }>, res: Response) => {
   try {
@@ -364,14 +386,15 @@ router.delete('/:id', async (req: Request<{ id: string }>, res: Response) => {
         await writeAdminLog(req.session.userId!, `Revoked the API key "${row.name}" of ${row.user.email}`, 'WARNING', {
           targetUserId: row.userId,
         });
+      } else {
+        await logKey(req, 'Revoked', row);
       }
       return res.status(204).end();
     }
-    const account = await keyHolder(req, res);
-    if (!account) return;
-    const row = await ownKey(req, res, account);
-    if (!row) return;
+    const row = await prisma.apiKey.findFirst({ where: { id: req.params.id, userId: req.session.userId! } });
+    if (!row) return res.status(404).json(NOT_FOUND);
     await prisma.apiKey.deleteMany({ where: { id: row.id } });
+    await logKey(req, 'Revoked', row);
     return res.status(204).end();
   } catch (error) {
     logger.error('Error revoking an API key', { err: error });

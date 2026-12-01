@@ -876,12 +876,12 @@ export default function ProfilePage() {
             <MFASection />
           </div>
 
-          {/* API keys, for an account that may hold them */}
-          {user?.apiKeysAllowed && (
-            <div className="border-t border-moss-green/10 pt-6">
-              <ApiKeysSection />
-            </div>
-          )}
+          {/* API keys: made and changed by an account that may hold them; an
+              account that may not still sees and revokes any it holds, and
+              the section shows nothing when it holds none. */}
+          <div className="border-t border-moss-green/10 pt-6 empty:hidden">
+            <ApiKeysSection canMake={user?.apiKeysAllowed === true} />
+          </div>
 
           <div className="border-t border-moss-green/10 pt-6">
             <h3 className="text-sm font-semibold text-brand-ink mb-4">Change Password</h3>

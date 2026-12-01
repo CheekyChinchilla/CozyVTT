@@ -1,10 +1,12 @@
 // ============================================
 // API Keys Section
 //
-// Embedded in ProfilePage, under Security, for an account that may hold
-// keys (user.apiKeysAllowed). Lists the account's keys by name and the first
-// characters of each, never the key itself, and makes, changes, replaces and
-// revokes them. A new or replaced key is shown once (ApiKeyReveal).
+// Embedded in ProfilePage, under Security. Lists the account's keys by name
+// and the first characters of each, never the key itself, and, for an
+// account that may hold keys (user.apiKeysAllowed), makes, changes, replaces
+// and revokes them. An account that may not shows only the keys it still
+// holds, to revoke them, and nothing when it holds none. A new or replaced
+// key is shown once (ApiKeyReveal).
 // ============================================
 
 import { useCallback, useEffect, useId, useState } from 'react';
@@ -23,7 +25,12 @@ import { expiresSoon, expiryFor, expiryText, lastUsedText, permissionSummary } f
 type Editing = { mode: 'new' } | { mode: 'edit'; key: ApiKey } | null;
 type Confirming = { action: 'regenerate' | 'revoke'; key: ApiKey } | null;
 
-export default function ApiKeysSection() {
+interface ApiKeysSectionProps {
+  /** Whether this account may make and change keys; without, it may only revoke the ones it holds. */
+  canMake?: boolean;
+}
+
+export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) {
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [permissions, setPermissions] = useState<ApiKeyPermission[]>([]);
   const [loading, setLoading] = useState(true);
@@ -43,7 +50,10 @@ export default function ApiKeysSection() {
     setLoading(true);
     setLoadError('');
     try {
-      const [list, offer] = await Promise.all([api.listApiKeys(), api.listApiKeyPermissions()]);
+      const [list, offer] = await Promise.all([
+        api.listApiKeys(),
+        canMake ? api.listApiKeyPermissions() : Promise.resolve({ permissions: [] }),
+      ]);
       setKeys(list.apiKeys);
       setPermissions(offer.permissions);
     } catch (err) {
@@ -51,7 +61,7 @@ export default function ApiKeysSection() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canMake]);
 
   useEffect(() => {
     void load();
@@ -134,6 +144,9 @@ export default function ApiKeysSection() {
     setEditing(next);
   };
 
+  // An account that may not make keys sees the section only while it holds some.
+  if (!canMake && (loading || loadError || keys.length === 0)) return null;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -142,19 +155,22 @@ export default function ApiKeysSection() {
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-brand-ink">API Keys</h3>
             <p className="text-xs text-warm-gray max-w-prose">
-              Let a script or another tool use CozyVTT as you, limited to what you allow. Keys cannot sign in, join a
-              live table, or change your password, email or two-factor settings.
+              {canMake
+                ? 'Let a script or another tool use CozyVTT as you, limited to what you allow. Keys cannot sign in, join a live table, or change your password, email or two-factor settings.'
+                : 'Your account can no longer use API keys, so these do not work. Revoke any you no longer need.'}
             </p>
           </div>
         </div>
-        <Button
-          onClick={() => openEditor({ mode: 'new' })}
-          disabled={loading || !!loadError}
-          className="text-sm py-1.5 px-3 flex items-center gap-1.5"
-        >
-          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-          New key
-        </Button>
+        {canMake && (
+          <Button
+            onClick={() => openEditor({ mode: 'new' })}
+            disabled={loading || !!loadError}
+            className="text-sm py-1.5 px-3 flex items-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            New key
+          </Button>
+        )}
       </div>
 
       {actionError && (
@@ -204,25 +220,29 @@ export default function ApiKeysSection() {
                 </p>
               </div>
               <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => openEditor({ mode: 'edit', key })}
-                  className="p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors"
-                  aria-label={`Edit ${key.name}`}
-                  title="Edit"
-                >
-                  <Pencil className="w-4 h-4" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirming({ action: 'regenerate', key })}
-                  disabled={key.expired}
-                  className="p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-                  aria-label={`Regenerate ${key.name}`}
-                  title={key.expired ? 'Expired: give it a new expiry first' : 'Regenerate'}
-                >
-                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
-                </button>
+                {canMake && (
+                  <button
+                    type="button"
+                    onClick={() => openEditor({ mode: 'edit', key })}
+                    className="p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors"
+                    aria-label={`Edit ${key.name}`}
+                    title="Edit"
+                  >
+                    <Pencil className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
+                {canMake && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirming({ action: 'regenerate', key })}
+                    disabled={key.expired}
+                    className="p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                    aria-label={`Regenerate ${key.name}`}
+                    title={key.expired ? 'Expired: give it a new expiry first' : 'Regenerate'}
+                  >
+                    <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setConfirming({ action: 'revoke', key })}

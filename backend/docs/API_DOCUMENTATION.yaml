@@ -3686,9 +3686,10 @@ paths:
       summary: List your API keys
       description: >-
         Your keys, newest first: everything but the key itself and its hash,
-        which is all that is stored. With `all=true`, an administrator gets
-        every account's, each with its `owner`, also while API keys are turned
-        off for the instance.
+        which is all that is stored. Your own list answers whether or not your
+        account still holds API keys, and while they are turned off for the
+        instance. With `all=true`, an administrator gets every account's, each
+        with its `owner`.
       operationId: listApiKeys
       security:
         - cookieAuth: []
@@ -3716,22 +3717,23 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           description: >-
-            API keys are turned off on this server, the account has not been
-            given them, `all=true` from someone who is not an administrator, or
-            the request was made with an API key.
+            `all=true` from someone who is not an administrator, or the request
+            was made with an API key.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Forbidden
-                message: API keys are not enabled for your account
+                message: Admin access required
     post:
       tags:
         - API Keys
       summary: Make an API key
       description: >-
-        Makes a key that acts as you. The key itself is in `key`, in this
+        Makes a key that acts as you, and writes a line to the activity log
+        with its name, first characters and permissions, as changing,
+        regenerating and revoking one do. The key itself is in `key`, in this
         answer only; only its SHA-256 hash is stored. An account holds at most
         50 keys. Asks for the account's current password, since a key keeps
         working after the session ends.
@@ -3805,7 +3807,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: As for listing.
+          description: >-
+            API keys are turned off on this server (`API keys are turned off
+            on this server`), the account has not been given them (`API keys
+            are not enabled for your account`), or the request was made with
+            an API key.
           content:
             application/json:
               schema:
@@ -3860,7 +3866,11 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: As for listing.
+          description: >-
+            API keys are turned off on this server (`API keys are turned off
+            on this server`), the account has not been given them (`API keys
+            are not enabled for your account`), or the request was made with
+            an API key.
           content:
             application/json:
               schema:
@@ -3947,7 +3957,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: As for listing.
+          description: >-
+            API keys are turned off on this server (`API keys are turned off
+            on this server`), the account has not been given them (`API keys
+            are not enabled for your account`), or the request was made with
+            an API key.
           content:
             application/json:
               schema:
@@ -3964,9 +3978,9 @@ paths:
       summary: Revoke an API key
       description: >-
         Revokes one of your keys at once, also while API keys are turned off
-        for the instance. An administrator may revoke anyone's, even one whose
-        owner has since lost API keys; revoking another account's is written
-        to the admins' activity log as a WARNING.
+        for the instance and after your account has lost API keys. An
+        administrator may revoke anyone's; revoking another account's is
+        written to the admins' activity log as a WARNING.
       operationId: deleteApiKey
       security:
         - cookieAuth: []
@@ -3983,7 +3997,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: As for listing, for someone who is not an administrator.
+          description: The request was made with an API key.
           content:
             application/json:
               schema:
@@ -4062,7 +4076,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: As for listing.
+          description: >-
+            API keys are turned off on this server (`API keys are turned off
+            on this server`), the account has not been given them (`API keys
+            are not enabled for your account`), or the request was made with
+            an API key.
           content:
             application/json:
               schema:

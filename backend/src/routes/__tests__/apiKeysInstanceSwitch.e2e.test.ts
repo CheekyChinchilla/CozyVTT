@@ -58,8 +58,10 @@ it('refuses every key and every key route while off, tells the pages, and lets k
   const refused = await request(app).get('/api/campaigns').set('X-API-Key', key);
   expect(refused.status).toBe(403);
   expect(refused.body.message).toBe('API keys are turned off on this server');
-  expect((await admin.get('/api/api-keys')).status).toBe(403);
-  expect((await admin.post('/api/api-keys').send({ name: 'x' })).status).toBe(403);
+  expect((await admin.get('/api/api-keys/permissions')).status).toBe(403);
+  expect((await admin.post('/api/api-keys').send({ name: 'x', currentPassword: PASSWORD })).status).toBe(403);
+  // Listing one's own keys still answers, to find one to revoke.
+  expect((await admin.get('/api/api-keys')).status).toBe(200);
   expect((await admin.get('/api/auth/me')).body.user.apiKeysAllowed).toBe(false);
   expect((await admin.get('/api/admin/settings')).body.settings.apiKeysEnabled).toBe(false);
 

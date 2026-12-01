@@ -233,6 +233,26 @@ describe('ApiKeysSection', () => {
     expect(await screen.findByRole('button', { name: 'Regenerate Discord bot' })).toBeDisabled();
   });
 
+  it('shows an account that can no longer use keys the ones it holds, to revoke, and nothing when it holds none', async () => {
+    deleteApiKey.mockResolvedValue(undefined);
+    const { container, unmount } = render(<ApiKeysSection canMake={false} />);
+    expect(await screen.findByText(/Your account can no longer use API keys/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New key' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit Discord bot' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Regenerate Discord bot' })).not.toBeInTheDocument();
+    expect(listApiKeyPermissions).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke Discord bot' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+    await waitFor(() => expect(deleteApiKey).toHaveBeenCalledWith('k1'));
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+    unmount();
+
+    listApiKeys.mockResolvedValue({ apiKeys: [] });
+    const none = render(<ApiKeysSection canMake={false} />);
+    await waitFor(() => expect(listApiKeys).toHaveBeenCalledTimes(2));
+    expect(none.container).toBeEmptyDOMElement();
+  });
+
   it('revokes a key after asking', async () => {
     deleteApiKey.mockResolvedValue(undefined);
     render(<ApiKeysSection />);
