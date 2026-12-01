@@ -33,7 +33,7 @@
 
 import express, { type Express, type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
 import crypto from 'crypto';
-import type { Session, SessionData } from 'express-session';
+import session, { type Session, type SessionData } from 'express-session';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { addressKey, failureLimiter } from './failureLimiter';
@@ -93,7 +93,8 @@ function refuseKey(req: Request, res: Response, message: string): void {
 /**
  * The session a key request carries: the owner, signed in now, never stored.
  * Its methods do nothing a stored session would; regenerating one, which only
- * a sign-in does, fails.
+ * a sign-in does, fails. It has a cookie object as a stored session does, so
+ * a handler that reads `req.session.cookie` works; nothing sends it.
  */
 function keySession(owner: { id: string; platformRole: SessionData['platformRole']; mustChangePassword: boolean }): Session & Partial<SessionData> {
   const keyed = {
@@ -102,6 +103,7 @@ function keySession(owner: { id: string; platformRole: SessionData['platformRole
     mustChangePassword: owner.mustChangePassword,
     signedInAt: Date.now(),
     id: '',
+    cookie: new session.Cookie(),
     regenerate(callback: (err: unknown) => void) {
       callback(new Error('An API key request has no session to regenerate'));
       return keyed;

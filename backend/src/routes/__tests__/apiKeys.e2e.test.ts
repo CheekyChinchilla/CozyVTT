@@ -12,7 +12,8 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, cleanupCampaigns, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { hashApiKey } from '../../services/apiKeys';
-import { KEY_ROUTE_REFUSED, SESSION_ONLY_MESSAGE } from '../../middleware/apiKeys';
+import { KEY_ROUTE_REFUSED, SESSION_ONLY_MESSAGE, authenticateApiKey } from '../../middleware/apiKeys';
+import type { NextFunction, Request, Response } from 'express';
 
 const app = createTestApp();
 
@@ -341,6 +342,17 @@ describe('calling the API with a key', () => {
     const renamed = await request(app).put(`/api/users/${user.id}`).set(withKey(profile.key)).send({ displayName: 'Renamed by key' });
     expect(renamed.status).toBe(200);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).displayName).toBe('Renamed by key');
+  });
+
+  it('gives the request a session with a cookie object, as a stored one has, and stores nothing', async () => {
+    const { agent } = await account({ apiKeysEnabled: true });
+    const { key } = await makeKey(agent, { campaigns: 'read' });
+    const req = { headers: { 'x-api-key': key } } as unknown as Request;
+    const next = jest.fn() as unknown as NextFunction;
+    await authenticateApiKey(req, {} as Response, next);
+    expect(next).toHaveBeenCalledWith();
+    expect(req.session.cookie).toBeDefined();
+    expect(req.session.cookie.maxAge).toBeFalsy();
   });
 
   it('never loads, keeps or sets a session', async () => {
