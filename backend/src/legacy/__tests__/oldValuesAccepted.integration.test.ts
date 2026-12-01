@@ -3,7 +3,7 @@
  * browser tab opened before the upgrade or a script made for one, and
  * answers with the new: a chat message's type, and a drawing's audience in
  * an add and a preview. A hand-over of the GM's seat is sent under the
- * event's new name alone, with the new fields and the old.
+ * event's new name and fields alone.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -106,7 +106,7 @@ it('shows the GM\'s other pages, and no player, a preview for the GM alone sent 
   }
 });
 
-it('sends a hand-over of the GM\'s seat under the event\'s new name alone, with both sets of fields', async () => {
+it('sends a hand-over of the GM\'s seat under the event\'s new name and fields alone', async () => {
   const player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
   try {
     const asNew = waitForEvent<Record<string, unknown>>(player, 'campaign.gm.transferred');
@@ -114,7 +114,7 @@ it('sends a hand-over of the GM\'s seat under the event\'s new name alone, with 
 
     expect((await gmRest.put(`/api/campaigns/${campaignId}/gm`).send({ userId: playerId })).status).toBe(200);
 
-    expect(await asNew).toEqual({ campaignId, previousGmId: gmId, newGmId: playerId, previousDmId: gmId, newDmId: playerId });
+    expect(await asNew).toEqual({ campaignId, previousGmId: gmId, newGmId: playerId });
     await noOld;
   } finally {
     player.disconnect();

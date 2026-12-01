@@ -107,7 +107,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 ### Removed
 
-- **The GM's hand-over and a pending invitation's GM are no longer also sent under the names versions before 1.7.0 used.** A script or tool made for 1.6.0 or earlier that reads them needs the new names, which 1.7.0 already sent beside the old. See [API changes in Unreleased](docs/api-changes/unreleased.md).
+- **The GM's hand-over and a pending invitation's GM are no longer sent with the names versions before 1.7.0 used, for the event or for its fields.** A script or tool made for 1.6.0 or earlier that reads them needs the new names, which 1.7.0 already sent beside the old. See [API changes in Unreleased](docs/api-changes/unreleased.md).
 
 ### Fixed
 

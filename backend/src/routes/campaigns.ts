@@ -1354,14 +1354,10 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
       }
       await applyRoleToLiveSockets(incomingId, campaignId, 'GM');
 
-      // Carries the fields versions before 1.7.0 read as well, so a script
-      // made for one still reads who holds the seat.
       const transferred = {
         campaignId,
         previousGmId: outgoing?.userId ?? null,
         newGmId: incomingId,
-        previousDmId: outgoing?.userId ?? null,
-        newDmId: incomingId,
       };
       broadcastToCampaign(campaignId, 'campaign.gm.transferred', transferred);
       await followNewRoles(campaignId, [...steppedDown, incomingId]);

@@ -112,14 +112,6 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
 
 ### Polish / tech debt
 
-- **Stop sending the GM's hand-over's old fields.** `campaign.gm.transferred`
-  carries `previousDmId` and `newDmId` beside `previousGmId` and `newGmId`,
-  for scripts made for a version before 1.7.0. A later release drops the two
-  old fields, with an API note; 1.8.0 dropped the old event name
-  `campaign.dm.transferred` and the invitation's `dm`. Old values sent to the
-  server stay accepted for good, the `PUT /api/campaigns/:campaignId/dm` path
-  among them.
-
 - **Player fog as a cached raster.** A player's fog is drawn on the overlay
   layer (so walls, doors and glows sit under it), one filled rectangle per
   unrevealed cell, and the overlay repaints on every mouse move. On a very

@@ -121,11 +121,11 @@ info:
     each system's earlier value, and `DM`, and reads them as the new ones,
     though the enums below list only the new values; answers carry the new
     values. The GM's hand-over still answers at its old path,
-    `PUT /api/campaigns/{campaignId}/dm`, and its event,
-    `campaign.gm.transferred`, carries `previousDmId` and `newDmId` beside
-    `previousGmId` and `newGmId`. 1.7.0 also sent that event as
-    `campaign.dm.transferred` and named a pending invitation's GM as `dm`
-    beside `gm`; 1.8.0 sends neither.
+    `PUT /api/campaigns/{campaignId}/dm`. Its event, `campaign.gm.transferred`,
+    carries `previousGmId` and `newGmId`. 1.7.0 also sent that event as
+    `campaign.dm.transferred`, both with `previousDmId` and `newDmId`, and
+    named a pending invitation's GM as `dm` beside `gm`; 1.8.0 sends none of
+    those.
 
     ## Rate Limiting
     The HTTP limits are counted per client address as the backend sees it: the

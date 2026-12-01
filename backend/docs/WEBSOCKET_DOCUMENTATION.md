@@ -105,10 +105,10 @@ Five things people expect on the socket are not there:
 - **Handing the GM's seat to another member** is a REST call
   (`PUT /api/campaigns/{campaignId}/gm`, also answered at `.../dm`, the path
   versions before 1.7.0 gave it). The campaign is then sent
-  `campaign.gm.transferred` with `campaignId`, `previousGmId` and `newGmId`,
-  and with the same two ids as `previousDmId` and `newDmId`, the fields
-  versions before 1.7.0 read. 1.7.0 also sent the payload as
-  `campaign.dm.transferred`; 1.8.0 no longer does.
+  `campaign.gm.transferred` with `campaignId`, `previousGmId` and `newGmId`.
+  1.7.0 also sent the payload as `campaign.dm.transferred`, and both with
+  `previousDmId` and `newDmId`; 1.8.0 sends neither the old name nor the old
+  fields.
 
 ### Architecture
 

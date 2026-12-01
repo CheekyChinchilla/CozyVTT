@@ -7,8 +7,8 @@
  * 1.8.0) and in the code that reads or writes them, and the
  * old ones nowhere in either package but the two copies of the alias table
  * that read them as the new (legacy/gameSystemAliases.ts), which must take
- * each one. The route older versions named for the role is still taken, and
- * the hand-over event still carries the two fields they read.
+ * each one. The route older versions named for the role is still taken;
+ * nothing the server sends carries an older version's name for it.
  *
  * A source file, type, function or variable may be renamed freely. What a
  * database row, a campaign archive, a character file, a browser's storage or
@@ -134,16 +134,6 @@ const KEPT: Kept[] = [
   { name: 'cozyvtt-paint-drafts', pkg: 'frontend', written: /'cozyvtt-paint-drafts'/ },
 ];
 
-/**
- * The fields versions before 1.7.0 read in the GM's hand-over, still sent
- * beside the new ones so a script made for one keeps working. 1.8.0 stopped
- * sending the old event name and the invitation's `dm`.
- */
-const OLD_FIELDS_STILL_SENT: Kept[] = [
-  { name: 'previousDmId', pkg: 'backend', written: /^\s+previousDmId: outgoing\?\.userId \?\? null,$/m },
-  { name: 'newDmId', pkg: 'backend', written: /^\s+newDmId: incomingId,$/m },
-];
-
 describe('the names stored data and the wire use', () => {
   it.each(ENUMS)('the database enum $enumName holds $expected', ({ values, expected }) => {
     expect([...values]).toEqual([...expected]);
@@ -156,10 +146,6 @@ describe('the names stored data and the wire use', () => {
   });
 
   it.each(KEPT)('$name is written as $written in the $pkg code', ({ pkg, written }) => {
-    expect(filesWriting(pkg, written)).not.toEqual([]);
-  });
-
-  it.each(OLD_FIELDS_STILL_SENT)('$name, as older versions sent it, is still written as $written in the $pkg code', ({ pkg, written }) => {
     expect(filesWriting(pkg, written)).not.toEqual([]);
   });
 
