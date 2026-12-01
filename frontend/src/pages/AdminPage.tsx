@@ -191,11 +191,20 @@ export default function AdminPage() {
   // The open tab stays in view in a row of tabs scrolled sideways, however
   // it was opened (Assets also opens from a link in Delete User).
   const tabStripRef = useRef<HTMLDivElement>(null);
+  // Set by a control in one tab that opens another (Open Backups): the
+  // control goes with the tab it was in, so focus moves to the tab opened.
+  const focusOpenedTab = useRef(false);
   useEffect(() => {
     const strip = tabStripRef.current;
     const tab = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     if (strip && tab) keepInStrip(strip, tab);
+    if (tab && focusOpenedTab.current) tab.focus();
+    focusOpenedTab.current = false;
   }, [activeTab]);
+  const openTabFromPanel = useCallback((tab: Tab) => {
+    focusOpenedTab.current = true;
+    setActiveTab(tab);
+  }, []);
 
   // Which ends of the row have tabs past them, as it scrolls or resizes.
   const { ref: tabStripCue, more: tabStripMore } = useScrollMore(tabStripRef);
@@ -2468,7 +2477,7 @@ export default function AdminPage() {
         {activeTab === 'gameSystems' && (
           <div role="tabpanel" id="tabpanel-gameSystems" aria-labelledby="tab-gameSystems">
             <Suspense fallback={<div className="flex items-center justify-center py-12"><Loader2 className="w-6 h-6 text-brand-ink animate-spin" aria-label="Loading" /></div>}>
-              <GameSystemsTab onOpenBackups={() => setActiveTab('backups')} />
+              <GameSystemsTab onOpenBackups={() => openTabFromPanel('backups')} />
             </Suspense>
           </div>
         )}
