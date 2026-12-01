@@ -23,10 +23,18 @@ const permissions = z.record(z.string(), z.unknown(), { error: 'permissions must
 /** An instant with its offset (`2027-01-01T00:00:00Z`), or null for never. */
 const expiresAt = z.iso.datetime({ offset: true, error: 'expiresAt must be a date and time, or null' }).nullable();
 
+/**
+ * The account's password, which making a key, giving one a new secret, or
+ * widening what one reaches or how long it lasts asks for (routes/apiKeys.ts).
+ * Taken as it is sent, as every password is.
+ */
+const currentPassword = z.string({ error: 'currentPassword must be text' }).optional();
+
 export const createApiKeySchema = z.object({
   name,
   permissions: permissions.default({}),
   expiresAt: expiresAt.default(null),
+  currentPassword,
 });
 
 /** Every field may be left out; `expiresAt: null` makes a key never expire. */
@@ -34,4 +42,7 @@ export const updateApiKeySchema = z.object({
   name: name.optional(),
   permissions: permissions.optional(),
   expiresAt: expiresAt.optional(),
+  currentPassword,
 });
+
+export const regenerateApiKeySchema = z.object({ currentPassword });

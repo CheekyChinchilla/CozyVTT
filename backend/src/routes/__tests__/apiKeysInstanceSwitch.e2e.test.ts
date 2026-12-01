@@ -38,7 +38,7 @@ beforeAll(async () => {
   });
   admin = request.agent(app);
   expect((await admin.post('/api/auth/login').send({ email: user.email, password: PASSWORD })).status).toBe(200);
-  const made = await admin.post('/api/api-keys').send({ name: 'Switch', permissions: { campaigns: 'read' } });
+  const made = await admin.post('/api/api-keys').send({ name: 'Switch', permissions: { campaigns: 'read' }, currentPassword: PASSWORD });
   expect(made.status).toBe(201);
   key = made.body.key;
 });
@@ -69,8 +69,8 @@ it('refuses every key and every key route while off, tells the pages, and lets k
 });
 
 it('still lets an administrator find and revoke a key while keys are off, and the owner revoke their own', async () => {
-  const leaked = await admin.post('/api/api-keys').send({ name: 'Leaked' });
-  const own = await admin.post('/api/api-keys').send({ name: 'Own' });
+  const leaked = await admin.post('/api/api-keys').send({ name: 'Leaked', currentPassword: PASSWORD });
+  const own = await admin.post('/api/api-keys').send({ name: 'Own', currentPassword: PASSWORD });
   expect((await admin.put('/api/admin/settings').send({ apiKeysEnabled: false })).status).toBe(200);
   try {
     const all = await admin.get('/api/api-keys?all=true');
@@ -93,7 +93,7 @@ it('writes turning keys off to the activity log', async () => {
 });
 
 it('refuses a key saving the settings at all, the switch and the sign-in settings among them', async () => {
-  const made = await admin.post('/api/api-keys').send({ name: 'Settings', permissions: { 'admin-settings': 'read' } });
+  const made = await admin.post('/api/api-keys').send({ name: 'Settings', permissions: { 'admin-settings': 'read' }, currentPassword: PASSWORD });
   expect(made.status).toBe(201);
   const withKey = { 'X-API-Key': made.body.key as string };
   expect((await request(app).get('/api/admin/settings').set(withKey)).status).toBe(200);

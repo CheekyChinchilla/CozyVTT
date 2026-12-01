@@ -95,11 +95,14 @@ describe('ApiKeysSection', () => {
 
     fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: '  Importer ' } });
     fireEvent.click(within(within(dialog).getByRole('radiogroup', { name: 'Maps' })).getByRole('radio', { name: 'Read & write' }));
+    // Making a key asks for the password first.
+    expect(within(dialog).getByRole('button', { name: 'Create key' })).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'my password' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create key' }));
 
     await waitFor(() => expect(createApiKey).toHaveBeenCalled());
     const sent = createApiKey.mock.calls[0][0];
-    expect(sent).toMatchObject({ name: 'Importer', permissions: { maps: 'write' } });
+    expect(sent).toMatchObject({ name: 'Importer', permissions: { maps: 'write' }, currentPassword: 'my password' });
     const days = (new Date(sent.expiresAt).getTime() - Date.now()) / 86400000;
     expect(days).toBeGreaterThan(89.9);
     expect(days).toBeLessThan(90.1);
@@ -124,11 +127,53 @@ describe('ApiKeysSection', () => {
     regenerateApiKey.mockResolvedValue({ apiKey: KEY, key: 'cozy_replaced' });
     render(<ApiKeysSection />);
     fireEvent.click(await screen.findByRole('button', { name: 'Regenerate Discord bot' }));
+    fireEvent.change(await screen.findByLabelText('Current password'), { target: { value: 'my password' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
     const reveal = await screen.findByRole('dialog', { name: 'Your new key' });
+    expect(regenerateApiKey).toHaveBeenCalledWith('k1', 'my password');
     expect(within(reveal).getByText(/the key it replaces has stopped working/)).toBeInTheDocument();
     fireEvent.click(within(reveal).getByRole('button', { name: 'Copy' }));
     expect(await within(reveal).findByText(/Copy failed/)).toBeInTheDocument();
+  });
+
+  it('asks for the password to regenerate, and keeps the question open after a wrong one', async () => {
+    regenerateApiKey.mockRejectedValueOnce({ response: { status: 401, data: { message: 'Current password is incorrect' } } });
+    regenerateApiKey.mockResolvedValueOnce({ apiKey: KEY, key: 'cozy_replaced' });
+    render(<ApiKeysSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Regenerate Discord bot' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Regenerate this key?' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Regenerate' }));
+    expect(await within(confirm).findByRole('alert')).toHaveTextContent('Enter your current password');
+    expect(regenerateApiKey).not.toHaveBeenCalled();
+
+    fireEvent.change(within(confirm).getByLabelText('Current password'), { target: { value: 'wrong' } });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Regenerate' }));
+    expect(await within(confirm).findByText('Current password is incorrect')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Regenerate this key?' })).toBeInTheDocument();
+
+    fireEvent.change(within(confirm).getByLabelText('Current password'), { target: { value: 'right' } });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Regenerate' }));
+    expect(await screen.findByRole('dialog', { name: 'Your new key' })).toBeInTheDocument();
+    expect(regenerateApiKey).toHaveBeenLastCalledWith('k1', 'right');
+  });
+
+  it('sends the password with a change only when one was typed', async () => {
+    updateApiKey.mockResolvedValue({ apiKey: KEY });
+    render(<ApiKeysSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Discord bot' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Edit API key' });
+    expect(within(dialog).getByText(/Needed to give this key more access or a later expiry/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateApiKey).toHaveBeenCalledTimes(1));
+    expect(updateApiKey.mock.calls[0][1]).not.toHaveProperty('currentPassword');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Discord bot' }));
+    dialog = await screen.findByRole('dialog', { name: 'Edit API key' });
+    fireEvent.click(within(within(dialog).getByRole('radiogroup', { name: 'Maps' })).getByRole('radio', { name: 'Read' }));
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'my password' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateApiKey).toHaveBeenCalledTimes(2));
+    expect(updateApiKey.mock.calls[1][1]).toMatchObject({ permissions: { campaigns: 'read', maps: 'read' }, currentPassword: 'my password' });
   });
 
   it('shows the levels under "Everything" as given, and lets a permission rise above it', async () => {

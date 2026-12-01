@@ -38,6 +38,9 @@ export const PASSWORD_FIELDS: Readonly<Record<string, readonly string[]>> = {
   'POST /api/auth/mfa/disable': ['password'],
   'POST /api/auth/mfa/backup-codes': ['password'],
   'PUT /api/users/:id': ['currentPassword'],
+  'POST /api/api-keys': ['currentPassword'],
+  'PATCH /api/api-keys/:id': ['currentPassword'],
+  'POST /api/api-keys/:id/regenerate': ['currentPassword'],
 };
 
 /**

@@ -92,7 +92,9 @@ info:
     `DELETE /api/auth/account` and `POST /api/auth/mfa/setup`, `mfa/disable`
     and `mfa/backup-codes`; the `newPassword` of `POST /api/auth/reset-password`;
     the `currentPassword` and `newPassword` of `POST /api/auth/change-password`;
-    and the `currentPassword` of `PUT /api/users/{id}`. Each only as text at
+    and the `currentPassword` of `PUT /api/users/{id}`, `POST /api/api-keys`,
+    `PATCH /api/api-keys/{id}` and `POST /api/api-keys/{id}/regenerate`.
+    Each only as text at
     the top of its own route's body; anything else in the same body is
     checked.
 
@@ -3731,7 +3733,8 @@ paths:
       description: >-
         Makes a key that acts as you. The key itself is in `key`, in this
         answer only; only its SHA-256 hash is stored. An account holds at most
-        50 keys.
+        50 keys. Asks for the account's current password, since a key keeps
+        working after the session ends.
       operationId: createApiKey
       security:
         - cookieAuth: []
@@ -3741,7 +3744,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name]
+              required: [name, currentPassword]
               properties:
                 name:
                   type: string
@@ -3755,6 +3758,9 @@ paths:
                   format: date-time
                   nullable: true
                   description: In the future, with its offset; null or left out for a key that never expires.
+                currentPassword:
+                  type: string
+                  description: The account's password. Left out, 400 `Enter your current password to make an API key`.
       responses:
         '201':
           description: The key, shown once
@@ -3767,6 +3773,7 @@ paths:
             A blank or long name, an expiry not in the future, an unknown
             permission, or a permission or level the account is not offered
             (see `GET /api/api-keys/permissions`); nothing is lowered quietly.
+            Also no `currentPassword`.
           content:
             application/json:
               schema:
@@ -3775,7 +3782,28 @@ paths:
                 error: Validation Error
                 message: Level "write" is not available for admin-overview
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: >-
+            Not signed in, or `currentPassword` is wrong (`Current password is
+            incorrect`), which counts against the account's 10 wrong passwords
+            in 15 minutes, shared with the password change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: >-
+            The account has given 10 wrong passwords in 15 minutes (`Too many
+            wrong passwords, please try again later`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The server is too busy to check the password; try again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '403':
           description: As for listing.
           content:
@@ -3845,7 +3873,10 @@ paths:
       description: >-
         Every field may be left out. An `expiresAt` left out stays as it is;
         null makes the key never expire. Someone else's key answers 404, an
-        administrator's request included.
+        administrator's request included. A change that raises any
+        permission's level, the `*` floor, or the expiry (a later date, or
+        null) needs `currentPassword`, decided on the whole change before any
+        of it is stored; renaming, lowering and an earlier expiry do not.
       operationId: updateApiKey
       security:
         - cookieAuth: []
@@ -3873,6 +3904,9 @@ paths:
                   type: string
                   format: date-time
                   nullable: true
+                currentPassword:
+                  type: string
+                  description: Needed for a change that widens the key; left out then, 400 `Enter your current password to widen an API key`.
       responses:
         '200':
           description: The key as changed
@@ -3890,7 +3924,28 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: >-
+            Not signed in, or `currentPassword` is wrong (`Current password is
+            incorrect`), which counts against the account's 10 wrong passwords
+            in 15 minutes, shared with the password change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: >-
+            The account has given 10 wrong passwords in 15 minutes (`Too many
+            wrong passwords, please try again later`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The server is too busy to check the password; try again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '403':
           description: As for listing.
           content:
@@ -3948,7 +4003,7 @@ paths:
         A new key with the same name and permissions, in `key`, in this answer
         only. The old one stops working at once. Someone else's key answers
         404, an administrator's request included, and an expired key 400:
-        give it a new expiry first.
+        give it a new expiry first. Asks for the account's current password.
       operationId: regenerateApiKey
       security:
         - cookieAuth: []
@@ -3959,6 +4014,17 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword]
+              properties:
+                currentPassword:
+                  type: string
+                  description: The account's password. Left out, 400 `Enter your current password to regenerate an API key`.
       responses:
         '200':
           description: The new key, shown once
@@ -3966,8 +4032,35 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiKeyWithSecret'
+        '400':
+          description: The key has expired, or no `currentPassword`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: >-
+            Not signed in, or `currentPassword` is wrong (`Current password is
+            incorrect`), which counts against the account's 10 wrong passwords
+            in 15 minutes, shared with the password change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: >-
+            The account has given 10 wrong passwords in 15 minutes (`Too many
+            wrong passwords, please try again later`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The server is too busy to check the password; try again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '403':
           description: As for listing.
           content:

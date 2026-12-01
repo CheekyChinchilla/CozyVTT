@@ -9,6 +9,8 @@
 // below it are shown but cannot be picked. A key holding a permission the
 // account is no longer offered (an administrator since demoted) loses it on
 // save, and the editor says so, since the server refuses to store it.
+// Making a key asks for the account's password, and so does a change that
+// gives one more access or a later expiry: a key outlives the session.
 // ============================================
 
 import { useId, useState } from 'react';
@@ -33,6 +35,8 @@ export interface ApiKeyDraft {
   name: string;
   permissions: Record<string, string>;
   expiry: ExpiryChoice;
+  /** The account's password; empty when left blank while editing. */
+  currentPassword: string;
 }
 
 interface ApiKeyEditorProps {
@@ -97,6 +101,9 @@ function LevelPicker({
 export default function ApiKeyEditor({ open, editing, permissions, saving, error, onSave, onClose }: ApiKeyEditorProps) {
   const nameId = useId();
   const expiryId = useId();
+  const passwordId = useId();
+  const passwordHintId = useId();
+  const [currentPassword, setCurrentPassword] = useState('');
   const [name, setName] = useState(editing?.name ?? '');
   const offeredIds = new Set([ALL_PERMISSIONS, ...permissions.map((p) => p.id)]);
   const held = Object.entries(editing?.permissions ?? {});
@@ -123,8 +130,8 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!trimmed || saving) return;
-    onSave({ name: trimmed, permissions: granted, expiry });
+    if (!trimmed || saving || (!editing && !currentPassword)) return;
+    onSave({ name: trimmed, permissions: granted, expiry, currentPassword });
   };
 
   return (
@@ -140,7 +147,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
           <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" form={`${nameId}-form`} disabled={saving || !trimmed} className="flex items-center gap-2">
+          <Button type="submit" form={`${nameId}-form`} disabled={saving || !trimmed || (!editing && !currentPassword)} className="flex items-center gap-2">
             {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
             {editing ? 'Save changes' : 'Create key'}
           </Button>
@@ -253,6 +260,27 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
             <p className="text-xs text-accent-ink">With no permissions the key can reach nothing yet.</p>
           )}
         </fieldset>
+
+        <div>
+          <label htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">
+            Current password
+          </label>
+          <input
+            id={passwordId}
+            type="password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            autoComplete="current-password"
+            aria-describedby={passwordHintId}
+            className="input-cozy w-full text-sm sm:w-72"
+            disabled={saving}
+          />
+          <p id={passwordHintId} className="text-xs text-warm-gray mt-1">
+            {editing
+              ? 'Needed to give this key more access or a later expiry. A new name, less access or an earlier expiry does not need it.'
+              : 'A key keeps working after you sign out, so making one asks for your password.'}
+          </p>
+        </div>
       </form>
     </Modal>
   );

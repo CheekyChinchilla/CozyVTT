@@ -14,6 +14,13 @@
  * No key can reach these routes: services/apiKeyPermissions.ts excludes them,
  * and `signedInSessionOnly` below refuses a key request as well, so a key can
  * never make or widen keys even if that exclusion were edited away.
+ *
+ * A key outlives the session that made it: signing out, a password change and
+ * ending other sessions leave it working. So making one, giving one a new
+ * secret, and raising what one reaches or how long it lasts ask for the
+ * account's current password, held to the same allowance of wrong passwords
+ * as the password change (passwordCheckLimiter). Renaming, narrowing,
+ * shortening and revoking do not.
  */
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -21,6 +28,9 @@ import type { Express } from 'express';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { requireAuth } from '../middleware/auth';
+import { asksForPassword, passwordCheckLimiter } from '../middleware/authLimiters';
+import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
+import { answeredBusy, verifyPassword } from '../services/auth';
 import { apiKeyRouteList } from '../middleware/apiKeys';
 import {
   accountMayHoldKeys,
@@ -28,16 +38,21 @@ import {
   isExpired,
   issueApiKey,
   serializeApiKey,
+  storedPermissions,
 } from '../services/apiKeys';
 import {
+  ALL_PERMISSIONS,
   PERMISSIONS,
   PERMISSION_IDS,
   availableLevels,
+  grantedLevel,
+  isLevel,
   normalizePermissions,
   type KeyPermissions,
+  type Level,
 } from '../services/apiKeyPermissions';
 import { writeAdminLog } from '../services/systemLog';
-import { createApiKeySchema, updateApiKeySchema, MAX_API_KEYS_PER_ACCOUNT } from '../validators/apiKeys';
+import { createApiKeySchema, regenerateApiKeySchema, updateApiKeySchema, MAX_API_KEYS_PER_ACCOUNT } from '../validators/apiKeys';
 
 const router = Router();
 
@@ -122,6 +137,58 @@ function futureExpiry(value: string | null, res: Response): Date | null | false 
   return at;
 }
 
+/** Held on each route that may check a password: the per-address hashing cap and the wrong-password allowance. */
+const passwordChecked = [hashingPerAddressWhen(asksForPassword), passwordCheckLimiter] as const;
+
+/**
+ * Whether `password` is the account's current one; otherwise answered (400
+ * when missing, 401 when wrong, which counts against passwordCheckLimiter,
+ * 503 when the server is too busy to check) and false.
+ */
+async function confirmedPassword(req: Request, res: Response, account: Account, password: string | undefined, action: string): Promise<boolean> {
+  if (typeof password !== 'string' || password === '') {
+    validationError(res, `Enter your current password to ${action}`);
+    return false;
+  }
+  const row = await prisma.user.findUnique({ where: { id: account.id }, select: { passwordHash: true } });
+  try {
+    if (row && (await verifyPassword(row.passwordHash, password))) return true;
+  } catch (error) {
+    if (answeredBusy(res, error)) return false;
+    throw error;
+  }
+  passwordCheckLimiter.recordFailure(req);
+  res.status(401).json({ error: 'Authentication Failed', message: 'Current password is incorrect' });
+  return false;
+}
+
+const RANK: Record<Level, number> = { none: 0, read: 1, write: 2 };
+
+/**
+ * Whether a change lets a key reach more: a higher level for any permission,
+ * the "*" floor counted, a higher floor itself (which also reaches areas
+ * added later), or an expiry later than the stored one or none at all.
+ */
+function widens(
+  stored: { permissions: KeyPermissions; expiresAt: Date | null },
+  next: { permissions?: KeyPermissions; expiresAt?: Date | null }
+): boolean {
+  if (next.permissions !== undefined) {
+    const floor = (perms: KeyPermissions): Level => {
+      const value = perms[ALL_PERMISSIONS];
+      return isLevel(value) ? value : 'none';
+    };
+    if (RANK[floor(next.permissions)] > RANK[floor(stored.permissions)]) return true;
+    for (const id of PERMISSION_IDS) {
+      if (RANK[grantedLevel(next.permissions, id)] > RANK[grantedLevel(stored.permissions, id)]) return true;
+    }
+  }
+  if (next.expiresAt !== undefined && stored.expiresAt !== null) {
+    if (next.expiresAt === null || next.expiresAt.getTime() > stored.expiresAt.getTime()) return true;
+  }
+  return false;
+}
+
 function checkedPermissions(raw: unknown, req: Request, res: Response, account: Account): KeyPermissions | null {
   try {
     return normalizePermissions(raw, offeredLevels(req, account));
@@ -187,7 +254,7 @@ router.get('/permissions', async (req: Request, res: Response) => {
  * Make a key that acts as you. Answers the key itself once, in `key`; only its
  * hash is kept.
  */
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
   try {
     const account = await keyHolder(req, res);
     if (!account) return;
@@ -197,6 +264,7 @@ router.post('/', async (req: Request, res: Response) => {
     if (!permissions) return;
     const expiresAt = futureExpiry(parsed.data.expiresAt, res);
     if (expiresAt === false) return;
+    if (!(await confirmedPassword(req, res, account, parsed.data.currentPassword, 'make an API key'))) return;
     if ((await prisma.apiKey.count({ where: { userId: account.id } })) >= MAX_API_KEYS_PER_ACCOUNT) {
       return res.status(409).json({
         error: 'Conflict',
@@ -217,9 +285,11 @@ router.post('/', async (req: Request, res: Response) => {
 /**
  * PATCH /api/api-keys/:id
  * Rename one of your keys, or change its permissions or expiry. An expiry left
- * out stays as it is; null makes the key never expire.
+ * out stays as it is; null makes the key never expire. A change that lets the
+ * key reach more or last longer asks for the current password, decided on the
+ * whole change before any of it is stored.
  */
-router.patch('/:id', async (req: Request<{ id: string }>, res: Response) => {
+router.patch('/:id', ...passwordChecked, async (req: Request<{ id: string }>, res: Response) => {
   try {
     const account = await keyHolder(req, res);
     if (!account) return;
@@ -239,6 +309,8 @@ router.patch('/:id', async (req: Request<{ id: string }>, res: Response) => {
       if (expiresAt === false) return;
       data.expiresAt = expiresAt;
     }
+    const stored = { permissions: storedPermissions(row.permissions), expiresAt: row.expiresAt };
+    if (widens(stored, data) && !(await confirmedPassword(req, res, account, parsed.data.currentPassword, 'widen an API key'))) return;
     const updated = await prisma.apiKey.update({ where: { id: row.id }, data });
     return res.json({ apiKey: serializeApiKey(updated) });
   } catch (error) {
@@ -252,16 +324,19 @@ router.patch('/:id', async (req: Request<{ id: string }>, res: Response) => {
  * A new secret for one of your keys, with the same name and permissions. The
  * old one stops working at once.
  */
-router.post('/:id/regenerate', async (req: Request<{ id: string }>, res: Response) => {
+router.post('/:id/regenerate', ...passwordChecked, async (req: Request<{ id: string }>, res: Response) => {
   try {
     const account = await keyHolder(req, res);
     if (!account) return;
+    const parsed = regenerateApiKeySchema.safeParse(req.body ?? {});
+    if (!parsed.success) return validationError(res, parsed.error.issues[0]?.message ?? 'Invalid request');
     const row = await ownKey(req, res, account);
     if (!row) return;
     // A new secret for an expired key would not work either.
     if (isExpired(row.expiresAt)) {
       return validationError(res, 'This key has expired. Give it a new expiry before regenerating it.');
     }
+    if (!(await confirmedPassword(req, res, account, parsed.data.currentPassword, 'regenerate an API key'))) return;
     const { key, keyHash, prefix } = issueApiKey();
     const updated = await prisma.apiKey.update({ where: { id: row.id }, data: { keyHash, prefix, lastUsedAt: null } });
     return res.json({ apiKey: serializeApiKey(updated), key });

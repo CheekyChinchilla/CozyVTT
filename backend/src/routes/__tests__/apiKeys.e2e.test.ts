@@ -37,7 +37,7 @@ async function account(opts: { role?: 'ADMIN' | 'USER'; apiKeysEnabled?: boolean
 type Agent = Awaited<ReturnType<typeof login>>;
 
 async function makeKey(agent: Agent, permissions: Record<string, string>, extra: Record<string, unknown> = {}) {
-  const res = await agent.post('/api/api-keys').send({ name: 'Integration', permissions, ...extra });
+  const res = await agent.post('/api/api-keys').send({ name: 'Integration', permissions, currentPassword: TEST_PASSWORD, ...extra });
   expect(res.status).toBe(201);
   return { key: res.body.key as string, id: res.body.apiKey.id as string };
 }
@@ -94,7 +94,7 @@ describe('who may hold keys', () => {
 describe('making and managing keys', () => {
   it('answers the key once, keeps only its hash, and never lists it', async () => {
     const { agent, user } = await account({ apiKeysEnabled: true });
-    const res = await agent.post('/api/api-keys').send({ name: '  Foundry bridge  ', permissions: { maps: 'read' } });
+    const res = await agent.post('/api/api-keys').send({ name: '  Foundry bridge  ', permissions: { maps: 'read' }, currentPassword: TEST_PASSWORD });
     expect(res.status).toBe(201);
     expect(res.body.key).toMatch(/^cozy_/);
     expect(res.body.apiKey).toMatchObject({ name: 'Foundry bridge', prefix: res.body.key.slice(0, 12), permissions: { maps: 'read' } });
@@ -114,13 +114,13 @@ describe('making and managing keys', () => {
 
   it('refuses a blank or long name, and permissions or levels the account is not offered', async () => {
     const { agent } = await account({ apiKeysEnabled: true });
-    expect((await agent.post('/api/api-keys').send({ name: '   ' })).status).toBe(400);
-    expect((await agent.post('/api/api-keys').send({ name: 'x'.repeat(101) })).status).toBe(400);
+    expect((await agent.post('/api/api-keys').send({ name: '   ', currentPassword: TEST_PASSWORD })).status).toBe(400);
+    expect((await agent.post('/api/api-keys').send({ name: 'x'.repeat(101), currentPassword: TEST_PASSWORD })).status).toBe(400);
     for (const permissions of [{ wizardry: 'read' }, { 'admin-overview': 'read' }, { maps: 'admin' }, { '*': 'owner' }, ['maps']]) {
-      const res = await agent.post('/api/api-keys').send({ name: 'x', permissions });
+      const res = await agent.post('/api/api-keys').send({ name: 'x', permissions, currentPassword: TEST_PASSWORD });
       expect([JSON.stringify(permissions), res.status]).toEqual([JSON.stringify(permissions), 400]);
     }
-    expect((await agent.post('/api/api-keys').send({ name: 'x', permissions: { '*': 'write' } })).status).toBe(201);
+    expect((await agent.post('/api/api-keys').send({ name: 'x', permissions: { '*': 'write' }, currentPassword: TEST_PASSWORD })).status).toBe(201);
   });
 
   it('offers the administration permissions to administrators only, and Read alone where nothing writes', async () => {
@@ -137,8 +137,8 @@ describe('making and managing keys', () => {
 
   it('refuses an expiry in the past, keeps one left out of a change, and clears it with null', async () => {
     const { agent } = await account({ apiKeysEnabled: true });
-    expect((await agent.post('/api/api-keys').send({ name: 'x', expiresAt: '2001-01-01T00:00:00Z' })).status).toBe(400);
-    expect((await agent.post('/api/api-keys').send({ name: 'x', expiresAt: 'tomorrow' })).status).toBe(400);
+    expect((await agent.post('/api/api-keys').send({ name: 'x', expiresAt: '2001-01-01T00:00:00Z', currentPassword: TEST_PASSWORD })).status).toBe(400);
+    expect((await agent.post('/api/api-keys').send({ name: 'x', expiresAt: 'tomorrow', currentPassword: TEST_PASSWORD })).status).toBe(400);
     const expiresAt = new Date(Date.now() + 86400000).toISOString();
     const { id } = await makeKey(agent, {}, { expiresAt });
 
@@ -146,7 +146,7 @@ describe('making and managing keys', () => {
     expect(renamed.status).toBe(200);
     expect(renamed.body.apiKey).toMatchObject({ name: 'Renamed', expiresAt });
     expect((await agent.patch(`/api/api-keys/${id}`).send({ expiresAt: '2001-01-01T00:00:00Z' })).status).toBe(400);
-    const cleared = await agent.patch(`/api/api-keys/${id}`).send({ expiresAt: null });
+    const cleared = await agent.patch(`/api/api-keys/${id}`).send({ expiresAt: null, currentPassword: TEST_PASSWORD });
     expect(cleared.body.apiKey.expiresAt).toBeNull();
   });
 
@@ -154,7 +154,7 @@ describe('making and managing keys', () => {
     const { agent } = await account({ apiKeysEnabled: true });
     const { id } = await makeKey(agent, {});
     await prisma.apiKey.update({ where: { id }, data: { expiresAt: new Date(Date.now() - 1000) } });
-    const res = await agent.post(`/api/api-keys/${id}/regenerate`);
+    const res = await agent.post(`/api/api-keys/${id}/regenerate`).send({ currentPassword: TEST_PASSWORD });
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(/expired/);
   });
@@ -162,7 +162,7 @@ describe('making and managing keys', () => {
   it('replaces a key\'s secret on regenerate, so the old one stops working at once', async () => {
     const { agent } = await account({ apiKeysEnabled: true });
     const { key, id } = await makeKey(agent, { campaigns: 'read' });
-    const res = await agent.post(`/api/api-keys/${id}/regenerate`);
+    const res = await agent.post(`/api/api-keys/${id}/regenerate`).send({ currentPassword: TEST_PASSWORD });
     expect(res.status).toBe(200);
     expect(res.body.key).not.toBe(key);
     expect(res.body.apiKey.permissions).toEqual({ campaigns: 'read' });
@@ -176,10 +176,10 @@ describe('making and managing keys', () => {
     const admin = await account({ role: 'ADMIN' });
     const { id } = await makeKey(owner.agent, {});
     expect((await other.agent.patch(`/api/api-keys/${id}`).send({ name: 'Mine now' })).status).toBe(404);
-    expect((await other.agent.post(`/api/api-keys/${id}/regenerate`)).status).toBe(404);
+    expect((await other.agent.post(`/api/api-keys/${id}/regenerate`).send({ currentPassword: TEST_PASSWORD })).status).toBe(404);
     expect((await other.agent.delete(`/api/api-keys/${id}`)).status).toBe(404);
     expect((await admin.agent.patch(`/api/api-keys/${id}`).send({ name: 'Mine now' })).status).toBe(404);
-    expect((await admin.agent.post(`/api/api-keys/${id}/regenerate`)).status).toBe(404);
+    expect((await admin.agent.post(`/api/api-keys/${id}/regenerate`).send({ currentPassword: TEST_PASSWORD })).status).toBe(404);
 
     expect((await other.agent.get('/api/api-keys?all=true')).status).toBe(403);
     const all = await admin.agent.get('/api/api-keys?all=true');
@@ -215,6 +215,69 @@ describe('making and managing keys', () => {
     await makeKey(agent, {});
     await cleanupUsers([user.id]);
     expect(await prisma.apiKey.count({ where: { userId: user.id } })).toBe(0);
+  });
+});
+
+describe('the password that making, regenerating or widening a key asks for', () => {
+  it('makes no key without the account\'s current password', async () => {
+    const { agent, user } = await account({ apiKeysEnabled: true });
+    const missing = await agent.post('/api/api-keys').send({ name: 'x', permissions: { campaigns: 'read' } });
+    expect([missing.status, missing.body.message]).toEqual([400, 'Enter your current password to make an API key']);
+    const wrong = await agent.post('/api/api-keys').send({ name: 'x', permissions: { campaigns: 'read' }, currentPassword: 'not it' });
+    expect([wrong.status, wrong.body.message]).toEqual([401, 'Current password is incorrect']);
+    expect(await prisma.apiKey.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it('gives no new secret without it, and the old one keeps working', async () => {
+    const { agent } = await account({ apiKeysEnabled: true });
+    const { key, id } = await makeKey(agent, { campaigns: 'read' });
+    expect((await agent.post(`/api/api-keys/${id}/regenerate`)).status).toBe(400);
+    expect((await agent.post(`/api/api-keys/${id}/regenerate`).send({ currentPassword: 'not it' })).status).toBe(401);
+    expect((await request(app).get('/api/campaigns').set(withKey(key))).status).toBe(200);
+  });
+
+  it('asks for it to raise a level, the "*" floor or the expiry, and not to rename, narrow or shorten', async () => {
+    const { agent } = await account({ apiKeysEnabled: true });
+    const soon = new Date(Date.now() + 86400000).toISOString();
+    const later = new Date(Date.now() + 2 * 86400000).toISOString();
+    const { id } = await makeKey(agent, { campaigns: 'write', maps: 'read' }, { expiresAt: later });
+    const stored = async () => prisma.apiKey.findUniqueOrThrow({ where: { id } });
+
+    for (const change of [
+      { permissions: { campaigns: 'write', maps: 'write' } },
+      { permissions: { '*': 'read' } },
+      { permissions: { maps: 'read', characters: 'read' } },
+      { expiresAt: null },
+      { expiresAt: new Date(Date.now() + 30 * 86400000).toISOString() },
+      // The rename does not carry the widening past the check.
+      { name: 'Renamed', permissions: { campaigns: 'write', maps: 'write' } },
+    ]) {
+      const res = await agent.patch(`/api/api-keys/${id}`).send(change);
+      expect([JSON.stringify(change), res.status, res.body.message]).toEqual([JSON.stringify(change), 400, 'Enter your current password to widen an API key']);
+    }
+    expect(await stored()).toMatchObject({ name: 'Integration', permissions: { campaigns: 'write', maps: 'read' }, expiresAt: new Date(later) });
+
+    for (const change of [{ name: 'Renamed' }, { permissions: { campaigns: 'read', maps: 'read' } }, { expiresAt: soon }]) {
+      const res = await agent.patch(`/api/api-keys/${id}`).send(change);
+      expect([JSON.stringify(change), res.status]).toEqual([JSON.stringify(change), 200]);
+    }
+    const widened = await agent.patch(`/api/api-keys/${id}`).send({ permissions: { '*': 'write' }, expiresAt: null, currentPassword: TEST_PASSWORD });
+    expect(widened.status).toBe(200);
+    expect(await stored()).toMatchObject({ name: 'Renamed', permissions: { '*': 'write' }, expiresAt: null });
+  });
+
+  it('holds wrong passwords to the account\'s allowance of ten, shared with the password change', async () => {
+    const { agent } = await account({ apiKeysEnabled: true });
+    const { id } = await makeKey(agent, { campaigns: 'read' });
+    for (let i = 0; i < 10; i++) {
+      expect((await agent.post('/api/api-keys').send({ name: 'x', currentPassword: `wrong-${i}` })).status).toBe(401);
+    }
+    const locked = await agent.post('/api/api-keys').send({ name: 'x', currentPassword: TEST_PASSWORD });
+    expect(locked.status).toBe(429);
+    expect((await agent.post(`/api/api-keys/${id}/regenerate`).send({ currentPassword: TEST_PASSWORD })).status).toBe(429);
+    expect((await agent.patch(`/api/api-keys/${id}`).send({ expiresAt: null, currentPassword: TEST_PASSWORD })).status).toBe(429);
+    const change = await agent.post('/api/auth/change-password').send({ currentPassword: TEST_PASSWORD, newPassword: 'Another1!Cozy' });
+    expect(change.status).toBe(429);
   });
 });
 
@@ -328,7 +391,8 @@ describe('calling the API with a key', () => {
     const offer = (await admin.agent.get('/api/api-keys/permissions')).body.permissions as Array<{ id: string; levels: string[] }>;
     expect(offer.filter((p) => adminIds.includes(p.id)).map((p) => [p.id, p.levels])).toEqual(adminIds.map((id) => [id, ['none', 'read']]));
     for (const id of adminIds) {
-      expect([id, (await admin.agent.post('/api/api-keys').send({ name: 'x', permissions: { [id]: 'write' } })).status]).toEqual([id, 400]);
+      const res = await admin.agent.post('/api/api-keys').send({ name: 'x', permissions: { [id]: 'write' }, currentPassword: TEST_PASSWORD });
+      expect([id, res.status]).toEqual([id, 400]);
     }
 
     const { key } = await makeKey(admin.agent, Object.fromEntries(adminIds.map((id) => [id, 'read'])));

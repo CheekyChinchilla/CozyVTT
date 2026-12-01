@@ -1127,6 +1127,8 @@
       "method": "POST",
       "path": "/api/api-keys",
       "handlers": [
+        "hashingPerAddress",
+        "limiter",
         "<anonymous>"
       ]
     },
@@ -1134,6 +1136,8 @@
       "method": "PATCH",
       "path": "/api/api-keys/:id",
       "handlers": [
+        "hashingPerAddress",
+        "limiter",
         "<anonymous>"
       ]
     },
@@ -1141,6 +1145,8 @@
       "method": "POST",
       "path": "/api/api-keys/:id/regenerate",
       "handlers": [
+        "hashingPerAddress",
+        "limiter",
         "<anonymous>"
       ]
     },

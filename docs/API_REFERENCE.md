@@ -116,7 +116,7 @@ with no more than that user's permissions — see
 
 All endpoints are prefixed with `/api`. Requests and responses use JSON (`Content-Type: application/json`) unless noted otherwise (file uploads use multipart/form-data).
 
-A request holding U+0000, the null character, anywhere in its body, a key included, as `%00` in its path or query string, or in an upload's form field or file name, answers `400` with `{ "error": "Validation Error", "message": "Text cannot contain the null character (U+0000)." }` and changes nothing, whichever endpoint it is for: the database cannot store the character. A password is the exception, and is taken as it is sent: `password`, `newPassword` and `currentPassword` on the sign-in, registration, setup, password, account deletion and two-factor routes, and `currentPassword` on `PUT /api/users/:id`, each only at the top of its own route's body. The live table refuses an event holding one with the same message.
+A request holding U+0000, the null character, anywhere in its body, a key included, as `%00` in its path or query string, or in an upload's form field or file name, answers `400` with `{ "error": "Validation Error", "message": "Text cannot contain the null character (U+0000)." }` and changes nothing, whichever endpoint it is for: the database cannot store the character. A password is the exception, and is taken as it is sent: `password`, `newPassword` and `currentPassword` on the sign-in, registration, setup, password, account deletion and two-factor routes, and `currentPassword` on `PUT /api/users/:id` and on making, changing and regenerating an API key, each only at the top of its own route's body. The live table refuses an event holding one with the same message.
 
 Version 1.7.0 renamed the game systems to `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, and the game master's role, chat message type and drawing audience to `GM`. Every request, socket event, campaign archive and character file may still give the value an older version used, and it is read as the new one; answers carry the new values. The GM's hand-over still answers at its old path, `PUT /api/campaigns/:campaignId/dm`, beside `.../gm`. For this release its event also goes out under its old name, `campaign.dm.transferred` beside `campaign.gm.transferred`, each with `previousGmId` and `newGmId` beside `previousDmId` and `newDmId`, and a pending invitation names its GM as `dm` beside `gm`.
 
@@ -332,6 +332,8 @@ Returns the instance's appearance settings, with its name, which the browser tab
 
 All of these need a signed-in session; an API key can never reach them, so no key can make or widen keys. Someone else's key answers `404`, so ids cannot be probed.
 
+Making a key, regenerating one, and a change that gives one more access or a later expiry carry the account's password as `currentPassword`. Left out it answers `400` (`Enter your current password to make an API key`, `... to regenerate an API key`, `... to widen an API key`); wrong, `401` `Current password is incorrect`. Wrong passwords share the account's allowance of 10 in 15 minutes with the password change, then answer `429` `Too many wrong passwords, please try again later`.
+
 ### `GET /api/api-keys`
 
 Your keys, newest first, never the key itself:
@@ -363,18 +365,18 @@ The permissions your keys can be given, each with the levels your account is off
 ### `POST /api/api-keys`
 
 ```json
-{ "name": "Discord dice bot", "permissions": { "campaigns": "read" }, "expiresAt": "2027-02-14T10:00:00Z" }
+{ "name": "Discord dice bot", "permissions": { "campaigns": "read" }, "expiresAt": "2027-02-14T10:00:00Z", "currentPassword": "..." }
 ```
 
 Answers `201` with `{ "apiKey": { ... }, "key": "cozy_..." }`. This is the only time the key is shown: only its hash is stored. `expiresAt` null or left out never expires; one in the past, an unknown permission, or a level your account is not offered answers `400`.
 
 ### `PATCH /api/api-keys/:id`
 
-Change `name`, `permissions` or `expiresAt`. An `expiresAt` left out stays; null makes the key never expire.
+Change `name`, `permissions` or `expiresAt`. An `expiresAt` left out stays; null makes the key never expire. Raising any permission's level, the `*` floor, or the expiry (a later date, or null) needs `currentPassword`, decided on the whole change before any of it is stored; renaming, lowering and an earlier expiry do not.
 
 ### `POST /api/api-keys/:id/regenerate`
 
-A new key with the same name and permissions, shown once; the old one stops working at once. An expired key answers `400`: give it a new expiry first.
+`{ "currentPassword": "..." }`. A new key with the same name and permissions, shown once; the old one stops working at once. An expired key answers `400`: give it a new expiry first.
 
 ### `DELETE /api/api-keys/:id`
 

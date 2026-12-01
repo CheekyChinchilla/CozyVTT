@@ -403,26 +403,40 @@ class ApiClient {
     return response.data;
   }
 
+  /** Asks for the account's current password; a wrong one answers 401, which the caller shows. */
   async createApiKey(data: {
     name: string;
     permissions: Record<string, string>;
     expiresAt: string | null;
+    currentPassword: string;
   }): Promise<ApiKeyWithSecret> {
-    const response = await this.client.post<ApiKeyWithSecret>('/api/api-keys', data);
+    const response = await this.client.post<ApiKeyWithSecret>('/api/api-keys', data, CREDENTIAL_CHECK);
     return response.data;
   }
 
-  /** Leave `expiresAt` out to keep it; null makes the key never expire. */
+  /**
+   * Leave `expiresAt` out to keep it; null makes the key never expire. A
+   * change that gives the key more access or a later expiry needs
+   * `currentPassword`.
+   */
   async updateApiKey(
     id: string,
-    data: { name?: string; permissions?: Record<string, string>; expiresAt?: string | null }
+    data: { name?: string; permissions?: Record<string, string>; expiresAt?: string | null; currentPassword?: string }
   ): Promise<{ apiKey: ApiKey }> {
-    const response = await this.client.patch<{ apiKey: ApiKey }>(`/api/api-keys/${encodeURIComponent(id)}`, data);
+    const response = await this.client.patch<{ apiKey: ApiKey }>(
+      `/api/api-keys/${encodeURIComponent(id)}`,
+      data,
+      data.currentPassword !== undefined ? CREDENTIAL_CHECK : undefined
+    );
     return response.data;
   }
 
-  async regenerateApiKey(id: string): Promise<ApiKeyWithSecret> {
-    const response = await this.client.post<ApiKeyWithSecret>(`/api/api-keys/${encodeURIComponent(id)}/regenerate`);
+  async regenerateApiKey(id: string, currentPassword: string): Promise<ApiKeyWithSecret> {
+    const response = await this.client.post<ApiKeyWithSecret>(
+      `/api/api-keys/${encodeURIComponent(id)}/regenerate`,
+      { currentPassword },
+      CREDENTIAL_CHECK
+    );
     return response.data;
   }
 

@@ -120,6 +120,9 @@ const ROWS: Row[] = [
   // Ten wrong passwords through this route alone would meet the cap on
   // changing one's own email first (emailChangeCap.e2e.test.ts).
   { route: 'PUT /api/users/:id', limiter: 'passwordCheckLimiter', limit: 10, testedIn: 'routes/__tests__/passwordCheckLimiter.e2e.test.ts' },
+  { route: 'POST /api/api-keys', limiter: 'passwordCheckLimiter', limit: 10, testedIn: 'routes/__tests__/apiKeys.e2e.test.ts' },
+  { route: 'PATCH /api/api-keys/:id', limiter: 'passwordCheckLimiter', limit: 10, testedIn: 'routes/__tests__/apiKeys.e2e.test.ts' },
+  { route: 'POST /api/api-keys/:id/regenerate', limiter: 'passwordCheckLimiter', limit: 10, testedIn: 'routes/__tests__/apiKeys.e2e.test.ts' },
   { route: 'POST /api/assets/upload', limiter: 'uploadLimiter', limit: 30, send: (c) => c.agent.post('/api/assets/upload') },
   { route: 'POST /api/assets/documents', limiter: 'uploadLimiter', limit: 30, send: (c) => c.agent.post('/api/assets/documents').send({}) },
   { route: 'PUT /api/assets/:id/picture', limiter: 'uploadLimiter', limit: 30, send: (c) => c.agent.put(`/api/assets/${c.campaignId}/picture`) },

@@ -7,7 +7,7 @@
 // revokes them. A new or replaced key is shown once (ApiKeyReveal).
 // ============================================
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { Clock, KeyRound, Loader2, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -35,6 +35,9 @@ export default function ApiKeysSection() {
   const [working, setWorking] = useState(false);
   const [actionError, setActionError] = useState('');
   const [revealed, setRevealed] = useState<{ secret: string; name: string; replaced: boolean } | null>(null);
+  const [regeneratePassword, setRegeneratePassword] = useState('');
+  const [confirmError, setConfirmError] = useState('');
+  const regeneratePasswordId = useId();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -61,7 +64,12 @@ export default function ApiKeysSection() {
     try {
       const expiresAt = expiryFor(draft.expiry);
       if (editing.mode === 'new') {
-        const made = await api.createApiKey({ name: draft.name, permissions: draft.permissions, expiresAt: expiresAt ?? null });
+        const made = await api.createApiKey({
+          name: draft.name,
+          permissions: draft.permissions,
+          expiresAt: expiresAt ?? null,
+          currentPassword: draft.currentPassword,
+        });
         setKeys((prev) => [made.apiKey, ...prev]);
         setRevealed({ secret: made.key, name: made.apiKey.name, replaced: false });
       } else {
@@ -69,6 +77,7 @@ export default function ApiKeysSection() {
           name: draft.name,
           permissions: draft.permissions,
           ...(expiresAt !== undefined ? { expiresAt } : {}),
+          ...(draft.currentPassword ? { currentPassword: draft.currentPassword } : {}),
         });
         setKeys((prev) => prev.map((k) => (k.id === apiKey.id ? apiKey : k)));
       }
@@ -83,24 +92,41 @@ export default function ApiKeysSection() {
   const confirm = async () => {
     if (!confirming) return;
     const { action, key } = confirming;
+    if (action === 'regenerate' && !regeneratePassword) {
+      setConfirmError('Enter your current password to regenerate this key.');
+      return;
+    }
     setWorking(true);
     setActionError('');
+    setConfirmError('');
     try {
       if (action === 'revoke') {
         await api.deleteApiKey(key.id);
         setKeys((prev) => prev.filter((k) => k.id !== key.id));
       } else {
-        const made = await api.regenerateApiKey(key.id);
+        const made = await api.regenerateApiKey(key.id, regeneratePassword);
         setKeys((prev) => prev.map((k) => (k.id === made.apiKey.id ? made.apiKey : k)));
         setRevealed({ secret: made.key, name: made.apiKey.name, replaced: true });
       }
-      setConfirming(null);
+      closeConfirm();
     } catch (err) {
-      setActionError(apiErrorMessage(err) || `Failed to ${action} the API key`);
-      setConfirming(null);
+      const message = apiErrorMessage(err) || `Failed to ${action} the API key`;
+      if (action === 'regenerate') {
+        // Kept open, so a mistyped password can be typed again.
+        setConfirmError(message);
+      } else {
+        setActionError(message);
+        closeConfirm();
+      }
     } finally {
       setWorking(false);
     }
+  };
+
+  const closeConfirm = () => {
+    setConfirming(null);
+    setRegeneratePassword('');
+    setConfirmError('');
   };
 
   const openEditor = (next: Editing) => {
@@ -237,8 +263,33 @@ export default function ApiKeysSection() {
         variant={confirming?.action === 'revoke' ? 'danger' : 'warning'}
         isLoading={working}
         onConfirm={() => void confirm()}
-        onCancel={() => setConfirming(null)}
-      />
+        onCancel={closeConfirm}
+      >
+        {confirming?.action === 'regenerate' && (
+          <div className="space-y-2">
+            {confirmError && (
+              <p role="alert" className="text-sm text-danger-ink">
+                {confirmError}
+              </p>
+            )}
+            <div>
+              <label htmlFor={regeneratePasswordId} className="block text-xs font-medium text-stone-gray mb-1">
+                Current password
+              </label>
+              <input
+                id={regeneratePasswordId}
+                type="password"
+                data-autofocus
+                value={regeneratePassword}
+                onChange={(e) => setRegeneratePassword(e.target.value)}
+                autoComplete="current-password"
+                className="input-cozy w-full text-sm"
+                disabled={working}
+              />
+            </div>
+          </div>
+        )}
+      </ConfirmDialog>
 
       <ApiKeyReveal
         secret={revealed?.secret ?? null}

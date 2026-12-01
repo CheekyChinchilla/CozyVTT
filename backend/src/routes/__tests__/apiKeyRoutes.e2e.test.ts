@@ -251,7 +251,7 @@ beforeAll(async () => {
   const agent = request.agent(app);
   expect((await agent.post('/api/auth/login').send({ email: admin.email, password: TEST_PASSWORD })).status).toBe(200);
   // A key with nothing: every route it may reach at all refuses it for its level.
-  const res = await agent.post('/api/api-keys').send({ name: 'Nothing', permissions: {} });
+  const res = await agent.post('/api/api-keys').send({ name: 'Nothing', permissions: {}, currentPassword: TEST_PASSWORD });
   expect(res.status).toBe(201);
   key = res.body.key;
 });
