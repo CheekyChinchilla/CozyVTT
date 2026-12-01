@@ -1901,7 +1901,7 @@ docker compose up -d --build
 2. The second line runs the script inside the database container. `-U` and `-d` are the database's user and name: put your own in place of `cozyvtt` if you set `DATABASE_USER` or `DATABASE_NAME` in `.env`. Its last line of output should be `COMMIT`. If it prints `ERROR:` instead, nothing was changed: read the reason, and do not go on to the third line.
 3. The last two lines put 1.7.0's files in place and start it. `docker compose ps` should show the backend as `healthy` within a minute or two.
 
-The script works as a single step that is undone as a whole if any part of it fails. Take a backup first all the same (`./backend/scripts/backup.sh`, before the first line). To upgrade again later, run `git checkout main` before `git pull origin main`; the upgrade then runs as it did the first time.
+The script works as a single step that is undone as a whole if any part of it fails. Take a backup first all the same (`./backend/scripts/backup.sh`, before the first line). To upgrade again later, run `git checkout main` before `git pull origin main`; the upgrade then runs the first migration again, and leaves the API keys table, which is still there, as it is.
 
 ### One-off data migration (only if upgrading from before 1.3.0)
 

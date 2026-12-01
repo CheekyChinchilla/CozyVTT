@@ -297,8 +297,8 @@ about; the list is not exhaustive.
 
   No row is deleted, and no sheet or other JSON value is read or changed.
   Each step looks before it changes anything, so a second run changes
-  nothing, and the file runs as one transaction, so a failure leaves the
-  database as it was; Prisma then records the migration as failed, and the
+  nothing, and every step is in one `DO $$` block, so a failure of any of
+  them leaves the database as it was; Prisma then records the migration as failed, and the
   recovery is the one under
   [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data),
   with this migration's name.
@@ -331,7 +331,9 @@ about; the list is not exhaustive.
      columns and the ten indexes of steps 4 and 7, recreates the two
      indexes of step 8, adds `SystemSettings.timezone` again as `UTC`, and
      removes the migration from Prisma's record, so a later upgrade runs
-     this one again (the older version starts with or without the record). What it
+     this one again, though the API keys migration after it stays recorded
+     and is not run again (the older version starts with or without the
+     record). What it
      loses: the two columns of rolls, which nothing writes (the rolls,
      their totals and their breakdowns stay), and a timezone other than `UTC`, whose old value
      is in the system log. It covers this migration alone. With the backend
