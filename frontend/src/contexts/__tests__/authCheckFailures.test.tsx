@@ -94,11 +94,26 @@ describe('the sign-in check at page load', () => {
   });
 
   it('tries again by itself', async () => {
-    getCurrentUser.mockRejectedValueOnce(networkError()).mockResolvedValue(sam);
-    renderDashboard();
-    await screen.findByText("Can't reach the server");
+    // The first retry waits AUTH_RETRY_FIRST_MS (2 s) on a timer of the provider's. A fake
+    // clock runs through it, so the test neither waits it out nor races it on a slow runner.
+    // The queries that wait (findBy) need real timers, so this one reads the page as it is.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      getCurrentUser.mockRejectedValueOnce(networkError()).mockResolvedValue(sam);
+      renderDashboard();
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByText("Can't reach the server")).toBeInTheDocument();
+      expect(getCurrentUser).toHaveBeenCalledTimes(1);
 
-    expect(await screen.findByText('Dashboard', undefined, { timeout: 4000 })).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1900); });
+      expect(getCurrentUser).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+
+      expect(screen.getByText('Dashboard')).toBeInTheDocument();
+      expect(getCurrentUser).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('on a 401 goes to the login page', async () => {

@@ -94,7 +94,14 @@ function arrive(names: string[]) {
 // ============================================
 
 /** The messages on screen, top to bottom. */
-const shown = () => screen.queryAllByText(/^(Old|Live|New) \d+$/).map((el) => el.textContent);
+const shown = () => {
+  // Read straight from the log: the text query's walk of up to 850 messages' accessibility
+  // and ignore rules was most of this file's time.
+  const log = screen.queryByRole('log', { name: 'Chat messages' });
+  return Array.from(log?.querySelectorAll('*') ?? [], (el) => el)
+    .filter((el) => el.childElementCount === 0 && /^(Old|Live|New) \d+$/.test(el.textContent ?? ''))
+    .map((el) => el.textContent);
+};
 const loadMore = () => screen.queryByRole('button', { name: 'Load More' });
 
 async function pressLoadMore() {
@@ -315,8 +322,9 @@ it('drops a page that lands as a rejoin starts the list again', async () => {
   expect(shown()).toEqual(range('New', 51, 600));
 });
 
-// This one draws over 1,300 messages, which takes about 3.5 s with coverage
-// here and about 2.7 times as long on CI's runner, past the default 5 s.
+// This one draws over 1,300 messages (the list grows to 850 over 16 pages of 50,
+// the real sizes), which takes about 4 s with coverage here and about 2.7 times
+// as long on CI's runner, past the default 5 s, so it has 30 s.
 it('keeps what a reader scrolled up brought back while people chat, until they are back at the newest', async () => {
   stored = range('Old', 1, 1000).map(said);
   await openPanel();
