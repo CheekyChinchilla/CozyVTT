@@ -859,6 +859,14 @@
     },
     {
       "method": "POST",
+      "path": "/api/campaigns/import/system-check",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/api/campaigns/import",
       "handlers": [
         "requireAuth",

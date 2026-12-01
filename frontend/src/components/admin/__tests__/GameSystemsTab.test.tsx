@@ -154,6 +154,14 @@ describe('the Game Systems tab', () => {
     expect(names).toEqual(['5E (SRD 5.1)', 'Fantasy d20 (ORC)', 'Horror d100', 'Brine & Bellows']);
   });
 
+  it('shows a package\'s id on its row as text that can be selected and quoted, and none on a game system CozyVTT ships', async () => {
+    renderTab();
+    const row = await rowOf('Brine & Bellows');
+    expect(row).toHaveTextContent(`Id: ${EXAMPLE_ID}`);
+    expect(within(row).getByText(EXAMPLE_ID)).toHaveClass('select-all', 'font-mono');
+    expect(await rowOf('5E (SRD 5.1)')).not.toHaveTextContent(/\bId:/);
+  });
+
   it('shows a package\'s text as text', async () => {
     adminService.listGameSystems.mockResolvedValue([packageRow({ name: '<b>Bold</b>', authors: ['<img src=x>'] })]);
     renderTab();
@@ -282,10 +290,10 @@ describe('the Game Systems tab', () => {
   });
 
   const report: PackageChangeReport = {
-    added: [{ id: 'spite', type: 'number' }],
-    removed: [{ id: 'luck', type: 'number', stored: true }],
-    changed: [{ id: 'calling', type: 'select', changes: [{ kind: 'optionsRemoved', options: ['chandler'] }] }],
-    gmOnlyChanged: [{ id: 'gm_notes', gmOnly: false }],
+    added: [{ id: 'spite', type: 'number', label: 'Spite', section: 'Identity' }],
+    removed: [{ id: 'luck', type: 'number', label: 'Luck', section: 'Wear', stored: true }],
+    changed: [{ id: 'calling', type: 'select', label: 'Calling', section: 'Identity', changes: [{ kind: 'optionsRemoved', options: [{ id: 'chandler', label: 'Chandler' }] }] }],
+    gmOnlyChanged: [{ id: 'gm_notes', label: "GM's notes", section: null, gmOnly: false }],
     creatures: { added: [], removed: [], changed: [] },
   };
 
@@ -307,24 +315,27 @@ describe('the Game Systems tab', () => {
     await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
 
     const changes = await within(panel).findByRole('region', { name: 'What this file changes' });
-    expect(changes).toHaveTextContent('Added: spite (number)');
-    expect(changes).toHaveTextContent('Removed: luck (number)');
-    expect(changes).toHaveTextContent('Changed: calling (select): choices taken away: chandler');
-    expect(changes).toHaveTextContent('Everyone can now read: gm_notes');
-    expect(changes).toHaveTextContent('Values characters hold in parts that only the GM could read until now move to Values no longer on the sheet, where only the GM sees them; those parts start empty for everyone.');
+    expect(changes).toHaveTextContent('Spite is added, as a number.');
+    expect(changes).toHaveTextContent('Luck is removed; what characters hold there moves to Values no longer on the sheet.');
+    expect(changes).toHaveTextContent('The choice Chandler is removed from Calling; characters that chose it keep it in Values no longer on the sheet, and the choice starts empty.');
+    expect(changes).toHaveTextContent("GM's notes is now shown to players. What the GM wrote there moves to the GM's Values no longer on the sheet; the field starts empty.");
+    expect(changes).not.toHaveTextContent(/\bspite\b|\bluck\b|\bcalling\b|\bchandler\b|gm_notes|\(number\)|\(select\)/);
     expect(within(panel).queryByText(/the server would refuse/)).toBeNull();
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Update' }));
     expect(adminService.updateGameSystem).toHaveBeenCalledWith(EXAMPLE_ID, expect.any(File));
     const alert = await within(panel).findByRole('alert');
     expect(alert).toHaveTextContent(message);
-    expect(alert).toHaveTextContent('Removed: luck (number)');
+    expect(alert).toHaveTextContent('Luck is removed; what characters hold there moves to Values no longer on the sheet.');
     expect(alert).toHaveTextContent('3 characters and 2 character templates are on this game system.');
   });
 
-  it('says nothing of a part opened where no character is on the package, and nothing where a part is made the GM\'s', async () => {
-    const closed: PackageChangeReport = { ...report, gmOnlyChanged: [{ id: 'debts', gmOnly: true }] };
-    for (const [changes, characters] of [[report, 0], [closed, 3]] as const) {
+  it('says a part opened to players starts empty and its GM\'s values move to the GM\'s, and says of a part made the GM\'s only that players no longer see it', async () => {
+    const closed: PackageChangeReport = { ...report, gmOnlyChanged: [{ id: 'debts', label: 'Debts', section: 'Wear', gmOnly: true }] };
+    for (const [changes, characters, expected, unexpected] of [
+      [report, 0, 'the field starts empty', 'players no longer see it'],
+      [closed, 3, 'Debts is now for the GM alone; players no longer see it.', 'the field starts empty'],
+    ] as const) {
       adminService.previewGameSystem.mockResolvedValue({
         ok: true,
         summary: summary({
@@ -339,7 +350,8 @@ describe('the Game Systems tab', () => {
       choose(panel, packageFile());
       await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
       const shown = await within(panel).findByRole('region', { name: 'What this file changes' });
-      expect(shown).not.toHaveTextContent('only the GM could read until now');
+      expect(shown).toHaveTextContent(expected);
+      expect(shown).not.toHaveTextContent(unexpected);
       unmount();
     }
   });
@@ -348,9 +360,9 @@ describe('the Game Systems tab', () => {
     const creatures: PackageChangeReport = {
       added: [], removed: [], changed: [], gmOnlyChanged: [],
       creatures: {
-        added: [{ id: 'heft', type: 'number' }],
-        removed: [{ id: 'knacks', type: 'table', stored: true }],
-        changed: [{ id: 'grit', type: 'number', changes: [{ kind: 'bounds' }] }],
+        added: [{ id: 'heft', type: 'number', label: 'Heft', section: 'Makings' }],
+        removed: [{ id: 'knacks', type: 'table', label: 'Knacks', section: null, stored: true }],
+        changed: [{ id: 'grit', type: 'number', label: 'Grit', section: 'Makings', changes: [{ kind: 'bounds', min: 1, max: 50, integer: true }] }],
       },
     };
     const moved = { creatures: { moved: 2, cut: 0 }, tokenTemplates: { moved: 0, cut: 0 }, tokens: { moved: 5, cut: 1 } };
@@ -376,17 +388,17 @@ describe('the Game Systems tab', () => {
     await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
 
     const changes = await within(panel).findByRole('region', { name: 'What this file changes' });
-    expect(changes).toHaveTextContent('Creatures, Added: heft (number)');
-    expect(changes).toHaveTextContent('Creatures, Removed: knacks (table)');
-    expect(changes).toHaveTextContent('2 creatures, 0 token templates and 5 tokens with its stat blocks are on this game system.');
-    expect(changes).toHaveTextContent('Values this version has no place for are written into the notes of 2 creatures, 0 token templates and 5 tokens, under the names they had; the values that fit stay where they are.');
-    expect(changes).toHaveTextContent('The notes and traits of 1 creature, token template or token cannot hold all of it, and the rest is cut.');
+    expect(changes).toHaveTextContent('On creaturesKnacks is removed; what creatures hold there is written into their notes.');
+    expect(changes).toHaveTextContent('Heft is added, as a number.');
+    expect(changes).toHaveTextContent("2 creatures and 5 tokens use this game system's stat blocks.");
+    expect(changes).toHaveTextContent('On 2 creatures and 5 tokens, values the new version has no place for are written into their notes, under the names they had; values that fit stay where they are.');
+    expect(changes).toHaveTextContent('The notes and traits of 1 creature, token template or token cannot hold all of it, so the rest is cut.');
     expect(within(panel).queryByText(/the server would refuse/)).toBeNull();
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Update' }));
     const status = await within(panel).findByRole('status');
     await waitFor(() => expect(status).toHaveTextContent('Game system updated'));
-    expect(status).toHaveTextContent('Values this version has no place for are written into the notes of 2 creatures, 0 token templates and 5 tokens');
+    expect(status).toHaveTextContent('On 2 creatures and 5 tokens, values the new version has no place for are written into their notes');
   });
 
   it('answers an update with the file already installed as the server does', async () => {
@@ -471,13 +483,16 @@ describe('the Game Systems tab', () => {
     const said = within(within(dialog).getByRole('list', { name: 'What the removal does' })).getAllByRole('listitem').map((item) => item.textContent);
     expect(said).toEqual([
       '1 campaign will have no game system, and go on as before.',
-      '3 characters and 2 character templates will become Flexible sheets holding every value; worked-out values and roll buttons are not kept.',
-      '4 creatures, 1 token template and 6 tokens will name no game system, with their values written into their notes, and past them into further traits.',
-      '2 values only the GM reads will go to the notes of the GM of the character\'s campaign.',
-      '1 value only the GM reads will be deleted: they are on characters in no campaign, or on templates, so there is no GM to keep them.',
-      '1 creature, token template or token holds more values than its stat block has room for, even past its notes, so what does not fit will be cut.',
+      '3 characters and 2 character templates will become Flexible sheets: free-form sheets with no game system that hold every value. Worked-out values and roll buttons are not kept.',
+      '4 creatures, 1 token template and 6 tokens will lose their game system. Their values are kept as text in their notes, and what does not fit in the notes is added to their traits.',
+      "2 values that only the GM can read go into a personal note of the GM of the character's campaign.",
+      '1 value that only the GM can read is on characters in no campaign or on templates, which have no GM to keep them, so it will be deleted.',
+      '1 creature, token template or token holds more than its notes and traits have room for, so what does not fit will be cut.',
     ]);
     expect(dialog).toHaveTextContent('Download a backup first: a removal cannot be undone, and a backup is the only way back.');
+    expect(dialog).toHaveTextContent('Restoring a backup takes the whole server back to when the backup was made, so anything done on it since is lost too.');
+    expect(dialog).toHaveTextContent("Importing the package again later does not turn the Flexible sheets back into the game system's sheets, or give the campaigns and creatures their game system back.");
+    expect(dialog).not.toHaveTextContent(/past them|further traits/);
 
     const removeButton = within(dialog).getByRole('button', { name: 'Remove' });
     expect(removeButton).toBeDisabled();
@@ -506,6 +521,35 @@ describe('the Game Systems tab', () => {
     expect(screen.queryByRole('dialog', { name: 'Remove game system' })).toBeNull();
   });
 
+  it('leaves out every line whose count is 0', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ campaigns: 1, creatureTemplates: 1, tokens: 1 }), inUse: true, unreadable: false });
+    renderTab();
+    await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    const said = within(within(dialog).getByRole('list', { name: 'What the removal does' })).getAllByRole('listitem').map((item) => item.textContent);
+    expect(said).toEqual([
+      '1 campaign will have no game system, and go on as before.',
+      '1 creature and 1 token will lose their game system. Their values are kept as text in their notes, and what does not fit in the notes is added to their traits.',
+    ]);
+    expect(dialog).not.toHaveTextContent(/\b0 /);
+    expect(dialog).not.toHaveTextContent('Flexible');
+    expect(dialog).toHaveTextContent('Importing the package again later does not give the campaigns and creatures their game system back.');
+  });
+
+  it('says what turns Remove on while it is off, and stops saying it once the id matches', async () => {
+    adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 3 }), inUse: true, unreadable: false });
+    renderTab();
+    await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
+    const removeButton = within(dialog).getByRole('button', { name: 'Remove' });
+    const hint = within(dialog).getByText('Remove stays off until you type the id above exactly.');
+    expect(removeButton).toBeDisabled();
+    expect(removeButton).toHaveAccessibleDescription('Remove stays off until you type the id above exactly.');
+    await userEvent.type(within(dialog).getByRole('textbox'), EXAMPLE_ID);
+    expect(removeButton).toBeEnabled();
+    expect(hint).not.toBeInTheDocument();
+  });
+
   it('offers a way to the Backups tab from the confirmation, which closes it', async () => {
     const onOpenBackups = vi.fn();
     adminService.gameSystemRemoval.mockResolvedValue({ counts: removalCounts({ characters: 1 }), inUse: true, unreadable: false });
@@ -527,11 +571,11 @@ describe('the Game Systems tab', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
     const said = within(within(dialog).getByRole('list', { name: 'What the removal does' })).getAllByRole('listitem').map((item) => item.textContent);
     expect(said).toEqual(expect.arrayContaining([
-      "1 character in a campaign holds more than a Flexible sheet can. What does not fit will go to a personal note of the campaign's GM, and the sheet will say so; the player cannot read that note.",
+      "1 character in a campaign holds more than a Flexible sheet can. What does not fit will go into a personal note of the campaign's GM, and the sheet will say so; the player cannot read that note.",
       '2 characters in no campaign or character templates hold more than a Flexible sheet can. What does not fit will go onto further sheets named after each, "(rest of the sheet, part 2)" and on.',
       "The removal will write 3 personal notes for the campaigns' GMs.",
-      'It will make 2 further characters for their owners and 1 further character template, which everyone sees in the template list, to hold the rest of sheets too long for one.',
-      "1 character in a campaign cannot be converted part by part, so which values only the GM reads cannot be told. Every value will go to a personal note of the campaign's GM.",
+      'It will make 2 further characters for their owners and 1 further character template (which everyone sees in the template list) to hold the rest of sheets too long for one.',
+      "1 character in a campaign cannot be sorted into what only the GM reads and the rest, so every value will go into a personal note of the campaign's GM.",
     ]));
     expect(within(dialog).queryByRole('alert')).toBeNull();
     expect(within(dialog).getByRole('textbox')).toBeInTheDocument();
@@ -543,7 +587,7 @@ describe('the Game Systems tab', () => {
     await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
     const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
     expect(within(dialog).queryByText(/more than a Flexible sheet can/)).toBeNull();
-    expect(within(dialog).queryByText(/part by part/)).toBeNull();
+    expect(within(dialog).queryByText(/sorted into/)).toBeNull();
   });
 
   it('offers Remove where the installed package cannot be read, and says how what is on it is converted', async () => {
@@ -552,7 +596,7 @@ describe('the Game Systems tab', () => {
     await userEvent.click(within(await rowOf('Brine & Bellows')).getByRole('button', { name: 'Remove Brine & Bellows' }));
     const dialog = await screen.findByRole('dialog', { name: 'Remove Brine & Bellows' });
     expect(within(dialog).getByText(
-      "The installed package cannot be read, so each value is kept under the name it is stored by. Which values only the GM reads cannot be told for a character in a campaign, so every value of one goes to a personal note of the campaign's GM.",
+      "The installed package cannot be read, so each value is kept under the name it was stored by, as there is no label to show. For a character in a campaign it cannot be told which values only the GM reads, so every value of one goes into a personal note of the campaign's GM.",
     )).toBeInTheDocument();
     expect(within(dialog).queryByRole('alert')).toBeNull();
     expect(within(dialog).getByRole('textbox')).toBeInTheDocument();
@@ -646,7 +690,7 @@ describe('the Game Systems tab, sending a file', () => {
     previewOk({
       version: '1.1.0',
       installed: {
-        version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [{ id: 'motto', type: 'text', stored: true }], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
+        version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [{ id: 'motto', type: 'text', label: 'Motto', section: 'Identity', stored: true }], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
         characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null,
         retiredValues: { characters: { moved: 3, back: 1 }, characterTemplates: { moved: 1, back: 0 }, overLimit: 0, overLimitSheets: [] }, creatureValues: NO_CREATURES_MOVED, updateRefused: false, refusal: null,
       },
@@ -661,12 +705,12 @@ describe('the Game Systems tab, sending a file', () => {
     const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
     await previewIn(panel, packageFile());
     const changes = await within(panel).findByRole('region', { name: 'What this file changes' });
-    expect(changes).toHaveTextContent('Values this version has no place for move to Values no longer on the sheet on 3 characters and 1 character template.');
-    expect(changes).toHaveTextContent('Values come back from Values no longer on the sheet on 1 character and 0 character templates.');
+    expect(changes).toHaveTextContent('On 3 characters and 1 character template, values move to Values no longer on the sheet.');
+    expect(changes).toHaveTextContent('On 1 character, values come back from Values no longer on the sheet.');
     expect(within(panel).queryByText(/the server would refuse/)).toBeNull();
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Update' }));
-    expect(await within(panel).findByRole('status')).toHaveTextContent('on 3 characters and 1 character template.');
+    expect(await within(panel).findByRole('status')).toHaveTextContent('On 3 characters and 1 character template, values move to Values no longer on the sheet.');
   });
 
   /** 22 sheets past their limit, the first two named. */
@@ -682,7 +726,7 @@ describe('the Game Systems tab, sending a file', () => {
     previewOk({
       version: '1.1.0',
       installed: {
-        version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [{ id: 'motto', type: 'text', stored: true }], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
+        version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [{ id: 'motto', type: 'text', label: 'Motto', section: 'Identity', stored: true }], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
         characters: 3, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null,
         retiredValues: FULL, creatureValues: NO_CREATURES_MOVED, updateRefused: true, refusal: 'retiredFull',
       },
@@ -722,6 +766,25 @@ describe('the Game Systems tab, sending a file', () => {
     expect(adminService.updateGameSystem.mock.calls[0][1]).toBe(adminService.previewGameSystem.mock.calls[0][0]);
   });
 
+  it('tells the administrator to download a backup before an update, with a button to the Backups tab, and not before an import', async () => {
+    const onOpenBackups = vi.fn();
+    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 0, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, creatureValues: NO_CREATURES_MOVED, updateRefused: false, refusal: null } });
+    renderTab(onOpenBackups);
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
+    expect(within(panel).queryByRole('button', { name: 'Open Backups' })).toBeNull();
+    await previewIn(panel, packageFile());
+    expect(await within(panel).findByText('Download a backup first: an update changes what characters and creatures hold, and it cannot be undone except by restoring a backup.')).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Open Backups' }));
+    expect(onOpenBackups).toHaveBeenCalledTimes(1);
+
+    adminService.previewGameSystem.mockResolvedValue({ ok: true, summary: summary({ id: 'tidy-tables', installed: null }) });
+    await previewIn(importPanel(), packageFile('{}', 'new.json'));
+    await within(importPanel()).findByRole('button', { name: 'Import' });
+    expect(within(importPanel()).queryByText(/Download a backup first/)).toBeNull();
+  });
+
   it('keeps Change File and Preview from being pressed while a file is being read', async () => {
     let answer: (value: unknown) => void = () => undefined;
     adminService.previewGameSystem.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
@@ -737,7 +800,7 @@ describe('the Game Systems tab, sending a file', () => {
 
   it('under Update, says a file of another game system is one, shows nothing of it, and offers no Update', async () => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow(), packageRow({ id: 'tidy-tables', name: 'Tidy Tables' })]);
-    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [{ id: 'spite', type: 'number' }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, creatureValues: NO_CREATURES_MOVED, updateRefused: true, refusal: 'retiredFull' } });
+    previewOk({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [{ id: 'spite', type: 'number', label: 'Spite', section: null }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }, characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, creatureValues: NO_CREATURES_MOVED, updateRefused: true, refusal: 'retiredFull' } });
     renderTab();
     const row = await rowOf('Tidy Tables');
     await userEvent.click(within(row).getByRole('button', { name: 'Update Tidy Tables' }));
@@ -745,7 +808,7 @@ describe('the Game Systems tab, sending a file', () => {
     await previewIn(panel, packageFile());
     expect(await within(panel).findByText('This file is a different game system: its id is brine-and-bellows, not tidy-tables.')).toBeInTheDocument();
     expect(within(panel).queryByRole('region', { name: 'What this file changes' })).toBeNull();
-    expect(within(panel).queryByText(/Added: spite/)).toBeNull();
+    expect(within(panel).queryByText(/Spite is added/)).toBeNull();
     expect(within(panel).queryByRole('button', { name: 'Update' })).toBeNull();
   });
 
@@ -876,7 +939,7 @@ describe('restoring the version an update replaced', () => {
     version: '0.9.0',
     installed: {
       version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true,
-      changes: { added: [{ id: 'motto', type: 'text' }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
+      changes: { added: [{ id: 'motto', type: 'text', label: 'Motto', section: null }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
       characters: 3, characterTemplates: 2, creatures: null, tokenTemplates: null, creatureTokens: null,
       retiredValues: { characters: { moved: 0, back: 2 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0, overLimitSheets: [] }, creatureValues: NO_CREATURES_MOVED, updateRefused: false, refusal: null,
       ...change,
@@ -905,20 +968,33 @@ describe('restoring the version an update replaced', () => {
     expect(adminService.previewGameSystemRestore).toHaveBeenCalledWith(EXAMPLE_ID);
     const changes = await within(panel).findByRole('region', { name: 'What restoring changes' });
     expect(changes).toHaveTextContent('Installed: version 1.0.0. Restoring: version 0.9.0.');
-    expect(changes).toHaveTextContent('Added: motto (text)');
-    expect(changes).toHaveTextContent('Values come back from Values no longer on the sheet on 2 characters and 0 character templates.');
+    expect(changes).toHaveTextContent('Motto is added, as a one-line text.');
+    expect(changes).toHaveTextContent('On 2 characters, values come back from Values no longer on the sheet.');
     expect(adminService.restoreGameSystem).not.toHaveBeenCalled();
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Restore' }));
     expect(adminService.restoreGameSystem).toHaveBeenCalledWith(EXAMPLE_ID);
     const status = await within(panel).findByRole('status');
     expect(status).toHaveTextContent('Game system restored');
-    expect(status).toHaveTextContent('on 2 characters and 0 character templates.');
+    expect(status).toHaveTextContent('On 2 characters, values come back from Values no longer on the sheet.');
     await waitFor(() => expect(adminService.listGameSystems).toHaveBeenCalledTimes(2));
   });
 
+  it('tells the administrator to download a backup before a restore, with a button to the Backups tab', async () => {
+    const onOpenBackups = vi.fn();
+    adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ previousVersion: '0.9.0' })]);
+    adminService.previewGameSystemRestore.mockResolvedValue(restoreSummary());
+    renderTab(onOpenBackups);
+    const row = await rowOf('Brine & Bellows');
+    await userEvent.click(within(row).getByRole('button', { name: 'Restore version 0.9.0 of Brine & Bellows' }));
+    const panel = within(row).getByRole('region', { name: 'Restore Brine & Bellows' });
+    expect(await within(panel).findByText('Download a backup first: a restore changes what characters and creatures hold, and it cannot be undone except by restoring a backup.')).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Open Backups' }));
+    expect(onOpenBackups).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
-    ['gives creature parts back', { added: [{ id: 'habitat', type: 'text' as const }], removed: [], changed: [] }],
+    ['gives creature parts back', { added: [{ id: 'habitat', type: 'text' as const, label: 'Habitat', section: null }], removed: [], changed: [] }],
     ['changes no creature part it reports, such as a bound widened back', { added: [], removed: [], changed: [] }],
   ])('says that what an update wrote into creatures\' notes stays there, on a restore that %s', async (_case, creatureParts) => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ previousVersion: '0.9.0' })]);
@@ -934,7 +1010,7 @@ describe('restoring the version an update replaced', () => {
     adminService.listGameSystems.mockResolvedValue([...BUILT_INS, packageRow({ previousVersion: '0.9.0' })]);
     adminService.previewGameSystem.mockResolvedValue({
       ok: true,
-      summary: summary({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [{ id: 'habitat', type: 'text' }], removed: [], changed: [] } }, characters: 0, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, creatureValues: NO_CREATURES_MOVED, updateRefused: false, refusal: null } }),
+      summary: summary({ installed: { version: '1.0.0', checksum: EXAMPLE_CHECKSUM, enabled: true, changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [{ id: 'habitat', type: 'text', label: 'Habitat', section: null }], removed: [], changed: [] } }, characters: 0, characterTemplates: 0, creatures: null, tokenTemplates: null, creatureTokens: null, retiredValues: NONE_MOVED, creatureValues: NO_CREATURES_MOVED, updateRefused: false, refusal: null } }),
     });
     renderTab();
     const row = await rowOf('Brine & Bellows');

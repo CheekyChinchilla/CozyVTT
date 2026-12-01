@@ -414,9 +414,11 @@ router.post('/game-systems/:id/restore', installedPackage, async (req, res) => {
 
 /**
  * PATCH /api/admin/game-systems/:id
- * Body: { enabled }. The value is stored and listed. Nothing reads it yet:
- * no package can be chosen, enabled or not, until installed systems are
- * loaded into the registry.
+ * Body: { enabled }. The value is stored and listed, and the registry
+ * reloads the package to hold it: a disabled package is left out of what a
+ * new campaign, character or template may choose and of the list people
+ * are offered, and the import of a campaign on it is refused, while
+ * everything already on it works as before.
  */
 router.patch('/game-systems/:id', installedPackage, async (req, res) => {
   try {

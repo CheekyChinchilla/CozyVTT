@@ -26,7 +26,7 @@
 import { packageNumberBounds, packageResourceStores } from '../utils/rules/packageSheet';
 import { creatureSheetDefinition } from '../utils/rules/packageCreatures';
 import type {
-  PackageColumn, PackageField, PackageOption, PackageSection, PackageTableSection, SystemPackage,
+  PackageColumn, PackageField, PackageFixedRow, PackageOption, PackageSection, PackageTableSection, SystemPackage,
 } from '../utils/rules/packageDefinition';
 
 type SheetPart = PackageField | Exclude<PackageSection, { type: 'group' }>;
@@ -34,9 +34,24 @@ type SheetPart = PackageField | Exclude<PackageSection, { type: 'group' }>;
 /** The type a part is written with in the package. */
 export type PackagePartType = SheetPart['type'];
 
+/** A choice, a column or a row, by the id a sheet stores it under and the label the sheet shows for it. */
+export interface PackageNamed {
+  id: string;
+  label: string;
+}
+
+/**
+ * A part, by the id a sheet stores it under, its type, and what the sheet
+ * shows for it: its label (a section's title) and the title of the group it
+ * is in, null for a section of its own. Taken from the new package, but for
+ * a part taken away, which has the old one's; a part changed has the old
+ * type, as it always has.
+ */
 export interface PackagePartRef {
   id: string;
   type: PackagePartType;
+  label: string;
+  section: string | null;
 }
 
 /** A part taken away. `stored` is false for a computed field, which a sheet never held a value for. */
@@ -50,10 +65,10 @@ export type StoredShapeChange =
   | { kind: 'type'; from: PackagePartType; to: PackagePartType }
   /** A text that is now the character's name, which cannot be empty and is shorter than other text. */
   | { kind: 'nameField' }
-  /** A number whose lowest value is higher, whose highest is lower, or which must now be whole. */
-  | { kind: 'bounds'; column?: string }
-  /** Choices a select no longer has. */
-  | { kind: 'optionsRemoved'; options: string[]; column?: string }
+  /** A number whose lowest value is higher, whose highest is lower, or which must now be whole: what it now takes. `min` and `max` are there where the package gives them. */
+  | { kind: 'bounds'; column?: PackageNamed; min?: number; max?: number; integer: boolean }
+  /** Choices a select no longer has, as the old package labelled them. */
+  | { kind: 'optionsRemoved'; options: PackageNamed[]; column?: PackageNamed }
   /** A resource that now stores, or no longer stores, its maximum or its temporary points. */
   | { kind: 'resourceParts'; gained: string[]; lost: string[] }
   /** A list whose entries can no longer be ticked. */
@@ -61,11 +76,11 @@ export type StoredShapeChange =
   /** A table whose rows were the package's and are now the player's, or the other way about. */
   | { kind: 'tableRows'; from: 'fixed' | 'free'; to: 'fixed' | 'free' }
   /** Columns a table no longer stores: taken away, or made labels. */
-  | { kind: 'columnsRemoved'; columns: string[] }
+  | { kind: 'columnsRemoved'; columns: PackageNamed[] }
   /** A column of another type. */
-  | { kind: 'columnType'; column: string; from: PackageColumn['type']; to: PackageColumn['type'] }
-  /** Rows the package no longer fixes in a table. */
-  | { kind: 'rowsRemoved'; rows: string[] };
+  | { kind: 'columnType'; column: PackageNamed; from: PackageColumn['type']; to: PackageColumn['type'] }
+  /** Rows the package no longer fixes in a table, each by the label columns' texts. */
+  | { kind: 'rowsRemoved'; rows: PackageNamed[] };
 
 export interface PackagePartChanged extends PackagePartRef {
   changes: StoredShapeChange[];
@@ -86,19 +101,34 @@ export interface PackageChangeReport {
   /** Parts of both whose stored shape differs, in the old package's order, with the old type. */
   changed: PackagePartChanged[];
   /** Parts of both that only the GM reads now (`true`), or that everyone now reads (`false`). Nothing stored changes; the second shows players what a GM wrote. */
-  gmOnlyChanged: { id: string; gmOnly: boolean }[];
+  gmOnlyChanged: { id: string; label: string; section: string | null; gmOnly: boolean }[];
   /** The same for the parts of a creature, whose values a stat block keeps. */
   creatures: CreaturePartsReport;
 }
 
+/** A part of the sheet and the title of the group it is in, null for a section of its own. */
+interface Placed {
+  part: SheetPart;
+  section: string | null;
+}
+
 /** Every part of the sheet with an id of its own, by that id, in the package's order. The first of an id is the one a sheet holds. */
-function partsOf(definition: SystemPackage): Map<string, SheetPart> {
-  const parts = new Map<string, SheetPart>();
+function partsOf(definition: SystemPackage): Map<string, Placed> {
+  const parts = new Map<string, Placed>();
   for (const section of definition.sheet.sections) {
-    for (const part of section.type === 'group' ? section.fields : [section]) if (!parts.has(part.id)) parts.set(part.id, part);
+    if (section.type === 'group') {
+      for (const part of section.fields) if (!parts.has(part.id)) parts.set(part.id, { part, section: section.title });
+    } else if (!parts.has(section.id)) {
+      parts.set(section.id, { part: section, section: null });
+    }
   }
   return parts;
 }
+
+/** What the sheet shows for a part: a field's label, a section's title. */
+const labelOf = (part: SheetPart): string => ('label' in part ? part.label : part.title);
+
+const refOf = ({ part, section }: Placed): PackagePartRef => ({ id: part.id, type: part.type, label: labelOf(part), section });
 
 type Bounded = { min?: number; max?: number; integer?: boolean };
 
@@ -109,10 +139,29 @@ function narrowed(before: Bounded, after: Bounded): boolean {
   return to.min > from.min || to.max < from.max || (to.integer && !from.integer);
 }
 
-/** The ids of the choices `after` no longer has. */
-function optionsGone(before: readonly PackageOption[], after: readonly PackageOption[]): string[] {
+/** The choices `after` no longer has, as `before` labelled them. */
+function optionsGone(before: readonly PackageOption[], after: readonly PackageOption[]): PackageNamed[] {
   const kept = new Set(after.map((option) => option.id));
-  return before.map((option) => option.id).filter((id) => !kept.has(id));
+  return before.filter((option) => !kept.has(option.id)).map(({ id, label }) => ({ id, label }));
+}
+
+/** What a number part takes now: the bounds the package gives, and whether it is whole. */
+function boundsOf(after: Bounded): { min?: number; max?: number; integer: boolean } {
+  return {
+    ...(after.min === undefined ? {} : { min: after.min }),
+    ...(after.max === undefined ? {} : { max: after.max }),
+    integer: packageNumberBounds(after).integer,
+  };
+}
+
+/** A fixed row by the texts of the table's label columns, joined by a space; its id where it has none. */
+function rowName(table: PackageTableSection, row: PackageFixedRow): PackageNamed {
+  const texts = table.columns.flatMap((column) => {
+    if (column.type !== 'label' || !Object.prototype.hasOwnProperty.call(row.labels, column.id)) return [];
+    const text = row.labels[column.id];
+    return typeof text === 'string' && text !== '' ? [text] : [];
+  });
+  return { id: row.id, label: texts.length > 0 ? texts.join(' ') : row.id };
 }
 
 /** The columns of a table whose cells a sheet stores, by id: every column but a label. */
@@ -130,17 +179,17 @@ function tableChanges(before: PackageTableSection, after: PackageTableSection): 
 
   const changes: StoredShapeChange[] = [];
   const now = storedColumns(after);
-  const gone: string[] = [];
+  const gone: PackageNamed[] = [];
   const cells: StoredShapeChange[] = [];
   for (const [id, was] of storedColumns(before)) {
     const is = now.get(id);
-    if (is === undefined) gone.push(id);
-    else if (is.type !== was.type) cells.push({ kind: 'columnType', column: id, from: was.type, to: is.type });
+    if (is === undefined) gone.push({ id, label: was.label });
+    else if (is.type !== was.type) cells.push({ kind: 'columnType', column: { id, label: is.label }, from: was.type, to: is.type });
     else if (was.type === 'number' && is.type === 'number') {
-      if (narrowed(was, is)) cells.push({ kind: 'bounds', column: id });
+      if (narrowed(was, is)) cells.push({ kind: 'bounds', column: { id, label: is.label }, ...boundsOf(is) });
     } else if (was.type === 'select' && is.type === 'select') {
       const options = optionsGone(was.options, is.options);
-      if (options.length > 0) cells.push({ kind: 'optionsRemoved', options, column: id });
+      if (options.length > 0) cells.push({ kind: 'optionsRemoved', options, column: { id, label: is.label } });
     }
   }
   if (gone.length > 0) changes.push({ kind: 'columnsRemoved', columns: gone });
@@ -148,8 +197,9 @@ function tableChanges(before: PackageTableSection, after: PackageTableSection): 
 
   if (rowsOf(before) === 'fixed') {
     const kept = new Set((after.fixedRows ?? []).map((row) => row.id));
-    const rows = (before.fixedRows ?? []).map((row) => row.id).filter((id) => !kept.has(id));
-    if (rows.length > 0) changes.push({ kind: 'rowsRemoved', rows: [...new Set(rows)] });
+    const rows = new Map<string, PackageNamed>();
+    for (const row of before.fixedRows ?? []) if (!kept.has(row.id) && !rows.has(row.id)) rows.set(row.id, rowName(before, row));
+    if (rows.size > 0) changes.push({ kind: 'rowsRemoved', rows: [...rows.values()] });
   }
   return changes;
 }
@@ -161,7 +211,7 @@ function shapeChanges(before: SheetPart, after: SheetPart, becomesName: boolean)
     case 'text':
       return becomesName ? [{ kind: 'nameField' }] : [];
     case 'number':
-      return after.type === 'number' && narrowed(before, after) ? [{ kind: 'bounds' }] : [];
+      return after.type === 'number' && narrowed(before, after) ? [{ kind: 'bounds', ...boundsOf(after) }] : [];
     case 'select': {
       const options = after.type === 'select' ? optionsGone(before.options, after.options) : [];
       return options.length > 0 ? [{ kind: 'optionsRemoved', options }] : [];
@@ -173,8 +223,8 @@ function shapeChanges(before: SheetPart, after: SheetPart, becomesName: boolean)
       const gained = [...is].filter((name) => !was.has(name));
       const lost = [...was].filter((name) => !is.has(name));
       const changes: StoredShapeChange[] = gained.length > 0 || lost.length > 0 ? [{ kind: 'resourceParts', gained, lost }] : [];
-      // A current value below zero no longer fits.
-      if (before.belowZero === true && after.belowZero !== true) changes.push({ kind: 'bounds' });
+      // A current value below zero no longer fits: it now takes whole numbers from 0.
+      if (before.belowZero === true && after.belowZero !== true) changes.push({ kind: 'bounds', min: 0, integer: true });
       return changes;
     }
     case 'list':
@@ -206,18 +256,21 @@ function sheetChanges(before: SystemPackage, after: SystemPackage): Omit<Package
   const is = partsOf(after);
   const report: Omit<PackageChangeReport, 'creatures'> = { added: [], removed: [], changed: [], gmOnlyChanged: [] };
 
-  for (const [id, part] of is) if (!was.has(id)) report.added.push({ id, type: part.type });
+  for (const [id, placed] of is) if (!was.has(id)) report.added.push(refOf(placed));
 
-  for (const [id, part] of was) {
+  for (const [id, old] of was) {
     const next = is.get(id);
     if (next === undefined) {
-      report.removed.push({ id, type: part.type, stored: part.type !== 'computed' });
+      report.removed.push({ ...refOf(old), stored: old.part.type !== 'computed' });
       continue;
     }
     const becomesName = after.sheet.nameField === id && before.sheet.nameField !== id;
-    const changes = shapeChanges(part, next, becomesName);
-    if (changes.length > 0) report.changed.push({ id, type: part.type, changes });
-    if ((part.gmOnly === true) !== (next.gmOnly === true)) report.gmOnlyChanged.push({ id, gmOnly: next.gmOnly === true });
+    const changes = shapeChanges(old.part, next.part, becomesName);
+    if (changes.length > 0) report.changed.push({ ...refOf(next), type: old.part.type, changes });
+    if ((old.part.gmOnly === true) !== (next.part.gmOnly === true)) {
+      const { label, section } = refOf(next);
+      report.gmOnlyChanged.push({ id, label, section, gmOnly: next.part.gmOnly === true });
+    }
   }
   return report;
 }

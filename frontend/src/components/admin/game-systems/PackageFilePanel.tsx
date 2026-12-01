@@ -31,6 +31,7 @@ import { readChangeReport, readCreatureValues, readCreaturesOnSystem, readIssues
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
 import { PackagePreview } from './PackagePreview';
+import { BackupNotice } from './BackupNotice';
 import { OverLimitSheets, RefusalNotice, creatureMovedSentences, creaturesSentence, movedSentences, overLimitSentence } from './RefusalNotice';
 
 export type PackageFileMode = { kind: 'import' } | { kind: 'update'; system: AdminGameSystem; name: string };
@@ -132,19 +133,14 @@ export function ChangesFromInstalled({ installed, version, restoring = false }: 
   const moved = readRetiredValues(installed.retiredValues);
   const creatures = readCreaturesOnSystem({ ...installed });
   const creatureValues = readCreatureValues(installed.creatureValues);
-  // Parts only the GM read that this version opens, while characters may hold what the GM wrote there.
-  const gmOnlyOpened = changes !== null && installed.characters > 0 && changes.gmOnlyChanged.some((part) => !part.gmOnly);
   return (
     <section aria-label={restoring ? 'What restoring changes' : 'What this file changes'} className="space-y-2 text-xs">
       <p className="text-warm-gray wrap-anywhere">
         {`Installed: version ${installed.version ?? 'unknown'}. ${restoring ? 'Restoring' : 'This file'}: version ${version}.`}
       </p>
       {changes === null
-        ? <p className="text-stone-gray">The installed package cannot be read, so this file cannot be compared with it. Every value on a sheet that this version has no place for moves to Values no longer on the sheet, under its stored name, and every value a creature keeps that this version has no place for is written into the creature&apos;s notes, under its stored name.</p>
+        ? <p className="text-stone-gray">The installed version cannot be read, so this file cannot be compared with it. Every value a sheet holds that the new version has no place for moves to Values no longer on the sheet, and every such value a creature holds is written into its notes. Each is kept under the name it was stored by, as the old version is not there to give its label.</p>
         : <ChangeReport report={changes} />}
-      {gmOnlyOpened && (
-        <p className="text-stone-gray">Values characters hold in parts that only the GM could read until now move to Values no longer on the sheet, where only the GM sees them; those parts start empty for everyone.</p>
-      )}
       {moved !== null && movedSentences(moved).map((line) => <p key={line} className="text-stone-gray">{line}</p>)}
       {creatures !== null && <p className="text-stone-gray">{creaturesSentence(creatures)}</p>}
       {creatureValues !== null && creatureMovedSentences(creatureValues).map((line) => <p key={line} className="text-stone-gray">{line}</p>)}
@@ -167,7 +163,14 @@ function heldBackBy(installed: InstalledComparison): string {
   return overLimitSentence(readRetiredValues(installed.retiredValues)?.overLimit ?? 0);
 }
 
-export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; onChanged: (id: string) => void }) {
+interface PackageFilePanelProps {
+  mode: PackageFileMode;
+  onChanged: (id: string) => void;
+  /** Opens the Admin Panel's Backups tab, which an update's preview offers. */
+  onOpenBackups?: () => void;
+}
+
+export function PackageFilePanel({ mode, onChanged, onOpenBackups }: PackageFilePanelProps) {
   const { showToast } = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
@@ -294,6 +297,13 @@ export function PackageFilePanel({ mode, onChanged }: { mode: PackageFileMode; o
         <div className="space-y-3 border border-moss-green/20 rounded-lg p-3">
           <Comparison summary={accepted} mode={mode} />
           <PackagePreview summary={accepted} text={previewed.text} />
+          {canSend(accepted, mode) && mode.kind === 'update' && (
+            <div className="text-xs">
+              <BackupNotice onOpenBackups={onOpenBackups} disabled={busy !== null}>
+                Download a backup first: an update changes what characters and creatures hold, and it cannot be undone except by restoring a backup.
+              </BackupNotice>
+            </div>
+          )}
           {canSend(accepted, mode) && (
             <Button onClick={() => { void send(); }} disabled={busy !== null} className="flex items-center gap-2 text-sm py-1.5 px-3">
               {busy === 'send' && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}

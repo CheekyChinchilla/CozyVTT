@@ -27,6 +27,14 @@ export const Anchored: React.FC<{ id: string; children: ReactNode }> = ({ id, ch
   <div id={id} tabIndex={-1} className="scroll-mt-4 focus:outline-hidden">{children}</div>
 );
 
+/** Scrolls to the box with `id` and moves keyboard focus into it; nothing where there is none. */
+export function scrollToAnchor(id: string): void {
+  const target = document.getElementById(id);
+  if (!target) return;
+  target.scrollIntoView({ block: 'start' });
+  target.focus({ preventScroll: true });
+}
+
 interface SectionLinksProps {
   /** The sections drawn, in order. */
   sections: readonly SectionLink[];
@@ -35,19 +43,13 @@ interface SectionLinksProps {
 }
 
 export const SectionLinks: React.FC<SectionLinksProps> = ({ sections, prefix }) => {
-  const go = (index: number) => {
-    const target = document.getElementById(anchorId(prefix, index));
-    if (!target) return;
-    target.scrollIntoView({ block: 'start' });
-    target.focus({ preventScroll: true });
-  };
   return (
     <nav aria-label="Sections" className="sm:hidden flex flex-wrap gap-2">
       {sections.map((section, index) => (
         <button
           key={index}
           type="button"
-          onClick={() => go(index)}
+          onClick={() => scrollToAnchor(anchorId(prefix, index))}
           className="touch-target max-w-full px-3 py-1 text-sm wrap-anywhere text-left rounded-lg bg-moss-green/10 text-brand-ink hover:bg-moss-green/15 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
         >
           {section.title}

@@ -38,7 +38,7 @@ import { TableSection } from './sections/TableSection';
 import { ListSection } from './sections/ListSection';
 import { LongTextSection } from './sections/LongTextSection';
 import { ResourceSection } from './sections/ResourceSection';
-import { RetiredValues, type DiscardRetired } from './RetiredValues';
+import { RetiredNotice, RetiredValues, type DiscardRetired } from './RetiredValues';
 
 interface PackageSheetViewProps {
   character: Character;
@@ -84,6 +84,7 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
   const data = character.data;
   const { rollTest, rootProps, menu } = useSheetRolls(onRoll, entry.id, rollMode);
   const linkPrefix = useId();
+  const retiredId = useId();
   const stored = useMemo(() => ownKeys(data), [data]);
   const values = useMemo<PackageSheetValues | null>(() => (sheet ? sheet.over(isSheetObject(data) ? data : {}) : null), [sheet, data]);
 
@@ -131,9 +132,10 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
       ) : (
         <>
           <div className="space-y-4">
+            {showRetiredValues && <RetiredNotice sheet={data} readerIsGm={readerIsGm} targetId={retiredId} />}
             {links && <SectionLinks sections={drawn} prefix={linkPrefix} />}
             {drawn.map((section, index) => (links ? <Anchored key={section.id} id={anchorId(linkPrefix, index)}>{sectionOf(section, reading)}</Anchored> : sectionOf(section, reading)))}
-            {showRetiredValues && <RetiredValues sheet={data} definition={definition} readerIsGm={readerIsGm} onDiscard={onDiscardRetired} />}
+            {showRetiredValues && <RetiredValues anchorId={retiredId} sheet={data} definition={definition} readerIsGm={readerIsGm} onDiscard={onDiscardRetired} />}
           </div>
           <footer className="mt-6 pt-4 border-t border-moss-green/20 space-y-1 text-xs text-stone-gray">
             <p>{`${definition.name} ${definition.version} · Licence: ${definition.licence.name}`}</p>

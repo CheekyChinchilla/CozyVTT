@@ -143,6 +143,56 @@ describe('POST /api/campaigns/import of a campaign on a package this server does
   });
 });
 
+describe('POST /api/campaigns/import/system-check', () => {
+  const CHECK = '/api/campaigns/import/system-check';
+  /** What the import itself refuses a campaign on a package this server does not have with, for the archive's version. */
+  const refusal = (version: string | null) => (version === null
+    ? `This campaign is for the game system package "${PACKAGE}", which is not installed on this server or is disabled, so nothing was imported. An administrator can install or enable it in the Admin Panel's Game Systems tab.`
+    : `This campaign is for the game system package "${PACKAGE}", version ${version}, which is not installed on this server or is disabled, so nothing was imported. An administrator can install it from this archive in the Admin Panel's Game Systems tab, or enable it there.`);
+
+  afterEach(async () => { await uninstallPackage(PACKAGE); });
+
+  it('gives the message the import gives, for a package this server does not have', async () => {
+    const imported = await gm.post('/api/campaigns/import').attach('file', archive);
+    const res = await gm.post(CHECK).send({ gameSystem: PACKAGE, packageVersion: '1.0.0' });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ message: imported.body.message });
+    expect(res.body.message).toBe(refusal('1.0.0'));
+  });
+
+  it('names no version where the archive gives none', async () => {
+    const res = await gm.post(CHECK).send({ gameSystem: PACKAGE });
+    expect(res.body).toEqual({ message: refusal(null) });
+  });
+
+  it('gives the same message for a package that is installed and disabled, and none for one that is enabled', async () => {
+    await installPackage(PACKAGE);
+    expect((await gm.post(CHECK).send({ gameSystem: PACKAGE, packageVersion: '1.0.0' })).body).toEqual({ message: null });
+    await installPackage(PACKAGE, { enabled: false });
+    expect((await gm.post(CHECK).send({ gameSystem: PACKAGE, packageVersion: '1.0.0' })).body).toEqual({ message: refusal('1.0.0') });
+  });
+
+  it.each(['FIFTH_EDITION', 'NONE', 'not a package id'])('says nothing of %s, which no package can be', async (gameSystem) => {
+    const res = await gm.post(CHECK).send({ gameSystem });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ message: null });
+  });
+
+  it.each([
+    ['no game system', {}],
+    ['a game system that is not text', { gameSystem: 5 }],
+    ['a game system of more than 50 characters', { gameSystem: 'a'.repeat(51) }],
+    ['a version that is not three numbers', { gameSystem: PACKAGE, packageVersion: '1.0' }],
+    ['a version that is not text', { gameSystem: PACKAGE, packageVersion: 100 }],
+  ])('refuses %s with 400', async (_what, body) => {
+    expect((await gm.post(CHECK).send(body)).status).toBe(400);
+  });
+
+  it('refuses a visitor who is not signed in', async () => {
+    expect((await request(app).post(CHECK).send({ gameSystem: PACKAGE })).status).toBe(401);
+  });
+});
+
 describe('POST /api/campaigns/import while an administrator changes the package', () => {
   const CHANGED = {
     error: 'Conflict',

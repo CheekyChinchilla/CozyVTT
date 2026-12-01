@@ -29,6 +29,7 @@ import { formatDate } from '@/utils/format';
 import { Button } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { KeptValuesPanel } from '../KeptValuesPanel';
+import { Anchored, scrollToAnchor } from './SectionLinks';
 import { GmOnlyTag } from './GmOnlyTag';
 import { numberText, ownKeys, storedText } from './sheetValues';
 
@@ -36,6 +37,8 @@ import { numberText, ownKeys, storedText } from './sheetValues';
 export type DiscardRetired = (partId: string) => Promise<void>;
 
 interface RetiredValuesProps {
+  /** An id to give the box the panel sits in, so the sheet's notice can scroll to it; the box is drawn only with the panel. */
+  anchorId?: string;
   /** The sheet as the server sent it. */
   sheet: unknown;
   /** The definition the sheet is drawn by, which names the rows a player added that are still on it. */
@@ -142,14 +145,40 @@ function KeptValue({ kept, partId, sheet, definition }: { kept: PackageRetiredVa
   );
 }
 
-export const RetiredValues: React.FC<RetiredValuesProps> = ({ sheet, definition, readerIsGm = false, onDiscard }) => {
-  const [asking, setAsking] = useState<{ id: string; label: string } | null>(null);
-  const [discarding, setDiscarding] = useState(false);
-  const entries = packageRetiredEntries(sheet)
+/** The entries of a sheet's record the reader can see, each with the values of it they see: none of a part only the GM read, for anyone but the GM. */
+function visibleEntries(sheet: unknown, readerIsGm: boolean): [string, PackageRetiredEntry, PackageRetiredValue[]][] {
+  return packageRetiredEntries(sheet)
     .map(([id, entry]): [string, PackageRetiredEntry, PackageRetiredValue[]] => [
       id, entry, packageRetiredValues(entry).filter((value) => readerIsGm || value.gmOnly !== true),
     ])
     .filter(([, , values]) => values.length > 0);
+}
+
+/**
+ * One line at the top of a sheet that keeps values no longer on it, with a
+ * link that scrolls to the panel (`targetId`, the panel's `anchorId`). None
+ * where the reader sees no entry, which is where the panel is not drawn.
+ */
+export const RetiredNotice: React.FC<{ sheet: unknown; readerIsGm?: boolean; targetId: string }> = ({ sheet, readerIsGm = false, targetId }) => {
+  if (visibleEntries(sheet, readerIsGm).length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-ink/20 bg-ink/5 px-3 py-2 text-sm text-ink-secondary">
+      <span>Some values on this sheet no longer have a place on it.</span>
+      <button
+        type="button"
+        onClick={() => scrollToAnchor(targetId)}
+        className="touch-target text-left font-medium text-brand-ink underline wrap-anywhere focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand rounded-sm"
+      >
+        See Values no longer on the sheet
+      </button>
+    </div>
+  );
+};
+
+export const RetiredValues: React.FC<RetiredValuesProps> = ({ anchorId, sheet, definition, readerIsGm = false, onDiscard }) => {
+  const [asking, setAsking] = useState<{ id: string; label: string } | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const entries = visibleEntries(sheet, readerIsGm);
   if (entries.length === 0) return null;
   const discard = async () => {
     if (asking === null || onDiscard === undefined) return;
@@ -161,7 +190,7 @@ export const RetiredValues: React.FC<RetiredValuesProps> = ({ sheet, definition,
       setAsking(null);
     }
   };
-  return (
+  const panel = (
     <KeptValuesPanel
       title="Values no longer on the sheet"
       description="The game system was updated, and its new version has no place for these values, so they are kept here as they were. Nothing on the sheet uses them, and they cannot be changed. One goes back into its field if a later version gives the field back."
@@ -198,6 +227,7 @@ export const RetiredValues: React.FC<RetiredValuesProps> = ({ sheet, definition,
       />
     </KeptValuesPanel>
   );
+  return anchorId === undefined ? panel : <Anchored id={anchorId}>{panel}</Anchored>;
 };
 
 export default RetiredValues;

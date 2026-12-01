@@ -247,6 +247,7 @@ import { HORROR_D100_FIXED_SKILLS, HORROR_D100_SPECIALISED_SKILLS } from '../uti
 import { HorrorD100SheetSchema } from '../validators/game-systems/horrorD100Sheet.schema';
 import { PACKAGE_FIELD_ID_PATTERN, PACKAGE_NUMBER_MAX } from '../validators/game-systems/sheetLimits';
 import { PACKAGE_ISSUES_LISTED } from '../validators/systemPackage';
+import { ARCHIVE_PACKAGE_FILE } from '../validators/campaignImport';
 import { PACKAGE_RESERVED_IDS } from '../validators/systemPackage/schema';
 import { readStoredPackage } from '../validators/systemPackage/read';
 import { exampleCopy } from '../validators/systemPackage/__fixtures__/refused/cases';
@@ -1490,6 +1491,13 @@ describe('a game system package, as both projects describe it', () => {
     expect(PACKAGE_FIELD_ID_PATTERN.test('a'.repeat(PACKAGE_SHEET_ID_MAX + 1))).toBe(false);
   });
 
+  it('has the page read the package file of a campaign archive under the name the export writes it to', () => {
+    // Written in two parts there (the page's About window test reads the whole name followed by a quote as the build's package.json).
+    const [stem, extension] = [ARCHIVE_PACKAGE_FILE.slice(0, -'.json'.length), ARCHIVE_PACKAGE_FILE.slice(-'.json'.length)];
+    expect(extension).toBe('.json');
+    expect(read('frontend/src/utils/archiveManifest.ts')).toContain(`export const ARCHIVE_PACKAGE_FILE = '${stem}' + '${extension}';`);
+  });
+
   it('has the example package the frontend\'s tests read in the same file as the server\'s', () => {
     expect(read('frontend/src/test/fixtures/examplePackage.json'))
       .toBe(read('backend/src/validators/systemPackage/__fixtures__/examplePackage.json'));
@@ -1534,7 +1542,7 @@ describe('what the administrator\'s game system routes answer, as the server wri
   const changes = read('backend/src/game-systems/packageChanges.ts');
   const service = read('backend/src/services/installedGameSystems.ts');
 
-  it.each(['PackagePartRef', 'PackageChangeReport'])('%s has the same fields on both sides', (name) => {
+  it.each(['PackageNamed', 'PackagePartRef', 'PackageChangeReport'])('%s has the same fields on both sides', (name) => {
     expect(interfaceFields(client, name)).toEqual(interfaceFields(changes, name));
   });
 

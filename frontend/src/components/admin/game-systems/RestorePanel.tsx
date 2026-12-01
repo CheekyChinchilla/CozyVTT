@@ -14,6 +14,7 @@ import Button from '@/components/ui/Button';
 import { adminService } from '@/services/admin.service';
 import type { AdminGameSystem, CreatureValueCounts, PackageChangeReport, PackageSummary, RetiredValueCounts } from '@/types/adminGameSystems';
 import { readChangeReport, readCreatureValues, readRefusal, readRetiredValues, type GameSystemRefusal } from './answers';
+import { BackupNotice } from './BackupNotice';
 import { ChangeReport } from './ChangeReport';
 import { ChangesFromInstalled, listIsStale } from './PackageFilePanel';
 import { RefusalNotice, creatureMovedSentences, movedSentences } from './RefusalNotice';
@@ -25,11 +26,13 @@ interface RestorePanelProps {
   /** The version a restore puts back, as the list gives it. */
   version: string;
   onChanged: (id: string) => void;
+  /** Opens the Admin Panel's Backups tab, which the preview offers. */
+  onOpenBackups?: () => void;
 }
 
 type Preview = { kind: 'loading' } | { kind: 'ready'; summary: PackageSummary } | { kind: 'refused'; refusal: GameSystemRefusal };
 
-export function RestorePanel({ system, name, version, onChanged }: RestorePanelProps) {
+export function RestorePanel({ system, name, version, onChanged, onOpenBackups }: RestorePanelProps) {
   // The version this panel was opened to put back: after the restore the list names the one it replaced.
   const [putBack] = useState(version);
   const [preview, setPreview] = useState<Preview>({ kind: 'loading' });
@@ -91,6 +94,9 @@ export function RestorePanel({ system, name, version, onChanged }: RestorePanelP
       {preview.kind === 'ready' && preview.summary.installed !== null && result === null && (
         <>
           <ChangesFromInstalled installed={preview.summary.installed} version={preview.summary.version} restoring />
+          <BackupNotice onOpenBackups={onOpenBackups} disabled={busy}>
+            Download a backup first: a restore changes what characters and creatures hold, and it cannot be undone except by restoring a backup.
+          </BackupNotice>
           <Button onClick={() => { void restore(); }} disabled={busy} className="flex items-center gap-2 text-sm py-1.5 px-3">
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <History className="w-3.5 h-3.5" aria-hidden="true" />}
             Restore

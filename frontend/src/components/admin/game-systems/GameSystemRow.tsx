@@ -1,7 +1,7 @@
 /**
  * One system in the Game Systems tab: its name, version, authors and
- * licence, and how many campaigns, characters, templates and creatures are
- * on it. A system CozyVTT ships is marked as part of CozyVTT and has no
+ * licence, its id (small selectable text, to quote in a report), and how many
+ * campaigns, characters, templates and creatures are on it. A system CozyVTT ships is marked as part of CozyVTT and has no
  * controls. A package has Disable or Enable, Update, Restore version X once
  * an update has replaced a version, and Remove. Remove first asks the
  * server what is on the package: one nothing is on is removed after a plain
@@ -124,6 +124,12 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
         <p className="text-xs text-stone-gray whitespace-pre-wrap wrap-anywhere">{system.description}</p>
       )}
 
+      {!system.builtIn && (
+        <p className="text-xs text-warm-gray">
+          Id: <span className="font-mono select-all text-stone-gray wrap-anywhere">{system.id}</span>
+        </p>
+      )}
+
       <dl className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-x-4 gap-y-1 text-xs">
         {!system.builtIn && (
           <>
@@ -182,14 +188,14 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
 
       {restoring && !system.builtIn && system.previousVersion !== null && (
         <div className="border border-moss-green/20 rounded-lg p-3 space-y-2">
-          <RestorePanel system={system} name={name} version={system.previousVersion} onChanged={onChanged} />
+          <RestorePanel system={system} name={name} version={system.previousVersion} onChanged={onChanged} onOpenBackups={onOpenBackups} />
           <Button onClick={() => setRestoring(false)} variant="ghost" className="text-xs py-1 px-2">Close</Button>
         </div>
       )}
 
       {updating && !system.builtIn && (
         <div className="border border-moss-green/20 rounded-lg p-3 space-y-2">
-          <PackageFilePanel mode={{ kind: 'update', system, name }} onChanged={onChanged} />
+          <PackageFilePanel mode={{ kind: 'update', system, name }} onChanged={onChanged} onOpenBackups={onOpenBackups} />
           <Button onClick={() => setUpdating(false)} variant="ghost" className="text-xs py-1 px-2">Close</Button>
         </div>
       )}
