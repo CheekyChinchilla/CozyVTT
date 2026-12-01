@@ -73,9 +73,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **`d%` rolls a d100 in the dice roller.** See [The Dice Roller](docs/PLAYER_GUIDE.md#the-dice-roller).
 
-- **Personal API keys.** A script or another tool can call CozyVTT's REST API as the person who made its key, sent in the `X-API-Key` header. Make keys under Profile → Security → API Keys. Each key gets a name, an expiry (90 days unless you choose otherwise) and its permissions, area by area, at No access, Read or Read & write. A key never does more than its owner's account can. Administrators can always make keys, and other users once an administrator turns API Keys on for them in the Users tab. **Allow API Keys** in Settings turns keys off for everyone, and the Settings tab also lists every account's keys so an administrator can revoke any of them.
-
-- A key is shown once. Only a fingerprint of it is stored. A key cannot sign in, open a live table connection, reach the sign-in, account, setup or key routes, download or restore a backup, or change an email address, a role, a permission or the sign-in settings. A request that sends a key never uses a session cookie, and wrong keys from one address are refused with 429 after 20 in 15 minutes.
+- **A script or another tool can use CozyVTT as you with a personal API key.** Keys are off until an administrator turns on **Allow API Keys** in **Settings**. Then **API Keys**, under **Security** in **Profile**, makes keys, each limited to the areas you choose and asking for your password. See [API keys](docs/USER_GUIDE.md#api-keys).
 
 ### Changed
 

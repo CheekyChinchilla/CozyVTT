@@ -115,7 +115,9 @@ Open **Profile**, and under **Security** find **API Keys**. **New key** asks for
 
 The key is shown once, when you make it. Copy it then and keep it secret; CozyVTT keeps only a fingerprint of it, so it cannot show it again. If you lose it, **Regenerate** gives the same key a new secret and the old one stops working at once; it asks for your password too. Editing a key asks for your password only to give it more access or a later expiry. **Revoke** ends a key for good. The list shows each key's first characters, when it was last used and when it expires.
 
-A key cannot sign in, join a live table, or change your password, email address or two-factor settings. It cannot delete a campaign or hand it to another GM either; you sign in for those.
+A key cannot sign in, join a live table, or change your password, email address or two-factor settings. It cannot delete a campaign or hand it to another GM either; you sign in for those. A key keeps working after you sign out or change your password, so if you think someone else has got into your account, revoke your keys as well.
+
+A key reaches the same routes CozyVTT's own pages use. They are not a public API: they can change in any release, so a tool built on them is unsupported and may need changing after an upgrade. [API changes](api-changes/README.md) lists what each release changes for such tools.
 
 If an administrator takes API keys away from your account, its keys stop working at once, and **API Keys** still lists them so you can revoke them. Making, changing, regenerating and revoking a key each write a line to the activity log, naming the key and its first characters, never the key itself.
 

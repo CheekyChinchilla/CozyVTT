@@ -10,7 +10,7 @@ info:
     carries **no compatibility promise**, and any route here may change shape or
     disappear in a point release without notice or a deprecation period.
 
-    There are no bearer tokens and no service accounts. A program authenticates
+    There are no service accounts. A program authenticates
     either with a **personal API key** (see API keys below), which acts as the
     person who made it within the permissions they gave it, or exactly as the
     web client does, by posting a user's own email and password to
