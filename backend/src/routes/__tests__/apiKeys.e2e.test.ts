@@ -611,4 +611,23 @@ describe('wrong keys from one address', () => {
     // Another address is not held to this one's count.
     expect((await request(app).get('/api/campaigns').set({ 'X-Forwarded-For': '203.0.113.78', ...withKey('cozy_wrong') })).status).toBe(401);
   });
+
+  it('write a warning naming the address, never a key, when an address reaches the limit', async () => {
+    const from = { 'X-Forwarded-For': '203.0.113.79' };
+    // Only this run's lines: the shared test database keeps earlier runs'.
+    const since = new Date();
+    for (let i = 0; i < 20; i++) {
+      await request(app).get('/api/campaigns').set({ ...from, ...withKey(`cozy_logged_wrong_${i}`) });
+    }
+    const find = () => prisma.systemLog.findMany({ where: { message: { contains: '203.0.113.79' }, createdAt: { gte: since } } });
+    let lines = await find();
+    for (let tries = 0; lines.length === 0 && tries < 50; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      lines = await find();
+    }
+    expect(lines.map((l) => [l.level, l.message])).toEqual([
+      ['WARNING', 'API keys refused from 203.0.113.79: 20 wrong keys within 15 minutes'],
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('cozy_logged_wrong');
+  });
 });

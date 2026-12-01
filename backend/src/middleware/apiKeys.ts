@@ -36,6 +36,8 @@ import crypto from 'crypto';
 import session, { type Session, type SessionData } from 'express-session';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
+import { inBackground } from '../utils/backgroundWork';
+import { writeSystemLog } from '../services/systemLog';
 import { addressKey, failureLimiter } from './failureLimiter';
 import {
   API_KEY_HEADER,
@@ -73,12 +75,22 @@ export function skipSessionForApiKeys(sessionMiddleware: RequestHandler): Reques
 /**
  * Wrong keys per client address: 20 in 15 minutes, then 429 until the oldest
  * leaves the window. Its middleware is never mounted; only `peek` and
- * `recordFailure` are used, so a correct key is never held back.
+ * `recordFailure` are used, so a correct key is never held back. Reaching the
+ * limit writes a warning to the activity log naming the address, as the
+ * sign-in lock does, and never any key that was sent.
  */
 export const apiKeyFailureLimiter = failureLimiter({
   windowMs: 15 * 60 * 1000,
   max: 20,
   message: 'Too many invalid API key attempts. Please try again later.',
+  onLimit: (req) => {
+    const address = req.ip ?? 'an unknown address';
+    inBackground('the activity log line for wrong API keys', () => writeSystemLog({
+      level: 'WARNING',
+      message: `API keys refused from ${address}: 20 wrong keys within 15 minutes`,
+      context: { address: req.ip ?? null },
+    }));
+  },
 });
 
 function refuseKey(req: Request, res: Response, message: string): void {

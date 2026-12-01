@@ -139,7 +139,7 @@ The **Activity** tab of the Admin Panel, headed **Platform Activity** and reload
 - moves someone else's personal file into a campaign or to **Global** (the line names the file, its owner and where it went);
 - sends a test email from the **Settings** tab.
 
-The instance writes lines of its own too, such as an account locked after too many wrong passwords, and a line each time anyone makes, changes, regenerates or revokes a personal API key (see [API keys](#api-keys)). Each line of **Recent Admin Actions** shows:
+The instance writes lines of its own too, such as an account locked after too many wrong passwords, a line each time anyone makes, changes, regenerates or revokes a personal API key (see [API keys](#api-keys)), and a warning naming the address when one sends 20 wrong API keys within 15 minutes. Each line of **Recent Admin Actions** shows:
 
 | Column | What it shows |
 |---|---|
