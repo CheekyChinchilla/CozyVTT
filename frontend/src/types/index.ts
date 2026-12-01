@@ -351,6 +351,8 @@ export interface ApiKeyPermission {
   description: string;
   group: ApiKeyPermissionGroup;
   levels: ApiKeyLevel[];
+  /** Whether "Everything" raises this permission. */
+  inEverything: boolean;
 }
 
 /** A personal API key as listed: never the key itself. */

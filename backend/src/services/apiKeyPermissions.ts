@@ -21,10 +21,11 @@
  *   few changes that only a signed-in person may make (an email address, a
  *   role or permission, the sign-in settings) are refused by the route itself
  *   (assertSignedInSession in middleware/apiKeys.ts).
- * - ALL_PERMISSIONS ("*") in a key's permissions raises every permission,
- *   present and future, to at least its level, except the administration
- *   ones: those are granted one by one, so a key made for someone's own data
- *   gains nothing over the instance if its owner is later made an admin.
+ * - ALL_PERMISSIONS ("*") in a key's permissions raises to at least its
+ *   level every permission marked `inEverything`, and no other: the
+ *   administration ones are granted one by one, and a permission added later
+ *   reaches existing "*" keys only if it is marked so, a choice made when it
+ *   is added.
  * - Credential-bearing data is never a key's to read: a backup holds every
  *   password hash and MFA secret, so its download is EXCLUDED.
  */
@@ -57,6 +58,12 @@ export interface PermissionSpec {
    * only ever reads these; a route that changes anything here is excluded.
    */
   adminOnly?: boolean;
+  /**
+   * Raised by "Everything" (ALL_PERMISSIONS). Every key already holding "*"
+   * gains a permission marked so, so mark a new one only if that is wanted;
+   * never an administration one.
+   */
+  inEverything?: boolean;
 }
 
 /** Every permission, in the order the key editor lists them. */
@@ -65,19 +72,21 @@ export const PERMISSIONS = {
     name: 'Campaigns',
     description: 'Details, members, invitations, sessions, chat and dice macros',
     group: 'campaigns',
+    inEverything: true,
   },
-  maps: { name: 'Maps', description: 'Maps and what is on them: tokens, walls, lights, fog, drawings', group: 'campaigns' },
-  notes: { name: 'Notes', description: 'Your own notes in each campaign', group: 'campaigns' },
-  documents: { name: 'Handouts', description: 'Documents shared with a campaign', group: 'campaigns' },
-  creatures: { name: 'Creatures', description: 'Creature libraries and token templates', group: 'campaigns' },
-  'campaign-archives': { name: 'Import & export', description: 'Whole campaigns to and from a file', group: 'campaigns' },
+  maps: { name: 'Maps', description: 'Maps and what is on them: tokens, walls, lights, fog, drawings', group: 'campaigns', inEverything: true },
+  notes: { name: 'Notes', description: 'Your own notes in each campaign', group: 'campaigns', inEverything: true },
+  documents: { name: 'Handouts', description: 'Documents shared with a campaign', group: 'campaigns', inEverything: true },
+  creatures: { name: 'Creatures', description: 'Creature libraries and token templates', group: 'campaigns', inEverything: true },
+  'campaign-archives': { name: 'Import & export', description: 'Whole campaigns to and from a file', group: 'campaigns', inEverything: true },
   characters: {
     name: 'Characters',
     description: 'Characters and their sheets, and character templates',
     group: 'personal',
+    inEverything: true,
   },
-  assets: { name: 'Asset library', description: 'Your uploaded pictures, sounds and documents', group: 'personal' },
-  profile: { name: 'Profile', description: 'Your profile and preferences', group: 'personal' },
+  assets: { name: 'Asset library', description: 'Your uploaded pictures, sounds and documents', group: 'personal', inEverything: true },
+  profile: { name: 'Profile', description: 'Your profile and preferences', group: 'personal', inEverything: true },
   'admin-overview': {
     name: 'Overview',
     description: 'Statistics, health, the activity log and every campaign',
@@ -382,11 +391,11 @@ export function routeAccess(method: string, path: string): RouteAccess {
 /** A key's permissions as stored: `{ permission or "*": "read" | "write" }`. */
 export type KeyPermissions = Record<string, string>;
 
-/** Whether ALL_PERMISSIONS reaches `permission`: every one but the administration ones. */
+/** Whether ALL_PERMISSIONS reaches `permission`: only one marked `inEverything`, never an unknown id. */
 export function floorReaches(permission: string): boolean {
-  if (!isPermissionId(permission)) return true;
+  if (!isPermissionId(permission)) return false;
   const spec: PermissionSpec = PERMISSIONS[permission];
-  return !spec.adminOnly;
+  return spec.inEverything === true && spec.adminOnly !== true;
 }
 
 /** The level a key holds for `permission`, counting ALL_PERMISSIONS as a floor where it reaches. */

@@ -49,6 +49,7 @@ import {
   PERMISSIONS,
   PERMISSION_IDS,
   availableLevels,
+  floorReaches,
   grantedLevel,
   isLevel,
   normalizePermissions,
@@ -248,7 +249,8 @@ router.get('/', async (req: Request, res: Response) => {
 /**
  * GET /api/api-keys/permissions
  * The permissions your keys can be given, each with the levels your account
- * is offered: the administration ones to administrators only.
+ * is offered (the administration ones to administrators only) and whether
+ * "Everything" raises it.
  */
 router.get('/permissions', async (req: Request, res: Response) => {
   try {
@@ -259,7 +261,7 @@ router.get('/permissions', async (req: Request, res: Response) => {
       const offered = levels[id];
       if (!offered) return [];
       const spec = PERMISSIONS[id];
-      return [{ id, name: spec.name, description: spec.description, group: spec.group, levels: offered }];
+      return [{ id, name: spec.name, description: spec.description, group: spec.group, levels: offered, inEverything: floorReaches(id) }];
     });
     return res.json({ permissions });
   } catch (error) {

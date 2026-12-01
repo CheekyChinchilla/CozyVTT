@@ -30,9 +30,10 @@ const copyText = vi.fn();
 vi.mock('@/utils/clipboard', () => ({ copyText: (...a: unknown[]) => copyText(...a) }));
 
 const PERMISSIONS: ApiKeyPermission[] = [
-  { id: 'campaigns', name: 'Campaigns', description: 'Details and members', group: 'campaigns', levels: ['none', 'read', 'write'] },
-  { id: 'maps', name: 'Maps', description: 'Maps and tokens', group: 'campaigns', levels: ['none', 'read', 'write'] },
-  { id: 'admin-overview', name: 'Overview', description: 'Statistics', group: 'admin', levels: ['none', 'read'] },
+  { id: 'campaigns', name: 'Campaigns', description: 'Details and members', group: 'campaigns', levels: ['none', 'read', 'write'], inEverything: true },
+  { id: 'maps', name: 'Maps', description: 'Maps and tokens', group: 'campaigns', levels: ['none', 'read', 'write'], inEverything: true },
+  { id: 'notes', name: 'Notes', description: 'Your notes', group: 'campaigns', levels: ['none', 'read', 'write'], inEverything: false },
+  { id: 'admin-overview', name: 'Overview', description: 'Statistics', group: 'admin', levels: ['none', 'read'], inEverything: false },
 ];
 
 const KEY: ApiKey = {
@@ -225,6 +226,10 @@ describe('ApiKeysSection', () => {
     const stats = within(dialog).getByRole('radiogroup', { name: 'Overview' });
     expect(within(stats).getByRole('radio', { name: 'No access' })).toHaveAttribute('aria-checked', 'true');
     expect(within(stats).getByRole('radio', { name: 'No access' })).toBeEnabled();
+    // Nor a permission the server does not put under it.
+    const notes = within(dialog).getByRole('radiogroup', { name: 'Notes' });
+    expect(within(notes).getByRole('radio', { name: 'No access' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(notes).getByRole('radio', { name: 'No access' })).toBeEnabled();
   });
 
   it('will not regenerate an expired key', async () => {

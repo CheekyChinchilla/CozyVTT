@@ -58,8 +58,9 @@ info:
     deleting an account answer the same, as do deleting a campaign, its
     `deletion-files` preview and handing it to another GM.
     Every other route is placed by its own method and path, and a route no
-    rule names is refused to every key. `*` in a key's permissions floors every permission except the
-    administration ones, which are granted one by one. A route the key lacks the level for answers 403 `This API key
+    rule names is refused to every key. `*` in a key's permissions floors
+    every permission marked `inEverything` (see `GET /api/api-keys/permissions`),
+    never an administration one, which is granted one by one. A route the key lacks the level for answers 403 `This API key
     needs read access to maps (it has none)`. Inside routes a key may use, a
     change to an email address, a role or a permission flag answers 403 `This
     change needs a signed-in session, not an API key`; sending the stored value is no change.
@@ -3863,6 +3864,9 @@ paths:
                           items:
                             type: string
                             enum: [none, read, write]
+                        inEverything:
+                          type: boolean
+                          description: Whether `*` raises it. Never an administration permission.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -16510,8 +16514,8 @@ components:
       type: object
       description: >-
         `{ permission: level }`, level `none`, `read` or `write`; a permission
-        left out is no access. `*` raises every permission, those added later
-        included, to at least its level.
+        left out is no access. `*` raises every permission marked
+        `inEverything` to at least its level.
       additionalProperties:
         type: string
         enum: [none, read, write]

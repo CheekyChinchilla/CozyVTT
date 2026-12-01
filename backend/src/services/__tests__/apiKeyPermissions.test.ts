@@ -14,6 +14,7 @@ import {
   normalizePermissions,
   routeAccess,
   ruleFor,
+  type PermissionSpec,
 } from '../apiKeyPermissions';
 import { accountMayHoldKeys, generateApiKey, hashApiKey, issueApiKey, isExpired, storedPermissions } from '../apiKeys';
 
@@ -32,6 +33,17 @@ describe('grantedLevel', () => {
   it('does not let "*" reach the administration permissions, which are granted one by one', () => {
     expect(grantedLevel({ [ALL_PERMISSIONS]: 'write' }, 'admin-backups')).toBe('none');
     expect(grantedLevel({ [ALL_PERMISSIONS]: 'write', 'admin-backups': 'read' }, 'admin-backups')).toBe('read');
+  });
+
+  it('lets "*" reach only the permissions marked for it, and never an id it does not know', () => {
+    expect(grantedLevel({ [ALL_PERMISSIONS]: 'write' }, 'wizardry')).toBe('none');
+    expect(grantedLevel({ [ALL_PERMISSIONS]: 'write' }, 'constructor')).toBe('none');
+    for (const id of PERMISSION_IDS) {
+      const spec: PermissionSpec = PERMISSIONS[id];
+      expect([id, grantedLevel({ [ALL_PERMISSIONS]: 'read' }, id)]).toEqual([id, spec.inEverything === true ? 'read' : 'none']);
+      // An administration permission is never part of "Everything".
+      if (spec.adminOnly) expect([id, spec.inEverything]).toEqual([id, undefined]);
+    }
   });
 
   it('reads a stored value that is not a level as none', () => {

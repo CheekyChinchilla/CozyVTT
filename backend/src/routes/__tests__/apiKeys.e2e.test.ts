@@ -145,6 +145,11 @@ describe('making and managing keys', () => {
     expect(ids(userOffer).filter((id: string) => id.startsWith('admin-'))).toEqual([]);
     expect(ids(adminOffer)).toEqual(expect.arrayContaining(['admin-overview', 'admin-backups']));
     expect(adminOffer.permissions.find((p: { id: string }) => p.id === 'admin-overview').levels).toEqual(['none', 'read']);
+    // Each says whether "Everything" raises it: never an administration one.
+    const raised = (body: { permissions: Array<{ id: string; inEverything: boolean }> }) =>
+      body.permissions.filter((p) => p.inEverything).map((p) => p.id);
+    expect(raised(adminOffer)).toEqual(raised(userOffer));
+    expect(raised(userOffer)).toContain('maps');
   });
 
   it('refuses an expiry in the past, keeps one left out of a change, and clears it with null', async () => {

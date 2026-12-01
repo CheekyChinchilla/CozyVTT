@@ -3,10 +3,10 @@
 //
 // A name, how long it lasts, and what it may reach: each permission at No
 // access, Read, or Read & write, offered only at the levels this account can
-// use. "Everything" sets a floor for every permission at once, those added
-// in later versions included, but not the administration ones, which are
-// granted one by one; a permission can be raised above it, and the levels
-// below it are shown but cannot be picked. A key holding a permission the
+// use. "Everything" sets a floor for every permission the server marks as
+// part of it (never the administration ones, which are granted one by one);
+// a permission can be raised above it, and the levels below it are shown but
+// cannot be picked. A key holding a permission the
 // account is no longer offered (an administrator since demoted) loses it on
 // save, and the editor says so, since the server refuses to store it.
 // Making a key asks for the account's password, and so does a change that
@@ -212,7 +212,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
             <div className="min-w-0">
               <p className="text-sm font-medium text-stone-gray">Everything</p>
               <p className="text-xs text-warm-gray">
-                At least this for every permission, including later ones, except Administration.
+                At least this for every area below except Administration.
               </p>
             </div>
             <LevelPicker
@@ -239,7 +239,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
                       label={perm.name}
                       levels={perm.levels}
                       value={(granted[perm.id] ?? 'none') as ApiKeyLevel}
-                      floor={perm.group === 'admin' ? 'none' : perm.levels.includes(floor) ? floor : perm.levels[perm.levels.length - 1]}
+                      floor={!perm.inEverything ? 'none' : perm.levels.includes(floor) ? floor : perm.levels[perm.levels.length - 1]}
                       disabled={saving}
                       onChange={(level) => setLevel(perm.id, level)}
                     />

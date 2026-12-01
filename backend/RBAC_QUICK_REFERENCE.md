@@ -500,7 +500,7 @@ permissions are read only: `PUT /api/admin/settings`, `POST /api/admin/smtp/test
 and the route test fails if a route under an administration permission needs
 more than Read. So are `DELETE /api/campaigns/:campaignId`, its
 `GET /api/campaigns/:campaignId/deletion-files` preview, and the GM hand-over
-`PUT /api/campaigns/:campaignId/gm` (and `/dm`): a person signs in for those. `*` floors every permission but the administration ones.
+`PUT /api/campaigns/:campaignId/gm` (and `/dm`): a person signs in for those. `*` floors only the permissions marked `inEverything` in `PERMISSIONS`, never an administration one or an unknown id; a permission added later reaches existing `*` keys only if it is marked so.
 
 A route a key may use that also holds a change only a person may make calls
 `assertSignedInSession(req, res)` before making it, and returns if that
