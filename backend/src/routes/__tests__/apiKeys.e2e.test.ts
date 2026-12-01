@@ -44,6 +44,13 @@ async function makeKey(agent: Agent, permissions: Record<string, string>, extra:
 
 const withKey = (key: string) => ({ 'X-API-Key': key });
 
+// API keys start turned off for the instance; these suites need them on. No
+// suite running beside them turns them off: that is
+// apiKeysInstanceSwitch.e2e.test.ts, on a schema of its own.
+beforeAll(async () => {
+  await prisma.systemSettings.updateMany({ data: { apiKeysEnabled: true } });
+});
+
 afterAll(async () => {
   await cleanupCampaigns(campaigns);
   await cleanupUsers(created);

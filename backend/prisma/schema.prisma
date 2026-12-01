@@ -981,9 +981,10 @@ model SystemSettings {
   customFaviconUrl  String?
   customMascotUrl   String?
 
-  // Personal API keys for the whole instance. Off: every key is refused and
-  // nobody may make one, whatever their account allows.
-  apiKeysEnabled Boolean @default(true)
+  // Personal API keys for the whole instance. Off, as a new or upgraded
+  // instance starts: every key is refused and nobody may make one, whatever
+  // their account allows. An administrator turns it on.
+  apiKeysEnabled Boolean @default(false)
 
   // Campaign Export/Import
   campaignExportSizeLimit Int @default(524288000) // 500 MB in bytes

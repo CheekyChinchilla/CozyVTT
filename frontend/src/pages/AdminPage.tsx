@@ -2176,7 +2176,7 @@ export default function AdminPage() {
                   <div>
                     <p className="text-sm font-medium text-stone-gray">Allow API Keys</p>
                     <p className="text-xs text-warm-gray mt-0.5">
-                      Admins, and users you give them to, can make keys for scripts and other tools. Off, every key stops working.
+                      Admins, and users you give them to, can make keys for scripts and other tools. Off, as it starts, every key stops working.
                     </p>
                   </div>
                   <button

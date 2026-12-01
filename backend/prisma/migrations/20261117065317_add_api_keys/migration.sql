@@ -1,5 +1,5 @@
 -- AlterTable
-ALTER TABLE "SystemSettings" ADD COLUMN     "apiKeysEnabled" BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE "SystemSettings" ADD COLUMN     "apiKeysEnabled" BOOLEAN NOT NULL DEFAULT false;
 
 -- AlterTable
 ALTER TABLE "User" ADD COLUMN     "apiKeysEnabled" BOOLEAN NOT NULL DEFAULT false;

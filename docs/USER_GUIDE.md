@@ -109,7 +109,7 @@ Your role badge is visible on your profile page.
 
 ### API keys
 
-An API key lets a script or another tool use CozyVTT as you, such as a Discord bot that reads your characters or a tool that sets up maps. Administrators can always make keys; anyone else can once an administrator has turned **API Keys** on for their account.
+An API key lets a script or another tool use CozyVTT as you, such as a Discord bot that reads your characters or a tool that sets up maps. API keys are off until an administrator turns on **Allow API Keys** in the Admin Panel's **Settings** tab. Then administrators can make keys, and anyone else can once an administrator has turned **API Keys** on for their account.
 
 Open **Profile**, and under **Security** find **API Keys**. **New key** asks for your current password, a name, how long it lasts (90 days unless you choose otherwise) and what it may reach: each area at **No access**, **Read** or **Read & write**. **Everything** gives every area at least that level, including ones added in later versions; the **Administration** areas are given one by one, and only to **Read**: a key cannot change settings, make or delete backups, delete orphaned files or delete accounts. A key never does more than your account can. Outside the **Administration** areas a key acts as an ordinary account even when you are an administrator, so it reaches only your own campaigns, characters and files, never other people's accounts or campaigns.
 

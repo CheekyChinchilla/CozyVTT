@@ -35,8 +35,8 @@ info:
     ## API keys
     A personal API key is sent as `X-API-Key: cozy_...` on each request; never
     in the address. Administrators may make keys, and anyone else once an
-    administrator has turned `apiKeysEnabled` on for their account; the
-    instance's `apiKeysEnabled` setting turns them off for everyone. A key acts
+    administrator has turned `apiKeysEnabled` on for their account, once the
+    instance's `apiKeysEnabled` setting is on; it starts off. A key acts
     as its owner, with the owner's role as it is at each request, and is
     narrowed to its permissions: each route falls under one permission
     (`backend/src/services/apiKeyPermissions.ts`), `GET` needs Read and every
@@ -11641,7 +11641,7 @@ paths:
                         type: boolean
                       apiKeysEnabled:
                         type: boolean
-                        description: Personal API keys for the whole instance.
+                        description: Personal API keys for the whole instance; false until an administrator turns it on.
                       themeId:
                         type: string
                       customThemeColors:

@@ -38,6 +38,10 @@ beforeAll(async () => {
   });
   admin = request.agent(app);
   expect((await admin.post('/api/auth/login').send({ email: user.email, password: PASSWORD })).status).toBe(200);
+  // A new instance starts with API keys turned off.
+  expect((await admin.get('/api/admin/settings')).body.settings.apiKeysEnabled).toBe(false);
+  expect((await admin.post('/api/api-keys').send({ name: 'Too soon', currentPassword: PASSWORD })).status).toBe(403);
+  expect((await admin.put('/api/admin/settings').send({ apiKeysEnabled: true })).status).toBe(200);
   const made = await admin.post('/api/api-keys').send({ name: 'Switch', permissions: { campaigns: 'read' }, currentPassword: PASSWORD });
   expect(made.status).toBe(201);
   key = made.body.key;

@@ -41,7 +41,7 @@ CozyVTT uses **session-based authentication**. The session cookie is set on logi
 
 ### API Keys
 
-A personal API key lets a script or another tool call these routes as the person who made it, narrowed to the permissions they gave it. Make one under **Profile → Security → API Keys**: administrators always can, and anyone else once an administrator has turned **API Keys** on for their account in the Admin Panel. The **Allow API Keys** setting turns them off for the whole instance.
+A personal API key lets a script or another tool call these routes as the person who made it, narrowed to the permissions they gave it. Make one under **Profile → Security → API Keys**: administrators always can, and anyone else once an administrator has turned **API Keys** on for their account in the Admin Panel. The **Allow API Keys** setting, off until an administrator turns it on, allows them for the whole instance.
 
 Send the key in a header with every request, never in the address:
 
