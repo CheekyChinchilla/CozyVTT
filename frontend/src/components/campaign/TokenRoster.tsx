@@ -28,7 +28,7 @@ import { TokenType } from '@/types';
 import { tokenCopyRequest, clampTokenPosition, copyController } from '@/utils/tokenCopy';
 import { apiErrorMessage } from '@/utils/errors';
 import RemoveTokenDialog from './RemoveTokenDialog';
-import { MAP_REFRESHED, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
+import { MAP_REFRESHED, placedDrawnOn, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
 
 // ============================================
 // Props
@@ -89,6 +89,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
       );
       const result = await api.addToken(campaignId, mapId, {
         ...tokenCopyRequest(token, position),
+        ...placedDrawnOn(token),
         // A copy starts fresh and belongs to nobody's character; see MapCanvas.
         characterId: null,
         controlledBy: copyController(token.controlledBy, memberships),

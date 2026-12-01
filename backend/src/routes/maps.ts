@@ -50,7 +50,7 @@ import { currentMapChanged } from '../websocket/handlers/drawings';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, drawnOnRefused, refuseDrawnEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
+  campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, drawnOnRefused, refuseDrawnEarlier, refusePlacedEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
@@ -1474,7 +1474,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     const refusedField = drawnOnRefused(sent, hold);
     if (refusedField !== null) return res.status(400).json(refusedField);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
+    refusePlacedEarlier(hold, sentBlock, sent.drawn);
     const shapes = validateTokenShapes(sent.body);
     if (!shapes.ok) {
       return res.status(400).json({ error: 'Validation Error', message: shapes.message });

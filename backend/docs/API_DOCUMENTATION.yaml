@@ -8515,6 +8515,13 @@ paths:
         While anything is in the initiative order it is sent again to every
         connected member (`initiative.state`), since a player's spirit-layer
         token placed on the current map moves them to the spirit plane.
+
+        A `statBlock` labelled with the campaign's installed game system
+        package that names no `systemChecksum` and holds `values` the package
+        refuses now answers 409 `GAME_SYSTEM_CHANGED`, before the 400 its
+        check would give: it was drawn from a creature or template read
+        before an update. One naming the checksum the package has now
+        answers that 400, naming the value.
       operationId: addToken
       security:
         - cookieAuth: []

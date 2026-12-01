@@ -52,6 +52,7 @@
 
 import { isDeepStrictEqual } from 'util';
 import type { Prisma } from '@prisma/client';
+import type { z } from 'zod';
 import { prisma } from '../config/database';
 import { heldPackage, namesAnotherPackage, statBlockEntry } from '../game-systems/registry';
 import { droppedBy } from '../game-systems/creatureValues';
@@ -196,13 +197,17 @@ export interface PackageHold {
   /** The checksum of its definition, which a page names (`systemChecksum`). */
   readonly checksum: string;
   readonly definition: SystemPackage;
+  /** The schema its creatures' values are held to (registry.ts's PackageCreatureEntry). */
+  readonly valuesSchema: z.ZodType;
 }
 
 /** The hold of a campaign on `campaignSystem`: its package where the registry holds one with creatures; null for any other. */
 export function packageHold(campaignSystem: string | null | undefined): PackageHold | null {
   const held = heldPackage(campaignSystem);
   if (held === undefined || held.entry.creatures === null) return null;
-  return { id: held.entry.id, rowChecksum: held.rowChecksum, checksum: held.entry.checksum, definition: held.entry.definition };
+  return {
+    id: held.entry.id, rowChecksum: held.rowChecksum, checksum: held.entry.checksum, definition: held.entry.definition, valuesSchema: held.entry.creatures.valuesSchema,
+  };
 }
 
 /** Whether a stat block is labelled with the package of `hold`. */
@@ -363,6 +368,23 @@ export function refuseDrawnEarlier(hold: PackageHold | null, sent: unknown, draw
   if (drawn.drawnWith !== undefined && drawn.drawnWith !== hold.checksum) throw new GameSystemChanged();
   const values = own(sent, 'values') && isRecord(sent.values) ? sent.values : {};
   if (droppedBy(values, hold.definition)) throw new GameSystemChanged();
+}
+
+/**
+ * Throws GameSystemChanged where a token placed with a stat block labelled
+ * with the package of `hold` was drawn on another version of it: as
+ * refuseDrawnEarlier, and, where it names no checksum, where its values
+ * fail the package's check now. A stat block placed from a list read before
+ * an update that narrowed a part keeps the value the update wrote out of
+ * the creature, and is answered as drawn earlier, before the check would
+ * refuse it with 400; the page reads the list again. One naming the loaded
+ * definition is checked as before.
+ */
+export function refusePlacedEarlier(hold: PackageHold | null, sent: unknown, drawn: DrawnOn): void {
+  refuseDrawnEarlier(hold, sent, drawn);
+  if (!labelledFor(hold, sent) || drawn.drawnWith !== undefined) return;
+  const values = own(sent, 'values') && isRecord(sent.values) ? sent.values : {};
+  if (!hold.valuesSchema.safeParse(values).success) throw new GameSystemChanged();
 }
 
 /**

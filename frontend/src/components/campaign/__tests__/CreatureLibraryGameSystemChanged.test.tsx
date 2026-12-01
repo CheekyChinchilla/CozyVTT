@@ -11,7 +11,7 @@
  */
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CreatureTemplate, NpcStatBlock } from '@/types';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
@@ -142,6 +142,60 @@ it('sends no definition for a creature of a system CozyVTT ships', async () => {
   expect(api.updateCreature.mock.calls[0][3]).toEqual({});
 });
 
+it('places a package creature naming the definition the list was read with, until the list is read again after an update the page was told of', async () => {
+  api.addToken.mockResolvedValue({ message: 'ok', token: { id: 'token-1' } });
+  let readAgain: (value: unknown) => void = () => {};
+  api.listCreatures
+    .mockResolvedValueOnce({ creatures: [creature(eelBlock, EXAMPLE_ID)], total: 1 })
+    .mockImplementationOnce(() => new Promise((resolve) => { readAgain = resolve; }));
+  render(<CreatureLibrary isOpen onClose={() => {}} />);
+  await userEvent.click(await screen.findByText('Harbour Eel'));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+  await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(1));
+  expect(api.addToken.mock.calls[0][2]).toMatchObject({ statBlock: eelBlock, systemChecksum: EXAMPLE_CHECKSUM });
+
+  // The page is told of an update: the list is read again, and what it shows meanwhile is still the old version's.
+  act(() => updatedVersionListed());
+  await waitFor(() => expect(api.listCreatures).toHaveBeenCalledTimes(2));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+  await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
+  expect(api.addToken.mock.calls[1][2]).toMatchObject({ systemChecksum: EXAMPLE_CHECKSUM });
+
+  const asUpdated: NpcStatBlock = { ...eelBlock, values: { grit: 60, knack: 40 }, notes: 'Nerve: 50' };
+  await act(async () => readAgain({ creatures: [creature(asUpdated, EXAMPLE_ID)], total: 1 }));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+  await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(3));
+  expect(api.addToken.mock.calls[2][2]).toMatchObject({ statBlock: asUpdated, systemChecksum: UPDATED_CHECKSUM });
+});
+
+it('places a favourite naming the definition the favourites were read with', async () => {
+  api.addToken.mockResolvedValue({ message: 'ok', token: { id: 'token-1' } });
+  api.listCreatures.mockResolvedValue({ creatures: [], total: 0 });
+  api.listCreatureFavorites.mockResolvedValue({ favoriteIds: ['c1'], creatures: [creature(eelBlock, EXAMPLE_ID)] });
+  render(<CreatureLibrary isOpen onClose={() => {}} />);
+  await userEvent.click(await screen.findByText('Harbour Eel'));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+
+  await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(1));
+  expect(api.addToken.mock.calls[0][2]).toMatchObject({ systemChecksum: EXAMPLE_CHECKSUM });
+});
+
+it('places a creature of a system CozyVTT ships naming no definition', async () => {
+  campaign.gameSystem = 'FIFTH_EDITION';
+  const wolf: NpcStatBlock = {
+    gameSystem: 'FIFTH_EDITION', ac: 13, hpMax: 11, speed: '40 ft.', challengeRating: '1/4',
+    abilities: { str: 12, dex: 15, con: 12, int: 3, wis: 12, cha: 6 },
+  };
+  api.addToken.mockResolvedValue({ message: 'ok', token: { id: 'token-1' } });
+  api.listCreatures.mockResolvedValue({ creatures: [{ ...creature(wolf, 'FIFTH_EDITION'), name: 'Grey Wolf' }], total: 1 });
+  render(<CreatureLibrary isOpen onClose={() => {}} />);
+  await userEvent.click(await screen.findByText('Grey Wolf'));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+
+  await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(1));
+  expect(api.addToken.mock.calls[0][2]).not.toHaveProperty('systemChecksum');
+});
+
 it('placed from a list read before an update, reads the list and the game systems again, says so, and is placed as the update left it', async () => {
   const asUpdated: NpcStatBlock = { ...eelBlock, values: { grit: 60, knack: 40 }, notes: 'Nerve: 50' };
   api.addToken.mockRejectedValueOnce(CHANGED).mockResolvedValue({ message: 'ok', token: { id: 'token-1' } });
@@ -153,6 +207,7 @@ it('placed from a list read before an update, reads the list and the game system
   await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
 
   expect(await screen.findByText(LIST_REFRESHED)).toBeTruthy();
+  expect(api.addToken.mock.calls[0][2]).toMatchObject({ systemChecksum: EXAMPLE_CHECKSUM });
   expect(api.listCreatures).toHaveBeenCalledTimes(2);
   expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
   expect(screen.queryByText('The game system was updated.')).toBeNull();

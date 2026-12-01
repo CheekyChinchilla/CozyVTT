@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { waitForDialogFocus } from '@/test/dialogFocus';
 import { TokenType, TokenDisposition, type NpcStatBlock, type TokenTemplate } from '@/types';
@@ -69,6 +69,7 @@ beforeEach(() => {
   api.listTokenTemplates.mockResolvedValue({ templates: [eel], total: 1, limit: 100, offset: 0 });
   api.addToken.mockImplementation(async (_c: string, _m: string, data: object) => ({ message: 'ok', token: { id: 'token-1', ...data } }));
   api.updateTokenTemplate.mockImplementation(async (_c: string, id: string, data: object) => ({ ...eel, id, ...data }));
+  refetchGameSystems.mockResolvedValue(undefined);
 });
 // Unmounted first: a stat block still drawn would ask for the definition the store no longer holds.
 afterEach(() => {
@@ -132,22 +133,45 @@ describe('a package creature\'s token template', () => {
     expect(api.updateTokenTemplate.mock.calls[1][3]).toEqual({ systemChecksum: UPDATED_CHECKSUM, drawnFrom: statBlockFingerprint(asUpdated) });
   });
 
+  it('is placed naming the definition the list was read with, until the list is read again after an update the page was told of', async () => {
+    let readAgain: (value: unknown) => void = () => {};
+    api.listTokenTemplates
+      .mockResolvedValueOnce({ templates: [eel], total: 1, limit: 100, offset: 0 })
+      .mockImplementationOnce(() => new Promise((resolve) => { readAgain = resolve; }));
+    await expand();
+    act(() => updatedVersionListed());
+    await waitFor(() => expect(api.listTokenTemplates).toHaveBeenCalledTimes(2));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(1));
+    expect(api.addToken.mock.calls[0][2]).toMatchObject({ statBlock: eelBlock, systemChecksum: EXAMPLE_CHECKSUM });
+
+    const asUpdated: NpcStatBlock = { ...eelBlock, values: { grit: 60, knack: 40 }, notes: 'Nerve: 50' };
+    await act(async () => readAgain({ templates: [{ ...eel, statBlock: asUpdated }], total: 1, limit: 100, offset: 0 }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
+    expect(api.addToken.mock.calls[1][2]).toMatchObject({ statBlock: asUpdated, systemChecksum: UPDATED_CHECKSUM });
+  });
+
   it('placed from a list read before an update, reads the list and the game systems again, says so, and is placed as the update left it', async () => {
     const asUpdated: NpcStatBlock = { ...eelBlock, values: { grit: 60, knack: 40 }, notes: 'Nerve: 50' };
     api.addToken.mockRejectedValueOnce({ response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message: 'This game system was updated while your change was being saved. Nothing was saved. Try again.' } } });
     api.listTokenTemplates
       .mockResolvedValueOnce({ templates: [eel], total: 1, limit: 100, offset: 0 })
       .mockResolvedValue({ templates: [{ ...eel, statBlock: asUpdated }], total: 1, limit: 100, offset: 0 });
+    // The page reads the game systems again, and holds the new version.
+    refetchGameSystems.mockImplementation(async () => { updatedVersionListed(); });
     await expand();
     await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
 
     expect(await screen.findByText(LIST_REFRESHED)).toBeTruthy();
-    expect(api.listTokenTemplates).toHaveBeenCalledTimes(2);
+    expect(api.addToken.mock.calls[0][2]).toMatchObject({ systemChecksum: EXAMPLE_CHECKSUM });
+    expect(api.listTokenTemplates.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
     expect(screen.queryByText(/Nothing was saved/)).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
     await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
     expect((api.addToken.mock.calls[1][2] as { statBlock: NpcStatBlock }).statBlock).toEqual(asUpdated);
+    expect(api.addToken.mock.calls[1][2]).toMatchObject({ systemChecksum: UPDATED_CHECKSUM });
   });
 });

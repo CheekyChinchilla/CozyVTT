@@ -271,6 +271,32 @@ describe('a save naming no definition', () => {
   });
 });
 
+describe('a token placed with values the package refuses now', () => {
+  const place = CREATES.find(([name]) => name === 'token create')![1];
+  // A list read before an update narrowed Knack keeps the value the update wrote out of the creature.
+  const overBounds = blockOf(ID, { values: { grit: 61, knack: 301 } });
+
+  it('is refused with 409 GAME_SYSTEM_CHANGED where it names no definition, nothing written', async () => {
+    const campaignId = await campaignOn(ID);
+    const written = await place(campaignId, { statBlock: overBounds }, before());
+    expect(answered(written)).toEqual(GAME_SYSTEM_CHANGED);
+    expect(await written.stored()).toBeUndefined();
+  });
+
+  it('is refused with 409 where it names another definition', async () => {
+    const campaignId = await campaignOn(ID);
+    const written = await place(campaignId, { statBlock: overBounds, systemChecksum: STALE }, before());
+    expect(answered(written)).toEqual(GAME_SYSTEM_CHANGED);
+  });
+
+  it('is refused with 400 naming the value where it names the definition loaded now', async () => {
+    const campaignId = await campaignOn(ID);
+    const written = await place(campaignId, { statBlock: overBounds, systemChecksum: loaded }, before());
+    expect(written.status).toBe(400);
+    expect(written.body.message).toMatch(/^Invalid token statBlock \(values\.knack\): /);
+  });
+});
+
 describe('a save naming the definition loaded now', () => {
   const overflow = { name: 'Values (part 2)', description: 'Knacks, Swim: Value 906' };
   /** The stat block as an update left it; `before` is the copy a page held from before it. */
