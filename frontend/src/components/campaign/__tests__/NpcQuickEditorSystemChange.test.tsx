@@ -95,7 +95,7 @@ async function openEditing() {
   useGameStore.getState().setTokens([eel]);
   render(<NpcQuickEditor token={eel} campaignId="campaign-1" mapId="map-1" onClose={() => {}} onTokenUpdate={(t) => useGameStore.getState().replaceToken(t)} />);
   await waitForDialogFocus();
-  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
   return screen.findByRole('spinbutton', { name: 'Grit' });
 }
 
@@ -107,9 +107,16 @@ function updateArrives(campaignId = 'campaign-1', gameSystem = EXAMPLE_ID) {
   });
 }
 
-const pastTheSaveDelay = () => act(() => new Promise((resolve) => { setTimeout(resolve, 900); }));
+// The editor saves a stat block change STAT_BLOCK_SAVE_DELAY_MS (750 ms) after the last
+// edit, on a timer of its own. A fake clock runs through it, so no test waits it out in
+// real time or races it on a slow runner. The clock also moves with real time, which
+// the test library's own waits need.
+const pastTheSaveDelay = () => act(() => vi.advanceTimersByTimeAsync(900));
+let user: ReturnType<typeof userEvent.setup>;
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
   clearInstalledSystems();
   holdListedSystems([exampleRow()]);
   holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
@@ -125,14 +132,15 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   clearInstalledSystems();
   socket.listeners.clear();
 });
 
 it('drops a stat block change still waiting to be saved, says so, and shows the stat block as the update left it', async () => {
   const grit = await openEditing();
-  await userEvent.clear(grit);
-  await userEvent.type(grit, '61');
+  await user.clear(grit);
+  await user.type(grit, '61');
   updateArrives();
   await pastTheSaveDelay();
   expect(statBlocksSaved()).toEqual([]);
@@ -142,7 +150,7 @@ it('drops a stat block change still waiting to be saved, says so, and shows the 
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('Lurks.\n\nNerve: 50'));
 
   // The number still in its box is taken, on leaving it, into the stat block as the update left it.
-  await userEvent.click(screen.getByRole('textbox', { name: 'Notes' }));
+  await user.click(screen.getByRole('textbox', { name: 'Notes' }));
   await pastTheSaveDelay();
   await waitFor(() => expect(statBlocksSaved()).toHaveLength(1));
   const [saved] = statBlocksSaved();
@@ -157,8 +165,8 @@ it('says nothing and drops nothing when no change is waiting, or the change is a
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('Lurks.\n\nNerve: 50'));
 
   const grit = screen.getByRole('spinbutton', { name: 'Grit' });
-  await userEvent.clear(grit);
-  await userEvent.type(grit, '63');
+  await user.clear(grit);
+  await user.type(grit, '63');
   updateArrives('campaign-2');
   await pastTheSaveDelay();
   await waitFor(() => expect(statBlocksSaved()).toHaveLength(1));
@@ -168,8 +176,8 @@ it('says nothing and drops nothing when no change is waiting, or the change is a
 
 it('leaves a waiting change alone when another game system of the campaign changes', async () => {
   const grit = await openEditing();
-  await userEvent.clear(grit);
-  await userEvent.type(grit, '62');
+  await user.clear(grit);
+  await user.type(grit, '62');
   updateArrives('campaign-1', 'another-package');
   await pastTheSaveDelay();
   await waitFor(() => expect(statBlocksSaved()).toHaveLength(1));
@@ -183,8 +191,8 @@ it('names the definition a save was drawn with, and when a save already sent is 
   const grit = await openEditing();
   let refuse: (reason: unknown) => void = () => {};
   updateToken.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
-  await userEvent.clear(grit);
-  await userEvent.type(grit, '61');
+  await user.clear(grit);
+  await user.type(grit, '61');
   await pastTheSaveDelay();
   await waitFor(() => expect(updateToken).toHaveBeenCalledTimes(1));
   expect(updateToken.mock.calls[0][3]).toEqual({
@@ -206,10 +214,10 @@ it('names the definition a save was drawn with, and when a save already sent is 
   expect(statBlocksSaved()).toHaveLength(1);
 
   // The next change is made on the stat block as stored now; the list stays until the GM dismisses it.
-  await userEvent.clear(screen.getByRole('spinbutton', { name: 'Grit' }));
-  await userEvent.type(screen.getByRole('spinbutton', { name: 'Grit' }), '64');
+  await user.clear(screen.getByRole('spinbutton', { name: 'Grit' }));
+  await user.type(screen.getByRole('spinbutton', { name: 'Grit' }), '64');
   expect(screen.getByRole('list', { name: 'Your unsaved changes' })).toHaveTextContent('Grit: 61');
-  await userEvent.click(screen.getByRole('button', { name: 'Dismiss the list of unsaved changes' }));
+  await user.click(screen.getByRole('button', { name: 'Dismiss the list of unsaved changes' }));
   expect(screen.queryByRole('list', { name: 'Your unsaved changes' })).toBeNull();
   expect(screen.queryByText(STAT_BLOCK_RELOADED)).toBeNull();
   await pastTheSaveDelay();
@@ -228,8 +236,8 @@ it('names the table\'s copy a save was drawn from, so one made after the new def
     holdDefinition(EXAMPLE_ID, NEW_CHECKSUM, examplePackage());
   });
   updateToken.mockRejectedValueOnce(CHANGED);
-  await userEvent.clear(grit);
-  await userEvent.type(grit, '61');
+  await user.clear(grit);
+  await user.type(grit, '61');
   await pastTheSaveDelay();
   await waitFor(() => expect(updateToken).toHaveBeenCalledTimes(1));
   expect(updateToken.mock.calls[0][3]).toMatchObject({ systemChecksum: NEW_CHECKSUM, drawnFrom: statBlockFingerprint(BEFORE) });
@@ -239,8 +247,8 @@ it('names the table\'s copy a save was drawn from, so one made after the new def
   // The table reads the map again; the next change is drawn from the eel as the update left it.
   act(() => { useGameStore.getState().replaceToken({ ...eel, statBlock: AFTER }); });
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('Lurks.\n\nNerve: 50'));
-  await userEvent.click(screen.getByRole('textbox', { name: 'Notes' }));
-  await userEvent.type(screen.getByRole('textbox', { name: 'Notes' }), ' Seen at dusk.');
+  await user.click(screen.getByRole('textbox', { name: 'Notes' }));
+  await user.type(screen.getByRole('textbox', { name: 'Notes' }), ' Seen at dusk.');
   await pastTheSaveDelay();
   await waitFor(() => expect(updateToken).toHaveBeenCalledTimes(2));
   expect(updateToken.mock.calls[1][3]).toMatchObject({ systemChecksum: NEW_CHECKSUM, drawnFrom: statBlockFingerprint(AFTER) });
