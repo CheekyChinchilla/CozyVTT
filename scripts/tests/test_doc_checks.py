@@ -431,7 +431,9 @@ class WebsocketEvents(unittest.TestCase):
         })
         rows = we.table({}, outbound).split('\n')
         self.assertIn('| Event | Sent to | Emitted from |', rows)
-        self.assertIn('| `everyone` | The campaign; the sender | `a.ts` |', rows)
+        # Sent from both files, so both are named.
+        self.assertIn('| `everyone` | The campaign; the sender | `a.ts`, `b.ts` |', rows)
+        self.assertIn('| `answer` | The sender | `a.ts` |', rows)
 
 
 if __name__ == '__main__':

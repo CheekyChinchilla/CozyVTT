@@ -1407,37 +1407,37 @@ _Sent to: map readers are every member while the map is the one the campaign is 
 | `campaign.access.revoked` | One socket | `utils.ts` |
 | `campaign.gm.transferred` | The campaign | `campaigns.ts` |
 | `campaign.role.changed` | The campaign | `campaigns.ts` |
-| `campaign.settings.updated` | The campaign | `adminGameSystems.ts` |
+| `campaign.settings.updated` | The campaign | `adminGameSystems.ts`, `campaigns.ts` |
 | `character.hp.updated` | The campaign | `characters.ts` |
-| `character.updated` | Members the handler picks; the campaign | `utils.ts` |
+| `character.updated` | Members the handler picks; the campaign | `characters.ts`, `utils.ts` |
 | `chat.message` | Members the handler picks | `chat.ts` |
 | `chat.system` | The campaign | `utils.ts` |
 | `connected` | The sender | `events.ts` |
 | `dice.historyCleared` | The campaign | `dice.ts` |
-| `dice.rolled` | Members the handler picks; the campaign; the sender | `dice.ts` |
-| `dice.rolled.secret` | Members the handler picks | `dice.ts` |
+| `dice.rolled` | Members the handler picks; the campaign; the sender | `dice.ts`, `initiative.ts` |
+| `dice.rolled.secret` | Members the handler picks | `dice.ts`, `initiative.ts` |
 | `drawing:added` | Map readers, as their role sees it | `drawings.ts` |
 | `drawing:previewed` | Members the handler picks | `drawings.ts` |
 | `drawing:removed` | Map readers, as their role sees it | `drawings.ts` |
 | `drawings:cleared` | Map readers, as their role sees it | `drawings.ts` |
-| `drawings:state` | Map readers, as their role sees it; the sender | `drawings.ts` |
-| `exploration:state` | Map readers; members the handler picks; the sender | `exploration.ts` |
-| `fog:cells` | Members the handler picks; the sender | `fog.ts` |
-| `fog:updated` | Members the handler picks; the sender | `fog.ts` |
+| `drawings:state` | Map readers, as their role sees it; the sender | `drawings.ts`, `mapDrawings.ts` |
+| `exploration:state` | Map readers; members the handler picks; the sender | `exploration.ts`, `shared.ts` |
+| `fog:cells` | Members the handler picks; the sender | `fog.ts`, `shared.ts` |
+| `fog:updated` | Members the handler picks; the sender | `fog.ts`, `shared.ts` |
 | `gameSystem.changed` | The campaign | `adminGameSystems.ts` |
 | `initiative.state` | Members the handler picks | `initiative.ts` |
 | `invitation.received` | One user's sockets | `campaigns.ts` |
-| `light:added` | Map readers, as their role sees it | `lights.ts` |
-| `light:removed` | Map readers, as their role sees it | `lights.ts` |
-| `light:updated` | Map readers, as their role sees it | `lights.ts` |
-| `lights:replaced` | Map readers, as their role sees it; the sender | `lights.ts` |
+| `light:added` | Map readers, as their role sees it | `lights.ts`, `maps.ts` |
+| `light:removed` | Map readers, as their role sees it | `lights.ts`, `maps.ts` |
+| `light:updated` | Map readers, as their role sees it | `lights.ts`, `maps.ts` |
+| `lights:replaced` | Map readers, as their role sees it; the sender | `lights.ts`, `maps.ts` |
 | `map.changed` | Members the handler picks | `shared.ts` |
 | `map.deleted` | Map readers | `maps.ts` |
 | `map.pinged` | Map readers | `pings.ts` |
 | `map:settings:updated` | Map readers | `maps.ts` |
 | `pong` | The sender | `events.ts` |
-| `presence.state` | The campaign; the sender | `events.ts` |
-| `roster.updated` | The campaign | `utils.ts` |
+| `presence.state` | The campaign; the sender | `events.ts`, `utils.ts` |
+| `roster.updated` | The campaign | `characters.ts`, `invitations.ts`, `utils.ts` |
 | `session.ended` | The campaign | `campaigns.ts` |
 | `session.paused` | The campaign | `campaigns.ts` |
 | `session.resumed` | The campaign | `campaigns.ts` |
@@ -1453,10 +1453,10 @@ _Sent to: map readers are every member while the map is the one the campaign is 
 | `user.left` | The campaign but the sender | `events.ts` |
 | `vibe.settings.updated` | The campaign | `vibeSave.ts` |
 | `vibe.updated` | The campaign | `vibe.ts` |
-| `wall:added` | Map readers, as their role sees it | `walls.ts` |
-| `wall:removed` | Map readers | `walls.ts` |
-| `wall:updated` | Map readers, as their role sees it; the sender | `walls.ts` |
-| `walls:replaced` | Map readers, as their role sees it; the sender | `walls.ts` |
+| `wall:added` | Map readers, as their role sees it | `maps.ts`, `walls.ts` |
+| `wall:removed` | Map readers | `maps.ts`, `walls.ts` |
+| `wall:updated` | Map readers, as their role sees it; the sender | `maps.ts`, `walls.ts` |
+| `walls:replaced` | Map readers, as their role sees it; the sender | `maps.ts`, `walls.ts` |
 
 <!-- END GENERATED EVENTS -->
 

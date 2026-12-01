@@ -104,8 +104,9 @@ Comments are blanked before any of this is read, so a gate that is commented
 out changes the row just as deleting it would, and a handler or an emit that
 is commented out is not listed.
 
-The **Sent to** column of the server's events is read from each place the
-event is sent: the helper it goes through (`broadcastToCampaign` the campaign,
+The **Emitted from** column names every file an event is sent from, in
+alphabetical order. The **Sent to** column of the server's events is read
+from each place the event is sent: the helper it goes through (`broadcastToCampaign` the campaign,
 `broadcastToUser` one user's sockets, `emitToMapReaders` and `tellMapReaders`
 map readers, their `As` forms map readers as their role sees it,
 `emitMoveToVisibleSockets` map readers sent the token), or what `.emit(` is
