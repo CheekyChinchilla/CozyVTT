@@ -322,6 +322,19 @@ npx prisma generate
 npx prisma migrate deploy
 ```
 
+**Put every statement of a new migration in one `DO $$` block** before you
+apply it: `DO $$`, `BEGIN`, the generated statements, `END $$;`, as
+`20261117065317_add_api_keys` does. Generate it without applying it
+(`npx prisma migrate dev --create-only --name describe_your_change`, or
+`migrate diff` as below), wrap it, then apply it. `prisma migrate deploy` may
+run a file's statements one at a time, so a generated file that fails part-way
+keeps its first statements, and the recovery in `docs/DEPLOYMENT.md` (mark it
+rolled back, start again) then fails on them. A DO block is one statement, undone as a
+whole. Do not use `BEGIN;` and `COMMIT;` instead: Prisma then reports a failure
+without the database's message or the migration's name.
+`migrationsUndoneAsWhole.test.ts` checks every migration after
+`20261113200959_add_installed_game_systems`.
+
 > ⚠️ **If `migrate dev` reports drift and offers a reset, answer no: a reset deletes everything in the database.** The sign-in session store makes a table named `session` the first time the backend starts. Until 1.5.3 no migration made it, so on a database the backend ran against before then, `migrate dev` finds a table its migrations do not account for and offers that reset. `npx prisma migrate deploy` applies the migration that describes the table, which finds it and changes nothing, and the backend container's start script runs that command each time the container starts; outside Docker, run it yourself. From then on the database matches the migrations. `migrate dev` also refuses to run where it cannot ask questions, such as from a script. Either way, a migration can be generated from the existing migrations into a scratch database instead. Prisma empties that database each time, so give it one of its own:
 >
 > ```bash
@@ -481,7 +494,8 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > the test database's role must be allowed to create a database (the
 > throwaway container's is). The migration tests
 > (`installedGameSystemsMigration.test.ts`, `storedNamesMigration.test.ts`)
-> run the earlier migrations into a schema of their own.
+> run the earlier migrations into a schema of their own, and
+> `apiKeysMigration.test.ts` has Prisma itself run them into one.
 
 ### Frontend Tests (Vitest)
 
