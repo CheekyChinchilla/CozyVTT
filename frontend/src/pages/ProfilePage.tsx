@@ -11,6 +11,7 @@ import { profileService } from '@/services/profile.service';
 import { api } from '@/services/api';
 import MFASection from '@/components/profile/MFASection';
 import ChangeEmailForm from '@/components/profile/ChangeEmailForm';
+import ApiKeysSection from '@/components/profile/ApiKeysSection';
 import ThemePicker, { DEFAULT_CUSTOM_COLORS, type ThemePickerColors } from '@/components/appearance/ThemePicker';
 import { AssetType } from '@/types';
 import type { UserPreferences } from '@/types';
@@ -873,6 +874,13 @@ export default function ProfilePage() {
           {/* MFA */}
           <div>
             <MFASection />
+          </div>
+
+          {/* API keys: made and changed by an account that may hold them; an
+              account that may not still sees and revokes any it holds, and
+              the section shows nothing when it holds none. */}
+          <div className="border-t border-moss-green/10 pt-6 empty:hidden">
+            <ApiKeysSection canMake={user?.apiKeysAllowed === true} />
           </div>
 
           <div className="border-t border-moss-green/10 pt-6">

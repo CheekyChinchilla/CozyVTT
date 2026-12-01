@@ -464,7 +464,8 @@ router.post(
         req.session.userId!,
         type as AssetType,
         assetScope,
-        campaignId
+        campaignId,
+        req.session.platformRole === 'ADMIN'
       );
       if (!decision.allowed) {
         // Clean up uploaded file
@@ -883,7 +884,7 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
     const { name, description, format, content, scope, campaignId } = parsed.data;
     const userId = req.session.userId!;
 
-    const decision = await canPlaceAssetAtScope(userId, 'DOCUMENT', scope, campaignId);
+    const decision = await canPlaceAssetAtScope(userId, 'DOCUMENT', scope, campaignId, req.session.platformRole === 'ADMIN');
     if (!decision.allowed) {
       return res.status(decision.status).json({
         error: decision.status === 400 ? 'Validation Error' : 'Forbidden',
@@ -1731,7 +1732,7 @@ router.patch('/:id/scope', authenticated, async (req: AuthenticatedRequest, res:
       // member who could not upload here cannot publish here either. That is
       // the GM, or a player moving token art.
       if (scope === 'CAMPAIGN' && resolvedCampaignId) {
-        const placement = await canPlaceAssetAtScope(userId, asset.type, 'CAMPAIGN', resolvedCampaignId);
+        const placement = await canPlaceAssetAtScope(userId, asset.type, 'CAMPAIGN', resolvedCampaignId, isAdmin);
         if (!placement.allowed) {
           return res.status(placement.status).json({ error: 'Forbidden', message: placement.message });
         }

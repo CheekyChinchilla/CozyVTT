@@ -107,13 +107,29 @@ Your role badge is visible on your profile page.
 
 **Never signed in (admins).** In the **Users** tab of the Admin Panel, the **Last Login** column shows when each account last signed in. An account whose owner has not signed in yet, such as one you invited or created, shows **Never signed in** there instead. On an instance with email set up, such a row also has an **Invite** button, which emails a fresh invitation link and cancels any link sent before. Running the setup wizard counts as signing in, and so does registering when it signs the person in straight away; an account that had to wait for an administrator's approval counts from its first sign-in. Once the owner has signed in, the button goes away and **Send Reset Link** is the way to help them.
 
+### API keys
+
+An API key lets a script or another tool use CozyVTT as you, such as a dice bot for your group chat that reads your characters, or a tool that sets up maps. API keys are off until an administrator turns on **Allow API Keys** in the Admin Panel's **Settings** tab. Then administrators can make keys, and anyone else can once an administrator has turned **API Keys** on for their account.
+
+Open **Profile**, and under **Security** find **API Keys**. **New key** asks for your current password, a name, how long it lasts (90 days unless you choose otherwise) and what it may reach: each area at **No access**, **Read** or **Read & write**. **Everything** gives every area at least that level, except **Administration**; an area added in a later version is part of it only when that version's notes say so; the **Administration** areas are given one by one, and only to **Read**: a key cannot change settings, make or delete backups, delete orphaned files or delete accounts. A key never does more than your account can. Outside the **Administration** areas a key acts as your account without the administrator role, even when you are an administrator: it cannot reach other people's accounts or campaigns. It does keep the permissions an administrator has given your account, **Global Assets** and template editing, including ones given after the key was made, so a key on an account allowed to edit shared character sheets can change or delete them.
+
+The key is shown once, when you make it. Copy it then and keep it secret; CozyVTT keeps only a fingerprint of it, so it cannot show it again. If you lose it, **Regenerate** gives the same key a new secret and the old one stops working at once; it asks for your password too. Editing a key asks for your password only to give it more access or a later expiry. **Revoke** ends a key for good. The list shows each key's first characters, when it was last used and when it expires.
+
+A key cannot sign in, join a live table, or change your password, email address or two-factor settings. It cannot delete a campaign or hand it to another GM either; you sign in for those. A key keeps working after you sign out or change your password, so if you think someone else has got into your account, revoke your keys as well.
+
+A key reaches the same routes CozyVTT's own pages use. They are not a public API: they can change in any release, so a tool built on them is unsupported and may need changing after an upgrade. [API changes](api-changes/README.md) lists what each release changes for such tools.
+
+If an administrator takes API keys away from your account, its keys stop working at once, and **API Keys** still lists them so you can revoke them. Making, changing, regenerating and revoking a key each write a line to the activity log, naming the key and its first characters, never the key itself.
+
+**For admins.** In the **Users** tab of the Admin Panel, the **API Keys** badge beside an account gives it keys or takes them away; taking them away stops its keys at once. Giving an account **Global Assets** or template editing gives its existing keys that power too. In the **Settings** tab, **Allow API Keys** turns keys off for everyone, and **API keys on this instance** lists every account's keys, with **Revoke** for each, also while keys are off: if a key leaks, turn keys off, revoke it, then turn them on again. A key can never download a backup. Revoking someone else's key is written to the activity log. Backups keep the keys, so restoring one brings its keys back as they were: a key revoked since works again and one made since is gone. After a restore, look through **API keys on this instance** and revoke any key that should not be working.
+
 ### The activity log (admins)
 
 The **Activity** tab of the Admin Panel, headed **Platform Activity** and reloaded with its **Refresh** button, has four lists: **Currently Online** (the accounts with a live sign-in, with each one's role, last login and when its sign-in expires), **Recent Admin Actions** (the newest 100 lines of the admins' activity log), **Recent Registrations** (the 50 newest accounts) and **Recent Game Sessions** (the 20 most recent). The rest of this section is about the activity log. A line is written each time an administrator:
 
 - creates, invites, approves or deletes an account;
 - makes someone an administrator, or takes the role away;
-- grants or takes away **Global Assets** or template editing;
+- grants or takes away **Global Assets**, template editing or **API Keys**;
 - changes someone else's email address, display name, avatar or bio (the line says the bio changed and keeps none of its text);
 - resets someone's password or two-factor authentication, or sends them a reset link or an invitation;
 - clears an account's sign-in lock;
@@ -123,7 +139,7 @@ The **Activity** tab of the Admin Panel, headed **Platform Activity** and reload
 - moves someone else's personal file into a campaign or to **Global** (the line names the file, its owner and where it went);
 - sends a test email from the **Settings** tab.
 
-The instance writes lines of its own too, such as an account locked after too many wrong passwords. Each line of **Recent Admin Actions** shows:
+The instance writes lines of its own too, such as an account locked after too many wrong passwords, a line each time anyone makes, changes, regenerates or revokes a personal API key (see [API keys](#api-keys)), and a warning naming the address when one sends 20 wrong API keys within 15 minutes. Each line of **Recent Admin Actions** shows:
 
 | Column | What it shows |
 |---|---|

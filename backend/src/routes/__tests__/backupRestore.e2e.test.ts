@@ -61,7 +61,7 @@ import {
 } from '../../websocket/initiativeState';
 import logger from '../../utils/logger';
 import * as setupGate from '../../middleware/setup';
-import { LEFT_OUT_OF_BACKUP, NAME_LEFT_OUT_OF_BACKUP } from '../admin';
+import { API_KEYS_AFTER_RESTORE, LEFT_OUT_OF_BACKUP, NAME_LEFT_OUT_OF_BACKUP } from '../admin';
 import { getFilePath } from '../../utils/fileUtils';
 import { installPackage, storePackageRow, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { systemEntry, systemIsHeld } from '../../game-systems/registry';
@@ -1205,6 +1205,15 @@ describe('POST /api/admin/backups', () => {
     expect((await fs.stat(madeFile)).size).toBe(marked);
     const names = (await admin.get('/api/admin/backups')).body.backups.map((b: { filename: string }) => b.filename);
     expect(names).toContain(res.body.safetyBackup);
+  });
+
+  it('tells the administrator that the backup\'s API keys came back, and to review them', async () => {
+    stubTools();
+    const res = await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }));
+    expect(res.status).toBe(200);
+    expect(res.body.apiKeys).toBe(API_KEYS_AFTER_RESTORE);
+    expect(res.body.apiKeys).toContain('a key revoked since the backup works again');
+    expect(res.body.message).toContain('Review API keys on this instance in the Settings tab.');
   });
 
   // A restore puts back the uploaded files a backup holds, so the backup has

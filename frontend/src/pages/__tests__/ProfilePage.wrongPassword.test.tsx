@@ -37,6 +37,7 @@ vi.mock('@/hooks/queries', () => ({
   useServerConfigQuery: () => ({ data: undefined }),
 }));
 vi.mock('@/components/profile/MFASection', () => ({ default: () => null }));
+vi.mock('@/components/profile/ApiKeysSection', () => ({ default: () => null }));
 
 const client = (api as unknown as { client: AxiosInstance }).client;
 const originalAdapter = client.defaults.adapter;

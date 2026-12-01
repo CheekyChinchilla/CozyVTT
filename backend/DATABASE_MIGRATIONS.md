@@ -359,6 +359,22 @@ about; the list is not exhaustive.
   `src/__tests__/migrationsMatchSchema.test.ts` has Prisma compare the
   migrations with `schema.prisma`.
 
+- `20261117065317_add_api_keys` - Personal API keys. A new table,
+  `ApiKey` (a unique index on `keyHash`, an index on `userId`, and a foreign
+  key to `User` that deletes an account's keys with it), and two boolean
+  columns with a constant default: `User.apiKeysEnabled` and
+  `SystemSettings.apiKeysEnabled`, both `false`, so no account holds keys and
+  the instance allows none until an administrator turns them on. Purely
+  additive: no existing row or column is changed, and PostgreSQL adds a column
+  with a constant default without writing the table again. Like every
+  migration it runs by itself when the backend starts, and it runs as one
+  transaction. **Going back.** Restoring the backup taken before the upgrade,
+  by the Admin Panel or `restore.sh`, replaces the whole schema, so the table
+  and columns go with it. The reverse script in the entry above leaves the
+  table, the two columns and this migration's record in place; the version
+  before reads only the columns and tables it knows. `src/__tests__/migrationsMatchSchema.test.ts`
+  has Prisma compare the migrations with `schema.prisma`.
+
 ## Data migrations (one-off scripts)
 
 Some changes move data around inside the JSON columns rather than altering the

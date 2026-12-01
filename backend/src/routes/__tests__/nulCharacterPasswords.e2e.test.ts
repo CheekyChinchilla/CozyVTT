@@ -21,6 +21,7 @@ jest.mock('../../services/systemSettings', () => ({
     instanceName: 'CozyVTT Test',
     allowRegistration: true,
     requireAdminApproval: true,
+    apiKeysEnabled: true,
   }),
 }));
 
@@ -121,6 +122,20 @@ describe('a password holding U+0000 reaches the route', () => {
     const res = method === 'DELETE' ? await agent.delete(path).send(body) : await agent.post(path).send(body);
     expect(res.status).toBe(status);
     expect(res.body.message).not.toBe(REFUSAL);
+  });
+
+  it('the API key routes: an administrator whose password holds it makes, widens and regenerates a key with it', async () => {
+    const admin = await createTestUser({ email: testEmail('nul-pw-keys'), password: WITH_NUL, role: 'ADMIN' });
+    userIds.push(admin.id);
+    const agent = caller();
+    expect((await agent.post('/api/auth/login').send({ email: admin.email, password: WITH_NUL })).status).toBe(200);
+    const made = await agent.post('/api/api-keys').send({ name: 'Nul', permissions: {}, currentPassword: WITH_NUL });
+    expect(made.status).toBe(201);
+    const id: string = made.body.apiKey.id;
+    expect((await agent.patch(`/api/api-keys/${id}`).send({ expiresAt: null, currentPassword: WITH_NUL })).status).toBe(200);
+    expect((await agent.post(`/api/api-keys/${id}/regenerate`).send({ currentPassword: WITH_NUL })).status).toBe(200);
+    const wrong = await agent.post(`/api/api-keys/${id}/regenerate`).send({ currentPassword: 'wrong\u0000' });
+    expect([wrong.status, wrong.body.message]).toEqual([401, 'Current password is incorrect']);
   });
 
   it('PUT /api/users/:id: a wrong current password is a wrong password', async () => {

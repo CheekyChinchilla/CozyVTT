@@ -453,6 +453,8 @@ Whatever proxy you use, it must:
 - For the Admin Panel's backups: allow `/api/admin/backups/restore` a request body as large as your biggest backup (the bundled nginx allows 4 GB), and give both `/api/admin/backups` and `/api/admin/backups/restore` about **600 seconds** to answer (most proxies wait 60). Making or restoring a backup, uploaded files and all, happens inside that one request. Without this, restoring a backup bigger than your body limit fails with **413**, and making a backup that takes longer than your proxy waits shows **504**; the backend carries on, and the backup appears in the list when it is done. Where your proxy can, have it pass the restore upload straight through instead of saving it first (`proxy_request_buffering off` in nginx), so a stranger cannot fill its disk
 - Let a large campaign import or backup restore take its time to arrive on a slow connection. CozyVTT itself waits up to an hour for an upload, so it is your proxy's limits that count: give these paths a body timeout that drops a client that **stops** sending, not one that ends a slow but steady upload. nginx's `client_body_timeout` works that way (60 seconds between two pieces of the upload, by default), and the bundled nginx relies on it
 
+It must not add an `X-API-Key` header of its own to requests it passes on. CozyVTT reads that header as a personal API key, and a request carrying one ignores the visitor's sign-in, so every visitor would be signed out. Passing on a header a visitor sent is fine.
+
 Optional: have your proxy compress the backend's answers (gzip for `application/json`), as the bundled nginx does. A map's tokens, walls and fog travel as JSON and shrink to a fraction of their size. The frontend container already compresses the app's own scripts and styles.
 
 > ⚠️ **A proxy that only serves the web pages looks like it works.** If `/api` isn't routed to the backend, those requests come back as the CozyVTT web page itself with a success code, so the site loads normally while every API call quietly fails. Symptoms: a brand-new install shows the login page instead of the setup wizard, and `/setup` bounces straight back to the home page. The `curl` check above tells you in one command.
@@ -1344,6 +1346,8 @@ A database-only backup (the kind a restore makes first) has no uploaded files, a
 
 **A restore signs everyone out.** Backups made from now on leave the login sessions out, and a restore empties whatever sessions an older backup carried, so a sign-in that was ended after the backup was made (a password change, a removed account) cannot come back with it. Every open game connection is dropped just before the database is replaced, and until the restore has finished nobody can reconnect and every page's requests are answered "The instance is being restored from a backup. Try again in a minute": a change someone made during the load would otherwise be written over the restored data. Everyone signs in again afterwards. Stopping play before you restore spares your players the interruption.
 
+**A restore brings back the API keys the backup held.** Personal API keys are kept in every backup, so a script or tool that uses one goes on working after a restore. The other side of that: a key revoked since the backup was made works again, and a key made since is gone. The Admin Panel's restore says so when it finishes. Afterwards, sign in and open **Admin Panel → Settings → API keys on this instance**, and revoke any key there that should not be working, such as one you revoked because it leaked. A restore from the command line brings the keys back the same way and does not remind you, so check the list then too. See [API keys](USER_GUIDE.md#api-keys).
+
 If the backend is stopped while a restore is running, the uploaded backup it was working from is left in the backups folder as `restore-temp-….zip`; it is deleted the next time the backend starts.
 
 **Restore only backups made by the Admin Panel or by the backup script, on an instance you trust.** A backup is a set of instructions the database carries out with its owner's full rights. The restore refuses the database tool's own commands, and a line that starts with a copy statement that is not table data, but it cannot tell harmless SQL from harmful SQL. A file made to do harm can put anything at all in your database, and on the Docker setup it can also run programs inside the database container.
@@ -1391,7 +1395,10 @@ database container's own `psql`, and `docker compose pull database` followed by
 
 **Restart the backend as soon as a restore finishes.** The restore empties the
 login sessions an older backup carried, as part of that same single step, so
-every sign-in has ended and everyone signs in again. The script cannot reach
+every sign-in has ended and everyone signs in again. The backup's API keys come
+back as it held them; once the backend is up, review **API keys on this
+instance** in the Admin Panel's **Settings** tab (see the Admin Panel's restore
+above). The script cannot reach
 the running backend, though: a game table that is already open keeps its live
 connection, with the identity and campaign role it had before the restore,
 until the backend restarts. The restart also brings a backup from an older
@@ -2039,7 +2046,7 @@ Alternatives in the same family: **Tailscale Funnel** (P2P, no third-party termi
 
 CozyVTT keeps a description of its HTTP routes in [`backend/docs/API_DOCUMENTATION.yaml`](../backend/docs/API_DOCUMENTATION.yaml) (an OpenAPI 3.0 file), and of its live-connection events in [`backend/docs/WEBSOCKET_DOCUMENTATION.md`](../backend/docs/WEBSOCKET_DOCUMENTATION.md). They are for developers. Running an instance needs neither, and there is nothing to set up or host.
 
-They describe what the web client calls. That is **not a public API**: it is not versioned, carries no compatibility promise, and can change in any release. A program can still use it by signing in as a user, and it then acts with that user's permissions. The [Community Projects](../README.md#community-projects) section of the README says more.
+They describe what the web client calls. That is **not a public API**: it is not versioned, carries no compatibility promise, and can change in any release. A program can still use it, by signing in as a user or, once an administrator turns on **Allow API Keys**, with a personal API key that user made (see [API keys](USER_GUIDE.md#api-keys)), and it then acts with that user's permissions. The [Community Projects](../README.md#community-projects) section of the README says more.
 
 ### Reading it
 

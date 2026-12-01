@@ -9,6 +9,9 @@ import type {
   GameSystemDefinitionReply,
   ListedGameSystem,
   AdminListedUser,
+  ApiKey,
+  ApiKeyPermission,
+  ApiKeyWithSecret,
   InvitableUserSearch,
   AuthResponse,
   MFARequiredResponse,
@@ -106,6 +109,8 @@ const CREDENTIAL_CHECK = { skipAuthRedirect: true } as const;
 export interface RestoreReply {
   message: string;
   safetyBackup: string;
+  /** That the backup's API keys came back as they were, and to review them. */
+  apiKeys: string;
 }
 
 class ApiClient {
@@ -382,6 +387,63 @@ class ApiClient {
   async adminSendPasswordResetLink(id: string): Promise<{ message: string }> {
     const response = await this.client.post(`/api/users/${id}/send-reset-link`);
     return response.data;
+  }
+
+  // ============================================
+  // Personal API keys
+  // ============================================
+
+  /** Your own keys, or with `all` (administrators) every account's. Never the keys themselves. */
+  async listApiKeys(all = false): Promise<{ apiKeys: ApiKey[] }> {
+    const response = await this.client.get<{ apiKeys: ApiKey[] }>('/api/api-keys', all ? { params: { all: 'true' } } : undefined);
+    return response.data;
+  }
+
+  /** The permissions your keys can be given, with the levels your account is offered. */
+  async listApiKeyPermissions(): Promise<{ permissions: ApiKeyPermission[] }> {
+    const response = await this.client.get<{ permissions: ApiKeyPermission[] }>('/api/api-keys/permissions');
+    return response.data;
+  }
+
+  /** Asks for the account's current password; a wrong one answers 401, which the caller shows. */
+  async createApiKey(data: {
+    name: string;
+    permissions: Record<string, string>;
+    expiresAt: string | null;
+    currentPassword: string;
+  }): Promise<ApiKeyWithSecret> {
+    const response = await this.client.post<ApiKeyWithSecret>('/api/api-keys', data, CREDENTIAL_CHECK);
+    return response.data;
+  }
+
+  /**
+   * Leave `expiresAt` out to keep it; null makes the key never expire. A
+   * change that gives the key more access or a later expiry needs
+   * `currentPassword`.
+   */
+  async updateApiKey(
+    id: string,
+    data: { name?: string; permissions?: Record<string, string>; expiresAt?: string | null; currentPassword?: string }
+  ): Promise<{ apiKey: ApiKey }> {
+    const response = await this.client.patch<{ apiKey: ApiKey }>(
+      `/api/api-keys/${encodeURIComponent(id)}`,
+      data,
+      data.currentPassword !== undefined ? CREDENTIAL_CHECK : undefined
+    );
+    return response.data;
+  }
+
+  async regenerateApiKey(id: string, currentPassword: string): Promise<ApiKeyWithSecret> {
+    const response = await this.client.post<ApiKeyWithSecret>(
+      `/api/api-keys/${encodeURIComponent(id)}/regenerate`,
+      { currentPassword },
+      CREDENTIAL_CHECK
+    );
+    return response.data;
+  }
+
+  async deleteApiKey(id: string): Promise<void> {
+    await this.client.delete(`/api/api-keys/${encodeURIComponent(id)}`);
   }
 
   // ============================================

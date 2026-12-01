@@ -1111,6 +1111,54 @@
     },
     {
       "method": "GET",
+      "path": "/api/api-keys",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/api-keys/permissions",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/api-keys",
+      "handlers": [
+        "hashingPerAddress",
+        "limiter",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/api-keys/:id",
+      "handlers": [
+        "hashingPerAddress",
+        "limiter",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/api-keys/:id/regenerate",
+      "handlers": [
+        "hashingPerAddress",
+        "limiter",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/api-keys/:id",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/assets",
       "handlers": [
         "requireAuth",
@@ -1738,7 +1786,7 @@
       "route": false
     },
     {
-      "name": "session",
+      "name": "sessionUnlessApiKey",
       "path": "",
       "route": false
     },
@@ -1753,6 +1801,11 @@
     },
     {
       "name": "<anonymous>",
+      "path": "/api",
+      "route": false
+    },
+    {
+      "name": "authenticateApiKey",
       "path": "/api",
       "route": false
     },
@@ -1834,6 +1887,11 @@
     {
       "name": "router",
       "path": "/api/invitations",
+      "route": false
+    },
+    {
+      "name": "router",
+      "path": "/api/api-keys",
       "route": false
     },
     {

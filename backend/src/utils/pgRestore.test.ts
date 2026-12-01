@@ -171,6 +171,8 @@ describe('buildDumpArgs', () => {
 
   it('leaves the login sessions out, so a restore cannot bring back a sign-in that was ended since', () => {
     expect(buildDumpArgs('postgresql://x', '/tmp/db.sql')).toContain('--exclude-table-data=public.session');
+    // The personal API keys are kept in every backup.
+    expect(buildDumpArgs('postgresql://x', '/tmp/db.sql').filter((arg) => arg.includes('ApiKey'))).toEqual([]);
   });
 
   it('dumps an install that keeps its data in public exactly as before', () => {

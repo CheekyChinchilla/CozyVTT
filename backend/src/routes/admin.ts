@@ -16,6 +16,7 @@ import multer from 'multer';
 import { Router, type RequestHandler } from 'express';
 import { Prisma } from '@prisma/client';
 import { requireAuth, requireAdmin } from '../middleware/auth';
+import { assertSignedInSession } from '../middleware/apiKeys';
 import { prisma } from '../config/database';
 import { errorCode, errorMessage, errorStderr } from '../utils/errors';
 import {
@@ -281,10 +282,20 @@ router.put('/settings', async (req, res) => {
   }
   try {
     const {
-      instanceName, allowRegistration, requireAdminApproval,
+      instanceName, allowRegistration, requireAdminApproval, apiKeysEnabled,
       themeId, customThemeColors, fontId,
       customLogoUrl, customFaviconUrl, customMascotUrl,
     } = parsed.data;
+
+    // Who may sign up and sign in, and whether API keys work at all, are a
+    // signed-in administrator's to change, never a key's. Sending the stored
+    // value is no change, so a key may still save the settings page whole.
+    const stored = await getSystemSettings();
+    const changesSignIn =
+      (allowRegistration !== undefined && allowRegistration !== stored.allowRegistration) ||
+      (requireAdminApproval !== undefined && requireAdminApproval !== stored.requireAdminApproval) ||
+      (apiKeysEnabled !== undefined && apiKeysEnabled !== stored.apiKeysEnabled);
+    if (changesSignIn && !assertSignedInSession(req, res, 'Sign-in and API key settings need a signed-in session')) return;
 
     const updateData: Parameters<typeof updateSystemSettings>[0] = {};
 
@@ -296,6 +307,9 @@ router.put('/settings', async (req, res) => {
     }
     if (requireAdminApproval !== undefined) {
       updateData.requireAdminApproval = requireAdminApproval;
+    }
+    if (apiKeysEnabled !== undefined) {
+      updateData.apiKeysEnabled = apiKeysEnabled;
     }
     if (themeId !== undefined) {
       updateData.themeId = themeId;
@@ -1210,6 +1224,15 @@ router.delete('/backups/:filename', async (req, res) => {
 });
 
 // ============================================
+/**
+ * A backup holds the instance's personal API keys as they were, so that a
+ * restore keeps people's integrations working. A key revoked since the
+ * backup works again, and one made since is gone: every restore that
+ * replaced the database says so.
+ */
+export const API_KEYS_AFTER_RESTORE =
+  'API keys are as the backup held them: a key revoked since the backup works again, and one made since is gone. Review API keys on this instance in the Settings tab.';
+
 // POST /api/admin/backups/restore
 // Restores the entire instance from an uploaded backup ZIP.
 // The ZIP must contain database.sql (created by pg_dump --clean --if-exists)
@@ -1433,6 +1456,8 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // old data.
     await endEveryLiveSocket('The instance was restored from a backup. Sign in again.');
     clearAllCombatState();
+    // The backup's API keys came with it: every answer from here on says so.
+    const restoredUndo = `${API_KEYS_AFTER_RESTORE} ${undo}`;
     // The restored database may be one that was never set up.
     forgetSetupComplete();
     // The registry holds the replaced database's game system packages. None
@@ -1479,7 +1504,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
           (filesError
             ? `Copying the uploaded files failed too (${filesError}); once the backend is up, restore again or copy the archive's uploads folder in by hand. `
             : '') +
-          undo,
+          restoredUndo,
       });
     }
 
@@ -1509,7 +1534,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
           (filesError
             ? `Copying the uploaded files failed too (${filesError}); once the backend is up, restore again or copy the archive's uploads folder in by hand. `
             : '') +
-          undo,
+          restoredUndo,
       });
     }
 
@@ -1537,7 +1562,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
           (filesError
             ? `Copying the uploaded files failed too (${filesError}); once the backend is up, restore again or copy the archive's uploads folder in by hand. `
             : '') +
-          undo,
+          restoredUndo,
       });
     }
 
@@ -1554,7 +1579,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
           (filesError
             ? `Copying the uploaded files failed too (${filesError}); once the backend is up, restore again or copy the archive's uploads folder in by hand. `
             : '') +
-          undo,
+          restoredUndo,
       });
     }
 
@@ -1567,13 +1592,14 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
         message:
           `The database was restored and is up to date, but copying the uploaded files from the backup failed (${filesError}). ` +
           'Check that the uploads directory is writable and has room, then restore again, ' +
-          `or copy the archive's uploads folder into it by hand. ${undo}`,
+          `or copy the archive's uploads folder into it by hand. ${restoredUndo}`,
       });
     }
 
     return res.json({
-      message: `Restore complete. ${undo} Your session is no longer valid — please refresh and log in again.`,
+      message: `Restore complete. ${restoredUndo} Your session is no longer valid — please refresh and log in again.`,
       safetyBackup,
+      apiKeys: API_KEYS_AFTER_RESTORE,
     });
   } catch (error) {
     logger.error('Restore error', { err: error });
