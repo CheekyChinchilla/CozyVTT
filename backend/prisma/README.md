@@ -1,6 +1,6 @@
 # CozyVTT Database Schema
 
-Prisma schema and migrations for CozyVTT. PostgreSQL 14+, Prisma 7. The
+Prisma schema and migrations for CozyVTT. PostgreSQL 13 or newer (15 recommended), Prisma 7. The
 command-line tools read their settings, the database address included, from
 [`../prisma.config.ts`](../prisma.config.ts); the app's client connects
 through the `pg` driver (`src/config/prismaClient.ts`).
@@ -100,7 +100,7 @@ Note: `AssetType` includes `OTHER`, but the upload route rejects it — only MAP
 
 - **Email uniqueness** — `User.email` unique index, case-folded to lowercase before insert
 - **One GM per campaign** — enforced in `routes/campaigns.ts` (the hand-over and the role route) and `services/campaignMembers.ts` (a removal or a leave never takes the GM out), not by a constraint, because the GM role is a value in the membership row. The database enforces one membership per user per campaign (`@@unique([userId, campaignId])`)
-- **Cascade deletions** — deleting a campaign removes its memberships, invitations, maps (and their explored memory and drawings), sessions, messages, dice rolls, creature templates and favourites, token templates, personal notes, dice macros and document links. Its campaign-scoped assets are kept: the delete route turns each into its uploader's USER asset first, and `Asset.campaignId` is `SetNull`
+- **Cascade deletions** — deleting a campaign removes its memberships, invitations, maps (and their explored memory and drawings), sessions, messages, dice rolls, creature templates and favourites, token templates, personal notes, dice macros and document links. Its campaign-scoped assets are kept: the delete route turns each into its uploader's USER asset first, and `Asset.campaignId` is `SetNull`; the exception is the files the request names in `deleteFiles`, which it deletes when only that campaign uses them and the caller may delete them
 - **Unbounded text is bounded by the validator, not the column** — `PersonalNote.content` is `TEXT`, which Postgres would let grow to a gigabyte. The 100,000-character limit lives in `validators/personalNotes.ts` so the column never has to change if it is revisited, and the list endpoint does not select the column at all
 - **Soft references** — `Character.campaignId` uses `SetNull` so deleting a campaign doesn't kill the player's character
 - **A game system that is named cannot be deleted** — the `gameSystem` foreign keys of `Campaign`, `Character`, `CharacterTemplate` and `CreatureTemplate` use `Restrict`, so the database refuses to delete an `InstalledGameSystem` row any of them names, and refuses a `gameSystem` that has no row (Prisma's P2003). A sheet never loses its system because the system went

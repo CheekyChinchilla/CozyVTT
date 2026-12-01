@@ -26,7 +26,7 @@ This guide covers everything you need to run CozyVTT locally **for development w
 | Tool | Minimum Version | Notes |
 |------|----------------|-------|
 | Node.js | 26.x | Use `nvm` or `fnm` to manage versions |
-| PostgreSQL | 14+ | Or use the Docker Compose stack |
+| PostgreSQL | 13+ (15 recommended) | Or use the Docker Compose stack, which runs 15 |
 | npm | 11+ | Comes with Node.js 26 |
 | Docker + Docker Compose | Any recent | Optional — needed for the containerized setup |
 | Python | 3 | For the documentation checks; `pip install pyyaml` for the YAML and nginx checks |
@@ -500,6 +500,14 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > run the earlier migrations into a schema of their own, and
 > `apiKeysMigration.test.ts` and `installedGameSystemsMigrationDeploy.test.ts`
 > have Prisma itself run them into one.
+
+> **One suite runs only when asked.** `packageLargestSheetsTiming.e2e.test.ts`
+> times a package update, restore and removal, and their previews, with the
+> largest sheets the limits allow: it writes about 100 MB into the test
+> database and takes minutes, so a plain run skips it. Run it with
+> `MEASURE_LARGEST_SHEETS=1`, and set `MEASURE_LARGEST_SHEETS_OUT` to a file
+> name to have the times written there in place of the test's output:
+> `MEASURE_LARGEST_SHEETS=1 DATABASE_URL=… npx jest packageLargestSheetsTiming`.
 
 ### Frontend Tests (Vitest)
 
