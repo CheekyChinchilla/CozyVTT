@@ -89,6 +89,8 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **A creature's Roll... list starts with its attacks and actions.** Saving throws, skills and ability checks follow. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
 
+- **The Creature Library offers its Challenge Rating filter where creatures have one.** CR is a 5E rating, so a Fantasy d20 or Horror d100 campaign shows the filter once **All game systems** is chosen. See [The Creature Library](docs/GM_GUIDE.md#the-creature-library).
+
 - **The dashboard shows your pending invitations and your campaigns first.** The cards for characters, assets, documents and templates follow them, on a phone too. See [What's on the Dashboard](docs/USER_GUIDE.md#whats-on-the-dashboard).
 
 - **On a phone, Party opens on your own characters.** Campaign Info and **Leave Campaign** sit below the roster. See [On a phone](docs/PLAYER_GUIDE.md#on-a-phone).

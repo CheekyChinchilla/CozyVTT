@@ -603,7 +603,7 @@ The library supports:
 
 - **Search** — Type in the search bar to filter by creature name
 - **Source filter** — **SRD 5.1** for imported creatures, or **Custom / Homebrew** for your own
-- **Challenge Rating filter** — Narrow down by CR. A campaign on an installed game system whose creatures have a stat block of their own has none while the list shows only that system's creatures, as CR is a 5E rating; it returns once **Game system filter** is set to **All game systems**
+- **Challenge Rating filter** — Narrow down by CR. CR is a 5E rating, so the filter is offered in a 5E campaign and one with no game system; in a Fantasy d20 or Horror d100 campaign, or one on a game system your administrator installed with creatures of its own, it appears once **Game system filter** is set to **All game systems**
 - **Game system filter** — Defaults to your campaign's own system, so a Horror d100 table isn't scrolling past the 5E SRD's 300 monsters. Switch it to **All game systems** to browse everything — useful when you want to adapt a stat block from another system. Creatures saved without a system recorded always appear, whichever way this is set. In a campaign on a game system your administrator installed, it's offered under that game system's short name once the table has loaded it
 - **Pagination** — Results load in pages; scroll down and click **Load More** to fetch additional creatures
 

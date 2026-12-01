@@ -92,3 +92,25 @@ describe('the Creature Library in a package campaign', () => {
     await waitFor(() => expect(lastRating()).toBeUndefined());
   });
 });
+
+describe('the Challenge Rating filter in a campaign on a system CozyVTT ships', () => {
+  const openFilters = async () => {
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    await waitFor(() => expect(api.listCreatures).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
+  };
+
+  it.each(['FIFTH_EDITION', null])('is offered in a campaign on %s, whose creatures carry a rating', async (system) => {
+    campaign.gameSystem = system;
+    await openFilters();
+    expect(screen.getByRole('option', { name: 'All CR' })).toBeInTheDocument();
+  });
+
+  it.each(['FANTASY_D20', 'HORROR_D100'])('is not offered in a campaign on %s while the list holds its creatures alone, and is once it lists every system', async (system) => {
+    campaign.gameSystem = system;
+    await openFilters();
+    expect(screen.queryByRole('option', { name: 'All CR' })).toBeNull();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Game system filter' }), 'all');
+    expect(screen.getByRole('option', { name: 'All CR' })).toBeInTheDocument();
+  });
+});
