@@ -101,7 +101,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **A field you tap while a window is still opening keeps the focus.** On a slow device the window could move the focus to its first button a moment later, sending what you typed there.
 
-- **Closing a window opened by a button that was busy at the time, such as Save while it saves, puts the keyboard focus back on that button.** The focus was left on the page itself.
+- **Closing a window opened by a button that was busy at the time, such as Save while it saves, puts the keyboard focus back on that button.** The focus was left on the page itself. That includes **Keep editing** after a character changed while you were editing it.
 
 - **A 5E ability score or a Fantasy d20 attribute score saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too, and a 5E score over 30 is caught as you type. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
 

@@ -13,6 +13,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import CharacterSheetEditorModal from '../CharacterSheetEditorModal';
 import { fifthEditionCharacter } from '@/components/character-sheets/fifth-edition/__tests__/fifthEditionFixture';
 import type { Character } from '@/types';
+import { waitForDialogFocus } from '@/test/dialogFocus';
 
 const showToast = vi.fn();
 const updateCharacter = vi.fn();
@@ -95,6 +96,25 @@ describe('a stale save in the editor over a sheet', () => {
     expect(updateCharacter).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByPlaceholderText('Character Name')).toHaveValue('Aldra the Bold');
+  });
+
+  it('puts focus back on Save after Keep editing', async () => {
+    // Save is off while the dialog it opened waits, and on again only after
+    // Keep editing has closed it.
+    updateCharacter.mockRejectedValueOnce(stale);
+    getCharacter.mockResolvedValue({ character: latestWith({ hp: { maximum: 12, current: 7, temporary: 0 } }) });
+    render(<CharacterSheetEditorModal character={fifthEditionCharacter()} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByPlaceholderText('Character Name'), { target: { value: 'Aldra the Bold' } });
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    const dialog = await screen.findByRole('dialog', { name: 'This character has changed' });
+    await waitForDialogFocus(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save' })));
   });
 
   it('shows a field changed in both places both ways, and saves the one chosen', async () => {
