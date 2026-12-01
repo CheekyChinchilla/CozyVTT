@@ -63,6 +63,15 @@ async function openSettings() {
 }
 
 describe('the Settings tab', () => {
+  it('shows Allow API keys off for a server that sends no setting, as a new instance starts', async () => {
+    const older: Partial<AdminSystemSettings> = { ...SETTINGS };
+    delete older.apiKeysEnabled;
+    adminService.getSettings.mockResolvedValue(older);
+    await openSettings();
+
+    expect(screen.getByRole('switch', { name: 'Allow API keys' })).toHaveAttribute('aria-checked', 'false');
+  });
+
   it('has no Timezone setting', async () => {
     await openSettings();
 

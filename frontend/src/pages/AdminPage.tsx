@@ -275,7 +275,8 @@ export default function AdminPage() {
     instanceName: '',
     allowRegistration: false,
     requireAdminApproval: true,
-    apiKeysEnabled: true,
+    // Off until an administrator allows keys, as the server starts.
+    apiKeysEnabled: false,
   });
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsError, setSettingsError] = useState('');
@@ -497,8 +498,9 @@ export default function AdminPage() {
         instanceName: settings.instanceName,
         allowRegistration: settings.allowRegistration,
         requireAdminApproval: settings.requireAdminApproval,
-        // An older server sends none: keys were not there to turn off.
-        apiKeysEnabled: settings.apiKeysEnabled ?? true,
+        // An older server sends none: it has no keys, and the server's own
+        // default is off.
+        apiKeysEnabled: settings.apiKeysEnabled ?? false,
       });
       setAppearanceForm({
         themeId: settings.themeId || 'cozy-default',
