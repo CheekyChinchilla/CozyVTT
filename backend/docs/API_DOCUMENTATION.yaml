@@ -13241,8 +13241,7 @@ paths:
         409, and so is one of two imports of the same id made at once. One
         file of an administrator's is read at a time, across this route, the
         preview and the update: another sent meanwhile is answered 429.
-        Logged to SystemLog with the package's id, version and checksum. No
-        campaign or character can choose the imported system yet.
+        Logged to SystemLog with the package's id, version and checksum.
       security:
         - cookieAuth: []
       requestBody:
@@ -13493,7 +13492,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Conflict
-                message: This game system is part of CozyVTT and cannot be changed or removed.
+                message: Working out what this would change for the characters, character templates and creatures on this game system took longer than the server allows. Nothing was changed.
         '429':
           $ref: '#/components/responses/GameSystemPackageBusy'
         '500':
