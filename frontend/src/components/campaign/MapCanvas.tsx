@@ -167,7 +167,7 @@ import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
 import { systemEntry } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
-import { MAP_REFRESHED, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
+import { MAP_REFRESHED, placedDrawnOn, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
 
 /** Returns the accent color for the spirit layer style string. Used for spirit token ring. */
 function getSpiritAccentColor(style: string | null | undefined): string {
@@ -3636,6 +3636,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         );
         const result = await api.addToken(campaign.id, currentMap.id, {
           ...tokenCopyRequest(token, position),
+          ...placedDrawnOn(token),
           // A copy starts fresh and belongs to nobody's character:
           // two tokens on one sheet would follow the same hit
           // points and both count as that player's own.

@@ -30,7 +30,7 @@ import { TokenType, AssetType, AssetScope, CampaignRole } from '@/types';
 import type { TokenDisplayMode } from '@/types';
 import StatBlockEditor from './npc-stat-blocks/StatBlockEditor';
 import {
-  LIST_REFRESHED, StatBlockReloaded, drawnFields, readAgainAfterUpdate, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines,
+  LIST_REFRESHED, StatBlockReloaded, drawnFields, placedDrawnOn, readAgainAfterUpdate, readListed, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines,
 } from './npc-stat-blocks/statBlockReload';
 import { queryClient } from '@/lib/queryClient';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
@@ -44,6 +44,8 @@ import { assetNameFrom } from '@/utils/assetName';
 import { cn } from '@/utils/cn';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
 import { autoPlacement } from './map/viewCentre';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { systemEntry } from '@/game-systems/registry';
 
 // ============================================
 // Props
@@ -110,7 +112,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
         limit: 100,
         offset: 0,
       });
-      setTemplates(result.templates);
+      setTemplates(readListed(result.templates));
       setTotal(result.total);
     } catch {
       setError('Failed to load token templates');
@@ -119,11 +121,18 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
     }
   }, [campaign, searchQuery, typeFilter]);
 
+  // The checksum the list of game systems names the campaign's package by.
+  // A new one, an update the page was told of, reads the list again, whose
+  // templates the update may have written into.
+  useInstalledSystems();
+  const campaignEntry = systemEntry(campaign?.gameSystem);
+  const packageChecksum = campaignEntry.kind === 'package' ? campaignEntry.checksum : null;
+
   useEffect(() => {
     if (!isOpen || !campaign) return;
     fetchTemplates();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetches on opening and on a type change; typing searches through the debounce below
-  }, [isOpen, campaign?.id, typeFilter]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetches on opening, on a type change and on an update of the campaign's package; typing searches through the debounce below
+  }, [isOpen, campaign?.id, typeFilter, packageChecksum]);
 
   // Debounced search, once the text has changed: opening loads the list
   // already, and a second load would clear a message just shown.
@@ -172,6 +181,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
         initiative: null,
         statBlock: template.statBlock || null,
         sightRadius: template.sightRadius ?? 0,
+        ...placedDrawnOn(template),
       };
 
       const result = await api.addToken(

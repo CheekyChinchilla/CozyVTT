@@ -8515,6 +8515,13 @@ paths:
         While anything is in the initiative order it is sent again to every
         connected member (`initiative.state`), since a player's spirit-layer
         token placed on the current map moves them to the spirit plane.
+
+        A `statBlock` labelled with the campaign's installed game system
+        package that names no `systemChecksum` and holds `values` the package
+        refuses now answers 409 `GAME_SYSTEM_CHANGED`, before the 400 its
+        check would give: it was drawn from a creature or template read
+        before an update. One naming the checksum the package has now
+        answers that 400, naming the value.
       operationId: addToken
       security:
         - cookieAuth: []
@@ -11131,9 +11138,11 @@ paths:
       description: >-
         Any signed-in user. Takes the `gameSystem` an archive's manifest names
         and, where the archive carries a package file, its version, and
-        answers the message `POST /api/campaigns/import` would refuse that
-        campaign with, or `null` where it would not refuse for its game
-        system: the value is not one a package can be (a system CozyVTT
+        answers a warning that `POST /api/campaigns/import` would refuse that
+        campaign, beginning "Importing will be refused: this campaign is for
+        the game system package" and saying what an administrator can do (the
+        import's own refusal says "so nothing was imported" in its place), or
+        `null` where it would not refuse for its game system: the value is not one a package can be (a system CozyVTT
         ships, `NONE`, or anything else that is no package's id), or this
         server has the package installed and enabled. Reads no archive and
         stores nothing. The import window asks it when it has read an
@@ -11159,7 +11168,7 @@ paths:
                   description: Three numbers of up to five digits with dots between them, such as 1.0.0. Named in the message when given.
       responses:
         '200':
-          description: The refusal's message, or `null`.
+          description: The warning, or `null`.
           content:
             application/json:
               schema:

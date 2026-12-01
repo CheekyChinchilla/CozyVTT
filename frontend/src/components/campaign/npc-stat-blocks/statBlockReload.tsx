@@ -58,6 +58,46 @@ export function drawnFields(opened: NpcStatBlock | null, drawnWith: string | und
   return opened === null ? { systemChecksum: drawnWith } : { systemChecksum: drawnWith, drawnFrom: statBlockFingerprint(opened) };
 }
 
+/** The label of a stat block held as anything: its `gameSystem` where it is a text. */
+function labelOf(statBlock: unknown): string | undefined {
+  if (typeof statBlock !== 'object' || statBlock === null) return undefined;
+  const label: unknown = (statBlock as { gameSystem?: unknown }).gameSystem;
+  return typeof label === 'string' ? label : undefined;
+}
+
+/** The checksum the list of game systems named each row's stat block's package by when the row was read (readListed), by the row as read. */
+const listedWhenRead = new WeakMap<object, string | undefined>();
+
+/**
+ * Notes, for each creature or token template just read from the server, the
+ * checksum the list of game systems names its stat block's package by now:
+ * the definition the row is drawn with, which placing it names
+ * (placedDrawnOn). Answers the rows.
+ */
+export function readListed<T extends { statBlock?: unknown }>(rows: T[]): T[] {
+  for (const row of rows) {
+    const label = labelOf(row.statBlock);
+    listedWhenRead.set(row, label === undefined ? undefined : listedSystem(label)?.checksum ?? undefined);
+  }
+  return rows;
+}
+
+/**
+ * What a token placed from a creature, a token template or a token already
+ * on the map names its stat block was drawn on: the checksum of its
+ * package's definition as the list of game systems named it when the row
+ * was read (readListed), or, for a row not read so, as it names it now.
+ * The server refuses the placing with 409 GAME_SYSTEM_CHANGED where that
+ * is not the package's checksum any more, so a list read before an update
+ * that missed its message is read again. Nothing for a stat block of no
+ * package the list names.
+ */
+export function placedDrawnOn(row: { statBlock?: unknown }): StatBlockDrawnOn {
+  const label = labelOf(row.statBlock);
+  const checksum = listedWhenRead.has(row) ? listedWhenRead.get(row) : label === undefined ? undefined : listedSystem(label)?.checksum ?? undefined;
+  return checksum === undefined ? {} : { systemChecksum: checksum };
+}
+
 /** What a library says when a stat block placed from its list was refused for an update of the game system, and it read the list again. */
 export const LIST_REFRESHED = 'The game system was updated, so the list was refreshed. Place it again.';
 

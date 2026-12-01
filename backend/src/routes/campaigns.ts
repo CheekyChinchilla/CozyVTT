@@ -2416,8 +2416,9 @@ router.post('/import/game-system', adminOnly, oneCampaignArchiveAtATime, campaig
  * POST /api/campaigns/import/system-check
  * Body (JSON): gameSystem (the archive manifest's), packageVersion (the
  * version of the package file the archive carries, if it does).
- * Answers { message }: the refusal POST /api/campaigns/import would give a
- * campaign on that game system, or null where it would not refuse for it.
+ * Answers { message }: a warning that POST /api/campaigns/import would
+ * refuse a campaign on that game system, saying why and what an
+ * administrator can do, or null where it would not refuse for it.
  * Reads no archive: the import window asks it before filling in a name, so
  * a large archive is not sent to learn its package is missing.
  * Requires: Authentication.

@@ -145,19 +145,19 @@ describe('POST /api/campaigns/import of a campaign on a package this server does
 
 describe('POST /api/campaigns/import/system-check', () => {
   const CHECK = '/api/campaigns/import/system-check';
-  /** What the import itself refuses a campaign on a package this server does not have with, for the archive's version. */
+  /** What the window says before the import, of a campaign on a package this server does not have, for the archive's version. */
   const refusal = (version: string | null) => (version === null
-    ? `This campaign is for the game system package "${PACKAGE}", which is not installed on this server or is disabled, so nothing was imported. An administrator can install or enable it in the Admin Panel's Game Systems tab.`
-    : `This campaign is for the game system package "${PACKAGE}", version ${version}, which is not installed on this server or is disabled, so nothing was imported. An administrator can install it from this archive in the Admin Panel's Game Systems tab, or enable it there.`);
+    ? `Importing will be refused: this campaign is for the game system package "${PACKAGE}", which is not installed on this server or is disabled. An administrator can install or enable it in the Admin Panel's Game Systems tab.`
+    : `Importing will be refused: this campaign is for the game system package "${PACKAGE}", version ${version}, which is not installed on this server or is disabled. An administrator can install it from this archive in the Admin Panel's Game Systems tab, or enable it there.`);
 
   afterEach(async () => { await uninstallPackage(PACKAGE); });
 
-  it('gives the message the import gives, for a package this server does not have', async () => {
-    const imported = await gm.post('/api/campaigns/import').attach('file', archive);
+  it('says the import will be refused, for a package this server does not have, which the import then refuses in its own words', async () => {
     const res = await gm.post(CHECK).send({ gameSystem: PACKAGE, packageVersion: '1.0.0' });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ message: imported.body.message });
     expect(res.body.message).toBe(refusal('1.0.0'));
+    const imported = await gm.post('/api/campaigns/import').attach('file', archive);
+    expect(imported.body.message).toMatch(/^This campaign is for the game system package .*, so nothing was imported\. /);
   });
 
   it('names no version where the archive gives none', async () => {

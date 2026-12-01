@@ -167,6 +167,70 @@ describe('where focus goes', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('returns to an opener that is still off as the dialog closes, once it is turned on again', async () => {
+    // Save stays off while the stale-save dialog it opened waits for an
+    // answer, and is turned on again only after Keep editing has closed it.
+    function Saving() {
+      const [busy, setBusy] = useState(false);
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" disabled={busy} onClick={() => { setBusy(true); setOpen(true); }}>
+            Save
+          </button>
+          {open && (
+            <Dialog
+              name="Stale"
+              onClose={() => {
+                setOpen(false);
+                setTimeout(() => setBusy(false), 0);
+              }}
+            />
+          )}
+        </>
+      );
+    }
+    render(<Saving />);
+    const opener = screen.getByRole('button', { name: 'Save' });
+    opener.focus();
+    fireEvent.click(opener);
+    await nextFrame();
+
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(opener).toBeDisabled();
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('leaves the focus alone when the user has put it elsewhere before the opener is turned on', async () => {
+    function Saving() {
+      const [busy, setBusy] = useState(false);
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" disabled={busy} onClick={() => { setBusy(true); setOpen(true); }}>
+            Save
+          </button>
+          <button type="button">Elsewhere</button>
+          {open && <Dialog name="Stale" onClose={() => setOpen(false)} />}
+          <button type="button" onClick={() => setBusy(false)}>Done</button>
+        </>
+      );
+    }
+    render(<Saving />);
+    const opener = screen.getByRole('button', { name: 'Save' });
+    opener.focus();
+    fireEvent.click(opener);
+    await nextFrame();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    elsewhere.focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it('does not return to something that has left the page', async () => {
     function Gone() {
       const [open, setOpen] = useState(false);

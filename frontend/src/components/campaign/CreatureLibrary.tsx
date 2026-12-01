@@ -45,7 +45,7 @@ import PrintedSkillsEditor from './npc-stat-blocks/PrintedSkillsEditor';
 import { blankStatBlock, creatureModel, scoreLabel, statBlockEditing, withGameSystem } from './npc-stat-blocks/creatureModel';
 import PackageStatBlockEditor from './npc-stat-blocks/PackageStatBlockEditor';
 import {
-  LIST_REFRESHED, StatBlockReloaded, drawnFields, readAgainAfterUpdate, redrawnStatBlock, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines,
+  LIST_REFRESHED, StatBlockReloaded, drawnFields, placedDrawnOn, readAgainAfterUpdate, readListed, redrawnStatBlock, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines,
 } from './npc-stat-blocks/statBlockReload';
 import { holdDefinition } from '@/game-systems/installedSystems';
 import { queryClient } from '@/lib/queryClient';
@@ -126,6 +126,11 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // stored with a system CozyVTT no longer supports has none to match.
   const campaignSystem = playedGameSystem(campaign?.gameSystem);
   const campaignSystemLabel = systemEntry(campaignSystem).shortLabel;
+  // The checksum the list of game systems names the campaign's package by.
+  // A new one, an update the page was told of, reads the list again, whose
+  // creatures the update may have written into.
+  const campaignEntry = systemEntry(campaignSystem);
+  const packageChecksum = campaignEntry.kind === 'package' ? campaignEntry.checksum : null;
   // The stat block screens are handed the campaign's own system, and play a
   // package as none until the page holds its creatures.
   const creatureSystem = campaign?.gameSystem ?? null;
@@ -223,10 +228,11 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         limit: LIMIT,
         offset: newOffset,
       });
+      const read = readListed(result.creatures);
       if (resetOffset) {
-        setCreatures(result.creatures);
+        setCreatures(read);
       } else {
-        setCreatures((prev) => newOffset === 0 ? result.creatures : [...prev, ...result.creatures]);
+        setCreatures((prev) => newOffset === 0 ? read : [...prev, ...read]);
       }
       setTotal(result.total);
     } catch {
@@ -249,16 +255,17 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     api.listCreatureFavorites(campaign.id)
       .then((res) => {
         setFavoriteIds(new Set(res.favoriteIds));
-        setFavoriteCreatures(res.creatures);
+        setFavoriteCreatures(readListed(res.creatures));
       })
       .catch(() => {})
       .finally(() => setIsLoadingFavorites(false));
     // matchGameSystem belongs here with the other filters: without it, toggling
     // between this campaign's system and all systems changed the dropdown but
     // never refetched the list. campaignSystem too: a package campaign's
-    // system is known once the page holds the package.
+    // system is known once the page holds the package. packageChecksum: an
+    // update of that package.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- fetches on opening and on a filter change; typing searches through the debounce below
-  }, [isOpen, campaign?.id, sourceFilter, crFilter, offersCr, matchGameSystem, campaignSystem]);
+  }, [isOpen, campaign?.id, sourceFilter, crFilter, offersCr, matchGameSystem, campaignSystem, packageChecksum]);
 
   // Debounced search
   useEffect(() => {
@@ -323,6 +330,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         initiative: null,
         statBlock: creature.statBlock,
         creatureTemplateId: creature.id,
+        ...placedDrawnOn(creature),
       };
 
       const result = await api.addToken(
@@ -338,7 +346,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         const favorites = await api.listCreatureFavorites(campaign.id).catch(() => null);
         if (favorites !== null) {
           setFavoriteIds(new Set(favorites.favoriteIds));
-          setFavoriteCreatures(favorites.creatures);
+          setFavoriteCreatures(readListed(favorites.creatures));
         }
       };
       if (await readAgainAfterUpdate(err, creature.statBlock?.gameSystem, readAgain)) {

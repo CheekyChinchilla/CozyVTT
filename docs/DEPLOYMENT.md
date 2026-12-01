@@ -1317,7 +1317,7 @@ sudo sh -c 'mv backend/backups/*.zip /srv/cozyvtt-backups/'
 
 **Do not pick a folder inside `backend/uploads/`.** A backup holds every credential on the instance, and `uploads/` is the folder you may sync or copy anywhere. Under Docker nothing stops you: the backend sees only its own `/app/backups` and cannot tell where that is on the host. `BACKUP_DIR` applies only to an install without Docker, and there a folder inside the uploads directory is refused.
 
-**Admin Panel → Backups → Restore** replaces the database with the backup's, copies the backup's uploaded files over the existing ones (a file the backup does not have is left where it is), then runs this version's migrations and converts a backup's Horror d100 characters and templates from before 1.7.0 to the rebuilt sheet, so a backup from an older CozyVTT can be restored into a newer one and is brought up to date on its own, with no restart. A backup made by any version from 1.5.0 to 1.6.0 restores into 1.7.0 this way, and ends up as an instance upgraded to 1.7.0 does: the game systems and the GM's role under their new names, and every Horror d100 sheet converted with its original values kept. If either step fails, or some sheets could not be converted, the restore says the backup was restored but is not complete (with how many sheets, which the backend log names), and asks you to restart the backend, which runs both again. A sheet that could not be converted is still shown in the rebuilt shape meanwhile.
+**Admin Panel → Backups → Restore** replaces the database with the backup's, copies the backup's uploaded files over the existing ones (a file the backup does not have is left where it is), then runs this version's migrations and converts a backup's Horror d100 characters and templates from before 1.7.0 to the rebuilt sheet, so a backup from an older CozyVTT can be restored into a newer one and is brought up to date on its own, with no restart. A backup made by any version from 1.5.0 to 1.7.0 restores this way, and ends up as an instance upgraded to this version does: the game systems and the GM's role under their current names, the game systems in a table of their own, and every Horror d100 sheet converted with its original values kept. If either step fails, or some sheets could not be converted, the restore says the backup was restored but is not complete (with how many sheets, which the backend log names), and asks you to restart the backend, which runs both again. A sheet that could not be converted is still shown in the rebuilt shape meanwhile.
 
 Before anything is touched, the file is checked: its name must end in `.zip`, it must be a ZIP archive of at most 4 GB that unpacks to at most 10 GiB in at most 100,000 files, each with a name of at most 1,024 bytes that the server can write (a damaged backup can hold a file and a folder of the same name), and its database must be a complete `pg_dump` of a CozyVTT database, holding nothing but SQL. A file that fails any of these is refused with the reason on screen, and nothing has changed. Only one restore runs at a time: while one is running, a second restore, and **Create Backup**, are refused until it has finished. A backup of the database as it is at that moment is then written to the backup list (database only, named like any other backup), so restoring the wrong file can be undone by restoring that one; the restore names it when it finishes. The database is loaded in a single step that is undone as a whole if any part of it fails, so a backup that cannot be applied leaves your existing data untouched, and the reason is in the backend log:
 
@@ -1406,8 +1406,9 @@ CozyVTT up to this version and converts its Horror d100 sheets to the rebuilt
 sheet. A backup from before 1.7.0 names the game systems and the GM's role as
 older versions did, which the running backend cannot read, so most pages fail
 until it restarts. A backup from 1.7.0 lacks what 1.8.0 added to the database,
-so until the restart a dice roll fails and the dice history does not load. The
-script prints the command when it finishes:
+so until the restart nobody can sign in (signing in shows an error), a dice
+roll fails and the dice history does not load. The script prints the command
+when it finishes:
 
 ```bash
 docker compose restart backend
@@ -1678,22 +1679,39 @@ Use `docker compose up -d`, which reads `.env` again; `docker compose restart` k
 
 ### The backend keeps restarting, and its log says `Migration failed`
 
-`docker compose ps` shows the backend as `Restarting` after an upgrade, and nobody can open CozyVTT. A database migration did not finish: the server was stopped or lost power part-way through it, or the database refused a step. (On a brand-new install the same line usually means a character in `DATABASE_PASSWORD` broke the database's address; see [Configure environment](#2-configure-environment).) Look for what the database said. The log gives it once, at the first failure; from the second restart on it only repeats `migrate found failed migrations`, so search the whole log:
+`docker compose ps` shows the backend as `Restarting` after an upgrade, and nobody can open CozyVTT. A database migration did not finish: the server was stopped or lost power part-way through it, or the database refused a step. The two causes seen most are a full disk and something another program made on CozyVTT's tables, such as a view a reporting tool reads; both are below. (On a brand-new install the same line usually means a character in `DATABASE_PASSWORD` broke the database's address; see [Configure environment](#2-configure-environment).) Look for what the database said. The log gives it once, at the first failure; from the second restart on it only repeats `migrate found failed migrations`, so search the whole log:
 
 ```bash
 docker compose logs backend | grep -B2 -A8 "Database error"
 ```
 
-You should see the migration's name, a line starting `Database error code:` and, under `Database error:`, the database's own message, such as `could not extend file` or `No space left on device` for a full disk. If the command prints nothing, either the migration was cut short by a stop or a power cut and there is no cause to remove, or the backend has restarted so often that the first failure is no longer in the log.
+Every failed start also says which migration failed, on a line such as `The migration that failed is 20261113200959_add_installed_game_systems.` under `Migration failed`; that is the name to use below. (The `migrate status` command the log suggests lists only the migrations that have not run yet, not the one that failed.) The search should show the migration's name, a line starting `Database error code:` and, under `Database error:`, the database's own message, such as `could not extend file` or `No space left on device` for a full disk. If the command prints nothing, either the migration was cut short by a stop or a power cut and there is no cause to remove, or the backend has restarted so often that the first failure is no longer in the log.
 
-Each migration runs as a single step that is undone as a whole when any part of it fails, so your data is as it was before the upgrade. The database keeps a note of the migration that did not finish, though, and while the note is there every start stops at it with `Migration failed`. Do not reset or delete anything. If the message names a cause, remove it first (free disk space, for example), or the migration fails the same way again. Then clear the note, naming the migration the log names, and start again, which runs the migration from its beginning:
+Each migration runs as a single step that is undone as a whole when any part of it fails, so your data is as it was before that migration. 1.8.0 has two, run one after the other: `20261113200959_add_installed_game_systems`, which gives the game systems a table of their own, then `20261117065317_add_api_keys`, which adds the API keys. Each is undone on its own: if the second fails, the first stays done, and the log names the second. The database keeps a note of the migration that did not finish, though, and while the note is there every start stops at it with `Migration failed`. Do not reset or delete anything. If the message names a cause, remove it first, or the migration fails the same way again (see the two causes below). Then clear the note, naming the migration the log names, and start again, which runs the migration from its beginning:
 
 ```bash
 docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate resolve --rolled-back 20261112013825_name_systems_and_gm_role
 docker compose up -d
 ```
 
-The name above is 1.7.0's migration, which renames the stored game systems and the GM's role; put the name from your log in its place if it differs. 1.8.0's is `20261113200959_add_installed_game_systems`. `docker compose run` starts a container of its own for the one command, because `docker compose exec` needs a backend that is running. The first command should say the migration is marked as rolled back, and within a minute or two `docker compose ps` should show the backend as `healthy`. Check the log as in [Updating CozyVTT](#updating-cozyvtt).
+The name above is 1.7.0's migration, which renames the stored game systems and the GM's role; put the name from your log in its place if it differs.
+
+**A full disk.** The database's message says `could not extend file` or `No space left on device`. `df -h` shows how full each disk is; free space on the one that holds the database (in the Docker setup, the disk Docker keeps its volumes on) before you clear the note. 1.8.0's first migration needs free space of about the size of the campaigns, characters, character templates and creatures tables.
+
+**Something another program made on CozyVTT's tables.** A program other than CozyVTT, such as a reporting or backup tool pointed at the database, may have added a view (a saved query over a table), a rule or a trigger to one of its tables. The database will not change a column such an object uses, and its message says so, for example `cannot alter type of a column used by a view or rule`, with a line under it starting `DETAIL:` that names the object, such as `rule _RETURN on view campaign_systems_report depends on column "gameSystem"`. CozyVTT makes no views of its own, so every view this lists was made by something else:
+
+```bash
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "SELECT table_name FROM information_schema.views WHERE table_schema = 'public';"
+```
+
+Use your own `DATABASE_USER` and `DATABASE_NAME` from `.env` in place of `cozyvtt` if you changed them. Keep the view's definition, so the program that needs it can have it back after the upgrade, then remove it, with the view's name from the `DETAIL:` line in place of `campaign_systems_report`:
+
+```bash
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -At -c "SELECT pg_get_viewdef('campaign_systems_report', true);" > campaign_systems_report.sql
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "DROP VIEW campaign_systems_report;"
+```
+
+The first line writes the view's query to `campaign_systems_report.sql`; the second should print `DROP VIEW`. Then clear the note and start again as above. After the upgrade, the program that made the view can make it again from that file. 1.8.0's is `20261113200959_add_installed_game_systems`. `docker compose run` starts a container of its own for the one command, because `docker compose exec` needs a backend that is running. The first command should say the migration is marked as rolled back, and within a minute or two `docker compose ps` should show the backend as `healthy`. Check the log as in [Updating CozyVTT](#updating-cozyvtt).
 
 Without Docker, the same two steps from the `backend` folder are:
 
@@ -1704,11 +1722,11 @@ npx prisma migrate deploy
 
 Then restart the backend the way you run it.
 
-If the migration fails again, take the last lines of the log and open an issue with them. To have a working instance meanwhile, go back to the version you came from, as [Going back to the version you came from](#going-back-to-the-version-you-came-from) describes.
+If the migration fails again, take the last lines of the log and open an issue with them. To have a working instance meanwhile, go back to the version you came from, as [Going back to the version you came from](#going-back-to-the-version-you-came-from) describes. When the log names 1.8.0's second migration, the first one has already changed the database, so going back to 1.7.0 means restoring the backup you took before the upgrade, as described there.
 
 If the log says `CozyVTT needs PostgreSQL 13 or newer`, the backend stopped before running any migration, and nothing was changed: upgrade the database server, then start again.
 
-One message means starting again will not help: `Rows name a game system CozyVTT does not know`, followed by a count for each kind of row. 1.8.0's migration looks for it before it changes anything, so your data is as it was. A campaign, character, template or creature holds a game system that is none of CozyVTT's own, which only an edit made to the database by hand can put there. Open an issue with the message.
+One message means starting again will not help: `Rows name a game system CozyVTT does not know`, followed by a count for each kind of row. 1.8.0's first migration looks for it before it changes anything, so your data is as it was. A campaign, character, template or creature holds a game system that is none of CozyVTT's own, which only an edit made to the database by hand can put there. Open an issue with the message.
 
 To have a working instance meanwhile, go back to 1.7.0. No backup needs restoring, because nothing was changed, but the note of the unfinished migration has to be cleared first, while the newer version's files are still in place. Checking out 1.7.0 with the note still there leaves the backend restarting as before, since 1.7.0 stops at the same note. From the CozyVTT folder:
 
@@ -1822,18 +1840,18 @@ Database migrations run automatically via `prisma migrate deploy` on every start
 
 A release's **Upgrading** notes say how to go back from it. Where the release changed the database, the older version cannot read it, and going back means restoring the backup you took before the upgrade. That is so for 1.7.0: 1.6.0 and older know neither the new names of the game systems and the GM's role nor the rebuilt Horror d100 sheet. It is so for 1.8.0 too, which keeps the game systems in a table of their own that 1.7.0 does not know. For that change 1.8.0 also has a second way back, which keeps what you did since the upgrade, described [below](#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional). Everything done since the upgrade goes with the restore.
 
-From the CozyVTT folder, with your own backup's name in the second line and the version you came from in the third:
+From the CozyVTT folder, with your own backup's name in the second line and the version you came from in the third (here 1.7.0, going back from 1.8.0):
 
 ```bash
 docker compose stop backend
 ./backend/scripts/restore.sh ./backups/cozyvtt_20260101_030000.sql.gz
-git checkout v1.6.0
+git checkout v1.7.0
 docker compose up -d --build
 ```
 
 1. The first line stops the backend, so the newer version cannot bring the restored database up to date again. The database keeps running, which the restore needs.
 2. The restore asks you to type `yes` and prints `Restore complete`. Leave out the restart it suggests: the last line starts the backend. The restore ends every sign-in, so everyone signs in again afterwards.
-3. `git checkout v1.6.0` puts the older version's files in place, and the last line builds and starts it. `docker compose ps` should show the backend as `healthy` within a minute or two.
+3. `git checkout v1.7.0` puts the older version's files in place, and the last line builds and starts it. `docker compose ps` should show the backend as `healthy` within a minute or two.
 
 A backup from the Admin Panel is a `.zip` holding the database and the uploaded files. Take the database out of it for the restore script, put the uploaded files back, and delete the working copy, which holds every credential. These lines go in place of the second line above:
 
@@ -1844,7 +1862,7 @@ sudo unzip -o backend/backups/backup-2026-01-01T03-00-00.zip 'uploads/*' -d back
 rm restore-me.sql.gz
 ```
 
-Without Docker, the order is the same: stop the backend the way you run it (`pm2 stop cozyvtt-backend`), restore the backup with `DATABASE_URL` set, as [Via the included scripts](#via-the-included-scripts) shows, run `git checkout v1.6.0`, then run the commands under [Without Docker](#without-docker) from `cd backend` on, which install, build and start the older version.
+Without Docker, the order is the same: stop the backend the way you run it (`pm2 stop cozyvtt-backend`), restore the backup with `DATABASE_URL` set, as [Via the included scripts](#via-the-included-scripts) shows, run `git checkout v1.7.0`, then run the commands under [Without Docker](#without-docker) from `cd backend` on, which install, build and start the older version.
 
 Afterwards, have everyone reload their CozyVTT tabs: a page still open from the newer version sends requests the older one refuses. To upgrade again later, run `git checkout main` before `git pull origin main`.
 

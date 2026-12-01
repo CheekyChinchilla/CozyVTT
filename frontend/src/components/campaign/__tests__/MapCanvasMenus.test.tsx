@@ -21,7 +21,7 @@ import type { WallSegment } from '@/types/walls';
 import { contact, mouse } from '@/test/pointer';
 import { openCharacterMenu } from '@/test/characterMenuRows';
 import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
-import { EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -709,6 +709,13 @@ describe('what each item does', () => {
     }));
     expect(useGameStore.getState().tokens['tok-copy']).toBeDefined();
     expect(closed).toBe(true);
+  });
+
+  it('Duplicate Token of a package creature names the definition the page lists its package by', async () => {
+    holdListedSystems([exampleRow()]);
+    const statBlock = { gameSystem: EXAMPLE_ID, ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, values: { grit: 60 } };
+    await chooseOn(goblin({ statBlock }), 'Duplicate Token');
+    expect(h.api.addToken).toHaveBeenCalledWith('campaign-1', 'map-a', expect.objectContaining({ statBlock, systemChecksum: EXAMPLE_CHECKSUM }));
   });
 
   it('Duplicate Token of a stat block an update has written into reads the map and the game systems again, and says to duplicate it again', async () => {

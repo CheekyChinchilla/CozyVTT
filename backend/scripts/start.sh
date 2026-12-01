@@ -59,7 +59,7 @@ echo "================================================"
 # A backup or restore that was stopped part-way leaves its working copy of
 # the database in /tmp, which is a volume in the Docker setup and outlives
 # the container. Nothing is running yet, so any found now is a leftover.
-if ! rm -rf /tmp/cozyvtt-db-* /tmp/cozyvtt-restore-* 2>/dev/null; then
+if ! rm -rf /tmp/cozyvtt-db-* /tmp/cozyvtt-restore-* /tmp/cozyvtt-migrate-* 2>/dev/null; then
   echo "⚠️  Could not remove a leftover backup or restore folder from /tmp; it holds a copy of the database." >&2
 fi
 
@@ -125,12 +125,33 @@ fi
 echo ""
 echo "🔄 Running database migrations..."
 
+# The migrations' output is kept as it is shown, so a failure can name the
+# migration that failed: the status command the hint below suggests lists
+# only the migrations not yet applied, never the failed one.
+DEPLOY_OUTPUT=$(mktemp /tmp/cozyvtt-migrate-XXXXXX 2>/dev/null || echo /dev/null)
+
+# The migration a failed `prisma migrate deploy` names in its output ($1):
+# the one it was applying (P3018, "Migration name: ..."), or one an earlier
+# start left failed (P3009, "The `...` migration started at ... failed").
+failed_migration() {
+  sed -n -E \
+    -e 's/^[[:space:]]*Migration name: ([0-9]{14}_[A-Za-z0-9_]+).*/\1/p' \
+    -e 's/^[[:space:]]*The `([0-9]{14}_[A-Za-z0-9_]+)` migration started at .* failed.*/\1/p' \
+    "$1" 2>/dev/null | head -n 1
+}
+
 # The project's own Prisma: npx writes to the home folder, which is read-only
 # in the production image.
-if ./node_modules/.bin/prisma migrate deploy; then
+if ( set -o pipefail; ./node_modules/.bin/prisma migrate deploy 2>&1 | tee "$DEPLOY_OUTPUT" ); then
   echo "✅ Migrations completed successfully"
+  if [ "$DEPLOY_OUTPUT" != /dev/null ]; then rm -f "$DEPLOY_OUTPUT"; fi
 else
+  FAILED_MIGRATION=$(failed_migration "$DEPLOY_OUTPUT")
+  if [ "$DEPLOY_OUTPUT" != /dev/null ]; then rm -f "$DEPLOY_OUTPUT"; fi
   echo "❌ Error: Migration failed"
+  if [ -n "$FAILED_MIGRATION" ]; then
+    echo "   The migration that failed is $FAILED_MIGRATION. Recover that one: the command below lists only the migrations after it, which have not run yet."
+  fi
   echo "   The first failure above names the cause. To list the migrations while the backend restarts, run on the host:"
   echo "   docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate status"
   echo "   How to recover: docs/DEPLOYMENT.md, 'The backend keeps restarting, and its log says Migration failed'"

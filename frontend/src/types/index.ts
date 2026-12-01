@@ -1415,6 +1415,13 @@ export interface CreateTokenRequest {
    * layer and numbers its name if the map has it ("Goblin 2").
    */
   autoPlace?: boolean;
+  /**
+   * With a stat block labelled with a game system package: the checksum of
+   * the definition the list it was placed from was drawn with
+   * (statBlockReload.tsx's placedDrawnOn). The server answers 409
+   * GAME_SYSTEM_CHANGED when the package has been updated since.
+   */
+  systemChecksum?: string;
 }
 
 export interface UpdateTokenRequest {
