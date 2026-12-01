@@ -85,7 +85,8 @@ function LevelPicker({
             title={belowFloor ? `"Everything" already gives ${LEVEL_LABELS[floor].toLowerCase()}` : undefined}
             onClick={() => onChange(level)}
             className={cn(
-              'px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap',
+              // 44 px on a touch screen, as the compact layout's other controls are; a mouse keeps it small.
+              'touch-target px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap',
               selected ? 'bg-brand text-brand-text shadow-sm' : 'text-stone-gray hover:bg-moss-green/10',
               belowFloor && 'opacity-40 cursor-not-allowed hover:bg-transparent'
             )}

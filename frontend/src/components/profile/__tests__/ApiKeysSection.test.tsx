@@ -177,6 +177,20 @@ describe('ApiKeysSection', () => {
     expect(updateApiKey.mock.calls[1][1]).toMatchObject({ permissions: { campaigns: 'read', maps: 'read' }, currentPassword: 'my password' });
   });
 
+  it('makes every level choice 44 px tall on a touch screen, and leaves it as it is with a mouse', async () => {
+    render(<ApiKeysSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New key' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New API key' });
+    const choices = within(dialog).getAllByRole('radio');
+    expect(choices.length).toBeGreaterThan(0);
+    for (const choice of choices) {
+      const classes = choice.className.split(/\s+/);
+      // touch-target is 44 by 44 where the pointer is coarse, and nothing with a mouse (index.css).
+      expect(classes).toContain('touch-target');
+      expect(classes).toContain('py-1');
+    }
+  });
+
   it('shows the levels under "Everything" as given, and lets a permission rise above it', async () => {
     render(<ApiKeysSection />);
     fireEvent.click(await screen.findByRole('button', { name: 'New key' }));
