@@ -25,6 +25,7 @@ import { refuseWhileDatabaseIsReplaced } from './middleware/restoreGate';
 import { authenticateApiKey, installApiKeyRouteGate, recordRouterMounts, registerApiKeyRoutes, skipSessionForApiKeys } from './middleware/apiKeys';
 import setupRoutes from './routes/setup';
 import authRoutes from './routes/auth';
+import openidRoutes from './routes/openid';
 import campaignRoutes from './routes/campaigns';
 import campaignMacroRoutes from './routes/campaignMacros';
 import campaignDocumentRoutes from './routes/campaignDocuments';
@@ -38,6 +39,7 @@ import creatureRoutes from './routes/creatures';
 import tokenTemplateRoutes from './routes/tokenTemplates';
 import adminRoutes from './routes/admin';
 import adminStorageRoutes from './routes/adminStorage';
+import adminSignInRoutes from './routes/adminSignIn';
 import adminGameSystemRoutes from './routes/adminGameSystems';
 import gameSystemRoutes from './routes/gameSystems';
 import configRoutes from './routes/config';
@@ -241,12 +243,16 @@ export function createApp(options: AppOptions): express.Express {
   // Authentication: login, register, password reset, MFA
   app.use('/api/auth', authRoutes);
 
+  // Sign-in through an OpenID Connect provider
+  app.use('/api/auth/openid', openidRoutes);
+
   // User management
   app.use('/api/users', userRoutes);
 
   // Admin panel (requires ADMIN platform role)
   app.use('/api/admin', adminRoutes);
   app.use('/api/admin', adminStorageRoutes);
+  app.use('/api/admin', adminSignInRoutes);
   app.use('/api/admin', adminGameSystemRoutes);
 
   // Game systems for the page: the list to choose from, and a package's definition

@@ -318,6 +318,13 @@ export interface User {
    * signed-in user only.
    */
   apiKeysAllowed?: boolean;
+  /**
+   * False when the sign-in provider alone signs this account in. Sent with the
+   * signed-in user only.
+   */
+  hasPassword?: boolean;
+  /** Whether the sign-in provider signs the account in. */
+  providerConnected?: boolean;
   mfaEnabled: boolean;
   avatarUrl: string | null;
   bio: string | null;
@@ -335,6 +342,47 @@ export interface User {
   adminMfaDeadline?: string | null;
   /** How many MFA backup codes are left; null with MFA off. */
   mfaBackupCodesRemaining?: number | null;
+}
+
+/** What the sign-in page offers. */
+export interface SignInOptions {
+  passwordSignIn: boolean;
+  openid: { autoLaunch: boolean; buttonText: string } | null;
+}
+
+/** How people sign in, as an administrator sets it. */
+export interface SignInSettings {
+  passwordSignIn: boolean;
+  openidEnabled: boolean;
+  issuerUrl: string;
+  tokenIssuer: string;
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  userinfoEndpoint: string;
+  jwksUri: string;
+  clientId: string;
+  groupsClaim: string;
+  adminGroup: string;
+  userGroup: string;
+  permissionsClaim: string;
+  matchBy: 'none' | 'email';
+  autoRegister: boolean;
+  autoLaunch: boolean;
+  skipTwoFactor: boolean;
+  buttonText: string;
+}
+
+export interface AdminSignIn {
+  settings: SignInSettings;
+  clientSecretSet: boolean;
+  openidReady: boolean;
+  /** Whether a password signs anyone in now: also while the provider is not ready. */
+  passwordSignIn: boolean;
+  /** Whether this administrator has signed in through the provider as it is now set up. */
+  canTurnOffPasswordSignIn: boolean;
+  redirectUri: string;
+  /** Fields an environment variable sets, which cannot be changed here. */
+  pinned: string[];
 }
 
 /** A key's level for one permission. "none" is never stored. */

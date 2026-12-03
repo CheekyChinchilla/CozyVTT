@@ -15,7 +15,10 @@ import type { AuthContextType } from '@/types/user.types';
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: vi.fn() }));
 vi.mock('@/services/api', () => ({
-  api: { getRegistrationStatus: vi.fn().mockResolvedValue({ allowRegistration: true }) },
+  api: {
+    getRegistrationStatus: vi.fn().mockResolvedValue({ allowRegistration: true }),
+    getSignInOptions: vi.fn().mockResolvedValue({ passwordSignIn: true, openid: null }),
+  },
 }));
 
 import { useAuth } from '@/contexts/AuthContext';

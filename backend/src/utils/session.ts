@@ -13,3 +13,14 @@ export function regenerateSession(req: Request): Promise<void> {
     req.session.regenerate((err) => (err ? reject(err) : resolve()));
   });
 }
+
+/**
+ * Write the session to its store now. An answer that sends the browser
+ * straight to another page needs it: the next request could arrive before the
+ * write express-session makes as the answer ends.
+ */
+export function saveSession(req: Request): Promise<void> {
+  return new Promise((resolve, reject) => {
+    req.session.save((err) => (err ? reject(err) : resolve()));
+  });
+}

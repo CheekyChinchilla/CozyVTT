@@ -60,6 +60,9 @@ import type {
   SystemStats,
   AdminHealth,
   AdminSystemSettings,
+  AdminSignIn,
+  SignInOptions,
+  SignInSettings,
   AdminActivityData,
   AdminServerConfig,
   AdminBackup,
@@ -237,6 +240,17 @@ class ApiClient {
   async getRegistrationStatus(): Promise<{ allowRegistration: boolean }> {
     const response = await this.client.get<{ allowRegistration: boolean }>('/api/auth/registration-status');
     return response.data;
+  }
+
+  async getSignInOptions(): Promise<SignInOptions> {
+    const response = await this.client.get<SignInOptions>('/api/auth/openid');
+    return response.data;
+  }
+
+  /** Where to sign in at the provider, to connect that account there to this one. */
+  async connectProvider(currentPassword: string): Promise<string> {
+    const response = await this.client.post<{ url: string }>('/api/auth/openid/connect', { currentPassword }, CREDENTIAL_CHECK);
+    return response.data.url;
   }
 
   async getAppearance(): Promise<AppearanceSettings> {
@@ -493,6 +507,23 @@ class ApiClient {
       data
     );
     return response.data.settings;
+  }
+
+  async getAdminSignIn(): Promise<AdminSignIn> {
+    const response = await this.client.get<AdminSignIn>('/api/admin/sign-in');
+    return response.data;
+  }
+
+  /** Sends only what changed, with the current password. */
+  async updateAdminSignIn(data: Partial<SignInSettings> & { clientSecret?: string; currentPassword?: string }): Promise<AdminSignIn> {
+    const response = await this.client.put<AdminSignIn>('/api/admin/sign-in', data, CREDENTIAL_CHECK);
+    return response.data;
+  }
+
+  /** The endpoints a provider's discovery document names. */
+  async discoverSignInProvider(issuerUrl: string): Promise<Partial<SignInSettings>> {
+    const response = await this.client.post<Partial<SignInSettings>>('/api/admin/sign-in/discover', { issuerUrl });
+    return response.data;
   }
 
   async getAdminActivity(): Promise<AdminActivityData> {

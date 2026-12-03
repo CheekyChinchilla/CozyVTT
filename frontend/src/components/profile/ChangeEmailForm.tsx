@@ -9,6 +9,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { CheckCircle } from 'lucide-react';
+import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import Button from '@/components/ui/Button';
 import { profileService } from '@/services/profile.service';
 import { apiErrorMessage } from '@/utils/errors';
@@ -130,13 +131,11 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
       </div>
       <div>
         <label htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
-        <input
+        <CurrentPasswordInput
           id={passwordId}
-          type="password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onValue={setPassword}
           className="input-cozy w-full"
-          autoComplete="current-password"
         />
       </div>
       <p id={noticeId} className="text-xs text-warm-gray">{noticeText(sendsEmail, currentEmail)}</p>

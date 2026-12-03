@@ -37,6 +37,7 @@ vi.mock('@/components/profile/MFASection', () => ({ default: () => null }));
 vi.mock('@/services/api', () => {
   const client = {
     getRegistrationStatus: vi.fn(async () => ({ allowRegistration: false })),
+    getSignInOptions: vi.fn(async () => ({ passwordSignIn: true, openid: null })),
     getUserPreferences: vi.fn(async () => ({})),
     updateUserPreferences: vi.fn(),
   };

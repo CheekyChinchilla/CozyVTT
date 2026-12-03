@@ -26,6 +26,8 @@ vi.mock('@/services/api', () => {
   return { api: client, default: client };
 });
 
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { hasPassword: true } }) }));
+
 const copyText = vi.fn();
 vi.mock('@/utils/clipboard', () => ({ copyText: (...a: unknown[]) => copyText(...a) }));
 

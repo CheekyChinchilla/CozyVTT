@@ -93,9 +93,16 @@ enum DrawingLayer {
 model User {
   id           String       @id @default(uuid())
   email        String       @unique
-  passwordHash String
+  // Null: the account has no password and signs in through the OpenID Connect
+  // provider alone (services/openid).
+  passwordHash String?
   displayName  String
   platformRole PlatformRole @default(USER)
+
+  // The account at the OpenID Connect provider that signs in as this one: the
+  // provider's issuer and its id for the person there. Both null when none does.
+  oidcIssuer  String?
+  oidcSubject String?
 
   // Permissions
   globalAssetManager Boolean @default(false)
@@ -151,6 +158,8 @@ model User {
   documentLinks       CampaignDocument[]
   importedSystems     InstalledGameSystem[]
   apiKeys             ApiKey[]
+
+  @@unique([oidcIssuer, oidcSubject])
 }
 
 // A personal API key: lets a script or integration call the REST API as its
@@ -959,6 +968,42 @@ model SystemLog {
 // ============================================
 // SYSTEM SETTINGS
 // ============================================
+
+// How people sign in: with a password, through an OpenID Connect provider, or
+// both (services/signInSettings). One row, with id 1. Apart from
+// SystemSettings, whose whole row an API key with the Settings permission may
+// read. An environment variable overrides any field here.
+model SignInSettings {
+  id             Int     @id @default(1)
+  passwordSignIn Boolean @default(true)
+
+  // The provider
+  openidEnabled         Boolean @default(false)
+  issuerUrl             String  @default("")
+  tokenIssuer           String  @default("")
+  authorizationEndpoint String  @default("")
+  tokenEndpoint         String  @default("")
+  userinfoEndpoint      String  @default("")
+  jwksUri               String  @default("")
+  clientId              String  @default("")
+  // Encrypted under SESSION_SECRET (utils/sealed).
+  clientSecret          String  @default("") @db.Text
+
+  // Roles and permissions from the provider
+  groupsClaim      String @default("")
+  adminGroup       String @default("")
+  userGroup        String @default("")
+  permissionsClaim String @default("")
+
+  // Signing in
+  matchBy       String  @default("none") // "none" | "email"
+  autoRegister  Boolean @default(false)
+  autoLaunch    Boolean @default(false)
+  skipTwoFactor Boolean @default(false)
+  buttonText    String  @default("")
+
+  updatedAt DateTime @updatedAt
+}
 
 model SystemSettings {
   id String @id @default(uuid())

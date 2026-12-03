@@ -7,7 +7,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { authService } from '@/services/auth.service';
 import { queryClient } from '@/lib/queryClient';
-import { apiErrorStatus, errorSummary } from '@/utils/errors';
+import { apiErrorCode, apiErrorStatus, errorSummary } from '@/utils/errors';
+import { rememberSignedOut } from '@/services/signedOut';
 import type {
   User,
   AuthContextType,
@@ -148,6 +149,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setUser(null);
         setAuthenticated(false);
         setMustChangePassword(false);
+        // A sign-in through the provider comes back by a page load, so the
+        // server says when it is waiting for the two-factor code.
+        if (apiErrorCode(error) === 'MFA_PENDING') setMfaPending(true);
         setServerUnreachable(false);
         failedChecks.current = 0;
         setLoading(false);
@@ -241,6 +245,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       console.error('Logout error:', errorSummary(error));
       // Continue with local logout even if API call fails
     } finally {
+      rememberSignedOut();
       queryClient.clear();
       cachedFor.current = null;
       setBackupCodesLeft(null);

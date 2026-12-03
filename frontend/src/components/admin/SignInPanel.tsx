@@ -1,0 +1,208 @@
+// ============================================
+// Sign-in Panel
+//
+// How people sign in to this instance: with a password, through an OpenID
+// Connect provider, or both. Sends only what changed, with the administrator's
+// password.
+// ============================================
+
+import { useEffect, useId, useState } from 'react';
+import { Loader2, LogIn } from 'lucide-react';
+import { api } from '@/services/api';
+import { apiErrorMessage } from '@/utils/errors';
+import Button from '@/components/ui/Button';
+import Field from '@/components/ui/Field';
+import { Input } from '@/components/ui/Input';
+import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
+import type { AdminSignIn, SignInSettings } from '@/types';
+
+type Key = keyof SignInSettings;
+type TextKey = { [K in Key]: SignInSettings[K] extends string ? K : never }[Key];
+type FlagKey = { [K in Key]: SignInSettings[K] extends boolean ? K : never }[Key];
+
+const PINNED = 'Set by an environment variable.';
+
+export default function SignInPanel() {
+  const [data, setData] = useState<AdminSignIn | null>(null);
+  const [draft, setDraft] = useState<Partial<SignInSettings>>({});
+  const [clientSecret, setClientSecret] = useState('');
+  const [password, setPassword] = useState('');
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const passwordId = useId();
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        setData(await api.getAdminSignIn());
+      } catch (err) {
+        setError(apiErrorMessage(err) || 'Failed to load the sign-in settings');
+      }
+    };
+    void load();
+  }, []);
+
+  if (!data) return error ? <p role="alert" className="text-sm text-danger-ink">{error}</p> : <Loader2 className="w-5 h-5 animate-spin" aria-label="Loading" />;
+
+  const form = { ...data.settings, ...draft };
+  const pinned = (key: string) => data.pinned.includes(key);
+  const set = (changes: Partial<SignInSettings>) => {
+    setSaved(false);
+    setDraft((prev) => ({ ...prev, ...changes }));
+  };
+  const changes = Object.fromEntries(Object.entries(draft).filter(([key, value]) => value !== data.settings[key as Key]));
+  const passwordStaysOn = data.settings.passwordSignIn && !data.canTurnOffPasswordSignIn;
+  const nothing = clientSecret === '' && Object.keys(changes).length === 0;
+
+  const run = async (work: () => Promise<void>, failed: string) => {
+    setWorking(true);
+    setError('');
+    setSaved(false);
+    try {
+      await work();
+    } catch (err) {
+      setError(apiErrorMessage(err) || failed);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const save = () => run(async () => {
+    setData(await api.updateAdminSignIn({
+      ...changes,
+      ...(clientSecret !== '' && { clientSecret }),
+      currentPassword: password,
+    }));
+    setDraft({});
+    setClientSecret('');
+    setPassword('');
+    setSaved(true);
+  }, 'Failed to save the sign-in settings');
+
+  const autopopulate = () => run(async () => {
+    const found = await api.discoverSignInProvider(form.issuerUrl);
+    set(Object.fromEntries(Object.entries(found).filter(([key]) => !pinned(key))));
+  }, 'Failed to read the provider\'s settings');
+
+  const text = (key: TextKey, label: string, hint?: string, placeholder?: string) => (
+    <Field label={label} hint={pinned(key) ? PINNED : hint}>
+      {(props) => <Input {...props} value={form[key]} placeholder={placeholder} disabled={pinned(key)} onChange={(e) => set({ [key]: e.target.value })} />}
+    </Field>
+  );
+  const flag = (key: FlagKey, label: string, hint: string, locked = false) => (
+    <label className="flex items-start gap-3 text-sm">
+      <input type="checkbox" className="mt-1" checked={form[key]} disabled={locked || pinned(key)} onChange={(e) => set({ [key]: e.target.checked })} />
+      <span>
+        <span className="font-medium text-stone-gray">{label}</span>
+        <span className="block text-xs text-warm-gray">{pinned(key) ? PINNED : hint}</span>
+      </span>
+    </label>
+  );
+
+  return (
+    <form
+      className="space-y-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <h3 className="text-sm font-semibold text-brand-ink flex items-center gap-2">
+        <LogIn className="w-4 h-4" aria-hidden="true" /> Sign-in
+      </h3>
+
+      {flag(
+        'passwordSignIn',
+        'Password sign-in',
+        passwordStaysOn
+          ? `To turn this off, first ${data.openidReady ? '' : 'set up OpenID Connect below, '}connect your account in your profile, then sign out and back in through your provider, so you know it works.`
+          : 'Let people sign in with an email address and password.',
+        passwordStaysOn
+      )}
+      {flag('openidEnabled', 'OpenID Connect', 'Let people sign in through your own identity provider.')}
+
+      {form.openidEnabled && (
+        <>
+          <fieldset className="space-y-4 border-t border-warm-gray/20 pt-4">
+            <legend className="text-sm font-semibold text-brand-ink">Provider</legend>
+            {text('issuerUrl', 'Issuer URL', 'Or the whole address of its discovery document.', 'https://id.example.com')}
+            <Button type="button" variant="secondary" disabled={working || form.issuerUrl === ''} onClick={() => void autopopulate()}>Autopopulate</Button>
+            {text('clientId', 'Client ID')}
+            <Field label="Client secret" hint={pinned('clientSecret') ? PINNED : data.clientSecretSet ? 'Saved. Enter a new one to replace it.' : 'Stored encrypted.'}>
+              {(props) => (
+                <Input {...props} type="password" autoComplete="off" value={clientSecret} disabled={pinned('clientSecret')} onChange={(e) => setClientSecret(e.target.value)} />
+              )}
+            </Field>
+            {text('buttonText', 'Button text', 'What the button on the sign-in page says.', 'Sign in with your provider')}
+            <p className="text-sm text-stone-gray">
+              Redirect URI, to register with the provider:{' '}
+              <code className="font-mono text-xs break-all">{data.redirectUri}</code>
+            </p>
+            <details className="space-y-4">
+              <summary className="text-sm text-brand-ink cursor-pointer">Endpoints</summary>
+              <p className="text-xs text-warm-gray">One left empty is read from the provider each time.</p>
+              {text('tokenIssuer', 'Token issuer', 'The "iss" in the provider\'s tokens, when it differs from the issuer URL.')}
+              {text('authorizationEndpoint', 'Authorization endpoint')}
+              {text('tokenEndpoint', 'Token endpoint')}
+              {text('userinfoEndpoint', 'Userinfo endpoint')}
+              {text('jwksUri', 'JWKS URI')}
+            </details>
+          </fieldset>
+
+          <fieldset className="space-y-4 border-t border-warm-gray/20 pt-4">
+            <legend className="text-sm font-semibold text-brand-ink">Accounts</legend>
+            {flag('autoRegister', 'Make accounts', 'Someone without an account gets one at their first sign-in. Require Admin Approval still applies.')}
+            <label className="flex items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={form.matchBy === 'email'}
+                disabled={pinned('matchBy')}
+                onChange={(e) => set({ matchBy: e.target.checked ? 'email' : 'none' })}
+              />
+              <span>
+                <span className="font-medium text-stone-gray">Link existing accounts by email</span>
+                <span className="block text-xs text-warm-gray">
+                  {pinned('matchBy')
+                    ? PINNED
+                    : 'Only an address the provider says is verified. Without that, people can connect their own account in their profile. A linked account loses its password, two-factor settings and API keys, unless it is an administrator\'s, and people can no longer change their own address.'}
+                </span>
+              </span>
+            </label>
+            {flag('skipTwoFactor', 'Leave two-factor authentication to the provider', 'People it signs in are not asked for a CozyVTT code. Turn on only if the provider asks for one.')}
+            {flag(
+              'autoLaunch',
+              'Skip the CozyVTT sign-in page',
+              `People go directly to your provider to sign in. If you need the CozyVTT page, such as to use a password, open ${window.location.origin}/auth/login?autoLaunch=0`
+            )}
+            <details className="space-y-4" open={data.settings.groupsClaim !== '' || data.settings.permissionsClaim !== ''}>
+              <summary className="text-sm text-brand-ink cursor-pointer">Use groups from your provider (optional)</summary>
+              <p className="text-xs text-warm-gray">
+                Most people can leave this empty and choose administrators and permissions in CozyVTT, under Users. It is for a provider where you already sort people into groups.
+              </p>
+              {text('groupsClaim', 'Name of the groups list', 'What your provider calls the list of someone\'s groups (the "groups claim"), usually: groups. Once set, only people in one of the two groups you choose here can sign in.')}
+              {form.groupsClaim !== '' && (
+                <>
+                  {text('adminGroup', 'Administrators\' group', 'Everyone in this group is an administrator of CozyVTT.', 'admin')}
+                  {text('userGroup', 'Users\' group', 'Everyone in this group can sign in as an ordinary user.', 'user')}
+                </>
+              )}
+              {text('permissionsClaim', 'Name of the permissions list', 'Only if you have set up your provider to say who may use API keys, manage global assets and edit templates (a "permissions claim"). Once set, anyone it says nothing about cannot sign in, except administrators.')}
+            </details>
+          </fieldset>
+        </>
+      )}
+
+      {!nothing && (
+        <div>
+          <label htmlFor={passwordId} className="block text-sm font-semibold text-ink mb-2">Current password</label>
+          <CurrentPasswordInput id={passwordId} value={password} onValue={setPassword} className="input-cozy w-full" disabled={working} />
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
+      {saved && <p role="status" className="text-sm text-success-ink">Sign-in settings saved.</p>}
+      <Button type="submit" disabled={working || nothing || password === ''}>Save sign-in settings</Button>
+    </form>
+  );
+}

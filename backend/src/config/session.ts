@@ -5,7 +5,7 @@ import { databaseConnectionSettings } from './prismaClient';
 import logger from '../utils/logger';
 import { rememberMeMaxAge } from './sessionDurations';
 import { sessionOptions } from './sessionOptions';
-import { sessionSecretProblem, sessionSecretWarning, INSECURE_SESSION_SECRETS } from './sessionSecret';
+import { sessionSecretProblem, sessionSecretWarning, signingSecret } from './sessionSecret';
 
 export { rememberMeMaxAge };
 
@@ -61,7 +61,5 @@ export const sessionConfig: session.SessionOptions = {
     tableName: 'session',
     createTableIfMissing: true,
   }),
-  secret: SESSION_SECRET && !INSECURE_SESSION_SECRETS.includes(SESSION_SECRET)
-    ? SESSION_SECRET
-    : 'dev-only-insecure-secret-do-not-use-in-production',
+  secret: signingSecret(SESSION_SECRET),
 };

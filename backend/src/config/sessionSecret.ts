@@ -50,3 +50,13 @@ export function sessionSecretWarning(problem: string): string {
     'or in backend/.env when you run the backend without Docker; generate one with: openssl rand -hex 32'
   );
 }
+
+/**
+ * The secret sign-ins are signed with: SESSION_SECRET, or outside production,
+ * where an unset or example value only draws a warning, a fixed one.
+ */
+export function signingSecret(secret: string | undefined): string {
+  return secret && !INSECURE_SESSION_SECRETS.includes(secret)
+    ? secret
+    : 'dev-only-insecure-secret-do-not-use-in-production';
+}

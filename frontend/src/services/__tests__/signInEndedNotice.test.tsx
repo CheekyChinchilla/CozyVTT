@@ -28,6 +28,9 @@ function answer401(data: object) {
     if (config.url === '/api/auth/registration-status') {
       return { data: { allowRegistration: false }, status: 200, statusText: 'OK', headers: {}, config };
     }
+    if (config.url === '/api/auth/openid') {
+      return { data: { passwordSignIn: true, openid: null }, status: 200, statusText: 'OK', headers: {}, config };
+    }
     throw new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', config, null, { status: 401, statusText: 'Unauthorized', data, headers: {}, config });
   };
 }

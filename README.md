@@ -203,6 +203,7 @@ Most runtime configuration is managed through the Admin Panel after setup. Email
 | Settings | SMTP | Shows the email settings from `.env`, with **Send Test Email** |
 | Settings | Upload Size Limits | Shows the per-type file size limits from `.env` (maps, tokens, audio, avatars, documents) |
 | Settings | Allow API Keys | Off at first. On, administrators, and the accounts given the **API Keys** badge in **Users**, can make personal API keys for scripts |
+| Settings | Sign-in | Passwords, an OpenID Connect provider, or both (see [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md)) |
 | Settings | API keys on this instance | Every account's keys, with **Revoke** for each, also while keys are off |
 | Game Systems | Game system packages | Lists the three built-in game systems; preview, import, update, restore, disable and remove packages (see [Game systems](docs/USER_GUIDE.md#game-systems-admins)) |
 | Appearance | Default Theme | Theme shown on the login page and used for new users (each user can override from their profile) |
@@ -258,6 +259,7 @@ Pictures also have fixed limits: at most 16,384 pixels on each side, and for an 
 | [Development Setup](docs/DEVELOPMENT.md) | Local development guide |
 | [Architecture](docs/ARCHITECTURE.md) | System architecture and design decisions |
 | [Deployment](docs/DEPLOYMENT.md) | Production deployment guide |
+| [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md) | Single sign-on with an OpenID Connect provider |
 | [Contributing](docs/CONTRIBUTING.md) | How to contribute to CozyVTT |
 | [Game Systems](docs/GAME_SYSTEMS.md) | How to add new game system support |
 | [Game System Packages](docs/GAME_SYSTEM_PACKAGES.md) | How to write a game system package for an administrator to install |

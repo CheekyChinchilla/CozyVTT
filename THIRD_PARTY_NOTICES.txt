@@ -338,6 +338,11 @@ helmet 8.x
   License: MIT
   https://github.com/helmetjs/helmet
 
+jose 6.x
+  Copyright (c) 2018 Filip Skokan
+  License: MIT
+  https://github.com/panva/jose
+
 multer 2.x
   Copyright (c) Hage Yaapa & Contributors
   License: MIT

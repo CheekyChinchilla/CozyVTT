@@ -1,0 +1,96 @@
+/**
+ * An OpenID Connect provider for the tests: a real HTTP server with a
+ * discovery document, keys, a token endpoint that checks the client secret and
+ * the PKCE verifier, and userinfo.
+ */
+
+import crypto from 'crypto';
+import http from 'http';
+import type { AddressInfo } from 'net';
+import { SignJWT, exportJWK, generateKeyPair } from 'jose';
+
+export const CLIENT_ID = 'cozy-table';
+export const CLIENT_SECRET = 'a-client-secret-for-tests';
+
+export interface Person {
+  sub: string;
+  [claim: string]: unknown;
+}
+
+export interface TestProvider {
+  issuer: string;
+  /** The scopes its discovery document lists; left out of it when undefined. */
+  scopes?: string[];
+  /** What the next code exchange answers: who signs in, and anything to get wrong. */
+  next: {
+    person: Person;
+    userinfo?: Record<string, unknown>;
+    /** Replaces claims of the ID token, after the right ones are set. */
+    override?: Record<string, unknown>;
+    /** Signs with the client secret, as a forger without the provider's key would. */
+    forged?: boolean;
+    /** Answers the exchange with this instead of JSON. */
+    page?: string;
+  };
+  /** Take the sign-in the browser was sent here for, and answer the code it goes back with. */
+  authorize(location: string): { code: string; state: string; url: URL };
+  close(): Promise<void>;
+}
+
+export async function startOpenidProvider(): Promise<TestProvider> {
+  const { publicKey, privateKey } = await generateKeyPair('RS256', { extractable: true });
+  const jwk = { ...(await exportJWK(publicKey)), kid: 'key-1', alg: 'RS256', use: 'sig' };
+  const codes = new Map<string, { nonce: string; challenge: string }>();
+
+  const server = http.createServer(async (req, res) => {
+    const json = (status: number, body: unknown) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+    const { issuer, next } = provider;
+    if (req.url === '/.well-known/openid-configuration') {
+      return json(200, {
+        issuer,
+        scopes_supported: provider.scopes,
+        authorization_endpoint: `${issuer}/authorize`,
+        token_endpoint: `${issuer}/token`,
+        userinfo_endpoint: `${issuer}/userinfo`,
+        jwks_uri: `${issuer}/keys`,
+      });
+    }
+    if (req.url === '/keys') return json(200, { keys: [jwk] });
+    if (req.url === '/userinfo') return json(200, next.userinfo ?? { sub: next.person.sub });
+    if (req.url !== '/token') return res.writeHead(404).end('<html>Not here</html>');
+
+    if (next.page !== undefined) return res.writeHead(502).end(next.page);
+    let body = '';
+    for await (const chunk of req) body += String(chunk);
+    const sent = new URLSearchParams(body);
+    const started = codes.get(sent.get('code') ?? '');
+    codes.delete(sent.get('code') ?? '');
+    const verified = crypto.createHash('sha256').update(sent.get('code_verifier') ?? '').digest('base64url');
+    if (!started || verified !== started.challenge) return json(400, { error: 'invalid_grant' });
+    if (sent.get('client_secret') !== CLIENT_SECRET) return json(401, { error: 'invalid_client' });
+
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { iss: issuer, aud: CLIENT_ID, iat: now, exp: now + 300, nonce: started.nonce, ...next.person, ...next.override };
+    const token = next.forged
+      ? await new SignJWT(claims).setProtectedHeader({ alg: 'HS256', kid: 'key-1' }).sign(new TextEncoder().encode(CLIENT_SECRET.repeat(2)))
+      : await new SignJWT(claims).setProtectedHeader({ alg: 'RS256', kid: 'key-1' }).sign(privateKey);
+    return json(200, { id_token: token, access_token: 'access', token_type: 'Bearer' });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+  const provider: TestProvider = {
+    issuer: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    next: { person: { sub: 'nobody' } },
+    authorize(location) {
+      const url = new URL(location);
+      const code = crypto.randomUUID();
+      codes.set(code, { nonce: url.searchParams.get('nonce') ?? '', challenge: url.searchParams.get('code_challenge') ?? '' });
+      return { code, state: url.searchParams.get('state') ?? '', url };
+    },
+    close: () => new Promise((resolve) => {
+      server.closeAllConnections();
+      server.close(() => resolve());
+    }),
+  };
+  return provider;
+}
