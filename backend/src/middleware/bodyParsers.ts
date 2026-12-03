@@ -59,8 +59,9 @@ function keepTextWithBackslash(req: express.Request, _res: unknown, body: Buffer
 
 /**
  * Reads again, with every key as it is written (utils/jsonExact.ts), a
- * body express.json parsed with Node's JSON.parse, which can misread a
- * key written with an escape. Only a body that holds a backslash.
+ * body express.json parsed with Node's JSON.parse, which in some Node
+ * versions misreads a key written with an escape (see that file). Only a
+ * body that holds a backslash.
  */
 export const bodyKeysReadExactly: express.RequestHandler = (req, _res, next) => {
   const text = textToReread.get(req);

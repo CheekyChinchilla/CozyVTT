@@ -1,6 +1,8 @@
 /**
- * parseJsonExactly reads every key as it is written, where JSON.parse can
- * read a key written with an escape as one an earlier object held.
+ * parseJsonExactly reads every key as it is written, where JSON.parse in
+ * some engines (Node 24, and Node 26 up to 26.11 at least) can read a key
+ * written with an escape as one an earlier object held. Newer engines, Node
+ * 26.13 among them, read every such key right, and the reader agrees.
  */
 
 import { randomBytes } from 'crypto';
@@ -30,6 +32,17 @@ function meet(keys: string[]): void {
   JSON.parse(JSON.stringify(Object.fromEntries(keys.map((k, i) => [k, i]))));
 }
 
+/**
+ * Whether this runtime's JSON.parse misreads an escaped key: the case the
+ * first test below reads, met here with keys of its own. Asked once, as the
+ * file loads: after the 20,000 texts below an engine with the flaw can read
+ * this one case right.
+ */
+const JSON_PARSE_MISREADS_ESCAPED_KEYS = (() => {
+  meet(['flawCheck', '\\']);
+  return Object.keys(JSON.parse('{"flawCheck":0,"\\u0061":1}') as object)[1] !== 'a';
+})();
+
 describe('parseJsonExactly', () => {
   it('reads an escaped key as itself after an object of the same keys held a backslash there', () => {
     meet(['exactOne', '\\']);
@@ -42,7 +55,7 @@ describe('parseJsonExactly', () => {
     expect(Object.keys(parseJsonExactly('{"exactTwo":0,"a\\n":1}') as object)).toEqual(['exactTwo', 'a\n']);
   });
 
-  it('agrees with JSON.parse on 20,000 random texts of escaped keys, and JSON.parse misreads some of them', () => {
+  it('reads 20,000 random texts of escaped keys as written, where JSON.parse misreads some on an engine with the flaw', () => {
     const pieces = ['a', 'b', '\\\\', '\\u005c', '\\u0061', '\\/', '\\n', '\\"', 'é', '\\u00e9', '\\t', '1', '\\u0031', '__proto__', '\\u005f_proto__', ':', ' '];
     let seed = 7;
     const next = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
@@ -62,8 +75,10 @@ describe('parseJsonExactly', () => {
       expect(holds(parseJsonExactly(text))).toBe(true);
       if (!holds(JSON.parse(text))) wrongByJsonParse++;
     }
-    // The test means nothing if the parser it guards against reads them all right.
-    expect(wrongByJsonParse).toBeGreaterThan(0);
+    // Where JSON.parse has the flaw, the texts must reach it, or the test
+    // proves nothing; where it reads the known case right, it reads them all.
+    if (JSON_PARSE_MISREADS_ESCAPED_KEYS) expect(wrongByJsonParse).toBeGreaterThan(0);
+    else expect(wrongByJsonParse).toBe(0);
   });
 
   it('keeps the last value of a key written twice, in the place JSON.parse gives it, a number key included', () => {

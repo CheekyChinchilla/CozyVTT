@@ -1,13 +1,16 @@
 /**
  * JSON text from outside read with every key exactly as it is written.
  *
- * Node's JSON.parse can read a key written with an escape (`"a"`,
- * `"\n"`) as another key: one that an object built earlier in the process,
- * from any text or by any code, holds at the same place among the same
- * keys before it, when that key matches the start of the escaped key's
- * text and decodes to as many characters. Seen on Node 24 and 26. The key
- * read wrongly always holds a backslash; a key written with no escape is
- * always read right.
+ * JSON.parse in some Node versions can read a key written with an escape
+ * (`"a"`, `"\n"`) as another key: one that an object built earlier in
+ * the process, from any text or by any code, holds at the same place among
+ * the same keys before it, when that key matches the start of the escaped
+ * key's text and decodes to as many characters. Seen on Node 24 and on
+ * Node 26 up to 26.11 at least; Node 26.13 reads every such key right. The
+ * key read wrongly always holds a backslash; a key written with no escape
+ * is always read right. CozyVTT runs on any Node 26, and a production image
+ * built earlier holds an earlier one, so reading such a text here keeps
+ * every supported version safe.
  *
  * So a text with no key written with an escape is handed to JSON.parse as
  * it is. One with any is read twice: first as it is, so a text JSON.parse
