@@ -79,7 +79,7 @@ cozyvtt/
 ├── .github/               The CI workflow, Dependabot's settings and the issue templates
 ├── assets/                The logo the README shows
 ├── docs/                  User and developer documentation
-├── Examples/              Example character sheets for each game system, as JSON
+├── Examples/              Example character sheets for each game system, and an example game system package with a newer version and a character, as JSON
 ├── nginx/                 The bundled reverse proxy's configuration
 ├── scripts/               The doc, nginx and coverage checks (Python)
 ├── docker-compose.yml     Production Docker stack (default)
