@@ -37,7 +37,7 @@ Game systems and the game master's role are called by their current names throug
    docker compose up -d --build
    ```
 
-On the first start two database migrations run, one after the other, before CozyVTT answers anyone. The first gives the game systems a table of their own, which campaigns, characters, character templates and creatures name theirs from, so it writes those four tables out again; it also adds indexes the database lacked and removes the instance timezone setting, which nothing read. The second adds a table for personal API keys; keys stay turned off until an administrator allows them under **Allow API Keys** in **Settings**. No row is deleted. Each migration is undone as a whole if any part of it fails, on its own: if the second fails, the first stays done.
+On the first start three database migrations run, one after the other, before CozyVTT answers anyone. The first gives the game systems a table of their own, which campaigns, characters, character templates and creatures name theirs from, so it writes those four tables out again; it also adds indexes the database lacked and removes the instance timezone setting, which nothing read. The second adds a table for personal API keys; keys stay turned off until an administrator allows them under **Allow API Keys** in **Settings**. The third adds the settings for signing in through an identity provider, which starts off. No row is deleted. Each migration is undone as a whole if any part of it fails, on its own: if one fails, those before it stay done.
 
 The first start takes longer than usual on a large instance, and the database's disk needs free space of about the size of those four tables; if the disk fills, the first migration fails with nothing changed. It fails the same way if another program has made a view on those tables, such as a reporting tool; the section linked below shows how to find and remove one. To see how it went:
 
@@ -49,11 +49,11 @@ You should see `Migrations completed successfully`. If the backend keeps restart
 
 **A database server of your own needs PostgreSQL 13 or newer.** The bundled one is 15, so this matters only where `DATABASE_URL` points at another server. On an older one the backend stops before the migration, changes nothing, and its log says `CozyVTT needs PostgreSQL 13 or newer`. See [Requirements](docs/DEPLOYMENT.md#requirements).
 
-There is no new or removed setting in `.env`, and no manual step. The backend and frontend containers are rebuilt with the new code. `nginx/nginx.conf` and `docker-compose.yml` do not change, so `git pull` does not stop at your own edits to them, and a proxy of your own in place of the bundled nginx needs nothing new.
+`.env` needs no change, and there is no manual step. New optional settings there, all for signing in through an identity provider, are listed in `.env.example`. The backend and frontend containers are rebuilt with the new code. `docker-compose.yml` passes the new settings on, so `git pull` may stop if you edited that file; keep your changes in `docker-compose.override.yml`. `nginx/nginx.conf` does not change, and a proxy of your own in place of the bundled nginx needs nothing new.
 
 Coming from 1.6.0 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
-An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs both migrations. That command makes no check of the PostgreSQL version, so check it beforehand: on the database's machine, `sudo -u postgres psql -c 'SHOW server_version;'` prints it.
+An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all three migrations. That command makes no check of the PostgreSQL version, so check it beforehand: on the database's machine, `sudo -u postgres psql -c 'SHOW server_version;'` prints it.
 
 **Going back to 1.7.0** has two ways, both in [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from), since 1.7.0 cannot read the changed database. Restoring the backup from step 1 always works, and takes back everything done since the upgrade. The script in [Putting the game systems back as 1.7.0 keeps them](docs/DEPLOYMENT.md#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional) keeps the play since, and needs every game system package you imported removed first. Restoring the backup takes the API keys table away with the rest; the script leaves it in place, unused by 1.7.0. Going back never undoes a removal: a character a removed package was on stays a Flexible sheet, and only a backup from before the removal has it as it was.
 
@@ -82,6 +82,8 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 - **`d%` rolls a d100 in the dice roller.** See [The Dice Roller](docs/PLAYER_GUIDE.md#the-dice-roller).
 
 - **A script or another tool can use CozyVTT as you with a personal API key.** Keys are off until an administrator turns on **Allow API Keys** in **Settings**. Then **API Keys**, under **Security** in **Profile**, makes keys, each limited to the areas you choose and asking for your password. See [API keys](docs/USER_GUIDE.md#api-keys).
+
+- **People can sign in through your own identity provider.** Set up any OpenID Connect provider under **Sign-in** in **Settings**, beside passwords or instead of them. It can decide who is an administrator. See [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md).
 
 ### Changed
 

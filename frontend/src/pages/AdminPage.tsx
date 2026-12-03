@@ -94,6 +94,7 @@ import { assetScopeLabel } from '@/utils/assetUrl';
 import DeletionBlockers from '@/components/admin/DeletionBlockers';
 import OrphanedFilesPanel from '@/components/admin/OrphanedFilesPanel';
 import ApiKeysPanel from '@/components/admin/ApiKeysPanel';
+import SignInPanel from '@/components/admin/SignInPanel';
 import { LogActor, LogChanges } from '@/components/admin/AdminLogDetails';
 import { formatDuration, formatFileSize, formatRelativeTime, type FileSizeOptions } from '@/utils/format';
 import { tabKeyTarget } from '@/utils/tabKeys';
@@ -2221,6 +2222,12 @@ export default function AdminPage() {
                   </Button>
                 </div>
 
+              </section>
+            )}
+
+            {settings && (
+              <section className="glass-panel p-6">
+                <SignInPanel />
               </section>
             )}
 

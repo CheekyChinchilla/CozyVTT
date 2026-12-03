@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Clock, KeyRound, Loader2, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { api } from '@/services/api';
@@ -296,13 +297,11 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
               <label htmlFor={regeneratePasswordId} className="block text-xs font-medium text-stone-gray mb-1">
                 Current password
               </label>
-              <input
+              <CurrentPasswordInput
                 id={regeneratePasswordId}
-                type="password"
                 data-autofocus
                 value={regeneratePassword}
-                onChange={(e) => setRegeneratePassword(e.target.value)}
-                autoComplete="current-password"
+                onValue={setRegeneratePassword}
                 className="input-cozy w-full text-sm"
                 disabled={working}
               />

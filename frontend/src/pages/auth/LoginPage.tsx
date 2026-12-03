@@ -13,10 +13,14 @@ import Button from '@/components/ui/Button';
 import { AboutButton } from '@/components/common/AboutDialog';
 import { apiErrorMessage, apiErrorStatus, apiErrorText } from '@/utils/errors';
 import { readSignInNotice, forgetSignInNotice } from '@/services/signInNotice';
+import { openidErrorFrom } from '@/services/openidErrors';
+import { loadPage } from '@/services/pageLoad';
+import { forgetSignedOut, hasSignedOut } from '@/services/signedOut';
+import type { SignInOptions } from '@/types';
 import { AFTER_SIGN_IN, keepingReturnPath, returnPathFrom } from '@/utils/returnTo';
 
 export default function LoginPage() {
-  const { login, authenticated, mfaPending } = useAuth();
+  const { login, authenticated, loading: checkingSignIn, mfaPending } = useAuth();
   // The page that sent the visitor here, to go back to once signed in.
   const { search } = useLocation();
 
@@ -27,7 +31,7 @@ export default function LoginPage() {
 
   // UI state
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => openidErrorFrom(search));
   // Why this page was opened, when the server said, such as a sign-in that
   // reached its 30-day limit. Shown once: read as the page first renders,
   // and forgotten after.
@@ -47,6 +51,24 @@ export default function LoginPage() {
       .then((data) => setRegistrationAllowed(data.allowRegistration))
       .catch(() => setRegistrationAllowed(false));
   }, []);
+
+  // What this instance offers besides a password
+  const [options, setOptions] = useState<SignInOptions>({ passwordSignIn: true, openid: null });
+  useEffect(() => {
+    api.getSignInOptions().then(setOptions).catch(() => undefined);
+  }, []);
+  const providerUrl = `/api/auth/openid/login?next=${encodeURIComponent(returnPathFrom(search) ?? AFTER_SIGN_IN)}`;
+
+  // Straight to the provider, unless the page opened with something to read,
+  // the person has just signed out, or the address says not to.
+  const [staysHere] = useState(
+    () => error !== null || notice !== null || hasSignedOut() || new URLSearchParams(search).get('autoLaunch') === '0'
+  );
+  useEffect(forgetSignedOut, []);
+  const launches = options.openid?.autoLaunch === true && !staysHere && !checkingSignIn && !authenticated && !mfaPending;
+  useEffect(() => {
+    if (launches) loadPage(providerUrl);
+  }, [launches, providerUrl]);
 
   // Redirect if already authenticated (use <Navigate> not navigate() to avoid render-phase state update)
   if (authenticated) {
@@ -147,7 +169,7 @@ export default function LoginPage() {
         )}
 
         {/* Login Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {options.passwordSignIn && <form onSubmit={handleSubmit} className="space-y-4">
           {/* Email Input */}
           <div>
             <label
@@ -271,7 +293,16 @@ export default function LoginPage() {
               'Sign In'
             )}
           </Button>
-        </form>
+        </form>}
+
+        {options.openid && (
+          <a
+            href={providerUrl}
+            className="w-full flex items-center justify-center px-4 py-2 font-medium border rounded-lg transition-opacity hover:opacity-90 border-moss-green/30 text-brand-ink bg-paper/60"
+          >
+            {options.openid.buttonText || 'Sign in with your provider'}
+          </a>
+        )}
 
         {/* Register Link — only shown when public registration is enabled */}
         {registrationAllowed && (

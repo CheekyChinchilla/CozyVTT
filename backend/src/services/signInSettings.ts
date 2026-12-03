@@ -1,0 +1,165 @@
+/**
+ * How people sign in to this instance: the stored settings with any
+ * environment variable that overrides them, and what follows from the two.
+ *
+ * An environment variable that is set (and valid) wins over the stored value,
+ * and the Admin Panel shows its field as read-only. An empty one counts as not
+ * set, since the compose file passes every variable on.
+ */
+
+import { prisma } from '../config/database';
+import type { Prisma, SignInSettings as Row } from '@prisma/client';
+import { signInFields } from '../validators/signInSettings';
+import { seal, unseal } from '../utils/sealed';
+import { publicUrl } from '../utils/publicUrl';
+import logger from '../utils/logger';
+
+type Field = keyof typeof signInFields;
+/** The settings in force, without the client secret. */
+export type SignInSettings = Pick<Row, Field>;
+
+const FIELDS = Object.keys(signInFields) as Field[];
+
+/** The environment variable that overrides each field. */
+const fromEnvironment = (env: NodeJS.ProcessEnv): Record<Field | 'clientSecret', string | undefined> => ({
+  passwordSignIn: env.ALLOW_PASSWORD_AUTHENTICATION,
+  openidEnabled: env.OIDC_ENABLED,
+  issuerUrl: env.OIDC_ISSUER_URL,
+  tokenIssuer: env.OIDC_TOKEN_ISSUER,
+  authorizationEndpoint: env.OIDC_AUTHORIZATION_ENDPOINT,
+  tokenEndpoint: env.OIDC_TOKEN_ENDPOINT,
+  userinfoEndpoint: env.OIDC_USERINFO_ENDPOINT,
+  jwksUri: env.OIDC_JWKS_URI,
+  clientId: env.OIDC_CLIENT_ID,
+  clientSecret: env.OIDC_CLIENT_SECRET,
+  groupsClaim: env.OIDC_GROUPS_CLAIM,
+  adminGroup: env.OIDC_ADMIN_GROUP,
+  userGroup: env.OIDC_USER_GROUP,
+  permissionsClaim: env.OIDC_PERMISSIONS_CLAIM,
+  matchBy: env.OIDC_MATCH_BY,
+  autoRegister: env.OIDC_AUTO_REGISTER,
+  autoLaunch: env.OIDC_AUTO_LAUNCH,
+  skipTwoFactor: env.OIDC_SKIP_TWO_FACTOR,
+  buttonText: env.OIDC_BUTTON_TEXT,
+});
+
+export type PinnableField = keyof ReturnType<typeof fromEnvironment>;
+
+/** Values already warned about, so a bad one is logged once and not on every page view. */
+const warned = new Set<string>();
+
+/** Text from the environment as the field's own type: a flag, or text. */
+function typed(raw: string): unknown[] {
+  const value = raw.trim();
+  const lower = value.toLowerCase();
+  const asFlag = lower === 'true' || lower === 'false' ? [lower === 'true'] : [];
+  return [...asFlag, value];
+}
+
+/** The valid overrides in the environment. */
+function pinnedValues(env: NodeJS.ProcessEnv): Partial<SignInSettings> {
+  const raw = fromEnvironment(env);
+  const pinned: Record<string, unknown> = {};
+  for (const field of FIELDS) {
+    const value = raw[field];
+    if (value === undefined || value.trim() === '') continue;
+    const parsed = typed(value).map((candidate) => signInFields[field].safeParse(candidate)).find((result) => result.success);
+    if (parsed) {
+      pinned[field] = parsed.data;
+    } else if (!warned.has(`${field}=${value}`)) {
+      warned.add(`${field}=${value}`);
+      logger.warn(`The environment variable for the sign-in setting "${field}" is not valid and is ignored`);
+    }
+  }
+  return pinned as Partial<SignInSettings>;
+}
+
+/** The fields the environment sets, which the Admin Panel cannot change. */
+export function pinnedFields(env: NodeJS.ProcessEnv = process.env): PinnableField[] {
+  const fields = Object.keys(pinnedValues(env)) as Field[];
+  return fromEnvironment(env).clientSecret?.trim() ? [...fields, 'clientSecret'] : fields;
+}
+
+const SECRET_PURPOSE = 'openid-client-secret';
+
+async function storedRow(db: Prisma.TransactionClient = prisma): Promise<Row> {
+  const row = await db.signInSettings.findUnique({ where: { id: 1 } });
+  if (row) return row;
+  // Two requests may both be the first: the one that comes second adds nothing.
+  await db.signInSettings.createMany({ data: { id: 1 }, skipDuplicates: true });
+  return db.signInSettings.findUniqueOrThrow({ where: { id: 1 } });
+}
+
+function clientSecretOf(row: Row): string {
+  const pinned = fromEnvironment(process.env).clientSecret?.trim();
+  if (pinned) return pinned;
+  if (row.clientSecret === '') return '';
+  const secret = unseal(SECRET_PURPOSE, row.clientSecret);
+  if (secret === null) {
+    const key = `secret:${row.clientSecret}`;
+    if (!warned.has(key)) {
+      warned.add(key);
+      logger.warn('The stored OpenID Connect client secret cannot be read, because SESSION_SECRET has changed since it was saved. Enter it again in Admin > Settings.');
+    }
+    return '';
+  }
+  return secret;
+}
+
+export interface SignInConfig {
+  settings: SignInSettings;
+  clientSecret: string;
+  /** Whether the provider's settings are complete and turned on. */
+  openidReady: boolean;
+  /**
+   * Whether a password signs anyone in. Always, while the provider cannot:
+   * a half-configured provider must never leave the instance with no way in.
+   */
+  passwordSignIn: boolean;
+  /** When an administrator last changed any of this. */
+  changedAt: Date;
+}
+
+/** What is in force when `row` is what the database holds. */
+function configOf(row: Row): SignInConfig {
+  const settings = Object.fromEntries(FIELDS.map((field) => [field, row[field]])) as SignInSettings;
+  Object.assign(settings, pinnedValues(process.env));
+  const clientSecret = clientSecretOf(row);
+  const openidReady = settings.openidEnabled && settings.issuerUrl !== '' && settings.clientId !== '' && clientSecret !== '';
+  return {
+    settings,
+    clientSecret,
+    openidReady,
+    passwordSignIn: settings.passwordSignIn || !openidReady,
+    changedAt: row.updatedAt,
+  };
+}
+
+export async function getSignInConfig(): Promise<SignInConfig> {
+  return configOf(await storedRow());
+}
+
+/** A change to the stored settings: the fields to set, and the secret as typed (null removes it). */
+export type SignInChanges = Partial<SignInSettings> & { clientSecret?: string | null };
+
+function asStored({ clientSecret, ...rest }: SignInChanges): Prisma.SignInSettingsUpdateInput {
+  return {
+    ...rest,
+    ...(clientSecret !== undefined && { clientSecret: clientSecret === null ? '' : seal(SECRET_PURPOSE, clientSecret) }),
+  };
+}
+
+/** What would be in force after `changes`. Nothing is written. */
+export async function previewSignInConfig(changes: SignInChanges): Promise<SignInConfig> {
+  return configOf({ ...(await storedRow()), ...asStored(changes) } as Row);
+}
+
+export async function saveSignInSettings(changes: SignInChanges): Promise<SignInConfig> {
+  await storedRow();
+  return configOf(await prisma.signInSettings.update({ where: { id: 1 }, data: asStored(changes) }));
+}
+
+/** The address the provider sends people back to, to be registered with it. */
+export function openidRedirectUri(): string {
+  return `${publicUrl()}/api/auth/openid/callback`;
+}

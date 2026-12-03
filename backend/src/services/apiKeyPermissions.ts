@@ -167,6 +167,8 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   // Discarding the values a package update kept for a character or template.
   { match: 'DELETE /api/characters/:id/retired/:partId', outcome: EXCLUDED },
   { match: 'DELETE /api/character-templates/:id/retired/:partId', outcome: EXCLUDED },
+  // How people sign in, the provider's settings among them.
+  { match: '/api/admin/sign-in/**', outcome: EXCLUDED },
   // A key only reads the administration areas: no instance setting, test
   // email, backup, orphaned-file deletion or account deletion by key.
   { match: 'PUT /api/admin/settings', outcome: EXCLUDED },

@@ -765,6 +765,15 @@ erDiagram
         string importedById FK
     }
 
+    SignInSettings {
+        int id PK
+        boolean passwordSignIn
+        boolean openidEnabled
+        string issuerUrl
+        string clientId
+        string clientSecret
+    }
+
     SystemSettings {
         string id PK
         bool setupCompleted
@@ -893,6 +902,15 @@ A script or another tool can call the REST API with a personal API key, sent as 
 - **The route gate.** Express runs a matched route's handlers through `Route.prototype.dispatch`; `installApiKeyRouteGate` puts a check in front of it once per process, so it sees the route Express actually matched, never the address as asked. `createApp` notes each router it mounts with its path (`recordRouterMounts`), and `registerApiKeyRoutes` gives every route its full path, as written in the code. `routeAccess` (`services/apiKeyPermissions.ts`) places that path under one permission through `ROUTE_RULES`, the first match winning; `GET` and `HEAD` need Read, every other method Read and Write, unless the rule is marked read-only. A rule that places a route names its method and path; only an exclusion covers a prefix. A route no rule names, one the table never saw, one marked `EXCLUDED`, and any route reached with the header but no checked key, are refused with 403. Router-level middleware runs before the gate, so routers mount only guards there; `apiKeyRoutes.e2e.test.ts` checks that, that every rule and permission is used, that no catch-all places a route and no administration route needs more than Read, pins every route's permission and level or exclusion in `PLACEMENTS`, and sends a key with no permissions to every route.
 - **Never with a key.** Sign-in and the account's own credentials (`/api/auth/*`), setup, `/api/config` and `/health`, key management (`/api/api-keys/*`, which also refuses a key request itself, as a second lock), the admin routes that set or send someone's credentials or let them sign in, every backup route but the list, a backup's download, which holds every password hash and MFA secret, saving the settings, the test email, deleting orphaned files or an account, deleting a campaign with its `deletion-files` preview, the GM hand-over, every `/api/admin/game-systems` route and `POST /api/campaigns/import/game-system`, and the discards of kept sheet values. So the administration permissions are read only. `*` floors only the permissions marked `inEverything`, never an administration one, so a permission added later reaches existing keys only when marked. Inside routes a key may use, `assertSignedInSession` refuses a change to an email address, a role and the three permission flags; sending the stored value is no change.
 - **Managing keys.** `/api/api-keys` (`routes/apiKeys.ts`). A person manages only their own; someone else's key answers 404. Listing and revoking one's own need no API keys on the account. Making, regenerating and widening a key ask for the current password (`passwordCheckLimiter`), and each change writes an activity log line, never the key. An administrator may list every account's and revoke any, written to the activity log, but cannot change or replace another's, so nobody is handed a secret for someone else's account. A backup keeps the keys, and the restore's answer says to review them. The permissions offered come from the routes: the administration ones to administrators only, and Read and Write only where a route writes; a level not offered is refused, not lowered.
+
+### Sign-in through an OpenID Connect provider
+
+`routes/openid.ts` sends the browser to the provider and takes it back; `routes/adminSignIn.ts` holds the settings. Neither can be reached with an API key.
+
+- **Settings.** The `SignInSettings` row with any environment variable laid over it (`services/signInSettings.ts`). Kept apart from `SystemSettings`, whose whole row an API key with the Settings permission may read. A password always works while the provider's settings are incomplete.
+- **The flow.** State, nonce and PKCE verifier travel in an encrypted cookie (`utils/sealed.ts`), so nothing is kept on the server and any replica can finish a sign-in. `services/openid/provider.ts` exchanges the code and checks the ID token with `jose`; its signing keys are read again when needed.
+- **Accounts.** `services/openid/account.ts` finds an account by `User.oidcIssuer` and `User.oidcSubject`, links one by verified email, or makes one (or its owner connects it, `POST /api/auth/openid/connect`), and brings its role and permissions in step. `User.passwordHash` is null for an account only the provider signs in.
+- **Confirming a change.** `services/confirmIdentity.ts` is what every route that asks for the current password calls. For an account without one it takes a fresh sign-in at the provider, once, within five minutes.
 
 ### Role-Based Authorization
 

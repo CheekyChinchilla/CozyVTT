@@ -20,6 +20,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
+import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
@@ -87,14 +88,12 @@ function DisableForm({ onClose }: { onClose: () => void }) {
       )}
       <div>
         <label className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
-        <input
-          type="password"
+        <CurrentPasswordInput
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onValue={setPassword}
           disabled={submitting}
           className="input-cozy w-full text-sm"
           placeholder="Enter your password"
-          autoComplete="current-password"
         />
       </div>
       <div>
@@ -214,14 +213,12 @@ function RegenerateForm({ onClose }: { onClose: () => void }) {
       )}
       <div>
         <label className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
-        <input
-          type="password"
+        <CurrentPasswordInput
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onValue={setPassword}
           disabled={submitting}
           className="input-cozy w-full text-sm"
           placeholder="Enter your password"
-          autoComplete="current-password"
         />
       </div>
       <div className="flex gap-2">

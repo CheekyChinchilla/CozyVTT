@@ -34,7 +34,8 @@ import logger from '../utils/logger';
 import { requireAuth } from '../middleware/auth';
 import { asksForPassword, passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
-import { answeredBusy, verifyPassword } from '../services/auth';
+import { answeredBusy } from '../services/auth';
+import { confirmIdentity } from '../services/confirmIdentity';
 import { apiKeyRouteList } from '../middleware/apiKeys';
 import {
   accountMayHoldKeys,
@@ -166,20 +167,24 @@ const passwordChecked = [hashingPerAddressWhen(asksForPassword), passwordCheckLi
  * 503 when the server is too busy to check) and false.
  */
 async function confirmedPassword(req: Request, res: Response, account: Account, password: string | undefined, action: string): Promise<boolean> {
-  if (typeof password !== 'string' || password === '') {
-    validationError(res, `Enter your current password to ${action}`);
+  const row = await prisma.user.findUnique({ where: { id: account.id }, select: { passwordHash: true } });
+  if (!row) {
+    res.status(404).json({ error: 'Not Found', message: 'User not found' });
     return false;
   }
-  const row = await prisma.user.findUnique({ where: { id: account.id }, select: { passwordHash: true } });
   try {
-    if (row && (await verifyPassword(row.passwordHash, password))) return true;
+    const confirmed = await confirmIdentity(req, row, password, {
+      missing: `Enter your current password to ${action}`,
+      wrong: 'Current password is incorrect',
+    });
+    if (confirmed.ok) return true;
+    if (confirmed.wrongPassword) passwordCheckLimiter.recordFailure(req);
+    res.status(confirmed.status).json(confirmed.body);
+    return false;
   } catch (error) {
     if (answeredBusy(res, error)) return false;
     throw error;
   }
-  passwordCheckLimiter.recordFailure(req);
-  res.status(401).json({ error: 'Authentication Failed', message: 'Current password is incorrect' });
-  return false;
 }
 
 const RANK: Record<Level, number> = { none: 0, read: 1, write: 2 };

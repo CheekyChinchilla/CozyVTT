@@ -24,6 +24,12 @@ declare module 'express-session' {
     // follow within MFA_PENDING_MAX_AGE_MS (routes/auth.ts); a pending session
     // from before this field existed counts as expired.
     mfaPendingAt?: number;
+    // When an account with no password last signed in again at the OpenID
+    // Connect provider to confirm a change (ms since the epoch). Spent by the
+    // change it confirms (services/confirmIdentity).
+    identityConfirmedAt?: number;
+    // True when this sign-in was made through the OpenID Connect provider.
+    viaOpenid?: boolean;
   }
 }
 

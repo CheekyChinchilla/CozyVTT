@@ -6,12 +6,14 @@
  * otplib (authenticator codes) is CommonJS, and loads @noble/hashes for
  * HMAC-SHA1 and @scure/base for base32. file-type, which identifies an
  * upload or a stored picture by its bytes, is an ES module, and so are the
- * four packages it reads with and the one they decode text with.
+ * four packages it reads with and the one they decode text with. jose, which
+ * checks an OpenID Connect provider's tokens, is an ES module too.
  */
 const ESM_ONLY = [
   '@noble/hashes',
   '@scure/base',
   'file-type',
+  'jose',
   'strtok3',
   'token-types',
   '@tokenizer/inflate',

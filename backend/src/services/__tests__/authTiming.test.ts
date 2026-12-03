@@ -60,8 +60,8 @@ it('checks the password once against a hash of the same cost, whether or not the
   expect(known).toEqual([user.passwordHash]);
   expect(unknown).toHaveLength(1);
   expect(unknown[0]).not.toBe(user.passwordHash);
-  expect(parameters(unknown[0])).toBe(parameters(user.passwordHash));
-  expect(parameters(user.passwordHash)).toMatch(/^\$argon2id\$v=\d+\$m=\d+,t=\d+,p=\d+$/);
+  expect(parameters(unknown[0])).toBe(parameters(user.passwordHash!));
+  expect(parameters(user.passwordHash!)).toMatch(/^\$argon2id\$v=\d+\$m=\d+,t=\d+,p=\d+$/);
 });
 
 /**
@@ -120,5 +120,5 @@ it('checks an unknown email against the hash made at start, of the same cost as 
   expect(verify).toHaveBeenCalledTimes(1);
   const dummy = verify.mock.calls[0][0];
   expect(dummy).toBe(await made.mock.results[0].value);
-  expect(parameters(dummy)).toBe(parameters(user.passwordHash));
+  expect(parameters(dummy)).toBe(parameters(user.passwordHash!));
 });

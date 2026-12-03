@@ -39,6 +39,7 @@
     "express-session": "^1.19.0",
     "file-type": "^22.3.0",
     "helmet": "^8.3.0",
+    "jose": "^6.2.19",
     "multer": "^2.5.0",
     "nodemailer": "^10.6.0",
     "otplib": "^13.6.0",

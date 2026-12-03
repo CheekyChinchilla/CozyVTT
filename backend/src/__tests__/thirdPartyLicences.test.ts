@@ -169,6 +169,7 @@ describe('THIRD_PARTY_CREDITS.md', () => {
     Zod: ['backend', 'zod'],
     sharp: ['backend', 'sharp'],
     otplib: ['backend', 'otplib'],
+    jose: ['backend', 'jose'],
   };
 
   const rows = [...tables.matchAll(/^\| \[([^\]]+)\]\([^)]+\) \| ([^|]+) \| ([^|]+) \|$/gm)].map((m) => ({
