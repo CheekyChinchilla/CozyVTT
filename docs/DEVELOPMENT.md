@@ -939,7 +939,10 @@ also does what self-hosters run and a developer usually does not:
   `package.json` holds the dependency at a fixed version under `overrides`,
   naming the package that asks for it. `keepInStep.test.ts`
   fails once an update of that package asks for the held version or a newer
-  one, which is when the override has to go.
+  one, which is when the override has to go. The frontend holds `ws` at
+  8.23.1 under `engine.io-client`, the socket library's client, which asks
+  for 8.21 and the advisory against it: remove that override once a release
+  of `engine.io-client` asks for 8.23 or newer.
 
 Every action the workflow uses is pinned to a commit, with its version in a
 comment, and `.github/dependabot.yml` asks for a weekly pull request into

@@ -149,7 +149,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 ### Security
 
-- **A security advisory against the library behind the backend's live connections is cleared.** The update changes nothing in how the app behaves.
+- **A security advisory against the library behind the live connections is cleared, in the backend and the frontend.** The update changes nothing in how the app behaves.
 
 ## [1.7.0] - 2026-11-12
 
