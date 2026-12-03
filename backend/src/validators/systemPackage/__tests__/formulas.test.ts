@@ -9,6 +9,7 @@ import { PACKAGE_ISSUES_LISTED, readSystemPackage } from '../read';
 import { packageFormulas } from '../parts';
 import { PACKAGE_MAX_BYTES } from '../../game-systems/sheetLimits';
 import type { JsonValue } from '../canonical';
+import { timeBudget } from '../../../__tests__/helpers/timeBudget';
 
 const exampleBytes = fs.readFileSync(path.join(__dirname, '../__fixtures__/examplePackage.json'));
 
@@ -183,7 +184,7 @@ describe('the formula stage of the reader', () => {
     readSystemPackage(exampleBytes);
     const started = Date.now();
     const result = readSystemPackage(bytes);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(Date.now() - started).toBeLessThan(timeBudget(1000));
     expect(result.ok ? [] : result.issues).toEqual([]);
   });
 });

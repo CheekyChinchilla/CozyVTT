@@ -7,6 +7,7 @@
 
 import { randomBytes } from 'crypto';
 import { parseJsonExactly } from '../jsonExact';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 // Wrapped so a test can choose the bytes the stand-in prefix is drawn from.
 jest.mock('crypto', () => {
@@ -129,7 +130,7 @@ describe('parseJsonExactly on large texts', () => {
     const text = `{"\\u0061":"${value}"}`;
     const started = performance.now();
     const parsed = parseJsonExactly(text);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(performance.now() - started).toBeLessThan(timeBudget(1_000));
     expect(parsed).toEqual({ a: value });
   });
 
@@ -138,7 +139,7 @@ describe('parseJsonExactly on large texts', () => {
     const text = `{"\\u0061":"${value}"}`;
     const started = performance.now();
     const parsed = parseJsonExactly(text);
-    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(performance.now() - started).toBeLessThan(timeBudget(5_000));
     expect(parsed).toEqual({ a: value });
   }, 30_000);
 
@@ -147,7 +148,7 @@ describe('parseJsonExactly on large texts', () => {
     const text = `{${keys.join(',')}}`;
     const started = performance.now();
     const parsed = parseJsonExactly(text) as Record<string, number>;
-    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(performance.now() - started).toBeLessThan(timeBudget(5_000));
     expect(Object.keys(parsed)).toHaveLength(500_000);
     expect(parsed.a499999).toBe(499_999);
   }, 30_000);
@@ -168,7 +169,7 @@ describe('parseJsonExactly on large texts', () => {
     const text = `{"${prefix}0":"${value}","\\n":{"#k0#":1,"${prefix}":2}}`;
     const started = performance.now();
     const parsed = parseJsonExactly(text);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(performance.now() - started).toBeLessThan(timeBudget(1_000));
     expect(parsed).toEqual({ [`${prefix}0`]: value, '\n': { '#k0#': 1, [prefix]: 2 } });
     expect(randomBytesMock).toHaveBeenCalled();
   });

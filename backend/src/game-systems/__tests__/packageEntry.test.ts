@@ -14,6 +14,7 @@ import { creatureSheetDefinition } from '../../utils/rules/packageCreatures';
 import { NO_SYSTEM, builtInEntries, systemEntry, type PackageSystemEntry, type SystemEntry } from '../registry';
 import { parseDiceExpression } from '../../utils/dice-parser';
 import { extractCharacterHp } from '../../utils/characterHp';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 /** The example with `change` made to it, read as a package file is. */
 function packageWith(change: (pkg: { [key: string]: JsonValue }) => void = () => {}): { definition: SystemPackage; checksum: string } {
@@ -419,7 +420,7 @@ describe('the registry entry of a package', () => {
     packageEntry(definition);
     const started = Date.now();
     const made = packageEntry(large.definition);
-    expect(Date.now() - started).toBeLessThan(500);
+    expect(Date.now() - started).toBeLessThan(timeBudget(500));
     expect(made.ok).toBe(true);
   });
 });

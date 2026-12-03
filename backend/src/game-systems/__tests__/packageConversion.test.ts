@@ -27,6 +27,7 @@ import { creatureAsNoSystem } from '../creatureValues';
 import {
   CONVERTED_SHEET_BYTES_MAX, furtherSheets, gmNotesFor, sheetToFlexible, type ConversionOptions, type ConvertedRecord, type FlexibleConversion,
 } from '../packageConversion';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 type Json = { [key: string]: JsonValue };
 
@@ -287,7 +288,7 @@ describe('the largest sheet a request can store', () => {
   it('converts within the Flexible sheet\'s limits, every open value in it and every value of the GM\'s in the GM\'s text', () => {
     const started = Date.now();
     const { sheet, gmOnly } = converted(entry, data);
-    expect(Date.now() - started).toBeLessThan(5000);
+    expect(Date.now() - started).toBeLessThan(timeBudget(5000));
 
     const parsed = flexibleCharacterDataSchema.safeParse(sheet);
     expect(parsed.success).toBe(true);

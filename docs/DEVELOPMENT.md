@@ -509,6 +509,14 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > name to have the times written there in place of the test's output:
 > `MEASURE_LARGEST_SHEETS=1 DATABASE_URL=… npx jest packageLargestSheetsTiming`.
 
+> **A test that times work gives it `timeBudget(ms)`**
+> (`src/__tests__/helpers/timeBudget.ts`; the frontend holds the same file for
+> the tests both projects share). Write the budget for a developer's machine
+> running without coverage; on CI (`CI=true`) or with the backend's
+> `--coverage`, both slower, it is four times as long. A bound that must stay under a time
+> something else sets, such as a lock held for a known time or one of the
+> app's timeouts, keeps its plain number.
+
 ### Frontend Tests (Vitest)
 
 ```bash

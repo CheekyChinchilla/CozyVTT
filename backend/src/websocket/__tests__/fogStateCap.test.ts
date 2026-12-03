@@ -6,6 +6,7 @@
  */
 
 import { buildWsFogState } from '../shared';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 describe('buildWsFogState', () => {
   it('builds a grid of 250,000 cells, the most the largest map needs', () => {
@@ -19,6 +20,6 @@ describe('buildWsFogState', () => {
   it('refuses a huge map at once, without trying to allocate it', () => {
     const started = Date.now();
     expect(() => buildWsFogState({ width: 70000, height: 70000, gridSize: 50 })).toThrow(/too big for fog of war/);
-    expect(Date.now() - started).toBeLessThan(50);
+    expect(Date.now() - started).toBeLessThan(timeBudget(50));
   });
 });

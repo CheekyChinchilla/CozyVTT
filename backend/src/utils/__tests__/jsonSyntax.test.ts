@@ -1,4 +1,5 @@
 import { jsonSyntaxFault, jsonSyntaxFaultOffset } from '../jsonSyntax';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 /** Whether JSON.parse reads the text. */
 const parses = (text: string): boolean => {
@@ -74,6 +75,6 @@ describe('where a text stops being JSON', () => {
     expect(jsonSyntaxFaultOffset(big)).toBe(big.length - 2);
     const deep = `${'['.repeat(100_000)}${']'.repeat(99_999)}`;
     expect(jsonSyntaxFaultOffset(deep)).toBe(deep.length);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(Date.now() - started).toBeLessThan(timeBudget(1000));
   });
 });

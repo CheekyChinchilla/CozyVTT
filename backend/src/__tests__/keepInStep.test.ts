@@ -1395,6 +1395,12 @@ describe('the formula evaluator', () => {
   });
 });
 
+describe('the time budgets of the tests both projects share', () => {
+  it('come from the same file in both', () => {
+    expect(read('frontend/src/__tests__/helpers/timeBudget.ts')).toBe(read('backend/src/__tests__/helpers/timeBudget.ts'));
+  });
+});
+
 describe('a condition\'s name, as both projects compare it', () => {
   it('is read by the same file in the browser and on the server, which imports nothing', () => {
     expect(read('frontend/src/utils/rules/conditionNames.ts')).toBe(read('backend/src/utils/rules/conditionNames.ts'));

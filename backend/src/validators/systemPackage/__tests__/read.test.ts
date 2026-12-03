@@ -15,6 +15,7 @@ import {
   PACKAGE_MAX_CREATURE_SECTIONS, PACKAGE_MAX_CREATURE_TEXTS,
 } from '../../game-systems/sheetLimits';
 import { parseDiceExpression } from '../../../utils/dice-parser';
+import { timeBudget } from '../../../__tests__/helpers/timeBudget';
 
 const exampleBytes = fs.readFileSync(path.join(__dirname, '../__fixtures__/examplePackage.json'));
 
@@ -440,7 +441,7 @@ describe('readSystemPackage', () => {
     expect(bytes.length).toBeLessThanOrEqual(PACKAGE_MAX_BYTES);
     const started = Date.now();
     const result = readSystemPackage(bytes);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(Date.now() - started).toBeLessThan(timeBudget(1000));
     expect(result).toEqual({ ok: false, issues: [{ path: 'sheet.sections.1.fields', reason: 'No list in a package holds more than 1,000 entries.' }] });
   });
 
@@ -590,7 +591,7 @@ describe('a file built to exhaust the reader', () => {
     expect(readings.length).toBeGreaterThan(0);
     const grew = readings.sort((a, b) => a - b)[Math.floor(readings.length / 2)];
     expect(result).toEqual({ ok: false, issues });
-    expect(took).toBeLessThan(1000);
+    expect(took).toBeLessThan(timeBudget(1000));
     expect(grew).toBeLessThan(28 * 1024 * 1024);
   });
 });
@@ -659,7 +660,7 @@ describe('a file as large as a package can be', () => {
       if (reading >= 0) readings.push(reading);
     }
     expect(readings.length).toBeGreaterThan(0);
-    expect(took).toBeLessThan(TIME_MS);
+    expect(took).toBeLessThan(timeBudget(TIME_MS));
     expect(readings.sort((a, b) => a - b)[Math.floor(readings.length / 2)]).toBeLessThan(HEAP_BYTES);
   });
 });

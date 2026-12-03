@@ -22,6 +22,7 @@ import {
   FLEXIBLE_MAX_ROWS, PACKAGE_MAX_BYTES, PACKAGE_MAX_CREATURE_FIELDS, PACKAGE_MAX_CREATURE_FIXED_ROWS, PACKAGE_MAX_CREATURE_ROWS, SHEET_ID_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX,
 } from '../../validators/game-systems/sheetLimits';
 import { PACKAGE_SHEET_NUMBER_MAX, packageNumberBounds, packageNumberFits } from '../../utils/rules/packageSheet';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 /** The example with `change` made to it, read as a package file is. */
 function packageWith(change: (pkg: { [key: string]: JsonValue }) => void = () => {}): { definition: SystemPackage; checksum: string } {
@@ -356,7 +357,7 @@ describe('the sheet schema built from a package', () => {
       const started = Date.now();
       for (let index = 0; index < 20_000; index++) buildSheetSchema(big.definition);
       // Twenty thousand canonical texts of this package would take many seconds.
-      expect(Date.now() - started).toBeLessThan(500);
+      expect(Date.now() - started).toBeLessThan(timeBudget(500));
     });
 
     it('keeps the schema asked for last when it is full', () => {
@@ -443,7 +444,7 @@ describe('the sheet schema built from a package', () => {
       sheetSchemaOf(large);
       const started = Date.now();
       const built = sheetSchemaOf(large);
-      expect(Date.now() - started).toBeLessThan(BUILD_MS);
+      expect(Date.now() - started).toBeLessThan(timeBudget(BUILD_MS));
       // 999 fields less the 166 computed ones, the name, 95 tables, a list, a text and the two keys every sheet has.
       expect(built.pieces.size).toBe(999 - 166 + 1 + 95 + 2 + 2);
     });
@@ -454,7 +455,7 @@ describe('the sheet schema built from a package', () => {
       by.safeParse(sheet);
       const started = Date.now();
       const result = by.safeParse(sheet);
-      expect(Date.now() - started).toBeLessThan(CHECK_MS);
+      expect(Date.now() - started).toBeLessThan(timeBudget(CHECK_MS));
       expect(result.success).toBe(true);
       expect(result.data).toEqual(sheet);
     });
@@ -535,7 +536,7 @@ describe('the schema of a creature\'s values built from a package', () => {
       creatureValuesSchemaOf(large);
       const started = Date.now();
       const built = creatureValuesSchemaOf(large);
-      expect(Date.now() - started).toBeLessThan(BUILD_MS);
+      expect(Date.now() - started).toBeLessThan(timeBudget(BUILD_MS));
       expect(built).not.toBeNull();
     });
 
@@ -552,7 +553,7 @@ describe('the schema of a creature\'s values built from a package', () => {
       by.safeParse(filledValues);
       const started = Date.now();
       const result = by.safeParse(filledValues);
-      expect(Date.now() - started).toBeLessThan(CHECK_MS);
+      expect(Date.now() - started).toBeLessThan(timeBudget(CHECK_MS));
       expect(result.success).toBe(true);
       expect(result.data).toEqual(filledValues);
     });
