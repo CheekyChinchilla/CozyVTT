@@ -1,5 +1,6 @@
 import type { LogLevel } from '@prisma/client';
 import { prisma } from '../config/database';
+import { getSignInConfig } from './signInSettings';
 import logger from '../utils/logger';
 
 /**
@@ -132,8 +133,19 @@ export function resetAdminMfaPolicyCache(): void {
 }
 
 /**
+ * Whether the sign-in provider asks for the second factor instead: the
+ * instance trusts it to, and a password cannot sign this account in.
+ */
+async function providerAsksInstead(userId: string): Promise<boolean> {
+  const { settings, openidReady, passwordSignIn } = await getSignInConfig();
+  if (!openidReady || !settings.skipTwoFactor) return false;
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { passwordHash: true, oidcSubject: true } });
+  return !!user?.oidcSubject && (user.passwordHash === null || !passwordSignIn);
+}
+
+/**
  * When this account must have MFA on, or null when it need not (not an
- * administrator, or MFA already on).
+ * administrator, MFA already on, or the sign-in provider asks for it).
  */
 export async function adminMfaDeadline(user: {
   id: string;
@@ -141,7 +153,7 @@ export async function adminMfaDeadline(user: {
   mfaEnabled: boolean;
   createdAt: Date;
 }): Promise<Date | null> {
-  if (user.platformRole !== 'ADMIN' || user.mfaEnabled) return null;
+  if (user.platformRole !== 'ADMIN' || user.mfaEnabled || (await providerAsksInstead(user.id))) return null;
   const [start, restart] = await Promise.all([adminMfaPolicyStart(), latestGraceRestart(user.id)]);
   const from = Math.max(start.getTime(), user.createdAt.getTime(), restart?.getTime() ?? 0);
   return new Date(from + ADMIN_MFA_GRACE_MS);

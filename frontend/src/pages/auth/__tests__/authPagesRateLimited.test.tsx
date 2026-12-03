@@ -17,7 +17,10 @@ import type { AuthContextType } from '@/types/user.types';
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: vi.fn() }));
 vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: { smtp: { configured: true } } }) }));
 vi.mock('@/services/api', () => ({
-  api: { getRegistrationStatus: vi.fn().mockResolvedValue({ allowRegistration: true }) },
+  api: {
+    getRegistrationStatus: vi.fn().mockResolvedValue({ allowRegistration: true }),
+    getSignInOptions: vi.fn().mockResolvedValue({ passwordSignIn: true, openid: null }),
+  },
 }));
 const forgotPassword = vi.fn();
 const resetPassword = vi.fn();

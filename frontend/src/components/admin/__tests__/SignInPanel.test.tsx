@@ -1,0 +1,72 @@
+/**
+ * The sign-in settings: only what changed is sent, with the password, and the
+ * environment's fields stay.
+ */
+
+import { beforeEach, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { AdminSignIn } from '@/types';
+
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { hasPassword: true } }) }));
+const api = vi.hoisted(() => ({ getAdminSignIn: vi.fn(), updateAdminSignIn: vi.fn(), discoverSignInProvider: vi.fn() }));
+vi.mock('@/services/api', () => ({ api }));
+
+import SignInPanel from '../SignInPanel';
+
+const DATA: AdminSignIn = {
+  settings: {
+    passwordSignIn: true, openidEnabled: true, issuerUrl: 'https://id.example.com', tokenIssuer: '', authorizationEndpoint: '', tokenEndpoint: '',
+    userinfoEndpoint: '', jwksUri: '', clientId: 'cozy', groupsClaim: '', adminGroup: '', userGroup: '', permissionsClaim: '', matchBy: 'none',
+    autoRegister: false, autoLaunch: false, skipTwoFactor: false, buttonText: '',
+  },
+  clientSecretSet: true, openidReady: true, passwordSignIn: true, canTurnOffPasswordSignIn: false,
+  redirectUri: 'https://vtt.example.com/api/auth/openid/callback', pinned: ['clientId'],
+};
+
+const save = () => screen.getByRole('button', { name: 'Save sign-in settings' });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.getAdminSignIn.mockResolvedValue(DATA);
+  api.updateAdminSignIn.mockResolvedValue(DATA);
+});
+
+it('sends only what changed, with the password', async () => {
+  render(<SignInPanel />);
+  expect(await screen.findByText(DATA.redirectUri)).toBeInTheDocument();
+  expect(save()).toBeDisabled();
+  expect(screen.getByLabelText('Client ID')).toBeDisabled();
+
+  fireEvent.click(screen.getByLabelText(/Make accounts/));
+  expect(save()).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } });
+  fireEvent.click(save());
+  expect(await screen.findByText('Sign-in settings saved.')).toBeInTheDocument();
+  expect(api.updateAdminSignIn).toHaveBeenCalledWith({ autoRegister: true, currentPassword: 'secret' });
+});
+
+it('lets password sign-in be turned off only once the provider is known to work', async () => {
+  const page = render(<SignInPanel />);
+  expect(await screen.findByLabelText(/Password sign-in/)).toBeDisabled();
+  page.unmount();
+  api.getAdminSignIn.mockResolvedValue({ ...DATA, canTurnOffPasswordSignIn: true });
+  render(<SignInPanel />);
+  expect(await screen.findByLabelText(/Password sign-in/)).toBeEnabled();
+});
+
+it('leaves password sign-in free to be turned back on', async () => {
+  api.getAdminSignIn.mockResolvedValue({ ...DATA, settings: { ...DATA.settings, passwordSignIn: false } });
+  render(<SignInPanel />);
+  expect(await screen.findByLabelText(/Password sign-in/)).toBeEnabled();
+});
+
+it('fills in what the provider answers, and shows the server\'s refusal', async () => {
+  api.discoverSignInProvider.mockResolvedValue({ tokenEndpoint: 'https://id.example.com/token' });
+  api.updateAdminSignIn.mockRejectedValue({ response: { status: 409, data: { message: 'Not that way.' } } });
+  render(<SignInPanel />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Autopopulate' }));
+  expect(await screen.findByDisplayValue('https://id.example.com/token')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } });
+  fireEvent.click(save());
+  expect(await screen.findByRole('alert')).toHaveTextContent('Not that way.');
+});

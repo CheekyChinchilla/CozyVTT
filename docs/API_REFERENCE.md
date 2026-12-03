@@ -326,6 +326,10 @@ Returns the instance's appearance settings, with its name, which the browser tab
 }
 ```
 
+### `GET /api/auth/openid`
+
+Public. What the sign-in page offers: `passwordSignIn`, and `openid`, which is `null` unless an OpenID Connect provider is set up. `GET /api/auth/openid/login?next=/page` sends a browser to the provider. A program cannot sign in this way; use a personal API key.
+
 ---
 
 ## API Key Endpoints

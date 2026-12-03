@@ -29,11 +29,16 @@ export const MFA_ENROLMENT_REQUIRED = 'MFA_ENROLMENT_REQUIRED';
 
 /**
  * Paths that stay reachable past the deadline, relative to the /api mount
- * point: the two steps of enrolment, and what the password gate allows.
+ * point: the two steps of enrolment, confirming who is enrolling at the
+ * sign-in provider (for an account with no password), and what the password
+ * gate allows.
  */
 const ALLOWED_PATHS: ReadonlySet<string> = new Set([
   '/auth/mfa/setup',
   '/auth/mfa/verify',
+  '/auth/openid',
+  '/auth/openid/confirm',
+  '/auth/openid/callback',
   ...PASSWORD_GATE_ALLOWED_PATHS,
 ]);
 

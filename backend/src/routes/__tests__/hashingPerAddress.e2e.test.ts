@@ -187,10 +187,12 @@ it('is on every route that hashes or checks a password', () => {
     'POST /api/auth/mfa/setup',
     'POST /api/auth/mfa/verify',
     'POST /api/auth/mfa/verify-login',
+    'POST /api/auth/openid/connect',
     'POST /api/auth/register',
     'POST /api/auth/reset-password',
     'POST /api/setup/init',
     'POST /api/users/:id/reset-password',
+    'PUT /api/admin/sign-in',
     'PUT /api/users/:id',
   ]);
 });

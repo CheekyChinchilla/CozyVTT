@@ -6,7 +6,9 @@ import { takeEmailChangeTurn, EMAIL_CHANGE_LIMIT_MESSAGE } from '../middleware/e
 import { prisma } from '../config/database';
 import { Prisma, type User } from '@prisma/client';
 import { toJson } from '../utils/prisma-json';
-import { sanitizeUser, hashPassword, verifyPassword, answeredBusy } from '../services/auth';
+import { sanitizeUser, hashPassword, answeredBusy } from '../services/auth';
+import { confirmIdentity } from '../services/confirmIdentity';
+import { getSignInConfig } from '../services/signInSettings';
 import { validateEmail, sanitizeInput } from '../utils/validation';
 import { isSmtpConfigured, sendPasswordResetEmail, sendEmailChangedNotice } from '../services/email';
 import { destroyUserLoginSessions } from '../services/sessionStore';
@@ -205,6 +207,15 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
         // to learn which addresses have accounts. An admin changing someone
         // else's has no password to give.
         if (id === requestingUserId) {
+          // While accounts are linked to the provider by email, an address
+          // decides who signs in to what, so only an administrator moves one.
+          const signIn = await getSignInConfig();
+          if (!isAdmin && signIn.openidReady && signIn.settings.matchBy === 'email') {
+            return res.status(403).json({
+              error: 'Forbidden',
+              message: 'Your email address identifies you to the sign-in provider. Ask an administrator to change it.',
+            });
+          }
           // Every attempt counts, whatever its answer, so a known password
           // cannot be used to test address after address
           // (middleware/emailChangeLimiter).
@@ -213,20 +224,15 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
             res.setHeader('Retry-After', String(turn.retryAfterSeconds));
             return res.status(429).json({ error: 'Rate Limited', message: EMAIL_CHANGE_LIMIT_MESSAGE });
           }
-          if (typeof currentPassword !== 'string' || currentPassword === '') {
-            return res.status(400).json({
-              error: 'Validation Error',
-              message: 'Enter your current password to change your email address',
-            });
-          }
           // A wrong one counts against passwordCheckLimiter, shared with the
           // password change and account deletion.
-          if (!(await verifyPassword(existingUser.passwordHash, currentPassword))) {
-            passwordCheckLimiter.recordFailure(req);
-            return res.status(401).json({
-              error: 'Authentication Failed',
-              message: 'Current password is incorrect',
-            });
+          const confirmed = await confirmIdentity(req, existingUser, typeof currentPassword === 'string' ? currentPassword : undefined, {
+            missing: 'Enter your current password to change your email address',
+            wrong: 'Current password is incorrect',
+          });
+          if (!confirmed.ok) {
+            if (confirmed.wrongPassword) passwordCheckLimiter.recordFailure(req);
+            return res.status(confirmed.status).json(confirmed.body);
           }
         }
 

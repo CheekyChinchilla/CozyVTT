@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import logger from '../utils/logger';
 import { escapeHtml } from '../utils/html';
+import { publicUrl } from '../utils/publicUrl';
 import { getSystemSettings } from './systemSettings';
 
 /**
@@ -29,13 +30,6 @@ function createTransporter() {
       pass: process.env.SMTP_PASS,
     },
   });
-}
-
-/**
- * Resolved application URL used in email links
- */
-function getAppUrl(): string {
-  return (process.env.APP_URL || process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
 }
 
 const DEFAULT_INSTANCE_NAME = 'CozyVTT';
@@ -206,7 +200,7 @@ export async function sendWelcomeEmail(
 ): Promise<void> {
   const transporter = createTransporter();
   const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
-  const appUrl = getAppUrl();
+  const appUrl = publicUrl();
   const instanceName = await getInstanceName();
 
   const content =
@@ -248,7 +242,7 @@ export async function sendInvitationEmail(
 ): Promise<void> {
   const transporter = createTransporter();
   const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
-  const appUrl = getAppUrl();
+  const appUrl = publicUrl();
   const instanceName = await getInstanceName();
   const inviteLink = `${appUrl}/accept-invite?token=${token}`;
 
@@ -286,7 +280,7 @@ export async function sendPasswordResetEmail(
 ): Promise<void> {
   const transporter = createTransporter();
   const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
-  const appUrl = getAppUrl();
+  const appUrl = publicUrl();
   const instanceName = await getInstanceName();
   const resetLink = `${appUrl}/reset-password?token=${token}`;
 
@@ -364,7 +358,7 @@ export async function sendCampaignInvitationEmail(
 ): Promise<void> {
   const transporter = createTransporter();
   const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
-  const appUrl = getAppUrl();
+  const appUrl = publicUrl();
   const instanceName = await getInstanceName();
 
   const descriptionBlock = campaignDescription

@@ -16,6 +16,7 @@
 import { useId, useState } from 'react';
 import { KeyRound, Loader2 } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
+import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import Button from '@/components/ui/Button';
 import { cn } from '@/utils/cn';
 import { formatDate } from '@/utils/format';
@@ -266,12 +267,10 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
           <label htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">
             Current password
           </label>
-          <input
+          <CurrentPasswordInput
             id={passwordId}
-            type="password"
             value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            autoComplete="current-password"
+            onValue={setCurrentPassword}
             aria-describedby={passwordHintId}
             className="input-cozy w-full text-sm sm:w-72"
             disabled={saving}

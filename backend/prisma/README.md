@@ -7,7 +7,7 @@ through the `pg` driver (`src/config/prismaClient.ts`).
 
 ## Models
 
-The schema is in [`schema.prisma`](./schema.prisma) — 26 models grouped by domain:
+The schema is in [`schema.prisma`](./schema.prisma) — 27 models grouped by domain:
 
 **User & auth**
 - `User` — accounts with optional MFA, which an administrator must turn on within 7 days
@@ -64,6 +64,7 @@ The schema is in [`schema.prisma`](./schema.prisma) — 26 models grouped by dom
 
 **Platform**
 - `SystemLog` — admin-visible audit log. The admin MFA rule also reads its rows: the policy's start date and each administrator's 7-day restart are lines there (`services/adminMfaPolicy.ts`)
+- `SignInSettings` — singleton row for how people sign in: passwords, and the OpenID Connect provider with its client secret encrypted under `SESSION_SECRET`
 - `SystemSettings` — singleton row holding instance-wide config (setup state, instance name, registration policy, whether API keys are allowed, theme and branding, campaign export size limit; upload limits come from the environment)
 
 ## Enums

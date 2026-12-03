@@ -13,6 +13,7 @@ import { Navigate, useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import ServerUnreachablePanel from '@/components/ServerUnreachablePanel';
 import { Shield, Copy, CheckCircle, AlertTriangle, Loader2, ChevronRight } from 'lucide-react';
+import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
@@ -167,25 +168,23 @@ export default function MFASetupPage() {
         {step === 'password' && (
           <form onSubmit={handleStart} className="space-y-4">
             <p className="text-sm text-warm-gray">
-              Enter your current password to begin. This stops anyone else who has your
+              Confirm it is you to begin. This stops anyone else who has your
               account open from setting up an authenticator of their own.
             </p>
             <div>
               <label htmlFor="mfa-setup-password" className="block text-sm font-medium text-stone-gray mb-1.5">
                 Current password
               </label>
-              <input
+              <CurrentPasswordInput
                 id="mfa-setup-password"
-                type="password"
                 value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
+                onValue={(value) => {
+                  setPassword(value);
                   setPasswordError('');
                 }}
                 disabled={starting}
                 className={`input-cozy w-full ${passwordError ? 'border-danger/60 focus:ring-danger' : ''}`}
                 autoFocus
-                autoComplete="current-password"
               />
               {passwordError && (
                 <p className="mt-1 text-xs text-danger-ink">{passwordError}</p>

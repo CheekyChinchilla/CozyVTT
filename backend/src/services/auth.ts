@@ -338,7 +338,8 @@ export async function authenticateUser(input: LoginInput): Promise<User | null> 
   });
 
   // An unknown email costs the same as a wrong password: see dummyPasswordHash.
-  if (!user) {
+  // So does an account with no password, which nobody signs in to with one.
+  if (!user || user.passwordHash === null) {
     await verifyPassword(await dummyPasswordHash(), input.password);
     return null;
   }
@@ -350,13 +351,15 @@ export async function authenticateUser(input: LoginInput): Promise<User | null> 
     return null;
   }
 
-  return user;
+  // The check takes a moment, and what replaced or removed the password
+  // meanwhile ended the account's sign-ins before this one existed.
+  return prisma.user.findFirst({ where: { id: user.id, passwordHash: user.passwordHash } });
 }
 
 /**
  * Sanitize user object for client (remove sensitive fields)
  */
 export function sanitizeUser(user: User) {
-  const { passwordHash, mfaSecret, mfaBackupCodes, ...sanitized } = user;
+  const { passwordHash, mfaSecret, mfaBackupCodes, oidcIssuer, oidcSubject, ...sanitized } = user;
   return sanitized;
 }

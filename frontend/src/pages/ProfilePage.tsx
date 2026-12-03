@@ -12,6 +12,7 @@ import { api } from '@/services/api';
 import MFASection from '@/components/profile/MFASection';
 import ChangeEmailForm from '@/components/profile/ChangeEmailForm';
 import ApiKeysSection from '@/components/profile/ApiKeysSection';
+import ProviderSection from '@/components/profile/ProviderSection';
 import ThemePicker, { DEFAULT_CUSTOM_COLORS, type ThemePickerColors } from '@/components/appearance/ThemePicker';
 import { AssetType } from '@/types';
 import type { UserPreferences } from '@/types';
@@ -30,6 +31,7 @@ import {
   ZoomOut,
   Move,
 } from 'lucide-react';
+import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import { AboutButton } from '@/components/common/AboutDialog';
@@ -876,6 +878,10 @@ export default function ProfilePage() {
             <MFASection />
           </div>
 
+          <div className="border-t border-moss-green/10 pt-6 empty:hidden">
+            {user?.hasPassword && <ProviderSection />}
+          </div>
+
           {/* API keys: made and changed by an account that may hold them; an
               account that may not still sees and revokes any it holds, and
               the section shows nothing when it holds none. */}
@@ -883,7 +889,7 @@ export default function ProfilePage() {
             <ApiKeysSection canMake={user?.apiKeysAllowed === true} />
           </div>
 
-          <div className="border-t border-moss-green/10 pt-6">
+          <div className="border-t border-moss-green/10 pt-6" hidden={user?.hasPassword === false}>
             <h3 className="text-sm font-semibold text-brand-ink mb-4">Change Password</h3>
             <form onSubmit={handleChangePassword} className="space-y-3 max-w-sm">
               {pwError && (
@@ -1100,13 +1106,11 @@ export default function ProfilePage() {
 
                 <div>
                   <label className="block text-xs font-medium text-danger-ink mb-1">Your Password</label>
-                  <input
-                    type="password"
+                  <CurrentPasswordInput
                     value={deletePassword}
-                    onChange={(e) => setDeletePassword(e.target.value)}
+                    onValue={setDeletePassword}
                     className="input-cozy w-full border-danger/30 focus:ring-danger"
                     placeholder="Enter your password"
-                    autoComplete="current-password"
                   />
                 </div>
 
