@@ -509,6 +509,14 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > name to have the times written there in place of the test's output:
 > `MEASURE_LARGEST_SHEETS=1 DATABASE_URL=… npx jest packageLargestSheetsTiming`.
 
+> **A test that times work gives it `timeBudget(ms)`**
+> (`src/__tests__/helpers/timeBudget.ts`; the frontend holds the same file for
+> the tests both projects share). Write the budget for a developer's machine
+> running without coverage; on CI (`CI=true`) or with the backend's
+> `--coverage`, both slower, it is four times as long. A bound that must stay under a time
+> something else sets, such as a lock held for a known time or one of the
+> app's timeouts, keeps its plain number.
+
 ### Frontend Tests (Vitest)
 
 ```bash
@@ -931,7 +939,10 @@ also does what self-hosters run and a developer usually does not:
   `package.json` holds the dependency at a fixed version under `overrides`,
   naming the package that asks for it. `keepInStep.test.ts`
   fails once an update of that package asks for the held version or a newer
-  one, which is when the override has to go.
+  one, which is when the override has to go. The frontend holds `ws` at
+  8.23.1 under `engine.io-client`, the socket library's client, which asks
+  for 8.21 and the advisory against it: remove that override once a release
+  of `engine.io-client` asks for 8.23 or newer.
 
 Every action the workflow uses is pinned to a commit, with its version in a
 comment, and `.github/dependabot.yml` asks for a weekly pull request into

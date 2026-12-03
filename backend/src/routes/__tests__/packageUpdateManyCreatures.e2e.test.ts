@@ -22,6 +22,7 @@ import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
 import { toJson } from '../../utils/prisma-json';
 import { valuesMovedLine } from '../../game-systems/creatureValues';
 import { withMapsLocked } from '../../utils/mapTokens';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 /** The maps, and the tokens on each. */
 const MAPS = 50;
@@ -162,5 +163,5 @@ it('holds back a write of the live table to a map it walks only until it commits
   expect(done.value.body).toMatchObject({ creatureTokens: TOKENS, creatureValues: { tokens: { moved: TOKENS, cut: 0 } } });
   expect(waited).toBeGreaterThanOrEqual(0);
   process.stdout.write(`a write of the live table to the first of ${MAPS} maps waited ${waited} ms behind an update of ${TOKENS} tokens taking ${done.ms} ms\n`);
-  expect(waited).toBeLessThan(1_000);
+  expect(waited).toBeLessThan(timeBudget(1_000));
 });

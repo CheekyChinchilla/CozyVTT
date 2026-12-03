@@ -13,7 +13,7 @@ import { createPrismaClient } from '../../config/prismaClient';
 import { ensureBuiltInSystems } from '../../services/builtInSystems';
 import { effectiveDatabaseUrl, testDatabaseRefusal } from './testDatabaseGuard';
 
-export default async function globalSetup(): Promise<void> {
+export default async function globalSetup(globalConfig?: { collectCoverage?: boolean }): Promise<void> {
   const url = effectiveDatabaseUrl(process.env, path.resolve(__dirname, '..', '..', '..'));
   const refusal = testDatabaseRefusal(url);
   if (refusal) throw new Error(refusal);
@@ -28,4 +28,8 @@ export default async function globalSetup(): Promise<void> {
   // Names this run's temporary uploads folders (jest.setup.ts); the workers
   // inherit it.
   process.env.COZYVTT_TEST_RUN = String(process.pid);
+  // Whether the run collects coverage, which gives the work a test measures
+  // more time (timeBudget.ts); the workers inherit it too. Jest always
+  // passes its configuration; a test calling this leaves the run's value.
+  if (globalConfig !== undefined) process.env.COZYVTT_TEST_COVERAGE = globalConfig.collectCoverage ? '1' : '0';
 }

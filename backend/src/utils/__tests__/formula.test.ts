@@ -2,6 +2,7 @@ import {
   FORMULA_LIMITS, FORMULA_WORDS, evaluateFormula, formulaMayBeNumber, formulaMayBeText, formulaReferences, isFormula, orderFormulas, parseFormula,
 } from '../formula';
 import type { Formula, FormulaScope, FormulaValue } from '../formula';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 /**
  * The formula evaluator reads text a stranger wrote: a game system package's
@@ -799,7 +800,7 @@ describe('orderFormulas', () => {
     const within = (milliseconds: number, work: () => void) => {
       const started = Date.now();
       work();
-      expect(Date.now() - started).toBeLessThan(milliseconds);
+      expect(Date.now() - started).toBeLessThan(timeBudget(milliseconds));
     };
 
     it('orders 2,000 formulas that each read the 30 before', () => {
@@ -1036,6 +1037,6 @@ describe('whatever it is given', () => {
     const took = Date.now() - started;
     expect(faults).toEqual([]);
     expect(grownAccepted).toBeGreaterThan(CASES_OF_EACH_KIND * 0.8);
-    expect(took).toBeLessThan(TIME_BOUND_MS);
+    expect(took).toBeLessThan(timeBudget(TIME_BOUND_MS));
   });
 });

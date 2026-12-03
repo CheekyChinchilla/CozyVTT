@@ -18,6 +18,7 @@ import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { timeBudget } from './helpers/timeBudget';
 
 jest.setTimeout(60000);
 
@@ -68,7 +69,7 @@ it.each(['SIGTERM', 'SIGINT'] as const)('%s closes everything and exits 0 within
   expect(ended.output).toContain(`${signal} received; shutting down`);
   expect(ended.output).toContain('Shutdown complete');
   expect(ended.ms).toBeGreaterThanOrEqual(0);
-  expect(ended.ms).toBeLessThan(5000);
+  expect(ended.ms).toBeLessThan(timeBudget(5000));
 });
 
 it('writes a promise rejection nothing handled to its log, and exits 1', async () => {

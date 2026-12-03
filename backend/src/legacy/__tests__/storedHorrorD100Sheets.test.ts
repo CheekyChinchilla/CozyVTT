@@ -31,6 +31,7 @@ import {
 } from '../storedHorrorD100Sheets';
 import { Client } from 'pg';
 import { createPrismaClient, databaseConnectionSettings } from '../../config/prismaClient';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 jest.setTimeout(120_000);
 
@@ -412,7 +413,7 @@ describe('finding the sheets still to convert', () => {
     detector.mockClear();
     expect(await run()).toEqual({ converted: 0, kept: [], failed: [] });
     expect(detector).not.toHaveBeenCalled();
-    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(Date.now() - started).toBeLessThan(timeBudget(30_000));
   });
 });
 

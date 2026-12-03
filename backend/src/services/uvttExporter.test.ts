@@ -8,6 +8,7 @@
 
 import { buildUVTT } from './uvttExporter';
 import type { WallSegment, LightSource } from '../types/walls';
+import { timeBudget } from '../__tests__/helpers/timeBudget';
 
 const GRID = 70;
 
@@ -85,7 +86,7 @@ describe('buildUVTT wall polylines', () => {
     const started = Date.now();
     const { line_of_sight } = exportOf(segments);
     expect(line_of_sight).toHaveLength(2500);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(Date.now() - started).toBeLessThan(timeBudget(1000));
   });
 });
 

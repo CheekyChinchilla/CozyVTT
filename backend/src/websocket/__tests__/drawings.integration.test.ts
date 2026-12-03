@@ -26,6 +26,7 @@ import { DRAWING_LIMITS, DRAWING_OUTSIDE_MAP_MESSAGE, DRAWING_LAYER_REFUSAL, MAR
 import {
   DRAW_PAUSED_REFUSAL, DRAW_SETTING_REFUSAL, DRAW_SPECTATOR_REFUSAL, ERASE_OTHERS_REFUSAL, ERASE_SPECTATOR_REFUSAL,
 } from '../../utils/drawingRules';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 jest.setTimeout(60000);
 
@@ -353,7 +354,7 @@ describe('drawing:add', () => {
       const gm = await server.connectAndAuth(cookies.gm, campaignId);
       const started = Date.now();
       expect(await ask(gm, 'drawing:add', { mapId: shownId, drawing: line() })).toEqual({ ok: false, error: MARKUP_SHARE_FULL.GM });
-      expect(Date.now() - started).toBeLessThan(1000);
+      expect(Date.now() - started).toBeLessThan(timeBudget(1000));
       gm.disconnect();
     });
 

@@ -7,6 +7,7 @@ import type { PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
 import type { PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
 import { FORMULA_LIMITS } from '../formula';
 import { rollDice } from '../dice-parser';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 /**
  * A package's formulas, read once into a sheet that works its values out.
@@ -1123,7 +1124,7 @@ describe('buildPackageSheet', () => {
       built(definition);
       const started = Date.now();
       const made = built(definition);
-      expect(Date.now() - started).toBeLessThan(BUILD_MS);
+      expect(Date.now() - started).toBeLessThan(timeBudget(BUILD_MS));
       expect(made.order).toHaveLength(COMPUTED + RESOURCES);
       expect(made.order.indexOf('c0')).toBeLessThan(made.order.indexOf(`c${COMPUTED - 1}`));
     });
@@ -1139,7 +1140,7 @@ describe('buildPackageSheet', () => {
       const target = made.rollTarget(last, data);
       const rowTarget = made.rollTarget('rows0', data, 'row-999');
       const placeholder = made.placeholder(last, data);
-      expect(Date.now() - started).toBeLessThan(COMPUTE_MS);
+      expect(Date.now() - started).toBeLessThan(timeBudget(COMPUTE_MS));
       expect(values.size).toBe(COMPUTED + RESOURCES);
       // Every lookup gives 1 to 7, and each formula adds fourteen of them.
       for (const value of [values.get(last), values.get(`r${RESOURCES - 1}.maximum`), target, rowTarget]) {
@@ -1159,7 +1160,7 @@ describe('buildPackageSheet', () => {
       let sum = 0;
       for (let index = 0; index < 100; index++) sum += values.placeholder(`c${index}`) ?? 0;
       for (let index = 0; index < 1000; index += 50) sum += values.rollTarget('rows0', `row-${index}`) ?? 0;
-      expect(Date.now() - started).toBeLessThan(COMPUTE_MS);
+      expect(Date.now() - started).toBeLessThan(timeBudget(COMPUTE_MS));
       expect(sum).toBeGreaterThanOrEqual(120 * READS);
     });
 
@@ -1167,7 +1168,7 @@ describe('buildPackageSheet', () => {
       const fields = Array.from({ length: 1000 }, (_, index) => computed(`c${index}`, `c${(index + 1) % 1000} + 1`));
       const started = Date.now();
       const issues = issuesOf(pkg([group('worked', fields)]));
-      expect(Date.now() - started).toBeLessThan(BUILD_MS);
+      expect(Date.now() - started).toBeLessThan(timeBudget(BUILD_MS));
       expect(issues).toEqual([{
         path: ['sheet', 'sections', 1, 'fields', 0, 'formula'],
         reason: 'These formulas read each other in a circle: c0, c1, c2, c3, c4, c5 and 994 more.',

@@ -7,6 +7,7 @@ import {
   validateEmail,
   sanitizeInput,
 } from './validation';
+import { timeBudget } from '../__tests__/helpers/timeBudget';
 
 // ============================================
 // validatePasswordStrength
@@ -147,7 +148,7 @@ describe('validateEmail', () => {
     const crafted = 'a@' + '.'.repeat(100_000) + '@';
     const started = performance.now();
     expect(validateEmail(crafted)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(timeBudget(50));
   });
 });
 

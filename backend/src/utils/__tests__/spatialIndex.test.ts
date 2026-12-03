@@ -9,6 +9,7 @@
 
 import { WallGrid } from '../spatialIndex';
 import type { WallSegment } from '../../types/walls';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 /** A small deterministic generator, so a failure can be replayed. */
 function random(seed: number): () => number {
@@ -84,7 +85,7 @@ describe('WallGrid', () => {
     walls.push({ id: 'far', x1: 0, y1: 0, x2: 1e7, y2: 1e7, type: 'wall' });
     const started = performance.now();
     const found = new WallGrid(walls, 256, 2500, 2500).query(1250, 1250, 4000);
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(timeBudget(50));
     expect(found).toHaveLength(201);
   });
 

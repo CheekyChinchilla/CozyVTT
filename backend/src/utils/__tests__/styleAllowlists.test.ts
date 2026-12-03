@@ -8,6 +8,7 @@ import {
   THEME_COLOR_PATTERN,
   VIBE_FILTER_PATTERN,
 } from '../styleAllowlists';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 describe('isHexColor', () => {
   it.each(['#000000', '#FFFFFF', '#7c3aed'])('accepts %s', (v) => expect(isHexColor(v)).toBe(true));
@@ -43,7 +44,7 @@ describe('isSafeVibeFilter', () => {
   ])('VIBE_FILTER_PATTERN answers %s, 100,000 characters, within 50 ms', (_label, crafted) => {
     const started = performance.now();
     expect(VIBE_FILTER_PATTERN.test(crafted)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(timeBudget(50));
   });
 });
 

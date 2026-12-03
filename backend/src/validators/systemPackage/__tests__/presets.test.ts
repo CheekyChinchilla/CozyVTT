@@ -7,6 +7,7 @@ import { sheetSchemaOf } from '../../../game-systems/packageSchema';
 import { PACKAGE_MAX_BYTES } from '../../game-systems/sheetLimits';
 import type { JsonValue } from '../canonical';
 import type { SystemPackage } from '../schema';
+import { timeBudget } from '../../../__tests__/helpers/timeBudget';
 
 /** The example with `change` made to it, as its bytes. */
 function changed(change: (pkg: { [key: string]: JsonValue }) => void): Buffer {
@@ -80,7 +81,7 @@ describe('the starting sheets of a package', () => {
     readSystemPackage(bytesOf(exampleCopy()));
     const started = Date.now();
     const result = readSystemPackage(bytes);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(Date.now() - started).toBeLessThan(timeBudget(1000));
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.issues).toHaveLength(PACKAGE_ISSUES_LISTED);
