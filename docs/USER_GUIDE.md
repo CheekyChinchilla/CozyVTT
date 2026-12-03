@@ -154,7 +154,7 @@ The instance writes lines of its own too, such as an account locked after too ma
 
 ### Game systems (admins)
 
-The **Game Systems** tab of the Admin Panel lists every game system on the instance, and installs more from *game system packages*: files that each describe a game system's character sheet, its starting sheets and its rolls. CozyVTT ships no packages. How to write one is in [Game System Packages](GAME_SYSTEM_PACKAGES.md), which the tab links to as **How to write a game system package**. You are responsible for having the right to use a package you install.
+The **Game Systems** tab of the Admin Panel lists every game system on the instance, and installs more from *game system packages*: files that each describe a game system's character sheet, its starting sheets and its rolls. CozyVTT ships no packages. How to write one is in [Game System Packages](GAME_SYSTEM_PACKAGES.md), which the tab links to as **How to write a game system package**. To try the tab out, the project's `Examples/` folder has an example package, a character on it and a newer version of it; [Try it](GAME_SYSTEM_PACKAGES.md#try-it) walks through them. You are responsible for having the right to use a package you install.
 
 **The list.** The three game systems CozyVTT comes with come first, marked **Part of CozyVTT**. They have no buttons: they cannot be changed or removed. Each installed package follows, with its **Id** (small text you can select, to quote in a report or an issue), its **Version**, **Authors** and **Licence**, whether it is **Enabled** or **Disabled**, and how many **Campaigns**, **Characters**, **Templates** and **Creatures** are on it. **Refresh** reads the list again.
 

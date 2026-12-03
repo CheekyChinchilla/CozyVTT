@@ -69,7 +69,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 ### Added
 
-- **Administrators can add game systems from package files.** The **Game Systems** admin tab previews a package, from a file or campaign archive, then imports, disables, updates or removes it. An update's preview explains each change and asks for a backup first. **About CozyVTT** shows each enabled package's licence. See [Game systems](docs/USER_GUIDE.md#game-systems-admins), and [Game System Packages](docs/GAME_SYSTEM_PACKAGES.md) for writing one.
+- **Administrators can add game systems from package files.** The **Game Systems** admin tab previews a package, from a file or campaign archive, then imports, disables, updates or removes it. An update's preview explains each change and asks for a backup first. **About CozyVTT** shows each enabled package's licence. See [Game systems](docs/USER_GUIDE.md#game-systems-admins), and [Game System Packages](docs/GAME_SYSTEM_PACKAGES.md) for writing one and for an example package, a character on it and a newer version to [try it with](docs/GAME_SYSTEM_PACKAGES.md#try-it).
 
 - **Campaigns, characters and creatures can be on an installed game system.** Its sheets roll at the table and follow its hit points, initiative and conditions, and its creatures have stat blocks of its own. Archives and character files import only where the package is installed and enabled. See [The sheet of an installed game system](docs/PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
 

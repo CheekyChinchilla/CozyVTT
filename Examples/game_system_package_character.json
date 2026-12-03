@@ -1,0 +1,45 @@
+{
+  "cozyVttVersion": "1.0",
+  "exportedAt": "2026-12-01T00:00:00.000Z",
+  "character": {
+    "name": "Maren Tolk",
+    "gameSystem": "brine-and-bellows",
+    "systemPackage": {
+      "id": "brine-and-bellows",
+      "version": "1.0.0",
+      "checksum": "9d29b541bc97216947353963941206583072afb8454ad233fc58be47bf01d99b"
+    },
+    "data": {
+      "name": "Maren Tolk",
+      "calling": "chandler",
+      "motto": "Read the water first.",
+      "veteran": true,
+      "grit": 40,
+      "knack": 85,
+      "nerve": 55.5,
+      "strain": { "current": 5 },
+      "luck": 12,
+      "debts": "Owes the harbour master for a coil of rope.",
+      "stamina": { "current": 9 },
+      "trades": {
+        "caulk": { "value": 30, "practised": true },
+        "rig": { "value": 55 },
+        "haggle": { "value": 62, "practised": false },
+        "forecast": { "value": 71 },
+        "swim": { "value": 44, "practised": true }
+      },
+      "tools": [
+        { "id": "row-sounding-line", "tool": "Sounding line", "condition": "sound", "edge": 2 },
+        { "id": "row-mallet", "tool": "Caulking mallet", "condition": "worn", "edge": 1 }
+      ],
+      "cargo": [
+        { "id": "item-tar", "text": "Barrel of tar", "checked": true },
+        { "id": "item-oakum", "text": "Oakum", "checked": false }
+      ],
+      "story": "Came down the coast in the autumn with a borrowed skiff and a good name to make.",
+      "gm_notes": ""
+    },
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z"
+  }
+}

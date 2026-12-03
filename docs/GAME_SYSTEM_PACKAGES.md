@@ -7,7 +7,7 @@ This guide is for someone writing such a file. It describes the file and nothing
 Three things to know before you start:
 
 - **A package is data.** It holds no program code and no pictures, and nothing in it is fetched or run. Every name and label in it is plain text.
-- **A package is its author's content.** CozyVTT ships none: the only package in this repository is the example on this page, for a game invented to show the format.
+- **A package is its author's content.** CozyVTT ships none: the only package in this repository is the example on this page, for a game invented to show the format, with a new version of it and a character to [try it with](#try-it).
 - **The administrator who installs a package is responsible for having the right to use it** on their CozyVTT instance.
 
 ---
@@ -36,6 +36,7 @@ Three things to know before you start:
 20. [Before you publish](#before-you-publish)
 21. [Limits](#limits)
 22. [The whole example](#the-whole-example)
+23. [Try it](#try-it)
 
 ---
 
@@ -919,3 +920,20 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
   }
 }
 ```
+
+## Try it
+
+The `Examples/` folder of the CozyVTT download holds three files for Brine & Bellows, so an administrator can see an import, a character and an update on an instance of their own:
+
+| File | What it is |
+|---|---|
+| [`game_system_package.json`](../Examples/game_system_package.json) | Version 1.0.0, the package printed above |
+| [`game_system_package_character.json`](../Examples/game_system_package_character.json) | A character on version 1.0.0, in the file the app writes when a character is exported, with every part of the sheet filled in but the GM's notes |
+| [`game_system_package_update.json`](../Examples/game_system_package_update.json) | Version 1.1.0, which changes one thing of each kind an update handles, so the preview has something to say |
+
+1. In the Admin Panel's **Game Systems** tab, import the first file (see [Game systems](USER_GUIDE.md#game-systems-admins)). Brine & Bellows joins the list.
+2. On the **Characters** page, click **Import** and choose the character file. The character appears on Brine & Bellows.
+3. Back in the **Game Systems** tab, click **Update** on Brine & Bellows, choose the 1.1.0 file and click **Preview**. The preview lists what moves: Luck is taken away, Motto becomes a long text, a Calling and a Knack the character holds no longer fit, the Swim row and the Edge column are taken away, the GM's notes open to everyone, and Home harbour is added. Creatures lose Nerve and take a lower Grit. The file also adds the Sail row to Trades and the Fouled condition; the preview leaves those out, since they change nothing a sheet stores.
+4. Make a backup first, as the preview asks, then click **Update**. The values the character holds in the parts that went appear under **Values no longer on the sheet**.
+
+To go back to where you started, click **Restore version 1.0.0** on the package's row, or remove the package.
