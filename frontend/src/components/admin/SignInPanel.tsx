@@ -184,7 +184,7 @@ export default function SignInPanel() {
               {text('groupsClaim', 'Name of the groups list', 'What your provider calls the list of someone\'s groups (the "groups claim"), usually: groups. Once set, only people in one of the two groups you choose here can sign in.')}
               {form.groupsClaim !== '' && (
                 <>
-                  {text('adminGroup', 'Administrators\' group', 'Everyone in this group is an administrator of CozyVTT.', 'admin')}
+                  {text('adminGroup', 'Administrators\' group', 'Everyone in this group is an administrator of CozyVTT. Left empty, groups make nobody an administrator.')}
                   {text('userGroup', 'Users\' group', 'Everyone in this group can sign in as an ordinary user.', 'user')}
                 </>
               )}

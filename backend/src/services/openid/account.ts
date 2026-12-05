@@ -38,13 +38,16 @@ function groupKey(name: string): string {
   return key.startsWith('/') && !key.includes('/', 1) ? key.slice(1) : key;
 }
 
-/** The role the provider's groups give: undefined when they decide nothing, null when they give none. */
+/**
+ * The role the provider's groups give: undefined when they decide nothing, null when they give none.
+ * Only a group the administrator named makes an administrator; with none named, groups make none.
+ */
 export function roleFromGroups(claims: Claims, settings: SignInSettings): PlatformRole | null | undefined {
   if (!settings.groupsClaim) return undefined;
   const claim = claims[settings.groupsClaim];
   const names = Array.isArray(claim) ? claim : typeof claim === 'string' ? claim.split(/[,\s]+/) : [];
-  const groups = new Set(names.filter((name) => typeof name === 'string').map(groupKey));
-  if (groups.has(groupKey(settings.adminGroup || 'admin'))) return 'ADMIN';
+  const groups = new Set(names.filter((name) => typeof name === 'string').map(groupKey).filter((key) => key !== ''));
+  if (groups.has(groupKey(settings.adminGroup))) return 'ADMIN';
   if (groups.has(groupKey(settings.userGroup || 'user'))) return 'USER';
   return null;
 }

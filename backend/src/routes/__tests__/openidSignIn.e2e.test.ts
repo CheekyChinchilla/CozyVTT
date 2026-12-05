@@ -361,6 +361,15 @@ describe('roles and permissions', () => {
     expect(await role(undefined)).toBe('ADMIN');
   });
 
+  it('make nobody an administrator while the administrators\' group is empty', async () => {
+    await set({ groupsClaim: 'groups' });
+    const person = { sub: 'rook', email: 'rook@test.invalid', email_verified: true };
+    expect((await signIn({ ...person, groups: ['admin'] })).to).toBe(refused('no_group'));
+    const role = async (groups: unknown) => (await (await signIn({ ...person, groups })).agent.get('/api/auth/me')).body.user.platformRole;
+    expect(await role(['admin', 'user'])).toBe('USER');
+    expect(await role(['/admin', 'User'])).toBe('USER');
+  });
+
   it('never take the role from the only administrator', async () => {
     const others = await db.user.findMany({ where: { platformRole: 'ADMIN' }, select: { id: true } });
     // One still waiting for approval could not run the instance.

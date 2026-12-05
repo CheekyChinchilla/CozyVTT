@@ -43,7 +43,7 @@ With both off, only people already connected can sign in through the provider.
 
 You can leave this alone and choose administrators and permissions in CozyVTT. If your provider already sorts people into groups, open **Use groups from your provider**.
 
-Set **Name of the groups list** to the provider's groups claim, usually `groups`, to take roles from it at every sign-in. **Administrators' group** makes an administrator and **Users' group** a user; someone in neither is refused. If the provider needs a scope for the claim, give the scope the claim's name. Names match exactly, ignoring case, and Keycloak's `/cozy-admin` counts as `cozy-admin`. CozyVTT never takes the role from its only administrator.
+Set **Name of the groups list** to the provider's groups claim, usually `groups`, to take roles from it at every sign-in. **Administrators' group** makes an administrator and **Users' group** (`user` when left empty) a user; someone in neither is refused. With **Administrators' group** empty, groups make nobody an administrator. If the provider needs a scope for the claim, give the scope the claim's name. Names match exactly, ignoring case, and Keycloak's `/cozy-admin` counts as `cozy-admin`. CozyVTT never takes the role from its only administrator.
 
 Set **Name of the permissions list** to take account permissions from a claim holding an object such as `{ "apiKeys": true, "globalAssets": false, "templateEditor": false }`. A permission it leaves out stays as it is. Administrators do not need the claim; anyone else without it is refused.
 

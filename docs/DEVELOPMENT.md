@@ -122,7 +122,7 @@ Copy `backend/.env.example` to `backend/.env` and fill in the values.
 | `OIDC_CLIENT_ID` | No | — | The client ID the provider issued |
 | `OIDC_CLIENT_SECRET` | No | — | The client secret; set here, it is never in the database |
 | `OIDC_GROUPS_CLAIM` | No | — | The claim holding a person's groups, which then decide their role |
-| `OIDC_ADMIN_GROUP` | No | — | The group that makes an administrator (`admin` when not set) |
+| `OIDC_ADMIN_GROUP` | No | — | The group that makes an administrator; when not set, groups make nobody an administrator |
 | `OIDC_USER_GROUP` | No | — | The group that makes a user (`user` when not set) |
 | `OIDC_PERMISSIONS_CLAIM` | No | — | The claim holding a permissions object for accounts that are not administrators |
 | `OIDC_MATCH_BY` | No | — | `email` links an existing account by its verified email address; `none` links none |
