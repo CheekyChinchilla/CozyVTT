@@ -296,8 +296,8 @@ no recipient. A personal upload
 that only one campaign uses or shares, a campaign they were in, becomes that
 campaign's.
 Every sign-in of the account ends, on every device, and any open game connection
-of the account is dropped. The instance's only admin is
-refused with `409` until another user has been promoted to admin, and so is
+of the account is dropped. The instance's only approved admin is
+refused with `409` until another approved user has been promoted to admin, and so is
 anyone who sits as GM of a campaign, whether or not they own it, or owns one
 with nobody in the GM seat, until they hand the seat on or delete it.
 
@@ -1701,8 +1701,8 @@ and `bio`; an admin may change anyone's, and only an admin may set
 `platformRole`, `globalAssetManager` and `templateEditor` (403 otherwise).
 Changing `platformRole` signs the user out everywhere, because the role is
 carried in the session; it is written to the admins' activity log, and a user
-made an admin has 7 days to set up two-factor authentication. Setting it to `USER` for the instance's only admin is
-refused with `409`. There is no approval field to set here.
+made an admin has 7 days to set up two-factor authentication. Setting it to `USER` for the instance's only approved admin is
+refused with `409` (an admin waiting for approval does not count). There is no approval field to set here.
 
 `displayName` is cleaned as registration cleans it (invisible characters, angle
 brackets and surrounding spaces removed, Unicode NFC) and must then be 1 to 50
@@ -1759,7 +1759,7 @@ change their own password with `POST /api/auth/change-password`, which asks for 
 
 Delete a user account. Their memberships, characters, notes and dice macros go with it, and so do their avatar and the personal uploads nothing names and no campaign shares (removed just after the answer is sent); their chat messages, dice rolls, drawings on maps, other uploads, published character templates, token templates and creatures stay with no owner, and whispers sent to them stay with their senders. A personal upload that only one campaign uses or shares, a campaign they were in, becomes that campaign's. A campaign they own passes to its sitting GM.
 
-**409** while they sit in the GM seat of any campaign, whether or not they own it, or own a campaign whose GM seat is empty. The body lists each such campaign and its other members, so the admin can hand the GM seat over (`PUT /api/campaigns/:id/gm`, which an admin may call for any campaign) or delete the campaign, then try again. The instance's only admin is refused with `409` too, with no list:
+**409** while they sit in the GM seat of any campaign, whether or not they own it, or own a campaign whose GM seat is empty. The body lists each such campaign and its other members, so the admin can hand the GM seat over (`PUT /api/campaigns/:id/gm`, which an admin may call for any campaign) or delete the campaign, then try again. The instance's only approved admin is refused with `409` too, with no list:
 
 ```json
 {

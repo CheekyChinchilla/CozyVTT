@@ -149,6 +149,8 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **On a touch screen, the choices offered when a character changed while you were editing it are big enough for a finger.** See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
 
+- **An instance always keeps an administrator who can sign in.** An administrator waiting for approval does not count, so the last approved administrator can give up the role or delete their account only once another administrator is approved. See [Per-User Permissions](docs/DEPLOYMENT.md#per-user-permissions).
+
 - **An administrator without two-factor authentication can sign in and open CozyVTT while the database briefly cannot be read.** Both answered with an error. The reminder to turn on two-factor shows again once the database answers.
 
 ### Security

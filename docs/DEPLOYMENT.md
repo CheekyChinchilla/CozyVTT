@@ -1232,7 +1232,7 @@ Grant the first two sparingly: both write content visible to every user on the i
 
 The **USER** / **ADMIN** pill beside a name changes that person's role, and it asks first: making someone an administrator spells out what that gives them, and taking it away says they lose the Admin Panel. Nothing changes until you confirm.
 
-An instance always keeps at least one admin. While you are the only one, you cannot remove your own admin role or delete your own account; promote another user to **Admin** first. Nothing else can make someone an admin once setup has run, so this is what stops an instance ending up with nobody able to manage it.
+An instance always keeps at least one admin who can sign in. While you are the only one, you cannot remove your own admin role or delete your own account; promote another user to **Admin** first. An admin still waiting for approval does not count until you approve them, since they cannot sign in. Once setup has run, only an admin can make someone an admin, or your identity provider's groups where an administrators' group is set (see [Roles and permissions](OPENID_CONNECT.md#roles-and-permissions)), so this is what stops an instance ending up with nobody able to manage it.
 
 ---
 

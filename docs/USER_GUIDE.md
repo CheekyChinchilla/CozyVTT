@@ -1249,7 +1249,7 @@ Every other browser or device signed in to the account is signed out at the same
 
 > **If you run a campaign,** whether you created it or were handed the GM seat, hand the seat to someone else in the campaign's settings, or delete the campaign, before you delete your account; until then the deletion is refused and tells you which campaigns are in the way. A campaign you created but someone else now runs as GM passes to them automatically.
 
-If you are the instance's only admin, the deletion is refused with a message saying so: an instance must always have an admin. Promote another user to admin from the Admin Panel first, then delete your account.
+If you are the instance's only admin, the deletion is refused with a message saying so: an instance must always have an admin. Promote another user to admin from the Admin Panel first, then delete your account. An admin still waiting for approval does not count until they are approved.
 
 ### I forgot my password
 
