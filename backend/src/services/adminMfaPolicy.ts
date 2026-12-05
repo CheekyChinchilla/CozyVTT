@@ -162,16 +162,17 @@ export async function adminMfaDeadline(user: {
 /**
  * Whether this account's deadline has passed, so that it may do nothing but
  * set MFA up: the question the REST gate (middleware/adminMfa) and the live
- * connection (websocket/auth) both ask. When the policy cannot be read the
- * answer is no, so a transient database error never locks every
- * administrator out.
+ * connection (websocket/auth) both ask. When the policy cannot be read (its
+ * start, the account's restarts, or the sign-in settings and account that
+ * say whether the provider asks instead) the answer is no, so a transient
+ * database error never locks every administrator out.
  */
 export async function pastAdminMfaDeadline(user: Parameters<typeof adminMfaDeadline>[0]): Promise<boolean> {
   let deadline: Date | null;
   try {
     deadline = await adminMfaDeadline(user);
   } catch (error) {
-    logger.error('Error reading the administrator two-factor policy start', { err: error });
+    logger.error('Error reading the administrator two-factor policy', { err: error });
     return false;
   }
   return deadline !== null && deadline.getTime() <= Date.now();
