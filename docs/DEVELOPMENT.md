@@ -41,6 +41,7 @@ cozyvtt/
 │   ├── src/
 │   │   ├── config/        Configuration loading and validation
 │   │   ├── game-systems/  GameSystem, the built-in systems by their stored values, and the registry of what the server knows of each system
+│   │   ├── legacy/        The one place the values older versions stored are read
 │   │   ├── middleware/     Auth and role guards, the sign-in and other limiters, upload checks
 │   │   ├── routes/        Express route handlers
 │   │   ├── scripts/       Scripts run by hand: data migrations, checks, the SRD creature seed
@@ -64,7 +65,8 @@ cozyvtt/
 │   │   │   └── character-sheets/  Game system sheet components
 │   │   ├── constants/     Game system labels, and limits copied from the backend (keepInStep.test.ts compares them)
 │   │   ├── game-systems/  The registry of what the page knows of each game system, and each system's sheets, rolls and creature stat blocks
-│   │   ├── contexts/      React context providers (Auth, WebSocket, Campaign, Layout, Theme, Toast)
+│   │   ├── contexts/      React context providers (Auth, WebSocket, Campaign, Layout, Theme, Toast), and the bridges that keep the theme and the installed game systems in step with who is signed in
+│   │   ├── legacy/        The backend's file of the values older versions used, for a character file an older version exported
 │   │   ├── stores/        Zustand stores: live session state, and the Mapmaker's
 │   │   ├── hooks/         Custom React hooks (incl. queries/ for React Query)
 │   │   ├── lib/           React Query client setup

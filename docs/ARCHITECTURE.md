@@ -134,6 +134,9 @@ src/
 ├── routes/            HTTP route handlers
 │   ├── auth.ts        Sign-in, sign-out, registration, password reset and change, MFA,
 │   │                  account deletion
+│   ├── openid.ts      Signing in through an OpenID Connect provider (/api/auth/openid): the
+│   │                  sign-in and its callback, confirming a change, connecting an account
+│   ├── apiKeys.ts     Personal API keys (/api/api-keys): list, make, change, regenerate, revoke
 │   ├── users.ts       A user's profile and preferences (their own, or anyone's for an
 │   │                  admin); the user list, deletion and reset actions are admin only
 │   ├── campaigns.ts   Campaign CRUD + membership
@@ -142,6 +145,8 @@ src/
 │   ├── campaignDocuments.ts Documents shared with a campaign
 │   ├── characters.ts  Character CRUD + assignment
 │   ├── characterTemplates.ts Character templates every user can read and copy
+│   ├── gameSystems.ts The game systems a campaign or character may choose, and an installed
+│   │                  package's definition (/api/game-systems)
 │   ├── maps.ts        Map and token management
 │   ├── creatures.ts   Creature template CRUD, SRD seeding, favorites
 │   ├── tokenTemplates.ts A campaign's token templates (GM only), copied between campaigns
@@ -153,11 +158,15 @@ src/
 │   ├── admin.ts       Admin: stats, health, settings, accounts, activity log, SMTP test,
 │   │                  backups and restore
 │   ├── adminStorage.ts Admin: files in the uploads folder that no asset names
+│   ├── adminSignIn.ts Admin: how people sign in, the OpenID Connect provider's settings and
+│   │                  Autopopulate (/api/admin/sign-in)
 │   └── adminGameSystems.ts Admin: list, preview, import, update, enable, disable and
 │                      remove game system packages (services/installedGameSystems.ts)
 ├── services/          Business logic (called by routes and WebSocket handlers)
 │                      builtInSystems.ts inserts the row of each built-in game system that
-│                      has none, before the server listens
+│                      has none, before the server listens; openid/ talks to the OpenID
+│                      Connect provider and finds or makes the account it signs in;
+│                      confirmIdentity.ts confirms a change with a password or the provider
 ├── validators/        Zod validation schemas (one per domain, incl. game-systems/)
 ├── websocket/
 │   ├── index.ts       initializeWebSocket: the Socket.io server, the Express session
@@ -360,6 +369,8 @@ src/
 │   │                  package/ draws the sheet of an installed game system from its definition;
 │   │                  ResourceBar.tsx is the bar of a value spent and regained (Sanity, a package's resource)
 │   ├── common/        Reusable primitives (ToastContainer, ConfirmDialog, EmptyState, etc.)
+│   ├── profile/       The Profile page's sections: API keys, the sign-in provider, and the current
+│   │                  password field, which offers the provider to an account with no password
 │   └── admin/         Parts of the Admin Panel (activity details, deletion blockers, the
 │                      leftover files panel); the tabs themselves are in pages/AdminPage.tsx,
 │                      except GameSystemsTab.tsx, loaded when opened, and its parts in
@@ -371,6 +382,9 @@ src/
 │   ├── liveConnectionCheck.ts  The Admin Panel status card's check of live connections: a connection of its own, made as socket.ts makes one, that joins no campaign, reports WebSocket, polling only or down, and closes
 │   ├── unsavedWork.ts What a lost session does while an editor has unsaved changes
 │   ├── pageLoad.ts    The full page loads the API client sends a page on with (sign in, required pages)
+│   ├── openidErrors.ts  The sentence the sign-in and Profile pages show for each `openid_error` code
+│   ├── identityConfirmed.ts  Tells the tab that asked when another tab has signed in again at the provider
+│   ├── signedOut.ts   Keeps the sign-in page from going straight back to the provider after a sign-out
 │   ├── signInNotice.ts  The reason a sign-in ended, carried to the sign-in page across that load
 │   ├── sessionKeepAlive.ts  Pings the session from the game table and from editors with unsaved changes
 │   ├── drawnPicture.ts  Uploads a picture made in CozyVTT into the campaign's library, tagged cozyvtt-drawn-map, or writes it over the drawn picture it replaces
@@ -910,7 +924,7 @@ A script or another tool can call the REST API with a personal API key, sent as 
 - **Settings.** The `SignInSettings` row with any environment variable laid over it (`services/signInSettings.ts`). Kept apart from `SystemSettings`, whose whole row an API key with the Settings permission may read. A password always works while the provider's settings are incomplete. A provider address must be `http://` or `https://`, and in production `https://` unless its host is loopback, private or a name without a dot, the authorization endpoint unless loopback (`addressRefusal` in `utils/providerAddress.ts`, with `OPENED_BY`): the validator holds saved and pinned values to it, and `endpoints()` in `services/openid/provider.ts` refuses any that reach it anyway, discovered ones included. Autopopulate (`POST /api/admin/sign-in/discover`) has its own limiter, 20 in 15 minutes per administrator.
 - **The flow.** State, nonce and PKCE verifier travel in an encrypted cookie (`utils/sealed.ts`), so nothing is kept on the server and any replica can finish a sign-in. `services/openid/provider.ts` exchanges the code, sending the client secret by HTTP Basic unless the discovery document's `token_endpoint_auth_methods_supported` lists `client_secret_post` without `client_secret_basic` (`clientAuthMethod`; the document is asked for this even when every endpoint is set by hand, and an issuer URL that gives none is not asked again for ten minutes), and checks the ID token with `jose`; its signing keys are read again when needed.
 - **Accounts.** `services/openid/account.ts` finds an account by `User.oidcIssuer` and `User.oidcSubject`, links one by verified email (never an administrator's), or makes one for a verified address (or its owner connects it, `POST /api/auth/openid/connect`), and brings its role and permissions in step. `User.passwordHash` is null for an account only the provider signs in.
-- **Confirming a change.** `services/confirmIdentity.ts` is what every route that asks for the current password calls. For an account without one it takes a fresh sign-in at the provider, once, within five minutes.
+- **Confirming a change.** `services/confirmIdentity.ts` is what every route that asks for the current password calls, except the password change, which answers 400 `No Password` to an account without one. For an account without one it takes a fresh sign-in at the provider, once, within five minutes.
 
 ### Role-Based Authorization
 
