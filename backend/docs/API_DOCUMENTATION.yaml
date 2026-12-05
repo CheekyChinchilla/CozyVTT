@@ -17517,7 +17517,8 @@ components:
             Machine-readable code, sent only where a client has to act on it:
             PASSWORD_CHANGE_REQUIRED, MFA_ENROLMENT_REQUIRED, SIGN_IN_EXPIRED,
             CHARACTER_CHANGED, TEMPLATE_CHANGED, ASSET_IN_USE,
-            UVTT_IMPORT_NEEDS_CONFIRMATION, CONFIRM_WITH_PROVIDER, MFA_PENDING.
+            UVTT_IMPORT_NEEDS_CONFIRMATION, CONFIRM_WITH_PROVIDER, MFA_PENDING,
+            GAME_SYSTEM_CHANGED.
         validationErrors:
           type: array
           description: Per-field problems with a character sheet or template.
