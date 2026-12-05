@@ -186,6 +186,7 @@ export default function SignInPanel() {
                 <>
                   {text('adminGroup', 'Administrators\' group', 'Everyone in this group is an administrator of CozyVTT. Left empty, groups make nobody an administrator.')}
                   {text('userGroup', 'Users\' group', 'Everyone in this group can sign in as an ordinary user.', 'user')}
+                  <p className="text-xs text-warm-gray">At each sign-in the groups decide the role again, replacing one set by hand in Users.</p>
                 </>
               )}
               {text('permissionsClaim', 'Name of the permissions list', 'Only if you have set up your provider to say who may use API keys, manage global assets and edit templates (a "permissions claim"). Once set, anyone it says nothing about cannot sign in, except administrators.')}

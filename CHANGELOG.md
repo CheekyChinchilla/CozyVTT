@@ -49,13 +49,13 @@ You should see `Migrations completed successfully`. If the backend keeps restart
 
 **A database server of your own needs PostgreSQL 13 or newer.** The bundled one is 15, so this matters only where `DATABASE_URL` points at another server. On an older one the backend stops before the migration, changes nothing, and its log says `CozyVTT needs PostgreSQL 13 or newer`. See [Requirements](docs/DEPLOYMENT.md#requirements).
 
-`.env` needs no change, and there is no manual step. New optional settings there, all for signing in through an identity provider, are listed in `.env.example`. The backend and frontend containers are rebuilt with the new code. `docker-compose.yml` passes the new settings on, so `git pull` may stop if you edited that file; keep your changes in `docker-compose.override.yml`. `nginx/nginx.conf` does not change, and a proxy of your own in place of the bundled nginx needs nothing new.
+`.env` needs no change, and there is no manual step. New optional settings there, all for signing in through an identity provider, are listed in `.env.example`. The backend and frontend containers are rebuilt with the new code. `docker-compose.yml` changes: it passes the new settings on to the backend, in 20 new lines after `APP_URL`. If you have edited `docker-compose.yml`, `git pull` stops at it. Set your edits aside and bring them back with `git stash`, `git pull origin main` and `git stash pop`, as described in [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml). If `git stash pop` reports a conflict there, because you changed the lines around `APP_URL` too, keep both your lines and the new ones: remove only the `<<<<<<< Updated upstream`, `=======` and `>>>>>>> Stashed changes` lines, then run `git reset` and `git stash drop` as the guide says. To keep this from happening again, move your changes into `docker-compose.override.yml` ([how](docs/DEPLOYMENT.md#optional-avoid-the-conflicts-entirely-advanced)). `nginx/nginx.conf` does not change, and a proxy of your own in place of the bundled nginx needs nothing new.
 
 Coming from 1.6.0 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
 An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all three migrations. That command makes no check of the PostgreSQL version, so check it beforehand: on the database's machine, `sudo -u postgres psql -c 'SHOW server_version;'` prints it.
 
-**Going back to 1.7.0** has two ways, both in [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from), since 1.7.0 cannot read the changed database. Restoring the backup from step 1 always works, and takes back everything done since the upgrade. The script in [Putting the game systems back as 1.7.0 keeps them](docs/DEPLOYMENT.md#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional) keeps the play since, and needs every game system package you imported removed first. Restoring the backup takes the API keys table away with the rest; the script leaves it in place, unused by 1.7.0. Going back never undoes a removal: a character a removed package was on stays a Flexible sheet, and only a backup from before the removal has it as it was.
+**Going back to 1.7.0** has two ways, both in [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from), since 1.7.0 cannot read the changed database. Restoring the backup from step 1 always works, and takes back everything done since the upgrade. The script in [Putting the game systems back as 1.7.0 keeps them](docs/DEPLOYMENT.md#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional) keeps the play since, and needs every game system package you imported removed first. Restoring the backup takes the API keys table and the sign-in settings away with the rest; the script leaves both in place, unused by 1.7.0. After the script, an account that signs in only through your identity provider cannot sign in on 1.7.0 until it is given a password; [that section](docs/DEPLOYMENT.md#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional) says how, and what to do first if you are such an administrator. Going back never undoes a removal: a character a removed package was on stays a Flexible sheet, and only a backup from before the removal has it as it was.
 
 #### What you will notice
 
@@ -83,7 +83,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **A script or another tool can use CozyVTT as you with a personal API key.** Keys are off until an administrator turns on **Allow API Keys** in **Settings**. Then **API Keys**, under **Security** in **Profile**, makes keys, each limited to the areas you choose and asking for your password. See [API keys](docs/USER_GUIDE.md#api-keys).
 
-- **People can sign in through your own identity provider.** Set up any OpenID Connect provider under **Sign-in** in **Settings**, beside passwords or instead of them. It can decide who is an administrator. See [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md).
+- **People can sign in through your own identity provider.** Set up an OpenID Connect provider under **Sign-in** in **Settings**, beside passwords or instead of them. It can decide who is an administrator. See [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md).
 
 ### Changed
 
@@ -148,6 +148,8 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 - **A screen reader reads the Temp HP box in Edit Token as "Temp HP (temporary hit points)".** The box had no name.
 
 - **On a touch screen, the choices offered when a character changed while you were editing it are big enough for a finger.** See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
+- **An instance always keeps an administrator who can sign in.** An administrator waiting for approval does not count, so the last approved administrator can give up the role or delete their account only once another administrator is approved. See [Per-User Permissions](docs/DEPLOYMENT.md#per-user-permissions).
 
 - **An administrator without two-factor authentication can sign in and open CozyVTT while the database briefly cannot be read.** Both answered with an error. The reminder to turn on two-factor shows again once the database answers.
 

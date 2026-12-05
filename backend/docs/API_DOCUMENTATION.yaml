@@ -12845,12 +12845,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AdminSignIn'
-        '400':
-          description: A value is not valid, or an environment variable sets it.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '500':
+          description: The settings could not be read ("Failed to read the sign-in settings").
     put:
       tags: [Admin]
       summary: Change how people sign in
@@ -12858,7 +12858,11 @@ paths:
       security:
         - cookieAuth: []
       description: >-
-        Changes the fields sent, which needs `currentPassword`. `clientSecret` is stored encrypted and never answered.
+        Changes the fields sent. A field sent with the value it already has (`clientSecret` aside) is no change, and a save with no change needs no password;
+        any other needs `currentPassword` (400 "Enter your current password to change how people sign in" when missing, 401 "Current password is incorrect" when wrong),
+        or, for an administrator with no password, a sign-in again at the provider first (`GET /api/auth/openid/confirm`; until then 401 with `code: "CONFIRM_WITH_PROVIDER"`).
+        A field an environment variable sets is refused with 400 "<field>: is set by an environment variable".
+        `clientSecret` is stored encrypted and never answered.
         A provider address that is not an `http://` or `https://` address, or holds a user name or password, is refused with `400` "<field>: must be an http:// or https:// address".
         In production a provider address (`issuerUrl`, `tokenEndpoint`, `userinfoEndpoint`, `jwksUri`) that is plain `http://`
         is refused with `400` unless its host is a loopback address, `localhost`, a private address (10/8, 172.16/12, 192.168/16, fc00::/7)
@@ -12890,7 +12894,12 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: The change could leave nobody able to sign in.
+          description: >-
+            The change could leave nobody able to sign in: "Set up the OpenID Connect provider before turning off password sign-in.",
+            "Change the OpenID Connect provider while password sign-in is on, so there is a way in if the provider stops working.", or
+            "Sign out and in again through the OpenID Connect provider, so you know it works, before turning off password sign-in."
+        '429':
+          description: Over 10 wrong passwords in 15 minutes, counted with the other routes that check the current password.
 
   /api/admin/sign-in/discover:
     post:

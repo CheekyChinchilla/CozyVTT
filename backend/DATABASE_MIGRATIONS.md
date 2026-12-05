@@ -383,6 +383,35 @@ about; the list is not exhaustive.
   `src/__tests__/migrationsMatchSchema.test.ts` has Prisma compare the
   migrations with `schema.prisma`.
 
+- `20261203190000_add_openid_sign_in` - Signing in through an OpenID
+  Connect provider. A new table, `SignInSettings` (one row, `id` 1, every
+  column but `updatedAt` with a default; Prisma writes the row the first
+  time the settings are read), two nullable text columns, `User.oidcIssuer`
+  and `User.oidcSubject`, with a unique index on the pair (PostgreSQL lets
+  any number of rows hold two NULLs, so existing accounts are fine), and
+  `User.passwordHash` made nullable: an account the provider alone signs in
+  has none. Purely additive: no row is changed, and dropping a `NOT NULL`
+  changes the catalogue alone. Its statements are in one `DO` block, so a
+  failure of any of them leaves none applied, and the recovery is the one
+  under
+  [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data).
+  **Going back.** Restoring the backup taken before the upgrade replaces
+  the whole schema, so the table and columns go with it. The reverse script
+  of `20261113200959_add_installed_game_systems` leaves the table, the
+  columns and this migration's record in place, and the version before
+  starts on it: its `migrate deploy` reports nothing to apply. No reverse
+  script is needed for this migration. Prisma 7's client, which 1.7.0 uses,
+  reads a NULL `passwordHash` without an error, and 1.7.0 reads the column
+  only to check a password, where Argon2 refuses a NULL and the check answers
+  false, so a password sign-in for such an account is refused as a wrong
+  password (401). Every other read of the account works as before, an open
+  session included, and a password given to it on 1.7.0 (a reset link or a
+  temporary password) signs it in. Checked against 1.7.0 with such a database. A later upgrade finds this migration
+  recorded and leaves the NULLs as they are.
+  `src/__tests__/migrationsMatchSchema.test.ts` has Prisma compare the
+  migrations with `schema.prisma`, and
+  `src/__tests__/migrationsUndoneAsWhole.test.ts` checks the file's shape.
+
 ## Data migrations (one-off scripts)
 
 Some changes move data around inside the JSON columns rather than altering the
@@ -586,7 +615,8 @@ npx prisma migrate deploy
 The migration then runs again from its beginning. This is the recovery for
 1.7.0's migration, named above, and for any other that failed with nothing
 changed, `20261113200959_add_installed_game_systems` and
-`20261117065317_add_api_keys` among them: put the name
+`20261117065317_add_api_keys` and `20261203190000_add_openid_sign_in`
+among them: put the name
 the log gives in the command. If it fails a second time, take the last lines of
 `docker compose logs backend` and the output of `migrate status`, run the same
 way as the `resolve` command above, and open an issue with both. If you have to

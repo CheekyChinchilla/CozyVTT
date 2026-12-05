@@ -951,12 +951,15 @@ unnecessary; `adminMfa.ts` does it only for administrators.
 
 ### The instance keeps an admin
 
-`isOnlyAdmin(userId)` (`services/platformAdmins.ts`) counts the admins other
-than that user. `DELETE /api/auth/account` refuses an admin for whom it is true,
-and `PUT /api/users/:id` refuses setting `platformRole` to `USER` on such an
-admin, both with `409` and a message to promote someone first. Nothing else
-grants `ADMIN` once setup has run (the first-user rule needs an empty
-instance), so an instance that lost its last admin could not get one back.
+`isOnlyAdmin(userId)` (`services/platformAdmins.ts`) counts the approved admins
+other than that user: an admin still waiting for approval cannot sign in, and
+nobody would be left to approve them. `DELETE /api/auth/account` refuses an
+admin for whom it is true, and `PUT /api/users/:id` refuses setting
+`platformRole` to `USER` on such an admin, both with `409` and a message to
+promote someone first. Once setup has run, only another admin, or the
+provider's groups when an administrators' group is named (below), grant
+`ADMIN` (the first-user rule needs an empty instance), so an instance that
+lost its last admin could not get one back.
 `DELETE /api/users/:id` asks it too: the admin calling it is normally the
 admin who remains, but not when that admin is being demoted at the same
 moment.
@@ -969,6 +972,9 @@ can be handed on first. A campaign the account owns while someone else is its
 GM passes to that GM, and the documents the account shared into a campaign
 stay shared, the share passing to the campaign's GM, or to its owner when the
 seat is empty.
+
+A sign-in through the provider whose groups no longer give `ADMIN` asks it
+too, and keeps the role of the last approved admin (below).
 
 Each of the three asks inside the serializable transaction that makes its
 write (`inSerializableTransaction`, `utils/serializable.ts`; the account
@@ -984,6 +990,43 @@ request sets `platformRole` to `USER`, and decides there whether it takes the
 admin role away. The read the route makes first can be behind a promotion that
 landed since, and a demotion judged from it would skip the check, the sign-out
 and the activity log line. Its logging compares against the row as written.
+
+### Signing in through the provider: the admin routes and roles from groups
+
+The sign-in settings are admin-only: `GET /api/admin/sign-in`,
+`PUT /api/admin/sign-in` and `POST /api/admin/sign-in/discover`
+(`routes/adminSignIn.ts`) sit behind `requireAuth` and `requireAdmin` on the
+router, and no API key reaches them (`/api/admin/sign-in/**` is excluded in
+`services/apiKeyPermissions.ts`). A save that changes anything asks for the
+admin's current password, or a fresh sign-in at the provider for an admin
+with none (`services/confirmIdentity.ts`), and refuses with `409` a change
+that could leave nobody able to sign in: turning password sign-in off before
+this admin has signed in through the provider since the settings last changed,
+or changing the provider while password sign-in is off. A field an `OIDC_*`
+variable sets answers `400`. `discover` stores nothing, and has its own
+limiter of 20 per admin in 15 minutes.
+
+The routes under `/api/auth/openid` are for anyone: the route itself answers what the sign-in page offers, `login` and `callback`
+sign a person in, `connect` (signed in, with the current password) links the
+caller's own account, and `confirm` (signed in) sends the caller to the
+provider to confirm their next change. The callback checks that the session
+that finishes a connect or a confirm is the one that started it.
+
+Roles from groups (`roleFromGroups` in `services/openid/account.ts`): with a
+groups claim set, every sign-in through the provider sets the account's
+`platformRole` from it, replacing a role set by hand in **Users**. Only the
+named administrators' group gives `ADMIN`; with none named, groups give no one
+`ADMIN`. The users' group (`user` when empty) gives `USER`, and someone in
+neither is refused. A demotion keeps the role of the last approved admin
+(`isOnlyAdmin`, in the same serializable transaction). A promotion starts the
+admin two-factor grace period (`restartAdminMfaGrace`), and any change of role
+ends the account's other sign-ins and sockets, as `PUT /api/users/:id` does.
+With a permissions claim set, a non-admin's `apiKeysEnabled`,
+`globalAssetManager` and `templateEditor` follow the claim at each sign-in,
+and a non-admin without the claim is refused.
+
+An account found by its verified email is never an admin's: that sign-in is
+refused, and the admin connects from Profile.
 
 ### What a session alone cannot change
 

@@ -90,6 +90,8 @@ When the second limit locks an account, the Admin Panel's **Activity** tab gets 
 
 **Forgot your password?** If your instance has email configured, use the **Forgot password?** link on the sign-in page; it opens a page headed **Forgot your password?**. Otherwise contact your platform administrator, who can email you a reset link or generate a temporary password from the Admin Panel. On an instance that cannot send email, the page the link opens says "Password reset by email is not available" and offers no form. If the page says "Your request could not be completed, so no email was sent", try again in a few minutes. Only the newest link works: asking for another one cancels the one before, and each link can be used once. Asking again within five minutes sends nothing new, and the link you already have keeps working; if it has not arrived after five minutes, ask again.
 
+**Signing in through your identity provider.** If your administrator has set one up, the sign-in page has a button saying **Sign in with your provider** or words your administrator chose. It takes you to the provider's own sign-in page and back, signed in. Your administrator may have set the sign-in page to go straight to the provider; add `?autoLaunch=0` to its address to see CozyVTT's page anyway. If the provider does not let you in, the sign-in page says why in one sentence, such as "Your sign-in provider is not connected to an account here."; [Your Sign-in Provider](#your-sign-in-provider) explains connecting an account you already have. **Sign Out** in CozyVTT does not sign you out at the provider, so on a shared computer sign out there too, or the next person to press the button signs in as you. For administrators, [Signing In Through an Identity Provider](OPENID_CONNECT.md) explains the setup.
+
 **First time signing in?** An account someone else created for you always ends its first sign-in with you choosing your own password. Until you do, the temporary password you were given won't open anything else — so nobody, including the admin who created the account, keeps a way in.
 
 ---
@@ -1127,6 +1129,24 @@ You'll also receive 10 **backup codes** when you set up MFA: store these somewhe
 
 **API Keys** sits in the **Security** section of this page, under **Two-Factor Authentication**, once keys are allowed on the server and for your account (an administrator's account always is); reload the page if an administrator has just allowed them. See [API keys](#api-keys) for what a key can do and how to make one.
 
+### Your Sign-in Provider
+
+Where your administrator has set up an identity provider, the **Security** section of this page has **Sign-in provider**, for an account that has a password. Connecting your account lets the provider sign you in; your password keeps working as well.
+
+1. Enter your password in **Current Password** under **Sign-in provider**, and press **Connect**.
+2. Sign in at the provider, in the same tab. CozyVTT asks the provider to have you sign in even if you already are, so it is sure who is connecting.
+3. You come back to your Profile, where **Sign-in provider** says "Connected. You can sign in with it or with your password."
+
+**Connect a different account** does the same with another account at the provider, replacing the first. If the page says "That account at your sign-in provider already signs in to another account here.", that provider account is connected to someone else's account here; ask your administrator. Disconnecting is not possible yet; an administrator can delete the account.
+
+**An account with no password.** An account your provider made at your first sign-in, or one linked to the provider by your email address, has no password: the provider alone signs it in, so **Sign-in provider** and **Change Password** are not shown. Where CozyVTT asks for your current password, such as when making an API key, changing your email address, setting up or turning off two-factor authentication, or deleting your account, it shows **Sign in again to confirm it is you** instead:
+
+1. Click **Sign in again to confirm it is you**. It opens the provider in a new tab, and the form you were filling in stays as it was in the first tab.
+2. Sign in at the provider. The new tab then says **Confirmed**, "Close this tab and go on where you were.", and closes by itself where the browser allows it.
+3. Back in the first tab, the link has "Confirmed for one change in the next five minutes." under it. Finish the form within five minutes.
+
+If the new tab says **Not Confirmed**, the provider did not confirm it was you, and the sentence under it says what to do. A provider that cannot ask you to sign in again cannot confirm a change; an administrator can then give your account a password.
+
 ### Themes & Fonts
 
 From the **Appearance** section of your profile, pick the color theme and font *you* want to see across the app:
@@ -1140,6 +1160,8 @@ Your choice is saved to your account and applies immediately. While you drag one
 ### Signing Out
 
 Click **Sign Out** in the Danger Zone section, or **Logout** at the top of the dashboard, to log out.
+
+If you signed in through an identity provider, this signs you out of CozyVTT only; sign out at the provider too on a shared computer.
 
 ---
 
@@ -1227,7 +1249,7 @@ Every other browser or device signed in to the account is signed out at the same
 
 > **If you run a campaign,** whether you created it or were handed the GM seat, hand the seat to someone else in the campaign's settings, or delete the campaign, before you delete your account; until then the deletion is refused and tells you which campaigns are in the way. A campaign you created but someone else now runs as GM passes to them automatically.
 
-If you are the instance's only admin, the deletion is refused with a message saying so: an instance must always have an admin. Promote another user to admin from the Admin Panel first, then delete your account.
+If you are the instance's only admin, the deletion is refused with a message saying so: an instance must always have an admin. Promote another user to admin from the Admin Panel first, then delete your account. An admin still waiting for approval does not count until they are approved.
 
 ### I forgot my password
 

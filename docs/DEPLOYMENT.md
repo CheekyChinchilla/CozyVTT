@@ -1175,6 +1175,8 @@ The rest of what the backend reads from its environment. Every one is optional; 
 | `BACKUP_DIR` | `backups` | Where the Admin Panel writes backups (see [File Storage](#file-storage)) | No: change the backups volume instead |
 | `INSTANCE_NAME` | none | The name emails use while the **Instance Name** in **Admin → Settings** is empty or still CozyVTT | No |
 | `FRONTEND_URL` | none | An older name for `APP_URL`, read only when `APP_URL` is not set | No: the compose file always sets `APP_URL` |
+| `ALLOW_PASSWORD_AUTHENTICATION` and the eighteen `OIDC_*` settings | none: the Admin Panel decides | Signing in through an identity provider. Each one set overrides its field under **Admin → Settings → Sign-in**; [Settings in the environment](OPENID_CONNECT.md#settings-in-the-environment) lists them | Yes |
+| `NODE_EXTRA_CA_CERTS` | none | A certificate authority of your own for the backend to trust, for an identity provider whose certificate it signed | No: [set it in `docker-compose.override.yml`](OPENID_CONNECT.md#a-provider-whose-certificate-your-own-authority-signed-optional) |
 
 The instance's name is not an environment setting: set it in the setup wizard or in **Admin → Settings → Instance Name**. It is the browser tab's title and is used in every email the instance sends.
 
@@ -1230,7 +1232,7 @@ Grant the first two sparingly: both write content visible to every user on the i
 
 The **USER** / **ADMIN** pill beside a name changes that person's role, and it asks first: making someone an administrator spells out what that gives them, and taking it away says they lose the Admin Panel. Nothing changes until you confirm.
 
-An instance always keeps at least one admin. While you are the only one, you cannot remove your own admin role or delete your own account; promote another user to **Admin** first. Nothing else can make someone an admin once setup has run, so this is what stops an instance ending up with nobody able to manage it.
+An instance always keeps at least one admin who can sign in. While you are the only one, you cannot remove your own admin role or delete your own account; promote another user to **Admin** first. An admin still waiting for approval does not count until you approve them, since they cannot sign in. Once setup has run, only an admin can make someone an admin, or your identity provider's groups where an administrators' group is set (see [Roles and permissions](OPENID_CONNECT.md#roles-and-permissions)), so this is what stops an instance ending up with nobody able to manage it.
 
 ---
 
@@ -1688,14 +1690,14 @@ docker compose logs backend | grep -B2 -A8 "Database error"
 
 Every failed start also says which migration failed, on a line such as `The migration that failed is 20261113200959_add_installed_game_systems.` under `Migration failed`; that is the name to use below. (The `migrate status` command the log suggests lists only the migrations that have not run yet, not the one that failed.) The search should show the migration's name, a line starting `Database error code:` and, under `Database error:`, the database's own message, such as `could not extend file` or `No space left on device` for a full disk. If the command prints nothing, either the migration was cut short by a stop or a power cut and there is no cause to remove, or the backend has restarted so often that the first failure is no longer in the log.
 
-Each migration runs as a single step that is undone as a whole when any part of it fails, so your data is as it was before that migration. 1.8.0 has two, run one after the other: `20261113200959_add_installed_game_systems`, which gives the game systems a table of their own, then `20261117065317_add_api_keys`, which adds the API keys. Each is undone on its own: if the second fails, the first stays done, and the log names the second. The database keeps a note of the migration that did not finish, though, and while the note is there every start stops at it with `Migration failed`. Do not reset or delete anything. If the message names a cause, remove it first, or the migration fails the same way again (see the causes below). Then clear the note, naming the migration the log names, and start again, which runs the migration from its beginning:
+Each migration runs as a single step that is undone as a whole when any part of it fails, so your data is as it was before that migration. 1.8.0 has three, run one after the other: `20261113200959_add_installed_game_systems`, which gives the game systems a table of their own, then `20261117065317_add_api_keys`, which adds the API keys, then `20261203190000_add_openid_sign_in`, which adds the settings for signing in through an identity provider. Each is undone on its own: if the second fails, the first stays done, and the log names the second. The database keeps a note of the migration that did not finish, though, and while the note is there every start stops at it with `Migration failed`. Do not reset or delete anything. If the message names a cause, remove it first, or the migration fails the same way again (see the causes below). Then clear the note, naming the migration the log names, and start again, which runs the migration from its beginning:
 
 ```bash
 docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate resolve --rolled-back 20261113200959_add_installed_game_systems
 docker compose up -d
 ```
 
-The name above is 1.8.0's first migration; put the name from your log in its place if it differs, such as `20261117065317_add_api_keys` for the second. `docker compose run` starts a container of its own for the one command, because `docker compose exec` needs a backend that is running. The first command should say the migration is marked as rolled back, and within a minute or two `docker compose ps` should show the backend as `healthy`. Check the log as in [Updating CozyVTT](#updating-cozyvtt).
+The name above is 1.8.0's first migration; put the name from your log in its place if it differs, such as `20261117065317_add_api_keys` for the second or `20261203190000_add_openid_sign_in` for the third. `docker compose run` starts a container of its own for the one command, because `docker compose exec` needs a backend that is running. The first command should say the migration is marked as rolled back, and within a minute or two `docker compose ps` should show the backend as `healthy`. Check the log as in [Updating CozyVTT](#updating-cozyvtt).
 
 Without Docker, the same two steps from the `backend` folder are:
 
@@ -1737,7 +1739,15 @@ docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "CREATE SCHEMA set
 
 It should print `CREATE SCHEMA` and `ALTER TABLE`. Renaming the table in place is not enough, because its primary key and indexes keep their names, which the migration may need for its own. Then clear the note, naming `20261117065317_add_api_keys`, and start again as above. The program that made the table now finds it as `set_aside."ApiKey"`.
 
-If the migration fails again, take the last lines of the log and open an issue with them. To have a working instance meanwhile, go back to the version you came from, as [Going back to the version you came from](#going-back-to-the-version-you-came-from) describes. When the log names 1.8.0's second migration, the first one has already changed the database, so going back to 1.7.0 means restoring the backup you took before the upgrade, as described there.
+**A table named `SignInSettings` made by another program.** The log names `20261203190000_add_openid_sign_in`, and the database's message is `relation "SignInSettings" already exists`. As with `ApiKey` above, the migration was undone as a whole and the ones before it stay done. Move the other program's table into a schema of its own:
+
+```bash
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "CREATE SCHEMA IF NOT EXISTS set_aside;" -c 'ALTER TABLE "SignInSettings" SET SCHEMA set_aside;'
+```
+
+It should print `CREATE SCHEMA` and `ALTER TABLE`. Then clear the note, naming `20261203190000_add_openid_sign_in`, and start again as above. The program that made the table now finds it as `set_aside."SignInSettings"`.
+
+If the migration fails again, take the last lines of the log and open an issue with them. To have a working instance meanwhile, go back to the version you came from, as [Going back to the version you came from](#going-back-to-the-version-you-came-from) describes. When the log names 1.8.0's second or third migration, the first one has already changed the database, so going back to 1.7.0 means restoring the backup you took before the upgrade, as described there.
 
 If the log says `CozyVTT needs PostgreSQL 13 or newer`, the backend stopped before running any migration, and nothing was changed: upgrade the database server, then start again.
 
@@ -1885,7 +1895,7 @@ Campaign archives and character files go forward only, too. A file exported by a
 
 #### Putting the game systems back as 1.7.0 keeps them, without a restore (optional)
 
-Restoring the backup, above, always works. This way is for an instance that has been played on since the upgrade to 1.8.0 and wants to keep that play. It runs a script that takes back one change to the database, the one that gave the game systems a table of their own, and covers nothing else. 1.8.0's other change to the database, the API keys table with the instance's **Allow API Keys** setting and each account's **API Keys** badge, stays in place; 1.7.0 does not use it, and an upgrade later finds it already there. Every campaign, character, template and creature keeps its game system, and every dice roll made since the upgrade stays with its total.
+Restoring the backup, above, always works. This way is for an instance that has been played on since the upgrade to 1.8.0 and wants to keep that play. It runs a script that takes back one change to the database, the one that gave the game systems a table of their own, and covers nothing else. 1.8.0's two other changes to the database stay in place: the API keys table, with the instance's **Allow API Keys** setting and each account's **API Keys** badge, and the settings for signing in through an identity provider, with each account's link to the provider. 1.7.0 uses neither, and an upgrade later finds both already there. Every campaign, character, template and creature keeps its game system, and every dice roll made since the upgrade stays with its total.
 
 The script needs every game system package you imported to be removed first, from the Admin Panel. If one is still installed it stops and changes nothing. Removing a package that something is on converts it for good: its characters become Flexible sheets and its campaigns have no game system (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide). If you need those characters as they were, restore the backup instead.
 
@@ -1902,7 +1912,16 @@ docker compose up -d --build
 2. The second line runs the script inside the database container. `-U` and `-d` are the database's user and name: put your own in place of `cozyvtt` if you set `DATABASE_USER` or `DATABASE_NAME` in `.env`. Its last line of output should be `COMMIT`. If it prints `ERROR:` instead, nothing was changed: read the reason, and do not go on to the third line.
 3. The last two lines put 1.7.0's files in place and start it. `docker compose ps` should show the backend as `healthy` within a minute or two.
 
-The script works as a single step that is undone as a whole if any part of it fails. Take a backup first all the same (`./backend/scripts/backup.sh`, before the first line). To upgrade again later, run `git checkout main` before `git pull origin main`; the upgrade then runs the first migration again, and leaves the API keys table, which is still there, as it is.
+The script works as a single step that is undone as a whole if any part of it fails. Take a backup first all the same (`./backend/scripts/backup.sh`, before the first line). To upgrade again later, run `git checkout main` before `git pull origin main`; the upgrade then runs the first migration again, and leaves the API keys table and the sign-in settings, which are still there, as they are.
+
+**Accounts that sign in only through your identity provider.** This matters only if anyone has signed in through an identity provider (see [Signing In Through an Identity Provider](OPENID_CONNECT.md)). An account made at its first sign-in through the provider, or linked to it by email, has no password, and 1.7.0 has no button for the provider. On 1.7.0 such an account:
+
+- cannot sign in: a password typed for it is refused with "Invalid email or password", as a wrong one is;
+- stays signed in where it already was, until it signs out or the sign-in ends;
+- shows in the Admin Panel's **Users** tab like any other account, and an administrator can rename or delete it there;
+- can be given a password, after which it signs in with that password: with **Forgot password?** on the sign-in page, if your instance sends email, or by an administrator with the **Pwd** button beside it in **Users**, then **Generate Temporary Password** or **Send Reset Link**.
+
+Accounts that have a password as well sign in with it as before. **If you sign in only through the provider yourself, have another administrator give you a password before you go back**, with the same **Pwd** button in 1.8.0, which cannot reset your own: otherwise, on an instance that sends no email, nobody may be left who can sign in as an administrator. With no other administrator, restore the backup instead, as above. After an upgrade to 1.8.0 again, the provider signs these accounts in as before, and a password given to one in the meantime keeps working beside it.
 
 ### One-off data migration (only if upgrading from before 1.3.0)
 
