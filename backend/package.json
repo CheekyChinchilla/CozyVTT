@@ -82,6 +82,9 @@
     },
     "@prisma/config": {
       "effect": "3.22.1"
+    },
+    "engine.io-client": {
+      "ws": "8.23.1"
     }
   },
   "engines": {
