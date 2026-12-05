@@ -1,7 +1,8 @@
 /**
  * An OpenID Connect provider for the tests: a real HTTP server with a
- * discovery document, keys, a token endpoint that checks the client secret and
- * the PKCE verifier, and userinfo.
+ * discovery document, keys, a token endpoint that checks the client secret
+ * (by HTTP Basic or in the body, or only one of them when told to) and the
+ * PKCE verifier, and userinfo.
  */
 
 import crypto from 'crypto';
@@ -23,6 +24,12 @@ export interface TestProvider {
   scopes?: string[];
   /** Replaces entries of its discovery document, after the right ones are set. */
   discovery?: Record<string, unknown>;
+  /** The client secret its token endpoint expects. */
+  clientSecret: string;
+  /** How its token endpoint requires the client secret: in the Authorization header, in the body, or either when undefined. */
+  tokenAuth?: 'basic' | 'post';
+  /** How the last code exchange sent the client secret. */
+  sentAuth?: 'basic' | 'post' | 'both' | 'none';
   /** What the next code exchange answers: who signs in, and anything to get wrong. */
   next: {
     person: Person;
@@ -37,6 +44,17 @@ export interface TestProvider {
   /** Take the sign-in the browser was sent here for, and answer the code it goes back with. */
   authorize(location: string): { code: string; state: string; url: URL };
   close(): Promise<void>;
+}
+
+/** A value as application/x-www-form-urlencoded decodes it: `+` is a space. */
+const formDecoded = (value: string) => new URLSearchParams(`v=${value}`).get('v') ?? '';
+
+/** The client id and secret of an HTTP Basic header, decoded as RFC 6749 section 2.3.1 has them encoded. */
+function basicCredentials(header: string | undefined): { id: string; secret: string } | null {
+  if (!header?.startsWith('Basic ')) return null;
+  const text = Buffer.from(header.slice('Basic '.length), 'base64').toString('utf8');
+  const colon = text.indexOf(':');
+  return colon < 0 ? null : { id: formDecoded(text.slice(0, colon)), secret: formDecoded(text.slice(colon + 1)) };
 }
 
 export async function startOpenidProvider(): Promise<TestProvider> {
@@ -70,7 +88,14 @@ export async function startOpenidProvider(): Promise<TestProvider> {
     codes.delete(sent.get('code') ?? '');
     const verified = crypto.createHash('sha256').update(sent.get('code_verifier') ?? '').digest('base64url');
     if (!started || verified !== started.challenge) return json(400, { error: 'invalid_grant' });
-    if (sent.get('client_secret') !== CLIENT_SECRET) return json(401, { error: 'invalid_client' });
+    const basic = basicCredentials(req.headers.authorization);
+    const posted = sent.get('client_secret');
+    provider.sentAuth = basic && posted !== null ? 'both' : basic ? 'basic' : posted !== null ? 'post' : 'none';
+    // A client authenticates one way in each request (RFC 6749 section 2.3).
+    if (provider.sentAuth === 'both') return json(400, { error: 'invalid_request' });
+    if (provider.tokenAuth && provider.sentAuth !== provider.tokenAuth) return json(401, { error: 'invalid_client' });
+    const client = basic ?? { id: sent.get('client_id'), secret: posted };
+    if (client.id !== CLIENT_ID || client.secret !== provider.clientSecret) return json(401, { error: 'invalid_client' });
 
     const now = Math.floor(Date.now() / 1000);
     const claims = { iss: issuer, aud: CLIENT_ID, iat: now, exp: now + 300, nonce: started.nonce, ...next.person, ...next.override };
@@ -84,6 +109,7 @@ export async function startOpenidProvider(): Promise<TestProvider> {
   const provider: TestProvider = {
     issuer: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     next: { person: { sub: 'nobody' } },
+    clientSecret: CLIENT_SECRET,
     authorize(location) {
       const url = new URL(location);
       const code = crypto.randomUUID();

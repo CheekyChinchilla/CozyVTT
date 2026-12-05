@@ -518,6 +518,56 @@ describe('two-factor authentication', () => {
   });
 });
 
+describe('the client secret', () => {
+  /** Read the discovery document again, as the server would after ten minutes. */
+  const rediscover = () => (require('../../services/openid/provider') as typeof import('../../services/openid/provider')).discover(provider.issuer, true);
+  const methods = async (list: string[] | undefined) => {
+    provider.discovery = list === undefined ? undefined : { token_endpoint_auth_methods_supported: list };
+    await rediscover();
+  };
+  const teal = { sub: 'teal', email: 'teal@test.invalid', email_verified: true };
+  afterEach(async () => {
+    provider.tokenAuth = undefined;
+    provider.clientSecret = CLIENT_SECRET;
+    await methods(undefined);
+  });
+
+  it('goes by HTTP Basic unless the provider lists only the request body', async () => {
+    const cases: [string[] | undefined, 'basic' | 'post'][] = [
+      [undefined, 'basic'],
+      [['client_secret_basic', 'client_secret_post'], 'basic'],
+      [['client_secret_post', 'client_secret_basic'], 'basic'],
+      [['client_secret_post'], 'post'],
+      [['private_key_jwt'], 'basic'],
+    ];
+    for (const [list, sent] of cases) {
+      await methods(list);
+      provider.tokenAuth = sent;
+      expect([list, (await signIn(teal)).to, provider.sentAuth]).toEqual([list, '/dashboard', sent]);
+    }
+  });
+
+  it('goes by HTTP Basic when the endpoints are set by hand, with no discovery document to ask', async () => {
+    await methods(['client_secret_post']);
+    const at = provider.issuer;
+    await set({ authorizationEndpoint: `${at}/authorize`, tokenEndpoint: `${at}/token`, userinfoEndpoint: `${at}/userinfo`, jwksUri: `${at}/keys`, tokenIssuer: at });
+    provider.tokenAuth = 'basic';
+    expect([(await signIn(teal)).to, provider.sentAuth]).toEqual(['/dashboard', 'basic']);
+  });
+
+  it('keeps every character of the client ID and secret through HTTP Basic', async () => {
+    const secret = 'a:b%41+c d\u00e9\u2603/=&?';
+    await set({ clientSecret: secret });
+    provider.clientSecret = secret;
+    provider.tokenAuth = 'basic';
+    expect([(await signIn(teal)).to, provider.sentAuth]).toEqual(['/dashboard', 'basic']);
+    // The same secret in the body, for a provider that takes only that.
+    await methods(['client_secret_post']);
+    provider.tokenAuth = 'post';
+    expect([(await signIn(teal)).to, provider.sentAuth]).toEqual(['/dashboard', 'post']);
+  });
+});
+
 describe('confirming a change without a password', () => {
   const now = () => Math.floor(Date.now() / 1000);
   const setup = (agent: Agent) => agent.post('/api/auth/mfa/setup').send({});
