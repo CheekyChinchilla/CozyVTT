@@ -19,6 +19,8 @@ import { MFA_ENROLMENT_REQUIRED } from '../adminMfa';
 import { PASSWORD_GATE_ALLOWED_PATHS } from '../passwordChange';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { prisma as appPrisma } from '../../config/database';
+import * as signInSettings from '../../services/signInSettings';
 
 const app = createTestApp();
 
@@ -118,4 +120,26 @@ it('ends a session whose account no longer exists', async () => {
   const gone = await agent.get('/api/admin/stats');
   expect(gone.status).toBe(401);
   expect((await agent.get('/api/auth/me')).status).toBe(401);
+});
+
+describe('when the policy cannot be read', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('admits an administrator past the deadline when the sign-in settings cannot be read', async () => {
+    const { agent } = await admin(10);
+    jest.spyOn(signInSettings, 'getSignInConfig').mockRejectedValue(new Error('Connection lost'));
+    expect((await agent.get('/api/admin/stats')).status).toBe(200);
+  });
+
+  it('admits them when reading whether only the provider signs them in fails', async () => {
+    const { id, agent } = await admin(10);
+    const config = await signInSettings.getSignInConfig();
+    jest.spyOn(signInSettings, 'getSignInConfig').mockResolvedValue({ ...config, openidReady: true, settings: { ...config.settings, skipTwoFactor: true } });
+    // The provider check reads the account's password and provider link; the gate's own lookup is left alone.
+    const lookup = appPrisma.user.findUnique;
+    const providerCheck = jest.spyOn(appPrisma.user, 'findUnique').mockImplementation(((query: { where: { id?: string }; select?: Record<string, boolean> }) =>
+      query.where.id === id && query.select?.oidcSubject ? Promise.reject(new Error('Connection lost')) : lookup(query as Parameters<typeof lookup>[0])) as unknown as typeof lookup);
+    expect((await agent.get('/api/admin/stats')).status).toBe(200);
+    expect(providerCheck.mock.calls.some(([query]) => query.select?.oidcSubject === true)).toBe(true);
+  });
 });

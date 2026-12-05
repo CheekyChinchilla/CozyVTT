@@ -166,7 +166,7 @@ export default function SignInPanel() {
                 <span className="block text-xs text-warm-gray">
                   {pinned('matchBy')
                     ? PINNED
-                    : 'Only an address the provider says is verified. Without that, people can connect their own account in their profile. A linked account loses its password, two-factor settings and API keys, unless it is an administrator\'s, and people can no longer change their own address.'}
+                    : 'Only an address the provider says is verified. Without that, people can connect their own account in their profile. A linked account loses its password, two-factor settings and API keys, and people can no longer change their own address. Administrators\' accounts are never linked this way: administrators connect theirs in their profile.'}
                 </span>
               </span>
             </label>
@@ -184,7 +184,7 @@ export default function SignInPanel() {
               {text('groupsClaim', 'Name of the groups list', 'What your provider calls the list of someone\'s groups (the "groups claim"), usually: groups. Once set, only people in one of the two groups you choose here can sign in.')}
               {form.groupsClaim !== '' && (
                 <>
-                  {text('adminGroup', 'Administrators\' group', 'Everyone in this group is an administrator of CozyVTT.', 'admin')}
+                  {text('adminGroup', 'Administrators\' group', 'Everyone in this group is an administrator of CozyVTT. Left empty, groups make nobody an administrator.')}
                   {text('userGroup', 'Users\' group', 'Everyone in this group can sign in as an ordinary user.', 'user')}
                 </>
               )}

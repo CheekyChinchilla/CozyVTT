@@ -167,11 +167,138 @@ describe('the settings', () => {
       delete process.env.OIDC_GROUPS_CLAIM;
     }
   });
+
+  it('let an administrator press Autopopulate twenty times in fifteen minutes', async () => {
+    await account('scout@test.invalid', { platformRole: 'ADMIN' });
+    const scout = browser();
+    await scout.post('/api/auth/login').send({ email: 'scout@test.invalid', password: PASSWORD });
+    const discover = async () => (await scout.post('/api/admin/sign-in/discover').send({ issuerUrl: provider.issuer })).status;
+    for (let i = 0; i < 20; i++) expect(await discover()).toBe(200);
+    expect(await discover()).toBe(429);
+  });
+});
+
+describe('addresses that are not http:// or https://', () => {
+  /** Read the discovery document again, as the server would after ten minutes. */
+  const rediscover = () => (require('../../services/openid/provider') as typeof import('../../services/openid/provider')).discover(provider.issuer, true);
+  afterEach(async () => {
+    delete process.env.OIDC_JWKS_URI;
+    provider.discovery = undefined;
+    await rediscover();
+  });
+
+  it('are refused when the discovery document names them, by Autopopulate and at sign-in', async () => {
+    const cases: [Record<string, string>, string][] = [
+      [{ authorization_endpoint: 'javascript:alert(1)' }, 'Authorization endpoint'],
+      [{ token_endpoint: 'file:///etc/passwd' }, 'Token endpoint'],
+    ];
+    for (const [discovery, label] of cases) {
+      provider.discovery = discovery;
+      const res = await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: provider.issuer });
+      expect([label, res.status, res.body.message]).toEqual([
+        label,
+        502,
+        `The provider's discovery document gives the ${label} as an address this server cannot use: it must be an http:// or https:// address.`,
+      ]);
+      expect([label, (await browser().get('/api/auth/openid/login')).headers.location]).toEqual([label, refused('provider')]);
+    }
+  });
+
+  it('are not used however they were stored', async () => {
+    await db.signInSettings.updateMany({ data: { authorizationEndpoint: 'javascript:alert(1)' } });
+    expect((await browser().get('/api/auth/openid/login')).headers.location).toBe(refused('provider'));
+  });
+
+  it('are refused when saved, and ignored in an environment variable', async () => {
+    for (const fields of [{ tokenEndpoint: 'ftp://id.example.com/token' }, { jwksUri: 'id.example.com/keys' }]) {
+      const res = await admin.put('/api/admin/sign-in').send({ ...fields, currentPassword: PASSWORD });
+      expect([fields, res.status, res.body.message]).toEqual([fields, 400, `${Object.keys(fields)[0]}: must be an http:// or https:// address`]);
+    }
+    const logger = (require('../../utils/logger') as typeof import('../../utils/logger')).default;
+    const warn = jest.spyOn(logger, 'warn');
+    try {
+      process.env.OIDC_JWKS_URI = 'data:application/json,{"keys":[]}';
+      const res = await admin.get('/api/admin/sign-in');
+      expect(res.body.pinned).toEqual([]);
+      expect(res.body.settings.jwksUri).toBe('');
+      expect(warn).toHaveBeenCalledWith('The environment variable OIDC_JWKS_URI is not valid and is ignored: must be an http:// or https:// address');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('plain http:// addresses in production', () => {
+  const nodeEnv = process.env.NODE_ENV;
+  beforeEach(() => {
+    process.env.NODE_ENV = 'production';
+  });
+  afterEach(async () => {
+    process.env.NODE_ENV = nodeEnv;
+    delete process.env.OIDC_TOKEN_ENDPOINT;
+    delete process.env.OIDC_AUTHORIZATION_ENDPOINT;
+    if (provider.discovery) {
+      provider.discovery = undefined;
+      await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: provider.issuer });
+    }
+  });
+
+  const save = async (fields: Record<string, unknown>) => {
+    const res = await admin.put('/api/admin/sign-in').send({ ...fields, currentPassword: PASSWORD });
+    return [res.status, res.body.message];
+  };
+
+  it('are saved only for a provider on this machine or the private network', async () => {
+    for (const tokenEndpoint of ['http://keycloak:8080/token', 'http://10.0.0.5/token', 'http://192.168.1.20/token', 'http://localhost:8080/token']) {
+      expect([tokenEndpoint, ...(await save({ tokenEndpoint }))]).toEqual([tokenEndpoint, 200, undefined]);
+    }
+    for (const fields of [{ tokenEndpoint: 'http://id.example.com/token' }, { jwksUri: 'http://169.254.169.254/keys' }, { issuerUrl: 'http://id.example.com' }]) {
+      const [status, message] = await save(fields);
+      expect([fields, status]).toEqual([fields, 400]);
+      expect(message).toMatch(/: must be an https:\/\/ address\. Put the provider behind HTTPS\./);
+    }
+    // Each person's browser opens this one.
+    expect(await save({ authorizationEndpoint: 'http://localhost:8080/authorize' })).toEqual([200, undefined]);
+    const [status, message] = await save({ authorizationEndpoint: 'http://keycloak:8080/authorize' });
+    expect(status).toBe(400);
+    expect(message).toMatch(/^authorizationEndpoint: must be an https:\/\/ address\..*only for localhost/);
+  });
+
+  it('are refused for Autopopulate, and in what the provider\'s discovery document names', async () => {
+    const res = await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: 'http://id.example.com' });
+    expect([res.status, res.body.message]).toEqual([400, expect.stringMatching(/^issuerUrl: must be an https:\/\/ address\./)]);
+
+    provider.discovery = { authorization_endpoint: 'http://10.0.0.5/authorize' };
+    const named = await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: provider.issuer });
+    expect([named.status, named.body.message]).toEqual([502, expect.stringMatching(/^The provider's discovery document gives the Authorization endpoint as an address this server cannot use: it must be an https:\/\/ address\. Put the provider behind HTTPS\./)]);
+    // Nor is it used when the field is left to the discovery document.
+    expect((await browser().get('/api/auth/openid/login')).headers.location).toBe(refused('provider'));
+  });
+
+  it('are not used however they were stored', async () => {
+    await db.signInSettings.updateMany({ data: { tokenEndpoint: 'http://id.example.com/token' } });
+    expect((await browser().get('/api/auth/openid/login')).headers.location).toBe(refused('provider'));
+  });
+
+  it('in an environment variable are ignored, with a warning naming it', async () => {
+    const logger = (require('../../utils/logger') as typeof import('../../utils/logger')).default;
+    const warn = jest.spyOn(logger, 'warn');
+    try {
+      process.env.OIDC_TOKEN_ENDPOINT = 'http://id.example.com/token';
+      process.env.OIDC_AUTHORIZATION_ENDPOINT = 'http://localhost:8080/authorize';
+      const res = await admin.get('/api/admin/sign-in');
+      expect(res.body.pinned).toEqual(['authorizationEndpoint']);
+      expect(res.body.settings.tokenEndpoint).toBe('');
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^The environment variable OIDC_TOKEN_ENDPOINT is not valid and is ignored: must be an https:\/\/ address\./));
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 describe('signing in', () => {
   it('makes an account with no password, and finds it again by the provider\'s id alone', async () => {
-    const first = await signIn({ sub: 'wren', email: 'Wren@test.invalid', name: 'Wren' }, undefined, '/api/auth/openid/login?next=/campaigns/7%3Ftab%3Dmaps');
+    const first = await signIn({ sub: 'wren', email: 'Wren@test.invalid', email_verified: true, name: 'Wren' }, undefined, '/api/auth/openid/login?next=/campaigns/7%3Ftab%3Dmaps');
     expect(first.to).toBe('/campaigns/7?tab=maps');
     const me = (await first.agent.get('/api/auth/me')).body.user;
     expect(me).toMatchObject({ email: 'wren@test.invalid', displayName: 'Wren', platformRole: 'USER', hasPassword: false });
@@ -243,7 +370,7 @@ describe('signing in', () => {
 
   it('holds a new account for approval, and makes none when that is off', async () => {
     await db.systemSettings.updateMany({ data: { requireAdminApproval: true } });
-    const person = { sub: 'heron', email: 'heron@test.invalid' };
+    const person = { sub: 'heron', email: 'heron@test.invalid', email_verified: true };
     expect((await signIn(person)).to).toBe(refused('pending'));
     expect((await signIn(person)).to).toBe(refused('pending'));
     await db.systemSettings.updateMany({ data: { requireAdminApproval: false } });
@@ -253,6 +380,20 @@ describe('signing in', () => {
     expect(await db.user.count({ where: { email: 'stork@test.invalid' } })).toBe(0);
     await set({ autoRegister: true });
     expect((await signIn({ sub: 'stork' })).to).toBe(refused('no_email'));
+  });
+
+  it('makes an account only for an address the provider says is verified', async () => {
+    const person = { sub: 'plover', email: 'plover@test.invalid' };
+    for (const emailVerified of [undefined, false, 'true', 1]) {
+      expect([emailVerified, (await signIn({ ...person, email_verified: emailVerified })).to]).toEqual([emailVerified, refused('no_email')]);
+    }
+    // Nor with an address from userinfo paired with the ID token's word for it.
+    provider.next.userinfo = { sub: 'plover', email: 'plover@test.invalid' };
+    expect((await signIn({ sub: 'plover', email_verified: true })).to).toBe(refused('no_email'));
+    provider.next.userinfo = undefined;
+    expect(await db.user.count({ where: { email: 'plover@test.invalid' } })).toBe(0);
+    expect((await signIn({ ...person, email_verified: true })).to).toBe('/dashboard');
+    expect(await db.user.count({ where: { email: 'plover@test.invalid', oidcSubject: 'plover' } })).toBe(1);
   });
 });
 
@@ -321,10 +462,14 @@ describe('an account that already exists', () => {
     expect(await db.user.count({ where: { oidcSubject: 'siskin' } })).toBe(0);
   });
 
-  it('keeps an administrator\'s password when linked', async () => {
-    await account('owl@test.invalid', { platformRole: 'ADMIN' });
-    await set({ matchBy: 'email' });
-    await signIn({ sub: 'owl', email: 'owl@test.invalid', email_verified: true });
+  it('is never linked by email when it is an administrator\'s', async () => {
+    const owl = await account('owl@test.invalid', { platformRole: 'ADMIN' });
+    const person = { sub: 'owl', email: 'owl@test.invalid', email_verified: true };
+    for (const autoRegister of [true, false]) {
+      await set({ matchBy: 'email', autoRegister });
+      expect([autoRegister, (await signIn(person)).to]).toEqual([autoRegister, refused('email_taken')]);
+    }
+    expect(await db.user.findUniqueOrThrow({ where: { id: owl.id } })).toMatchObject({ oidcIssuer: null, oidcSubject: null, passwordHash });
     expect((await browser().post('/api/auth/login').send({ email: 'owl@test.invalid', password: PASSWORD })).status).toBe(200);
   });
 
@@ -344,7 +489,7 @@ describe('an account that already exists', () => {
 describe('roles and permissions', () => {
   it('come from groups named exactly, at every sign-in', async () => {
     await set({ groupsClaim: 'groups', adminGroup: 'Cozy-Admin' });
-    const person = { sub: 'crow', email: 'crow@test.invalid' };
+    const person = { sub: 'crow', email: 'crow@test.invalid', email_verified: true };
     for (const groups of [undefined, [], ['jellyfin-admin'], ['/media/cozy-admin'], ['admin']]) {
       expect([groups, (await signIn({ ...person, groups })).to]).toEqual([groups, refused('no_group')]);
     }
@@ -355,6 +500,15 @@ describe('roles and permissions', () => {
     // Some providers name the groups only in userinfo.
     provider.next.userinfo = { sub: 'crow', groups: ['cozy-admin'] };
     expect(await role(undefined)).toBe('ADMIN');
+  });
+
+  it('make nobody an administrator while the administrators\' group is empty', async () => {
+    await set({ groupsClaim: 'groups' });
+    const person = { sub: 'rook', email: 'rook@test.invalid', email_verified: true };
+    expect((await signIn({ ...person, groups: ['admin'] })).to).toBe(refused('no_group'));
+    const role = async (groups: unknown) => (await (await signIn({ ...person, groups })).agent.get('/api/auth/me')).body.user.platformRole;
+    expect(await role(['admin', 'user'])).toBe('USER');
+    expect(await role(['/admin', 'User'])).toBe('USER');
   });
 
   it('never take the role from the only administrator', async () => {
@@ -376,7 +530,7 @@ describe('roles and permissions', () => {
 
   it('let the permissions claim decide an account\'s flags, and refuse one without it', async () => {
     await set({ permissionsClaim: 'cozy' });
-    const person = { sub: 'jay', email: 'jay@test.invalid' };
+    const person = { sub: 'jay', email: 'jay@test.invalid', email_verified: true };
     expect((await signIn(person)).to).toBe(refused('no_permissions'));
     const flags = async (cozy: unknown) => {
       await signIn({ ...person, cozy });
@@ -414,12 +568,141 @@ describe('two-factor authentication', () => {
   });
 });
 
+describe('what an attacker might try', () => {
+  /** The session cookie a response sets, if any. */
+  const sessionCookie = (res: { headers: Record<string, unknown> }) => {
+    const set = res.headers['set-cookie'];
+    const cookies = Array.isArray(set) ? set.filter((c): c is string => typeof c === 'string') : [];
+    return cookies.find((cookie) => cookie.startsWith('cozyvtt.sid='))?.split(';')[0] ?? null;
+  };
+
+  it('gains nothing from userinfo about someone else', async () => {
+    await set({ groupsClaim: 'groups', adminGroup: 'cozy-admin', permissionsClaim: 'cozy' });
+    const person = { sub: 'magpie', email: 'magpie@test.invalid', email_verified: true, groups: ['user'], cozy: { apiKeys: false } };
+    provider.next.userinfo = {
+      sub: 'someone-else', email: 'admin@test.invalid', email_verified: true, name: 'Injected', groups: ['cozy-admin'], cozy: { apiKeys: true, globalAssets: true },
+    };
+    const { agent, to } = await signIn(person);
+    expect(to).toBe('/dashboard');
+    const me = (await agent.get('/api/auth/me')).body.user;
+    expect(me).toMatchObject({ email: 'magpie@test.invalid', platformRole: 'USER', apiKeysEnabled: false, globalAssetManager: false });
+    expect(me.displayName).not.toBe('Injected');
+    // Nor does it supply groups the ID token leaves out.
+    expect((await signIn({ sub: 'magpie', cozy: {} })).to).toBe(refused('no_group'));
+  });
+
+  it('cannot fix the session id a provider sign-in ends up with', async () => {
+    await account('sparrow@test.invalid', { oidcIssuer: provider.issuer, oidcSubject: 'sparrow' });
+    const agent = browser();
+    const before = sessionCookie(await agent.post('/api/auth/login').send({ email: 'sparrow@test.invalid', password: PASSWORD }));
+    expect(before).not.toBeNull();
+
+    provider.next.person = { sub: 'sparrow' };
+    const { code, state } = flowAt((await agent.get('/api/auth/openid/login')).headers.location);
+    const end = await agent.get('/api/auth/openid/callback').query({ code, state });
+    expect(end.headers.location).toBe('/dashboard');
+    const after = sessionCookie(end);
+    expect(after).not.toBeNull();
+    expect(after).not.toBe(before);
+    // The id known before the sign-in no longer signs anyone in.
+    expect((await request(app).get('/api/auth/me').set('Cookie', before ?? '')).status).toBe(401);
+    expect((await agent.get('/api/auth/me')).body.user.email).toBe('sparrow@test.invalid');
+  });
+
+  it('cannot sign in with an unsigned ID token', async () => {
+    provider.next = { person: { sub: 'wren' }, unsigned: true };
+    expect((await signIn({ sub: 'wren' })).to).toBe(refused('provider'));
+  });
+
+  describe('when the provider changes its signing key', () => {
+    // The key set is read again for a key id it lacks, but at most once in 30 seconds.
+    const realNow = Date.now;
+    let offset = 0;
+    beforeEach(() => {
+      jest.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
+    });
+    afterEach(() => jest.restoreAllMocks());
+    const later = () => {
+      offset += 31_000;
+    };
+    const finch = { sub: 'kestrel', email: 'kestrel@test.invalid', email_verified: true };
+
+    it('reads the new key and signs people in', async () => {
+      expect((await signIn(finch)).to).toBe('/dashboard');
+      await provider.rotateKey();
+      later();
+      const read = provider.keysRead;
+      expect((await signIn(finch)).to).toBe('/dashboard');
+      expect(provider.keysRead).toBe(read + 1);
+    });
+
+    it('refuses a key it still lacks after reading the keys again', async () => {
+      expect((await signIn(finch)).to).toBe('/dashboard');
+      later();
+      const read = provider.keysRead;
+      provider.next.unpublished = true;
+      expect((await signIn(finch)).to).toBe(refused('provider'));
+      expect(provider.keysRead).toBe(read + 1);
+    });
+  });
+});
+
+describe('the client secret', () => {
+  /** Read the discovery document again, as the server would after ten minutes. */
+  const rediscover = () => (require('../../services/openid/provider') as typeof import('../../services/openid/provider')).discover(provider.issuer, true);
+  const methods = async (list: string[] | undefined) => {
+    provider.discovery = list === undefined ? undefined : { token_endpoint_auth_methods_supported: list };
+    await rediscover();
+  };
+  const teal = { sub: 'teal', email: 'teal@test.invalid', email_verified: true };
+  afterEach(async () => {
+    provider.tokenAuth = undefined;
+    provider.clientSecret = CLIENT_SECRET;
+    await methods(undefined);
+  });
+
+  it('goes by HTTP Basic unless the provider lists only the request body', async () => {
+    const cases: [string[] | undefined, 'basic' | 'post'][] = [
+      [undefined, 'basic'],
+      [['client_secret_basic', 'client_secret_post'], 'basic'],
+      [['client_secret_post', 'client_secret_basic'], 'basic'],
+      [['client_secret_post'], 'post'],
+      [['private_key_jwt'], 'basic'],
+    ];
+    for (const [list, sent] of cases) {
+      await methods(list);
+      provider.tokenAuth = sent;
+      expect([list, (await signIn(teal)).to, provider.sentAuth]).toEqual([list, '/dashboard', sent]);
+    }
+  });
+
+  it('goes by HTTP Basic when the endpoints are set by hand, with no discovery document to ask', async () => {
+    await methods(['client_secret_post']);
+    const at = provider.issuer;
+    await set({ authorizationEndpoint: `${at}/authorize`, tokenEndpoint: `${at}/token`, userinfoEndpoint: `${at}/userinfo`, jwksUri: `${at}/keys`, tokenIssuer: at });
+    provider.tokenAuth = 'basic';
+    expect([(await signIn(teal)).to, provider.sentAuth]).toEqual(['/dashboard', 'basic']);
+  });
+
+  it('keeps every character of the client ID and secret through HTTP Basic', async () => {
+    const secret = 'a:b%41+c d\u00e9\u2603/=&?';
+    await set({ clientSecret: secret });
+    provider.clientSecret = secret;
+    provider.tokenAuth = 'basic';
+    expect([(await signIn(teal)).to, provider.sentAuth]).toEqual(['/dashboard', 'basic']);
+    // The same secret in the body, for a provider that takes only that.
+    await methods(['client_secret_post']);
+    provider.tokenAuth = 'post';
+    expect([(await signIn(teal)).to, provider.sentAuth]).toEqual(['/dashboard', 'post']);
+  });
+});
+
 describe('confirming a change without a password', () => {
   const now = () => Math.floor(Date.now() / 1000);
   const setup = (agent: Agent) => agent.post('/api/auth/mfa/setup').send({});
 
   it('takes signing in again at the provider, for one change', async () => {
-    const { agent } = await signIn({ sub: 'dove', email: 'dove@test.invalid' });
+    const { agent } = await signIn({ sub: 'dove', email: 'dove@test.invalid', email_verified: true });
     expect([(await setup(agent)).status, (await setup(agent)).body.code]).toEqual([401, 'CONFIRM_WITH_PROVIDER']);
 
     const back = await signIn({ sub: 'dove', auth_time: now() }, agent, '/api/auth/openid/confirm?next=/profile');

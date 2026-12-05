@@ -11,6 +11,7 @@ import crypto from 'crypto';
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload } from 'jose';
 import type { SignInConfig, SignInSettings } from '../signInSettings';
 import { openidRedirectUri } from '../signInSettings';
+import { OPENED_BY, addressRefusal } from '../../utils/providerAddress';
 import logger from '../../utils/logger';
 
 export class OpenIdProviderError extends Error {
@@ -88,6 +89,8 @@ export async function discover(issuerUrl: string, fresh = false): Promise<Record
   const url = base.endsWith(WELL_KNOWN) ? base : `${base}${WELL_KNOWN}`;
   const kept = discovered.get(url);
   if (!fresh && kept && Date.now() - kept.at < DISCOVERY_TTL_MS) return kept.document;
+  const refusal = addressRefusal(url, OPENED_BY.issuerUrl);
+  if (refusal) throw new OpenIdProviderError(`discovery document: the issuer URL ${refusal}`);
   const document = await providerJson('discovery document', url);
   discovered.clear(); // one provider at a time
   discovered.set(url, { at: Date.now(), document });
@@ -107,27 +110,76 @@ export function endpointsIn(document: Record<string, unknown>) {
 }
 
 type Endpoints = ReturnType<typeof endpointsIn>;
+type OpenedEndpoint = Exclude<keyof typeof OPENED_BY, 'issuerUrl'>;
 
-/** The endpoints to use: those set by hand, and the discovery document's for the rest. */
-export async function endpoints(settings: SignInSettings): Promise<Endpoints> {
+/**
+ * The first of `at` this server will not use, with why ("must be ...",
+ * utils/providerAddress); null when it may use them all. The token issuer is
+ * a name in the tokens and is never opened.
+ */
+export function refusedEndpoint(at: Endpoints): { name: OpenedEndpoint; refusal: string } | null {
+  const names: OpenedEndpoint[] = ['authorizationEndpoint', 'tokenEndpoint', 'userinfoEndpoint', 'jwksUri'];
+  for (const name of names) {
+    const refusal = addressRefusal(at[name], OPENED_BY[name]);
+    if (refusal) return { name, refusal };
+  }
+  return null;
+}
+
+/**
+ * The endpoints to use: those set by hand, and the discovery document's for
+ * the rest, with that document when it was read (null when every endpoint is
+ * set by hand). However an endpoint got here (saved before, pinned,
+ * discovered), one this server refuses (refusedEndpoint) is never used.
+ */
+async function resolved(settings: SignInSettings): Promise<{ at: Endpoints; document: Record<string, unknown> | null }> {
   const { tokenIssuer, authorizationEndpoint, tokenEndpoint, userinfoEndpoint, jwksUri } = settings;
   const set: Endpoints = { tokenIssuer, authorizationEndpoint, tokenEndpoint, userinfoEndpoint, jwksUri };
   const names = Object.keys(set) as (keyof Endpoints)[];
+  let document: Record<string, unknown> | null = null;
   if (names.some((name) => set[name] === '')) {
     const needed = names.filter((name) => name !== 'userinfoEndpoint');
-    let found: Endpoints;
     try {
-      found = endpointsIn(await discover(settings.issuerUrl));
+      document = await discover(settings.issuerUrl);
     } catch (error) {
       // Only userinfo is missing, and it is optional.
-      if (needed.every((name) => set[name] !== '')) return set;
-      throw error;
+      if (!needed.every((name) => set[name] !== '')) throw error;
     }
-    for (const name of names) set[name] ||= found[name];
-    const missing = needed.filter((name) => set[name] === '');
-    if (missing.length > 0) throw new OpenIdProviderError(`discovery document: it does not name ${missing.join(', ')}`);
+    if (document) {
+      const found = endpointsIn(document);
+      for (const name of names) set[name] ||= found[name];
+      const missing = needed.filter((name) => set[name] === '');
+      if (missing.length > 0) throw new OpenIdProviderError(`discovery document: it does not name ${missing.join(', ')}`);
+    }
   }
-  return set;
+  const refused = refusedEndpoint(set);
+  if (refused) throw new OpenIdProviderError(`${refused.name}: ${set[refused.name]} cannot be used: it ${refused.refusal}`);
+  return { at: set, document };
+}
+
+/** The endpoints to use (see resolved). */
+export async function endpoints(settings: SignInSettings): Promise<Endpoints> {
+  return (await resolved(settings)).at;
+}
+
+/**
+ * How the token request carries the client secret. HTTP Basic is the
+ * default of OAuth 2.0 (RFC 6749 section 2.3.1), so it is used unless the
+ * discovery document lists the methods the provider takes and that list has
+ * the request body but not Basic. With no discovery document, Basic.
+ */
+export function clientAuthMethod(document: Record<string, unknown> | null): 'client_secret_basic' | 'client_secret_post' {
+  const listed = document?.token_endpoint_auth_methods_supported;
+  if (!Array.isArray(listed) || listed.includes('client_secret_basic')) return 'client_secret_basic';
+  return listed.includes('client_secret_post') ? 'client_secret_post' : 'client_secret_basic';
+}
+
+/** A value as application/x-www-form-urlencoded writes it, which Basic needs of the client ID and secret first. */
+const formEncoded = (value: string) => new URLSearchParams([['v', value]]).toString().slice('v='.length);
+
+/** The token request's Authorization header for HTTP Basic. */
+export function basicAuthorization(clientId: string, clientSecret: string): string {
+  return `Basic ${Buffer.from(`${formEncoded(clientId)}:${formEncoded(clientSecret)}`, 'utf8').toString('base64')}`;
 }
 
 // ── Starting ──
@@ -233,18 +285,19 @@ export interface ProviderIdentity {
 /** Exchange the code the provider sent back for who signed in. */
 export async function identityFor(config: SignInConfig, code: string, flow: { nonce: string; verifier: string }): Promise<ProviderIdentity> {
   const { settings, clientSecret } = config;
-  const at = await endpoints(settings);
+  const { at, document } = await resolved(settings);
+  // A client authenticates one way in each request: the header, or the body.
+  const basic = clientAuthMethod(document) === 'client_secret_basic';
   const tokens = await providerJson('token endpoint', at.tokenEndpoint, {
     method: 'POST',
     // Never carried on to another address: it holds the client secret.
     redirect: 'error',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...(basic && { Authorization: basicAuthorization(settings.clientId, clientSecret) }) },
     body: new URLSearchParams({
       grant_type: 'authorization_code',
       code,
       redirect_uri: openidRedirectUri(),
-      client_id: settings.clientId,
-      client_secret: clientSecret,
+      ...(!basic && { client_id: settings.clientId, client_secret: clientSecret }),
       code_verifier: flow.verifier,
     }),
   });

@@ -300,7 +300,8 @@ info:
     7 days from the latest of: when the policy started on the instance, the
     account's creation, its promotion to `ADMIN` through `PUT /api/users/{id}`,
     and a `POST /api/admin/users/{id}/reset-mfa` on it. For everyone else the
-    field is `null`. Past
+    field is `null`. When the deadline cannot be read (a database error), the
+    field is left out and the answer is otherwise the same. Past
     the deadline every endpoint except `POST /api/auth/mfa/setup`,
     `POST /api/auth/mfa/verify`, `POST /api/auth/change-password`,
     `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/ping`,
@@ -12858,6 +12859,12 @@ paths:
         - cookieAuth: []
       description: >-
         Changes the fields sent, which needs `currentPassword`. `clientSecret` is stored encrypted and never answered.
+        A provider address that is not an `http://` or `https://` address, or holds a user name or password, is refused with `400` "<field>: must be an http:// or https:// address".
+        In production a provider address (`issuerUrl`, `tokenEndpoint`, `userinfoEndpoint`, `jwksUri`) that is plain `http://`
+        is refused with `400` unless its host is a loopback address, `localhost`, a private address (10/8, 172.16/12, 192.168/16, fc00::/7)
+        or a name without a dot, such as a Docker service; `authorizationEndpoint`, which each person's browser opens, is refused unless its host is loopback.
+        The message starts with the field, then "must be an https:// address." and what to do.
+        An environment variable holding such an address is ignored, with a warning in the server log.
       requestBody:
         required: true
         content:
@@ -12892,6 +12899,10 @@ paths:
       operationId: adminDiscoverSignIn
       security:
         - cookieAuth: []
+      description: >-
+        The server fetches the discovery document at `issuerUrl` (with `/.well-known/openid-configuration` added unless it is there).
+        `issuerUrl` and the endpoints the document names are held to the same rules as in `PUT /api/admin/sign-in`: an `http://` or `https://` address everywhere, and in production the rule on plain `http://`.
+        Limited to 20 requests in 15 minutes for each administrator.
       requestBody:
         required: true
         content:
@@ -12908,12 +12919,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SignInSettings'
+        '400':
+          description: '`issuerUrl` is missing, is not an `http://` or `https://` address ("issuerUrl: must be an http:// or https:// address"), or is a plain `http://` address refused in production.'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          description: 'More than 20 in 15 minutes: "Autopopulate was pressed too many times. Try again in 15 minutes, or enter the endpoints by hand."'
         '502':
-          description: The address did not answer with a discovery document.
+          description: >-
+            The address did not answer with a discovery document, or the document names an endpoint this server cannot use: one that is not `http://` or `https://`,
+            or in production a plain `http://` one it refuses ("The provider's discovery document gives the Token endpoint as an address this server cannot use: it must be an http:// or https:// address.",
+            or "... it must be an https:// address." and what to do).
 
   /api/admin/smtp/test:
     post:
@@ -15805,7 +15823,8 @@ components:
           description: >-
             For an administrator without MFA, when it becomes required; null
             for everyone else. Present on the `user` of /api/auth/login,
-            /api/auth/mfa/verify-login, /api/setup/init and /api/auth/me.
+            /api/auth/mfa/verify-login, /api/setup/init and /api/auth/me, unless
+            the deadline could not be read, when it is left out.
         mfaBackupCodesRemaining:
           type: integer
           minimum: 0

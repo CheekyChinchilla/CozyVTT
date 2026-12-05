@@ -7,13 +7,14 @@
  */
 
 import { Router, type Request, type Response } from 'express';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { prisma } from '../config/database';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { asksForPassword, passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
 import { answeredBusy } from '../services/auth';
 import { confirmIdentity } from '../services/confirmIdentity';
-import { discover, endpointsIn } from '../services/openid/provider';
+import { discover, endpointsIn, refusedEndpoint } from '../services/openid/provider';
 import {
   getSignInConfig,
   openidRedirectUri,
@@ -29,6 +30,29 @@ import logger from '../utils/logger';
 
 const router = Router();
 router.use('/sign-in', requireAuth, requireAdmin);
+
+/**
+ * Autopopulate makes the server fetch an address the administrator typed.
+ * Pressing it a few times while setting a provider up is far below 20 in 15
+ * minutes; a script probing other hosts through it is held to that.
+ */
+export const DISCOVERIES_PER_15_MINUTES = 20;
+export const discoveryLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: DISCOVERIES_PER_15_MINUTES,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => `discovery:${req.session?.userId ?? (req.ip ? ipKeyGenerator(req.ip) : 'anonymous')}`,
+  message: { error: 'Too Many Requests', message: 'Autopopulate was pressed too many times. Try again in 15 minutes, or enter the endpoints by hand.' },
+});
+
+/** What the Admin Panel calls each endpoint. */
+const ENDPOINT_LABELS = {
+  authorizationEndpoint: 'Authorization endpoint',
+  tokenEndpoint: 'Token endpoint',
+  userinfoEndpoint: 'Userinfo endpoint',
+  jwksUri: 'JWKS URI',
+} as const;
 
 /** Whether this administrator has signed in through the provider since its settings last changed, so they are known to work. */
 const hasProvenProvider = (req: Request, config: SignInConfig): boolean =>
@@ -135,15 +159,21 @@ router.put('/sign-in', hashingPerAddressWhen(asksForPassword), passwordCheckLimi
  * POST /api/admin/sign-in/discover
  * The endpoints the provider's discovery document names. Stores nothing.
  */
-router.post('/sign-in/discover', async (req: Request, res: Response) => {
+router.post('/sign-in/discover', discoveryLimiter, async (req: Request, res: Response) => {
   const parsed = DiscoverSchema.safeParse(req.body);
   if (!parsed.success) return refuse(res, 400, 'Validation Error', `issuerUrl: ${parsed.error.issues[0].message}`);
+  let found: ReturnType<typeof endpointsIn>;
   try {
-    return res.json(endpointsIn(await discover(parsed.data.issuerUrl, true)));
+    found = endpointsIn(await discover(parsed.data.issuerUrl, true));
   } catch (error) {
     logger.warn('Could not read an OpenID Connect discovery document', { err: error });
     return refuse(res, 502, 'Provider Error', 'That address did not answer with a discovery document. The server log says why.');
   }
+  const refused = refusedEndpoint(found);
+  if (refused) {
+    return refuse(res, 502, 'Provider Error', `The provider's discovery document gives the ${ENDPOINT_LABELS[refused.name]} as an address this server cannot use: it ${refused.refusal}${refused.refusal.endsWith('.') ? '' : '.'}`);
+  }
+  return res.json(found);
 });
 
 export default router;

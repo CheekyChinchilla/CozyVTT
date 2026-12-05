@@ -149,6 +149,8 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **On a touch screen, the choices offered when a character changed while you were editing it are big enough for a finger.** See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
 
+- **An administrator without two-factor authentication can sign in and open CozyVTT while the database briefly cannot be read.** Both answered with an error. The reminder to turn on two-factor shows again once the database answers.
+
 ### Security
 
 - **A security advisory against the library behind the live connections is cleared, in the backend and the frontend.** The update changes nothing in how the app behaves.

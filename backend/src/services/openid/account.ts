@@ -38,13 +38,16 @@ function groupKey(name: string): string {
   return key.startsWith('/') && !key.includes('/', 1) ? key.slice(1) : key;
 }
 
-/** The role the provider's groups give: undefined when they decide nothing, null when they give none. */
+/**
+ * The role the provider's groups give: undefined when they decide nothing, null when they give none.
+ * Only a group the administrator named makes an administrator; with none named, groups make none.
+ */
 export function roleFromGroups(claims: Claims, settings: SignInSettings): PlatformRole | null | undefined {
   if (!settings.groupsClaim) return undefined;
   const claim = claims[settings.groupsClaim];
   const names = Array.isArray(claim) ? claim : typeof claim === 'string' ? claim.split(/[,\s]+/) : [];
-  const groups = new Set(names.filter((name) => typeof name === 'string').map(groupKey));
-  if (groups.has(groupKey(settings.adminGroup || 'admin'))) return 'ADMIN';
+  const groups = new Set(names.filter((name) => typeof name === 'string').map(groupKey).filter((key) => key !== ''));
+  if (groups.has(groupKey(settings.adminGroup))) return 'ADMIN';
   if (groups.has(groupKey(settings.userGroup || 'user'))) return 'USER';
   return null;
 }
@@ -79,11 +82,17 @@ function displayNameFrom(claims: Claims, email: string): string {
  * provider, and only when the provider says the address is verified. Without
  * that, whoever can type an address into their profile at the provider could
  * take the account that has it.
+ *
+ * An administrator's account is never linked this way, since whoever the
+ * provider gives that address would run the instance. Its owner connects it
+ * from their profile, as the refusal's sentence says.
  */
 async function accountToLink(tx: Prisma.TransactionClient, identity: ProviderIdentity, email: string | null, settings: SignInSettings) {
   if (settings.matchBy !== 'email' || email === null || identity.claims.email_verified !== true) return null;
   const account = await tx.user.findUnique({ where: { email } });
-  return account && account.oidcIssuer !== identity.issuer ? account : null;
+  if (!account || account.oidcIssuer === identity.issuer) return null;
+  if (account.platformRole === 'ADMIN') throw new SignInRefused('email_taken');
+  return account;
 }
 
 /**
@@ -126,6 +135,9 @@ export async function accountFor(identity: ProviderIdentity, settings: SignInSet
         if (!settings.autoRegister) throw new SignInRefused('no_account');
         if (email === null) throw new SignInRefused('no_email');
         if (await tx.user.findUnique({ where: { email }, select: { id: true } })) throw new SignInRefused('email_taken');
+        // Only an address the provider vouches for, or whoever types someone
+        // else's there takes it here first, and its owner can no longer register.
+        if (claims.email_verified !== true) throw new SignInRefused('no_email');
         const user = await tx.user.create({
           data: {
             email,
@@ -152,10 +164,8 @@ export async function accountFor(identity: ProviderIdentity, settings: SignInSet
           ...(!linked && { oidcIssuer: issuer, oidcSubject: subject }),
           // Registration never checks an address, so someone else may have
           // made this account with it and hold its password, authenticator
-          // and API keys. From here the provider alone signs it in. An
-          // administrator's account is never made by registering, and keeps
-          // them all as another way in.
-          ...(!linked && existing.platformRole !== 'ADMIN' && {
+          // and API keys. From here the provider alone signs it in.
+          ...(!linked && {
             passwordHash: null,
             mustChangePassword: false,
             mfaEnabled: false,
