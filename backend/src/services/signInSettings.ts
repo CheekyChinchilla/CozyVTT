@@ -21,29 +21,32 @@ export type SignInSettings = Pick<Row, Field>;
 const FIELDS = Object.keys(signInFields) as Field[];
 
 /** The environment variable that overrides each field. */
-const fromEnvironment = (env: NodeJS.ProcessEnv): Record<Field | 'clientSecret', string | undefined> => ({
-  passwordSignIn: env.ALLOW_PASSWORD_AUTHENTICATION,
-  openidEnabled: env.OIDC_ENABLED,
-  issuerUrl: env.OIDC_ISSUER_URL,
-  tokenIssuer: env.OIDC_TOKEN_ISSUER,
-  authorizationEndpoint: env.OIDC_AUTHORIZATION_ENDPOINT,
-  tokenEndpoint: env.OIDC_TOKEN_ENDPOINT,
-  userinfoEndpoint: env.OIDC_USERINFO_ENDPOINT,
-  jwksUri: env.OIDC_JWKS_URI,
-  clientId: env.OIDC_CLIENT_ID,
-  clientSecret: env.OIDC_CLIENT_SECRET,
-  groupsClaim: env.OIDC_GROUPS_CLAIM,
-  adminGroup: env.OIDC_ADMIN_GROUP,
-  userGroup: env.OIDC_USER_GROUP,
-  permissionsClaim: env.OIDC_PERMISSIONS_CLAIM,
-  matchBy: env.OIDC_MATCH_BY,
-  autoRegister: env.OIDC_AUTO_REGISTER,
-  autoLaunch: env.OIDC_AUTO_LAUNCH,
-  skipTwoFactor: env.OIDC_SKIP_TWO_FACTOR,
-  buttonText: env.OIDC_BUTTON_TEXT,
-});
+const VARIABLES: Record<Field | 'clientSecret', string> = {
+  passwordSignIn: 'ALLOW_PASSWORD_AUTHENTICATION',
+  openidEnabled: 'OIDC_ENABLED',
+  issuerUrl: 'OIDC_ISSUER_URL',
+  tokenIssuer: 'OIDC_TOKEN_ISSUER',
+  authorizationEndpoint: 'OIDC_AUTHORIZATION_ENDPOINT',
+  tokenEndpoint: 'OIDC_TOKEN_ENDPOINT',
+  userinfoEndpoint: 'OIDC_USERINFO_ENDPOINT',
+  jwksUri: 'OIDC_JWKS_URI',
+  clientId: 'OIDC_CLIENT_ID',
+  clientSecret: 'OIDC_CLIENT_SECRET',
+  groupsClaim: 'OIDC_GROUPS_CLAIM',
+  adminGroup: 'OIDC_ADMIN_GROUP',
+  userGroup: 'OIDC_USER_GROUP',
+  permissionsClaim: 'OIDC_PERMISSIONS_CLAIM',
+  matchBy: 'OIDC_MATCH_BY',
+  autoRegister: 'OIDC_AUTO_REGISTER',
+  autoLaunch: 'OIDC_AUTO_LAUNCH',
+  skipTwoFactor: 'OIDC_SKIP_TWO_FACTOR',
+  buttonText: 'OIDC_BUTTON_TEXT',
+};
 
-export type PinnableField = keyof ReturnType<typeof fromEnvironment>;
+export type PinnableField = keyof typeof VARIABLES;
+
+const fromEnvironment = (env: NodeJS.ProcessEnv) =>
+  Object.fromEntries(Object.entries(VARIABLES).map(([field, name]) => [field, env[name]])) as Record<PinnableField, string | undefined>;
 
 /** Values already warned about, so a bad one is logged once and not on every page view. */
 const warned = new Set<string>();
@@ -63,12 +66,15 @@ function pinnedValues(env: NodeJS.ProcessEnv): Partial<SignInSettings> {
   for (const field of FIELDS) {
     const value = raw[field];
     if (value === undefined || value.trim() === '') continue;
-    const parsed = typed(value).map((candidate) => signInFields[field].safeParse(candidate)).find((result) => result.success);
+    const results = typed(value).map((candidate) => signInFields[field].safeParse(candidate));
+    const parsed = results.find((result) => result.success);
     if (parsed) {
       pinned[field] = parsed.data;
     } else if (!warned.has(`${field}=${value}`)) {
       warned.add(`${field}=${value}`);
-      logger.warn(`The environment variable for the sign-in setting "${field}" is not valid and is ignored`);
+      // The reason the value as text was refused; it never repeats the value.
+      const reason = results.at(-1)?.error?.issues[0]?.message;
+      logger.warn(`The environment variable ${VARIABLES[field]} is not valid and is ignored${reason ? `: ${reason}` : ''}`);
     }
   }
   return pinned as Partial<SignInSettings>;

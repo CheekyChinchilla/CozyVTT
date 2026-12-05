@@ -5,6 +5,7 @@
  */
 
 import { z } from 'zod';
+import { OPENED_BY, plainHttpAdvice, type AddressUse } from '../utils/providerAddress';
 
 export const MATCH_BY = ['none', 'email'] as const;
 
@@ -16,7 +17,17 @@ function isWebAddress(value: string): boolean {
   return url !== null && (url.protocol === 'https:' || url.protocol === 'http:') && url.username === '' && url.password === '';
 }
 
-const address = text(2048).refine((value) => value === '' || isWebAddress(value), { error: 'must be an http:// or https:// address' });
+/** A provider address, which in production is https:// unless `use` excuses its host (utils/providerAddress). */
+const address = (use: AddressUse) =>
+  text(2048).superRefine((value, ctx) => {
+    if (value === '') return;
+    if (!isWebAddress(value)) {
+      ctx.addIssue({ code: 'custom', message: 'must be an http:// or https:// address' });
+      return;
+    }
+    const advice = plainHttpAdvice(value, use);
+    if (advice) ctx.addIssue({ code: 'custom', message: `must be an https:// address. ${advice}` });
+  });
 
 const flag = z.boolean({ error: 'must be true or false' });
 
@@ -24,12 +35,12 @@ export const signInFields = {
   passwordSignIn: flag,
 
   openidEnabled: flag,
-  issuerUrl: address,
+  issuerUrl: address(OPENED_BY.issuerUrl),
   tokenIssuer: text(2048),
-  authorizationEndpoint: address,
-  tokenEndpoint: address,
-  userinfoEndpoint: address,
-  jwksUri: address,
+  authorizationEndpoint: address(OPENED_BY.authorizationEndpoint),
+  tokenEndpoint: address(OPENED_BY.tokenEndpoint),
+  userinfoEndpoint: address(OPENED_BY.userinfoEndpoint),
+  jwksUri: address(OPENED_BY.jwksUri),
   clientId: text(512),
 
   groupsClaim: text(200),
@@ -56,7 +67,7 @@ export const UpdateSignInSettingsSchema = z
   })
   .partial();
 
-export const DiscoverSchema = z.object({ issuerUrl: address.min(1, { error: 'is required' }) });
+export const DiscoverSchema = z.object({ issuerUrl: address(OPENED_BY.issuerUrl).min(1, { error: 'is required' }) });
 
 /** Connecting one's own account to the provider. */
 export const ConnectProviderSchema = z.object({ currentPassword: z.string().max(1024).optional() });

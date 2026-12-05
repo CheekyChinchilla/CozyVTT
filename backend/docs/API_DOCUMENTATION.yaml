@@ -12858,6 +12858,11 @@ paths:
         - cookieAuth: []
       description: >-
         Changes the fields sent, which needs `currentPassword`. `clientSecret` is stored encrypted and never answered.
+        In production a provider address (`issuerUrl`, `tokenEndpoint`, `userinfoEndpoint`, `jwksUri`) that is plain `http://`
+        is refused with `400` unless its host is a loopback address, `localhost`, a private address (10/8, 172.16/12, 192.168/16, fc00::/7)
+        or a name without a dot, such as a Docker service; `authorizationEndpoint`, which each person's browser opens, is refused unless its host is loopback.
+        The message starts with the field, then "must be an https:// address." and what to do.
+        An environment variable holding such an address is ignored, with a warning in the server log.
       requestBody:
         required: true
         content:
@@ -12892,6 +12897,10 @@ paths:
       operationId: adminDiscoverSignIn
       security:
         - cookieAuth: []
+      description: >-
+        The server fetches the discovery document at `issuerUrl` (with `/.well-known/openid-configuration` added unless it is there).
+        In production `issuerUrl` and the endpoints the document names are held to the same rule on plain `http://` addresses as `PUT /api/admin/sign-in`.
+        Limited to 20 requests in 15 minutes for each administrator.
       requestBody:
         required: true
         content:
@@ -12908,12 +12917,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SignInSettings'
+        '400':
+          description: '`issuerUrl` is missing, is not a web address, or is a plain `http://` address refused in production.'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          description: 'More than 20 in 15 minutes: "Autopopulate was pressed too many times. Try again in 15 minutes, or enter the endpoints by hand."'
         '502':
-          description: The address did not answer with a discovery document.
+          description: >-
+            The address did not answer with a discovery document, or, in production, the document names a plain `http://` endpoint this server refuses
+            ("The provider's discovery document gives a plain http:// address for the Token endpoint." and what to do).
 
   /api/admin/smtp/test:
     post:

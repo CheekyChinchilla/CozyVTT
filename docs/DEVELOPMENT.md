@@ -113,7 +113,7 @@ Copy `backend/.env.example` to `backend/.env` and fill in the values.
 | `FRONTEND_URL` | No | — | An older name for `APP_URL`, read only when `APP_URL` is not set |
 | `ALLOW_PASSWORD_AUTHENTICATION` | No | — | `true` or `false`: whether a password signs anyone in. `true` is the way back in if the provider stops working |
 | `OIDC_ENABLED` | No | — | `true` offers sign-in through the OpenID Connect provider, once the issuer, client ID and secret are set |
-| `OIDC_ISSUER_URL` | No | — | The provider's issuer URL |
+| `OIDC_ISSUER_URL` | No | — | The provider's issuer URL. With `NODE_ENV=production` this and the four endpoints must be `https://` unless the host is loopback, private or a name without a dot (the authorization endpoint: loopback only); one that is not is ignored with a warning (`utils/providerAddress.ts`) |
 | `OIDC_TOKEN_ISSUER` | No | — | The `iss` the provider puts in its tokens, when it differs from its discovery document's |
 | `OIDC_AUTHORIZATION_ENDPOINT` | No | — | Read from the discovery document when not set |
 | `OIDC_TOKEN_ENDPOINT` | No | — | Read from the discovery document when not set |

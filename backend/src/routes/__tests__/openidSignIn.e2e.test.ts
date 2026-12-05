@@ -167,6 +167,83 @@ describe('the settings', () => {
       delete process.env.OIDC_GROUPS_CLAIM;
     }
   });
+
+  it('let an administrator press Autopopulate twenty times in fifteen minutes', async () => {
+    await account('scout@test.invalid', { platformRole: 'ADMIN' });
+    const scout = browser();
+    await scout.post('/api/auth/login').send({ email: 'scout@test.invalid', password: PASSWORD });
+    const discover = async () => (await scout.post('/api/admin/sign-in/discover').send({ issuerUrl: provider.issuer })).status;
+    for (let i = 0; i < 20; i++) expect(await discover()).toBe(200);
+    expect(await discover()).toBe(429);
+  });
+});
+
+describe('plain http:// addresses in production', () => {
+  const nodeEnv = process.env.NODE_ENV;
+  beforeEach(() => {
+    process.env.NODE_ENV = 'production';
+  });
+  afterEach(async () => {
+    process.env.NODE_ENV = nodeEnv;
+    delete process.env.OIDC_TOKEN_ENDPOINT;
+    delete process.env.OIDC_AUTHORIZATION_ENDPOINT;
+    if (provider.discovery) {
+      provider.discovery = undefined;
+      await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: provider.issuer });
+    }
+  });
+
+  const save = async (fields: Record<string, unknown>) => {
+    const res = await admin.put('/api/admin/sign-in').send({ ...fields, currentPassword: PASSWORD });
+    return [res.status, res.body.message];
+  };
+
+  it('are saved only for a provider on this machine or the private network', async () => {
+    for (const tokenEndpoint of ['http://keycloak:8080/token', 'http://10.0.0.5/token', 'http://192.168.1.20/token', 'http://localhost:8080/token']) {
+      expect([tokenEndpoint, ...(await save({ tokenEndpoint }))]).toEqual([tokenEndpoint, 200, undefined]);
+    }
+    for (const fields of [{ tokenEndpoint: 'http://id.example.com/token' }, { jwksUri: 'http://169.254.169.254/keys' }, { issuerUrl: 'http://id.example.com' }]) {
+      const [status, message] = await save(fields);
+      expect([fields, status]).toEqual([fields, 400]);
+      expect(message).toMatch(/: must be an https:\/\/ address\. Put the provider behind HTTPS\./);
+    }
+    // Each person's browser opens this one.
+    expect(await save({ authorizationEndpoint: 'http://localhost:8080/authorize' })).toEqual([200, undefined]);
+    const [status, message] = await save({ authorizationEndpoint: 'http://keycloak:8080/authorize' });
+    expect(status).toBe(400);
+    expect(message).toMatch(/^authorizationEndpoint: must be an https:\/\/ address\..*only for localhost/);
+  });
+
+  it('are refused for Autopopulate, and in what the provider\'s discovery document names', async () => {
+    const res = await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: 'http://id.example.com' });
+    expect([res.status, res.body.message]).toEqual([400, expect.stringMatching(/^issuerUrl: must be an https:\/\/ address\./)]);
+
+    provider.discovery = { authorization_endpoint: 'http://10.0.0.5/authorize' };
+    const named = await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: provider.issuer });
+    expect([named.status, named.body.message]).toEqual([502, expect.stringMatching(/plain http:\/\/ address for the Authorization endpoint\. Put the provider behind HTTPS\./)]);
+    // Nor is it used when the field is left to the discovery document.
+    expect((await browser().get('/api/auth/openid/login')).headers.location).toBe(refused('provider'));
+  });
+
+  it('are not used however they were stored', async () => {
+    await db.signInSettings.updateMany({ data: { tokenEndpoint: 'http://id.example.com/token' } });
+    expect((await browser().get('/api/auth/openid/login')).headers.location).toBe(refused('provider'));
+  });
+
+  it('in an environment variable are ignored, with a warning naming it', async () => {
+    const logger = (require('../../utils/logger') as typeof import('../../utils/logger')).default;
+    const warn = jest.spyOn(logger, 'warn');
+    try {
+      process.env.OIDC_TOKEN_ENDPOINT = 'http://id.example.com/token';
+      process.env.OIDC_AUTHORIZATION_ENDPOINT = 'http://localhost:8080/authorize';
+      const res = await admin.get('/api/admin/sign-in');
+      expect(res.body.pinned).toEqual(['authorizationEndpoint']);
+      expect(res.body.settings.tokenEndpoint).toBe('');
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^The environment variable OIDC_TOKEN_ENDPOINT is not valid and is ignored: must be an https:\/\/ address\./));
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 describe('signing in', () => {

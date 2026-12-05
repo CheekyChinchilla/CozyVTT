@@ -47,6 +47,7 @@ import {
 } from '../auth';
 import { passwordCheckLimiter, accountLoginLimiter, mfaAccountLimiter } from '../../middleware/authLimiters';
 import { openidLimiter } from '../openid';
+import { discoveryLimiter } from '../adminSignIn';
 import { uploadLimiter } from '../assets';
 import {
   campaignPreviewLimiter,
@@ -68,6 +69,7 @@ const LIMITERS = new Map<RequestHandler, string>([
   [mfaLoginLimiter, 'mfaLoginLimiter'],
   [mfaAccountLimiter, 'mfaAccountLimiter'],
   [openidLimiter, 'openidLimiter'],
+  [discoveryLimiter, 'discoveryLimiter'],
   [uploadLimiter, 'uploadLimiter'],
   [campaignPreviewLimiter, 'campaignPreviewLimiter'],
   [campaignImportLimiter, 'campaignImportLimiter'],
@@ -127,6 +129,7 @@ const ROWS: Row[] = [
   { route: 'POST /api/api-keys/:id/regenerate', limiter: 'passwordCheckLimiter', limit: 10, testedIn: 'routes/__tests__/apiKeys.e2e.test.ts' },
   { route: 'PUT /api/admin/sign-in', limiter: 'passwordCheckLimiter', limit: 10, testedIn: 'routes/__tests__/openidSignIn.e2e.test.ts' },
   { route: 'POST /api/auth/openid/connect', limiter: 'passwordCheckLimiter', limit: 10, testedIn: 'routes/__tests__/openidSignIn.e2e.test.ts' },
+  { route: 'POST /api/admin/sign-in/discover', limiter: 'discoveryLimiter', limit: 20, testedIn: 'routes/__tests__/openidSignIn.e2e.test.ts' },
   { route: 'GET /api/auth/openid/login', limiter: 'openidLimiter', limit: 30, send: (c) => c.client.get('/api/auth/openid/login') },
   { route: 'GET /api/auth/openid/confirm', limiter: 'openidLimiter', limit: 30, send: (c) => c.client.get('/api/auth/openid/confirm') },
   { route: 'GET /api/auth/openid/callback', limiter: 'openidLimiter', limit: 30, send: (c) => c.client.get('/api/auth/openid/callback') },

@@ -448,6 +448,7 @@
       "method": "POST",
       "path": "/api/admin/sign-in/discover",
       "handlers": [
+        "<anonymous>",
         "<anonymous>"
       ]
     },

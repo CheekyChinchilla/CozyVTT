@@ -11,6 +11,7 @@ import crypto from 'crypto';
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload } from 'jose';
 import type { SignInConfig, SignInSettings } from '../signInSettings';
 import { openidRedirectUri } from '../signInSettings';
+import { OPENED_BY, plainHttpAdvice } from '../../utils/providerAddress';
 import logger from '../../utils/logger';
 
 export class OpenIdProviderError extends Error {
@@ -88,6 +89,8 @@ export async function discover(issuerUrl: string, fresh = false): Promise<Record
   const url = base.endsWith(WELL_KNOWN) ? base : `${base}${WELL_KNOWN}`;
   const kept = discovered.get(url);
   if (!fresh && kept && Date.now() - kept.at < DISCOVERY_TTL_MS) return kept.document;
+  const advice = plainHttpAdvice(url, OPENED_BY.issuerUrl);
+  if (advice) throw new OpenIdProviderError(`discovery document: ${url} is a plain http:// address, refused in production. ${advice}`);
   const document = await providerJson('discovery document', url);
   discovered.clear(); // one provider at a time
   discovered.set(url, { at: Date.now(), document });
@@ -107,26 +110,48 @@ export function endpointsIn(document: Record<string, unknown>) {
 }
 
 type Endpoints = ReturnType<typeof endpointsIn>;
+type OpenedEndpoint = Exclude<keyof typeof OPENED_BY, 'issuerUrl'>;
 
-/** The endpoints to use: those set by hand, and the discovery document's for the rest. */
+/**
+ * The first of `at` this server refuses as a plain http:// address, with what
+ * to do about it (utils/providerAddress); null when none is. The token issuer
+ * is a name in the tokens and is never opened.
+ */
+export function refusedEndpoint(at: Endpoints): { name: OpenedEndpoint; advice: string } | null {
+  const names: OpenedEndpoint[] = ['authorizationEndpoint', 'tokenEndpoint', 'userinfoEndpoint', 'jwksUri'];
+  for (const name of names) {
+    const advice = plainHttpAdvice(at[name], OPENED_BY[name]);
+    if (advice) return { name, advice };
+  }
+  return null;
+}
+
+/**
+ * The endpoints to use: those set by hand, and the discovery document's for
+ * the rest. However an endpoint got here (saved before, pinned, discovered),
+ * a plain http:// one this server refuses is never used.
+ */
 export async function endpoints(settings: SignInSettings): Promise<Endpoints> {
   const { tokenIssuer, authorizationEndpoint, tokenEndpoint, userinfoEndpoint, jwksUri } = settings;
   const set: Endpoints = { tokenIssuer, authorizationEndpoint, tokenEndpoint, userinfoEndpoint, jwksUri };
   const names = Object.keys(set) as (keyof Endpoints)[];
   if (names.some((name) => set[name] === '')) {
     const needed = names.filter((name) => name !== 'userinfoEndpoint');
-    let found: Endpoints;
+    let found: Endpoints | null = null;
     try {
       found = endpointsIn(await discover(settings.issuerUrl));
     } catch (error) {
       // Only userinfo is missing, and it is optional.
-      if (needed.every((name) => set[name] !== '')) return set;
-      throw error;
+      if (!needed.every((name) => set[name] !== '')) throw error;
     }
-    for (const name of names) set[name] ||= found[name];
-    const missing = needed.filter((name) => set[name] === '');
-    if (missing.length > 0) throw new OpenIdProviderError(`discovery document: it does not name ${missing.join(', ')}`);
+    if (found) {
+      for (const name of names) set[name] ||= found[name];
+      const missing = needed.filter((name) => set[name] === '');
+      if (missing.length > 0) throw new OpenIdProviderError(`discovery document: it does not name ${missing.join(', ')}`);
+    }
   }
+  const refused = refusedEndpoint(set);
+  if (refused) throw new OpenIdProviderError(`${refused.name}: ${set[refused.name]} is a plain http:// address, refused in production. ${refused.advice}`);
   return set;
 }
 

@@ -14,6 +14,17 @@ It starts off. First-run setup always makes the administrator with a password.
 
 Saving asks for your password, since whoever chooses the provider decides who can sign in.
 
+### The provider's addresses need HTTPS
+
+Over plain `http://`, passwords typed at the provider and the client secret cross the network readable. So CozyVTT accepts an `http://` address for the provider only where the traffic stays on your own machine or network:
+
+| Address | Plain `http://` allowed |
+|---|---|
+| Issuer URL, token, userinfo and JWKS endpoints (CozyVTT's server opens these) | When the host is this machine (`localhost`, `127.0.0.1`), a private network address (`10.x.x.x`, `172.16.x.x` to `172.31.x.x`, `192.168.x.x`), or a name with no dot in it, such as a Docker service called `keycloak` |
+| Authorization endpoint (each person's browser opens this) | Only `localhost` or `127.0.0.1` |
+
+Everything else must start with `https://`. If saving or **Autopopulate** says an address "must be an https:// address", put the provider behind HTTPS (a reverse proxy with a certificate), or point CozyVTT at it by its Docker service name on the same network. The same rule applies to the `OIDC_*` variables in `.env`: one that breaks it is ignored, and the backend's log says which.
+
 ## Connect an account you already have
 
 1. Sign in with your password and open **Profile**.
@@ -68,3 +79,10 @@ Every setting has a variable, listed in [`.env.example`](../.env.example) and [d
 ## When a sign-in fails
 
 The sign-in page says what to do, and the backend's log says why: `docker compose logs backend | grep -i openid`.
+
+| What you see | Why, and what to do |
+|---|---|
+| Saving or **Autopopulate** says "must be an https:// address" | The address is plain `http://` and not on your own machine or network. See [The provider's addresses need HTTPS](#the-providers-addresses-need-https). |
+| **Autopopulate** says the discovery document "gives a plain http:// address" for an endpoint | The provider names its own endpoints with `http://`. Set its public address to `https://` in the provider's settings, then press **Autopopulate** again. |
+| A field set in `.env` is not shown as read-only, and the log says "The environment variable OIDC_... is not valid and is ignored" | The value breaks a rule, such as the HTTPS rule above. The log line ends with the reason. Fix the value and run `docker compose up -d`. |
+| The sign-in page says "Your sign-in provider could not be used", and the log says "a plain http:// address, refused in production" | An endpoint stored earlier, or read from the provider, is plain `http://`. Change it to `https://`, or clear it so it is read from the provider again. |

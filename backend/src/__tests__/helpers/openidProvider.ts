@@ -21,6 +21,8 @@ export interface TestProvider {
   issuer: string;
   /** The scopes its discovery document lists; left out of it when undefined. */
   scopes?: string[];
+  /** Replaces entries of its discovery document, after the right ones are set. */
+  discovery?: Record<string, unknown>;
   /** What the next code exchange answers: who signs in, and anything to get wrong. */
   next: {
     person: Person;
@@ -53,6 +55,7 @@ export async function startOpenidProvider(): Promise<TestProvider> {
         token_endpoint: `${issuer}/token`,
         userinfo_endpoint: `${issuer}/userinfo`,
         jwks_uri: `${issuer}/keys`,
+        ...provider.discovery,
       });
     }
     if (req.url === '/keys') return json(200, { keys: [jwk] });
