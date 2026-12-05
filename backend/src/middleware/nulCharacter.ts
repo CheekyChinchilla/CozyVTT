@@ -41,6 +41,9 @@ export const PASSWORD_FIELDS: Readonly<Record<string, readonly string[]>> = {
   'POST /api/api-keys': ['currentPassword'],
   'PATCH /api/api-keys/:id': ['currentPassword'],
   'POST /api/api-keys/:id/regenerate': ['currentPassword'],
+  'POST /api/auth/openid/connect': ['currentPassword'],
+  // passwordSignIn is true or false, so it is checked as ever.
+  'PUT /api/admin/sign-in': ['currentPassword', 'passwordSignIn'],
 };
 
 /**

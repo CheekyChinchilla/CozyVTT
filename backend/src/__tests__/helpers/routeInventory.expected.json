@@ -173,6 +173,48 @@
     },
     {
       "method": "GET",
+      "path": "/api/auth/openid",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/openid/login",
+      "handlers": [
+        "<anonymous>",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/openid/confirm",
+      "handlers": [
+        "<anonymous>",
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/openid/connect",
+      "handlers": [
+        "requireAuth",
+        "hashingPerAddress",
+        "limiter",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/openid/callback",
+      "handlers": [
+        "<anonymous>",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/users",
       "handlers": [
         "requireAuth",
@@ -382,6 +424,29 @@
     {
       "method": "DELETE",
       "path": "/api/admin/orphaned-files",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/sign-in",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/sign-in",
+      "handlers": [
+        "hashingPerAddress",
+        "limiter",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/sign-in/discover",
       "handlers": [
         "<anonymous>"
       ]
@@ -1836,7 +1901,17 @@
     },
     {
       "name": "router",
+      "path": "/api/auth/openid",
+      "route": false
+    },
+    {
+      "name": "router",
       "path": "/api/users",
+      "route": false
+    },
+    {
+      "name": "router",
+      "path": "/api/admin",
       "route": false
     },
     {

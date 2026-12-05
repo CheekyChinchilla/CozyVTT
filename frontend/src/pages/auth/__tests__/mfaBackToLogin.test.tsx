@@ -24,7 +24,10 @@ vi.mock('@/services/auth.service', () => ({
   },
 }));
 vi.mock('@/services/api', () => ({
-  api: { getRegistrationStatus: vi.fn().mockResolvedValue({ allowRegistration: false }) },
+  api: {
+    getRegistrationStatus: vi.fn().mockResolvedValue({ allowRegistration: false }),
+    getSignInOptions: vi.fn().mockResolvedValue({ passwordSignIn: true, openid: null }),
+  },
 }));
 
 import LoginPage from '../LoginPage';

@@ -1741,6 +1741,126 @@ paths:
         '503':
           $ref: '#/components/responses/ServerBusy'
 
+  /api/auth/openid:
+    get:
+      tags: [Authentication]
+      summary: What the sign-in page offers
+      operationId: getSignInOptions
+      security: []
+      responses:
+        '200':
+          description: Whether a password signs anyone in, and whether the OpenID Connect provider does.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  passwordSignIn: { type: boolean }
+                  openid:
+                    type: object
+                    nullable: true
+                    description: Null unless a provider is set up and turned on.
+                    properties:
+                      autoLaunch: { type: boolean }
+                      buttonText: { type: string, description: Empty for the usual wording. }
+
+  /api/auth/openid/login:
+    get:
+      tags: [Authentication]
+      summary: Sign in through the provider
+      description: Sends the browser to the OpenID Connect provider.
+      operationId: openidLogin
+      security: []
+      parameters:
+        - name: next
+          in: query
+          schema: { type: string }
+          description: The page of the app to open afterwards.
+      responses:
+        '302':
+          description: To the provider, back into the app, or to the sign-in page with `openid_error` naming what went wrong.
+        '429':
+          description: Over 30 requests a minute from one address.
+
+  /api/auth/openid/confirm:
+    get:
+      tags: [Authentication]
+      summary: Confirm a change through the provider
+      description: Sends a signed-in person to the provider to sign in again, which stands in for the current password of an account that has none, for one change within five minutes.
+      operationId: openidConfirm
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: next
+          in: query
+          schema: { type: string }
+          description: The page of the app to open afterwards.
+      responses:
+        '302':
+          description: To the provider, back into the app, or to the sign-in page with `openid_error` naming what went wrong.
+        '429':
+          description: Over 30 requests a minute from one address.
+
+  /api/auth/openid/connect:
+    post:
+      tags: [Authentication]
+      summary: Connect your account to the provider
+      description: Answers where to sign in at the provider, which lets that account there sign in to yours.
+      operationId: openidConnect
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword]
+              properties:
+                currentPassword: { type: string }
+      responses:
+        '200':
+          description: Where to send the browser. It comes back to `/profile`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: No provider is set up.
+        '429':
+          description: Over 10 wrong passwords in 15 minutes.
+        '502':
+          description: The provider could not be reached.
+
+  /api/auth/openid/callback:
+    get:
+      tags: [Authentication]
+      summary: Where the provider sends the browser back
+      description: Finishes a sign-in in the browser that started it.
+      operationId: openidCallback
+      security: []
+      parameters:
+        - name: code
+          in: query
+          schema: { type: string }
+        - name: state
+          in: query
+          schema: { type: string }
+        - name: error
+          in: query
+          schema: { type: string }
+      responses:
+        '302':
+          description: To the provider, back into the app, or to the sign-in page with `openid_error` naming what went wrong.
+        '429':
+          description: Over 30 requests a minute from one address.
+
   /api/auth/registration-status:
     get:
       tags:
@@ -12710,6 +12830,91 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/admin/sign-in:
+    get:
+      tags: [Admin]
+      summary: How people sign in
+      operationId: adminGetSignIn
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: The settings in force.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSignIn'
+        '400':
+          description: A value is not valid, or an environment variable sets it.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Admin]
+      summary: Change how people sign in
+      operationId: adminUpdateSignIn
+      security:
+        - cookieAuth: []
+      description: >-
+        Changes the fields sent, which needs `currentPassword`. `clientSecret` is stored encrypted and never answered.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SignInSettings'
+                - type: object
+                  properties:
+                    clientSecret: { type: string, nullable: true, description: Null removes the stored one. }
+                    currentPassword: { type: string }
+      responses:
+        '200':
+          description: The settings in force.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSignIn'
+        '400':
+          description: A value is not valid, or an environment variable sets it.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The change could leave nobody able to sign in.
+
+  /api/admin/sign-in/discover:
+    post:
+      tags: [Admin]
+      summary: Read a provider's discovery document
+      operationId: adminDiscoverSignIn
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [issuerUrl]
+              properties:
+                issuerUrl: { type: string }
+      responses:
+        '200':
+          description: The endpoints it names. Nothing is stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          description: The address did not answer with a discovery document.
+
   /api/admin/smtp/test:
     post:
       tags: [Admin]
@@ -15494,6 +15699,38 @@ components:
       description: Items per page (max 100)
 
   schemas:
+    SignInSettings:
+      type: object
+      properties:
+        passwordSignIn: { type: boolean }
+        openidEnabled: { type: boolean }
+        autoRegister: { type: boolean }
+        autoLaunch: { type: boolean }
+        skipTwoFactor: { type: boolean }
+        buttonText: { type: string }
+        issuerUrl: { type: string }
+        tokenIssuer: { type: string }
+        authorizationEndpoint: { type: string }
+        tokenEndpoint: { type: string }
+        userinfoEndpoint: { type: string }
+        jwksUri: { type: string }
+        clientId: { type: string }
+        groupsClaim: { type: string }
+        adminGroup: { type: string }
+        userGroup: { type: string }
+        permissionsClaim: { type: string }
+        matchBy: { type: string, enum: [none, email] }
+    AdminSignIn:
+      type: object
+      properties:
+        settings:
+          $ref: '#/components/schemas/SignInSettings'
+        clientSecretSet: { type: boolean }
+        openidReady: { type: boolean, description: The provider is set up and turned on. }
+        passwordSignIn: { type: boolean, description: 'Whether a password signs anyone in now, which it also does while the provider is not ready.' }
+        canTurnOffPasswordSignIn: { type: boolean, description: 'Whether you have signed in through the provider since its settings last changed, which turning off password sign-in needs.' }
+        redirectUri: { type: string }
+        pinned: { type: array, items: { type: string }, description: Fields an environment variable sets. }
     User:
       type: object
       properties:
@@ -15545,6 +15782,12 @@ components:
         apiKeysEnabled:
           type: boolean
           description: An administrator has given the account API keys. Administrators hold them regardless.
+        hasPassword:
+          type: boolean
+          description: False when the sign-in provider alone signs the account in. Sent where `apiKeysAllowed` is.
+        providerConnected:
+          type: boolean
+          description: Whether the sign-in provider signs the account in. Sent where `apiKeysAllowed` is.
         apiKeysAllowed:
           type: boolean
           description: >-

@@ -111,6 +111,25 @@ Copy `backend/.env.example` to `backend/.env` and fill in the values.
 | `SMTP_SECURE` | No | `false` | Use TLS (`true`) or STARTTLS (`false`) |
 | `APP_URL` | No | `http://localhost:3000` | Public URL used in email links |
 | `FRONTEND_URL` | No | — | An older name for `APP_URL`, read only when `APP_URL` is not set |
+| `ALLOW_PASSWORD_AUTHENTICATION` | No | — | `true` or `false`: whether a password signs anyone in. `true` is the way back in if the provider stops working |
+| `OIDC_ENABLED` | No | — | `true` offers sign-in through the OpenID Connect provider, once the issuer, client ID and secret are set |
+| `OIDC_ISSUER_URL` | No | — | The provider's issuer URL |
+| `OIDC_TOKEN_ISSUER` | No | — | The `iss` the provider puts in its tokens, when it differs from its discovery document's |
+| `OIDC_AUTHORIZATION_ENDPOINT` | No | — | Read from the discovery document when not set |
+| `OIDC_TOKEN_ENDPOINT` | No | — | Read from the discovery document when not set |
+| `OIDC_USERINFO_ENDPOINT` | No | — | Read from the discovery document when not set |
+| `OIDC_JWKS_URI` | No | — | Read from the discovery document when not set |
+| `OIDC_CLIENT_ID` | No | — | The client ID the provider issued |
+| `OIDC_CLIENT_SECRET` | No | — | The client secret; set here, it is never in the database |
+| `OIDC_GROUPS_CLAIM` | No | — | The claim holding a person's groups, which then decide their role |
+| `OIDC_ADMIN_GROUP` | No | — | The group that makes an administrator (`admin` when not set) |
+| `OIDC_USER_GROUP` | No | — | The group that makes a user (`user` when not set) |
+| `OIDC_PERMISSIONS_CLAIM` | No | — | The claim holding a permissions object for accounts that are not administrators |
+| `OIDC_MATCH_BY` | No | — | `email` links an existing account by its verified email address; `none` links none |
+| `OIDC_AUTO_REGISTER` | No | — | `true` makes an account at a person's first sign-in |
+| `OIDC_AUTO_LAUNCH` | No | — | `true` sends the sign-in page straight to the provider |
+| `OIDC_SKIP_TWO_FACTOR` | No | — | `true` leaves two-factor authentication to the provider for people it signs in |
+| `OIDC_BUTTON_TEXT` | No | — | What the provider's button on the sign-in page says |
 | `INSTANCE_NAME` | No | — | The name emails use while the name in Admin > Settings is empty or still CozyVTT |
 | `SETUP_TOKEN` | No | — | The token the setup wizard asks for; unset, the backend makes one and prints it in its log until setup has run |
 | `UPLOAD_DIR` | No | `uploads` | Where uploaded files are stored, relative to the backend folder |
