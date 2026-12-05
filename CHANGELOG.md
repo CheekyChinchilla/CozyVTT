@@ -49,7 +49,7 @@ You should see `Migrations completed successfully`. If the backend keeps restart
 
 **A database server of your own needs PostgreSQL 13 or newer.** The bundled one is 15, so this matters only where `DATABASE_URL` points at another server. On an older one the backend stops before the migration, changes nothing, and its log says `CozyVTT needs PostgreSQL 13 or newer`. See [Requirements](docs/DEPLOYMENT.md#requirements).
 
-`.env` needs no change, and there is no manual step. New optional settings there, all for signing in through an identity provider, are listed in `.env.example`. The backend and frontend containers are rebuilt with the new code. `docker-compose.yml` passes the new settings on, so `git pull` may stop if you edited that file; keep your changes in `docker-compose.override.yml`. `nginx/nginx.conf` does not change, and a proxy of your own in place of the bundled nginx needs nothing new.
+`.env` needs no change, and there is no manual step. New optional settings there, all for signing in through an identity provider, are listed in `.env.example`. The backend and frontend containers are rebuilt with the new code. `docker-compose.yml` changes: it passes the new settings on to the backend, in 20 new lines after `APP_URL`. If you have edited `docker-compose.yml`, `git pull` stops at it. Set your edits aside and bring them back with `git stash`, `git pull origin main` and `git stash pop`, as described in [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml). If `git stash pop` reports a conflict there, because you changed the lines around `APP_URL` too, keep both your lines and the new ones: remove only the `<<<<<<< Updated upstream`, `=======` and `>>>>>>> Stashed changes` lines, then run `git reset` and `git stash drop` as the guide says. To keep this from happening again, move your changes into `docker-compose.override.yml` ([how](docs/DEPLOYMENT.md#optional-avoid-the-conflicts-entirely-advanced)). `nginx/nginx.conf` does not change, and a proxy of your own in place of the bundled nginx needs nothing new.
 
 Coming from 1.6.0 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
@@ -83,7 +83,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **A script or another tool can use CozyVTT as you with a personal API key.** Keys are off until an administrator turns on **Allow API Keys** in **Settings**. Then **API Keys**, under **Security** in **Profile**, makes keys, each limited to the areas you choose and asking for your password. See [API keys](docs/USER_GUIDE.md#api-keys).
 
-- **People can sign in through your own identity provider.** Set up any OpenID Connect provider under **Sign-in** in **Settings**, beside passwords or instead of them. It can decide who is an administrator. See [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md).
+- **People can sign in through your own identity provider.** Set up an OpenID Connect provider under **Sign-in** in **Settings**, beside passwords or instead of them. It can decide who is an administrator. See [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md).
 
 ### Changed
 
