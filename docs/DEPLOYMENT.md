@@ -1885,7 +1885,7 @@ Campaign archives and character files go forward only, too. A file exported by a
 
 #### Putting the game systems back as 1.7.0 keeps them, without a restore (optional)
 
-Restoring the backup, above, always works. This way is for an instance that has been played on since the upgrade to 1.8.0 and wants to keep that play. It runs a script that takes back one change to the database, the one that gave the game systems a table of their own, and covers nothing else. 1.8.0's other change to the database, the API keys table with the instance's **Allow API Keys** setting and each account's **API Keys** badge, stays in place; 1.7.0 does not use it, and an upgrade later finds it already there. Every campaign, character, template and creature keeps its game system, and every dice roll made since the upgrade stays with its total.
+Restoring the backup, above, always works. This way is for an instance that has been played on since the upgrade to 1.8.0 and wants to keep that play. It runs a script that takes back one change to the database, the one that gave the game systems a table of their own, and covers nothing else. 1.8.0's two other changes to the database stay in place: the API keys table, with the instance's **Allow API Keys** setting and each account's **API Keys** badge, and the settings for signing in through an identity provider, with each account's link to the provider. 1.7.0 uses neither, and an upgrade later finds both already there. Every campaign, character, template and creature keeps its game system, and every dice roll made since the upgrade stays with its total.
 
 The script needs every game system package you imported to be removed first, from the Admin Panel. If one is still installed it stops and changes nothing. Removing a package that something is on converts it for good: its characters become Flexible sheets and its campaigns have no game system (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide). If you need those characters as they were, restore the backup instead.
 
@@ -1902,7 +1902,16 @@ docker compose up -d --build
 2. The second line runs the script inside the database container. `-U` and `-d` are the database's user and name: put your own in place of `cozyvtt` if you set `DATABASE_USER` or `DATABASE_NAME` in `.env`. Its last line of output should be `COMMIT`. If it prints `ERROR:` instead, nothing was changed: read the reason, and do not go on to the third line.
 3. The last two lines put 1.7.0's files in place and start it. `docker compose ps` should show the backend as `healthy` within a minute or two.
 
-The script works as a single step that is undone as a whole if any part of it fails. Take a backup first all the same (`./backend/scripts/backup.sh`, before the first line). To upgrade again later, run `git checkout main` before `git pull origin main`; the upgrade then runs the first migration again, and leaves the API keys table, which is still there, as it is.
+The script works as a single step that is undone as a whole if any part of it fails. Take a backup first all the same (`./backend/scripts/backup.sh`, before the first line). To upgrade again later, run `git checkout main` before `git pull origin main`; the upgrade then runs the first migration again, and leaves the API keys table and the sign-in settings, which are still there, as they are.
+
+**Accounts that sign in only through your identity provider.** This matters only if anyone has signed in through an identity provider (see [Signing In Through an Identity Provider](OPENID_CONNECT.md)). An account made at its first sign-in through the provider, or linked to it by email, has no password, and 1.7.0 has no button for the provider. On 1.7.0 such an account:
+
+- cannot sign in: a password typed for it is refused with "Invalid email or password", as a wrong one is;
+- stays signed in where it already was, until it signs out or the sign-in ends;
+- shows in the Admin Panel's **Users** tab like any other account, and an administrator can rename or delete it there;
+- can be given a password, after which it signs in with that password: with **Forgot password?** on the sign-in page, if your instance sends email, or by an administrator with the **Pwd** button beside it in **Users**, then **Generate Temporary Password** or **Send Reset Link**.
+
+Accounts that have a password as well sign in with it as before. **If you sign in only through the provider yourself, have another administrator give you a password before you go back**, with the same **Pwd** button in 1.8.0, which cannot reset your own: otherwise, on an instance that sends no email, nobody may be left who can sign in as an administrator. With no other administrator, restore the backup instead, as above. After an upgrade to 1.8.0 again, the provider signs these accounts in as before, and a password given to one in the meantime keeps working beside it.
 
 ### One-off data migration (only if upgrading from before 1.3.0)
 
