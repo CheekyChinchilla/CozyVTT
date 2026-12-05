@@ -79,11 +79,17 @@ function displayNameFrom(claims: Claims, email: string): string {
  * provider, and only when the provider says the address is verified. Without
  * that, whoever can type an address into their profile at the provider could
  * take the account that has it.
+ *
+ * An administrator's account is never linked this way, since whoever the
+ * provider gives that address would run the instance. Its owner connects it
+ * from their profile, as the refusal's sentence says.
  */
 async function accountToLink(tx: Prisma.TransactionClient, identity: ProviderIdentity, email: string | null, settings: SignInSettings) {
   if (settings.matchBy !== 'email' || email === null || identity.claims.email_verified !== true) return null;
   const account = await tx.user.findUnique({ where: { email } });
-  return account && account.oidcIssuer !== identity.issuer ? account : null;
+  if (!account || account.oidcIssuer === identity.issuer) return null;
+  if (account.platformRole === 'ADMIN') throw new SignInRefused('email_taken');
+  return account;
 }
 
 /**
@@ -152,10 +158,8 @@ export async function accountFor(identity: ProviderIdentity, settings: SignInSet
           ...(!linked && { oidcIssuer: issuer, oidcSubject: subject }),
           // Registration never checks an address, so someone else may have
           // made this account with it and hold its password, authenticator
-          // and API keys. From here the provider alone signs it in. An
-          // administrator's account is never made by registering, and keeps
-          // them all as another way in.
-          ...(!linked && existing.platformRole !== 'ADMIN' && {
+          // and API keys. From here the provider alone signs it in.
+          ...(!linked && {
             passwordHash: null,
             mustChangePassword: false,
             mfaEnabled: false,

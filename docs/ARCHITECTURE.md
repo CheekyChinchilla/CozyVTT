@@ -909,7 +909,7 @@ A script or another tool can call the REST API with a personal API key, sent as 
 
 - **Settings.** The `SignInSettings` row with any environment variable laid over it (`services/signInSettings.ts`). Kept apart from `SystemSettings`, whose whole row an API key with the Settings permission may read. A password always works while the provider's settings are incomplete.
 - **The flow.** State, nonce and PKCE verifier travel in an encrypted cookie (`utils/sealed.ts`), so nothing is kept on the server and any replica can finish a sign-in. `services/openid/provider.ts` exchanges the code and checks the ID token with `jose`; its signing keys are read again when needed.
-- **Accounts.** `services/openid/account.ts` finds an account by `User.oidcIssuer` and `User.oidcSubject`, links one by verified email, or makes one (or its owner connects it, `POST /api/auth/openid/connect`), and brings its role and permissions in step. `User.passwordHash` is null for an account only the provider signs in.
+- **Accounts.** `services/openid/account.ts` finds an account by `User.oidcIssuer` and `User.oidcSubject`, links one by verified email (never an administrator's), or makes one (or its owner connects it, `POST /api/auth/openid/connect`), and brings its role and permissions in step. `User.passwordHash` is null for an account only the provider signs in.
 - **Confirming a change.** `services/confirmIdentity.ts` is what every route that asks for the current password calls. For an account without one it takes a fresh sign-in at the provider, once, within five minutes.
 
 ### Role-Based Authorization

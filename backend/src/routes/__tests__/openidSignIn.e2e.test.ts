@@ -321,10 +321,14 @@ describe('an account that already exists', () => {
     expect(await db.user.count({ where: { oidcSubject: 'siskin' } })).toBe(0);
   });
 
-  it('keeps an administrator\'s password when linked', async () => {
-    await account('owl@test.invalid', { platformRole: 'ADMIN' });
-    await set({ matchBy: 'email' });
-    await signIn({ sub: 'owl', email: 'owl@test.invalid', email_verified: true });
+  it('is never linked by email when it is an administrator\'s', async () => {
+    const owl = await account('owl@test.invalid', { platformRole: 'ADMIN' });
+    const person = { sub: 'owl', email: 'owl@test.invalid', email_verified: true };
+    for (const autoRegister of [true, false]) {
+      await set({ matchBy: 'email', autoRegister });
+      expect([autoRegister, (await signIn(person)).to]).toEqual([autoRegister, refused('email_taken')]);
+    }
+    expect(await db.user.findUniqueOrThrow({ where: { id: owl.id } })).toMatchObject({ oidcIssuer: null, oidcSubject: null, passwordHash });
     expect((await browser().post('/api/auth/login').send({ email: 'owl@test.invalid', password: PASSWORD })).status).toBe(200);
   });
 

@@ -31,7 +31,9 @@ Someone is recognised by the provider's own id for them, so a change of name or 
 
 Turn it on only if people cannot give themselves someone else's address at the provider: whoever has an address there gets the account that has it here.
 
-**A linked account loses its password, two-factor settings and API keys**, unless it is an administrator's. CozyVTT does not check addresses when people register, so without this someone could register with another person's address, wait for them to sign in through the provider, and still get in.
+**A linked account loses its password, two-factor settings and API keys.** CozyVTT does not check addresses when people register, so without this someone could register with another person's address, wait for them to sign in through the provider, and still get in.
+
+**An administrator's account is never linked by email.** Whoever the provider gave that address would run your instance. An administrator who signs in through the provider before connecting is told an account already uses their address; they connect theirs from **Profile** as above.
 
 With both off, only people already connected can sign in through the provider.
 

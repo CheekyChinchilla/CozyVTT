@@ -166,7 +166,7 @@ export default function SignInPanel() {
                 <span className="block text-xs text-warm-gray">
                   {pinned('matchBy')
                     ? PINNED
-                    : 'Only an address the provider says is verified. Without that, people can connect their own account in their profile. A linked account loses its password, two-factor settings and API keys, unless it is an administrator\'s, and people can no longer change their own address.'}
+                    : 'Only an address the provider says is verified. Without that, people can connect their own account in their profile. A linked account loses its password, two-factor settings and API keys, and people can no longer change their own address. Administrators\' accounts are never linked this way: administrators connect theirs in their profile.'}
                 </span>
               </span>
             </label>
