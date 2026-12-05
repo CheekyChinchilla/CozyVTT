@@ -129,7 +129,7 @@ Set **Name of the permissions list** to take account permissions from a claim ho
 
 An account the provider alone signs in has no password. Where CozyVTT asks for one, such as when making an API key, it asks the person to sign in again at the provider instead. That needs a provider that honours `max_age` and answers with `auth_time`. If yours does not, an administrator can give the account a password with the **Pwd** button beside it in **Users**, then **Generate Temporary Password** or **Send Reset Link**.
 
-Two-factor authentication is still asked for after the provider. **Leave two-factor authentication to the provider** stops that, and lifts the rule that an administrator must set it up for administrators only the provider can sign in.
+Two-factor authentication is still asked for after the provider. **Leave two-factor authentication to the provider** stops that, and lifts the rule that an administrator must set it up for administrators only the provider can sign in: their second factor is then the provider's alone. Turn it on only if the provider requires a second factor for everyone it signs in.
 
 ## Turning passwords off
 
