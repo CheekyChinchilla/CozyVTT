@@ -1063,7 +1063,7 @@ The Profile page takes a display name of 1 to 50 characters, and a bio of up to 
 Your email address is how you sign in, and where a password reset link is sent.
 
 1. On your **Profile & Settings** page, click **Change Email** under your address in **Profile Information**.
-2. Type the new address in **New Email Address** and your password in **Current Password**.
+2. Type the new address in **New Email Address** and your password in **Current Password**. An account with no password confirms at the provider instead (see [An account with no password](#your-sign-in-provider)).
 3. Click **Change Email**. **Cancel**, or **Escape** while the form has the focus, closes it and changes nothing.
 
 If it worked, the page says "Email changed to" and the new address, and shows the new address in **Profile Information**. Sign in with the new address from now on.
@@ -1082,6 +1082,8 @@ If it is refused, the form says why and keeps what you typed:
 | "Current password is incorrect" | The password was wrong. It counts towards the ten wrong passwords in fifteen minutes described under [Logging In](#logging-in) |
 | "Too many wrong passwords, please try again later" | Ten wrong passwords in fifteen minutes, counted together with changing your password and deleting your account. Try again fifteen minutes after the first of the ten |
 | "Email already in use" | Another account on this instance has that address |
+| "Your email address identifies you to the sign-in provider. Ask an administrator to change it." | Your administrator has set up an identity provider that links accounts by email address, so only an administrator can change an address. Nothing was changed, and the try does not count towards the five below |
+| "Confirm it is you by signing in again, then try again." | Your account has no password, and the sign-in again at the provider was missing or more than five minutes ago. Click **Sign in again to confirm it is you**, then try again |
 | "You have tried to change your email address 5 times in the last hour, the most this server allows. Please try again later." | Every try that reaches this check counts, with the right password or a wrong one, and whether or not the address was taken. The two refusals at the top of this table are made by the page, and a try refused with "Too many wrong passwords" is turned away before the check; none of those count. You can try again an hour after the first of the five. The limit stops someone using your sign-in to find out which addresses have accounts |
 | "The server is busy, try again in a moment." | Too many passwords were being checked on the server at once. Try again shortly; the try still counts towards the five |
 
