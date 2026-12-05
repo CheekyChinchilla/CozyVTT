@@ -77,12 +77,23 @@ export async function recordSignIn(req: Request, userId: string): Promise<void> 
  * null for everyone else, which the pages show as a banner, and how many MFA
  * backup codes are left (null with MFA off), which the profile shows. Only
  * the count leaves the server, never the codes' hashes.
+ *
+ * When the deadline cannot be read, the field is left out and the pages show
+ * no banner: a transient database error never stops a sign-in or the page
+ * load, as the two-factor gate lets the request through (middleware/adminMfa).
  */
 export async function clientUser(user: Parameters<typeof sanitizeUser>[0]) {
-  const deadline = await adminMfaDeadline(user);
+  let deadline: { adminMfaDeadline: string | null } | Record<string, never>;
+  try {
+    const date = await adminMfaDeadline(user);
+    deadline = { adminMfaDeadline: date ? date.toISOString() : null };
+  } catch (error) {
+    logger.warn('Could not read the administrator two-factor deadline; answering without it', { err: error, userId: user.id });
+    deadline = {};
+  }
   return {
     ...sanitizeUser(user),
-    adminMfaDeadline: deadline ? deadline.toISOString() : null,
+    ...deadline,
     mfaBackupCodesRemaining: user.mfaEnabled ? user.mfaBackupCodes.length : null,
     // Without one, the pages confirm a change through the sign-in provider.
     hasPassword: user.passwordHash !== null,

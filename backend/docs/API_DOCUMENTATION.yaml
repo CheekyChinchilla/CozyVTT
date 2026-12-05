@@ -300,7 +300,8 @@ info:
     7 days from the latest of: when the policy started on the instance, the
     account's creation, its promotion to `ADMIN` through `PUT /api/users/{id}`,
     and a `POST /api/admin/users/{id}/reset-mfa` on it. For everyone else the
-    field is `null`. Past
+    field is `null`. When the deadline cannot be read (a database error), the
+    field is left out and the answer is otherwise the same. Past
     the deadline every endpoint except `POST /api/auth/mfa/setup`,
     `POST /api/auth/mfa/verify`, `POST /api/auth/change-password`,
     `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/ping`,
@@ -15822,7 +15823,8 @@ components:
           description: >-
             For an administrator without MFA, when it becomes required; null
             for everyone else. Present on the `user` of /api/auth/login,
-            /api/auth/mfa/verify-login, /api/setup/init and /api/auth/me.
+            /api/auth/mfa/verify-login, /api/setup/init and /api/auth/me, unless
+            the deadline could not be read, when it is left out.
         mfaBackupCodesRemaining:
           type: integer
           minimum: 0
