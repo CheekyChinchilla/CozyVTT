@@ -440,6 +440,10 @@ describe('an account that already exists', () => {
     expect(await connect(agent, person)).toBe(400);
     expect(await connect(agent, person, 'wrong')).toBe(401);
     expect((await agent.get('/api/auth/me')).body.user.providerConnected).toBe(false);
+    // Whoever was already signed in at the provider in this browser is not connected by a press here.
+    const earlier = Math.floor(Date.now() / 1000) - 600;
+    expect(await connect(agent, { ...person, auth_time: earlier }, PASSWORD)).toBe('/profile?openid_error=not_confirmed');
+    expect((await agent.get('/api/auth/me')).body.user.providerConnected).toBe(false);
     expect(await connect(agent, person, PASSWORD)).toBe('/profile');
     expect((await agent.get('/api/auth/me')).body.user).toMatchObject({ providerConnected: true, hasPassword: true });
 
