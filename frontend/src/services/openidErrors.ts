@@ -10,7 +10,7 @@ const SENTENCES = new Map(Object.entries({
   email_taken: 'An account here already uses your email address. If it is yours, sign in with your password, then connect your sign-in provider in your profile.',
   expired: 'That sign-in took too long or was started in another browser. Please try again.',
   no_account: 'Your sign-in provider is not connected to an account here. If you have one, sign in with your password, then connect the provider in your profile. If not, ask an administrator for an account.',
-  no_email: 'Your sign-in provider did not give your email address, which an account here needs.',
+  no_email: 'Your sign-in provider did not give a verified email address, which a new account here needs.',
   no_group: 'Your account at the sign-in provider is not in a group that may sign in here.',
   no_permissions: 'Your sign-in provider did not say what you may do here. Ask an administrator.',
   not_confirmed: 'Your sign-in provider did not confirm it was you. Ask an administrator for a password if this keeps happening.',

@@ -37,7 +37,7 @@ This needs no email address, so it works with a provider that does not verify th
 
 Someone is recognised by the provider's own id for them, so a change of name or email at the provider changes nothing here. The first time:
 
-- **Make accounts** gives a newcomer an account. With **Require Admin Approval** on, it waits for an administrator. The provider has to give an email address that no account here uses.
+- **Make accounts** gives a newcomer an account. With **Require Admin Approval** on, it waits for an administrator. The provider has to give an email address that no account here uses, and say it is verified (`email_verified: true`); otherwise the sign-in page says the provider did not give a verified email address.
 - **Link existing accounts by email** lets someone into the account they already have. The provider must say the address is verified (`email_verified: true`); some providers do not unless you configure it, such as Authentik from 2025.10 on. With those, people connect their own accounts as above. While this is on, only an administrator can change an email address.
 
 Turn it on only if people cannot give themselves someone else's address at the provider: whoever has an address there gets the account that has it here.

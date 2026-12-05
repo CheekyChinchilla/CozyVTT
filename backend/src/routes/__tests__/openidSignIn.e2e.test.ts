@@ -248,7 +248,7 @@ describe('plain http:// addresses in production', () => {
 
 describe('signing in', () => {
   it('makes an account with no password, and finds it again by the provider\'s id alone', async () => {
-    const first = await signIn({ sub: 'wren', email: 'Wren@test.invalid', name: 'Wren' }, undefined, '/api/auth/openid/login?next=/campaigns/7%3Ftab%3Dmaps');
+    const first = await signIn({ sub: 'wren', email: 'Wren@test.invalid', email_verified: true, name: 'Wren' }, undefined, '/api/auth/openid/login?next=/campaigns/7%3Ftab%3Dmaps');
     expect(first.to).toBe('/campaigns/7?tab=maps');
     const me = (await first.agent.get('/api/auth/me')).body.user;
     expect(me).toMatchObject({ email: 'wren@test.invalid', displayName: 'Wren', platformRole: 'USER', hasPassword: false });
@@ -320,7 +320,7 @@ describe('signing in', () => {
 
   it('holds a new account for approval, and makes none when that is off', async () => {
     await db.systemSettings.updateMany({ data: { requireAdminApproval: true } });
-    const person = { sub: 'heron', email: 'heron@test.invalid' };
+    const person = { sub: 'heron', email: 'heron@test.invalid', email_verified: true };
     expect((await signIn(person)).to).toBe(refused('pending'));
     expect((await signIn(person)).to).toBe(refused('pending'));
     await db.systemSettings.updateMany({ data: { requireAdminApproval: false } });
@@ -330,6 +330,20 @@ describe('signing in', () => {
     expect(await db.user.count({ where: { email: 'stork@test.invalid' } })).toBe(0);
     await set({ autoRegister: true });
     expect((await signIn({ sub: 'stork' })).to).toBe(refused('no_email'));
+  });
+
+  it('makes an account only for an address the provider says is verified', async () => {
+    const person = { sub: 'plover', email: 'plover@test.invalid' };
+    for (const emailVerified of [undefined, false, 'true', 1]) {
+      expect([emailVerified, (await signIn({ ...person, email_verified: emailVerified })).to]).toEqual([emailVerified, refused('no_email')]);
+    }
+    // Nor with an address from userinfo paired with the ID token's word for it.
+    provider.next.userinfo = { sub: 'plover', email: 'plover@test.invalid' };
+    expect((await signIn({ sub: 'plover', email_verified: true })).to).toBe(refused('no_email'));
+    provider.next.userinfo = undefined;
+    expect(await db.user.count({ where: { email: 'plover@test.invalid' } })).toBe(0);
+    expect((await signIn({ ...person, email_verified: true })).to).toBe('/dashboard');
+    expect(await db.user.count({ where: { email: 'plover@test.invalid', oidcSubject: 'plover' } })).toBe(1);
   });
 });
 
@@ -425,7 +439,7 @@ describe('an account that already exists', () => {
 describe('roles and permissions', () => {
   it('come from groups named exactly, at every sign-in', async () => {
     await set({ groupsClaim: 'groups', adminGroup: 'Cozy-Admin' });
-    const person = { sub: 'crow', email: 'crow@test.invalid' };
+    const person = { sub: 'crow', email: 'crow@test.invalid', email_verified: true };
     for (const groups of [undefined, [], ['jellyfin-admin'], ['/media/cozy-admin'], ['admin']]) {
       expect([groups, (await signIn({ ...person, groups })).to]).toEqual([groups, refused('no_group')]);
     }
@@ -466,7 +480,7 @@ describe('roles and permissions', () => {
 
   it('let the permissions claim decide an account\'s flags, and refuse one without it', async () => {
     await set({ permissionsClaim: 'cozy' });
-    const person = { sub: 'jay', email: 'jay@test.invalid' };
+    const person = { sub: 'jay', email: 'jay@test.invalid', email_verified: true };
     expect((await signIn(person)).to).toBe(refused('no_permissions'));
     const flags = async (cozy: unknown) => {
       await signIn({ ...person, cozy });
@@ -509,7 +523,7 @@ describe('confirming a change without a password', () => {
   const setup = (agent: Agent) => agent.post('/api/auth/mfa/setup').send({});
 
   it('takes signing in again at the provider, for one change', async () => {
-    const { agent } = await signIn({ sub: 'dove', email: 'dove@test.invalid' });
+    const { agent } = await signIn({ sub: 'dove', email: 'dove@test.invalid', email_verified: true });
     expect([(await setup(agent)).status, (await setup(agent)).body.code]).toEqual([401, 'CONFIRM_WITH_PROVIDER']);
 
     const back = await signIn({ sub: 'dove', auth_time: now() }, agent, '/api/auth/openid/confirm?next=/profile');

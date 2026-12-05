@@ -135,6 +135,9 @@ export async function accountFor(identity: ProviderIdentity, settings: SignInSet
         if (!settings.autoRegister) throw new SignInRefused('no_account');
         if (email === null) throw new SignInRefused('no_email');
         if (await tx.user.findUnique({ where: { email }, select: { id: true } })) throw new SignInRefused('email_taken');
+        // Only an address the provider vouches for, or whoever types someone
+        // else's there takes it here first, and its owner can no longer register.
+        if (claims.email_verified !== true) throw new SignInRefused('no_email');
         const user = await tx.user.create({
           data: {
             email,
