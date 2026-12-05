@@ -103,6 +103,7 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 - **TOTP multi-factor authentication** with hashed backup codes, required on administrator accounts, except where an administrator leaves it to an identity provider that alone signs those accounts in
 - **Session-based authentication** with rolling expiry, "remember me", and a 30-day limit on any sign-in
 - **Password reset** via email (SMTP configurable)
+- **Sign-in through your own identity provider** — an OpenID Connect provider you run can sign people in beside passwords or instead of them, and can set roles from its groups; off until an administrator sets it up (see [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md))
 - **Admin-approval registration** (optional)
 - **File upload validation** — magic-byte content checks (not just MIME header), size limits by type; text uploads must genuinely be text, and documents are served as plain text or PDF, never as a web page
 - **Per-endpoint rate limiting** — global API limit, strict auth limit, 20 wrong API keys per 15 minutes from one address, 5 changes of one's own email address an hour per account, asset upload limit (configurable via `ASSET_UPLOAD_RATE_LIMIT`), a limit on campaign invitation emails per GM, and per-account limits on everything sent to the live table, set far above what a game sends
@@ -210,8 +211,8 @@ Most runtime configuration is managed through the Admin Panel after setup. Email
 | Appearance | Default Font | Default font family applied alongside the default theme |
 | Appearance | Custom Theme | Build a palette from primary, accent, background, and text colors, with a live readability check |
 
-However an account is added, its first sign-in ends with the person choosing their own password — an
-admin-issued temporary password cannot be used for anything else.
+However an administrator adds an account, its first sign-in ends with the person choosing their own password — an
+admin-issued temporary password cannot be used for anything else. An account the identity provider makes has no password: the provider signs it in.
 
 Instance branding (logo, mascot, favicon) is **not** set from the Admin Panel yet — see
 [Appearance & Theming](docs/USER_GUIDE.md#appearance--theming) for how to change it today.
