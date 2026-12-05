@@ -680,12 +680,18 @@ describe('the client secret', () => {
     }
   });
 
-  it('goes by HTTP Basic when the endpoints are set by hand, with no discovery document to ask', async () => {
+  it('asks the discovery document for the method when the endpoints are set by hand, and goes by HTTP Basic when there is none', async () => {
     await methods(['client_secret_post']);
     const at = provider.issuer;
     await set({ authorizationEndpoint: `${at}/authorize`, tokenEndpoint: `${at}/token`, userinfoEndpoint: `${at}/userinfo`, jwksUri: `${at}/keys`, tokenIssuer: at });
+    provider.tokenAuth = 'post';
+    expect([(await signIn(teal)).to, provider.sentAuth]).toEqual(['/dashboard', 'post']);
+
+    // A provider with no discovery document at the issuer URL: the default of OAuth 2.0.
+    await set({ issuerUrl: `${at}/nowhere` });
     provider.tokenAuth = 'basic';
     expect([(await signIn(teal)).to, provider.sentAuth]).toEqual(['/dashboard', 'basic']);
+    await set({ issuerUrl: at });
   });
 
   it('keeps every character of the client ID and secret through HTTP Basic', async () => {

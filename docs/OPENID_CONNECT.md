@@ -8,7 +8,7 @@ It starts off. First-run setup always makes the administrator with a password.
 
 1. Make sure `APP_URL` (or `CORS_ORIGIN`) in `.env` is the address people open CozyVTT at.
 2. In **Admin → Settings → Sign-in**, turn on **OpenID Connect**. The page shows the **Redirect URI**.
-3. At your provider, make a confidential client for the authorization code flow with that redirect URI. Leave its client authentication at the provider's default: CozyVTT sends the client secret by HTTP Basic (`client_secret_basic`), unless the provider's discovery document lists only the request body (`client_secret_post`). If you enter every endpoint by hand, CozyVTT uses HTTP Basic, so allow that method at the provider.
+3. At your provider, make a confidential client for the authorization code flow with that redirect URI. Leave its client authentication at the provider's default: CozyVTT sends the client secret by HTTP Basic (`client_secret_basic`), unless the provider's discovery document lists only the request body (`client_secret_post`). It reads that list from the discovery document at the issuer URL even when every endpoint is filled in; a provider with no discovery document gets HTTP Basic, so allow that method there.
 4. Back in CozyVTT, enter the **Issuer URL** and press **Autopopulate**, then enter the **Client ID** and **Client secret**.
 5. Save. The sign-in page now shows the button.
 
