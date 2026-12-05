@@ -182,6 +182,11 @@ a temporary password, or change it from a browser that is still signed in. Give
 the script the new password before it runs again, and have it stop on a `401`
 from this route in place of trying again.
 
+While an administrator has turned **Password sign-in** off, this route answers
+`403` with `"error": "Password Sign-In Off"` and the message `Signing in with a
+password is turned off on this server.`, whatever the email and password; a
+program uses a personal API key instead.
+
 ---
 
 ### `POST /api/auth/logout`
@@ -234,9 +239,16 @@ Create a new user account. Only available when `allowRegistration` is enabled in
 Get the currently authenticated user. `mfaBackupCodesRemaining` is how many
 MFA backup codes the account has left (`null` with MFA off); only the count is
 sent. `adminMfaDeadline` is set only for an administrator without MFA, and left
-out when the deadline cannot be read.
+out when the deadline cannot be read; it is `null` for an administrator only
+the OpenID Connect provider can sign in while **Leave two-factor
+authentication to the provider** is on (see [Two-factor authentication
+required for administrators](#two-factor-authentication-required-for-administrators)).
+`hasPassword` is `false` for an account only the provider signs in, and
+`providerConnected` says whether the provider signs the account in.
 
-With no sign-in it answers `401` with the message `Not authenticated`. A sign-in
+With no sign-in it answers `401` with the message `Not authenticated`, adding
+`code: "MFA_PENDING"` while a sign-in in this browser is waiting for its
+two-factor code. A sign-in
 that has reached its 30-day limit is answered `401` with `code: "SIGN_IN_EXPIRED"`
 and ended, as on every route that needs a sign-in.
 
@@ -255,6 +267,8 @@ and ended, as on every route that needs a sign-in.
     "templateEditor": false,
     "mustChangePassword": false,
     "adminMfaDeadline": null,
+    "hasPassword": true,
+    "providerConnected": false,
     "createdAt": "2025-01-15T12:00:00.000Z"
   }
 }
@@ -280,6 +294,8 @@ once even when two requests carry it at the same moment.
 ```
 
 A wrong `currentPassword` answers `401`. Ten wrong passwords in 15 minutes for the account, counted together with `DELETE /api/auth/account` and a change of your own email, answer `429` "Too many wrong passwords, please try again later" until the oldest is 15 minutes old.
+
+An account with no password, which only the OpenID Connect provider signs in, cannot set one here: it answers `400` with `"error": "No Password"` and the message `This account has no password: it signs in through your sign-in provider.`
 
 ---
 
@@ -308,6 +324,8 @@ with nobody in the GM seat, until they hand the seat on or delete it.
 }
 ```
 
+An account with no password sends no `password`; see [Confirming with the provider](#confirming-with-the-provider).
+
 ---
 
 ### `GET /api/auth/appearance`
@@ -331,13 +349,27 @@ Returns the instance's appearance settings, with its name, which the browser tab
 
 Public. What the sign-in page offers: `passwordSignIn`, and `openid`, which is `null` unless an OpenID Connect provider is set up. `GET /api/auth/openid/login?next=/page` sends a browser to the provider. A program cannot sign in this way; use a personal API key.
 
+### Confirming with the provider
+
+The routes that ask for the current password (changing your own email, making, regenerating or widening an API key, turning two-factor authentication on or off, new backup codes, deleting the account, connecting the provider, and the sign-in settings) take none from an account that has no password. Such an account signs in again at the provider first, by sending the browser to `GET /api/auth/openid/confirm?next=/page`; that counts for the next of these requests within 5 minutes. Without it, they answer `401`:
+
+```json
+{
+  "error": "Confirmation Required",
+  "code": "CONFIRM_WITH_PROVIDER",
+  "message": "Confirm it is you by signing in again, then try again."
+}
+```
+
+An account that has a password and leaves it out still gets `400`.
+
 ---
 
 ## API Key Endpoints
 
 All of these need a signed-in session; an API key can never reach them, so no key can make or widen keys. Someone else's key answers `404`, so ids cannot be probed.
 
-Making a key, regenerating one, and a change that gives one more access or a later expiry carry the account's password as `currentPassword`. Left out it answers `400` (`Enter your current password to make an API key`, `... to regenerate an API key`, `... to widen an API key`); wrong, `401` `Current password is incorrect`. Wrong passwords share the account's allowance of 10 in 15 minutes with the password change, then answer `429` `Too many wrong passwords, please try again later`.
+Making a key, regenerating one, and a change that gives one more access or a later expiry carry the account's password as `currentPassword`. Left out it answers `400` (`Enter your current password to make an API key`, `... to regenerate an API key`, `... to widen an API key`); wrong, `401` `Current password is incorrect`. Wrong passwords share the account's allowance of 10 in 15 minutes with the password change, then answer `429` `Too many wrong passwords, please try again later`. An account with no password sends none and signs in again at the provider first, or gets `401` with `code: "CONFIRM_WITH_PROVIDER"` (see [Confirming with the provider](#confirming-with-the-provider)).
 
 ### `GET /api/api-keys`
 
@@ -1716,6 +1748,12 @@ avatar pictures, keeping any that a map, token or anything else still uses.
 
 Changing **your own** `email` needs `currentPassword` in the same request (`400`
 without it, `401` when it is wrong); an admin changing someone else's does not.
+An account with no password confirms at the provider instead (see [Confirming
+with the provider](#confirming-with-the-provider)). While the OpenID Connect
+provider is set up with **Link existing accounts by email** on, only an admin
+can change an address: anyone else changing their own gets `403` "Your email
+address identifies you to the sign-in provider. Ask an administrator to change
+it.", before the limit below counts it.
 A wrong one counts against 10 wrong passwords per 15 minutes for the account,
 shared with `POST /api/auth/change-password` and `DELETE /api/auth/account`,
 then `429` "Too many wrong passwords, please try again later". An address
@@ -2027,7 +2065,7 @@ Not all of them. The invitation routes (`/api/invitations/...`) send `message`
 alone, except the `400` `Validation Error` for a malformed `characterIds` on
 accept and the shared `401`, and the character check (`GET /api/characters/:id/validate`) answers with
 `isValid` and a list of `errors`. Some errors add a `code` for a program to act on, such as
-`PASSWORD_CHANGE_REQUIRED`, `MFA_ENROLMENT_REQUIRED` and `SIGN_IN_EXPIRED`. Read the status code first, then `code` if there is
+`PASSWORD_CHANGE_REQUIRED`, `MFA_ENROLMENT_REQUIRED`, `SIGN_IN_EXPIRED` and `CONFIRM_WITH_PROVIDER`. Read the status code first, then `code` if there is
 one, then `message`.
 
 ### Common HTTP Status Codes
@@ -2068,7 +2106,10 @@ when it sees it.
 
 ### Two-factor authentication required for administrators
 
-An administrator account must use two-factor authentication. One without it has 7 days to set it
+An administrator account must use two-factor authentication, unless only the OpenID Connect provider
+can sign it in and **Leave two-factor authentication to the provider** is on: one connected to the
+provider with no password, or any connected administrator while **Password sign-in** is off. Its
+second factor is then the provider's. Any other administrator without it has 7 days to set it
 up, given as `adminMfaDeadline` on the `user` that `GET /api/auth/me` and the sign-in replies return
 (`null` for everyone else). The 7 days run from the latest of when the rule started on the instance,
 the account's creation, its promotion to admin, an administrator's **Reset MFA** on it, and an invitation link
@@ -2100,7 +2141,7 @@ authentication is set up on the account, and then has to send a code at every si
 | Login, per account (from every address) | 10 wrong passwords | 1 hour | Wrong passwords only; each lock is noted in the admins' activity log |
 | Two-factor code at sign-in | 5 wrong codes per address, and 5 per account | 15 minutes | Wrong codes and backup codes only |
 | Checking the code when turning two-factor on | 5 failures | 15 minutes | Every answer that is not a success |
-| Change password, delete account, change own email (per account) | 10 wrong passwords | 15 minutes | Wrong current passwords only |
+| Change password, delete account, change own email, make or change an API key, connect the sign-in provider, save the sign-in settings (per account) | 10 wrong passwords | 15 minutes | Wrong current passwords only |
 | Change own email (per account) | 5 attempts | 1 hour | Every attempt to change your own address, whatever its answer; a refusal is not counted |
 | Register | 10 requests | 1 hour | Every request |
 | Forgot password | 5 requests | 15 minutes | Every request |
