@@ -79,3 +79,8 @@ it('says, once a groups list is named, that the groups replace a role set by han
   fireEvent.change(screen.getByLabelText('Name of the groups list'), { target: { value: 'groups' } });
   expect(screen.getByText(hint)).toBeInTheDocument();
 });
+
+it('says when leaving two-factor to the provider is safe to turn on', async () => {
+  render(<SignInPanel />);
+  expect(await screen.findByText(/Turn on only if the provider asks everyone it signs in for a second factor\./)).toBeInTheDocument();
+});

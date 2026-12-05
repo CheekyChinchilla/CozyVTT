@@ -170,7 +170,7 @@ export default function SignInPanel() {
                 </span>
               </span>
             </label>
-            {flag('skipTwoFactor', 'Leave two-factor authentication to the provider', 'People it signs in are not asked for a CozyVTT code. Turn on only if the provider asks for one.')}
+            {flag('skipTwoFactor', 'Leave two-factor authentication to the provider', 'People it signs in are not asked for a CozyVTT code. Turn on only if the provider asks everyone it signs in for a second factor.')}
             {flag(
               'autoLaunch',
               'Skip the CozyVTT sign-in page',
