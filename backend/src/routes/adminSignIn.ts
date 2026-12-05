@@ -171,7 +171,7 @@ router.post('/sign-in/discover', discoveryLimiter, async (req: Request, res: Res
   }
   const refused = refusedEndpoint(found);
   if (refused) {
-    return refuse(res, 502, 'Provider Error', `The provider's discovery document gives a plain http:// address for the ${ENDPOINT_LABELS[refused.name]}. ${refused.advice}`);
+    return refuse(res, 502, 'Provider Error', `The provider's discovery document gives the ${ENDPOINT_LABELS[refused.name]} as an address this server cannot use: it ${refused.refusal}${refused.refusal.endsWith('.') ? '' : '.'}`);
   }
   return res.json(found);
 });

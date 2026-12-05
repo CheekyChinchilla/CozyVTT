@@ -178,6 +178,56 @@ describe('the settings', () => {
   });
 });
 
+describe('addresses that are not http:// or https://', () => {
+  /** Read the discovery document again, as the server would after ten minutes. */
+  const rediscover = () => (require('../../services/openid/provider') as typeof import('../../services/openid/provider')).discover(provider.issuer, true);
+  afterEach(async () => {
+    delete process.env.OIDC_JWKS_URI;
+    provider.discovery = undefined;
+    await rediscover();
+  });
+
+  it('are refused when the discovery document names them, by Autopopulate and at sign-in', async () => {
+    const cases: [Record<string, string>, string][] = [
+      [{ authorization_endpoint: 'javascript:alert(1)' }, 'Authorization endpoint'],
+      [{ token_endpoint: 'file:///etc/passwd' }, 'Token endpoint'],
+    ];
+    for (const [discovery, label] of cases) {
+      provider.discovery = discovery;
+      const res = await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: provider.issuer });
+      expect([label, res.status, res.body.message]).toEqual([
+        label,
+        502,
+        `The provider's discovery document gives the ${label} as an address this server cannot use: it must be an http:// or https:// address.`,
+      ]);
+      expect([label, (await browser().get('/api/auth/openid/login')).headers.location]).toEqual([label, refused('provider')]);
+    }
+  });
+
+  it('are not used however they were stored', async () => {
+    await db.signInSettings.updateMany({ data: { authorizationEndpoint: 'javascript:alert(1)' } });
+    expect((await browser().get('/api/auth/openid/login')).headers.location).toBe(refused('provider'));
+  });
+
+  it('are refused when saved, and ignored in an environment variable', async () => {
+    for (const fields of [{ tokenEndpoint: 'ftp://id.example.com/token' }, { jwksUri: 'id.example.com/keys' }]) {
+      const res = await admin.put('/api/admin/sign-in').send({ ...fields, currentPassword: PASSWORD });
+      expect([fields, res.status, res.body.message]).toEqual([fields, 400, `${Object.keys(fields)[0]}: must be an http:// or https:// address`]);
+    }
+    const logger = (require('../../utils/logger') as typeof import('../../utils/logger')).default;
+    const warn = jest.spyOn(logger, 'warn');
+    try {
+      process.env.OIDC_JWKS_URI = 'data:application/json,{"keys":[]}';
+      const res = await admin.get('/api/admin/sign-in');
+      expect(res.body.pinned).toEqual([]);
+      expect(res.body.settings.jwksUri).toBe('');
+      expect(warn).toHaveBeenCalledWith('The environment variable OIDC_JWKS_URI is not valid and is ignored: must be an http:// or https:// address');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 describe('plain http:// addresses in production', () => {
   const nodeEnv = process.env.NODE_ENV;
   beforeEach(() => {
@@ -220,7 +270,7 @@ describe('plain http:// addresses in production', () => {
 
     provider.discovery = { authorization_endpoint: 'http://10.0.0.5/authorize' };
     const named = await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: provider.issuer });
-    expect([named.status, named.body.message]).toEqual([502, expect.stringMatching(/plain http:\/\/ address for the Authorization endpoint\. Put the provider behind HTTPS\./)]);
+    expect([named.status, named.body.message]).toEqual([502, expect.stringMatching(/^The provider's discovery document gives the Authorization endpoint as an address this server cannot use: it must be an https:\/\/ address\. Put the provider behind HTTPS\./)]);
     // Nor is it used when the field is left to the discovery document.
     expect((await browser().get('/api/auth/openid/login')).headers.location).toBe(refused('provider'));
   });

@@ -12858,6 +12858,7 @@ paths:
         - cookieAuth: []
       description: >-
         Changes the fields sent, which needs `currentPassword`. `clientSecret` is stored encrypted and never answered.
+        A provider address that is not an `http://` or `https://` address, or holds a user name or password, is refused with `400` "<field>: must be an http:// or https:// address".
         In production a provider address (`issuerUrl`, `tokenEndpoint`, `userinfoEndpoint`, `jwksUri`) that is plain `http://`
         is refused with `400` unless its host is a loopback address, `localhost`, a private address (10/8, 172.16/12, 192.168/16, fc00::/7)
         or a name without a dot, such as a Docker service; `authorizationEndpoint`, which each person's browser opens, is refused unless its host is loopback.
@@ -12899,7 +12900,7 @@ paths:
         - cookieAuth: []
       description: >-
         The server fetches the discovery document at `issuerUrl` (with `/.well-known/openid-configuration` added unless it is there).
-        In production `issuerUrl` and the endpoints the document names are held to the same rule on plain `http://` addresses as `PUT /api/admin/sign-in`.
+        `issuerUrl` and the endpoints the document names are held to the same rules as in `PUT /api/admin/sign-in`: an `http://` or `https://` address everywhere, and in production the rule on plain `http://`.
         Limited to 20 requests in 15 minutes for each administrator.
       requestBody:
         required: true
@@ -12918,7 +12919,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SignInSettings'
         '400':
-          description: '`issuerUrl` is missing, is not a web address, or is a plain `http://` address refused in production.'
+          description: '`issuerUrl` is missing, is not an `http://` or `https://` address ("issuerUrl: must be an http:// or https:// address"), or is a plain `http://` address refused in production.'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -12927,8 +12928,9 @@ paths:
           description: 'More than 20 in 15 minutes: "Autopopulate was pressed too many times. Try again in 15 minutes, or enter the endpoints by hand."'
         '502':
           description: >-
-            The address did not answer with a discovery document, or, in production, the document names a plain `http://` endpoint this server refuses
-            ("The provider's discovery document gives a plain http:// address for the Token endpoint." and what to do).
+            The address did not answer with a discovery document, or the document names an endpoint this server cannot use: one that is not `http://` or `https://`,
+            or in production a plain `http://` one it refuses ("The provider's discovery document gives the Token endpoint as an address this server cannot use: it must be an http:// or https:// address.",
+            or "... it must be an https:// address." and what to do).
 
   /api/admin/smtp/test:
     post:

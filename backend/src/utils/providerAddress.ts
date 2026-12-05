@@ -1,6 +1,7 @@
 /**
- * Whether an address of the sign-in provider may be plain http:// on this
- * server.
+ * Whether an address of the sign-in provider may be used on this server: it
+ * must be http:// or https:// (addressRefusal), and plain http:// only where
+ * the traffic stays on the machine or the private network (plainHttpAdvice).
  *
  * Over plain HTTP the person's credentials at the provider, the client secret
  * and the code cross the network readable, and the provider's signing keys can
@@ -76,4 +77,22 @@ export function plainHttpAdvice(value: string, use: AddressUse, env: NodeJS.Proc
   if (url === null || url.protocol !== 'http:') return null;
   const allowed = use === 'browser' ? isLoopback(url.hostname) : isInternal(url.hostname);
   return allowed ? null : ADVICE[use];
+}
+
+/**
+ * Why this server will not use `value` as a provider address opened by
+ * `use`, as a phrase that follows the setting's name ("must be ..."); null
+ * when it may. Anything but an http:// or https:// address with no user name
+ * or password in it is refused everywhere (javascript:, file:, data:, a
+ * relative address); a plain http:// one as plainHttpAdvice says. An empty
+ * value is left to the caller, since some addresses are optional.
+ */
+export function addressRefusal(value: string, use: AddressUse, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (value === '') return null;
+  const url = URL.parse(value);
+  if (url === null || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.username !== '' || url.password !== '') {
+    return 'must be an http:// or https:// address';
+  }
+  const advice = plainHttpAdvice(value, use, env);
+  return advice ? `must be an https:// address. ${advice}` : null;
 }

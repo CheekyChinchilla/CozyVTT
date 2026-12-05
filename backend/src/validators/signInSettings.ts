@@ -5,28 +5,18 @@
  */
 
 import { z } from 'zod';
-import { OPENED_BY, plainHttpAdvice, type AddressUse } from '../utils/providerAddress';
+import { OPENED_BY, addressRefusal, type AddressUse } from '../utils/providerAddress';
 
 export const MATCH_BY = ['none', 'email'] as const;
 
 const text = (max: number) =>
   z.string({ error: 'must be text' }).trim().max(max, { error: `must be ${max} characters or fewer` });
 
-function isWebAddress(value: string): boolean {
-  const url = URL.parse(value);
-  return url !== null && (url.protocol === 'https:' || url.protocol === 'http:') && url.username === '' && url.password === '';
-}
-
-/** A provider address, which in production is https:// unless `use` excuses its host (utils/providerAddress). */
+/** A provider address, which `addressRefusal` (utils/providerAddress) judges for who opens it. */
 const address = (use: AddressUse) =>
   text(2048).superRefine((value, ctx) => {
-    if (value === '') return;
-    if (!isWebAddress(value)) {
-      ctx.addIssue({ code: 'custom', message: 'must be an http:// or https:// address' });
-      return;
-    }
-    const advice = plainHttpAdvice(value, use);
-    if (advice) ctx.addIssue({ code: 'custom', message: `must be an https:// address. ${advice}` });
+    const refusal = addressRefusal(value, use);
+    if (refusal) ctx.addIssue({ code: 'custom', message: refusal });
   });
 
 const flag = z.boolean({ error: 'must be true or false' });

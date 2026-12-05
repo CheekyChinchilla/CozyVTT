@@ -1,4 +1,4 @@
-import { plainHttpAdvice } from './providerAddress';
+import { addressRefusal, plainHttpAdvice } from './providerAddress';
 
 const production = { NODE_ENV: 'production' };
 
@@ -52,5 +52,33 @@ describe('plainHttpAdvice', () => {
     for (const address of ['http://10.0.0.5/authorize', 'http://keycloak:8080/authorize', 'http://id.example.com/authorize']) {
       expect(plainHttpAdvice(address, 'browser', production)).toMatch(/only for localhost/);
     }
+  });
+});
+
+describe('addressRefusal', () => {
+  it.each([
+    'javascript:alert(1)',
+    'file:///etc/passwd',
+    'data:application/json,{}',
+    'ftp://id.example.com/token',
+    'id.example.com/token',
+    '/token',
+    'https://user:secret@id.example.com/token',
+  ])('refuses %s everywhere', (address) => {
+    for (const env of [{ NODE_ENV: 'development' }, production]) {
+      expect([env, addressRefusal(address, 'server', env), addressRefusal(address, 'browser', env)])
+        .toEqual([env, 'must be an http:// or https:// address', 'must be an http:// or https:// address']);
+    }
+  });
+
+  it('leaves an empty value to the caller, and allows https:// and an allowed http://', () => {
+    expect(addressRefusal('', 'server', production)).toBeNull();
+    expect(addressRefusal('https://id.example.com/token', 'browser', production)).toBeNull();
+    expect(addressRefusal('http://keycloak:8080/token', 'server', production)).toBeNull();
+    expect(addressRefusal('http://id.example.com/token', 'server', { NODE_ENV: 'test' })).toBeNull();
+  });
+
+  it('says what to do about a plain http:// address in production', () => {
+    expect(addressRefusal('http://id.example.com/token', 'server', production)).toMatch(/^must be an https:\/\/ address\. Put the provider behind HTTPS\./);
   });
 });
