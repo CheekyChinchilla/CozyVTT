@@ -1175,6 +1175,8 @@ The rest of what the backend reads from its environment. Every one is optional; 
 | `BACKUP_DIR` | `backups` | Where the Admin Panel writes backups (see [File Storage](#file-storage)) | No: change the backups volume instead |
 | `INSTANCE_NAME` | none | The name emails use while the **Instance Name** in **Admin → Settings** is empty or still CozyVTT | No |
 | `FRONTEND_URL` | none | An older name for `APP_URL`, read only when `APP_URL` is not set | No: the compose file always sets `APP_URL` |
+| `ALLOW_PASSWORD_AUTHENTICATION` and the eighteen `OIDC_*` settings | none: the Admin Panel decides | Signing in through an identity provider. Each one set overrides its field under **Admin → Settings → Sign-in**; [Settings in the environment](OPENID_CONNECT.md#settings-in-the-environment) lists them | Yes |
+| `NODE_EXTRA_CA_CERTS` | none | A certificate authority of your own for the backend to trust, for an identity provider whose certificate it signed | No: [set it in `docker-compose.override.yml`](OPENID_CONNECT.md#a-provider-whose-certificate-your-own-authority-signed-optional) |
 
 The instance's name is not an environment setting: set it in the setup wizard or in **Admin → Settings → Instance Name**. It is the browser tab's title and is used in every email the instance sends.
 
@@ -1688,14 +1690,14 @@ docker compose logs backend | grep -B2 -A8 "Database error"
 
 Every failed start also says which migration failed, on a line such as `The migration that failed is 20261113200959_add_installed_game_systems.` under `Migration failed`; that is the name to use below. (The `migrate status` command the log suggests lists only the migrations that have not run yet, not the one that failed.) The search should show the migration's name, a line starting `Database error code:` and, under `Database error:`, the database's own message, such as `could not extend file` or `No space left on device` for a full disk. If the command prints nothing, either the migration was cut short by a stop or a power cut and there is no cause to remove, or the backend has restarted so often that the first failure is no longer in the log.
 
-Each migration runs as a single step that is undone as a whole when any part of it fails, so your data is as it was before that migration. 1.8.0 has two, run one after the other: `20261113200959_add_installed_game_systems`, which gives the game systems a table of their own, then `20261117065317_add_api_keys`, which adds the API keys. Each is undone on its own: if the second fails, the first stays done, and the log names the second. The database keeps a note of the migration that did not finish, though, and while the note is there every start stops at it with `Migration failed`. Do not reset or delete anything. If the message names a cause, remove it first, or the migration fails the same way again (see the causes below). Then clear the note, naming the migration the log names, and start again, which runs the migration from its beginning:
+Each migration runs as a single step that is undone as a whole when any part of it fails, so your data is as it was before that migration. 1.8.0 has three, run one after the other: `20261113200959_add_installed_game_systems`, which gives the game systems a table of their own, then `20261117065317_add_api_keys`, which adds the API keys, then `20261203190000_add_openid_sign_in`, which adds the settings for signing in through an identity provider. Each is undone on its own: if the second fails, the first stays done, and the log names the second. The database keeps a note of the migration that did not finish, though, and while the note is there every start stops at it with `Migration failed`. Do not reset or delete anything. If the message names a cause, remove it first, or the migration fails the same way again (see the causes below). Then clear the note, naming the migration the log names, and start again, which runs the migration from its beginning:
 
 ```bash
 docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate resolve --rolled-back 20261113200959_add_installed_game_systems
 docker compose up -d
 ```
 
-The name above is 1.8.0's first migration; put the name from your log in its place if it differs, such as `20261117065317_add_api_keys` for the second. `docker compose run` starts a container of its own for the one command, because `docker compose exec` needs a backend that is running. The first command should say the migration is marked as rolled back, and within a minute or two `docker compose ps` should show the backend as `healthy`. Check the log as in [Updating CozyVTT](#updating-cozyvtt).
+The name above is 1.8.0's first migration; put the name from your log in its place if it differs, such as `20261117065317_add_api_keys` for the second or `20261203190000_add_openid_sign_in` for the third. `docker compose run` starts a container of its own for the one command, because `docker compose exec` needs a backend that is running. The first command should say the migration is marked as rolled back, and within a minute or two `docker compose ps` should show the backend as `healthy`. Check the log as in [Updating CozyVTT](#updating-cozyvtt).
 
 Without Docker, the same two steps from the `backend` folder are:
 
@@ -1737,7 +1739,15 @@ docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "CREATE SCHEMA set
 
 It should print `CREATE SCHEMA` and `ALTER TABLE`. Renaming the table in place is not enough, because its primary key and indexes keep their names, which the migration may need for its own. Then clear the note, naming `20261117065317_add_api_keys`, and start again as above. The program that made the table now finds it as `set_aside."ApiKey"`.
 
-If the migration fails again, take the last lines of the log and open an issue with them. To have a working instance meanwhile, go back to the version you came from, as [Going back to the version you came from](#going-back-to-the-version-you-came-from) describes. When the log names 1.8.0's second migration, the first one has already changed the database, so going back to 1.7.0 means restoring the backup you took before the upgrade, as described there.
+**A table named `SignInSettings` made by another program.** The log names `20261203190000_add_openid_sign_in`, and the database's message is `relation "SignInSettings" already exists`. As with `ApiKey` above, the migration was undone as a whole and the ones before it stay done. Move the other program's table into a schema of its own:
+
+```bash
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "CREATE SCHEMA IF NOT EXISTS set_aside;" -c 'ALTER TABLE "SignInSettings" SET SCHEMA set_aside;'
+```
+
+It should print `CREATE SCHEMA` and `ALTER TABLE`. Then clear the note, naming `20261203190000_add_openid_sign_in`, and start again as above. The program that made the table now finds it as `set_aside."SignInSettings"`.
+
+If the migration fails again, take the last lines of the log and open an issue with them. To have a working instance meanwhile, go back to the version you came from, as [Going back to the version you came from](#going-back-to-the-version-you-came-from) describes. When the log names 1.8.0's second or third migration, the first one has already changed the database, so going back to 1.7.0 means restoring the backup you took before the upgrade, as described there.
 
 If the log says `CozyVTT needs PostgreSQL 13 or newer`, the backend stopped before running any migration, and nothing was changed: upgrade the database server, then start again.
 
