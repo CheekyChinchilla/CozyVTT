@@ -70,3 +70,12 @@ it('fills in what the provider answers, and shows the server\'s refusal', async 
   fireEvent.click(save());
   expect(await screen.findByRole('alert')).toHaveTextContent('Not that way.');
 });
+
+it('says, once a groups list is named, that the groups replace a role set by hand', async () => {
+  const hint = /At each sign-in the groups decide the role again, replacing one set by hand in Users\./;
+  render(<SignInPanel />);
+  fireEvent.click(await screen.findByText('Use groups from your provider (optional)'));
+  expect(screen.queryByText(hint)).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Name of the groups list'), { target: { value: 'groups' } });
+  expect(screen.getByText(hint)).toBeInTheDocument();
+});
