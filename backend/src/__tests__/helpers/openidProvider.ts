@@ -8,7 +8,7 @@
 import crypto from 'crypto';
 import http from 'http';
 import type { AddressInfo } from 'net';
-import { SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { SignJWT, UnsecuredJWT, exportJWK, generateKeyPair, type CryptoKey, type JWK } from 'jose';
 
 export const CLIENT_ID = 'cozy-table';
 export const CLIENT_SECRET = 'a-client-secret-for-tests';
@@ -30,6 +30,10 @@ export interface TestProvider {
   tokenAuth?: 'basic' | 'post';
   /** How the last code exchange sent the client secret. */
   sentAuth?: 'basic' | 'post' | 'both' | 'none';
+  /** How many times its signing keys were read. */
+  keysRead: number;
+  /** Sign with a new key, under a new key id, published beside the old one. */
+  rotateKey(): Promise<void>;
   /** What the next code exchange answers: who signs in, and anything to get wrong. */
   next: {
     person: Person;
@@ -38,6 +42,10 @@ export interface TestProvider {
     override?: Record<string, unknown>;
     /** Signs with the client secret, as a forger without the provider's key would. */
     forged?: boolean;
+    /** Not signed at all (`alg: none`). */
+    unsigned?: boolean;
+    /** Signs with a key it has never published, under a key id it has never used. */
+    unpublished?: boolean;
     /** Answers the exchange with this instead of JSON. */
     page?: string;
   };
@@ -58,8 +66,13 @@ function basicCredentials(header: string | undefined): { id: string; secret: str
 }
 
 export async function startOpenidProvider(): Promise<TestProvider> {
-  const { publicKey, privateKey } = await generateKeyPair('RS256', { extractable: true });
-  const jwk = { ...(await exportJWK(publicKey)), kid: 'key-1', alg: 'RS256', use: 'sig' };
+  const newKey = async (kid: string): Promise<{ kid: string; privateKey: CryptoKey; jwk: JWK }> => {
+    const { publicKey, privateKey } = await generateKeyPair('RS256', { extractable: true });
+    return { kid, privateKey, jwk: { ...(await exportJWK(publicKey)), kid, alg: 'RS256', use: 'sig' } };
+  };
+  let signing = await newKey('key-1');
+  const published: JWK[] = [signing.jwk];
+  const stranger = await newKey('key-never-published');
   const codes = new Map<string, { nonce: string; challenge: string }>();
 
   const server = http.createServer(async (req, res) => {
@@ -76,7 +89,10 @@ export async function startOpenidProvider(): Promise<TestProvider> {
         ...provider.discovery,
       });
     }
-    if (req.url === '/keys') return json(200, { keys: [jwk] });
+    if (req.url === '/keys') {
+      provider.keysRead += 1;
+      return json(200, { keys: published });
+    }
     if (req.url === '/userinfo') return json(200, next.userinfo ?? { sub: next.person.sub });
     if (req.url !== '/token') return res.writeHead(404).end('<html>Not here</html>');
 
@@ -99,9 +115,12 @@ export async function startOpenidProvider(): Promise<TestProvider> {
 
     const now = Math.floor(Date.now() / 1000);
     const claims = { iss: issuer, aud: CLIENT_ID, iat: now, exp: now + 300, nonce: started.nonce, ...next.person, ...next.override };
-    const token = next.forged
-      ? await new SignJWT(claims).setProtectedHeader({ alg: 'HS256', kid: 'key-1' }).sign(new TextEncoder().encode(CLIENT_SECRET.repeat(2)))
-      : await new SignJWT(claims).setProtectedHeader({ alg: 'RS256', kid: 'key-1' }).sign(privateKey);
+    const key = next.unpublished ? stranger : signing;
+    const token = next.unsigned
+      ? new UnsecuredJWT(claims).encode()
+      : next.forged
+        ? await new SignJWT(claims).setProtectedHeader({ alg: 'HS256', kid: signing.kid }).sign(new TextEncoder().encode(CLIENT_SECRET.repeat(2)))
+        : await new SignJWT(claims).setProtectedHeader({ alg: 'RS256', kid: key.kid }).sign(key.privateKey);
     return json(200, { id_token: token, access_token: 'access', token_type: 'Bearer' });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -110,6 +129,11 @@ export async function startOpenidProvider(): Promise<TestProvider> {
     issuer: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     next: { person: { sub: 'nobody' } },
     clientSecret: CLIENT_SECRET,
+    keysRead: 0,
+    async rotateKey() {
+      signing = await newKey(`key-${published.length + 1}`);
+      published.unshift(signing.jwk);
+    },
     authorize(location) {
       const url = new URL(location);
       const code = crypto.randomUUID();

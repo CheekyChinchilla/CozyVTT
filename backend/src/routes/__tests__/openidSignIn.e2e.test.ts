@@ -518,6 +518,85 @@ describe('two-factor authentication', () => {
   });
 });
 
+describe('what an attacker might try', () => {
+  /** The session cookie a response sets, if any. */
+  const sessionCookie = (res: { headers: Record<string, unknown> }) => {
+    const set = res.headers['set-cookie'];
+    const cookies = Array.isArray(set) ? set.filter((c): c is string => typeof c === 'string') : [];
+    return cookies.find((cookie) => cookie.startsWith('cozyvtt.sid='))?.split(';')[0] ?? null;
+  };
+
+  it('gains nothing from userinfo about someone else', async () => {
+    await set({ groupsClaim: 'groups', adminGroup: 'cozy-admin', permissionsClaim: 'cozy' });
+    const person = { sub: 'magpie', email: 'magpie@test.invalid', email_verified: true, groups: ['user'], cozy: { apiKeys: false } };
+    provider.next.userinfo = {
+      sub: 'someone-else', email: 'admin@test.invalid', email_verified: true, name: 'Injected', groups: ['cozy-admin'], cozy: { apiKeys: true, globalAssets: true },
+    };
+    const { agent, to } = await signIn(person);
+    expect(to).toBe('/dashboard');
+    const me = (await agent.get('/api/auth/me')).body.user;
+    expect(me).toMatchObject({ email: 'magpie@test.invalid', platformRole: 'USER', apiKeysEnabled: false, globalAssetManager: false });
+    expect(me.displayName).not.toBe('Injected');
+    // Nor does it supply groups the ID token leaves out.
+    expect((await signIn({ sub: 'magpie', cozy: {} })).to).toBe(refused('no_group'));
+  });
+
+  it('cannot fix the session id a provider sign-in ends up with', async () => {
+    await account('sparrow@test.invalid', { oidcIssuer: provider.issuer, oidcSubject: 'sparrow' });
+    const agent = browser();
+    const before = sessionCookie(await agent.post('/api/auth/login').send({ email: 'sparrow@test.invalid', password: PASSWORD }));
+    expect(before).not.toBeNull();
+
+    provider.next.person = { sub: 'sparrow' };
+    const { code, state } = flowAt((await agent.get('/api/auth/openid/login')).headers.location);
+    const end = await agent.get('/api/auth/openid/callback').query({ code, state });
+    expect(end.headers.location).toBe('/dashboard');
+    const after = sessionCookie(end);
+    expect(after).not.toBeNull();
+    expect(after).not.toBe(before);
+    // The id known before the sign-in no longer signs anyone in.
+    expect((await request(app).get('/api/auth/me').set('Cookie', before ?? '')).status).toBe(401);
+    expect((await agent.get('/api/auth/me')).body.user.email).toBe('sparrow@test.invalid');
+  });
+
+  it('cannot sign in with an unsigned ID token', async () => {
+    provider.next = { person: { sub: 'wren' }, unsigned: true };
+    expect((await signIn({ sub: 'wren' })).to).toBe(refused('provider'));
+  });
+
+  describe('when the provider changes its signing key', () => {
+    // The key set is read again for a key id it lacks, but at most once in 30 seconds.
+    const realNow = Date.now;
+    let offset = 0;
+    beforeEach(() => {
+      jest.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
+    });
+    afterEach(() => jest.restoreAllMocks());
+    const later = () => {
+      offset += 31_000;
+    };
+    const finch = { sub: 'kestrel', email: 'kestrel@test.invalid', email_verified: true };
+
+    it('reads the new key and signs people in', async () => {
+      expect((await signIn(finch)).to).toBe('/dashboard');
+      await provider.rotateKey();
+      later();
+      const read = provider.keysRead;
+      expect((await signIn(finch)).to).toBe('/dashboard');
+      expect(provider.keysRead).toBe(read + 1);
+    });
+
+    it('refuses a key it still lacks after reading the keys again', async () => {
+      expect((await signIn(finch)).to).toBe('/dashboard');
+      later();
+      const read = provider.keysRead;
+      provider.next.unpublished = true;
+      expect((await signIn(finch)).to).toBe(refused('provider'));
+      expect(provider.keysRead).toBe(read + 1);
+    });
+  });
+});
+
 describe('the client secret', () => {
   /** Read the discovery document again, as the server would after ten minutes. */
   const rediscover = () => (require('../../services/openid/provider') as typeof import('../../services/openid/provider')).discover(provider.issuer, true);
