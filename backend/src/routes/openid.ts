@@ -7,7 +7,8 @@
  * browser that started it, and nothing is kept on the server meanwhile.
  *
  * These are pages the browser is sent to, so a failure goes to the sign-in
- * page with a short code it has a sentence for. Nothing the provider or the
+ * page, or to the page that asked when a signed-in person was confirming a
+ * change or connecting their account, with a short code it has a sentence for. Nothing the provider or the
  * address says is ever shown as text: anyone can make such a link.
  */
 
