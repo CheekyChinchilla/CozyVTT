@@ -24,7 +24,7 @@ CozyVTT is a self-hosted, community-maintained project run **by you** on **your 
 - Front it with a **[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)** (free, hides your origin IP, no open ports needed, automatic DDoS protection) or a similar reverse proxy / WAF
 - Keep the instance updated as security patches land — watch this repo
 - Set a strong `SESSION_SECRET` (32+ char random) and your own `DATABASE_PASSWORD` — the production build refuses to start while either is still the placeholder, or while `SESSION_SECRET` is shorter than 32 characters
-- Use the built-in MFA: every administrator account must turn it on within 7 days, and it is worth having on every account
+- Use the built-in MFA: every administrator account must turn it on within 7 days, unless only your identity provider can sign it in and you leave the second factor to that provider (see [SECURITY.md](SECURITY.md)), and it is worth having on every account
 - Configure regular database backups (`backend/scripts/backup.sh` + cron — see [DEPLOYMENT.md](docs/DEPLOYMENT.md))
 - Review the **Hardening Checklist** in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) before flipping public
 
@@ -100,7 +100,7 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 
 ### Security
 - **Argon2id password hashing** (64 MB memory cost, timeCost 3)
-- **TOTP multi-factor authentication** with hashed backup codes, required on administrator accounts
+- **TOTP multi-factor authentication** with hashed backup codes, required on administrator accounts, except where an administrator leaves it to an identity provider that alone signs those accounts in
 - **Session-based authentication** with rolling expiry, "remember me", and a 30-day limit on any sign-in
 - **Password reset** via email (SMTP configurable)
 - **Admin-approval registration** (optional)

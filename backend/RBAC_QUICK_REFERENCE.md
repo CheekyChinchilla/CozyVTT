@@ -1045,7 +1045,11 @@ then on also asks for the current password:
 | Give an API key a new secret | `POST /api/api-keys/:id/regenerate` | `currentPassword` |
 | Widen an API key (more access or a later expiry) | `PATCH /api/api-keys/:id` | `currentPassword`, asked only when the change widens it |
 
-An `ADMIN` account must have MFA on. Its 7-day deadline is counted from the
+An `ADMIN` account must have MFA on, unless the sign-in provider asks for the
+second factor instead: with `skipTwoFactor` on and the provider ready, an
+administrator connected to it that has no password, or any connected one
+while password sign-in is off, has `adminMfaDeadline` null and is not gated
+(`providerAsksInstead` in `services/adminMfaPolicy.ts`). The 7-day deadline is counted from the
 latest of the policy start, the account's `createdAt`, its promotion, a
 Reset MFA by another admin and an invitation link setting its password; all
 but `createdAt` are activity-log rows
