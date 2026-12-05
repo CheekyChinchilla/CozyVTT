@@ -37,7 +37,7 @@ Game systems and the game master's role are called by their current names throug
    docker compose up -d --build
    ```
 
-On the first start three database migrations run, one after the other, before CozyVTT answers anyone. The first gives the game systems a table of their own, which campaigns, characters, character templates and creatures name theirs from, so it writes those four tables out again; it also adds indexes the database lacked and removes the instance timezone setting, which nothing read. The second adds a table for personal API keys; keys stay turned off until an administrator allows them under **Allow API Keys** in **Settings**. The third adds the settings for signing in through an identity provider, which starts off. No row is deleted. Each migration is undone as a whole if any part of it fails, on its own: if one fails, those before it stay done.
+On the first start three database migrations run, one after the other, before CozyVTT answers anyone. The first gives the game systems a table of their own, which campaigns, characters, character templates and creatures name theirs from, so it writes those four tables out again; it also adds indexes the database lacked and removes the instance timezone setting, which nothing read. The second adds a table for personal API keys; keys stay turned off until an administrator allows them under **Allow API Keys** in **Settings**. The third adds the settings for signing in through an identity provider, which starts off, and lets an account made by a provider have no password. No row is deleted. Each migration is undone as a whole if any part of it fails, on its own: if one fails, those before it stay done.
 
 The first start takes longer than usual on a large instance, and the database's disk needs free space of about the size of those four tables; if the disk fills, the first migration fails with nothing changed. It fails the same way if another program has made a view on those tables, such as a reporting tool; the section linked below shows how to find and remove one. To see how it went:
 
@@ -49,7 +49,7 @@ You should see `Migrations completed successfully`. If the backend keeps restart
 
 **A database server of your own needs PostgreSQL 13 or newer.** The bundled one is 15, so this matters only where `DATABASE_URL` points at another server. On an older one the backend stops before the migration, changes nothing, and its log says `CozyVTT needs PostgreSQL 13 or newer`. See [Requirements](docs/DEPLOYMENT.md#requirements).
 
-`.env` needs no change, and there is no manual step. New optional settings there, all for signing in through an identity provider, are listed in `.env.example`. The backend and frontend containers are rebuilt with the new code. `docker-compose.yml` changes: it passes the new settings on to the backend, in 20 new lines after `APP_URL`. If you have edited `docker-compose.yml`, `git pull` stops at it. Set your edits aside and bring them back with `git stash`, `git pull origin main` and `git stash pop`, as described in [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml). If `git stash pop` reports a conflict there, because you changed the lines around `APP_URL` too, keep both your lines and the new ones: remove only the `<<<<<<< Updated upstream`, `=======` and `>>>>>>> Stashed changes` lines, then run `git reset` and `git stash drop` as the guide says. To keep this from happening again, move your changes into `docker-compose.override.yml` ([how](docs/DEPLOYMENT.md#optional-avoid-the-conflicts-entirely-advanced)). `nginx/nginx.conf` does not change, and a proxy of your own in place of the bundled nginx needs nothing new.
+`.env` needs no change, and there is no manual step. New optional settings there, all for signing in through an identity provider, are listed in `.env.example`. Left unset, as they start, each leaves the choice to **Sign-in** in **Settings**, where password sign-in is on and the identity provider off. The backend and frontend containers are rebuilt with the new code. `docker-compose.yml` changes: it passes the new settings on to the backend, in 20 new lines after `APP_URL`. If you have edited `docker-compose.yml`, `git pull` stops at it. Set your edits aside and bring them back with `git stash`, `git pull origin main` and `git stash pop`, as described in [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml). If `git stash pop` reports a conflict there, because you changed the lines around `APP_URL` too, keep both your lines and the new ones: remove only the `<<<<<<< Updated upstream`, `=======` and `>>>>>>> Stashed changes` lines, then run `git reset` and `git stash drop` as the guide says. To keep this from happening again, move your changes into `docker-compose.override.yml` ([how](docs/DEPLOYMENT.md#optional-avoid-the-conflicts-entirely-advanced)). `nginx/nginx.conf` does not change, and a proxy of your own in place of the bundled nginx needs nothing new.
 
 Coming from 1.6.0 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
@@ -63,13 +63,15 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **The Admin Panel's Settings tab has Allow API Keys, off, and API keys on this instance.** Once it is on, the **Users** tab shows an **API Keys** badge beside each account that is not an administrator's. See [API keys](docs/USER_GUIDE.md#api-keys).
 
+- **The Admin Panel's Settings tab has a Sign-in section.** Password sign-in stays on, and signing in through an identity provider is off until you set it up. See [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md).
+
 #### What to do afterwards, if it applies to you
 
 - **Reload any CozyVTT page left open through the upgrade.** Until you do, it runs 1.7.0's code against this release.
 
 ### Added
 
-- **Administrators can add game systems from package files.** The **Game Systems** admin tab previews a package, from a file or campaign archive, then imports, disables, updates or removes it. An update's preview explains each change and asks for a backup first. **About CozyVTT** shows each enabled package's licence. See [Game systems](docs/USER_GUIDE.md#game-systems-admins), and [Game System Packages](docs/GAME_SYSTEM_PACKAGES.md) for writing one and for an example package, a character on it and a newer version to [try it with](docs/GAME_SYSTEM_PACKAGES.md#try-it).
+- **Administrators can add game systems from package files.** The **Game Systems** tab previews a package file or campaign archive, then imports, updates, disables or removes it, asking for a backup before an update; **About CozyVTT** shows each enabled package's licence. See [Game systems](docs/USER_GUIDE.md#game-systems-admins), and [Game System Packages](docs/GAME_SYSTEM_PACKAGES.md#try-it) to write one or try the example.
 
 - **Campaigns, characters and creatures can be on an installed game system.** Its sheets roll at the table and follow its hit points, initiative and conditions, and its creatures have stat blocks of its own. Archives and character files import only where the package is installed and enabled. See [The sheet of an installed game system](docs/PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
 
@@ -81,7 +83,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **`d%` rolls a d100 in the dice roller.** See [The Dice Roller](docs/PLAYER_GUIDE.md#the-dice-roller).
 
-- **A script or another tool can use CozyVTT as you with a personal API key.** Keys are off until an administrator turns on **Allow API Keys** in **Settings**. Then **API Keys**, under **Security** in **Profile**, makes keys, each limited to the areas you choose and asking for your password. See [API keys](docs/USER_GUIDE.md#api-keys).
+- **A script or another tool can use CozyVTT as you with a personal API key.** Keys are off until an administrator turns on **Allow API Keys** in **Settings**, and then work for administrators and the accounts given **API Keys** in **Users**. Those make keys under **Security** in **Profile**, each limited to the areas chosen and asking for the password. See [API keys](docs/USER_GUIDE.md#api-keys).
 
 - **People can sign in through your own identity provider.** Set up an OpenID Connect provider under **Sign-in** in **Settings**, beside passwords or instead of them. It can decide who is an administrator. See [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md).
 
@@ -127,7 +129,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **After a reconnect, the map and the roster show tokens and hit points as they are now.** Tokens moved, placed, removed, hurt or given a condition while you were away show at once, with no reload, and a change to hit points made while the roster is being read stays on screen. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
 
-- **A token no longer keeps its initiative number once it leaves the initiative tracker.** Removing it, or ending the fight, clears the number its **Initiative** box in the quick editor showed long after. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
+- **A token no longer keeps its initiative number once it leaves the initiative tracker.** Removing it, or ending the fight, clears the number its **Initiative** box in **Edit Token** showed long after. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
 
 - **Create Map in a Fantasy d20 campaign starts on the Alternating diagonal rule, the system's default.** It started on Flat in every campaign. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
@@ -151,11 +153,13 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **An instance always keeps an administrator who can sign in.** An administrator waiting for approval does not count, so the last approved administrator can give up the role or delete their account only once another administrator is approved. See [Per-User Permissions](docs/DEPLOYMENT.md#per-user-permissions).
 
-- **An administrator without two-factor authentication can sign in and open CozyVTT while the database briefly cannot be read.** Both answered with an error. The reminder to turn on two-factor shows again once the database answers.
+- **An administrator without two-factor authentication can sign in and open CozyVTT when their two-factor deadline cannot be read.** Both answered with an error. The reminder to turn on two-factor shows again once it can be read.
 
 ### Security
 
 - **A security advisory against the library behind the live connections is cleared, in the backend and the frontend.** The update changes nothing in how the app behaves.
+
+- **A security advisory against a library the backend's database migration tool uses is cleared.** The update changes nothing in how the app behaves.
 
 ## [1.7.0] - 2026-11-12
 
