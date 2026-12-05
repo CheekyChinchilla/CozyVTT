@@ -440,6 +440,10 @@ describe('an account that already exists', () => {
     expect(await connect(agent, person)).toBe(400);
     expect(await connect(agent, person, 'wrong')).toBe(401);
     expect((await agent.get('/api/auth/me')).body.user.providerConnected).toBe(false);
+    // Whoever was already signed in at the provider in this browser is not connected by a press here.
+    const earlier = Math.floor(Date.now() / 1000) - 600;
+    expect(await connect(agent, { ...person, auth_time: earlier }, PASSWORD)).toBe('/profile?openid_error=not_confirmed');
+    expect((await agent.get('/api/auth/me')).body.user.providerConnected).toBe(false);
     expect(await connect(agent, person, PASSWORD)).toBe('/profile');
     expect((await agent.get('/api/auth/me')).body.user).toMatchObject({ providerConnected: true, hasPassword: true });
 
@@ -676,12 +680,18 @@ describe('the client secret', () => {
     }
   });
 
-  it('goes by HTTP Basic when the endpoints are set by hand, with no discovery document to ask', async () => {
+  it('asks the discovery document for the method when the endpoints are set by hand, and goes by HTTP Basic when there is none', async () => {
     await methods(['client_secret_post']);
     const at = provider.issuer;
     await set({ authorizationEndpoint: `${at}/authorize`, tokenEndpoint: `${at}/token`, userinfoEndpoint: `${at}/userinfo`, jwksUri: `${at}/keys`, tokenIssuer: at });
+    provider.tokenAuth = 'post';
+    expect([(await signIn(teal)).to, provider.sentAuth]).toEqual(['/dashboard', 'post']);
+
+    // A provider with no discovery document at the issuer URL: the default of OAuth 2.0.
+    await set({ issuerUrl: `${at}/nowhere` });
     provider.tokenAuth = 'basic';
     expect([(await signIn(teal)).to, provider.sentAuth]).toEqual(['/dashboard', 'basic']);
+    await set({ issuerUrl: at });
   });
 
   it('keeps every character of the client ID and secret through HTTP Basic', async () => {

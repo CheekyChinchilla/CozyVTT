@@ -1044,8 +1044,23 @@ then on also asks for the current password:
 | Make an API key | `POST /api/api-keys` | `currentPassword` |
 | Give an API key a new secret | `POST /api/api-keys/:id/regenerate` | `currentPassword` |
 | Widen an API key (more access or a later expiry) | `PATCH /api/api-keys/:id` | `currentPassword`, asked only when the change widens it |
+| Connect the account to the OpenID Connect provider | `POST /api/auth/openid/connect` | `currentPassword` |
+| Change how people sign in (admin) | `PUT /api/admin/sign-in`, when anything changes | `currentPassword` |
 
-An `ADMIN` account must have MFA on. Its 7-day deadline is counted from the
+Every row but the first goes through `confirmIdentity`
+(`services/confirmIdentity.ts`). An account with no password, which only the
+provider signs in, sends no password field: it signs in again at the provider
+(`GET /api/auth/openid/confirm`, asking for a fresh sign-in, with the same
+provider account), and that counts for the next of these requests within five
+minutes. Without it they answer 401 with `code: CONFIRM_WITH_PROVIDER`. Such
+an account has no password to change: the first row answers it 400
+`No Password`.
+
+An `ADMIN` account must have MFA on, unless the sign-in provider asks for the
+second factor instead: with `skipTwoFactor` on and the provider ready, an
+administrator connected to it that has no password, or any connected one
+while password sign-in is off, has `adminMfaDeadline` null and is not gated
+(`providerAsksInstead` in `services/adminMfaPolicy.ts`). The 7-day deadline is counted from the
 latest of the policy start, the account's `createdAt`, its promotion, a
 Reset MFA by another admin and an invitation link setting its password; all
 but `createdAt` are activity-log rows
@@ -1067,7 +1082,7 @@ The admin reset routes, `POST /api/users/:id/reset-password` and
 `POST /api/admin/users/:id/reset-mfa`, ask for no password because the admin
 does not have the target's. They refuse the caller's own id (400), so a stolen
 admin session cannot use them to get round the two rows above for its own
-account. Wrong passwords on `POST /api/auth/change-password`, `DELETE /api/auth/account`, the own-email change, and the three API key rows above are limited to 10 per 15 minutes per
+account. Wrong passwords on `POST /api/auth/change-password`, `DELETE /api/auth/account`, the own-email change, the three API key rows, `POST /api/auth/openid/connect` and `PUT /api/admin/sign-in` above are limited to 10 per 15 minutes per
 account between them (`passwordCheckLimiter`); the two-factor routes in the table keep their
 per-address limiters (`credentialLimiter` on `POST /api/auth/mfa/setup`, disable
 and backup codes; `mfaSetupLimiter` on enrolment's code step,

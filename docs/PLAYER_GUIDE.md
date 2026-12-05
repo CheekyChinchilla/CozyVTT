@@ -55,6 +55,8 @@ The link is valid for **7 days**. If it expires, ask your administrator to send 
 
 Either way you end up with a password only you know. Pick something you'll actually remember.
 
+If your administrator has set up an identity provider, the sign-in page also has a button to sign in through it; see [Logging In](USER_GUIDE.md#logging-in) in the User Guide.
+
 *Screenshot pending — Login page.*
 
 > **Tip:** Head to your [Profile](#your-profile) right away to upload a photo and set your display name. Your GM and fellow players will see it everywhere.
@@ -777,7 +779,7 @@ A new avatar replaces the old one, and the old picture is deleted. **Remove Avat
 
 ### Security Settings
 
-**Change Password:** In the Security section, enter your current password and your new password (twice), then click **Change Password**.
+**Change Password:** In the Security section, enter your current password and your new password (twice), then click **Change Password**. An account with no password, which only your identity provider signs in, has no **Change Password** form (see [Your Sign-in Provider](USER_GUIDE.md#your-sign-in-provider)).
 
 **Multi-Factor Authentication (MFA):** For extra security, press **Enable** beside **Two-Factor Authentication**. You'll need an authenticator app (Google Authenticator, Authy, 1Password, etc.). Enter your current password to begin, scan the QR code shown during setup, verify the code to confirm, and save the 10 backup codes somewhere safe. Turning MFA on signs out your other devices. The Profile page then shows how many backup codes you have left, and **Backup Codes** makes new ones.
 

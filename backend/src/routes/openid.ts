@@ -7,7 +7,8 @@
  * browser that started it, and nothing is kept on the server meanwhile.
  *
  * These are pages the browser is sent to, so a failure goes to the sign-in
- * page with a short code it has a sentence for. Nothing the provider or the
+ * page, or to the page that asked when a signed-in person was confirming a
+ * change or connecting their account, with a short code it has a sentence for. Nothing the provider or the
  * address says is ever shown as text: anyone can make such a link.
  */
 
@@ -174,14 +175,17 @@ router.post('/connect', requireAuth, hashingPerAddress, passwordCheckLimiter, as
   }
 });
 
+/** Whether `auth_time`, when the provider last took the person's credentials, is before this sign-in was started. */
+const signedInEarlier = (authTime: number, flow: Flow): boolean => authTime * 1000 < flow.startedAt - CLOCK_TOLERANCE_MS;
+
 /**
  * Whether the person who signed in again is the one who asked, and really did
- * sign in: `auth_time` is when the provider last took their credentials.
+ * sign in.
  */
 async function confirms(req: Request, flow: Flow, identity: ProviderIdentity): Promise<boolean> {
   if (req.session.userId !== flow.confirming) return false;
   const authTime = identity.claims.auth_time;
-  if (typeof authTime !== 'number' || authTime * 1000 < flow.startedAt - CLOCK_TOLERANCE_MS) return false;
+  if (typeof authTime !== 'number' || signedInEarlier(authTime, flow)) return false;
   const user = await prisma.user.findUnique({ where: { id: flow.confirming }, select: { oidcIssuer: true, oidcSubject: true } });
   return user?.oidcIssuer === identity.issuer && user.oidcSubject === identity.subject;
 }
@@ -217,6 +221,12 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
 
     if (flow.connecting !== undefined) {
       if (req.session.userId !== flow.connecting) return failed('expired');
+      // Someone already signed in at the provider in this browser is not the
+      // person who pressed Connect until they sign in there again. A provider
+      // that leaves `auth_time` out is taken at its word: the password has
+      // already shown whose account this is.
+      const authTime = identity.claims.auth_time;
+      if (typeof authTime === 'number' && signedInEarlier(authTime, flow)) return failed('not_confirmed');
       await connectAccount(flow.connecting, identity);
       return res.redirect(flow.next);
     }

@@ -10,7 +10,7 @@ through the `pg` driver (`src/config/prismaClient.ts`).
 The schema is in [`schema.prisma`](./schema.prisma) — 27 models grouped by domain:
 
 **User & auth**
-- `User` — accounts with optional MFA, which an administrator must turn on within 7 days
+- `User` — accounts with optional MFA, which an administrator must turn on within 7 days unless the OpenID Connect provider asks for the second factor instead (`services/adminMfaPolicy.ts`). `oidcIssuer` and `oidcSubject` name the account at the provider that signs in as this one (the issuer in its tokens and its id for the person, unique together, both null when none does), and `passwordHash` is null for an account only the provider signs in
 - `PasswordResetToken` — password reset links (1 hour) and admin invitation links (7 days), stored as the SHA-256 of the token (`services/passwordResetTokens.ts`)
 - `ApiKey` — a personal API key: its owner, name, the SHA-256 of the key (never the key), its first 12 characters, its permissions, an optional expiry and when it was last used. It goes with its owner's account. `User.apiKeysEnabled` is whether an administrator has given the account keys, and `SystemSettings.apiKeysEnabled` whether the instance allows them (`services/apiKeys.ts`)
 - `LoginSession` — the `session` table where `connect-pg-simple` keeps sign-ins. `@@ignore` leaves it out of the Prisma client; the session store and `services/sessionStore.ts` read and write it with SQL of their own. Its migration, `20261015032229_add_login_session_table`, uses `IF NOT EXISTS`, so on an instance whose backend already made the table it changes nothing

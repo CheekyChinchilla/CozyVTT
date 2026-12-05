@@ -53,7 +53,8 @@ export const UpdateSignInSettingsSchema = z
   .strictObject({
     ...signInFields,
     clientSecret: text(4096).min(1, { error: 'must not be empty' }).nullable(),
-    currentPassword: text(1024),
+    // As typed: a password may begin or end with a space.
+    currentPassword: z.string({ error: 'must be text' }).max(1024, { error: 'must be 1024 characters or fewer' }),
   })
   .partial();
 

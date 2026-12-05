@@ -92,9 +92,32 @@ export async function discover(issuerUrl: string, fresh = false): Promise<Record
   const refusal = addressRefusal(url, OPENED_BY.issuerUrl);
   if (refusal) throw new OpenIdProviderError(`discovery document: the issuer URL ${refusal}`);
   const document = await providerJson('discovery document', url);
+  undiscovered.clear();
   discovered.clear(); // one provider at a time
   discovered.set(url, { at: Date.now(), document });
   return document;
+}
+
+/** Issuer URLs that gave no discovery document, and when, so a sign-in does not wait on one each time. */
+const undiscovered = new Map<string, number>();
+
+/**
+ * The discovery document when there is one to read, for what it says beyond
+ * the endpoints; null when the issuer URL gives none, which is not asked again
+ * for ten minutes.
+ */
+async function discoveredOrNull(issuerUrl: string): Promise<Record<string, unknown> | null> {
+  const failedAt = undiscovered.get(issuerUrl);
+  if (failedAt !== undefined && Date.now() - failedAt < DISCOVERY_TTL_MS) return null;
+  try {
+    const document = await discover(issuerUrl);
+    undiscovered.delete(issuerUrl);
+    return document;
+  } catch {
+    undiscovered.clear(); // one provider at a time
+    undiscovered.set(issuerUrl, Date.now());
+    return null;
+  }
 }
 
 /** The endpoints a discovery document names, by the settings that hold them. */
@@ -129,8 +152,9 @@ export function refusedEndpoint(at: Endpoints): { name: OpenedEndpoint; refusal:
 /**
  * The endpoints to use: those set by hand, and the discovery document's for
  * the rest, with that document when it was read (null when every endpoint is
- * set by hand). However an endpoint got here (saved before, pinned,
- * discovered), one this server refuses (refusedEndpoint) is never used.
+ * set by hand; identityFor then asks for it alone). However an endpoint got
+ * here (saved before, pinned, discovered), one this server refuses
+ * (refusedEndpoint) is never used.
  */
 async function resolved(settings: SignInSettings): Promise<{ at: Endpoints; document: Record<string, unknown> | null }> {
   const { tokenIssuer, authorizationEndpoint, tokenEndpoint, userinfoEndpoint, jwksUri } = settings;
@@ -166,7 +190,9 @@ export async function endpoints(settings: SignInSettings): Promise<Endpoints> {
  * How the token request carries the client secret. HTTP Basic is the
  * default of OAuth 2.0 (RFC 6749 section 2.3.1), so it is used unless the
  * discovery document lists the methods the provider takes and that list has
- * the request body but not Basic. With no discovery document, Basic.
+ * the request body but not Basic. With no discovery document, Basic. The
+ * document is asked even when every endpoint is set by hand, as Autopopulate
+ * leaves them.
  */
 export function clientAuthMethod(document: Record<string, unknown> | null): 'client_secret_basic' | 'client_secret_post' {
   const listed = document?.token_endpoint_auth_methods_supported;
@@ -287,7 +313,7 @@ export async function identityFor(config: SignInConfig, code: string, flow: { no
   const { settings, clientSecret } = config;
   const { at, document } = await resolved(settings);
   // A client authenticates one way in each request: the header, or the body.
-  const basic = clientAuthMethod(document) === 'client_secret_basic';
+  const basic = clientAuthMethod(document ?? (await discoveredOrNull(settings.issuerUrl))) === 'client_secret_basic';
   const tokens = await providerJson('token endpoint', at.tokenEndpoint, {
     method: 'POST',
     // Never carried on to another address: it holds the client secret.

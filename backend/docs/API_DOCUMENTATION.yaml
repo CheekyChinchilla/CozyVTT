@@ -294,13 +294,19 @@ info:
     on the same basis. Clients should route on `code` rather than the message.
 
     ## Administrator two-factor policy
-    An `ADMIN` account must have MFA on. One without it carries
+    An `ADMIN` account must have MFA on, unless the sign-in provider asks for
+    the second factor instead (below). One without it carries
     `adminMfaDeadline` (an ISO date) on the `user` object `/api/auth/login`,
     `/api/auth/mfa/verify-login`, `/api/setup/init` and `/api/auth/me` return:
     7 days from the latest of: when the policy started on the instance, the
     account's creation, its promotion to `ADMIN` through `PUT /api/users/{id}`,
     and a `POST /api/admin/users/{id}/reset-mfa` on it. For everyone else the
-    field is `null`. When the deadline cannot be read (a database error), the
+    field is `null`, and so is it for an administrator only the OpenID Connect
+    provider can sign in while `skipTwoFactor` is on and the provider is set
+    up: one connected to the provider (`providerConnected`) that has no
+    password, or any connected administrator while password sign-in is off.
+    Such an administrator is not held to the policy, and the 403 below does
+    not apply to them. When the deadline cannot be read (a database error), the
     field is left out and the answer is otherwise the same. Past
     the deadline every endpoint except `POST /api/auth/mfa/setup`,
     `POST /api/auth/mfa/verify`, `POST /api/auth/change-password`,
@@ -875,15 +881,25 @@ paths:
                 message: Invalid email or password
         '403':
           description: >-
-            The account is pending admin approval. Given only once the password
-            has been checked.
+            The account is pending admin approval, given only once the password
+            has been checked (`Account Pending Approval`). Or password sign-in
+            is turned off on the instance (`Password Sign-In Off`, "Signing in
+            with a password is turned off on this server."), checked once the
+            body is valid and before any account is looked up: everyone signs in through the
+            OpenID Connect provider (`GET /api/auth/openid/login`).
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Account Pending Approval
-                message: Your account is pending admin approval. Please contact an administrator.
+              examples:
+                pendingApproval:
+                  value:
+                    error: Account Pending Approval
+                    message: Your account is pending admin approval. Please contact an administrator.
+                passwordSignInOff:
+                  value:
+                    error: Password Sign-In Off
+                    message: Signing in with a password is turned off on this server.
         '429':
           $ref: '#/components/responses/RateLimited'
         '500':
@@ -955,7 +971,11 @@ paths:
                     $ref: '#/components/schemas/User'
         '401':
           description: >-
-            No signed-in session (`Not authenticated`); a sign-in made more
+            No signed-in session (`Not authenticated`), which carries
+            `code: MFA_PENDING` while a sign-in in this session waits for its
+            two-factor code and the 5 minutes for it have not passed (a sign-in
+            through the OpenID Connect provider reaches the code step by a page
+            load, so the pages learn it here); a sign-in made more
             than `REMEMBER_ME_MAX_AGE` ago (30 days by default), answered with
             `code: SIGN_IN_EXPIRED` as every route that needs a session
             answers it, the day count following the setting; or the session's
@@ -969,6 +989,11 @@ paths:
                 notSignedIn:
                   value:
                     error: Unauthorized
+                    message: Not authenticated
+                waitingForCode:
+                  value:
+                    error: Unauthorized
+                    code: MFA_PENDING
                     message: Not authenticated
                 signInExpired:
                   value:
@@ -1166,14 +1191,23 @@ paths:
             (`Current password is required`, `New password must be text`), or
             the new password does not meet the strength rule (the unmet rules
             joined with ", " as `message`). The current password is checked
-            before the strength rule.
+            before the strength rule. An account with no password, which only
+            the OpenID Connect provider signs in, is refused with `No Password`
+            ("This account has no password: it signs in through your sign-in
+            provider.") once the body is valid; it gains no password here.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Validation Error
-                message: Password must contain at least one number
+              examples:
+                weakPassword:
+                  value:
+                    error: Validation Error
+                    message: Password must contain at least one number
+                noPassword:
+                  value:
+                    error: No Password
+                    message: 'This account has no password: it signs in through your sign-in provider.'
         '401':
           description: Not authenticated, or the current password is incorrect.
           content:
@@ -1222,7 +1256,7 @@ paths:
       tags:
         - MFA
       summary: Begin MFA setup
-      description: Generate TOTP secret and QR code for authenticator app. User must not already have MFA enabled. Requires the current password, so a session alone cannot enrol an authenticator. MFA is not on until `/api/auth/mfa/verify` succeeds; calling this again before then replaces the pending secret. Rate limited (5 wrong answers/15min per address, shared with the other credential endpoints; only an incorrect password counts here).
+      description: Generate TOTP secret and QR code for authenticator app. User must not already have MFA enabled. Requires the current password, so a session alone cannot enrol an authenticator; an account with no password signs in again at the OpenID Connect provider instead (`GET /api/auth/openid/confirm`), which counts for one such change within 5 minutes. MFA is not on until `/api/auth/mfa/verify` succeeds; calling this again before then replaces the pending secret. Rate limited (5 wrong answers/15min per address, shared with the other credential endpoints; only an incorrect password counts here).
       operationId: mfaSetup
       security:
         - cookieAuth: []
@@ -1232,13 +1266,12 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - password
               properties:
                 password:
                   type: string
                   maxLength: 1024
-                  description: The user's current password
+                  description: >-
+                    The user's current password. An account with no password leaves it out and signs in again at the OpenID Connect provider first (`GET /api/auth/openid/confirm`); an account with a password is refused 400 without it.
       responses:
         '200':
           description: MFA setup initiated
@@ -1257,9 +1290,10 @@ paths:
                     description: TOTP secret for manual entry, 20 random bytes in base32 (32 characters)
         '400':
           description: >-
-            `Validation Error` when the password is missing, empty, not text
-            or over 1,024 characters (`Password is required`); `Bad Request`
-            when MFA is already enabled (checked before the password).
+            `Validation Error` when the password is not text or over 1,024
+            characters, or is missing or empty from an account that has one
+            (`Password is required`); `Bad Request` when MFA is already enabled
+            (checked before the password).
           content:
             application/json:
               schema:
@@ -1268,14 +1302,21 @@ paths:
                 error: Bad Request
                 message: MFA is already enabled. Disable it first to set it up again.
         '401':
-          description: Not authenticated, or the password is incorrect
+          description: >-
+            Not authenticated, or the password is incorrect. An account with
+            no password that has not signed in again at the provider in the
+            last 5 minutes gets `code: CONFIRM_WITH_PROVIDER`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Authentication Failed
-                message: Incorrect password
+              examples:
+                wrongPassword:
+                  value:
+                    error: Authentication Failed
+                    message: Incorrect password
+                confirmWithProvider:
+                  $ref: '#/components/examples/ConfirmWithProvider'
         '404':
           description: The session's account no longer exists.
           content:
@@ -1452,7 +1493,7 @@ paths:
       tags:
         - MFA
       summary: Disable MFA
-      description: Disable MFA for the authenticated user. Requires current password and a valid TOTP code not already used; a backup code is not accepted here. Admin accounts cannot disable MFA, and are refused once the body has been checked, before the account's MFA state, the password or the code. Clears the secret and the backup codes. Ends the user's other login sessions and their live WebSocket connections; the session making the request stays signed in. Rate limited (5 wrong answers/15min per address, shared with the other credential endpoints; only an incorrect password or code counts).
+      description: Disable MFA for the authenticated user. Requires current password (an account with no password signs in again at the OpenID Connect provider instead, `GET /api/auth/openid/confirm`) and a valid TOTP code not already used; a backup code is not accepted here. Admin accounts cannot disable MFA, and are refused once the body has been checked, before the account's MFA state, the password or the code. Clears the secret and the backup codes. Ends the user's other login sessions and their live WebSocket connections; the session making the request stays signed in. Rate limited (5 wrong answers/15min per address, shared with the other credential endpoints; only an incorrect password or code counts).
       operationId: mfaDisable
       security:
         - cookieAuth: []
@@ -1463,12 +1504,13 @@ paths:
             schema:
               type: object
               required:
-                - password
                 - token
               properties:
                 password:
                   type: string
                   maxLength: 1024
+                  description: >-
+                    The current password. An account with no password leaves it out and signs in again at the OpenID Connect provider first (`GET /api/auth/openid/confirm`); an account with a password is refused 400 without it.
                 token:
                   type: string
                   maxLength: 64
@@ -1485,8 +1527,10 @@ paths:
                     type: string
         '400':
           description: >-
-            `Validation Error` when the password or code is missing, empty,
-            not text or over its ceiling (`Authentication code is required`);
+            `Validation Error` when the code is missing, empty, not text or
+            over its ceiling (`Authentication code is required`), the password
+            is not text or over its ceiling, or the password is missing or
+            empty from an account that has one (`Password is required`);
             `Bad Request` when MFA is not enabled on the account.
           content:
             application/json:
@@ -1499,14 +1543,20 @@ paths:
           description: >-
             Not authenticated, the password is incorrect (`Authentication
             Failed`), or the TOTP code is invalid or already used
-            (`Invalid Code`). The password is checked first.
+            (`Invalid Code`). The password is checked first. An account with
+            no password that has not signed in again at the provider in the
+            last 5 minutes gets `code: CONFIRM_WITH_PROVIDER`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Invalid Code
-                message: Invalid authentication code
+              examples:
+                invalidCode:
+                  value:
+                    error: Invalid Code
+                    message: Invalid authentication code
+                confirmWithProvider:
+                  $ref: '#/components/examples/ConfirmWithProvider'
         '403':
           description: Admin accounts cannot disable MFA
           content:
@@ -1535,7 +1585,7 @@ paths:
       tags:
         - MFA
       summary: Regenerate backup codes
-      description: Generate new set of 10 backup codes. Requires current password. Replaces all existing codes, and requires MFA to already be enabled. Signs no one out. Rate limited (5 wrong answers/15min per address, shared with the other credential endpoints; only an incorrect password counts here).
+      description: Generate new set of 10 backup codes. Requires current password; an account with no password signs in again at the OpenID Connect provider instead (`GET /api/auth/openid/confirm`). Replaces all existing codes, and requires MFA to already be enabled. Signs no one out. Rate limited (5 wrong answers/15min per address, shared with the other credential endpoints; only an incorrect password counts here).
       operationId: mfaRegenerateBackupCodes
       security:
         - cookieAuth: []
@@ -1545,12 +1595,12 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - password
               properties:
                 password:
                   type: string
                   maxLength: 1024
+                  description: >-
+                    The current password. An account with no password leaves it out and signs in again at the OpenID Connect provider first (`GET /api/auth/openid/confirm`); an account with a password is refused 400 without it.
       responses:
         '200':
           description: New backup codes generated
@@ -1568,8 +1618,9 @@ paths:
                     description: 10 backup codes in XXXX-XXXX format (shown only once)
         '400':
           description: >-
-            `Validation Error` when the password is missing, empty, not text
-            or over 1,024 characters; `Bad Request` when MFA is not enabled on
+            `Validation Error` when the password is not text or over 1,024
+            characters, or is missing or empty from an account that has one
+            (`Password is required`); `Bad Request` when MFA is not enabled on
             the account (checked before the password).
           content:
             application/json:
@@ -1579,14 +1630,21 @@ paths:
                 error: Bad Request
                 message: MFA is not enabled
         '401':
-          description: Not authenticated, or the password is incorrect.
+          description: >-
+            Not authenticated, or the password is incorrect. An account with
+            no password that has not signed in again at the provider in the
+            last 5 minutes gets `code: CONFIRM_WITH_PROVIDER`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Authentication Failed
-                message: Incorrect password
+              examples:
+                wrongPassword:
+                  value:
+                    error: Authentication Failed
+                    message: Incorrect password
+                confirmWithProvider:
+                  $ref: '#/components/examples/ConfirmWithProvider'
         '404':
           description: The session's account no longer exists.
           content:
@@ -1610,7 +1668,10 @@ paths:
         Self-service permanent account deletion. Requires the current
         password as confirmation; a wrong one counts against the shared
         allowance of 10 wrong passwords per 15 minutes for the account (see
-        `POST /api/auth/change-password`), then 429. Deletes the user's memberships, pending
+        `POST /api/auth/change-password`), then 429. An account with no
+        password sends none and signs in again at the OpenID Connect provider
+        first (`GET /api/auth/openid/confirm`), which counts for one such
+        change within 5 minutes. Deletes the user's memberships, pending
         invitations, characters, personal notes and dice macros. Their
         personal (`USER` scope) assets are deleted, row and file: every
         `AVATAR`, and any other that nothing names (no map, token, character,
@@ -1661,8 +1722,12 @@ paths:
                 password:
                   type: string
                   format: password
-                  description: Current password (for confirmation)
-              required: [password]
+                  maxLength: 1024
+                  description: >-
+                    Current password (for confirmation). An account with no
+                    password leaves it out and signs in again at the OpenID
+                    Connect provider first (`GET /api/auth/openid/confirm`);
+                    an account with a password is refused 400 without it.
             example:
               password: hunter2-correct-horse-battery
       responses:
@@ -1679,7 +1744,9 @@ paths:
                 properties:
                   message: { type: string, example: Account deleted successfully }
         '400':
-          description: The password is missing, empty, not text or over 1,024 characters.
+          description: >-
+            The password is not text or over 1,024 characters, or is missing
+            or empty from an account that has one.
           content:
             application/json:
               schema:
@@ -1688,13 +1755,22 @@ paths:
                 error: Validation Error
                 message: Password is required
         '401':
-          description: |
+          description: >-
             Either not authenticated, or password did not match
-            (`Authentication Failed`, `Incorrect password`).
+            (`Authentication Failed`, `Incorrect password`). An account with
+            no password that has not signed in again at the provider in the
+            last 5 minutes gets `code: CONFIRM_WITH_PROVIDER`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+              examples:
+                wrongPassword:
+                  value:
+                    error: Authentication Failed
+                    message: Incorrect password
+                confirmWithProvider:
+                  $ref: '#/components/examples/ConfirmWithProvider'
         '404':
           description: The session's account no longer exists.
           content:
@@ -1787,7 +1863,13 @@ paths:
     get:
       tags: [Authentication]
       summary: Confirm a change through the provider
-      description: Sends a signed-in person to the provider to sign in again, which stands in for the current password of an account that has none, for one change within five minutes.
+      description: >-
+        Sends a signed-in person to the provider to sign in again (with
+        `prompt=login` and `max_age=0`), which stands in for the current
+        password of an account that has none, for one change within five
+        minutes. The provider must answer with `auth_time` no earlier than
+        this request (30 seconds of clock difference allowed), for the same
+        provider account the CozyVTT account is connected to.
       operationId: openidConfirm
       security:
         - cookieAuth: []
@@ -1795,18 +1877,33 @@ paths:
         - name: next
           in: query
           schema: { type: string }
-          description: The page of the app to open afterwards.
+          description: >-
+            The page of the app to open afterwards, a path on this site;
+            anything else opens `/dashboard`.
       responses:
         '302':
-          description: To the provider, back into the app, or to the sign-in page with `openid_error` naming what went wrong.
+          description: >-
+            To the provider. When the provider is not set up
+            (`openid_error=off`) or the sign-in could not be started
+            (`openid_error=provider`), to the `next` page with `openid_error`
+            added. The outcome of the sign-in at the provider is the callback's.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '429':
-          description: Over 30 requests a minute from one address.
+          description: Over 30 requests a minute from one address. Counted before the session is checked.
 
   /api/auth/openid/connect:
     post:
       tags: [Authentication]
       summary: Connect your account to the provider
-      description: Answers where to sign in at the provider, which lets that account there sign in to yours.
+      description: >-
+        Answers where to sign in at the provider, which lets that account there
+        sign in to yours. The provider is asked to take the person's
+        credentials again (`prompt=login`, `max_age=0`), and a sign-in whose
+        `auth_time` is before this request (30 seconds of clock difference
+        allowed) connects nothing; a provider that leaves `auth_time` out is
+        taken at its word. An account already connected is connected to the
+        new provider account instead.
       operationId: openidConnect
       security:
         - cookieAuth: []
@@ -1816,9 +1913,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [currentPassword]
               properties:
-                currentPassword: { type: string }
+                currentPassword:
+                  type: string
+                  maxLength: 1024
+                  description: >-
+                    The current password. An account with no password leaves
+                    it out and signs in again at the provider first
+                    (`GET /api/auth/openid/confirm`); an account with a
+                    password is refused 400 without it.
       responses:
         '200':
           description: Where to send the browser. It comes back to `/profile`.
@@ -1829,21 +1932,66 @@ paths:
                 properties:
                   url: { type: string }
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: >-
+            `currentPassword` is not text or is over 1,024 characters, or is
+            missing or empty from an account that has a password (`Validation
+            Error`, "Enter your current password").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Validation Error
+                message: Enter your current password
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: >-
+            Not signed in; `currentPassword` is wrong (`Authentication Failed`,
+            "Current password is incorrect"), which counts against the
+            account's 10 wrong passwords in 15 minutes; or an account with no
+            password has not signed in again at the provider in the last 5
+            minutes (`code: CONFIRM_WITH_PROVIDER`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                wrongPassword:
+                  value:
+                    error: Authentication Failed
+                    message: Current password is incorrect
+                confirmWithProvider:
+                  $ref: '#/components/examples/ConfirmWithProvider'
         '409':
-          description: No provider is set up.
+          description: No provider is set up ("Signing in through a provider is not set up on this server").
         '429':
-          description: Over 10 wrong passwords in 15 minutes.
+          description: Over 10 wrong passwords in 15 minutes, counted with the other routes that check the current password.
         '502':
-          description: The provider could not be reached.
+          description: The provider could not be reached ("Your sign-in provider could not be reached. Try again later.").
+        '503':
+          $ref: '#/components/responses/ServerBusy'
 
   /api/auth/openid/callback:
     get:
       tags: [Authentication]
       summary: Where the provider sends the browser back
-      description: Finishes a sign-in in the browser that started it.
+      description: >-
+        Finishes a sign-in in the browser that started it, within 10 minutes.
+        On a failure the browser goes to the sign-in page (`/auth/login`) with
+        `openid_error` set to a short code; for a confirmation
+        (`GET /api/auth/openid/confirm`) or a connection
+        (`POST /api/auth/openid/connect`) it goes back to the page that asked
+        (`/profile` for a connection) instead, except for `expired` when the
+        sign-in was started in another browser or more than 10 minutes ago,
+        which always goes to the sign-in page. The codes: `expired`,
+        `cancelled` (the provider answered `access_denied`), `provider`
+        (anything else went wrong; the server log says what), `off` (the
+        provider is no longer set up), `no_group`, `no_permissions`,
+        `no_account`, `no_email`, `email_taken`, `connected_elsewhere`,
+        `pending`, and `not_confirmed`: for a confirmation, the provider did
+        not sign the same provider account in again with a fresh `auth_time`;
+        for a connection, its `auth_time` is before Connect was pressed. A
+        sign-in that needs the account's two-factor code goes to
+        `/auth/mfa-verify` with `next`.
       operationId: openidCallback
       security: []
       parameters:
@@ -1858,7 +2006,10 @@ paths:
           schema: { type: string }
       responses:
         '302':
-          description: To the provider, back into the app, or to the sign-in page with `openid_error` naming what went wrong.
+          description: >-
+            Back into the app, to the two-factor code page, or, on a failure,
+            to the sign-in page or the page that asked, with `openid_error`
+            naming what went wrong.
         '429':
           description: Over 30 requests a minute from one address.
 
@@ -1871,8 +2022,9 @@ paths:
         Public endpoint — returns whether public self-registration is currently
         enabled on this instance. Used by the frontend to show/hide the register
         link on the login page. No authentication required. Answers `true`
-        when no account exists yet, and `false` (still 200) when the settings
-        cannot be read.
+        when no account exists yet, `false` while password sign-in is turned
+        off (`POST /api/auth/register` then answers 403), and `false` (still
+        200) when the settings cannot be read.
       operationId: getRegistrationStatus
       security: []
       responses:
@@ -2046,7 +2198,7 @@ paths:
       description: |
         Update user profile (own profile or admin). Every field is optional; only those sent are changed, and every check runs before anything is written. Admin can change platformRole, which ends every login session and live WebSocket connection the target has, because the role is carried in the session; an admin changing their own role is signed out too. Setting the role it already has signs no one out. An admin's change to another account is written to the admins' activity log with each changed field in the line's `changes`: `{ from, to }` for the email address, display name, avatar address and the two permission flags, and `{ changed: true }` for the bio, whose text is not stored (lines from earlier versions kept it). A role change is written to the admins' activity log as a WARNING, and a promotion to `ADMIN` gives the account 7 days to set up MFA (see the administrator two-factor policy in the introduction). The globalAssetManager and templateEditor flags are read from the database at the point of use, so changing those takes effect on the next request and does not sign anyone out.
 
-        Changing your own email needs `currentPassword` (400 without it, 401 when wrong), checked before the new address is looked up; an admin changing someone else's does not. Changing your own email is also capped at 5 attempts an hour per account, from every sign-in and address: every request that would change your own address counts, with the right password or a wrong one, with none, to an address in use or a free one, and one that makes the change. A display name, avatar or bio change, or an email that matches the current one apart from letter case, does not count and is not held. Past the cap such a request answers 429 before the password is checked, and the refusal is not counted, so the cap opens an hour after the oldest counted attempt. An admin changing someone else's address is not capped. A wrong password counts against the shared allowance of 10 wrong passwords per 15 minutes for the account (see `POST /api/auth/change-password`); past it a request carrying `currentPassword` answers 429, while one without a password is not held to it. When the email changes, the user's unused password-reset and invitation links are voided, and the old address is emailed a notice if SMTP is configured (a failed send does not fail the change).
+        Changing your own email needs `currentPassword` (400 without it, 401 when wrong), checked before the new address is looked up; an admin changing someone else's does not. An account with no password signs in again at the OpenID Connect provider first instead (`GET /api/auth/openid/confirm`; until then 401 with `code: CONFIRM_WITH_PROVIDER`). While the provider is set up and **Link existing accounts by email** is on (`matchBy: email`), only an administrator may change an address: someone else changing their own is refused with 403 before the cap below or the password is checked. Changing your own email is also capped at 5 attempts an hour per account, from every sign-in and address: every request that would change your own address counts, with the right password or a wrong one, with none, to an address in use or a free one, and one that makes the change. A display name, avatar or bio change, or an email that matches the current one apart from letter case, does not count and is not held. Past the cap such a request answers 429 before the password is checked, and the refusal is not counted, so the cap opens an hour after the oldest counted attempt. An admin changing someone else's address is not capped. A wrong password counts against the shared allowance of 10 wrong passwords per 15 minutes for the account (see `POST /api/auth/change-password`); past it a request carrying `currentPassword` answers 429, while one without a password is not held to it. When the email changes, the user's unused password-reset and invitation links are voided, and the old address is emailed a notice if SMTP is configured (a failed send does not fail the change).
       operationId: updateUser
       security:
         - cookieAuth: []
@@ -2124,7 +2276,10 @@ paths:
                   description: Admin only. May make and use API keys; administrators may regardless. Taking it away stops the account's keys at once. 403 for a non-admin caller, 400 if sent and not a boolean.
                 currentPassword:
                   type: string
-                  description: Required when changing your own email
+                  description: >-
+                    Required when changing your own email, unless the account
+                    has no password: it signs in again at the OpenID Connect
+                    provider first (`GET /api/auth/openid/confirm`).
       responses:
         '200':
           description: User updated
@@ -2148,8 +2303,8 @@ paths:
             account takes it at the same moment), an invalid platformRole, or
             `globalAssetManager`/`templateEditor` sent as something other than
             a boolean; `Validation Error` when changing your own email without
-            `currentPassword` (`Enter your current password to change your
-            email address`).
+            `currentPassword` from an account that has a password (`Enter your
+            current password to change your email address`).
           content:
             application/json:
               schema:
@@ -2158,11 +2313,22 @@ paths:
                 error: Bad Request
                 message: Email already in use
         '401':
-          description: Not authenticated, or the current password given for an email change is incorrect
+          description: >-
+            Not authenticated, or the current password given for an email
+            change is incorrect. An account with no password that has not
+            signed in again at the provider in the last 5 minutes gets
+            `code: CONFIRM_WITH_PROVIDER`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+              examples:
+                wrongPassword:
+                  value:
+                    error: Authentication Failed
+                    message: Current password is incorrect
+                confirmWithProvider:
+                  $ref: '#/components/examples/ConfirmWithProvider'
         '403':
           description: >-
             A non-admin tried to update another user (checked first, so also
@@ -2170,7 +2336,12 @@ paths:
             `globalAssetManager`, `templateEditor` or `apiKeysEnabled`, even
             for their own account and even unchanged. With an API key, a change
             to the email address, `platformRole` or any of the three flags
-            (`This change needs a signed-in session, not an API key`).
+            (`This change needs a signed-in session, not an API key`). A
+            non-admin changing their own email address while the OpenID
+            Connect provider is set up and links accounts by email
+            (`Forbidden`, "Your email address identifies you to the sign-in
+            provider. Ask an administrator to change it."); not counted
+            against the 5 attempts an hour.
           content:
             application/json:
               schema:
@@ -3923,7 +4094,10 @@ paths:
         regenerating and revoking one do. The key itself is in `key`, in this
         answer only; only its SHA-256 hash is stored. An account holds at most
         50 keys. Asks for the account's current password, since a key keeps
-        working after the session ends.
+        working after the session ends; an account with no password signs in
+        again at the OpenID Connect provider first
+        (`GET /api/auth/openid/confirm`), which counts for one such change
+        within 5 minutes.
       operationId: createApiKey
       security:
         - cookieAuth: []
@@ -3933,7 +4107,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name, currentPassword]
+              required: [name]
               properties:
                 name:
                   type: string
@@ -3949,7 +4123,10 @@ paths:
                   description: In the future, with its offset; null or left out for a key that never expires.
                 currentPassword:
                   type: string
-                  description: The account's password. Left out, 400 `Enter your current password to make an API key`.
+                  description: >-
+                    The account's password. Left out by an account that has
+                    one, 400 `Enter your current password to make an API key`.
+                    An account with no password leaves it out and signs in again at the OpenID Connect provider first (`GET /api/auth/openid/confirm`).
       responses:
         '201':
           description: The key, shown once
@@ -3962,7 +4139,7 @@ paths:
             A blank or long name, an expiry not in the future, an unknown
             permission, or a permission or level the account is not offered
             (see `GET /api/api-keys/permissions`); nothing is lowered quietly.
-            Also no `currentPassword`.
+            Also no `currentPassword` from an account that has a password.
           content:
             application/json:
               schema:
@@ -3974,11 +4151,20 @@ paths:
           description: >-
             Not signed in, or `currentPassword` is wrong (`Current password is
             incorrect`), which counts against the account's 10 wrong passwords
-            in 15 minutes, shared with the password change.
+            in 15 minutes, shared with the password change. An account with
+            no password that has not signed in again at the provider in the
+            last 5 minutes gets `code: CONFIRM_WITH_PROVIDER`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+              examples:
+                wrongPassword:
+                  value:
+                    error: Authentication Failed
+                    message: Current password is incorrect
+                confirmWithProvider:
+                  $ref: '#/components/examples/ConfirmWithProvider'
         '429':
           description: >-
             The account has given 10 wrong passwords in 15 minutes (`Too many
@@ -4076,7 +4262,9 @@ paths:
         administrator's request included. A change that raises any
         permission's level, the `*` floor, or the expiry (a later date, or
         null) needs `currentPassword`, decided on the whole change before any
-        of it is stored; renaming, lowering and an earlier expiry do not.
+        of it is stored; renaming, lowering and an earlier expiry do not. An
+        account with no password signs in again at the OpenID Connect provider
+        first instead (`GET /api/auth/openid/confirm`).
       operationId: updateApiKey
       security:
         - cookieAuth: []
@@ -4106,7 +4294,10 @@ paths:
                   nullable: true
                 currentPassword:
                   type: string
-                  description: Needed for a change that widens the key; left out then, 400 `Enter your current password to widen an API key`.
+                  description: >-
+                    Needed for a change that widens the key; left out then by
+                    an account that has a password, 400 `Enter your current
+                    password to widen an API key`. An account with no password leaves it out and signs in again at the OpenID Connect provider first (`GET /api/auth/openid/confirm`).
       responses:
         '200':
           description: The key as changed
@@ -4127,11 +4318,20 @@ paths:
           description: >-
             Not signed in, or `currentPassword` is wrong (`Current password is
             incorrect`), which counts against the account's 10 wrong passwords
-            in 15 minutes, shared with the password change.
+            in 15 minutes, shared with the password change. An account with
+            no password that has not signed in again at the provider in the
+            last 5 minutes gets `code: CONFIRM_WITH_PROVIDER`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+              examples:
+                wrongPassword:
+                  value:
+                    error: Authentication Failed
+                    message: Current password is incorrect
+                confirmWithProvider:
+                  $ref: '#/components/examples/ConfirmWithProvider'
         '429':
           description: >-
             The account has given 10 wrong passwords in 15 minutes (`Too many
@@ -4207,7 +4407,9 @@ paths:
         A new key with the same name and permissions, in `key`, in this answer
         only. The old one stops working at once. Someone else's key answers
         404, an administrator's request included, and an expired key 400:
-        give it a new expiry first. Asks for the account's current password.
+        give it a new expiry first. Asks for the account's current password;
+        an account with no password signs in again at the OpenID Connect
+        provider first (`GET /api/auth/openid/confirm`).
       operationId: regenerateApiKey
       security:
         - cookieAuth: []
@@ -4224,11 +4426,13 @@ paths:
           application/json:
             schema:
               type: object
-              required: [currentPassword]
               properties:
                 currentPassword:
                   type: string
-                  description: The account's password. Left out, 400 `Enter your current password to regenerate an API key`.
+                  description: >-
+                    The account's password. Left out by an account that has
+                    one, 400 `Enter your current password to regenerate an API
+                    key`. An account with no password leaves it out and signs in again at the OpenID Connect provider first (`GET /api/auth/openid/confirm`).
       responses:
         '200':
           description: The new key, shown once
@@ -4237,7 +4441,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiKeyWithSecret'
         '400':
-          description: The key has expired, or no `currentPassword`.
+          description: The key has expired, or no `currentPassword` from an account that has a password.
           content:
             application/json:
               schema:
@@ -4246,11 +4450,20 @@ paths:
           description: >-
             Not signed in, or `currentPassword` is wrong (`Current password is
             incorrect`), which counts against the account's 10 wrong passwords
-            in 15 minutes, shared with the password change.
+            in 15 minutes, shared with the password change. An account with
+            no password that has not signed in again at the provider in the
+            last 5 minutes gets `code: CONFIRM_WITH_PROVIDER`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+              examples:
+                wrongPassword:
+                  value:
+                    error: Authentication Failed
+                    message: Current password is incorrect
+                confirmWithProvider:
+                  $ref: '#/components/examples/ConfirmWithProvider'
         '429':
           description: >-
             The account has given 10 wrong passwords in 15 minutes (`Too many
@@ -12879,7 +13092,10 @@ paths:
                 - type: object
                   properties:
                     clientSecret: { type: string, nullable: true, description: Null removes the stored one. }
-                    currentPassword: { type: string }
+                    currentPassword:
+                      type: string
+                      maxLength: 1024
+                      description: Needed for a change, unless the administrator has no password (see above).
       responses:
         '200':
           description: The settings in force.
@@ -12888,9 +13104,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/AdminSignIn'
         '400':
-          description: A value is not valid, or an environment variable sets it.
+          description: A value is not valid, an environment variable sets it, or `currentPassword` is missing for a change from an administrator who has a password.
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: >-
+            Not signed in; `currentPassword` is wrong ("Current password is
+            incorrect"); or an administrator with no password has not signed
+            in again at the provider in the last 5 minutes
+            (`code: CONFIRM_WITH_PROVIDER`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                wrongPassword:
+                  value:
+                    error: Authentication Failed
+                    message: Current password is incorrect
+                confirmWithProvider:
+                  $ref: '#/components/examples/ConfirmWithProvider'
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
@@ -12900,6 +13131,10 @@ paths:
             "Sign out and in again through the OpenID Connect provider, so you know it works, before turning off password sign-in."
         '429':
           description: Over 10 wrong passwords in 15 minutes, counted with the other routes that check the current password.
+        '500':
+          description: The settings could not be read or saved ("Failed to update the sign-in settings").
+        '503':
+          $ref: '#/components/responses/ServerBusy'
 
   /api/admin/sign-in/discover:
     post:
@@ -12929,7 +13164,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SignInSettings'
         '400':
-          description: '`issuerUrl` is missing, is not an `http://` or `https://` address ("issuerUrl: must be an http:// or https:// address"), or is a plain `http://` address refused in production.'
+          description: '`issuerUrl` is missing, is not an `http://` or `https://` address or holds a user name or password ("issuerUrl: must be an http:// or https:// address"), or is a plain `http://` address refused in production.'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -15793,8 +16028,11 @@ components:
           description: >-
             When the account last completed a sign-in: `POST /api/auth/login`
             without two-factor authentication, `POST /api/auth/mfa/verify-login`
-            with it, `POST /api/auth/register` when it signs the person in, or
-            `POST /api/setup/init`; `GET /api/auth/me` from a signed-in
+            with it, `POST /api/auth/register` when it signs the person in,
+            `POST /api/setup/init`, or a sign-in through the OpenID Connect
+            provider (`GET /api/auth/openid/callback`, or
+            `POST /api/auth/mfa/verify-login` after it when the account's
+            two-factor code is asked for); `GET /api/auth/me` from a signed-in
             session also sets it when it is still null. Null for an account
             that never has. The password step of a two-factor sign-in, and a sign-in refused
             because the account awaits approval, leave it as it was. The
@@ -15831,7 +16069,9 @@ components:
           nullable: true
           description: >-
             For an administrator without MFA, when it becomes required; null
-            for everyone else. Present on the `user` of /api/auth/login,
+            for everyone else, and for an administrator only the OpenID Connect
+            provider can sign in while `skipTwoFactor` is on (see the
+            administrator two-factor policy in the introduction). Present on the `user` of /api/auth/login,
             /api/auth/mfa/verify-login, /api/setup/init and /api/auth/me, unless
             the deadline could not be read, when it is left out.
         mfaBackupCodesRemaining:
@@ -17277,7 +17517,8 @@ components:
             Machine-readable code, sent only where a client has to act on it:
             PASSWORD_CHANGE_REQUIRED, MFA_ENROLMENT_REQUIRED, SIGN_IN_EXPIRED,
             CHARACTER_CHANGED, TEMPLATE_CHANGED, ASSET_IN_USE,
-            UVTT_IMPORT_NEEDS_CONFIRMATION.
+            UVTT_IMPORT_NEEDS_CONFIRMATION, CONFIRM_WITH_PROVIDER, MFA_PENDING,
+            GAME_SYSTEM_CHANGED.
         validationErrors:
           type: array
           description: Per-field problems with a character sheet or template.
@@ -18472,3 +18713,20 @@ components:
           example:
             error: Internal Server Error
             message: An unexpected error occurred
+
+  examples:
+    ConfirmWithProvider:
+      summary: An account with no password must sign in again at the provider
+      description: >-
+        Answered with 401 by every route that asks for the current password
+        (an email change, API keys, two-factor settings, deleting the account,
+        connecting a provider, the sign-in settings) when the account has no
+        password and has not signed in again at the OpenID Connect provider
+        (`GET /api/auth/openid/confirm`) in the last 5 minutes. That sign-in
+        is used up by the next request that checks it, whatever that
+        request's answer; send the browser to the confirm route, then send
+        the request again.
+      value:
+        error: Confirmation Required
+        code: CONFIRM_WITH_PROVIDER
+        message: Confirm it is you by signing in again, then try again.

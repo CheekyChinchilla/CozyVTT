@@ -8,11 +8,11 @@ It starts off. First-run setup always makes the administrator with a password.
 
 1. Make sure `APP_URL` (or `CORS_ORIGIN`) in `.env` is the address people open CozyVTT at.
 2. In **Admin → Settings → Sign-in**, turn on **OpenID Connect**. The page shows the **Redirect URI**.
-3. At your provider, make a confidential client for the authorization code flow with that redirect URI. Leave its client authentication at the provider's default: CozyVTT sends the client secret by HTTP Basic (`client_secret_basic`), unless the provider's discovery document lists only the request body (`client_secret_post`). If you enter every endpoint by hand, CozyVTT uses HTTP Basic, so allow that method at the provider.
+3. At your provider, make a confidential client for the authorization code flow with that redirect URI. Leave its client authentication at the provider's default: CozyVTT sends the client secret by HTTP Basic (`client_secret_basic`), unless the provider's discovery document lists only the request body (`client_secret_post`). It reads that list from the discovery document at the issuer URL even when every endpoint is filled in; a provider with no discovery document gets HTTP Basic, so allow that method there.
 4. Back in CozyVTT, enter the **Issuer URL** and press **Autopopulate**, then enter the **Client ID** and **Client secret**.
 5. Save. The sign-in page now shows the button.
 
-Saving asks for your password, since whoever chooses the provider decides who can sign in.
+Saving asks for your password, since whoever chooses the provider decides who can sign in. An administrator with no password is sent to sign in again at the provider instead.
 
 ### The provider's addresses need HTTPS
 
@@ -56,7 +56,7 @@ If you already have one, open it in a text editor (`nano docker-compose.override
 
 Then run `docker compose up -d`. It recreates the backend, and **Autopopulate** then finds the provider.
 
-**Optional, advanced: two addresses.** Where the backend must reach the provider by another address than browsers do, such as a Docker service name on the same network, set the **Issuer URL** to the backend's address and, under **Endpoints**, the **Authorization endpoint** to the address browsers use. If a sign-in then fails and the log says `ID token: ERR_JWT_CLAIM_VALIDATION_FAILED: unexpected "iss" claim value`, the provider writes another issuer in its tokens: set **Token issuer** to it.
+**Optional, advanced: two addresses.** Where the backend must reach the provider by another address than browsers do, such as a Docker service name on the same network, set the **Issuer URL** to the backend's address and, under **Endpoints**, the **Authorization endpoint** to the address browsers use. If a sign-in then fails and the log says `ID token: ERR_JWT_CLAIM_VALIDATION_FAILED: unexpected "iss" claim value`, the provider writes another issuer in its tokens: set **Token issuer** to it. CozyVTT remembers connected accounts under the issuer in the tokens, not under the **Issuer URL** field, so changing the token issuer counts as moving the provider (see [Moving the provider or replacing it](#moving-the-provider-or-replacing-it)).
 
 ### A provider whose certificate your own authority signed (optional)
 
@@ -107,7 +107,7 @@ Someone is recognised by the provider's own id for them, so a change of name or 
 
 Turn it on only if people cannot give themselves someone else's address at the provider: whoever has an address there gets the account that has it here.
 
-An account already connected to a provider at another issuer URL is linked again by its email, to the provider now set. That is how accounts carry over when you move the provider to a new address or replace it: keep **Link existing accounts by email** on for the first sign-ins after the change. Accounts with no verified address at the new provider connect again from **Profile**.
+Moving the provider to a new address or replacing it has its own steps: see [Moving the provider or replacing it](#moving-the-provider-or-replacing-it).
 
 **A linked account loses its password, two-factor settings and API keys.** CozyVTT does not check addresses when people register, so without this someone could register with another person's address, wait for them to sign in through the provider, and still get in.
 
@@ -121,7 +121,7 @@ With both off, only people already connected can sign in through the provider.
 
 You can leave this alone and choose administrators and permissions in CozyVTT. If your provider already sorts people into groups, open **Use groups from your provider**.
 
-Set **Name of the groups list** to the provider's groups claim, usually `groups`, to take roles from it at every sign-in. At each sign-in the role from the groups replaces a role set by hand in **Users**. **Administrators' group** makes an administrator and **Users' group** (`user` when left empty) a user; someone in neither is refused. With **Administrators' group** empty, groups make nobody an administrator. If the provider needs a scope for the claim, give the scope the claim's name. Names match exactly, ignoring case, and Keycloak's `/cozy-admin` counts as `cozy-admin`. CozyVTT never takes the role from its last approved administrator.
+Set **Name of the groups list** to the provider's groups claim, usually `groups`, to take roles from it at every sign-in. At each sign-in the role from the groups replaces a role set by hand in **Users**. **Administrators' group** makes an administrator and **Users' group** (`user` when left empty) a user; someone in neither is refused. With **Administrators' group** empty, groups make nobody an administrator. If the provider needs a scope for the claim, give the scope the claim's name. CozyVTT asks for that scope only when the provider's discovery document lists it under `scopes_supported`, or lists no scopes at all, since some providers refuse a scope they do not know. If everyone is refused with "Your account at the sign-in provider is not in a group that may sign in here." (or "Your sign-in provider did not say what you may do here." for the permissions list below), the claim did not arrive: make the provider list the scope, or have it put the claim in the ID token or the userinfo answer without one. Names match exactly, ignoring case, and Keycloak's `/cozy-admin` counts as `cozy-admin`. CozyVTT never takes the role from its last approved administrator.
 
 Set **Name of the permissions list** to take account permissions from a claim holding an object such as `{ "apiKeys": true, "globalAssets": false, "templateEditor": false }`. A permission it leaves out stays as it is. Administrators do not need the claim; anyone else without it is refused.
 
@@ -137,9 +137,50 @@ Two-factor authentication is still asked for after the provider. **Leave two-fac
 
 Only a change saved in the Admin Panel counts as a change of settings here. After changing an `OIDC_*` variable in `.env` and restarting, sign out and sign in again through the provider before you turn **Password sign-in** off, so you know the new values work: CozyVTT cannot tell they changed, and still offers to turn it off. For the same reason, change those variables only while password sign-in is on.
 
-If the provider stops working, set `ALLOW_PASSWORD_AUTHENTICATION=true` in `.env` and run `docker compose up -d`. That lets in accounts that have a password, so keep one administrator who does. If none has, set `OIDC_ENABLED=false` too, and **Forgot password?** then emails a link to choose one. Passwords also work again by themselves if the provider's settings are incomplete, which includes a changed `SESSION_SECRET`: the stored client secret cannot be read without it.
+If the provider stops working, set `ALLOW_PASSWORD_AUTHENTICATION=true` in `.env` and run `docker compose up -d`. That lets in accounts that have a password, so keep one administrator who does. If none has, set `OIDC_ENABLED=false` too, and **Forgot password?** then emails a link to choose one, as long as email is set up ([SMTP Setup](DEPLOYMENT.md#smtp-setup-optional)); the steps are under [If no administrator can sign in](#if-no-administrator-can-sign-in). Passwords also work again by themselves if the provider's settings are incomplete, which includes a changed `SESSION_SECRET`: the stored client secret cannot be read without it.
 
 Removing someone at the provider stops their next sign-in. It does not end a sign-in they already have, or stop an API key they made; delete the account for that.
+
+## Moving the provider or replacing it
+
+CozyVTT remembers each connected account by the provider's id for the person and the issuer written in the provider's tokens: the **Token issuer** field when it is filled in, otherwise the `issuer` the discovery document names. Changing the **Issuer URL** keeps every connection as long as the tokens still carry the same issuer. A new provider, or the same one at an address that changes its issuer, starts with nobody connected, and this is what each account meets at its next sign-in through it:
+
+| Account | What happens |
+|---|---|
+| Has a password | Signs in with the password and connects again from **Profile**. If it signs in through the new provider first while **Link existing accounts by email** is on, a user's account is linked by email instead, and loses its password, two-factor settings and API keys. |
+| A user's account with no password | Linked again by email, only while **Link existing accounts by email** is on and the new provider says the address is verified. Otherwise it cannot sign in until an administrator gives it a password. |
+| An administrator's account with no password | Cannot sign in. An administrator's account is never linked by email, and the **Sign-in provider** section of **Profile** shows only to an account that has a password. The sign-in page usually says an account here already uses the address, or that the provider is not connected to an account here. |
+
+So give every administrator a password before the change:
+
+1. Each administrator opens **Profile**. One who sees **Change Password** under **Security** has a password; one who does not has none.
+2. For each administrator with no password, another administrator opens **Admin → Users**, presses **Pwd** beside them, then **Generate Temporary Password**, and gives them the password it shows. The button is greyed out on your own row. The administrator signs in with it on the sign-in page and is asked to choose their own. Having a password, they must also set up two-factor authentication if they have not (see [Without a password](#without-a-password)).
+3. If you are the only administrator and have no password, first make a second administrator: press **Create User** in **Admin → Users**, then press the new account's role badge (**USER**) and confirm **Make administrator**. Have them sign in and do step 2 for you.
+4. Make sure **Password sign-in** is on. CozyVTT refuses a change to the provider while it is off.
+5. Change the provider's settings and save. Then sign in with your password, open **Profile**, and press **Connect a different account** under **Sign-in provider**. Tell everyone with a password to do the same.
+6. Give each user whose account has no password, and who cannot sign in, a password the same way, so they can sign in and connect again.
+
+### If no administrator can sign in
+
+The symptom: every administrator's sign-in through the provider ends on one of the messages in the last row of the table above, and no administrator has a password. Another administrator who has a password can give you one (step 2 above). If there is none, the way back needs email to be set up ([SMTP Setup](DEPLOYMENT.md#smtp-setup-optional)), since a reset link is the only way CozyVTT gives such an account a password:
+
+1. Turn the provider off in `.env`. First check whether the file already has the line:
+
+   ```bash
+   grep -n OIDC_ENABLED .env
+   ```
+
+   If it prints nothing, add it:
+
+   ```bash
+   echo 'OIDC_ENABLED=false' >> .env
+   ```
+
+   If it prints a line, open the file (`nano .env`) and change that line to `OIDC_ENABLED=false`.
+2. Apply it with `docker compose up -d`. The backend is recreated, and the sign-in page shows the email and password fields with no provider button. While the provider is on, **Forgot password?** sends nothing to an account with no password, which is why it has to be off.
+3. On the sign-in page press **Forgot password?**, enter your email address, and follow the emailed link to choose a password. Sign in with it. If it asks you to set up two-factor authentication first, do that.
+4. Remove the `OIDC_ENABLED=false` line from `.env` (`nano .env`) and run `docker compose up -d` again, so the provider can be turned on from the Admin Panel.
+5. Fix the provider's settings in **Admin → Settings → Sign-in**, then connect your account from **Profile**, as in step 5 above.
 
 ## Signing out
 
@@ -147,7 +188,7 @@ Removing someone at the provider stops their next sign-in. It does not end a sig
 
 ## Settings in the environment
 
-Every setting on the **Sign-in** panel has a variable, which you can set in `.env` and apply with `docker compose up -d`. One that is set overrides the Admin Panel, which shows the field as read-only; one left empty, as in [`.env.example`](../.env.example), counts as not set. A flag takes `true` or `false`.
+Every setting on the **Sign-in** panel has a variable, which you can set in `.env` and apply with `docker compose up -d`. One that is set overrides the Admin Panel, which shows the field as read-only. In [`.env.example`](../.env.example) they are commented out (the line starts with `#`); a commented-out line, or one left empty after the `=`, counts as not set. A flag takes `true` or `false`.
 
 | Variable | Setting in the Admin Panel | What it takes |
 |---|---|---|
