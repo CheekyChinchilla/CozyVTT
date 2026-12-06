@@ -216,8 +216,9 @@ export function WelcomePage() {
   }, []);
 
   // null = still checking. Where people go directly to the sign-in provider,
-  // the sign-in page sends them on, so this page hands over to it. Someone
-  // who has just signed out stays, as on the sign-in page.
+  // the sign-in page sends them on, so this page hands over to it. A browser
+  // where someone signed out, and nobody has signed in since, stays, as on
+  // the sign-in page.
   const [skipsToProvider, setSkipsToProvider] = useState<boolean | null>(null);
   useEffect(() => {
     let cancelled = false;

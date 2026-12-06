@@ -115,7 +115,7 @@ Moving the provider to a new address or replacing it has its own steps: see [Mov
 
 With both off, only people already connected can sign in through the provider.
 
-**Skip the CozyVTT sign-in page** sends people directly to the provider from the front page of the site, from the sign-in page and from any page that needs a sign-in. Someone who has just signed out stays on CozyVTT's page, in that tab and until they leave it: opening the site again goes to the provider, which signs them straight back in if they are still signed in there. Add `?autoLaunch=0` to the sign-in page's address to open it anyway.
+**Skip the CozyVTT sign-in page** sends people directly to the provider from the front page of the site, from the sign-in page and from any page that needs a sign-in. After **Sign Out**, CozyVTT stops going to the provider by itself in that browser, in every tab and after a reload, until someone signs in again with the provider's button or a password. Add `?autoLaunch=0` to the sign-in page's address to open it anyway.
 
 ## Roles and permissions
 
@@ -186,7 +186,7 @@ The symptom: every administrator's sign-in through the provider ends on one of t
 
 ## Signing out
 
-**Sign Out** in CozyVTT ends the sign-in to CozyVTT only. The provider keeps its own, so the next press of the provider's button in that browser signs the same person in again without asking. On a shared computer, sign out at the provider as well.
+**Sign Out** in CozyVTT ends the sign-in to CozyVTT only. The provider keeps its own, so the next press of the provider's button in that browser signs the same person in again without asking. On a shared computer, sign out at the provider as well. With **Skip the CozyVTT sign-in page** on, a browser someone has signed out in shows CozyVTT's sign-in page, and waits for the button, until someone signs in there again.
 
 ## Settings in the environment
 

@@ -43,7 +43,7 @@ const open = () =>
 const SKIPS: SignInOptions = { passwordSignIn: true, openid: { autoLaunch: true, buttonText: 'Sign in with the guild' } };
 
 beforeEach(() => {
-  sessionStorage.clear();
+  localStorage.clear();
   h.options.mockReset();
 });
 

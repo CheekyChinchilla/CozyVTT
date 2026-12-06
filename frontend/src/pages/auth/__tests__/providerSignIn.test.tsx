@@ -6,7 +6,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { rememberSignedOut } from '@/services/signedOut';
+import { forgetSignedOut, rememberSignedOut } from '@/services/signedOut';
 import type { SignInOptions } from '@/types';
 
 const loadPage = vi.fn();
@@ -29,7 +29,7 @@ function open(address: string, options: Partial<SignInOptions> = {}, provider = 
 
 beforeEach(() => {
   vi.clearAllMocks();
-  sessionStorage.clear();
+  localStorage.clear();
   auth.loading = false;
   api.getRegistrationStatus.mockResolvedValue({ allowRegistration: false });
 });
@@ -67,7 +67,7 @@ it('goes straight to the provider when asked to, once it knows nobody is signed 
   await waitFor(() => expect(loadPage).toHaveBeenCalledWith('/api/auth/openid/login?next=%2Fdashboard'));
 });
 
-it('stays after signing out, once, and when the address says so or has an error to show', async () => {
+it('stays when the address says so or has an error to show', async () => {
   const stays = async (address: string) => {
     const page = open(address, {}, { autoLaunch: true });
     await screen.findByRole('link', { name: 'Sign in with your provider' });
@@ -76,8 +76,21 @@ it('stays after signing out, once, and when the address says so or has an error 
   };
   await stays('/auth/login?autoLaunch=0');
   await stays('/auth/login?openid_error=no_group');
+  open('/auth/login', {}, { autoLaunch: true });
+  await waitFor(() => expect(loadPage).toHaveBeenCalledTimes(1));
+});
+
+// A provider that is still signed in would sign the same person straight
+// back in, so a reload after Sign Out must not go there by itself.
+it('stays after signing out, on every later visit, until someone signs in', async () => {
   rememberSignedOut();
-  await stays('/auth/login');
+  for (let visit = 0; visit < 3; visit += 1) {
+    const page = open('/auth/login', {}, { autoLaunch: true });
+    await screen.findByRole('link', { name: 'Sign in with your provider' });
+    expect(loadPage).not.toHaveBeenCalled();
+    page.unmount();
+  }
+  forgetSignedOut();
   open('/auth/login', {}, { autoLaunch: true });
   await waitFor(() => expect(loadPage).toHaveBeenCalledTimes(1));
 });

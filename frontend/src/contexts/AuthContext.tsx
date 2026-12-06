@@ -8,7 +8,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { authService } from '@/services/auth.service';
 import { queryClient } from '@/lib/queryClient';
 import { apiErrorCode, apiErrorStatus, errorSummary } from '@/utils/errors';
-import { rememberSignedOut } from '@/services/signedOut';
+import { forgetSignedOut, rememberSignedOut } from '@/services/signedOut';
 import type {
   User,
   AuthContextType,
@@ -90,6 +90,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [mustChangePassword, setMustChangePassword] = useState<boolean>(false);
   /** After a sign-in with a backup code: how many are left, until dismissed. */
   const [backupCodesLeft, setBackupCodesLeft] = useState<number | null>(null);
+
+  // Someone is signed in: pages that go straight to the provider may again.
+  useEffect(() => {
+    if (authenticated) forgetSignedOut();
+  }, [authenticated]);
 
   /**
    * The account the cached lists were fetched for. The lists the pages cache
