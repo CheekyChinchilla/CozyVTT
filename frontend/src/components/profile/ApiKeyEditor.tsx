@@ -17,6 +17,7 @@ import { useId, useState } from 'react';
 import { KeyRound, Loader2 } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
+import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import { cn } from '@/utils/cn';
 import { formatDate } from '@/utils/format';
@@ -264,9 +265,9 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
         </fieldset>
 
         <div>
-          <label htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">
+          <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">
             Current password
-          </label>
+          </CurrentPasswordLabel>
           <CurrentPasswordInput
             id={passwordId}
             value={currentPassword}
@@ -278,7 +279,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
           <p id={passwordHintId} className="text-xs text-warm-gray mt-1">
             {editing
               ? 'Needed to give this key more access or a later expiry. A new name, less access or an earlier expiry does not need it.'
-              : 'A key keeps working after you sign out, so making one asks for your password.'}
+              : 'A key keeps working after you sign out, so making one asks you to confirm it is you.'}
           </p>
         </div>
       </form>

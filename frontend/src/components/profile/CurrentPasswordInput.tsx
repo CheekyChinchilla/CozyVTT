@@ -21,6 +21,7 @@ export default function CurrentPasswordInput({ value, onValue, ...input }: Props
   const { user } = useAuth();
   const byProvider = user?.hasPassword === false;
   const [waiting, setWaiting] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const tell = useRef(onValue);
   useEffect(() => {
@@ -28,7 +29,9 @@ export default function CurrentPasswordInput({ value, onValue, ...input }: Props
   });
   useEffect(() => {
     if (!waiting) return undefined;
-    return onIdentityConfirmed(() => {
+    return onIdentityConfirmed((confirmed) => {
+      setFailed(!confirmed);
+      if (!confirmed) return;
       setWaiting(false);
       // Stands in for the password in the form; the server knows who confirmed.
       tell.current(CONFIRMED_WITH_PROVIDER);
@@ -45,7 +48,10 @@ export default function CurrentPasswordInput({ value, onValue, ...input }: Props
         href="/api/auth/openid/confirm?next=/auth/confirmed"
         target="_blank"
         rel="noreferrer"
-        onClick={() => setWaiting(true)}
+        onClick={() => {
+          setFailed(false);
+          setWaiting(true);
+        }}
         className="inline-flex items-center gap-1.5 text-brand-ink underline"
       >
         <ExternalLink className="w-4 h-4" aria-hidden="true" /> Sign in again to confirm it is you
@@ -56,6 +62,7 @@ export default function CurrentPasswordInput({ value, onValue, ...input }: Props
             <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" /> Confirmed for one change in the next five minutes.
           </span>
         )}
+        {failed && value !== CONFIRMED_WITH_PROVIDER && 'Not confirmed. The other tab says why. Use the link to try again.'}
       </p>
     </div>
   );

@@ -14,6 +14,7 @@ import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
+import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import type { AdminSignIn, SignInSettings } from '@/types';
 
 type Key = keyof SignInSettings;
@@ -197,7 +198,7 @@ export default function SignInPanel() {
 
       {!nothing && (
         <div>
-          <label htmlFor={passwordId} className="block text-sm font-semibold text-ink mb-2">Current password</label>
+          <CurrentPasswordLabel htmlFor={passwordId} className="block text-sm font-semibold text-ink mb-2">Current password</CurrentPasswordLabel>
           <CurrentPasswordInput id={passwordId} value={password} onValue={setPassword} className="input-cozy w-full" disabled={working} />
         </div>
       )}

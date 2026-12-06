@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Clock, KeyRound, Loader2, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
+import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { api } from '@/services/api';
@@ -294,9 +295,9 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
               </p>
             )}
             <div>
-              <label htmlFor={regeneratePasswordId} className="block text-xs font-medium text-stone-gray mb-1">
+              <CurrentPasswordLabel htmlFor={regeneratePasswordId} className="block text-xs font-medium text-stone-gray mb-1">
                 Current password
-              </label>
+              </CurrentPasswordLabel>
               <CurrentPasswordInput
                 id={regeneratePasswordId}
                 data-autofocus

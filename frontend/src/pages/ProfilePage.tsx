@@ -32,6 +32,7 @@ import {
   Move,
 } from 'lucide-react';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
+import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import { AboutButton } from '@/components/common/AboutDialog';
@@ -1105,7 +1106,7 @@ export default function ProfilePage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-danger-ink mb-1">Your Password</label>
+                  <CurrentPasswordLabel className="block text-xs font-medium text-danger-ink mb-1">Your Password</CurrentPasswordLabel>
                   <CurrentPasswordInput
                     value={deletePassword}
                     onValue={setDeletePassword}

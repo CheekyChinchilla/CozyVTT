@@ -21,6 +21,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
+import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
@@ -87,7 +88,7 @@ function DisableForm({ onClose }: { onClose: () => void }) {
         </div>
       )}
       <div>
-        <label className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
+        <CurrentPasswordLabel className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
         <CurrentPasswordInput
           value={password}
           onValue={setPassword}
@@ -212,7 +213,7 @@ function RegenerateForm({ onClose }: { onClose: () => void }) {
         <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}</div>
       )}
       <div>
-        <label className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
+        <CurrentPasswordLabel className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
         <CurrentPasswordInput
           value={password}
           onValue={setPassword}
