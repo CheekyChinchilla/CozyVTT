@@ -1479,8 +1479,8 @@ export default function AdminPage() {
                                 {/* Actions */}
                                 <td className="px-4 py-3">
                                   <div className="flex items-center justify-end gap-1.5">
-                                    {/* Resend invite — only useful before a first sign-in */}
-                                    {!u.lastLoginAt && serverConfig?.smtp.configured && (
+                                    {/* Resend invite: before a first sign-in, for an account with a password to set */}
+                                    {!u.lastLoginAt && u.hasPassword !== false && serverConfig?.smtp.configured && (
                                       <button
                                         onClick={() => handleResendInvite(u.id)}
                                         disabled={resendingInviteId === u.id}

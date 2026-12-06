@@ -48,6 +48,7 @@ router.get('/', requireAuth, requireAdmin, async (_req: Request, res: Response) 
     // Sanitize all users before returning
     const sanitizedUsers = users.map((user) => ({
       ...sanitizeUser(user),
+      hasPassword: user.passwordHash !== null,
       signInLockedUntil: signInLockedUntil(user)?.toISOString() ?? null,
     }));
 

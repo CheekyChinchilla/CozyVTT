@@ -2112,7 +2112,8 @@ paths:
       summary: List all users
       description: >-
         Get list of all users, newest account first, including unapproved ones
-        (Admin only). Each user also has `signInLockedUntil`: when the
+        (Admin only). Each user also has `hasPassword`, `false` for an account
+        only the sign-in provider signs in, and `signInLockedUntil`: when the
         account's sign-in lock ends (10 wrong passwords within an hour, or 5
         wrong sign-in codes within 15 minutes, whichever ends later), or
         `null` when it is not locked. The locks are kept in memory, so a
@@ -2139,6 +2140,8 @@ paths:
                         - $ref: '#/components/schemas/User'
                         - type: object
                           properties:
+                            hasPassword:
+                              type: boolean
                             signInLockedUntil:
                               type: string
                               format: date-time
@@ -12891,7 +12894,8 @@ paths:
         account nobody has signed in to yet (`lastLoginAt` is null), whether it was
         invited or created with a temporary password; an account that has signed in is
         refused with 409, and `POST /api/users/{id}/send-reset-link` (a 1-hour link) is
-        the way to help it.
+        the way to help it. An account with no password, which the sign-in provider
+        made, is refused with 409 too.
       operationId: adminResendInvite
       security:
         - cookieAuth: []
@@ -12921,7 +12925,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The account has already signed in, so there is no invitation to resend.
+          description: The account has already signed in, so there is no invitation to resend, or it has no password and signs in through the sign-in provider.
           content:
             application/json:
               schema:

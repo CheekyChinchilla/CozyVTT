@@ -274,6 +274,32 @@ describe('POST /api/admin/users/:id/resend-invite', () => {
     expect(live.map((t) => t.token)).toEqual([hashResetToken(invitationEmail.mock.calls[0][1] as string)]);
   });
 
+  it('refuses an account the sign-in provider made, which has no password to set', async () => {
+    smtpOn.mockReturnValue(true);
+    const made = await account();
+    await prisma.user.update({ where: { id: made.id }, data: { passwordHash: null, oidcIssuer: 'https://id.example.test', oidcSubject: `sub-${made.id}` } });
+
+    const res = await admin.post(`/api/admin/users/${made.id}/resend-invite`);
+
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe('This account signs in through the sign-in provider and has no password, so there is no invitation to send.');
+    expect(invitationEmail).not.toHaveBeenCalled();
+    expect(await prisma.passwordResetToken.count({ where: { userId: made.id } })).toBe(0);
+  });
+
+  it('says in the list of users which accounts have a password, and never the password', async () => {
+    const made = await account();
+    await prisma.user.update({ where: { id: made.id }, data: { passwordHash: null, oidcIssuer: 'https://id.example.test', oidcSubject: `sub-${made.id}` } });
+    const withOne = await account();
+
+    const { body } = await admin.get('/api/users');
+    const listed = (id: string) => (body.users as { id: string; hasPassword?: boolean }[]).find((user) => user.id === id);
+
+    expect(listed(made.id)?.hasPassword).toBe(false);
+    expect(listed(withOne.id)?.hasPassword).toBe(true);
+    expect(JSON.stringify(body)).not.toContain('passwordHash');
+  });
+
   it('needs the instance to send email, and an account to send to', async () => {
     expect((await admin.post(`/api/admin/users/${userId}/resend-invite`)).status).toBe(503);
     smtpOn.mockReturnValue(true);
