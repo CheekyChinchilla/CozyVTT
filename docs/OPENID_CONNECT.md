@@ -115,7 +115,7 @@ Moving the provider to a new address or replacing it has its own steps: see [Mov
 
 With both off, only people already connected can sign in through the provider.
 
-**Skip the CozyVTT sign-in page** sends people directly to the provider. Add `?autoLaunch=0` to the sign-in page's address to open it anyway.
+**Skip the CozyVTT sign-in page** sends people directly to the provider from the sign-in page and from any page that needs a sign-in. The front page of the site still shows first; its **Sign In** button then goes to the provider. Add `?autoLaunch=0` to the sign-in page's address to open it anyway.
 
 ## Roles and permissions
 
@@ -129,11 +129,13 @@ Set **Name of the permissions list** to take account permissions from a claim ho
 
 An account the provider alone signs in has no password. Where CozyVTT asks for one, such as when making an API key, it asks the person to sign in again at the provider instead. That needs a provider that honours `max_age` and answers with `auth_time`. If yours does not, an administrator can give the account a password with the **Pwd** button beside it in **Users**, then **Generate Temporary Password** or **Send Reset Link**.
 
+While **Link existing accounts by email** is on, nobody but an administrator can change their own email address, since the address decides which account the provider signs in. The form still shows, and answers "Your email address identifies you to the sign-in provider. Ask an administrator to change it."; an administrator changes it in **Users**.
+
 Two-factor authentication is still asked for after the provider. **Leave two-factor authentication to the provider** stops that, and lifts the rule that an administrator must set it up for administrators only the provider can sign in: their second factor is then the provider's alone. Turn it on only if the provider requires a second factor for everyone it signs in.
 
 ## Turning passwords off
 
-**Password sign-in** can be turned off, for everyone, once you have signed in through the provider yourself with the current settings. The provider's settings then stay as they are until it is on again.
+**Password sign-in** can be turned off, for everyone, once you have signed in through the provider yourself with the current settings. Saving any change to the sign-in settings counts as new settings, so sign out and in through the provider once more after your last change; until then the box is greyed out and its hint says why. The provider's settings then stay as they are until it is on again.
 
 Only a change saved in the Admin Panel counts as a change of settings here. After changing an `OIDC_*` variable in `.env` and restarting, sign out and sign in again through the provider before you turn **Password sign-in** off, so you know the new values work: CozyVTT cannot tell they changed, and still offers to turn it off. For the same reason, change those variables only while password sign-in is on.
 
@@ -222,5 +224,5 @@ The sign-in page says what to do, and the backend's log says why: `docker compos
 | **Autopopulate** says the discovery document gives an endpoint "as an address this server cannot use: it must be an http:// or https:// address" | The provider's discovery document names something that is not a web address for that endpoint. Check the provider's settings, or enter the endpoint by hand under **Endpoints**. |
 | **Autopopulate** says "Autopopulate was pressed too many times. Try again in 15 minutes, or enter the endpoints by hand." | It can be pressed 20 times in 15 minutes. Wait, or fill in the fields under **Endpoints** yourself. |
 | A field set in `.env` is not shown as read-only, and the log says "The environment variable OIDC_... is not valid and is ignored" | The value breaks a rule, such as the HTTPS rule above. The log line ends with the reason. Fix the value and run `docker compose up -d`. |
-| **Autopopulate** says "That address did not answer with a discovery document", or the sign-in page says "Your sign-in provider could not be used", and the log shows `fetch failed` with `ECONNREFUSED`, `ENOTFOUND` or a certificate error | The backend cannot reach the provider, or does not trust its certificate. See [The provider needs one address that works for everyone](#the-provider-needs-one-address-that-works-for-everyone) and [A provider whose certificate your own authority signed](#a-provider-whose-certificate-your-own-authority-signed-optional). |
+| **Autopopulate** says "That address did not answer with a discovery document", or the sign-in page says "Your sign-in provider could not be used", and the log shows `fetch failed` with `ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN` or a certificate error | The backend cannot reach the provider, or does not trust its certificate. See [The provider needs one address that works for everyone](#the-provider-needs-one-address-that-works-for-everyone) and [A provider whose certificate your own authority signed](#a-provider-whose-certificate-your-own-authority-signed-optional). |
 | The sign-in page says "Your sign-in provider could not be used", and the log says an endpoint "cannot be used: it must be ..." | An endpoint stored earlier, or read from the provider, is plain `http://` or not a web address at all. Change it to an `https://` address, or clear it so it is read from the provider again. |
