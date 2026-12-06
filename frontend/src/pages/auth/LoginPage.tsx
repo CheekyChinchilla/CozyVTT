@@ -15,7 +15,7 @@ import { apiErrorMessage, apiErrorStatus, apiErrorText } from '@/utils/errors';
 import { readSignInNotice, forgetSignInNotice } from '@/services/signInNotice';
 import { openidErrorFrom } from '@/services/openidErrors';
 import { loadPage } from '@/services/pageLoad';
-import { forgetSignedOut, hasSignedOut } from '@/services/signedOut';
+import { hasSignedOut } from '@/services/signedOut';
 import type { SignInOptions } from '@/types';
 import { AFTER_SIGN_IN, keepingReturnPath, returnPathFrom } from '@/utils/returnTo';
 
@@ -60,11 +60,11 @@ export default function LoginPage() {
   const providerUrl = `/api/auth/openid/login?next=${encodeURIComponent(returnPathFrom(search) ?? AFTER_SIGN_IN)}`;
 
   // Straight to the provider, unless the page opened with something to read,
-  // the person has just signed out, or the address says not to.
+  // someone has signed out in this browser and nobody has signed in since,
+  // or the address says not to.
   const [staysHere] = useState(
     () => error !== null || notice !== null || hasSignedOut() || new URLSearchParams(search).get('autoLaunch') === '0'
   );
-  useEffect(forgetSignedOut, []);
   const launches = options.openid?.autoLaunch === true && !staysHere && !checkingSignIn && !authenticated && !mfaPending;
   useEffect(() => {
     if (launches) loadPage(providerUrl);

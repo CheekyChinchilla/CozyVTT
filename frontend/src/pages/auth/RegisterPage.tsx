@@ -40,7 +40,9 @@ export default function RegisterPage() {
 
   // Whether this server takes registrations: not when they are turned off,
   // or when nobody signs in with a password. The form shows until the
-  // server has said, and stays if it could not.
+  // server has said, and stays if the request fails. The server answers
+  // closed when it cannot read its own settings, and refuses a registration
+  // sent while closed whatever this page shows.
   const [closed, setClosed] = useState(false);
   useEffect(() => {
     let cancelled = false;

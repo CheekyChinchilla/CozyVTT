@@ -93,3 +93,12 @@ it('names a refused field as the panel labels it', async () => {
   fireEvent.click(save());
   expect(await screen.findByRole('alert')).toHaveTextContent('Issuer URL: must be an http:// or https:// address');
 });
+
+it('names a refused password as the panel labels it', async () => {
+  api.updateAdminSignIn.mockRejectedValue({ response: { status: 400, data: { message: 'currentPassword: must be 1024 characters or fewer' } } });
+  render(<SignInPanel />);
+  fireEvent.change(await screen.findByLabelText('Issuer URL'), { target: { value: 'https://other.example.com' } });
+  fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } });
+  fireEvent.click(save());
+  expect(await screen.findByRole('alert')).toHaveTextContent('Current password: must be 1024 characters or fewer');
+});

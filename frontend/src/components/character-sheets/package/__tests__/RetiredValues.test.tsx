@@ -147,7 +147,7 @@ describe('discarding an entry', () => {
     expect(button.className.split(' ')).toContain('touch-target');
     fireEvent.click(button);
     const dialog = screen.getByRole('dialog', { name: 'Discard this value' });
-    expect(dialog).toHaveTextContent('What was kept of Motto leaves Values no longer on the sheet and cannot be brought back. Nothing on the sheet itself changes.');
+    expect(dialog).toHaveTextContent('The value kept for Motto is deleted and cannot be brought back. Nothing on the sheet itself changes.');
     expect(onDiscard).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(onDiscard).toHaveBeenCalledWith('motto'));
