@@ -593,7 +593,7 @@ describe('advantage after a roll, and d%', () => {
     expect(() => rollDice(expression)).toThrow(new DiceParserError(`"${word}" rolls one d20 twice, so the roll before it needs exactly one d20`));
   });
 
-  it.each([['adv 5', '"adv" and "5"'], ['1d20 5', '"1d20" and "5"'], ['d20 adv 5', '"d20" and "adv"']])('quotes %j as typed when an operator is missing', (expression, quoted) => {
+  it.each([['adv 5', '"adv" and "5"'], ['1d20 5', '"1d20" and "5"'], ['d20 adv 5', '"adv" and "5"'], ['d20 adv q', '"adv" and "q"'], ['d20 dis  2d6+1', '"dis" and "2d6"'], ['d20 adv +5', '"d20" and "adv"'], ['d20 adv+5', '"d20" and "adv"']])('quotes %j as typed when an operator is missing', (expression, quoted) => {
     expect(() => rollDice(expression)).toThrow(`Missing an operator between ${quoted}`);
   });
 
