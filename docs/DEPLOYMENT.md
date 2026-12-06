@@ -496,7 +496,9 @@ Then `docker compose up -d --build`. Skip these two commands and the next `git p
 
 If you update often and would rather never deal with the above, Docker Compose can read a **second, personal file** that sits on top of the shipped one. Name it `docker-compose.override.yml` and put it next to `docker-compose.yml`; `docker compose up -d` picks it up automatically, and CozyVTT's `.gitignore` already excludes it, so `git pull` will never touch it.
 
-Copy the ready-made example to get started:
+**If you use the bundled nginx, do not copy the example file below.** It is for running your own reverse proxy: it switches the bundled nginx off, which on a default install takes your site offline. Make an empty `docker-compose.override.yml` instead and put only your own changes in it, each under its service, as [Database Backups](#database-backups) shows for a backup folder.
+
+If you run your own reverse proxy, copy the ready-made example to get started:
 
 ```bash
 cp docker-compose.override.example.yml docker-compose.override.yml
