@@ -153,6 +153,8 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **An instance always keeps an administrator who can sign in.** An administrator waiting for approval does not count, so the last approved administrator can give up the role or delete their account only once another administrator is approved. See [Per-User Permissions](docs/DEPLOYMENT.md#per-user-permissions).
 
+- **The sign-up page says registration is closed when the server takes none.** Opened by its address with public registration off, it showed its form, and sending it was refused.
+
 - **An administrator without two-factor authentication can sign in and open CozyVTT when their two-factor deadline cannot be read.** Both answered with an error. The reminder to turn on two-factor shows again once it can be read.
 
 ### Security
