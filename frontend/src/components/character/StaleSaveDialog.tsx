@@ -49,6 +49,8 @@ interface StaleSaveDialogProps {
   /** A new token picture goes with the save. */
   withNewPicture: boolean;
   subject?: StaleSaveSubject;
+  /** The save was refused because the sheet's game system was updated, so the dialog names that as what changed. */
+  systemUpdated?: boolean;
   /** What the sheet calls its places, where its keys are not words: an installed package's labels. */
   labels?: PathLabel;
   onSave: (keepMine: boolean[]) => void;
@@ -59,6 +61,7 @@ export function StaleSaveDialog({
   result,
   withNewPicture,
   subject = 'character',
+  systemUpdated = false,
   labels,
   onSave,
   onKeepEditing,
@@ -95,7 +98,7 @@ export function StaleSaveDialog({
     >
       <div className="space-y-4 text-sm text-ink-secondary">
         <p>
-          {CHANGED_ELSEWHERE[subject]} Nothing you typed has been saved yet. Your changes have been put onto the newest
+          {systemUpdated ? `The game system of this ${subject} was updated after you opened it.` : CHANGED_ELSEWHERE[subject]} Nothing you typed has been saved yet. Your changes have been put onto the newest
           version, and nothing is saved until you press <strong>Save my changes</strong>.
         </p>
 
@@ -257,6 +260,7 @@ type Question =
       result: Reapplied<CharacterData>;
       withNewPicture: boolean;
       subject?: StaleSaveSubject;
+      systemUpdated: boolean;
       labels?: PathLabel;
       answer: (keepMine: boolean[] | null) => void;
     }
@@ -281,7 +285,8 @@ export function useStaleSaveReapply() {
     // replaced: the page reads the list and the definition again, so the
     // sheet is drawn on the new version and its next save names it. A page
     // in a campaign is told by gameSystem.changed; any other page by this.
-    if (isGameSystemChanged(request.refused)) void refetchGameSystems(queryClient, request.gameSystem);
+    let systemUpdated = isGameSystemChanged(request.refused);
+    if (systemUpdated) void refetchGameSystems(queryClient, request.gameSystem);
     for (;;) {
       const latest = await request.fetchLatest();
       if (latest.gameSystem !== request.gameSystem) {
@@ -306,6 +311,7 @@ export function useStaleSaveReapply() {
           result,
           withNewPicture: request.withNewPicture,
           subject: request.subject,
+          systemUpdated,
           labels: request.labels,
           answer: (choice) => {
             setQuestion(null);
@@ -320,7 +326,8 @@ export function useStaleSaveReapply() {
         return await request.save(merged, latest.updatedAt, keys?.version);
       } catch (error) {
         if (!isOutdatedSave(error)) throw error;
-        if (isGameSystemChanged(error)) void refetchGameSystems(queryClient, request.gameSystem);
+        systemUpdated = isGameSystemChanged(error);
+        if (systemUpdated) void refetchGameSystems(queryClient, request.gameSystem);
         opened = latest.data as CharacterData;
         edited = merged;
       }
@@ -334,6 +341,7 @@ export function useStaleSaveReapply() {
         result={question.result}
         withNewPicture={question.withNewPicture}
         subject={question.subject}
+        systemUpdated={question.systemUpdated}
         labels={question.labels}
         onSave={(keepMine) => question.answer(keepMine)}
         onKeepEditing={() => question.answer(null)}
