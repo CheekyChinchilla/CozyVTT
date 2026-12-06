@@ -113,7 +113,8 @@ What a program driving CozyVTT may notice in the next release. The HTTP routes a
 
 - *Signing in through an OpenID Connect provider.* Off until an administrator sets one up.
   - New routes, none reachable with an API key: `GET /api/auth/openid`, `/login`, `/callback` and `/confirm` under it and `POST /api/auth/openid/connect`, and for administrators `GET` and `PUT /api/admin/sign-in` and `POST /api/admin/sign-in/discover`.
-  - New fields: `hasPassword` and `providerConnected` on the `user` of `GET /api/auth/me`, of a sign-in (`POST /api/auth/login`, `POST /api/auth/mfa/verify-login`) and of `POST /api/setup/init`.
+  - New fields: `hasPassword` and `providerConnected` on the `user` of `GET /api/auth/me`, of a sign-in (`POST /api/auth/login`, `POST /api/auth/mfa/verify-login`) and of `POST /api/setup/init`; `hasPassword` on each user of `GET /api/users`.
+  - `POST /api/admin/users/:id/resend-invite` answers `409` "This account signs in through the sign-in provider and has no password, so there is no invitation to send." for an account with no password.
   - `POST /api/auth/login` and `POST /api/auth/register` answer `403` while an administrator has password sign-in turned off: the login with `"error": "Password Sign-In Off"` and the message "Signing in with a password is turned off on this server.", whatever the email and password; the registration with its usual `Registration Disabled` answer. `GET /api/auth/registration-status` answers `allowRegistration: false` then.
   - For an account with no password, every route that asks for the current password answers `401` with `code: "CONFIRM_WITH_PROVIDER"` until its owner signs in again at the provider.
   - `GET /api/auth/me` adds `code: "MFA_PENDING"` to its `401` while a sign-in waits for its two-factor code.

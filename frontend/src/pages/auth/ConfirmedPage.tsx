@@ -12,9 +12,8 @@ import { openidErrorFrom } from '@/services/openidErrors';
 export default function ConfirmedPage() {
   const error = openidErrorFrom(useLocation().search);
   useEffect(() => {
-    if (error) return;
-    announceIdentityConfirmed();
-    window.close();
+    announceIdentityConfirmed(error === null);
+    if (error === null) window.close();
   }, [error]);
 
   return (

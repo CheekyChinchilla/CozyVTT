@@ -4,6 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
+import { hasSignedOut } from '@/services/signedOut';
 import { queryClient } from '@/lib/queryClient';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { ToastProvider } from '@/contexts/ToastContext';
@@ -189,7 +190,7 @@ function App() {
   );
 }
 
-function WelcomePage() {
+export function WelcomePage() {
   const { authenticated } = useAuth();
   const navigate = useNavigate();
   const [registrationAllowed, setRegistrationAllowed] = useState(false);
@@ -214,18 +215,34 @@ function WelcomePage() {
       .catch(() => setRegistrationAllowed(false));
   }, []);
 
+  // null = still checking. Where people go directly to the sign-in provider,
+  // the sign-in page sends them on, so this page hands over to it. Someone
+  // who has just signed out stays, as on the sign-in page.
+  const [skipsToProvider, setSkipsToProvider] = useState<boolean | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api.getSignInOptions()
+      .then((options) => { if (!cancelled) setSkipsToProvider(options.openid?.autoLaunch === true && !hasSignedOut()); })
+      .catch(() => { if (!cancelled) setSkipsToProvider(false); });
+    return () => { cancelled = true; };
+  }, []);
+
   if (authenticated) {
     return <Navigate to="/dashboard" replace />;
   }
 
   // Wait for the setup check before deciding welcome-vs-wizard, so a fresh
   // install never flashes the login screen first.
-  if (needsSetup === null) {
+  if (needsSetup === null || (!needsSetup && skipsToProvider === null)) {
     return <PageLoader />;
   }
 
   if (needsSetup) {
     return <Navigate to="/setup" replace />;
+  }
+
+  if (skipsToProvider) {
+    return <Navigate to="/auth/login" replace />;
   }
 
   return (

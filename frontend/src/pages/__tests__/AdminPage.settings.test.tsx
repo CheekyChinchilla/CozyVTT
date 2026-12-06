@@ -72,6 +72,13 @@ describe('the Settings tab', () => {
     expect(screen.getByRole('switch', { name: 'Allow API keys' })).toHaveAttribute('aria-checked', 'false');
   });
 
+  it('names the registration switches by their labels', async () => {
+    await openSettings();
+
+    expect(screen.getByRole('switch', { name: 'Allow Public Registration' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Require Admin Approval' })).toHaveAttribute('aria-checked', 'false');
+  });
+
   it('has no Timezone setting', async () => {
     await openSettings();
 

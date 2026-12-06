@@ -126,4 +126,11 @@ describe('the SRD credit in the Creature Library', () => {
     expect(await screen.findByRole('button', { name: 'Import 5E SRD Creatures' })).toBeInTheDocument();
     expect(screen.getByText(CREDIT).textContent).toBe(SRD_ATTRIBUTION);
   });
+
+  it('names the search box for a screen reader', async () => {
+    api.listCreatures.mockResolvedValue({ creatures: [creature({})], total: 1 });
+    api.getSeedStatus.mockResolvedValue({ srdCount: 0, customCount: 1, seedInProgress: false, canSeed: false });
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    expect(await screen.findByRole('textbox', { name: 'Search creatures' })).toBeInTheDocument();
+  });
 });

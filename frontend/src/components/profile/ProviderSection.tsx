@@ -11,6 +11,7 @@ import { useLocation } from 'react-router';
 import { CheckCircle } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
+import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import { api } from '@/services/api';
 import { openidErrorFrom } from '@/services/openidErrors';
@@ -56,7 +57,7 @@ export default function ProviderSection() {
         <p className="text-sm text-warm-gray">Connect your account to sign in without your CozyVTT password.</p>
       )}
       <div>
-        <label htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
+        <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
         <CurrentPasswordInput id={passwordId} value={password} onValue={setPassword} className="input-cozy w-full" disabled={working} />
       </div>
       <Button type="submit" variant="secondary" loading={working} disabled={password === ''} className="text-sm py-1.5 px-3">

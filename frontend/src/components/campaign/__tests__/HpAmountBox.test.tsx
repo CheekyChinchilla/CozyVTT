@@ -50,3 +50,13 @@ it('keeps the box and its buttons a finger can press', () => {
     expect(el.className.split(/\s+/)).toContain('touch-target');
   }
 });
+
+it('keeps the box wide enough to read what is typed, moving the buttons to a line of their own on a narrow card', () => {
+  const { container } = render(<HpAmountBox label="Wren" onApply={() => undefined} />);
+  const box = screen.getByLabelText('Hit points to change, Wren');
+  const classes = box.className.split(/\s+/);
+  expect(classes).toContain('w-16');
+  expect(classes).toContain('shrink-0');
+  expect(classes).not.toContain('min-w-0');
+  expect((container.firstElementChild as HTMLElement).className.split(/\s+/)).toContain('flex-wrap');
+});

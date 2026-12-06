@@ -570,6 +570,15 @@ router.post('/users/:id/resend-invite', async (req, res) => {
       });
     }
 
+    // An invitation is a link to set a password. An account the sign-in
+    // provider made has none, and signs in there.
+    if (user.passwordHash === null) {
+      return res.status(409).json({
+        error: 'Conflict',
+        message: 'This account signs in through the sign-in provider and has no password, so there is no invitation to send.',
+      });
+    }
+
     // Invalidate outstanding links so only the newest one works
     await voidOutstandingResetLinks(id);
 

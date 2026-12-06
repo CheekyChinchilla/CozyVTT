@@ -84,3 +84,12 @@ it('says when leaving two-factor to the provider is safe to turn on', async () =
   render(<SignInPanel />);
   expect(await screen.findByText(/Turn on only if the provider asks everyone it signs in for a second factor\./)).toBeInTheDocument();
 });
+
+it('names a refused field as the panel labels it', async () => {
+  api.updateAdminSignIn.mockRejectedValue({ response: { status: 400, data: { message: 'issuerUrl: must be an http:// or https:// address' } } });
+  render(<SignInPanel />);
+  fireEvent.change(await screen.findByLabelText('Issuer URL'), { target: { value: 'ftp://id.example.com' } });
+  fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } });
+  fireEvent.click(save());
+  expect(await screen.findByRole('alert')).toHaveTextContent('Issuer URL: must be an http:// or https:// address');
+});

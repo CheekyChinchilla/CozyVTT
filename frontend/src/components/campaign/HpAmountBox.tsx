@@ -32,7 +32,7 @@ export default function HpAmountBox({ label, onApply, className = '' }: HpAmount
   };
 
   return (
-    <div className={`flex items-center gap-1 ${className}`}>
+    <div className={`flex flex-wrap items-center gap-1 ${className}`}>
       <input
         type="text"
         inputMode="numeric"
@@ -42,7 +42,7 @@ export default function HpAmountBox({ label, onApply, className = '' }: HpAmount
         onChange={(e) => setTyped(e.target.value.trim())}
         placeholder="HP"
         aria-label={`Hit points to change, ${label}`}
-        className="input-cozy touch-target w-16 min-w-0 px-2 py-1 text-center text-xs"
+        className="input-cozy touch-target w-16 shrink-0 px-2 py-1 text-center text-xs"
       />
       <Button type="button" variant="danger" size="sm" disabled={amount < 1} onClick={() => apply(-1)} className="text-xs">
         Damage

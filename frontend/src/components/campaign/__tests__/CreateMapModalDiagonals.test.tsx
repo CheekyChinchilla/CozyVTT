@@ -78,3 +78,8 @@ it("goes back to the campaign's rule when it is opened again after another was c
   rerender(<CreateMapModal isOpen {...props} />);
   expect((screen.getByDisplayValue('alternating') as HTMLInputElement).checked).toBe(true);
 });
+
+it('names the map name box by its label', () => {
+  render(<CreateMapModal isOpen campaignId="campaign-1" gameSystem={null} onClose={vi.fn()} onCreated={vi.fn()} />);
+  expect(screen.getByRole('textbox', { name: /^Map Name/ })).toHaveAttribute('placeholder', 'e.g. Tavern Interior, World Map...');
+});

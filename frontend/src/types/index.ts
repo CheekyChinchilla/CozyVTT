@@ -320,7 +320,7 @@ export interface User {
   apiKeysAllowed?: boolean;
   /**
    * False when the sign-in provider alone signs this account in. Sent with the
-   * signed-in user only.
+   * signed-in user, and with each user of the Admin Panel's list.
    */
   hasPassword?: boolean;
   /** Whether the sign-in provider signs the account in. */

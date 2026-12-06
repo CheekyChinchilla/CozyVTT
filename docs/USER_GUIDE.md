@@ -107,7 +107,7 @@ CozyVTT has two platform-level roles:
 
 Your role badge is visible on your profile page.
 
-**Never signed in (admins).** In the **Users** tab of the Admin Panel, the **Last Login** column shows when each account last signed in. An account whose owner has not signed in yet, such as one you invited or created, shows **Never signed in** there instead. On an instance with email set up, such a row also has an **Invite** button, which emails a fresh invitation link and cancels any link sent before. Running the setup wizard counts as signing in, and so does registering when it signs the person in straight away; an account that had to wait for an administrator's approval counts from its first sign-in. Once the owner has signed in, the button goes away and **Send Reset Link** is the way to help them.
+**Never signed in (admins).** In the **Users** tab of the Admin Panel, the **Last Login** column shows when each account last signed in. An account whose owner has not signed in yet, such as one you invited or created, shows **Never signed in** there instead. On an instance with email set up, such a row also has an **Invite** button, which emails a fresh invitation link and cancels any link sent before. An account your sign-in provider made has no password to set, so its row has no **Invite** button. Running the setup wizard counts as signing in, and so does registering when it signs the person in straight away; an account that had to wait for an administrator's approval counts from its first sign-in. Once the owner has signed in, the button goes away and **Send Reset Link** is the way to help them.
 
 ### API keys
 
@@ -1141,13 +1141,13 @@ Where your administrator has set up an identity provider, the **Security** secti
 
 **Connect a different account** does the same with another account at the provider, replacing the first. If the page says "That account at your sign-in provider already signs in to another account here.", that provider account is connected to someone else's account here; ask your administrator. If it says "Your sign-in provider did not confirm it was you.", the provider sent you back without having you sign in again: sign out at the provider, then press **Connect** once more. Disconnecting is not possible yet; an administrator can delete the account.
 
-**An account with no password.** An account your provider made at your first sign-in, or one linked to the provider by your email address, has no password: the provider alone signs it in, so **Sign-in provider** and **Change Password** are not shown. Where CozyVTT asks for your current password, such as when making an API key, changing your email address, setting up or turning off two-factor authentication, or deleting your account, it shows **Sign in again to confirm it is you** instead:
+**An account with no password.** An account your provider made at your first sign-in, or one linked to the provider by your email address, has no password: the provider alone signs it in, so **Sign-in provider** and **Change Password** are not shown. Where CozyVTT asks for your current password, such as when making an API key, changing your email address, setting up or turning off two-factor authentication, or deleting your account, it shows **Sign in again to confirm it is you** instead, under the label **Confirm it is you**:
 
 1. Click **Sign in again to confirm it is you**. It opens the provider in a new tab, and the form you were filling in stays as it was in the first tab.
 2. Sign in at the provider. The new tab then says **Confirmed**, "Close this tab and go on where you were.", and closes by itself where the browser allows it.
 3. Back in the first tab, the link has "Confirmed for one change in the next five minutes." under it. Finish the form within five minutes.
 
-If the new tab says **Not Confirmed**, the provider did not confirm it was you, and the sentence under it says what to do. A provider that cannot ask you to sign in again cannot confirm a change; an administrator can then give your account a password.
+If the new tab says **Not Confirmed**, the provider did not confirm it was you, and the sentence under it says what to do. The first tab says "Not confirmed. The other tab says why. Use the link to try again." A provider that cannot ask you to sign in again cannot confirm a change; an administrator can then give your account a password.
 
 ### Themes & Fonts
 

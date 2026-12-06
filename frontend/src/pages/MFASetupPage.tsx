@@ -14,6 +14,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import ServerUnreachablePanel from '@/components/ServerUnreachablePanel';
 import { Shield, Copy, CheckCircle, AlertTriangle, Loader2, ChevronRight } from 'lucide-react';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
+import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
@@ -146,7 +147,7 @@ export default function MFASetupPage() {
 
   return (
     <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4 py-8">
-      <div className="glass-panel max-w-lg w-full p-8 space-y-6">
+      <main id="main-content" className="glass-panel max-w-lg w-full p-8 space-y-6">
         {/* Header */}
         <div className="text-center">
           <div className="flex justify-center mb-4">
@@ -172,9 +173,9 @@ export default function MFASetupPage() {
               account open from setting up an authenticator of their own.
             </p>
             <div>
-              <label htmlFor="mfa-setup-password" className="block text-sm font-medium text-stone-gray mb-1.5">
+              <CurrentPasswordLabel htmlFor="mfa-setup-password" className="block text-sm font-medium text-stone-gray mb-1.5">
                 Current password
-              </label>
+              </CurrentPasswordLabel>
               <CurrentPasswordInput
                 id="mfa-setup-password"
                 value={password}
@@ -407,7 +408,7 @@ export default function MFASetupPage() {
             </Button>
           </div>
         )}
-      </div>
+      </main>
     </div>
   );
 }

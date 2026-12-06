@@ -213,27 +213,32 @@ function tokenize(expression: string): string[] {
   const tokens: string[] = [];
   let currentToken = '';
 
-  const endToken = () => {
+  const endToken = (rest: string) => {
     if (!currentToken) return;
     const previous = tokens[tokens.length - 1];
     if (previous !== undefined && !OPERATORS.includes(previous)) {
+      // "adv" or "dis" after a roll is in its place, so in "d20 adv q" the
+      // mistake is what follows the word.
+      const next = rollTwiceKeep(currentToken) === undefined ? '' : (/^\s*([^\s+\-*/]+)/.exec(rest)?.[1] ?? '');
+      if (next !== '') throw new DiceParserError(`Missing an operator between "${currentToken}" and "${next}"`);
       throw new DiceParserError(`Missing an operator between "${previous}" and "${currentToken}"`);
     }
     tokens.push(currentToken);
     currentToken = '';
   };
 
-  for (const char of expression) {
+  [...expression].forEach((char, index, chars) => {
+    const rest = () => chars.slice(index + 1).join('');
     if (/\s/.test(char)) {
-      endToken();
+      endToken(rest());
     } else if (OPERATORS.includes(char)) {
-      endToken();
+      endToken('');
       tokens.push(char);
     } else {
       currentToken += char;
     }
-  }
-  endToken();
+  });
+  endToken('');
 
   return tokens;
 }

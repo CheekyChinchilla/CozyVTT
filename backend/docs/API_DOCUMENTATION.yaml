@@ -2112,7 +2112,8 @@ paths:
       summary: List all users
       description: >-
         Get list of all users, newest account first, including unapproved ones
-        (Admin only). Each user also has `signInLockedUntil`: when the
+        (Admin only). Each user also has `hasPassword`, `false` for an account
+        only the sign-in provider signs in, and `signInLockedUntil`: when the
         account's sign-in lock ends (10 wrong passwords within an hour, or 5
         wrong sign-in codes within 15 minutes, whichever ends later), or
         `null` when it is not locked. The locks are kept in memory, so a
@@ -2139,6 +2140,8 @@ paths:
                         - $ref: '#/components/schemas/User'
                         - type: object
                           properties:
+                            hasPassword:
+                              type: boolean
                             signInLockedUntil:
                               type: string
                               format: date-time
@@ -9304,6 +9307,7 @@ paths:
                 hp:
                   allOf:
                     - $ref: '#/components/schemas/TokenHp'
+                  type: object
                   nullable: true
                   description: GM only.
                 showHpBar:
@@ -9348,6 +9352,7 @@ paths:
                   token:
                     allOf:
                       - $ref: '#/components/schemas/Token'
+                    type: object
                     nullable: true
                     description: Null when the map would not send the caller this token (hidden from them, or on the other plane).
                   map:
@@ -12891,7 +12896,8 @@ paths:
         account nobody has signed in to yet (`lastLoginAt` is null), whether it was
         invited or created with a temporary password; an account that has signed in is
         refused with 409, and `POST /api/users/{id}/send-reset-link` (a 1-hour link) is
-        the way to help it.
+        the way to help it. An account with no password, which the sign-in provider
+        made, is refused with 409 too.
       operationId: adminResendInvite
       security:
         - cookieAuth: []
@@ -12921,7 +12927,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The account has already signed in, so there is no invitation to resend.
+          description: The account has already signed in, so there is no invitation to resend, or it has no password and signs in through the sign-in provider.
           content:
             application/json:
               schema:
@@ -13752,8 +13758,9 @@ paths:
                 error: Invalid Package
                 message: This file is not a game system package CozyVTT can read. Nothing was imported.
                 issues:
-                  - path: sheet.sections.0.fields.2.id
-                    reason: An id holds up to 40 lowercase letters, digits and underscores, and starts with a letter.
+                  - path: sheet.sections.1.fields.0.default
+                    place: "Makings (makings) \u203a Grit (grit) \u203a default"
+                    reason: This must be a whole number, since integer is not false.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -13917,6 +13924,7 @@ paths:
                               retiredValues:
                                 allOf:
                                   - $ref: '#/components/schemas/GameSystemRetiredValueCounts'
+                                type: object
                                 nullable: true
                                 description: What the update would do to the values of the characters and character templates on the system. Where the installed package cannot be read, every key a sheet holds that the file does not take moves, under its own name.
                               creatureValues:
@@ -16091,6 +16099,7 @@ components:
         preferences:
           allOf:
             - $ref: '#/components/schemas/UserPreferences'
+          type: object
           nullable: true
 
     UserPreferences:
@@ -16556,7 +16565,7 @@ components:
             gameSystem: { type: string, minLength: 1, maxLength: 100, description: The removed package's id. }
             name: { type: string, maxLength: 200 }
             version: { type: string, maxLength: 100 }
-            convertedAt: { type: string, maxLength: 40, description: When it was converted, as an ISO timestamp the server writes. }
+            convertedAt: { type: string, maxLength: 40, description: 'When it was converted, as an ISO timestamp the server writes.' }
         sections:
           type: array
           maxItems: 100
@@ -16739,6 +16748,7 @@ components:
         fogData:
           allOf:
             - $ref: '#/components/schemas/FogState'
+          type: object
           nullable: true
           description: Always null for anyone but the GM.
         createdAt:
@@ -16860,6 +16870,7 @@ components:
         hp:
           allOf:
             - $ref: '#/components/schemas/TokenHp'
+          type: object
           nullable: true
           description: Hit points / health for this token
         showHpBar:
@@ -17049,6 +17060,7 @@ components:
         hp:
           allOf:
             - $ref: '#/components/schemas/TokenHp'
+          type: object
           nullable: true
         showHpBar:
           type: boolean
@@ -17118,6 +17130,7 @@ components:
         hp:
           allOf:
             - $ref: '#/components/schemas/TokenHp'
+          type: object
           nullable: true
         type:
           type: string
@@ -17306,6 +17319,7 @@ components:
         hp:
           allOf:
             - $ref: '#/components/schemas/TokenHp'
+          type: object
           nullable: true
         showHpBar:
           type: boolean
@@ -17373,6 +17387,7 @@ components:
         hp:
           allOf:
             - $ref: '#/components/schemas/TokenHp'
+          type: object
           nullable: true
         showHpBar:
           type: boolean
@@ -18422,6 +18437,7 @@ components:
               retiredValues:
                 allOf:
                   - $ref: '#/components/schemas/GameSystemRetiredValueCounts'
+                type: object
                 nullable: true
               heaviestAccounts:
                 type: array
@@ -18437,6 +18453,8 @@ components:
               removed:
                 - id: debts
                   type: longtext
+                  label: Debts
+                  section: Burdens
                   stored: true
               changed: []
               gmOnlyChanged: []

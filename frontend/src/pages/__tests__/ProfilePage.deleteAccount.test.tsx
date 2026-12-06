@@ -42,6 +42,7 @@ describe('the Delete Account confirmation', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Delete Account' }));
 
+    expect(screen.getByRole('textbox', { name: 'Type DELETE to confirm' })).toBeInTheDocument();
     expect(screen.getByText('Your avatar, and the personal files you uploaded that nothing uses')).toBeInTheDocument();
     expect(screen.getByText(/files you uploaded into a campaign and documents you shared into one stay there/)).toBeInTheDocument();
     expect(screen.getByText(/A personal file a campaign still uses stays on the server with no owner/)).toBeInTheDocument();

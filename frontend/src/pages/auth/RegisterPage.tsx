@@ -4,9 +4,10 @@
 // Includes password strength validation and confirmation
 // ============================================
 
-import { useState, FormEvent } from 'react';
+import { useEffect, useState, FormEvent } from 'react';
 import { Link, Navigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
+import { api } from '@/services/api';
 import {
   isValidEmail,
   isStrongPassword,
@@ -36,6 +37,18 @@ export default function RegisterPage() {
     password?: string;
     confirmPassword?: string;
   }>({});
+
+  // Whether this server takes registrations: not when they are turned off,
+  // or when nobody signs in with a password. The form shows until the
+  // server has said, and stays if it could not.
+  const [closed, setClosed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    api.getRegistrationStatus()
+      .then((data) => { if (!cancelled) setClosed(!data.allowRegistration); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
 
   // Password strength
   const passwordStrength = password ? getPasswordStrength(password) : null;
@@ -149,6 +162,20 @@ export default function RegisterPage() {
             Back to Login
           </Link>
         </div>
+      </div>
+    );
+  }
+
+  if (closed) {
+    return (
+      <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4">
+        <main id="main-content" className="glass-panel max-w-md w-full p-8 space-y-4 text-center">
+          <h1 className="text-2xl font-bold text-brand-ink font-heading">Registration Is Closed</h1>
+          <p className="text-warm-gray text-sm">This server is not taking new accounts here. Ask its administrator for one.</p>
+          <Link to="/auth/login" className="btn-primary inline-block">
+            Back to Login
+          </Link>
+        </main>
       </div>
     );
   }

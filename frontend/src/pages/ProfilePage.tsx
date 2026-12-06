@@ -32,6 +32,7 @@ import {
   Move,
 } from 'lucide-react';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
+import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import { AboutButton } from '@/components/common/AboutDialog';
@@ -1096,6 +1097,7 @@ export default function ProfilePage() {
                   </label>
                   <input
                     type="text"
+                    aria-label="Type DELETE to confirm"
                     value={deleteConfirmText}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
                     className="input-cozy w-full border-danger/30 focus:ring-danger"
@@ -1105,7 +1107,7 @@ export default function ProfilePage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-danger-ink mb-1">Your Password</label>
+                  <CurrentPasswordLabel className="block text-xs font-medium text-danger-ink mb-1">Your Password</CurrentPasswordLabel>
                   <CurrentPasswordInput
                     value={deletePassword}
                     onValue={setDeletePassword}

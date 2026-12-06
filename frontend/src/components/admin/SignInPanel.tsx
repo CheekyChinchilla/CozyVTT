@@ -14,6 +14,7 @@ import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
+import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import type { AdminSignIn, SignInSettings } from '@/types';
 
 type Key = keyof SignInSettings;
@@ -21,6 +22,35 @@ type TextKey = { [K in Key]: SignInSettings[K] extends string ? K : never }[Key]
 type FlagKey = { [K in Key]: SignInSettings[K] extends boolean ? K : never }[Key];
 
 const PINNED = 'Set by an environment variable.';
+
+/** What the panel calls each setting. */
+const LABELS: Record<Key | 'clientSecret', string> = {
+  passwordSignIn: 'Password sign-in',
+  openidEnabled: 'OpenID Connect',
+  issuerUrl: 'Issuer URL',
+  clientId: 'Client ID',
+  clientSecret: 'Client secret',
+  buttonText: 'Button text',
+  tokenIssuer: 'Token issuer',
+  authorizationEndpoint: 'Authorization endpoint',
+  tokenEndpoint: 'Token endpoint',
+  userinfoEndpoint: 'Userinfo endpoint',
+  jwksUri: 'JWKS URI',
+  autoRegister: 'Make accounts',
+  matchBy: 'Link existing accounts by email',
+  skipTwoFactor: 'Leave two-factor authentication to the provider',
+  autoLaunch: 'Skip the CozyVTT sign-in page',
+  groupsClaim: 'Name of the groups list',
+  adminGroup: 'Administrators\' group',
+  userGroup: 'Users\' group',
+  permissionsClaim: 'Name of the permissions list',
+};
+
+/** A refusal that begins with a setting's key, as the server names it, said by the setting's label. */
+function byLabel(message: string): string {
+  const [key, ...rest] = message.split(': ');
+  return rest.length > 0 && Object.prototype.hasOwnProperty.call(LABELS, key) ? `${LABELS[key as keyof typeof LABELS]}: ${rest.join(': ')}` : message;
+}
 
 export default function SignInPanel() {
   const [data, setData] = useState<AdminSignIn | null>(null);
@@ -62,7 +92,7 @@ export default function SignInPanel() {
     try {
       await work();
     } catch (err) {
-      setError(apiErrorMessage(err) || failed);
+      setError(byLabel(apiErrorMessage(err) ?? '') || failed);
     } finally {
       setWorking(false);
     }
@@ -85,16 +115,16 @@ export default function SignInPanel() {
     set(Object.fromEntries(Object.entries(found).filter(([key]) => !pinned(key))));
   }, 'Failed to read the provider\'s settings');
 
-  const text = (key: TextKey, label: string, hint?: string, placeholder?: string) => (
-    <Field label={label} hint={pinned(key) ? PINNED : hint}>
+  const text = (key: TextKey, hint?: string, placeholder?: string) => (
+    <Field label={LABELS[key]} hint={pinned(key) ? PINNED : hint}>
       {(props) => <Input {...props} value={form[key]} placeholder={placeholder} disabled={pinned(key)} onChange={(e) => set({ [key]: e.target.value })} />}
     </Field>
   );
-  const flag = (key: FlagKey, label: string, hint: string, locked = false) => (
+  const flag = (key: FlagKey, hint: string, locked = false) => (
     <label className="flex items-start gap-3 text-sm">
       <input type="checkbox" className="mt-1" checked={form[key]} disabled={locked || pinned(key)} onChange={(e) => set({ [key]: e.target.checked })} />
       <span>
-        <span className="font-medium text-stone-gray">{label}</span>
+        <span className="font-medium text-stone-gray">{LABELS[key]}</span>
         <span className="block text-xs text-warm-gray">{pinned(key) ? PINNED : hint}</span>
       </span>
     </label>
@@ -114,27 +144,26 @@ export default function SignInPanel() {
 
       {flag(
         'passwordSignIn',
-        'Password sign-in',
         passwordStaysOn
           ? `To turn this off, first ${data.openidReady ? '' : 'set up OpenID Connect below, '}connect your account in your profile, then sign out and back in through your provider, so you know it works.`
           : 'Let people sign in with an email address and password.',
         passwordStaysOn
       )}
-      {flag('openidEnabled', 'OpenID Connect', 'Let people sign in through your own identity provider.')}
+      {flag('openidEnabled', 'Let people sign in through your own identity provider.')}
 
       {form.openidEnabled && (
         <>
           <fieldset className="space-y-4 border-t border-warm-gray/20 pt-4">
             <legend className="text-sm font-semibold text-brand-ink">Provider</legend>
-            {text('issuerUrl', 'Issuer URL', 'Or the whole address of its discovery document.', 'https://id.example.com')}
+            {text('issuerUrl', 'Or the whole address of its discovery document.', 'https://id.example.com')}
             <Button type="button" variant="secondary" disabled={working || form.issuerUrl === ''} onClick={() => void autopopulate()}>Autopopulate</Button>
-            {text('clientId', 'Client ID')}
-            <Field label="Client secret" hint={pinned('clientSecret') ? PINNED : data.clientSecretSet ? 'Saved. Enter a new one to replace it.' : 'Stored encrypted.'}>
+            {text('clientId')}
+            <Field label={LABELS.clientSecret} hint={pinned('clientSecret') ? PINNED : data.clientSecretSet ? 'Saved. Enter a new one to replace it.' : 'Stored encrypted.'}>
               {(props) => (
                 <Input {...props} type="password" autoComplete="off" value={clientSecret} disabled={pinned('clientSecret')} onChange={(e) => setClientSecret(e.target.value)} />
               )}
             </Field>
-            {text('buttonText', 'Button text', 'What the button on the sign-in page says.', 'Sign in with your provider')}
+            {text('buttonText', 'What the button on the sign-in page says.', 'Sign in with your provider')}
             <p className="text-sm text-stone-gray">
               Redirect URI, to register with the provider:{' '}
               <code className="font-mono text-xs break-all">{data.redirectUri}</code>
@@ -142,17 +171,17 @@ export default function SignInPanel() {
             <details className="space-y-4">
               <summary className="text-sm text-brand-ink cursor-pointer">Endpoints</summary>
               <p className="text-xs text-warm-gray">One left empty is read from the provider each time.</p>
-              {text('tokenIssuer', 'Token issuer', 'The "iss" in the provider\'s tokens, when it differs from the issuer URL.')}
-              {text('authorizationEndpoint', 'Authorization endpoint')}
-              {text('tokenEndpoint', 'Token endpoint')}
-              {text('userinfoEndpoint', 'Userinfo endpoint')}
-              {text('jwksUri', 'JWKS URI')}
+              {text('tokenIssuer', 'The "iss" in the provider\'s tokens, when it differs from the issuer URL.')}
+              {text('authorizationEndpoint')}
+              {text('tokenEndpoint')}
+              {text('userinfoEndpoint')}
+              {text('jwksUri')}
             </details>
           </fieldset>
 
           <fieldset className="space-y-4 border-t border-warm-gray/20 pt-4">
             <legend className="text-sm font-semibold text-brand-ink">Accounts</legend>
-            {flag('autoRegister', 'Make accounts', 'Someone without an account gets one at their first sign-in. Require Admin Approval still applies.')}
+            {flag('autoRegister', 'Someone without an account gets one at their first sign-in. Require Admin Approval still applies.')}
             <label className="flex items-start gap-3 text-sm">
               <input
                 type="checkbox"
@@ -162,7 +191,7 @@ export default function SignInPanel() {
                 onChange={(e) => set({ matchBy: e.target.checked ? 'email' : 'none' })}
               />
               <span>
-                <span className="font-medium text-stone-gray">Link existing accounts by email</span>
+                <span className="font-medium text-stone-gray">{LABELS.matchBy}</span>
                 <span className="block text-xs text-warm-gray">
                   {pinned('matchBy')
                     ? PINNED
@@ -170,10 +199,8 @@ export default function SignInPanel() {
                 </span>
               </span>
             </label>
-            {flag('skipTwoFactor', 'Leave two-factor authentication to the provider', 'People it signs in are not asked for a CozyVTT code. Turn on only if the provider asks everyone it signs in for a second factor.')}
-            {flag(
-              'autoLaunch',
-              'Skip the CozyVTT sign-in page',
+            {flag('skipTwoFactor', 'People it signs in are not asked for a CozyVTT code. Turn on only if the provider asks everyone it signs in for a second factor.')}
+            {flag('autoLaunch',
               `People go directly to your provider to sign in. If you need the CozyVTT page, such as to use a password, open ${window.location.origin}/auth/login?autoLaunch=0`
             )}
             <details className="space-y-4" open={data.settings.groupsClaim !== '' || data.settings.permissionsClaim !== ''}>
@@ -181,15 +208,15 @@ export default function SignInPanel() {
               <p className="text-xs text-warm-gray">
                 Most people can leave this empty and choose administrators and permissions in CozyVTT, under Users. It is for a provider where you already sort people into groups.
               </p>
-              {text('groupsClaim', 'Name of the groups list', 'What your provider calls the list of someone\'s groups (the "groups claim"), usually: groups. Once set, only people in one of the two groups you choose here can sign in.')}
+              {text('groupsClaim', 'What your provider calls the list of someone\'s groups (the "groups claim"), usually: groups. Once set, only people in one of the two groups you choose here can sign in.')}
               {form.groupsClaim !== '' && (
                 <>
-                  {text('adminGroup', 'Administrators\' group', 'Everyone in this group is an administrator of CozyVTT. Left empty, groups make nobody an administrator.')}
-                  {text('userGroup', 'Users\' group', 'Everyone in this group can sign in as an ordinary user.', 'user')}
+                  {text('adminGroup', 'Everyone in this group is an administrator of CozyVTT. Left empty, groups make nobody an administrator.')}
+                  {text('userGroup', 'Everyone in this group can sign in as an ordinary user.', 'user')}
                   <p className="text-xs text-warm-gray">At each sign-in the groups decide the role again, replacing one set by hand in Users.</p>
                 </>
               )}
-              {text('permissionsClaim', 'Name of the permissions list', 'Only if you have set up your provider to say who may use API keys, manage global assets and edit templates (a "permissions claim"). Once set, anyone it says nothing about cannot sign in, except administrators.')}
+              {text('permissionsClaim', 'Only if you have set up your provider to say who may use API keys, manage global assets and edit templates (a "permissions claim"). Once set, anyone it says nothing about cannot sign in, except administrators.')}
             </details>
           </fieldset>
         </>
@@ -197,7 +224,7 @@ export default function SignInPanel() {
 
       {!nothing && (
         <div>
-          <label htmlFor={passwordId} className="block text-sm font-semibold text-ink mb-2">Current password</label>
+          <CurrentPasswordLabel htmlFor={passwordId} className="block text-sm font-semibold text-ink mb-2">Current password</CurrentPasswordLabel>
           <CurrentPasswordInput id={passwordId} value={password} onValue={setPassword} className="input-cozy w-full" disabled={working} />
         </div>
       )}
