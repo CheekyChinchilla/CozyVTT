@@ -481,7 +481,7 @@ git pull           # get the update
 git stash pop      # re-apply your edits
 ```
 
-If `git stash pop` reports a conflict, the file will contain both versions marked with `<<<<<<<`, `=======` and `>>>>>>>` lines. Open it, keep the lines you want, and delete the markers. Then tell Git you are done, and throw away the copy it kept of your edits (they are in the file now):
+If `git stash pop` reports a conflict, the file will contain both versions marked with `<<<<<<<`, `=======` and `>>>>>>>` lines. The lines between `<<<<<<< Updated upstream` and `=======` are the new release's; those between `=======` and `>>>>>>> Stashed changes` are your edits. Open the file, keep the lines you want (usually both: the release's new lines and your own), and delete the three marker lines. Then tell Git you are done, and throw away the copy it kept of your edits (they are in the file now):
 
 ```bash
 git reset          # mark the conflict as settled; your edits stay in the file
