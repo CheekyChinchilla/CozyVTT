@@ -193,6 +193,25 @@ describe('ApiKeysSection', () => {
     }
   });
 
+  it('keeps Cancel and Create key in view, and scrolls only the form between them', async () => {
+    render(<ApiKeysSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New key' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New API key' });
+    const classes = (el: Element) => el.className.split(/\s+/);
+    // The window is pinned to the screen's height (Modal's fitViewport), so it never scrolls itself.
+    expect(classes(dialog)).toContain('h-[90dvh]');
+    expect(classes(dialog)).not.toContain('overflow-y-auto');
+    // The form, the password box with it, is what scrolls.
+    const password = within(dialog).getByLabelText('Current password');
+    const form = password.closest('form');
+    if (!form) throw new Error('the password box is not inside the form');
+    expect(classes(form)).toEqual(expect.arrayContaining(['flex-1', 'min-h-0', 'overflow-y-auto']));
+    // The buttons sit outside it, so scrolling never takes them out of view.
+    for (const name of ['Cancel', 'Create key']) {
+      expect(form.contains(within(dialog).getByRole('button', { name }))).toBe(false);
+    }
+  });
+
   it('shows the levels under "Everything" as given, and lets a permission rise above it', async () => {
     render(<ApiKeysSection />);
     fireEvent.click(await screen.findByRole('button', { name: 'New key' }));
