@@ -47,6 +47,9 @@ const LABELS: Record<Key | 'clientSecret' | 'currentPassword', string> = {
   currentPassword: 'Current password',
 };
 
+/** The settings in the Endpoints section, which Autopopulate opens when it fills one. */
+const ENDPOINT_KEYS: Key[] = ['tokenIssuer', 'authorizationEndpoint', 'tokenEndpoint', 'userinfoEndpoint', 'jwksUri'];
+
 /** A refusal that begins with a setting's key, as the server names it, said by the setting's label. */
 function byLabel(message: string): string {
   const [key, ...rest] = message.split(': ');
@@ -61,6 +64,10 @@ export default function SignInPanel() {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  // What Autopopulate did, said beside its button: the fields it filled lie in
+  // Endpoints, which is closed, so nothing on screen changed by itself.
+  const [discovered, setDiscovered] = useState<{ filled: string } | { failed: string } | null>(null);
+  const [endpointsOpen, setEndpointsOpen] = useState(false);
   const passwordId = useId();
 
   useEffect(() => {
@@ -108,13 +115,28 @@ export default function SignInPanel() {
     setDraft({});
     setClientSecret('');
     setPassword('');
+    setDiscovered(null);
     setSaved(true);
   }, 'Failed to save the sign-in settings');
 
-  const autopopulate = () => run(async () => {
-    const found = await api.discoverSignInProvider(form.issuerUrl);
-    set(Object.fromEntries(Object.entries(found).filter(([key]) => !pinned(key))));
-  }, 'Failed to read the provider\'s settings');
+  const autopopulate = async () => {
+    setWorking(true);
+    setDiscovered(null);
+    try {
+      const found = await api.discoverSignInProvider(form.issuerUrl);
+      const changed = Object.fromEntries(
+        Object.entries(found).filter(([key, value]) => !pinned(key) && value !== form[key as Key])
+      ) as Partial<SignInSettings>;
+      set(changed);
+      const labels = (Object.keys(changed) as Key[]).map((key) => LABELS[key]);
+      setDiscovered({ filled: labels.join(', ') });
+      if (ENDPOINT_KEYS.some((key) => key in changed)) setEndpointsOpen(true);
+    } catch (err) {
+      setDiscovered({ failed: byLabel(apiErrorMessage(err) ?? '') || 'Failed to read the provider\'s settings' });
+    } finally {
+      setWorking(false);
+    }
+  };
 
   const text = (key: TextKey, hint?: string, placeholder?: string) => (
     <Field label={LABELS[key]} hint={pinned(key) ? PINNED : hint}>
@@ -158,6 +180,14 @@ export default function SignInPanel() {
             <legend className="text-sm font-semibold text-brand-ink">Provider</legend>
             {text('issuerUrl', 'Or the whole address of its discovery document.', 'https://id.example.com')}
             <Button type="button" variant="secondary" disabled={working || form.issuerUrl === ''} onClick={() => void autopopulate()}>Autopopulate</Button>
+            {discovered && 'failed' in discovered && <p role="alert" className="text-sm text-danger-ink">{discovered.failed}</p>}
+            {discovered && 'filled' in discovered && (
+              <p role="status" className="text-sm text-success-ink">
+                {discovered.filled === ''
+                  ? 'Your provider gave nothing that is not already filled in.'
+                  : `Filled in from your provider: ${discovered.filled}. Check them, then save to keep them.`}
+              </p>
+            )}
             {text('clientId')}
             <Field label={LABELS.clientSecret} hint={pinned('clientSecret') ? PINNED : data.clientSecretSet ? 'Saved. Enter a new one to replace it.' : 'Stored encrypted.'}>
               {(props) => (
@@ -169,7 +199,7 @@ export default function SignInPanel() {
               Redirect URI, to register with the provider:{' '}
               <code className="font-mono text-xs break-all">{data.redirectUri}</code>
             </p>
-            <details className="space-y-4">
+            <details className="space-y-4" open={endpointsOpen} onToggle={(e) => setEndpointsOpen(e.currentTarget.open)}>
               <summary className="text-sm text-brand-ink cursor-pointer">Endpoints</summary>
               <p className="text-xs text-warm-gray">One left empty is read from the provider each time.</p>
               {text('tokenIssuer', 'The "iss" in the provider\'s tokens, when it differs from the issuer URL.')}

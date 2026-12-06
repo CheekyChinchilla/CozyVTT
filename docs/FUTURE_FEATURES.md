@@ -50,8 +50,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **A confirmation the identity provider did not give leaves no line in the log.** The person is told "Your sign-in provider did not confirm it was you", but the backend's log says nothing, so an administrator asked about it has nothing to read (`routes/openid.ts`).
 
-- **Autopopulate fills in addresses the administrator does not see.** The endpoints it fills are under **Endpoints**, which stays closed, and saving stores them. The section should open when Autopopulate has filled it (`admin/SignInPanel.tsx`).
-
 ### Maps
 
 - **Every wall, window and door on the map reaches every player, fog of war or not,** so a player who reads what their browser was sent can learn the layout of rooms their screen still covers. Their browser needs the walls to work out what their characters can see, so changing it is a design question: which walls a player is sent under fog, and what their line of sight does at the edge of what they were sent (`filterMapData` in `utils/spirit-layer.ts`). The GM guide's fog section already says the walls are sent. Since 1.5.4 a player cannot open or close a door wholly under fog.
