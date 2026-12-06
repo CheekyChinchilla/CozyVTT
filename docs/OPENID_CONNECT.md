@@ -56,7 +56,7 @@ If you already have one, open it in a text editor (`nano docker-compose.override
 
 Then run `docker compose up -d`. It recreates the backend, and **Autopopulate** then finds the provider.
 
-**Optional, advanced: two addresses.** Where the backend must reach the provider by another address than browsers do, such as a Docker service name on the same network, set the **Issuer URL** to the backend's address and, under **Endpoints**, type the **Authorization endpoint** as the address browsers use. Do not press **Autopopulate** in this setup: the provider then names its authorization endpoint by the backend's address, which browsers cannot open, and Autopopulate refuses it and fills nothing in. The endpoints left empty are read from the provider at each sign-in. If a sign-in then fails and the log says `ID token: ERR_JWT_CLAIM_VALIDATION_FAILED: unexpected "iss" claim value`, the provider writes another issuer in its tokens: set **Token issuer** to it. CozyVTT remembers connected accounts under the issuer in the tokens, not under the **Issuer URL** field, so changing the token issuer counts as moving the provider (see [Moving the provider or replacing it](#moving-the-provider-or-replacing-it)).
+**Optional, advanced: two addresses.** Where the backend must reach the provider by another address than browsers do, such as a Docker service name on the same network, set the **Issuer URL** to the backend's address and, under **Endpoints**, type the **Authorization endpoint** as the address browsers use. Do not press **Autopopulate** in this setup: the provider then names its authorization endpoint by the backend's address, which browsers cannot open, and Autopopulate either refuses it and fills nothing in, or fills in that address. The endpoints left empty are read from the provider at each sign-in. If a sign-in then fails and the log says `ID token: ERR_JWT_CLAIM_VALIDATION_FAILED: unexpected "iss" claim value`, the provider writes another issuer in its tokens: set **Token issuer** to it. CozyVTT remembers connected accounts under the issuer in the tokens, not under the **Issuer URL** field, so changing the token issuer counts as moving the provider (see [Moving the provider or replacing it](#moving-the-provider-or-replacing-it)).
 
 ### A provider whose certificate your own authority signed (optional)
 
@@ -115,7 +115,7 @@ Moving the provider to a new address or replacing it has its own steps: see [Mov
 
 With both off, only people already connected can sign in through the provider.
 
-**Skip the CozyVTT sign-in page** sends people directly to the provider from the front page of the site, from the sign-in page and from any page that needs a sign-in. Someone who has just signed out stays on CozyVTT's page. Add `?autoLaunch=0` to the sign-in page's address to open it anyway.
+**Skip the CozyVTT sign-in page** sends people directly to the provider from the front page of the site, from the sign-in page and from any page that needs a sign-in. Someone who has just signed out stays on CozyVTT's page, in that tab and until they leave it: opening the site again goes to the provider, which signs them straight back in if they are still signed in there. Add `?autoLaunch=0` to the sign-in page's address to open it anyway.
 
 ## Roles and permissions
 
@@ -129,7 +129,7 @@ Set **Name of the permissions list** to take account permissions from a claim ho
 
 An account the provider alone signs in has no password. Where CozyVTT asks for one, such as when making an API key, it asks the person to sign in again at the provider instead. That needs a provider that honours `max_age` and answers with `auth_time`. If yours does not, an administrator can give the account a password with the **Pwd** button beside it in **Users**, then **Generate Temporary Password** or **Send Reset Link**.
 
-While **Link existing accounts by email** is on, nobody but an administrator can change their own email address, since the address decides which account the provider signs in. The form still shows, and answers "Your email address identifies you to the sign-in provider. Ask an administrator to change it."; an administrator changes it in **Users**.
+While the provider is set up and **Link existing accounts by email** is on, nobody but an administrator can change their own email address, since the address decides which account the provider signs in. The form still shows, and answers "Your email address identifies you to the sign-in provider. Ask an administrator to change it."; an administrator changes it in **Users**.
 
 Two-factor authentication is still asked for after the provider. **Leave two-factor authentication to the provider** stops that, and lifts the rule that an administrator must set it up for administrators only the provider can sign in: their second factor is then the provider's alone. Turn it on only if the provider requires a second factor for everyone it signs in.
 
