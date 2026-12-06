@@ -232,14 +232,14 @@ export default function SignInPanel() {
             </label>
             {flag('skipTwoFactor', 'People it signs in are not asked for a CozyVTT code. Turn on only if the provider asks everyone it signs in for a second factor.')}
             {flag('autoLaunch',
-              `People go directly to your provider to sign in. If you need the CozyVTT page, such as to use a password, open ${window.location.origin}/auth/login?autoLaunch=0`
+              `People go directly to your provider to sign in. After Sign Out, that browser shows the CozyVTT page until someone signs in again, so signing out does not sign the same person straight back in. If you need the CozyVTT page, such as to use a password, open ${window.location.origin}/auth/login?autoLaunch=0`
             )}
             <details className="space-y-4" open={data.settings.groupsClaim !== '' || data.settings.permissionsClaim !== ''}>
               <summary className="text-sm text-brand-ink cursor-pointer">Use groups from your provider (optional)</summary>
               <p className="text-xs text-warm-gray">
                 Most people can leave this empty and choose administrators and permissions in CozyVTT, under Users. It is for a provider where you already sort people into groups.
               </p>
-              {text('groupsClaim', 'What your provider calls the list of someone\'s groups (the "groups claim"), usually: groups. Once set, only people in one of the two groups you choose here can sign in.')}
+              {text('groupsClaim', 'What your provider calls the list of someone\'s groups (the "groups claim"), usually: groups. Once you type it, two more boxes appear below it: Administrators\' group and Users\' group. Only people in one of those two groups can then sign in.')}
               {form.groupsClaim !== '' && (
                 <>
                   {text('adminGroup', 'Everyone in this group is an administrator of CozyVTT. Left empty, groups make nobody an administrator.')}

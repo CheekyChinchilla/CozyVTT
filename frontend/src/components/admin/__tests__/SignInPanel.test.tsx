@@ -151,3 +151,22 @@ it('leaves Endpoints closed when only the issuer URL was corrected, and drops th
   expect(await screen.findByText('Sign-in settings saved.')).toBeInTheDocument();
   expect(screen.queryByText(/Filled in from your provider/)).not.toBeInTheDocument();
 });
+
+it('says that naming the groups list brings up the two group boxes', async () => {
+  render(<SignInPanel />);
+  fireEvent.click(await screen.findByText('Use groups from your provider (optional)'));
+  expect(screen.queryByLabelText("Administrators' group")).not.toBeInTheDocument();
+  expect(
+    screen.getByText(/Once you type it, two more boxes appear below it: Administrators' group and Users' group\. Only people in one of those two groups can then sign in\./)
+  ).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Name of the groups list'), { target: { value: 'groups' } });
+  expect(screen.getByLabelText("Administrators' group")).toBeInTheDocument();
+  expect(screen.getByLabelText("Users' group")).toBeInTheDocument();
+});
+
+it('says that a browser that signed out shows the CozyVTT page until someone signs in again', async () => {
+  render(<SignInPanel />);
+  expect(
+    await screen.findByText(/After Sign Out, that browser shows the CozyVTT page until someone signs in again, so signing out does not sign the same person straight back in\./)
+  ).toBeInTheDocument();
+});
