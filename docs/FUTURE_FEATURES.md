@@ -145,44 +145,33 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
   nowhere but the data volume and `/var/run/postgresql`.
   **Do** before 15 leaves support; **revisit** sooner if a feature needs it.
 
-- **Move the remaining libraries to their current major versions.** Every
-  other library is on its current major version; the changelog of each
-  release says which moved. **Done** in 1.7.0 for reading archives: yauzl in
-  place of unzipper. Dependabot opens a pull request for each new
-  major version, apart from those `.github/dependabot.yml` holds back.
+- **Move the remaining libraries to their current major versions.** Six
+  libraries are a major version behind: TypeScript 7 in both projects,
+  Prisma 8 and argon2 0.45 in the backend, and in the frontend
+  framer-motion 15 and two test tools, jsdom 31 and
+  @testing-library/jest-dom 8. Every other library
+  is on its current major version; the changelog of each release says which
+  moved. Dependabot opens a pull request for each new major version, apart
+  from those `.github/dependabot.yml` holds back.
   **Do** Prisma 8 next in the data layer: it is a rewrite and still a release
   candidate, so wait until it is stable with a patch release or two, and move
   to the `prisma-client` generator with it. **Defer** TypeScript 6.1 and 7
   until typescript-eslint supports them, and for 7 the backend's ts-jest too.
   **Defer** argon2 0.45 until its upstream bug in the order of its hashing
-  parameters is fixed. jsdom 31, a test tool, comes through Dependabot once
-  its two weeks of waiting are up.
+  parameters is fixed. framer-motion 15, jsdom 31 and
+  @testing-library/jest-dom 8 were left where they were while 1.8.0 was
+  tested; take each on its own branch with the full gates.
 
 - **Small database changes to make with the next migration.** Each of these is
   a change to the database too small to be a release's only migration. The
   next release that changes the database anyway, the move to a current
   PostgreSQL major at the latest, should take them, each in a reviewed,
-  data-preserving migration. 1.7.0's migration took the renames this list
-  also held (the game systems' and the GM's stored values, the retired
-  system's value, the Horror d100 sheet's stored keys and the schema's
-  comments; see its changelog) and left these, to keep that migration to
-  what the renames needed:
-  - **Done** in 1.8.0's migration: indexes for foreign keys that no index
-    started with, `Message(userId)`, `DiceRoll(userId)`,
-    `MapExploration(userId)`, `CreatureFavorite(creatureId)`,
-    `PersonalNote(campaignId)`, `DiceMacro(campaignId)` and
-    `CampaignInvitation(campaignId)`, and with them `Message(recipientId)`
-    and `MapDrawing(authorId)`. Deleting an account or a campaign no longer
-    reads through each of those tables in full.
-  - **Done** in 1.8.0's migration: the two indexes that repeated a unique
-    index on the same column, `User_email_idx` and
-    `PasswordResetToken_token_idx`, are dropped.
+  data-preserving migration. 1.7.0's and 1.8.0's migrations took others this
+  list held (see their changelogs) and left these:
   - `Map.baseLayerUrl`, which every create, update and import has set to the
     same address as `imageUrl` since 1.0. Its readers (who may see a picture,
     what uses an asset, the campaign export) move to `imageUrl` first.
-  - **Done** in 1.8.0's migration: `SystemSettings.timezone`, which nothing
-    read since setup stopped asking for it, is dropped.
-  - Four more foreign keys that no index starts with:
+  - Four foreign keys that no index starts with:
     `CreatureFavorite(userId)`, `CampaignDocument(linkedById)`,
     `TokenTemplate(createdById)` and `Campaign(currentMapId)`. Deleting an
     account or a map reads each of those tables in full; all four are small.
