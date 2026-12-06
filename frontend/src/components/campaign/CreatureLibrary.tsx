@@ -507,6 +507,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search creatures..."
+            aria-label="Search creatures"
             className="input-cozy w-full pl-8 text-sm"
           />
         </div>

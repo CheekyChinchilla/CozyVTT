@@ -1097,6 +1097,7 @@ export default function ProfilePage() {
                   </label>
                   <input
                     type="text"
+                    aria-label="Type DELETE to confirm"
                     value={deleteConfirmText}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
                     className="input-cozy w-full border-danger/30 focus:ring-danger"

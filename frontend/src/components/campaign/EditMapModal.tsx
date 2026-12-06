@@ -3,7 +3,7 @@
 // Modal for GMs to edit an existing campaign map
 // ============================================
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { MapPin, Loader2, ZoomIn, ZoomOut, Sparkles } from 'lucide-react';
 import { api } from '@/services/api';
 import mapService from '@/services/map.service';
@@ -86,6 +86,7 @@ export default function EditMapModal({
 }: EditMapModalProps) {
   const [mapAssetId, setMapAssetId] = useState<string | null>(null);
   const [spiritAssetId, setSpiritAssetId] = useState<string | null>(null);
+  const nameId = useId();
   const [name, setName] = useState('');
   const [width, setWidth] = useState(20);
   const [height, setHeight] = useState(20);
@@ -284,10 +285,11 @@ export default function EditMapModal({
               />
 
               <div>
-                <label className="block text-sm font-medium text-stone-gray mb-1">
+                <label htmlFor={nameId} className="block text-sm font-medium text-stone-gray mb-1">
                   Map Name <span className="text-danger-ink">*</span>
                 </label>
                 <input
+                  id={nameId}
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}

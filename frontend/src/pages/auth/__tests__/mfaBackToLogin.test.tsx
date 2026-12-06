@@ -56,6 +56,8 @@ it('ends the waiting sign-in and stays on the sign-in page', async () => {
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Another1!Password' } });
   fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
   expect(await screen.findByRole('heading', { name: 'Two-Factor Authentication' })).toBeInTheDocument();
+  // The landmark the skip link goes to.
+  expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
 
   fireEvent.click(screen.getByRole('button', { name: 'Back to login' }));
 

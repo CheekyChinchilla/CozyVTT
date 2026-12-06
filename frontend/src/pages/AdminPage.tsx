@@ -1404,6 +1404,8 @@ export default function AdminPage() {
                                         onClick={() => !isSelf && togglingGlobalAssets !== u.id && handleToggleGlobalAssets(u)}
                                         disabled={isSelf || togglingGlobalAssets === u.id}
                                         title="Can upload and delete global assets"
+                                        aria-label={`Global Assets, ${u.displayName}`}
+                                        aria-pressed={!!u.globalAssetManager}
                                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.globalAssetManager
                                             ? 'bg-warm-amber/15 text-accent-ink hover:bg-warm-amber/30'
@@ -1423,6 +1425,8 @@ export default function AdminPage() {
                                         onClick={() => !isSelf && togglingTemplateEditor !== u.id && handleToggleTemplateEditor(u)}
                                         disabled={isSelf || togglingTemplateEditor === u.id}
                                         title="Can edit and delete anyone's character template"
+                                        aria-label={`Templates, ${u.displayName}`}
+                                        aria-pressed={!!u.templateEditor}
                                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.templateEditor
                                             ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/30'
@@ -1442,6 +1446,7 @@ export default function AdminPage() {
                                         onClick={() => !isSelf && togglingApiKeys !== u.id && handleToggleApiKeys(u)}
                                         disabled={isSelf || togglingApiKeys === u.id}
                                         title="Can make API keys for scripts and other tools"
+                                        aria-label={`API Keys, ${u.displayName}`}
                                         aria-pressed={!!u.apiKeysEnabled}
                                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.apiKeysEnabled
@@ -2138,7 +2143,7 @@ export default function AdminPage() {
                 {/* Allow Registration */}
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium text-stone-gray">Allow Public Registration</p>
+                    <p id="settings-allow-registration" className="text-sm font-medium text-stone-gray">Allow Public Registration</p>
                     <p className="text-xs text-warm-gray mt-0.5">
                       When enabled, anyone can create an account via the registration page.
                     </p>
@@ -2149,6 +2154,7 @@ export default function AdminPage() {
                       settingsForm.allowRegistration ? 'bg-moss-green' : 'bg-warm-gray/40'
                     }`}
                     role="switch"
+                    aria-labelledby="settings-allow-registration"
                     aria-checked={settingsForm.allowRegistration}
                   >
                     <span
@@ -2162,7 +2168,7 @@ export default function AdminPage() {
                 {/* Require Admin Approval */}
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium text-stone-gray">Require Admin Approval</p>
+                    <p id="settings-require-approval" className="text-sm font-medium text-stone-gray">Require Admin Approval</p>
                     <p className="text-xs text-warm-gray mt-0.5">
                       New accounts must be approved by an admin before they can log in.
                     </p>
@@ -2173,6 +2179,7 @@ export default function AdminPage() {
                       settingsForm.requireAdminApproval ? 'bg-moss-green' : 'bg-warm-gray/40'
                     }`}
                     role="switch"
+                    aria-labelledby="settings-require-approval"
                     aria-checked={settingsForm.requireAdminApproval}
                   >
                     <span
