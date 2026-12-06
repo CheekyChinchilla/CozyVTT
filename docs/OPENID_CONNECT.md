@@ -115,7 +115,7 @@ Moving the provider to a new address or replacing it has its own steps: see [Mov
 
 With both off, only people already connected can sign in through the provider.
 
-**Skip the CozyVTT sign-in page** sends people directly to the provider from the sign-in page and from any page that needs a sign-in. The front page of the site still shows first; its **Sign In** button then goes to the provider. Add `?autoLaunch=0` to the sign-in page's address to open it anyway.
+**Skip the CozyVTT sign-in page** sends people directly to the provider from the front page of the site, from the sign-in page and from any page that needs a sign-in. Someone who has just signed out stays on CozyVTT's page. Add `?autoLaunch=0` to the sign-in page's address to open it anyway.
 
 ## Roles and permissions
 
