@@ -593,9 +593,18 @@ describe('advantage after a roll, and d%', () => {
     expect(() => rollDice(expression)).toThrow(new DiceParserError(`"${word}" rolls one d20 twice, so the roll before it needs exactly one d20`));
   });
 
-  it.each([['adv 5', '"adv" and "5"'], ['1d20 5', '"1d20" and "5"'], ['d20 adv 5', '"adv" and "5"'], ['d20 adv q', '"adv" and "q"'], ['d20 dis  2d6+1', '"dis" and "2d6"'], ['d20 adv +5', '"d20" and "adv"'], ['d20 adv+5', '"d20" and "adv"']])('quotes %j as typed when an operator is missing', (expression, quoted) => {
+  it.each([['adv 5', '"adv" and "5"'], ['1d20 5', '"1d20" and "5"']])('quotes %j as typed when an operator is missing', (expression, quoted) => {
     expect(() => rollDice(expression)).toThrow(`Missing an operator between ${quoted}`);
   });
+
+  // An operator put where the refusal pointed would make another roll:
+  // "d20 + adv + 5" is a d20 and a second d20 rolled twice.
+  it.each([['d20 adv 5', 'adv'], ['d20 adv q', 'adv'], ['d20 dis  2d6+1', 'dis'], ['d20 adv +5', 'adv'], ['d20 adv+5', 'adv'], ['d20 ADV 5', 'ADV'], ['d20 adv adv', 'adv']])(
+    'says of %j that the word goes at the end of the roll',
+    (expression, word) => {
+      expect(() => rollDice(expression)).toThrow(new DiceParserError(`"${word}" goes once, at the end of the roll, as in "d20+5 ${word}"`));
+    },
+  );
 
   it.each([['d%', 'd100', 1], ['D%', 'd100', 1], ['2d%', '2d100', 2], ['d%+5', 'd100', 1]] as const)('reads %j as %j', (expression, notation, count) => {
     const result = rollDice(expression);
