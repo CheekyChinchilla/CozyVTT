@@ -24,7 +24,7 @@ type FlagKey = { [K in Key]: SignInSettings[K] extends boolean ? K : never }[Key
 const PINNED = 'Set by an environment variable.';
 
 /** What the panel calls each setting. */
-const LABELS: Record<Key | 'clientSecret', string> = {
+const LABELS: Record<Key | 'clientSecret' | 'currentPassword', string> = {
   passwordSignIn: 'Password sign-in',
   openidEnabled: 'OpenID Connect',
   issuerUrl: 'Issuer URL',
@@ -44,6 +44,7 @@ const LABELS: Record<Key | 'clientSecret', string> = {
   adminGroup: 'Administrators\' group',
   userGroup: 'Users\' group',
   permissionsClaim: 'Name of the permissions list',
+  currentPassword: 'Current password',
 };
 
 /** A refusal that begins with a setting's key, as the server names it, said by the setting's label. */
