@@ -10,7 +10,7 @@ Game systems and the game master's role are called by their current names throug
 
 ---
 
-## [Unreleased]
+## [1.8.0] - 2026-12-06
 
 ### Upgrading from 1.7.0
 
@@ -89,7 +89,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 ### Changed
 
-- **Changes for scripts and integrations.** See [API changes in Unreleased](docs/api-changes/unreleased.md).
+- **Changes for scripts and integrations.** See [API changes in 1.8.0](docs/api-changes/1.8.0.md).
 
 - **A creature keeps the game system its stat block was made for.** In a Fantasy d20 or Horror d100 campaign, a creature from **Import 5E SRD** keeps its 5E stat block, editor and rolls, **Advantage** included. It rolls initiative from its Dexterity in a Fantasy d20 campaign and a plain d20 in Horror d100. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
 
@@ -113,7 +113,7 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 ### Removed
 
-- **The GM's hand-over and a pending invitation's GM are no longer sent with the names versions before 1.7.0 used, for the event or for its fields.** A script or tool made for 1.6.0 or earlier that reads them needs the new names, which 1.7.0 already sent beside the old. See [API changes in Unreleased](docs/api-changes/unreleased.md).
+- **The GM's hand-over and a pending invitation's GM are no longer sent with the names versions before 1.7.0 used, for the event or for its fields.** A script or tool made for 1.6.0 or earlier that reads them needs the new names, which 1.7.0 already sent beside the old. See [API changes in 1.8.0](docs/api-changes/1.8.0.md).
 
 ### Fixed
 
