@@ -159,9 +159,10 @@ cd backend
 npx @redocly/cli lint docs/API_DOCUMENTATION.yaml --config docs/redocly.yaml
 ```
 
-Reports `Your API description is valid` plus a handful of long-standing
-warnings — 6 at the time of writing, all pre-existing and none of them
-structural. Errors are worth acting on; that warning count is the baseline.
+Reports `Your API description is valid` plus a handful of warnings, none of
+them structural: 5 with release 2.84.0, two for answers whose `oneOf` shapes
+overlap and three for the sign-in provider routes that only redirect (`302`,
+so no `2XX`). Errors are worth acting on; that warning count is the baseline.
 The count can move between Redocly releases, so to compare two versions of
 the spec, run the same release on both (`npx @redocly/cli@<version> lint …`).
 Lint is not one of the gates.

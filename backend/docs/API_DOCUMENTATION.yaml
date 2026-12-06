@@ -9307,6 +9307,7 @@ paths:
                 hp:
                   allOf:
                     - $ref: '#/components/schemas/TokenHp'
+                  type: object
                   nullable: true
                   description: GM only.
                 showHpBar:
@@ -9351,6 +9352,7 @@ paths:
                   token:
                     allOf:
                       - $ref: '#/components/schemas/Token'
+                    type: object
                     nullable: true
                     description: Null when the map would not send the caller this token (hidden from them, or on the other plane).
                   map:
@@ -13756,8 +13758,9 @@ paths:
                 error: Invalid Package
                 message: This file is not a game system package CozyVTT can read. Nothing was imported.
                 issues:
-                  - path: sheet.sections.0.fields.2.id
-                    reason: An id holds up to 40 lowercase letters, digits and underscores, and starts with a letter.
+                  - path: sheet.sections.1.fields.0.default
+                    place: "Makings (makings) \u203a Grit (grit) \u203a default"
+                    reason: This must be a whole number, since integer is not false.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -13921,6 +13924,7 @@ paths:
                               retiredValues:
                                 allOf:
                                   - $ref: '#/components/schemas/GameSystemRetiredValueCounts'
+                                type: object
                                 nullable: true
                                 description: What the update would do to the values of the characters and character templates on the system. Where the installed package cannot be read, every key a sheet holds that the file does not take moves, under its own name.
                               creatureValues:
@@ -16095,6 +16099,7 @@ components:
         preferences:
           allOf:
             - $ref: '#/components/schemas/UserPreferences'
+          type: object
           nullable: true
 
     UserPreferences:
@@ -16560,7 +16565,7 @@ components:
             gameSystem: { type: string, minLength: 1, maxLength: 100, description: The removed package's id. }
             name: { type: string, maxLength: 200 }
             version: { type: string, maxLength: 100 }
-            convertedAt: { type: string, maxLength: 40, description: When it was converted, as an ISO timestamp the server writes. }
+            convertedAt: { type: string, maxLength: 40, description: 'When it was converted, as an ISO timestamp the server writes.' }
         sections:
           type: array
           maxItems: 100
@@ -16743,6 +16748,7 @@ components:
         fogData:
           allOf:
             - $ref: '#/components/schemas/FogState'
+          type: object
           nullable: true
           description: Always null for anyone but the GM.
         createdAt:
@@ -16864,6 +16870,7 @@ components:
         hp:
           allOf:
             - $ref: '#/components/schemas/TokenHp'
+          type: object
           nullable: true
           description: Hit points / health for this token
         showHpBar:
@@ -17053,6 +17060,7 @@ components:
         hp:
           allOf:
             - $ref: '#/components/schemas/TokenHp'
+          type: object
           nullable: true
         showHpBar:
           type: boolean
@@ -17122,6 +17130,7 @@ components:
         hp:
           allOf:
             - $ref: '#/components/schemas/TokenHp'
+          type: object
           nullable: true
         type:
           type: string
@@ -17310,6 +17319,7 @@ components:
         hp:
           allOf:
             - $ref: '#/components/schemas/TokenHp'
+          type: object
           nullable: true
         showHpBar:
           type: boolean
@@ -17377,6 +17387,7 @@ components:
         hp:
           allOf:
             - $ref: '#/components/schemas/TokenHp'
+          type: object
           nullable: true
         showHpBar:
           type: boolean
@@ -18426,6 +18437,7 @@ components:
               retiredValues:
                 allOf:
                   - $ref: '#/components/schemas/GameSystemRetiredValueCounts'
+                type: object
                 nullable: true
               heaviestAccounts:
                 type: array
@@ -18441,6 +18453,8 @@ components:
               removed:
                 - id: debts
                   type: longtext
+                  label: Debts
+                  section: Burdens
                   stored: true
               changed: []
               gmOnlyChanged: []
