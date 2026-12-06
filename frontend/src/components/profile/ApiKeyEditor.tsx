@@ -145,6 +145,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
       title={editing ? 'Edit API key' : 'New API key'}
       icon={KeyRound}
       size="lg"
+      fitViewport
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
@@ -157,7 +158,9 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
         </>
       }
     >
-      <form id={`${nameId}-form`} onSubmit={submit} className="space-y-5">
+      {/* The form scrolls between the header and the buttons, which stay in view. The
+          padding keeps a focused box's ring inside the scrolling area. */}
+      <form id={`${nameId}-form`} onSubmit={submit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain -mx-1 px-1 pb-1 space-y-5">
         {error && (
           <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
             {error}
