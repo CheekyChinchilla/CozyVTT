@@ -109,6 +109,8 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **On a phone, Party opens on your own characters.** Campaign Info and **Leave Campaign** sit below the roster. See [On a phone](docs/PLAYER_GUIDE.md#on-a-phone).
 
+- **The Admin Panel's backups and restores run PostgreSQL 17's `pg_dump` and `psql`.** 17 is the nearest to the database's own version, 15, that the backend image's base now offers. A backup made by an earlier version restores as before. See [Database Backups](docs/DEPLOYMENT.md#database-backups).
+
 ### Removed
 
 - **The GM's hand-over and a pending invitation's GM are no longer sent with the names versions before 1.7.0 used, for the event or for its fields.** A script or tool made for 1.6.0 or earlier that reads them needs the new names, which 1.7.0 already sent beside the old. See [API changes in Unreleased](docs/api-changes/unreleased.md).
