@@ -3,13 +3,13 @@
 // Modal for GMs to edit an existing campaign map
 // ============================================
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { MapPin, Loader2, ZoomIn, ZoomOut, Sparkles } from 'lucide-react';
 import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, UpdateMapRequest } from '@/types';
-import { AssetType, GameSystem } from '@/types';
-import { GAME_SYSTEM_SHORT_LABELS } from '@/constants/game-systems';
+import { AssetType } from '@/types';
+import { diagonalRuleNote } from '@/constants/game-systems';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
@@ -47,6 +47,10 @@ interface OpenedValues {
   explorationEnabled: boolean;
 }
 
+/** The line under each diagonal rule: the game systems whose default it is. */
+const FLAT_RULE_NOTE = diagonalRuleNote('flat');
+const ALTERNATING_RULE_NOTE = diagonalRuleNote('alternating');
+
 /** The form's values for a map, with the same defaults the form fills in. */
 function openedValues(map: CampaignMap): OpenedValues {
   return {
@@ -82,6 +86,7 @@ export default function EditMapModal({
 }: EditMapModalProps) {
   const [mapAssetId, setMapAssetId] = useState<string | null>(null);
   const [spiritAssetId, setSpiritAssetId] = useState<string | null>(null);
+  const nameId = useId();
   const [name, setName] = useState('');
   const [width, setWidth] = useState(20);
   const [height, setHeight] = useState(20);
@@ -280,10 +285,11 @@ export default function EditMapModal({
               />
 
               <div>
-                <label className="block text-sm font-medium text-stone-gray mb-1">
+                <label htmlFor={nameId} className="block text-sm font-medium text-stone-gray mb-1">
                   Map Name <span className="text-danger-ink">*</span>
                 </label>
                 <input
+                  id={nameId}
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -397,7 +403,7 @@ export default function EditMapModal({
                             <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
                               Flat — every square costs the same
                             </span>
-                            <p className="text-xs text-stone-gray/50">{GAME_SYSTEM_SHORT_LABELS[GameSystem.FIFTH_EDITION]} default</p>
+                            {FLAT_RULE_NOTE && <p className="text-xs text-stone-gray/50">{FLAT_RULE_NOTE}</p>}
                           </div>
                         </label>
                         <label className="flex items-start gap-3 cursor-pointer group">
@@ -414,7 +420,7 @@ export default function EditMapModal({
                             <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
                               Alternating — {diagonalStepCosts(feetPerSquare, 'alternating').join('/')} ft diagonals
                             </span>
-                            <p className="text-xs text-stone-gray/50">{GAME_SYSTEM_SHORT_LABELS[GameSystem.FANTASY_D20]} default</p>
+                            {ALTERNATING_RULE_NOTE && <p className="text-xs text-stone-gray/50">{ALTERNATING_RULE_NOTE}</p>}
                           </div>
                         </label>
                       </div>

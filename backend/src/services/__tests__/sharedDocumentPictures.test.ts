@@ -33,6 +33,7 @@ import {
   DOCUMENTS_READ_PER_REQUEST,
   DOCUMENT_READ_RETRY_MS,
 } from '../sharedDocumentPictures';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 jest.setTimeout(60000);
 
@@ -312,7 +313,7 @@ describe('a campaign with many handouts', () => {
     }
     if (process.env.PRINT_TIMINGS) console.table(timings.map((ms) => ({ ms: Math.round(ms) })));
     expect(opened.mock.calls.filter(([file]) => ours.has(String(file)))).toHaveLength(0);
-    expect(Math.max(...timings)).toBeLessThan(500);
+    expect(Math.max(...timings)).toBeLessThan(timeBudget(500));
   });
 });
 
@@ -355,7 +356,7 @@ describe('a campaign whose handouts were written after the tables were last anal
       const ms = performance.now() - start;
 
       expect(found.get(campaignId)?.size).toBe(candidates.length);
-      expect(ms).toBeLessThan(1000);
+      expect(ms).toBeLessThan(timeBudget(1000));
       // The plan cannot go wrong where there is nothing to plan: each
       // statement reads one table, by an index or whole.
       const reads = sent.filter((sql) => /^\s*SELECT/i.test(sql));

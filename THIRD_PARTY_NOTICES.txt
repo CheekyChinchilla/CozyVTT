@@ -4,7 +4,7 @@ THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
 CozyVTT incorporates third-party software components. The following notices
 are provided for informational purposes and to comply with license requirements.
 
-Last brought in line with the lockfiles: 2026-11-01
+Last brought in line with the lockfiles: 2026-12-05
 
 
 ================================================================================
@@ -337,6 +337,11 @@ helmet 8.x
   Copyright (c) Evan Hahn, Adam Baldwin
   License: MIT
   https://github.com/helmetjs/helmet
+
+jose 6.x
+  Copyright (c) 2018 Filip Skokan
+  License: MIT
+  https://github.com/panva/jose
 
 multer 2.x
   Copyright (c) Hage Yaapa & Contributors

@@ -85,7 +85,7 @@ afterEach(() => {
 });
 
 function open(onCreated = vi.fn(), onClose = vi.fn()) {
-  render(<CreateMapModal isOpen campaignId="campaign-1" onClose={onClose} onCreated={onCreated} />);
+  render(<CreateMapModal gameSystem={null} isOpen campaignId="campaign-1" onClose={onClose} onCreated={onCreated} />);
   fireEvent.click(screen.getByRole('button', { name: 'Draw a map' }));
   return { onCreated, onClose };
 }
@@ -194,7 +194,7 @@ describe('Draw a map', () => {
   });
 
   it('keeps the picture choice as it was for an uploaded map', () => {
-    render(<CreateMapModal isOpen campaignId="campaign-1" onClose={vi.fn()} onCreated={vi.fn()} />);
+    render(<CreateMapModal gameSystem={null} isOpen campaignId="campaign-1" onClose={vi.fn()} onCreated={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Use a picture' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('slider', { name: 'Grid Size (px/square) slider' })).toHaveValue('50');
   });

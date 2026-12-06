@@ -1,6 +1,6 @@
 # RBAC Quick Reference Guide
 
-_Last verified against the code on 2026-10-13: the files and helpers it names exist (a backend test checks that), and every section was read against the routes and middleware except these, which were spot-checked: what a player is sent of a token, the map broadcasts, copies and exports, the atmosphere audio import and the socket room fan-out. Re-date it only after reading those the same way. The sections on drawing, whispers, leaving a campaign and the map's field lists were added since, and were read against the code again on 2026-10-31. The sections on saving over a drawn picture, a campaign's map pictures, deleting an asset as its uploader and temporary hit points were added after that, and were read against the code on 2026-11-08, as was the section on what ends a live socket. Four paragraphs were added after that: the one on the walls batch route's guard, under Campaign GM Only; the one on the email-change cap; the one on the GM making the campaign's owner a spectator; and the one on older documents in the section on deleting an asset as its uploader. All four were read against the code on 2026-11-10, as was the sentence on a refused `authenticate` under Membership changes under open sockets._
+_Last verified against the code on 2026-10-13: the files and helpers it names exist (a backend test checks that), and every section was read against the routes and middleware except these, which were spot-checked: what a player is sent of a token, the map broadcasts, copies and exports, the atmosphere audio import and the socket room fan-out. Re-date it only after reading those the same way. The sections on drawing, whispers, leaving a campaign and the map's field lists were added since, and were read against the code again on 2026-10-31. The sections on saving over a drawn picture, a campaign's map pictures, deleting an asset as its uploader and temporary hit points were added after that, and were read against the code on 2026-11-08, as was the section on what ends a live socket. Four paragraphs were added after that: the one on the walls batch route's guard, under Campaign GM Only; the one on the email-change cap; the one on the GM making the campaign's owner a spectator; and the one on older documents in the section on deleting an asset as its uploader. All four were read against the code on 2026-11-10, as was the sentence on a refused `authenticate` under Membership changes under open sockets. 1.8.0's sections, the API keys, the game system packages and their removal, and the paragraphs on the values versions before 1.7.0 used, were read against the code on 2026-11-30._
 
 ## Middleware Cheat Sheet
 
@@ -15,7 +15,8 @@ router sees it, in this order (see `docs/ARCHITECTURE.md`, Request Flow):
 4. The session lookup
 5. The setup gate: until setup has run, `403` "Setup Required" for everything but `/health` and `/api/setup/*`; `POST /api/setup/init` also asks for the setup token (`middleware/setup.ts`, `routes/setup.ts`)
 6. The general rate limiter: `429` past `RATE_LIMIT_MAX_REQUESTS` a minute per address, an IPv6 address counted by its /56 network
-7. The password-change gate (`middleware/passwordChange.ts`), then the admin MFA gate (`middleware/adminMfa.ts`); both are described below
+7. The API key check (`middleware/apiKeys.ts`): a request that sends `X-API-Key` skipped the session lookup in step 4, and here becomes the key's owner or is refused (403 "API keys are turned off on this server" while **Allow API Keys** is off, before any key is looked up; 401 for a key that does not exist or has expired, and 429 in place of the 401 once one address has sent 20 such keys in 15 minutes; 403 while the owner may hold no keys); see "API keys" below
+8. The password-change gate (`middleware/passwordChange.ts`), then the admin MFA gate (`middleware/adminMfa.ts`); both are described below, and both apply to a key request as to its owner's sign-in
 
 ### Import Statement
 ```typescript
@@ -90,16 +91,48 @@ of that campaign (the same route with `campaignId` null); it stays with its
 owner. A character left naming a campaign its owner is no longer in is its
 owner's alone, here as for reading and editing it.
 
-The top-level `notes` of a `HORROR_D100` sheet, which the editor calls
-GM's Notes, belong to the GM of the character's campaign, who alone
+The top-level keys of a sheet that its game system's rules list in
+`gmOnlyFields` belong to the GM of the character's campaign, who alone
 reads and writes them, and the owner only when they are that GM; a character
-in no campaign has no GM (`utils/gmNotes.ts`). Every reply that carries a sheet, and
-`character.updated`, passes it through `characterForReader`, which leaves the
-field out for anyone else. A save by anyone else keeps the stored notes
+in no campaign has no GM (`utils/gmNotes.ts`). Of the systems CozyVTT ships,
+a `HORROR_D100` sheet has one, its `notes`, which the editor calls GM's Notes;
+the rule holds for every key a system lists. Every reply that carries a sheet, and
+`character.updated`, passes it through `characterForReader`, which leaves each
+of them out for anyone else. A save by anyone else keeps them as stored
 (`sheetKeepingGmNotes`), and a create by anyone but the GM drops
 them. They are cleared when the character enters another campaign, by
 `POST /api/characters/:id/assign` or by accepting an invitation with it, and
-a copy has none.
+a copy has none. A template is stored and sent without them, whoever saves it.
+
+A game system package marks parts of its sheet `gmOnly`, and each stored one
+is such a key. What the table reads of a package character never reads one:
+the package reader refuses a package whose name field, hit points or
+initiative, or a roll or formula on a part everyone sees, reads a part for the
+GM only. So the roster's hit points, `character.hp.updated`,
+`initiative.state` and the dice log carry nothing of them, and the page sends
+a roll of such a part as a secret roll, which reaches the roller and the GM
+alone. A GM-only computed field is neither stored nor sent: the page works it
+out for the GM from the sheet and the package, which every reader holds, so
+one that reads only open parts is kept from players by the page alone.
+
+A package sheet's values no longer on the sheet (its `retired` record) follow
+the same rules: a value of a part only the GM read is marked `gmOnly` and sent
+to the GM alone. Discarding an entry, `DELETE /api/characters/:id/retired/:partId`,
+is for whoever may save the sheet: its owner (not as a spectator) and the GM
+of its campaign. The owner's discard leaves the values only the GM read; the
+GM's takes the whole entry. `DELETE /api/character-templates/:id/retired/:partId`
+is for whoever may edit the template (its author, an admin, a template
+editor), and takes the whole entry: a template keeps no value of the GM's.
+Anyone else, and an entry not kept, is answered `404` alike, so nobody learns
+that an entry is there.
+
+A character of an installed game system the registry does not hold
+(`systemIsHeld`) has no list of such keys, so its sheet is sent to the GM of
+its campaign alone and empty to anyone else, the owner included, and a
+template of one is sent empty to everyone. Nobody, the GM included, saves,
+copies or validates such a sheet, creates a character of that system, or
+brings one into a campaign: each is answered `503`. Taking it out of its
+campaign and changing its name or picture work as for any character.
 
 #### 5. Campaign GM or Player (Excludes Spectators)
 No route guard refuses spectators alone. Where spectators are refused, the
@@ -354,10 +387,10 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
 | 403 | Forbidden | User logged in but lacks permission, for a record they may read |
 | 404 | Not Found | Resource doesn't exist, or the caller may not read it (see below) |
 | 400 | Bad Request | Invalid input data |
-| 409 | Conflict | The request conflicts with what is stored now: the last admin, a GM seat that stops an account deletion, the owner or the GM asking to leave their campaign, an asset still in use, a character changed since it was loaded, an email address already taken, a backup, restore or SRD import already running, a fog operation while fog is off |
+| 409 | Conflict | The request conflicts with what is stored now: the last admin, a GM seat that stops an account deletion, the owner or the GM asking to leave their campaign, an asset still in use, a character changed since it was loaded, an email address already taken, a backup, restore or SRD import already running, a fog operation while fog is off, a game system package changed while a write on it was being saved (`code: 'GAME_SYSTEM_CHANGED'`), something on a game system "being saved right now", a package already installed, built in, or with no earlier version to restore, and a package update, restore, removal or their preview that ran past its time or was refused |
 | 429 | Too Many Requests | A rate limit: the general `/api` limiter or a route's own |
 | 500 | Internal Server Error | Unexpected error |
-| 503 | Service Unavailable | A restore is replacing the database (the restore gate), email is needed and SMTP is not set up, or a Universal VTT import could not start or finish in time |
+| 503 | Service Unavailable | A restore is replacing the database (the restore gate), email is needed and SMTP is not set up, a Universal VTT import could not start or finish in time, or a sheet is on a game system package the server could not load ("This game system is not available on this server right now.") |
 
 ---
 
@@ -417,8 +450,8 @@ router.put('/api/characters/:id', authenticated, async (req: AuthenticatedReques
 
 ## Per-user permission flags
 
-Four booleans on `User` gate things the role system does not. `globalAssetManager`
-and `templateEditor` are not carried in the session, so each is read from the
+Five booleans on `User` gate things the role system does not. `globalAssetManager`,
+`templateEditor` and `apiKeysEnabled` are not carried in the session, so each is read from the
 database at the point of use; do not assume `req.session` knows about them.
 `mustChangePassword` is copied into the session at sign-in and the gate trusts
 that copy (it reads the database only for a session from before the field
@@ -430,6 +463,62 @@ existed), and `isApproved` is read at sign-in only.
 | `templateEditor` | `false` | Editing and deleting other people's shared character sheets (`PUT` and `DELETE /api/character-templates/:id`). Any signed-in user may publish one and edit or delete their own. Checked in `routes/characterTemplates.ts` (`canModifyTemplate`); platform ADMIN also passes. |
 | `mustChangePassword` | `false` | When true, **every** endpoint returns 403 with `code: PASSWORD_CHANGE_REQUIRED` except `POST /api/auth/change-password`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/ping`, `GET /api/auth/appearance` and `GET /api/config`. WebSocket connections are refused on the same basis. Set when an admin creates an account or resets a password. |
 | `isApproved` | `true` | Sign-in. An unapproved account authenticates but is refused at `routes/auth.ts`. New registrations are created unapproved when the instance requires approval. |
+| `apiKeysEnabled` | `false` | Making and using personal API keys (`accountMayHoldKeys`, `services/apiKeys.ts`), read on every key request; a platform ADMIN holds keys regardless. Only an admin's signed-in session may change it. |
+
+## API keys
+
+A request with `X-API-Key` is the key's owner, with the owner's role as it is
+now, narrowed to the key's permissions: every guard and check below runs for it
+as for the owner's own sign-in. Once the gate has placed a route outside the
+administration permissions, it sets the request's `req.session.platformRole`
+to `USER` for that request alone, so an administrator's key acts there as an
+ordinary user's; `requireAdminMfa` runs before the gate and still sees the real
+role. The account grants are not touched: `globalAssetManager` and
+`templateEditor` are read from the database where they are used, so a key
+carries its owner's grants, including ones given after it was made. A key for
+a bot on an account with `templateEditor` can rewrite or delete shared
+templates, and an administrator granting either gives it to that account's
+existing keys; `apiKeys.e2e.test.ts` pins this. Code that decides an administrator's power reads the role from the
+session, never from the database (`canPlaceAssetAtScope` takes it from its
+caller). On top of that, the route gate in
+`middleware/apiKeys.ts` places each route under one permission
+(`ROUTE_RULES` in `services/apiKeyPermissions.ts`) and refuses a key without
+the level it needs (Read for `GET` and for the two import checks marked
+`readOnly`, `POST /api/campaigns/import/preview` and `.../import/system-check`,
+which store nothing; Read and Write otherwise), and refuses
+every route no rule names. A route a key may use is named by its own method and
+path; only an exclusion may cover a whole prefix. A new route therefore answers
+403 to every key until someone adds its rule.
+`src/routes/__tests__/apiKeyRoutes.e2e.test.ts` pins every route's permission
+and level, or its exclusion, in `PLACEMENTS`, and fails for a new route until
+its line is added there, and for a changed rule until its line is changed.
+
+Never with a key, whatever it holds: `/api/auth/*`, `/api/setup/*`,
+`/api/api-keys/*` (whose router also refuses a key itself), `/api/config`,
+`/health`, `/api/admin/users/*`, `POST /api/users/:id/reset-password`,
+`POST /api/users/:id/send-reset-link`, `POST /api/admin/backups/restore`,
+`GET /api/admin/backups/:filename/download` (a backup holds every password
+hash), every `/api/admin/game-systems` route, `POST /api/campaigns/import/game-system`,
+and the discards `DELETE /api/characters/:id/retired/:partId` and
+`DELETE /api/character-templates/:id/retired/:partId`. The administration
+permissions are read only: `PUT /api/admin/settings`, `POST /api/admin/smtp/test`,
+`POST /api/admin/backups`, `DELETE /api/admin/backups/:filename`,
+`DELETE /api/admin/orphaned-files` and `DELETE /api/users/:id` are excluded too,
+and the route test fails if a route under an administration permission needs
+more than Read. So are `DELETE /api/campaigns/:campaignId`, its
+`GET /api/campaigns/:campaignId/deletion-files` preview, and the GM hand-over
+`PUT /api/campaigns/:campaignId/gm` (and `/dm`): a person signs in for those. `*` floors only the permissions marked `inEverything` in `PERMISSIONS`, never an administration one or an unknown id; a permission added later reaches existing `*` keys only if it is marked so.
+
+A route a key may use that also holds a change only a person may make calls
+`assertSignedInSession(req, res)` before making it, and returns if that
+answered. Today: in `PUT /api/users/:id`, a change of email address,
+`platformRole`, `globalAssetManager`, `templateEditor` or `apiKeysEnabled`;
+in `PUT /api/admin/settings` (excluded for keys, so a second lock), a change
+of `allowRegistration`, `requireAdminApproval` or `apiKeysEnabled`. Sending the stored value is no
+change, so a key may save a whole form back.
+
+Router-level middleware (`router.use`) runs before the gate, so a router puts
+only guards there; the route test checks it.
 
 ## Reading a map: the current one
 
@@ -751,6 +840,40 @@ Two things to get right when adding a check of this kind:
   out. The delete looks each name up in a fresh scan, so a name outside the
   asset folders reaches nothing, and writes what it deleted to the activity
   log.
+- **Game system packages.** The nine routes under `/api/admin/game-systems`
+  (list, `POST /preview`, import, `PUT /:id`, `GET /:id/restore`,
+  `POST /:id/restore`, `PATCH /:id`, `DELETE /:id`, `GET /:id/removal`) sit
+  in `routes/adminGameSystems.ts`, mounted under `/api/admin` and guarded by
+  `requireAuth` and `requireAdmin` ahead of everything else, the upload
+  included, as every `/api/admin` route is; the two-factor gate covers them
+  too. A GM, a player or a spectator gets `403`, someone signed out `401`,
+  and none of them has a file read. No campaign role reaches them: a GM
+  cannot install a game system. A system CozyVTT ships is never updated,
+  disabled or removed (`409`). An update, and a restore of the definition an
+  update replaced, bring every character and character template on the
+  system to the new definition in their transaction; a part only the GM
+  reads that the new definition opens starts empty, and each character's
+  value of it moves to the sheet's record as a value only the GM is sent
+  (`game-systems/retiredValues.ts`); a removal is refused while anything is on the
+  system, unless the administrator sends the system's id as `confirmId`:
+  then what is on it is converted first (`services/gameSystemRemoval.ts`).
+  The removal writes the GM-only parts of a character in a campaign to a
+  personal note of that campaign's GM, which only that GM reads, and never
+  to the Flexible sheet the owner reads (`services/gameSystemRemoval.ts`).
+  Each decides holding the row's lock, so nothing comes to name the system
+  in between. A value of a part only the GM read that leaves a sheet stays
+  the GM's alone (`utils/gmNotes.ts`). Each import, update, restore, enable,
+  disable and removal is written to the activity log, and is loaded into the
+  registry before the route answers (`services/loadedGameSystems.ts`).
+  `POST /api/campaigns/import/game-system` (`routes/campaigns.ts`), where
+  the Game Systems tab takes the package out of a campaign archive, sits
+  under the campaign import's address so a proxy lets it take an archive's
+  size, and is guarded by `adminOnly` (`requireAuth`, `requireAdmin`)
+  before the upload is read: a GM or a player gets `403` and someone signed
+  out `401`, with nothing of the archive read. It installs nothing; the
+  package it answers is installed only through the routes above. A GM's
+  campaign import reads the package an archive carries and never installs
+  it (`services/archiveSystemPackage.ts`).
 - **An account's sign-in lock.** `GET /api/users` (admins only) gives each
   user `signInLockedUntil`, when the account's lock for wrong passwords
   (`accountLoginLimiter`) or wrong sign-in codes (`mfaAccountLimiter`, both in
@@ -769,6 +892,36 @@ Two things to get right when adding a check of this kind:
   administrator can import the SRD creatures…"). `GET …/creatures/seed/status`
   stays open to campaign members and says in `canSeed` whether the caller may
   run it. The command-line seed script needs shell access to the server.
+
+### Game systems: who may read one and who may choose one
+
+**Reading game systems.** `GET /api/game-systems` and
+`GET /api/game-systems/:id/definition` (`routes/gameSystems.ts`) take
+`requireAuth` alone: any signed-in user, whatever their platform or
+campaign role, and nobody signed out (`401`). The list holds the systems
+CozyVTT ships and the enabled packages. A disabled package is in nobody's
+list, and its definition is sent only to those whose sheets are drawn from
+it (`mayReadPackage` in `services/gameSystemAccess.ts`): the owner of a
+character on it, a member (a spectator included) or the owner of a
+campaign on it, and a platform administrator, by the session's
+`platformRole`. Anyone else is answered `404`, the same answer as for an
+id that is not installed, so a disabled package's id tells nothing. The
+starting sheets of a package (`GET
+/api/characters/templates/:gameSystem/:templateName`) and the template
+list's `?gameSystem=` filter (`GET /api/character-templates`) follow the
+same rule, answering `400` as for an unknown system.
+
+**Choosing a game system.** Who may put a campaign, a character or a
+template on an installed package is decided by the package's `enabled`,
+never by a role: a new campaign (`POST /api/campaigns`) and a new
+character template take only an enabled package; a new character takes an
+enabled package anywhere, and a disabled one only when it is created in a
+campaign already on that package, which the caller must be a member of. A
+campaign's GM cannot change it to or from a package (`PUT
+/api/campaigns/:campaignId` answers `400`). A disabled or uninstalled
+package is answered `400` "CozyVTT does not support that game system."
+alike. Everything already on a disabled package keeps the permissions it
+had: its characters are read, saved, copied and moved by the same people.
 
 ### Platform role: the session's copy, re-read only for admins
 
@@ -798,12 +951,15 @@ unnecessary; `adminMfa.ts` does it only for administrators.
 
 ### The instance keeps an admin
 
-`isOnlyAdmin(userId)` (`services/platformAdmins.ts`) counts the admins other
-than that user. `DELETE /api/auth/account` refuses an admin for whom it is true,
-and `PUT /api/users/:id` refuses setting `platformRole` to `USER` on such an
-admin, both with `409` and a message to promote someone first. Nothing else
-grants `ADMIN` once setup has run (the first-user rule needs an empty
-instance), so an instance that lost its last admin could not get one back.
+`isOnlyAdmin(userId)` (`services/platformAdmins.ts`) counts the approved admins
+other than that user: an admin still waiting for approval cannot sign in, and
+nobody would be left to approve them. `DELETE /api/auth/account` refuses an
+admin for whom it is true, and `PUT /api/users/:id` refuses setting
+`platformRole` to `USER` on such an admin, both with `409` and a message to
+promote someone first. Once setup has run, only another admin, or the
+provider's groups when an administrators' group is named (below), grant
+`ADMIN` (the first-user rule needs an empty instance), so an instance that
+lost its last admin could not get one back.
 `DELETE /api/users/:id` asks it too: the admin calling it is normally the
 admin who remains, but not when that admin is being demoted at the same
 moment.
@@ -816,6 +972,9 @@ can be handed on first. A campaign the account owns while someone else is its
 GM passes to that GM, and the documents the account shared into a campaign
 stay shared, the share passing to the campaign's GM, or to its owner when the
 seat is empty.
+
+A sign-in through the provider whose groups no longer give `ADMIN` asks it
+too, and keeps the role of the last approved admin (below).
 
 Each of the three asks inside the serializable transaction that makes its
 write (`inSerializableTransaction`, `utils/serializable.ts`; the account
@@ -832,6 +991,43 @@ admin role away. The read the route makes first can be behind a promotion that
 landed since, and a demotion judged from it would skip the check, the sign-out
 and the activity log line. Its logging compares against the row as written.
 
+### Signing in through the provider: the admin routes and roles from groups
+
+The sign-in settings are admin-only: `GET /api/admin/sign-in`,
+`PUT /api/admin/sign-in` and `POST /api/admin/sign-in/discover`
+(`routes/adminSignIn.ts`) sit behind `requireAuth` and `requireAdmin` on the
+router, and no API key reaches them (`/api/admin/sign-in/**` is excluded in
+`services/apiKeyPermissions.ts`). A save that changes anything asks for the
+admin's current password, or a fresh sign-in at the provider for an admin
+with none (`services/confirmIdentity.ts`), and refuses with `409` a change
+that could leave nobody able to sign in: turning password sign-in off before
+this admin has signed in through the provider since the settings last changed,
+or changing the provider while password sign-in is off. A field an `OIDC_*`
+variable sets answers `400`. `discover` stores nothing, and has its own
+limiter of 20 per admin in 15 minutes.
+
+The routes under `/api/auth/openid` are for anyone: the route itself answers what the sign-in page offers, `login` and `callback`
+sign a person in, `connect` (signed in, with the current password) links the
+caller's own account, and `confirm` (signed in) sends the caller to the
+provider to confirm their next change. The callback checks that the session
+that finishes a connect or a confirm is the one that started it.
+
+Roles from groups (`roleFromGroups` in `services/openid/account.ts`): with a
+groups claim set, every sign-in through the provider sets the account's
+`platformRole` from it, replacing a role set by hand in **Users**. Only the
+named administrators' group gives `ADMIN`; with none named, groups give no one
+`ADMIN`. The users' group (`user` when empty) gives `USER`, and someone in
+neither is refused. A demotion keeps the role of the last approved admin
+(`isOnlyAdmin`, in the same serializable transaction). A promotion starts the
+admin two-factor grace period (`restartAdminMfaGrace`), and any change of role
+ends the account's other sign-ins and sockets, as `PUT /api/users/:id` does.
+With a permissions claim set, a non-admin's `apiKeysEnabled`,
+`globalAssetManager` and `templateEditor` follow the claim at each sign-in,
+and a non-admin without the claim is refused.
+
+An account found by its verified email is never an admin's: that sign-in is
+refused, and the admin connects from Profile.
+
 ### What a session alone cannot change
 
 A session cookie can be stolen, so anything that decides who can sign in from
@@ -845,8 +1041,26 @@ then on also asks for the current password:
 | Turn MFA off | `POST /api/auth/mfa/disable` | `password`, and a current code in `token`; refused (403) for an admin |
 | Regenerate backup codes | `POST /api/auth/mfa/backup-codes` | `password` |
 | Delete own account | `DELETE /api/auth/account` | `password` |
+| Make an API key | `POST /api/api-keys` | `currentPassword` |
+| Give an API key a new secret | `POST /api/api-keys/:id/regenerate` | `currentPassword` |
+| Widen an API key (more access or a later expiry) | `PATCH /api/api-keys/:id` | `currentPassword`, asked only when the change widens it |
+| Connect the account to the OpenID Connect provider | `POST /api/auth/openid/connect` | `currentPassword` |
+| Change how people sign in (admin) | `PUT /api/admin/sign-in`, when anything changes | `currentPassword` |
 
-An `ADMIN` account must have MFA on. Its 7-day deadline is counted from the
+Every row but the first goes through `confirmIdentity`
+(`services/confirmIdentity.ts`). An account with no password, which only the
+provider signs in, sends no password field: it signs in again at the provider
+(`GET /api/auth/openid/confirm`, asking for a fresh sign-in, with the same
+provider account), and that counts for the next of these requests within five
+minutes. Without it they answer 401 with `code: CONFIRM_WITH_PROVIDER`. Such
+an account has no password to change: the first row answers it 400
+`No Password`.
+
+An `ADMIN` account must have MFA on, unless the sign-in provider asks for the
+second factor instead: with `skipTwoFactor` on and the provider ready, an
+administrator connected to it that has no password, or any connected one
+while password sign-in is off, has `adminMfaDeadline` null and is not gated
+(`providerAsksInstead` in `services/adminMfaPolicy.ts`). The 7-day deadline is counted from the
 latest of the policy start, the account's `createdAt`, its promotion, a
 Reset MFA by another admin and an invitation link setting its password; all
 but `createdAt` are activity-log rows
@@ -868,8 +1082,8 @@ The admin reset routes, `POST /api/users/:id/reset-password` and
 `POST /api/admin/users/:id/reset-mfa`, ask for no password because the admin
 does not have the target's. They refuse the caller's own id (400), so a stolen
 admin session cannot use them to get round the two rows above for its own
-account. Wrong passwords on `POST /api/auth/change-password`, `DELETE /api/auth/account` and the own-email change are limited to 10 per 15 minutes per
-account (`passwordCheckLimiter`); the two-factor routes in the table keep their
+account. Wrong passwords on `POST /api/auth/change-password`, `DELETE /api/auth/account`, the own-email change, the three API key rows, `POST /api/auth/openid/connect` and `PUT /api/admin/sign-in` above are limited to 10 per 15 minutes per
+account between them (`passwordCheckLimiter`); the two-factor routes in the table keep their
 per-address limiters (`credentialLimiter` on `POST /api/auth/mfa/setup`, disable
 and backup codes; `mfaSetupLimiter` on enrolment's code step,
 `POST /api/auth/mfa/verify`), with no per-account count.
@@ -932,7 +1146,10 @@ or the `campaignGM` middleware.
 
 `ownerId` decides three things. Only the owner (or an admin) may delete the
 campaign (`canDeleteCampaign`), which is deliberate: the destructive power
-stays with whoever created it. The owner may always hand the GM seat on
+stays with whoever created it. The same check guards the list of files a
+deletion could take (`GET /api/campaigns/:campaignId/deletion-files`); of
+those, the deletion deletes only the ones the caller could delete in the
+Asset Library anyway (`mayRemoveAsset`), so it gives no right over a file. The owner may always hand the GM seat on
 (`canTransferGM`). And the owner cannot be removed from the campaign
 (`DELETE /api/campaigns/:campaignId/members/:userId` answers `400`) or leave
 it (`POST /api/campaigns/:campaignId/leave` answers `409`), since only the GM

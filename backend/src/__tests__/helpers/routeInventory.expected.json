@@ -173,6 +173,48 @@
     },
     {
       "method": "GET",
+      "path": "/api/auth/openid",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/openid/login",
+      "handlers": [
+        "<anonymous>",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/openid/confirm",
+      "handlers": [
+        "<anonymous>",
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/openid/connect",
+      "handlers": [
+        "requireAuth",
+        "hashingPerAddress",
+        "limiter",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/openid/callback",
+      "handlers": [
+        "<anonymous>",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/users",
       "handlers": [
         "requireAuth",
@@ -388,6 +430,124 @@
     },
     {
       "method": "GET",
+      "path": "/api/admin/sign-in",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/sign-in",
+      "handlers": [
+        "hashingPerAddress",
+        "limiter",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/sign-in/discover",
+      "handlers": [
+        "<anonymous>",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/game-systems",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/game-systems/preview",
+      "handlers": [
+        "<anonymous>",
+        "takePackageUpload",
+        "refuseNulCharacters",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/game-systems",
+      "handlers": [
+        "<anonymous>",
+        "takePackageUpload",
+        "refuseNulCharacters",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/game-systems/:id",
+      "handlers": [
+        "installedPackage",
+        "<anonymous>",
+        "takePackageUpload",
+        "refuseNulCharacters",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/game-systems/:id/restore",
+      "handlers": [
+        "installedPackage",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/game-systems/:id/restore",
+      "handlers": [
+        "installedPackage",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/admin/game-systems/:id",
+      "handlers": [
+        "installedPackage",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/game-systems/:id/removal",
+      "handlers": [
+        "installedPackage",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/game-systems/:id",
+      "handlers": [
+        "installedPackage",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/game-systems",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/game-systems/:id/definition",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/campaigns/left",
       "handlers": [
         "requireAuth",
@@ -472,6 +632,14 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireGM",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/campaigns/:campaignId/deletion-files",
+      "handlers": [
+        "requireAuth",
         "<anonymous>"
       ]
     },
@@ -745,6 +913,26 @@
     },
     {
       "method": "POST",
+      "path": "/api/campaigns/import/game-system",
+      "handlers": [
+        "requireAuth",
+        "requireAdmin",
+        "oneCampaignArchiveAtATime",
+        "<anonymous>",
+        "takeImportUpload",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/campaigns/import/system-check",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/api/campaigns/import",
       "handlers": [
         "requireAuth",
@@ -885,6 +1073,14 @@
     },
     {
       "method": "DELETE",
+      "path": "/api/characters/:id/retired/:partId",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/api/characters/:id",
       "handlers": [
         "requireAuth",
@@ -941,6 +1137,14 @@
     },
     {
       "method": "DELETE",
+      "path": "/api/character-templates/:id/retired/:partId",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/api/character-templates/:id",
       "handlers": [
         "requireAuth",
@@ -968,6 +1172,54 @@
       "path": "/api/invitations/:id/decline",
       "handlers": [
         "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/api-keys",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/api-keys/permissions",
+      "handlers": [
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/api-keys",
+      "handlers": [
+        "hashingPerAddress",
+        "limiter",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/api-keys/:id",
+      "handlers": [
+        "hashingPerAddress",
+        "limiter",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/api-keys/:id/regenerate",
+      "handlers": [
+        "hashingPerAddress",
+        "limiter",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/api-keys/:id",
+      "handlers": [
         "<anonymous>"
       ]
     },
@@ -1580,6 +1832,11 @@
       "route": false
     },
     {
+      "name": "bodyKeysReadExactly",
+      "path": "",
+      "route": false
+    },
+    {
       "name": "emptyBodyWhenNone",
       "path": "",
       "route": false
@@ -1595,7 +1852,7 @@
       "route": false
     },
     {
-      "name": "session",
+      "name": "sessionUnlessApiKey",
       "path": "",
       "route": false
     },
@@ -1610,6 +1867,11 @@
     },
     {
       "name": "<anonymous>",
+      "path": "/api",
+      "route": false
+    },
+    {
+      "name": "authenticateApiKey",
       "path": "/api",
       "route": false
     },
@@ -1640,6 +1902,11 @@
     },
     {
       "name": "router",
+      "path": "/api/auth/openid",
+      "route": false
+    },
+    {
+      "name": "router",
       "path": "/api/users",
       "route": false
     },
@@ -1651,6 +1918,21 @@
     {
       "name": "router",
       "path": "/api/admin",
+      "route": false
+    },
+    {
+      "name": "router",
+      "path": "/api/admin",
+      "route": false
+    },
+    {
+      "name": "router",
+      "path": "/api/admin",
+      "route": false
+    },
+    {
+      "name": "router",
+      "path": "/api/game-systems",
       "route": false
     },
     {
@@ -1681,6 +1963,11 @@
     {
       "name": "router",
       "path": "/api/invitations",
+      "route": false
+    },
+    {
+      "name": "router",
+      "path": "/api/api-keys",
       "route": false
     },
     {

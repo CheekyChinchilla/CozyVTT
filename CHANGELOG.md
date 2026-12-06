@@ -10,6 +10,163 @@ Game systems and the game master's role are called by their current names throug
 
 ---
 
+## [1.8.0] - 2026-12-06
+
+### Upgrading from 1.7.0
+
+**This release changes your database. Back up before you upgrade.** Every campaign, character, template and creature you have is kept, on the game system it is on now.
+
+1. Back up, with the stack running (see [Database Backups](docs/DEPLOYMENT.md#database-backups)):
+
+   ```bash
+   ./backend/scripts/backup.sh
+   ```
+
+   It ends with `Backup complete:` and the file it wrote, `./backups/cozyvtt_YYYYMMDD_HHMMSS.sql.gz`. Copy the `backend/uploads/` folder somewhere safe as well; this puts it in one file in your home folder (`sudo`, because on Docker the folder belongs to the backend's user):
+
+   ```bash
+   sudo tar -czf ~/cozyvtt-uploads-before-1.8.0.tar.gz -C backend uploads
+   ```
+
+   It prints nothing, and `ls -lh ~/cozyvtt-uploads-before-1.8.0.tar.gz` then shows the file. A backup made with **Create Backup** in the Admin Panel holds the database and the uploads and does as well.
+
+2. Rebuild and restart:
+
+   ```bash
+   git pull origin main
+   docker compose up -d --build
+   ```
+
+On the first start three database migrations run, one after the other, before CozyVTT answers anyone. The first gives the game systems a table of their own, which campaigns, characters, character templates and creatures name theirs from, so it writes those four tables out again; it also adds indexes the database lacked and removes the instance timezone setting, which nothing read. The second adds a table for personal API keys; keys stay turned off until an administrator allows them under **Allow API Keys** in **Settings**. The third adds the settings for signing in through an identity provider, which starts off, and lets an account made by a provider have no password. No row is deleted. Each migration is undone as a whole if any part of it fails, on its own: if one fails, those before it stay done.
+
+The first start takes longer than usual on a large instance, and the database's disk needs free space of about the size of those four tables; if the disk fills, the first migration fails with nothing changed. It fails the same way if another program has made a view on those tables, such as a reporting tool; the section linked below shows how to find and remove one. To see how it went:
+
+```bash
+docker compose logs backend | grep -i migrat
+```
+
+You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
+
+**A database server of your own needs PostgreSQL 13 or newer.** The bundled one is 15, so this matters only where `DATABASE_URL` points at another server. On an older one the backend stops before the migration, changes nothing, and its log says `CozyVTT needs PostgreSQL 13 or newer`. See [Requirements](docs/DEPLOYMENT.md#requirements).
+
+`.env` needs no change, and there is no manual step. New optional settings there, all for signing in through an identity provider, are listed in `.env.example`. Left unset, as they start, each leaves the choice to **Sign-in** in **Settings**, where password sign-in is on and the identity provider off. The backend and frontend containers are rebuilt with the new code. `docker-compose.yml` changes: it passes the new settings on to the backend, in 20 new lines after `APP_URL`. If you have edited `docker-compose.yml`, `git pull` stops at it. Set your edits aside and bring them back with `git stash`, `git pull origin main` and `git stash pop`, as described in [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml). If `git stash pop` reports a conflict there, because you changed the lines around `APP_URL` too, keep both your lines and the new ones: remove only the `<<<<<<< Updated upstream`, `=======` and `>>>>>>> Stashed changes` lines, then run `git reset` and `git stash drop` as the guide says. To keep this from happening again, move your changes into `docker-compose.override.yml` ([how](docs/DEPLOYMENT.md#optional-avoid-the-conflicts-entirely-advanced)). `nginx/nginx.conf` does not change, and a proxy of your own in place of the bundled nginx needs nothing new.
+
+Coming from 1.6.0 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
+
+An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all three migrations. That command makes no check of the PostgreSQL version, so check it beforehand: on the database's machine, `sudo -u postgres psql -c 'SHOW server_version;'` prints it.
+
+**Going back to 1.7.0** has two ways, both in [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from), since 1.7.0 cannot read the changed database. Restoring the backup from step 1 always works, and takes back everything done since the upgrade. The script in [Putting the game systems back as 1.7.0 keeps them](docs/DEPLOYMENT.md#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional) keeps the play since, and needs every game system package you imported removed first. Restoring the backup takes the API keys table and the sign-in settings away with the rest; the script leaves both in place, unused by 1.7.0. After the script, an account that signs in only through your identity provider cannot sign in on 1.7.0 until it is given a password; [that section](docs/DEPLOYMENT.md#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional) says how, and what to do first if you are such an administrator. Going back never undoes a removal: a character a removed package was on stays a Flexible sheet, and only a backup from before the removal has it as it was.
+
+#### What you will notice
+
+- **The Admin Panel has a Game Systems tab.** It lists the three game systems CozyVTT ships; nothing else changes until an administrator imports a package. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+
+- **The Admin Panel's Settings tab has Allow API Keys, off, and API keys on this instance.** Once it is on, the **Users** tab shows an **API Keys** badge beside each account that is not an administrator's. See [API keys](docs/USER_GUIDE.md#api-keys).
+
+- **The Admin Panel's Settings tab has a Sign-in section.** Password sign-in stays on, and signing in through an identity provider is off until you set it up. See [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md).
+
+#### What to do afterwards, if it applies to you
+
+- **Reload any CozyVTT page left open through the upgrade.** Until you do, it runs 1.7.0's code against this release.
+
+### Added
+
+- **Administrators can add game systems from package files.** The **Game Systems** tab previews a package file or campaign archive, then imports, updates, disables or removes it, asking for a backup before an update; **About CozyVTT** shows each enabled package's licence. See [Game systems](docs/USER_GUIDE.md#game-systems-admins), and [Game System Packages](docs/GAME_SYSTEM_PACKAGES.md#try-it) to write one or try the example.
+
+- **Campaigns, characters and creatures can be on an installed game system.** Its sheets roll at the table and follow its hit points, initiative and conditions, and its creatures have stat blocks of its own. Archives and character files import only where the package is installed and enabled. See [The sheet of an installed game system](docs/PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
+
+- **An update of a game system package keeps every value its new version has no place for.** A character's go to **Values no longer on the sheet**, a creature's into its notes. **Restore version** puts back the version an update replaced. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+
+- **A game system in use can be removed without losing what is on it.** Its characters become Flexible sheets, GM-only values go to the GM's notes, and its campaigns and creatures go on with no game system. **Remove** asks for the package's id; download a backup first, as it cannot be undone. See [Game systems](docs/USER_GUIDE.md#game-systems-admins).
+
+- **Deleting a campaign can delete the files only it uses.** The last confirmation lists them, with a box to delete them along with the campaign; left unticked, every file moves to its uploader's personal library as before. See [Campaign Settings](docs/GM_GUIDE.md#campaign-settings).
+
+- **`d%` rolls a d100 in the dice roller.** See [The Dice Roller](docs/PLAYER_GUIDE.md#the-dice-roller).
+
+- **A script or another tool can use CozyVTT as you with a personal API key.** ([#109](https://github.com/CheekyChinchilla/CozyVTT/issues/109), [#111](https://github.com/CheekyChinchilla/CozyVTT/pull/111)) Keys are off until an administrator turns on **Allow API Keys** in **Settings**. Then administrators and the accounts given **API Keys** in **Users** make them under **Security** in **Profile**, each limited to the areas chosen. See [API keys](docs/USER_GUIDE.md#api-keys). Contributed by [hunter-read](https://github.com/hunter-read).
+
+- **People can sign in through your own identity provider.** ([#110](https://github.com/CheekyChinchilla/CozyVTT/issues/110), [#119](https://github.com/CheekyChinchilla/CozyVTT/pull/119)) Set up an OpenID Connect provider under **Sign-in** in **Settings**, beside passwords or instead of them. It can decide who is an administrator. See [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md). Contributed by [hunter-read](https://github.com/hunter-read).
+
+### Changed
+
+- **Changes for scripts and integrations.** See [API changes in 1.8.0](docs/api-changes/1.8.0.md).
+
+- **A creature keeps the game system its stat block was made for.** In a Fantasy d20 or Horror d100 campaign, a creature from **Import 5E SRD** keeps its 5E stat block, editor and rolls, **Advantage** included. It rolls initiative from its Dexterity in a Fantasy d20 campaign and a plain d20 in Horror d100. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
+
+- **The chat's To list goes back to Everyone once a whisper is sent.** The message area is tinted while a whisper is chosen. See [Whispering to one person](docs/USER_GUIDE.md#whispering-to-one-person).
+
+- **A table with no map has a Create Map button for the GM.** It opens the same window as **Create Map** in the **Map Library**; players see no button. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
+- **A token added without dragging it goes near the middle of what you are looking at, on a free square.** That covers **Add to Map**, the Creature Library, token templates and the Token Manager. A name already on the map is numbered, such as "Goblin 2". See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
+
+- **Damage and healing can be typed.** A box beside the hit point buttons on the roster and in **Edit Token** takes a whole number, and **Damage** and **Heal** apply it. See [The Campaign Roster](docs/GM_GUIDE.md#the-campaign-roster).
+
+- **A creature's Roll... list starts with its attacks and actions.** Saving throws, skills and ability checks follow. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
+
+- **The Creature Library offers its Challenge Rating filter where creatures have one.** CR is a 5E rating, so a Fantasy d20 or Horror d100 campaign shows the filter once **All game systems** is chosen. See [The Creature Library](docs/GM_GUIDE.md#the-creature-library).
+
+- **The dashboard shows your pending invitations and your campaigns first.** The cards for characters, assets, documents and templates follow them, on a phone too. See [What's on the Dashboard](docs/USER_GUIDE.md#whats-on-the-dashboard).
+
+- **On a phone, Party opens on your own characters.** Campaign Info and **Leave Campaign** sit below the roster. See [On a phone](docs/PLAYER_GUIDE.md#on-a-phone).
+
+- **The Admin Panel's backups and restores run PostgreSQL 17's `pg_dump` and `psql`.** 17 is the nearest to the database's own version, 15, that the backend image's base now offers. A backup made by an earlier version restores as before. See [Database Backups](docs/DEPLOYMENT.md#database-backups).
+
+### Removed
+
+- **The GM's hand-over and a pending invitation's GM are no longer sent with the names versions before 1.7.0 used, for the event or for its fields.** A script or tool made for 1.6.0 or earlier that reads them needs the new names, which 1.7.0 already sent beside the old. See [API changes in 1.8.0](docs/api-changes/1.8.0.md).
+
+### Fixed
+
+- **A field you tap while a window is still opening keeps the focus.** On a slow device the window could move the focus to its first button a moment later, sending what you typed there.
+
+- **Closing a window opened by a button that was busy at the time, such as Save while it saves, puts the keyboard focus back on that button.** The focus was left on the page itself. That includes **Keep editing** after a character changed while you were editing it.
+
+- **A 5E ability score or a Fantasy d20 attribute score saves with its modifier and every total worked out from it.** That holds for a **Save** pressed straight from the score's box too, and a 5E score over 30 is caught as you type. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
+- **A refused save of a character sheet or template names each field in words, such as "Strength modifier" or "Spellcasting spell save DC".** See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
+- **The dice roller takes `adv` or `dis` after a roll with one d20, such as `d20 adv` or `d20+5 dis`.** A refused roll quotes only what you typed. See [The Dice Roller](docs/PLAYER_GUIDE.md#the-dice-roller).
+
+- **A table with no map says "No map loaded" once, and tells players their GM has yet to put one on the table.** The GM's message points to **Map Library**. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
+- **After a reconnect, the map and the roster show tokens and hit points as they are now.** Tokens moved, placed, removed, hurt or given a condition while you were away show at once, with no reload, and a change to hit points made while the roster is being read stays on screen. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
+
+- **A token no longer keeps its initiative number once it leaves the initiative tracker.** Removing it, or ending the fight, clears the number its **Initiative** box in **Edit Token** showed long after. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
+
+- **Create Map in a Fantasy d20 campaign starts on the Alternating diagonal rule, the system's default.** It started on Flat in every campaign. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
+- **A Horror d100 creature in a Horror d100 campaign takes its DEX as its initiative, as a character does.** Its token rolled a d20; now nothing is rolled and nothing appears in the dice log. In any other campaign it still rolls a plain d20. See [Combat and Initiative](docs/GM_GUIDE.md#combat-and-initiative).
+
+- **A condition typed with a "+" at the start, such as "+2 AC", shows an amber badge on its token.** It was drawn grey, like the count of conditions not shown. See [The Initiative Tracker](docs/PLAYER_GUIDE.md#the-initiative-tracker).
+
+- **Edit Token shows no Temp HP box on a Horror d100 creature.** The box and **Temporary HP...** follow the game system a creature's stat block was made for, so a 5E creature keeps them in a Horror d100 campaign, and one holding some shows the box to take them off. See [Editing Tokens During Play](docs/GM_GUIDE.md#editing-tokens-during-play).
+
+- **Roll... on a Horror d100 creature offers its rolls.** In a Horror d100 campaign it said "No stat block on this token" although the creature had one. It now lists each characteristic and skill as a 1d100 roll with its target, and the damage of its attacks. See [Rolling for NPC Tokens](docs/GM_GUIDE.md#rolling-for-npc-tokens).
+
+- **A creature's damage rolls are numbered in order.** Where an action's text held dice CozyVTT cannot roll, the next roll's number skipped one, such as **Damage 3** straight after **Damage 1**.
+
+- **A Flexible sheet's list can be used from the keyboard, by touch and with a screen reader.** A screen reader names each entry by the list's title and its place, such as "Inventory, entry 2". **Move up** and **Move down** move an entry, and the list's controls are 44 pixels on a touch screen. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
+- **When a database migration fails, the backend's log names the migration that failed.** The command it suggested lists only the migrations still to run, so the failed one was never named. See [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
+
+- **A screen reader reads the Temp HP box in Edit Token as "Temp HP (temporary hit points)".** The box had no name.
+
+- **On a touch screen, the choices offered when a character changed while you were editing it are big enough for a finger.** See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
+- **An instance always keeps an administrator who can sign in.** An administrator waiting for approval does not count, so the last approved administrator can give up the role or delete their account only once another administrator is approved. See [Per-User Permissions](docs/DEPLOYMENT.md#per-user-permissions).
+
+- **A screen reader names more controls.** The **Allow Public Registration** and **Require Admin Approval** switches, the **Global Assets** and **Templates** badges in **Users**, the **Map Name** box, the Creature Library's search and the box that confirms deleting your account had no name, or one shared by every row. **Skip to main content** now works on the two-factor pages.
+
+- **The sign-up page says registration is closed when the server takes none.** Opened by its address with public registration off, it showed its form, and sending it was refused.
+
+- **An administrator without two-factor authentication can sign in and open CozyVTT when their two-factor deadline cannot be read.** Both answered with an error. The reminder to turn on two-factor shows again once it can be read.
+
+### Security
+
+- **A security advisory against the library behind the live connections is cleared, in the backend and the frontend.** The update changes nothing in how the app behaves.
+
+- **A security advisory against a library the backend's database migration tool uses is cleared.** The update changes nothing in how the app behaves.
+
 ## [1.7.0] - 2026-11-12
 
 ### Upgrading from 1.6.0

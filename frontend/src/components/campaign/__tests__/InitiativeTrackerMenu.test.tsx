@@ -19,9 +19,12 @@ import { useGameStore } from '@/stores/gameStore';
 import type { CombatantEntry, Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { characterMenuRows, openCharacterMenu } from '@/test/characterMenuRows';
+import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
 const seat = vi.hoisted(() => ({ role: 'PLAYER', gameSystem: 'FIFTH_EDITION' as string | null }));
 const getCharacter = vi.hoisted(() => vi.fn());
+const rollDice = vi.hoisted(() => vi.fn());
 
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({
@@ -43,7 +46,7 @@ vi.mock('@/contexts/AuthContext', () => ({
 
 vi.mock('@/contexts/WebSocketContext', () => ({
   useWebSocket: () => ({
-    socket: { emit: vi.fn(), on: vi.fn(), off: vi.fn(), emitInitiativeRoll: vi.fn(), emitHitDiceSpend: vi.fn() },
+    socket: { emit: vi.fn(), on: vi.fn(), off: vi.fn(), emitInitiativeRoll: vi.fn(), emitHitDiceSpend: vi.fn(), rollDice },
     isConnected: true,
   }),
 }));
@@ -57,10 +60,19 @@ vi.mock('@/components/character/CharacterSheetViewerModal', () => ({
 }));
 
 // The pickers say what they were given: whose rolls, and where they stand,
-// and a creature's by which system's rules.
+// and a creature's by which system's rules. The character's picker hands
+// back a roll as the real one does: an ordinary one, and one marked secret.
 vi.mock('@/components/campaign/CharacterRollPicker', () => ({
-  default: ({ characterId, anchorX, anchorY }: { characterId: string; anchorX: number; anchorY: number }) =>
-    <div data-testid="character-rolls">{`${characterId} at ${anchorX}, ${anchorY}`}</div>,
+  default: ({ characterId, anchorX, anchorY, onRoll, readerIsGm }: {
+    characterId: string; anchorX: number; anchorY: number; readerIsGm?: boolean;
+    onRoll: (expression: string, purpose: string, characterName?: string, secret?: boolean) => unknown;
+  }) => (
+    <>
+      <div data-testid="character-rolls" data-reader-is-gm={String(readerIsGm === true)}>{`${characterId} at ${anchorX}, ${anchorY}`}</div>
+      <button type="button" onClick={() => onRoll('1d100', 'Grit — target: 41', 'Alice')}>Picked roll</button>
+      <button type="button" onClick={() => onRoll('1d100', 'Secret — target: 12', 'Alice', true)}>Picked secret roll</button>
+    </>
+  ),
 }));
 
 vi.mock('@/components/campaign/NpcRollPicker', () => ({
@@ -107,6 +119,35 @@ describe("a combatant's right-click menu", () => {
     fireEvent.click(menuItem('Roll...')!);
 
     expect(screen.getByTestId('character-rolls')).toHaveTextContent('char-alice');
+  });
+
+  it('sends a roll the picker marks secret as a secret roll, and any other to the table', () => {
+    rollDice.mockReset().mockResolvedValue({ ok: true, id: 'r1' });
+    render(<InitiativeTracker />);
+
+    fireEvent.contextMenu(screen.getByText('Alice'));
+    fireEvent.click(menuItem('Roll...')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Picked secret roll' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Picked roll' }));
+
+    expect(rollDice.mock.calls.map(([roll]) => [roll.purpose, roll.secret])).toEqual([
+      ['Secret — target: 12', true],
+      ['Grit — target: 41', undefined],
+    ]);
+  });
+
+  it('tells the picker whether the reader is the GM', () => {
+    const { unmount } = render(<InitiativeTracker />);
+    fireEvent.contextMenu(screen.getByText('Alice'));
+    fireEvent.click(menuItem('Roll...')!);
+    expect(screen.getByTestId('character-rolls')).toHaveAttribute('data-reader-is-gm', 'false');
+    unmount();
+
+    seat.role = 'GM';
+    render(<InitiativeTracker />);
+    fireEvent.contextMenu(screen.getByText('Alice'));
+    fireEvent.click(menuItem('Roll...')!);
+    expect(screen.getByTestId('character-rolls')).toHaveAttribute('data-reader-is-gm', 'true');
   });
 
   it("opens the sheet of another player's character, with no rolls", async () => {
@@ -319,19 +360,24 @@ describe("a combatant's menu, as each viewer is shown it", () => {
     expect(screen.getByTestId(picker)).toHaveTextContent(new RegExp(`^${given}$`));
   });
 
-  // A stat block is read as 5E's when the campaign's system gives no other
-  // rules: one with no system, or one CozyVTT no longer supports.
+  // The picker is handed the campaign's system as the campaign holds it,
+  // and asks the registry what its creatures roll and in which roll modes
+  // (creatureRollModes.test.tsx).
   it.each([
     ['no system', null],
     ['a system CozyVTT no longer supports', 'SOMETHING_ELSE'],
-  ])("gives a creature's Roll... picker the 5E rules in a campaign with %s", (_case, gameSystem) => {
+    ['an installed package', EXAMPLE_ID],
+  ])("gives a creature's Roll... picker the campaign's own system in a campaign with %s", (_case, gameSystem) => {
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
     seat.role = 'GM';
     seat.gameSystem = gameSystem;
     render(<InitiativeTracker />);
     fireEvent.contextMenu(screen.getByText('Goblin'), { clientX: 40, clientY: 60 });
     fireEvent.click(menuItem('Roll...')!);
 
-    expect(screen.getByTestId('creature-rolls')).toHaveAttribute('data-game-system', 'FIFTH_EDITION');
+    expect(screen.getByTestId('creature-rolls')).toHaveAttribute('data-game-system', String(gameSystem));
+    clearInstalledSystems();
   });
 
   it('closes after an item, and on a press elsewhere', async () => {

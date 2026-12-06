@@ -7,7 +7,9 @@
  * instance (the setup wizard, the first account becoming the admin) needs
  * exactly that, so it gets its own schema in the same database: dropped if a
  * crashed run left it, created from schema.prisma, and dropped again at the
- * end. Prisma's command-line tools and the app's client
+ * end. It holds no row either: not those of the built-in game systems,
+ * which a test that gives anything a system inserts with ensureBuiltInSystems
+ * (services/builtInSystems.ts). Prisma's command-line tools and the app's client
  * (config/prismaClient.ts) both read the schema from the `schema` parameter
  * of the address, raw queries included.
  *

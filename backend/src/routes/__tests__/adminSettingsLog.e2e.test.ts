@@ -105,15 +105,16 @@ it('lists several changes together, a switch as yes and no', async () => {
   });
 });
 
-// Nothing used the timezone, so a save that sends one is answered as before
-// and leaves it as it was.
+// Nothing used the timezone and it is no longer stored, so a save that sends
+// one is answered as before, without it.
 it('ignores a timezone, storing and logging nothing for it', async () => {
   const before = (await lines()).length;
 
   const res = await save({ timezone: 'Europe/London', instanceName: 'Log Test Tavern Two' });
   expect(res.status).toBe(200);
 
-  expect((await db.systemSettings.findFirstOrThrow({ orderBy: { id: 'asc' } })).timezone).toBe(original.timezone);
+  expect(res.body.settings).not.toHaveProperty('timezone');
+  expect(await db.systemSettings.findFirstOrThrow({ orderBy: { id: 'asc' } })).not.toHaveProperty('timezone');
   const written = await lines();
   expect(written).toHaveLength(before + 1);
   expect(written[written.length - 1].message).toBe('Updated system settings: instanceName');

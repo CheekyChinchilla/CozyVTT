@@ -8,16 +8,21 @@
  * strip now shows while a button in it has focus, and every failure is reported.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TokenRoster from '../TokenRoster';
+import { MAP_REFRESHED } from '../npc-stat-blocks/statBlockReload';
 import { useGameStore } from '@/stores/gameStore';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
+import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
 const showToast = vi.fn();
 const emitMapChange = vi.fn();
+const refreshCurrentMap = vi.hoisted(() => vi.fn());
+const refetchGameSystems = vi.hoisted(() => vi.fn());
 
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({
@@ -26,8 +31,10 @@ vi.mock('@/contexts/CampaignContext', () => ({
     // map-1), so a request naming the table's map is caught.
     currentMap: { id: 'map-table', width: 20, height: 20 },
     viewedMap: { id: 'map-1', width: 20, height: 20 },
+    refreshCurrentMap,
   }),
 }));
+vi.mock('@/hooks/queries', async (original) => ({ ...(await original<typeof import('@/hooks/queries')>()), refetchGameSystems }));
 vi.mock('@/contexts/WebSocketContext', () => ({
   useWebSocket: () => ({ socket: { emitMapChange } }),
 }));
@@ -130,5 +137,45 @@ describe('the roster row actions', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Obscure identity of Goblin' }));
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/identity/i), 'error'));
+  });
+});
+
+describe('duplicating a token of a package creature', () => {
+  afterEach(() => clearInstalledSystems());
+
+  it('names the definition the page lists its package by', async () => {
+    holdListedSystems([exampleRow()]);
+    const eel: Token = { ...goblin, id: 'eel', name: 'Harbour eel', statBlock: { gameSystem: EXAMPLE_ID, ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, values: { grit: 60 } } };
+    useGameStore.getState().setTokens([eel], 'map-1');
+    api.addToken.mockResolvedValueOnce({ message: 'ok', token: { ...eel, id: 'eel-2' } });
+    render(<TokenRoster />);
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Harbour eel' }));
+    await waitFor(() => expect(api.addToken).toHaveBeenCalled());
+    expect(api.addToken.mock.calls[0][2]).toMatchObject({ statBlock: eel.statBlock, systemChecksum: EXAMPLE_CHECKSUM });
+  });
+
+  it('names none for a token of a system CozyVTT ships', async () => {
+    holdListedSystems([exampleRow()]);
+    const wolf: Token = { ...goblin, id: 'wolf', name: 'Wolf', statBlock: { gameSystem: 'FIFTH_EDITION', ac: 13, speed: '40 ft.', abilities: { str: 12, dex: 15, con: 12, int: 3, wis: 12, cha: 6 } } };
+    useGameStore.getState().setTokens([wolf], 'map-1');
+    api.addToken.mockResolvedValueOnce({ message: 'ok', token: { ...wolf, id: 'wolf-2' } });
+    render(<TokenRoster />);
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Wolf' }));
+    await waitFor(() => expect(api.addToken).toHaveBeenCalled());
+    expect(api.addToken.mock.calls[0][2]).not.toHaveProperty('systemChecksum');
+  });
+});
+
+describe('duplicating a token whose stat block an update has written into', () => {
+  it('reads the map and the game systems again, and says to duplicate it again, never the raw refusal', async () => {
+    const eel: Token = { ...goblin, id: 'eel', name: 'Harbour eel', statBlock: { gameSystem: 'brine-and-bellows', ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, values: { grit: 60 } } };
+    useGameStore.getState().setTokens([eel], 'map-1');
+    api.addToken.mockRejectedValueOnce({ response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message: 'This game system was updated while your change was being saved. Nothing was saved. Try again.' } } });
+    render(<TokenRoster />);
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Harbour eel' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(MAP_REFRESHED, 'warning'));
+    expect(refreshCurrentMap).toHaveBeenCalled();
+    expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), 'brine-and-bellows');
+    expect(showToast).toHaveBeenCalledTimes(1);
   });
 });

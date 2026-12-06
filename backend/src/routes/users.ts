@@ -6,7 +6,9 @@ import { takeEmailChangeTurn, EMAIL_CHANGE_LIMIT_MESSAGE } from '../middleware/e
 import { prisma } from '../config/database';
 import { Prisma, type User } from '@prisma/client';
 import { toJson } from '../utils/prisma-json';
-import { sanitizeUser, hashPassword, verifyPassword, answeredBusy } from '../services/auth';
+import { sanitizeUser, hashPassword, answeredBusy } from '../services/auth';
+import { confirmIdentity } from '../services/confirmIdentity';
+import { getSignInConfig } from '../services/signInSettings';
 import { validateEmail, sanitizeInput } from '../utils/validation';
 import { isSmtpConfigured, sendPasswordResetEmail, sendEmailChangedNotice } from '../services/email';
 import { destroyUserLoginSessions } from '../services/sessionStore';
@@ -21,6 +23,7 @@ import logger from '../utils/logger';
 import { deleteAccount, removePersonalFilesAfterwards, runsCampaignsMessage } from '../services/accountDeletion';
 import { removeAvatars } from '../services/avatars';
 import { writeSystemLog, writeAdminLog } from '../services/systemLog';
+import { assertSignedInSession } from '../middleware/apiKeys';
 import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
 
 /**
@@ -45,6 +48,7 @@ router.get('/', requireAuth, requireAdmin, async (_req: Request, res: Response) 
     // Sanitize all users before returning
     const sanitizedUsers = users.map((user) => ({
       ...sanitizeUser(user),
+      hasPassword: user.passwordHash !== null,
       signInLockedUntil: signInLockedUntil(user)?.toISOString() ?? null,
     }));
 
@@ -103,7 +107,10 @@ router.get('/:id', requireAuth, async (req: Request<{ id: string }>, res: Respon
  * Update user profile
  * Requires: Authentication (users can update their own profile, admins can update any)
  * Allowed fields: displayName, email, avatarUrl (own avatar address or null), bio
- * Admins can also update: platformRole
+ * Admins can also update: platformRole, globalAssetManager, templateEditor,
+ * apiKeysEnabled
+ * An API key may change none of email, platformRole and the permissions; it is
+ * answered 403 (middleware/apiKeys.ts assertSignedInSession).
  * Changing your own email needs currentPassword and is capped per account
  * (EMAIL_CHANGES_PER_HOUR); an admin changing someone else's needs neither.
  */
@@ -120,6 +127,7 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
       bio,
       globalAssetManager,
       templateEditor,
+      apiKeysEnabled,
       currentPassword,
     } = req.body;
 
@@ -142,6 +150,18 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
         message: 'User not found',
       });
     }
+
+    // What only a signed-in person may change, never an API key: the address
+    // reset links go to, a role, and the permissions an administrator grants,
+    // API keys among them. Sending the value already stored is no change, so
+    // an integration that sends the whole account back still works.
+    const changesSignIn =
+      (typeof email === 'string' && email.toLowerCase() !== existingUser.email.toLowerCase()) ||
+      (platformRole !== undefined && platformRole !== existingUser.platformRole) ||
+      (globalAssetManager !== undefined && globalAssetManager !== existingUser.globalAssetManager) ||
+      (templateEditor !== undefined && templateEditor !== existingUser.templateEditor) ||
+      (apiKeysEnabled !== undefined && apiKeysEnabled !== existingUser.apiKeysEnabled);
+    if (changesSignIn && !assertSignedInSession(req, res)) return;
 
     // Build update data
     const updateData: Prisma.UserUpdateInput = {};
@@ -188,6 +208,15 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
         // to learn which addresses have accounts. An admin changing someone
         // else's has no password to give.
         if (id === requestingUserId) {
+          // While accounts are linked to the provider by email, an address
+          // decides who signs in to what, so only an administrator moves one.
+          const signIn = await getSignInConfig();
+          if (!isAdmin && signIn.openidReady && signIn.settings.matchBy === 'email') {
+            return res.status(403).json({
+              error: 'Forbidden',
+              message: 'Your email address identifies you to the sign-in provider. Ask an administrator to change it.',
+            });
+          }
           // Every attempt counts, whatever its answer, so a known password
           // cannot be used to test address after address
           // (middleware/emailChangeLimiter).
@@ -196,20 +225,15 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
             res.setHeader('Retry-After', String(turn.retryAfterSeconds));
             return res.status(429).json({ error: 'Rate Limited', message: EMAIL_CHANGE_LIMIT_MESSAGE });
           }
-          if (typeof currentPassword !== 'string' || currentPassword === '') {
-            return res.status(400).json({
-              error: 'Validation Error',
-              message: 'Enter your current password to change your email address',
-            });
-          }
           // A wrong one counts against passwordCheckLimiter, shared with the
           // password change and account deletion.
-          if (!(await verifyPassword(existingUser.passwordHash, currentPassword))) {
-            passwordCheckLimiter.recordFailure(req);
-            return res.status(401).json({
-              error: 'Authentication Failed',
-              message: 'Current password is incorrect',
-            });
+          const confirmed = await confirmIdentity(req, existingUser, typeof currentPassword === 'string' ? currentPassword : undefined, {
+            missing: 'Enter your current password to change your email address',
+            wrong: 'Current password is incorrect',
+          });
+          if (!confirmed.ok) {
+            if (confirmed.wrongPassword) passwordCheckLimiter.recordFailure(req);
+            return res.status(confirmed.status).json(confirmed.body);
           }
         }
 
@@ -294,6 +318,25 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
       }
 
       updateData.templateEditor = templateEditor;
+    }
+
+    // Only admins can grant/revoke API keys. Admins hold them regardless.
+    if (apiKeysEnabled !== undefined) {
+      if (!isAdmin) {
+        return res.status(403).json({
+          error: 'Forbidden',
+          message: 'Only admins can update the API key permission',
+        });
+      }
+
+      if (typeof apiKeysEnabled !== 'boolean') {
+        return res.status(400).json({
+          error: 'Bad Request',
+          message: 'apiKeysEnabled must be a boolean',
+        });
+      }
+
+      updateData.apiKeysEnabled = apiKeysEnabled;
     }
 
     // Perform update. A new address also voids every unused reset or
@@ -381,7 +424,7 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
     // holding admin until they signed out. Compared against what was stored, so
     // setting the role to what it already was signs nobody out.
     //
-    // globalAssetManager and templateEditor are deliberately not session fields
+    // globalAssetManager, templateEditor and apiKeysEnabled are deliberately not session fields
     // and are read from the database where they are used, so changing one
     // already takes effect on the next request and needs no sign-out.
     if (updateData.platformRole !== undefined && updateData.platformRole !== stored.platformRole) {
@@ -741,7 +784,7 @@ router.post('/:id/send-reset-link', requireAuth, requireAdmin, async (req: Reque
 });
 
 /** The account fields an administrator's change is logged for. */
-type LoggedAccountFields = Pick<User, 'email' | 'displayName' | 'avatarUrl' | 'bio' | 'globalAssetManager' | 'templateEditor'>;
+type LoggedAccountFields = Pick<User, 'email' | 'displayName' | 'avatarUrl' | 'bio' | 'globalAssetManager' | 'templateEditor' | 'apiKeysEnabled'>;
 
 /**
  * What the log keeps of a change: the value before and after, except for the
@@ -761,8 +804,8 @@ type AccountChanges = {
 function adminChangesTo(before: LoggedAccountFields, after: LoggedAccountFields, othersProfile: boolean): AccountChanges {
   const changes: AccountChanges = {};
   const fields: (keyof LoggedAccountFields)[] = othersProfile
-    ? ['globalAssetManager', 'templateEditor', 'email', 'displayName', 'avatarUrl', 'bio']
-    : ['globalAssetManager', 'templateEditor'];
+    ? ['globalAssetManager', 'templateEditor', 'apiKeysEnabled', 'email', 'displayName', 'avatarUrl', 'bio']
+    : ['globalAssetManager', 'templateEditor', 'apiKeysEnabled'];
   for (const field of fields) {
     if (before[field] === after[field]) continue;
     Object.assign(changes, { [field]: field === 'bio' ? { changed: true } : { from: before[field], to: after[field] } });
@@ -775,6 +818,7 @@ function describeAdminChanges(changes: AccountChanges): string[] {
   const words: string[] = [];
   if (changes.globalAssetManager) words.push(`Global Assets ${changes.globalAssetManager.to ? 'granted' : 'taken away'}`);
   if (changes.templateEditor) words.push(`template editing ${changes.templateEditor.to ? 'granted' : 'taken away'}`);
+  if (changes.apiKeysEnabled) words.push(`API keys ${changes.apiKeysEnabled.to ? 'granted' : 'taken away'}`);
   if (changes.email) words.push(`email address changed from ${changes.email.from} to ${changes.email.to}`);
   if (changes.displayName) words.push(`display name changed from "${changes.displayName.from}" to "${changes.displayName.to}"`);
   if (changes.avatarUrl) words.push(changes.avatarUrl.to ? 'avatar changed' : 'avatar removed');

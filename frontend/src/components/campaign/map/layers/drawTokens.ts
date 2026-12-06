@@ -13,8 +13,12 @@ import type { CharacterHpInfo } from '@/utils/characterHp';
 import type { TokenAnimation, Viewport } from './types';
 import { gridYToTopPx } from '../coords';
 import { conditionAbbreviation, MAX_CONDITION_BADGES } from '@/utils/conditions';
+import type { SystemEntry } from '@/game-systems/registry';
 import { isTokenDowned, isTokenVisibleTo, visibleTokenHp } from '../tokenHitTest';
 import { facing } from '@/utils/tokenRotation';
+
+/** A badge code of one or two plain letters, digits or signs, drawn in the fixed width. */
+const PLAIN_CODE = /^[\x21-\x7e]{1,2}$/;
 
 /** How much of its opacity a token at zero hit points keeps. */
 export const DOWNED_TOKEN_ALPHA = 0.45;
@@ -74,6 +78,12 @@ export interface TokenDrawState {
    * this viewer cannot see shows nothing.
    */
   selectedTokenId: string | null;
+  /**
+   * The registry's entry for the campaign's game system, which a condition's
+   * badge is drawn by (conditionAbbreviation): an installed package's code
+   * once the page holds its definition. Left out, the built-in systems' codes.
+   */
+  conditionSystem?: SystemEntry;
 }
 
 // ── Turn highlight ──────────────────────────────────────────────────────────
@@ -546,7 +556,8 @@ export function drawTokens(
     if (token.conditions && token.conditions.length > 0) {
       const shown = token.conditions.slice(0, MAX_CONDITION_BADGES);
       const overflow = token.conditions.length - shown.length;
-      const labels: string[] = shown.map((c) => conditionAbbreviation(String(c)));
+      const conditionSystem = state.conditionSystem;
+      const labels: string[] = shown.map((c) => (conditionSystem ? conditionAbbreviation(String(c), conditionSystem) : conditionAbbreviation(String(c))));
       if (overflow > 0) labels.push(`+${overflow}`);
 
       // Sized in screen pixels above 1x zoom and held constant below it, the
@@ -558,28 +569,48 @@ export function drawTokens(
       const fontSize = badgeH * 0.62;
       const radiusPx = badgeH / 2;
 
-      const totalW = labels.length * badgeW + (labels.length - 1) * gap;
+      ctx.font = `bold ${fontSize}px 'Inter', system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      // A package's code may be up to four characters, and any code may be
+      // wider than two letters (two emoji): its badge widens to hold it, to
+      // at most twice the fixed width, and its text is squeezed to fit inside.
+      // A code of one or two plain letters, which every built-in code is,
+      // keeps the fixed width and is drawn as it always was. Each entry is
+      // the width a badge has past the fixed one, null where it is fixed, so
+      // a row of fixed badges is placed by the same sums as ever.
+      const padding = badgeH * 0.6;
+      const extra: (number | null)[] = labels.map((label, ci) => (ci >= shown.length || PLAIN_CODE.test(label)
+        ? null
+        : Math.min(badgeW, Math.max(0, ctx.measureText(label).width + padding - badgeW))));
+      let totalExtra = 0;
+      for (const width of extra) totalExtra += width ?? 0;
+      const totalW = labels.length * badgeW + (labels.length - 1) * gap + totalExtra;
       const startX = centerX - totalW / 2;
       const badgeY = (displayMode === 'full-art'
         ? tokenY
         : centerY - radius) - badgeH - Math.max(3, 3 / zoom);
 
-      ctx.font = `bold ${fontSize}px 'Inter', system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-
+      let before = 0;
       labels.forEach((label, ci) => {
-        const bx = startX + ci * (badgeW + gap);
+        const bx = startX + ci * (badgeW + gap) + before;
+        const past = extra[ci];
+        const width = badgeW + (past ?? 0);
+        before += past ?? 0;
 
         ctx.beginPath();
         if (ctx.roundRect) {
-          ctx.roundRect(bx, badgeY, badgeW, badgeH, radiusPx);
+          ctx.roundRect(bx, badgeY, width, badgeH, radiusPx);
         } else {
-          ctx.rect(bx, badgeY, badgeW, badgeH);
+          ctx.rect(bx, badgeY, width, badgeH);
         }
-        // The overflow marker is deliberately quieter than a real condition —
-        // it is a count, not something happening to the creature.
-        ctx.fillStyle = label.startsWith('+')
+        // The count of conditions not shown, the badge after the shown ones,
+        // is quieter than a condition: it is a count, not something
+        // happening to the creature. A condition's code may start with "+"
+        // too ("+2 AC"), so the count is told apart by its place.
+        const isCount = ci >= shown.length;
+        ctx.fillStyle = isCount
           ? 'rgba(120, 113, 108, 0.95)'
           : 'rgba(245, 158, 11, 0.96)';
         ctx.fill();
@@ -589,8 +620,11 @@ export function drawTokens(
 
         // Dark ink on amber rather than white: at this size white on amber is
         // the low-contrast pairing that made the old badges hard to read.
-        ctx.fillStyle = label.startsWith('+') ? '#f5f5f4' : '#2b2115';
-        ctx.fillText(label, bx + badgeW / 2, badgeY + badgeH / 2 + fontSize * 0.04);
+        ctx.fillStyle = isCount ? '#f5f5f4' : '#2b2115';
+        const textX = bx + width / 2;
+        const textY = badgeY + badgeH / 2 + fontSize * 0.04;
+        if (past === null) ctx.fillText(label, textX, textY);
+        else ctx.fillText(label, textX, textY, Math.max(1, width - padding / 2));
       });
     }
   }

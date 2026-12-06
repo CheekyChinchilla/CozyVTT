@@ -104,6 +104,9 @@ src/
 │   ├── setup.ts       The setup gate: everything but /api/setup and /health is refused
 │   │                  until setup has run; asks the database only until it hears it has
 │   ├── passwordChange.ts  Gates every route until an admin-issued password is replaced
+│   ├── apiKeys.ts         Personal API keys: the session skipped for a key request, the key checked and
+│   │                      made its owner's, and the route gate held to the key's permissions
+│   │                      (services/apiKeyPermissions.ts)
 │   ├── adminMfa.ts        Gates an administrator without MFA past their deadline (services/adminMfaPolicy.ts);
 │   │                      re-reads the admin's role on every request
 │   ├── originCheck.ts     Refuses a change a browser sent from another site (HTTP and the socket handshake)
@@ -131,6 +134,9 @@ src/
 ├── routes/            HTTP route handlers
 │   ├── auth.ts        Sign-in, sign-out, registration, password reset and change, MFA,
 │   │                  account deletion
+│   ├── openid.ts      Signing in through an OpenID Connect provider (/api/auth/openid): the
+│   │                  sign-in and its callback, confirming a change, connecting an account
+│   ├── apiKeys.ts     Personal API keys (/api/api-keys): list, make, change, regenerate, revoke
 │   ├── users.ts       A user's profile and preferences (their own, or anyone's for an
 │   │                  admin); the user list, deletion and reset actions are admin only
 │   ├── campaigns.ts   Campaign CRUD + membership
@@ -139,6 +145,8 @@ src/
 │   ├── campaignDocuments.ts Documents shared with a campaign
 │   ├── characters.ts  Character CRUD + assignment
 │   ├── characterTemplates.ts Character templates every user can read and copy
+│   ├── gameSystems.ts The game systems a campaign or character may choose, and an installed
+│   │                  package's definition (/api/game-systems)
 │   ├── maps.ts        Map and token management
 │   ├── creatures.ts   Creature template CRUD, SRD seeding, favorites
 │   ├── tokenTemplates.ts A campaign's token templates (GM only), copied between campaigns
@@ -149,8 +157,16 @@ src/
 │   ├── config.ts      Public client config (upload limits, whether the instance can send email)
 │   ├── admin.ts       Admin: stats, health, settings, accounts, activity log, SMTP test,
 │   │                  backups and restore
-│   └── adminStorage.ts Admin: files in the uploads folder that no asset names
+│   ├── adminStorage.ts Admin: files in the uploads folder that no asset names
+│   ├── adminSignIn.ts Admin: how people sign in, the OpenID Connect provider's settings and
+│   │                  Autopopulate (/api/admin/sign-in)
+│   └── adminGameSystems.ts Admin: list, preview, import, update, enable, disable and
+│                      remove game system packages (services/installedGameSystems.ts)
 ├── services/          Business logic (called by routes and WebSocket handlers)
+│                      builtInSystems.ts inserts the row of each built-in game system that
+│                      has none, before the server listens; openid/ talks to the OpenID
+│                      Connect provider and finds or makes the account it signs in;
+│                      confirmIdentity.ts confirms a change with a password or the provider
 ├── validators/        Zod validation schemas (one per domain, incl. game-systems/)
 ├── websocket/
 │   ├── index.ts       initializeWebSocket: the Socket.io server, the Express session
@@ -178,8 +194,11 @@ src/
 │   ├── rules/            Game-system rules: fifthEdition, fantasyD20, horrorD100, initiative and hitPoints
 │   │                  (damage taken from temporary hit points first; grantTemporaryHitPoints, where
 │   │                  temporary hit points never add together and a sheet that keeps none gets none),
+│   │                  and systemRules (what each system answers about its sheet: the name field,
+│   │                  the GM-only fields, hit points, hit dice, initiative),
 │   │                  each byte-identical with the client's utils/rules/ (held by rules/__tests__)
 │   ├── dice-parser.ts    Dice expression parser and roller (shared, byte-identical with the client)
+│   ├── formula.ts        Formula parser and evaluator (shared, byte-identical with the client; see Formulas)
 │   ├── spirit-layer.ts   Spirit-layer + dynamic-lighting token filtering
 │   ├── visibilityRule.ts What a viewer makes out of a point (shared, see Vision model)
 │   ├── tokenCentre.ts    The point a token sees from and is seen at (shared)
@@ -205,7 +224,7 @@ src/
 │   │                     the sign-in session cap, a reset link and its email), counted until
 │   │                     it ends; a shutdown and the end of every test file let it finish
 │   │                     before they close the database
-│   ├── gmNotes.ts        Keeps a Horror d100 sheet's GM's Notes to its campaign's GM
+│   ├── gmNotes.ts        Keeps a sheet's GM-only fields to its campaign's GM
 │   ├── proxyLimits.ts    Proxy body-cap parsing and startup warnings
 │   ├── byteRange.ts      HTTP Range header reading for audio streaming
 │   ├── shutdown.ts       SIGTERM/SIGINT: stop taking requests, let an Admin Panel backup or
@@ -215,7 +234,14 @@ src/
 │   │                     close sockets, database and session store, then exit; an error nothing caught is
 │   │                     logged before the process exits 1
 │   └── logger.ts         Winston logger configuration
-├── game-systems/      The GameSystem enum and the three supported systems
+├── game-systems/      GameSystem and the three supported systems (index.ts), and
+│                      registry.ts: one entry for each system, and one for no system, holding
+│                      what the server knows of it (its rules from utils/rules/systemRules.ts,
+│                      the sheet schema, the starter templates, the conversion of sheets an
+│                      older version stored, the move of fields from before 1.3.0, and what a
+│                      sheet of the system looks like with no system recorded, in
+│                      sheetShapes.ts), which validation, templates, GM's Notes, the table's
+│                      handlers and the character scripts ask
 ├── legacy/            The one place the values older versions stored and sent are read:
 │                      gameSystemAliases.ts maps each old game system, and the GM's old role,
 │                      message type, drawing audience and archive share, to its value since
@@ -254,13 +280,14 @@ Real-time gameplay logic lives in the per-domain `websocket/handlers/*` modules;
 3. `originCheck`: a change a browser sent from another site is refused
 4. `bodyParsers`: JSON up to 1 MB, and an empty body for a request that sent none, then `refuseNulCharacters` (`nulCharacter.ts`): 400 for a body, key, path or query string holding U+0000, which PostgreSQL cannot store in text or jsonb, a password field of the routes that read one (`PASSWORD_FIELDS`) excepted. The upload routes run it again once their form is read, and the live table refuses such an event in `events.ts` (`socket.use`); a campaign archive's text is imported without the character
 5. On `/api`, the restore gate (`restoreGate.ts`), ahead of the session lookup
-6. The session (`express-session` over the PostgreSQL store)
+6. The session (`express-session` over the PostgreSQL store), skipped for a request that sends `X-API-Key` (`skipSessionForApiKeys`)
 7. The setup gate, which lets only `/health` and `/api/setup` through until setup has run
 8. `GET /health`, answered here, with no rate limit
 9. On `/api`, the general rate limiter (`RATE_LIMIT_MAX_REQUESTS` a minute per address, 300 by default; express-rate-limit counts an IPv6 address by its /56 network)
-10. On `/api`, the password-change gate, then the administrator MFA gate
-11. The routers: setup, config, auth, users, admin, campaigns (with macros and documents), characters, character templates, invitations, assets, and the maps, creatures and token templates nested under `/api/campaigns/:campaignId`
-12. A JSON 404 for anything no router answered, then `errorHandler`: 413 for a body over the limit and 400 for one that is not valid JSON, and a JSON 500 for anything else a route throws or a promise it returns rejects with, Error or not; when the answer has already started, it logs the error and leaves Express to end the connection
+10. On `/api`, the API key check (`authenticateApiKey`): a request with `X-API-Key` becomes the key's owner, on a session that is never stored, or is refused
+11. On `/api`, the password-change gate, then the administrator MFA gate
+12. The routers: setup, config, auth, users, admin (with storage and game system packages), game systems, campaigns (with macros and documents), characters, character templates, invitations, API keys, assets, and the maps, creatures and token templates nested under `/api/campaigns/:campaignId`
+13. A JSON 404 for anything no router answered, then `errorHandler`: 413 for a body over the limit and 400 for one that is not valid JSON, and a JSON 500 for anything else a route throws or a promise it returns rejects with, Error or not; when the answer has already started, it logs the error and leaves Express to end the connection
 
 Inside a router, each route names its own guards (`middleware/compose.ts`; the admin router mounts its two for every route) and any limiter of its own, then checks its body with Zod.
 
@@ -275,6 +302,7 @@ sequenceDiagram
     C->>M: HTTP Request
     M->>M: Headers, origin check, body, restore gate
     M->>M: Session, setup gate, general rate limiter
+    M->>M: API key check (X-API-Key)
     M->>M: Password-change and admin MFA gates
     M->>R: Route guards (requireAuth, campaignGM, ...) and route limiters
     R->>R: Zod schema.parse(req.body)
@@ -303,10 +331,25 @@ src/
 │   ├── LayoutContext.tsx     Which arrangement the campaign page draws (useCompactLayout)
 │   ├── ThemeContext.tsx      The theme and font in force, and the instance's default
 │   ├── ThemeSyncBridge.tsx   Applies the signed-in user's saved theme over the default, and clears it at sign-out
+│   ├── InstalledSystemsBridge.tsx  Keeps the installed game systems fetched while signed in, and drops them at sign-out
 │   └── ToastContext.tsx      The small notices the app shows
 ├── constants/         The limits and upload types the server holds too, each file identical to its backend
-│                      copy (keepInStep.test.ts compares them), game system labels, and the campaign
+│                      copy (keepInStep.test.ts compares them), game system labels (read from the
+│                      registry's entries), and the campaign
 │                      page's breakpoints (layout.ts: COMPACT_LAYOUT_QUERY, SHORT_SCREEN_QUERY, SIDEWAYS_QUERY)
+├── game-systems/      registry.ts: one entry for each game system, and one for no system, holding
+│                      what the page knows of it (its names and badge tint, its credits, the starting
+│                      sheets it offers, its roll modes, its conditions, the shape of its cones, how
+│                      its creatures' numbers are written), which labels, badges, the roll pickers,
+│                      the token editor, the creature screens and the map ask;
+│                      conditionLists.ts holds the condition lists the entries name, and
+│                      installedSystems.ts the installed packages the page holds, which the
+│                      registry asks after the built-in systems. Beside it, each with one answer
+│                      for every built-in system: sheetRolls.ts (the rolls of a sheet),
+│                      sheetPages.tsx (the sheet the character page draws, loaded when first drawn),
+│                      sheetWindows.tsx (the sheets the two windows over a character draw),
+│                      creatureRolls.ts (the rolls of a creature's stat block) and statBlocks.tsx
+│                      (the stat block a creature is shown in)
 ├── stores/
 │   ├── paintStore.ts  Mapmaker's state the rest of the page reads: the map with paint open, whether it is not saved, and the map to open with Mapmaker on
 │   └── gameStore.ts   Zustand store for live socket-fed session state (token positions, combat/initiative, hit points, who is online, the current map's drawings), plus the page's own hover cross-highlight, selected token, open session tab and the chat's unread count
@@ -322,22 +365,35 @@ src/
 │   ├── character-sheets/  Game system sheet renderers. horror-d100/sheetForm.ts holds what the Horror d100
 │   │                  editor adds as a sheet opens and works out as a characteristic or a skill changes; the
 │   │                  read-only sheet shows a sheet as it is stored. Its Original values panel shows a
-│   │                  converted sheet's `converted` record, to the character's owner and the campaign's GM
+│   │                  converted sheet's `converted` record, to the character's owner and the campaign's GM.
+│   │                  package/ draws the sheet of an installed game system from its definition;
+│   │                  ResourceBar.tsx is the bar of a value spent and regained (Sanity, a package's resource)
 │   ├── common/        Reusable primitives (ToastContainer, ConfirmDialog, EmptyState, etc.)
+│   ├── profile/       The Profile page's sections: API keys, the sign-in provider, and the current
+│   │                  password field, which offers the provider to an account with no password
 │   └── admin/         Parts of the Admin Panel (activity details, deletion blockers, the
-│                      leftover files panel); the tabs themselves are in pages/AdminPage.tsx
+│                      leftover files panel); the tabs themselves are in pages/AdminPage.tsx,
+│                      except GameSystemsTab.tsx, loaded when opened, and its parts in
+│                      game-systems/ (a package file's preview draws its blank sheet with
+│                      PackageSheetView, from an entry nothing holds: previewEntry)
 ├── services/
 │   ├── api.ts         Axios-based REST API client (singleton)
 │   ├── socket.ts      Socket.io client wrapper (singleton)
 │   ├── liveConnectionCheck.ts  The Admin Panel status card's check of live connections: a connection of its own, made as socket.ts makes one, that joins no campaign, reports WebSocket, polling only or down, and closes
 │   ├── unsavedWork.ts What a lost session does while an editor has unsaved changes
 │   ├── pageLoad.ts    The full page loads the API client sends a page on with (sign in, required pages)
+│   ├── openidErrors.ts  The sentence the sign-in and Profile pages show for each `openid_error` code
+│   ├── identityConfirmed.ts  Tells the tab that asked when another tab has signed in again at the provider
+│   ├── signedOut.ts   Keeps the sign-in page from going straight back to the provider after a sign-out
 │   ├── signInNotice.ts  The reason a sign-in ended, carried to the sign-in page across that load
 │   ├── sessionKeepAlive.ts  Pings the session from the game table and from editors with unsaved changes
 │   ├── drawnPicture.ts  Uploads a picture made in CozyVTT into the campaign's library, tagged cozyvtt-drawn-map, or writes it over the drawn picture it replaces
 │   └── auth.service.ts  Auth-specific API calls
 ├── hooks/
-│   └── queries/       React Query hooks wrapping the REST services (useCampaignsQuery, useCharactersQuery, useAssetsQuery, …)
+│   ├── queries/       React Query hooks wrapping the REST services (useCampaignsQuery, useCharactersQuery, useAssetsQuery,
+│   │                  useGameSystemsQuery, useGameSystemDefinitionQuery, useAdminGameSystemsQuery, …)
+│   ├── useInstalledSystem.ts  A sheet's system entry, with an installed package's definition fetched
+│   └── useCampaignSystem.ts   The campaign page's game system, its package's definition fetched and held for the table
 ├── types/             TypeScript type definitions mirroring backend types
 ├── utils/             Client-side helpers (validation, formatting); utils/rules/ mirrors the
 │                      backend's game-system rules files byte for byte
@@ -486,6 +542,7 @@ erDiagram
         PlatformRole platformRole
         bool globalAssetManager
         bool templateEditor
+        bool apiKeysEnabled
         bool isApproved
         bool mfaEnabled
         bool mustChangePassword
@@ -500,11 +557,20 @@ erDiagram
         bool used
     }
 
+    ApiKey {
+        string id PK
+        string userId FK
+        string keyHash
+        string prefix
+        json permissions
+        datetime expiresAt
+    }
+
     Campaign {
         string id PK
         string name
         string description
-        GameSystem gameSystem
+        string gameSystem FK
         CampaignStatus status
         string ownerId FK
         string currentMapId FK
@@ -536,7 +602,7 @@ erDiagram
         string userId FK
         string campaignId FK
         string name
-        GameSystem gameSystem
+        string gameSystem FK
         json data
         string tokenImageUrl
     }
@@ -545,7 +611,7 @@ erDiagram
         string id PK
         string name
         string description
-        GameSystem gameSystem
+        string gameSystem FK
         json data
         string tokenImageUrl
         string createdById FK
@@ -625,6 +691,8 @@ erDiagram
         string userId FK
         string expression
         int result
+        int target
+        string outcome
         bool secret
     }
 
@@ -661,7 +729,7 @@ erDiagram
     CreatureTemplate {
         string id PK
         string name
-        GameSystem gameSystem
+        string gameSystem FK
         string source
         string challengeRating
         string creatureType
@@ -700,6 +768,26 @@ erDiagram
         datetime createdAt
     }
 
+    InstalledGameSystem {
+        string id PK
+        bool builtIn
+        bool enabled
+        string name
+        string version
+        json definition
+        string checksum
+        string importedById FK
+    }
+
+    SignInSettings {
+        int id PK
+        boolean passwordSignIn
+        boolean openidEnabled
+        string issuerUrl
+        string clientId
+        string clientSecret
+    }
+
     SystemSettings {
         string id PK
         bool setupCompleted
@@ -708,6 +796,7 @@ erDiagram
         bool requireAdminApproval
         string themeId
         string fontId
+        bool apiKeysEnabled
     }
 
     SystemLog {
@@ -730,6 +819,7 @@ erDiagram
     User ||--o{ CampaignInvitation : "is invited"
     Campaign ||--o{ CampaignInvitation : "has"
     User ||--o{ PasswordResetToken : "has"
+    User ||--o{ ApiKey : "holds"
     User ||--o{ Character : "owns"
     User ||--o{ CharacterTemplate : "published"
     Campaign ||--o{ Character : "has assigned"
@@ -763,6 +853,11 @@ erDiagram
     Asset ||--o{ DocumentPicture : "names, as a document"
     Asset ||--o{ DocumentPicture : "is named in"
     User ||--o{ CampaignDocument : "linked by"
+    InstalledGameSystem ||--o{ Campaign : "is the system of"
+    InstalledGameSystem ||--o{ Character : "is the system of"
+    InstalledGameSystem ||--o{ CharacterTemplate : "is the system of"
+    InstalledGameSystem ||--o{ CreatureTemplate : "is the system of"
+    User ||--o{ InstalledGameSystem : "imported"
 ```
 
 ### Key Schema Notes
@@ -770,7 +865,7 @@ erDiagram
 - **Token data is stored as JSON inside `Map.tokens`** — tokens are not a separate table. This simplifies real-time updates (the whole token list is atomically replaced on moves).
 - **Walls, lights and fog are JSON on the map row too** (`Map.wallSegments`, `Map.lights`, `Map.fogData`). A write to any of these columns, or to `Map.tokens`, reads the whole value, changes it and writes it back, so it runs inside `withMapsLocked` (`utils/mapTokens.ts`): a transaction holding a PostgreSQL advisory lock on the map, which reads the value through the transaction after taking the lock. Edits sent together, from the socket or the REST routes, then apply one after another instead of the later write dropping the earlier change. Writers to the same map in the backend wait their turn in the process before opening the transaction, so only one of them holds a pooled connection at a time; the advisory lock still covers any other process on the same database. Every other edit of the map waits while the lock is held, so slow work belongs before it is taken, and so does any read through the global `prisma` client, which would hold a second connection while the transaction holds one. A player's door toggle, for instance, works out their line of sight first (`doorSightFor` in `websocket/handlers/walls.ts`), then judges the door as it reads it under the lock.
 - **Character sheet data is stored as JSON in `Character.data`** — the schema is validated at the API layer by game-system-specific Zod schemas (a Flexible sheet, with no game system, by `flexible.schema.ts`) but stored untyped in Postgres. This allows flexible incremental saves. Every text field a sheet stores has a length limit, from `validators/game-systems/sheetLimits.ts`, which the frontend keeps an identical copy of for its editors. Counts are limited where a list could grow without bound in play: Flexible sections, stats, list entries, table rows, columns and cells; 5E spell slots (0 to 20 a level); the 5E manual bonuses (-30 to +30); every list on a 5E, Fantasy d20 or Horror d100 sheet (500 entries, `SHEET_LIST_MAX`, through `sheetList` in `sheetLists.ts`; the editors turn an add button off at the limit), with lower limits for a 5E sheet's own skills (30) and one attack's further damage lines (10); Fantasy d20 spell slots (0 to 20 a rank, no more used than the total) and item bonuses (-30 to +30); and a Horror d100 sheet's ratings, its characteristics, skills, MOV and armour values (0 to 999, `HORROR_D100_VALUE_MAX`). A Horror d100 sheet converted from the shape before 1.7.0 can hold three firearms and four skills of its own more than other lists take, so its Firearm and own skills lists take 503 and 504; its conversion record (`converted`) has no limit of its own: a conversion writes it, a request may carry one only when it creates a character, within the body limit, and an update keeps the stored one (legacy/sheetConversion.ts).
-- **A Horror d100 sheet's GM's Notes are its campaign GM's alone.** They are the sheet's top-level `notes`, kept inside `Character.data`, so the schema, exports and imports are unchanged. `utils/gmNotes.ts` holds the rule: every route and event that sends a sheet passes it through `characterForReader`, which leaves the field out for anyone but the GM of the character's campaign; a save by anyone else keeps the stored notes (`sheetKeepingGmNotes`); and a character that enters another campaign has them cleared, since they were the last campaign's GM's.
+- **A Horror d100 sheet's GM's Notes are its campaign GM's alone.** They are the sheet's top-level `notes`, kept inside `Character.data`, so the schema, exports and imports are unchanged. `utils/gmNotes.ts` holds the rule: every route and event that sends a sheet passes it through `characterForReader`, which leaves the field out for anyone but the GM of the character's campaign; a save by anyone else keeps the stored notes (`sheetKeepingGmNotes`); and a character that enters another campaign has them cleared, since they were the last campaign's GM's. The rule is written for every top-level key a system's rules list in `gmOnlyFields`, so a system that lists several has each kept to the GM. A row of an installed system the registry does not hold (`systemIsHeld`) is closed: its sheet goes to its campaign's GM alone and empty to everyone else, and every request that would change, copy or judge it, or bring it into a campaign, is answered `503`.
 - **`vibeSettings` and `Session.savedState` are JSON columns** — used to persist complex nested state that changes frequently.
 - **`CreatureTemplate` uses two scopes** — SRD creatures have `campaignId = null` (global, read-only) while custom creatures have a campaign FK. The `source` field distinguishes them (`'srd'` vs `'custom'`).
 - **`DiceMacro` is private to whoever saved it**, on the same terms as `PersonalNote` and enforced the same way. Its `expression` is validated when written by rolling it and discarding the result, so a stored macro is always one the roller accepts — ordered by `createdAt` rather than `updatedAt` because these are buttons, and editing one must not move it.
@@ -811,11 +906,31 @@ sequenceDiagram
 
 A session expires after an hour with no requests (`SESSION_MAX_AGE`; "Remember me" makes it 30 days), and each request starts the hour again. It also ends `REMEMBER_ME_MAX_AGE` (30 days) after it was made, however active: `signedInAt` is set at sign-in and checked by the guards, `GET /api/auth/me` (which shares the guards' check, `withinSignInLimitOr401`) and the socket handshake (`services/signedIn.ts`), and a session from before the field existed is stamped when next seen. A guard that refuses an aged-out sign-in also ends that sign-in's live connections. Each socket caches `signedInAt` at the handshake, and `websocket/signInSweep.ts`, started with the Socket.io server and stopped when it closes, ends every minute each socket past the limit, and every fifth minute also reads each socket's session from the store (`socketSignIn` in `websocket/auth.ts`) and ends those whose sign-in is gone, each with `campaign.access.revoked` and a disconnect. A session the store cannot read is left connected, logged once a sweep; joining a campaign treats it as ended. Each completed sign-in (the password step without two-factor authentication, the code step with it, a registration that signs the person in, and the setup wizard) goes through `recordSignIn` in `routes/auth.ts`, which stamps the account's `lastLoginAt` (`GET /api/auth/me` stamps one still empty, for an account signed in before every sign-in was stamped) and removes the account's oldest sessions beyond 20 (`capLoginSessions`), and the session row holds the user id and role, `signedInAt`, `mustChangePassword` and the MFA pending fields. Two kinds of activity make no requests, so they ping `GET /api/auth/ping` every ten minutes through `services/sessionKeepAlive.ts`: the campaign page while its live connection is up, and an editor with unsaved changes, a character sheet editor or Mapmaker with paint not saved, through `hooks/useUnsavedWorkGuard.ts` (at once when the changes appear too, since the hour may be nearly up). When a request answers 401 on a page that needs a session, the API client's interceptor normally sends the browser to the sign-in page, carrying the page as `?next=` so signing in returns to it (`utils/returnTo.ts` follows only a path on this origin that is not a public page). While such an editor holds unsaved changes it does not: `services/unsavedWork.ts` keeps the page where it is and marks the browser signed out, and the editor says so, with a link to sign in in a new tab. The session cookie is shared between tabs, so the editor's Save works once that sign-in is done. A sign-in that reached its age limit answers with `code: 'SIGN_IN_EXPIRED'`, and its sentence is kept in `sessionStorage` (`services/signInNotice.ts`) for the sign-in page to show once. The calls that check the current password or a code while signed in (change password, delete account, MFA disable, backup codes, MFA setup, an email change) answer 401 for a wrong one; they pass `skipAuthRedirect`, and their forms show the message. The sign-in check at page load treats only a refusal (a 4xx other than 408 and 429) as signed out; no answer or a server error shows "Can't reach the server" on protected pages and retries. A sign-in that succeeds meanwhile cancels the retry and clears the notice, and the answer to a check still on its way is dropped (`authEpoch` in `contexts/AuthContext.tsx`).
 
+### Personal API keys
+
+A script or another tool can call the REST API with a personal API key, sent as `X-API-Key: cozy_...`. The key acts as the person who made it, narrowed to the permissions they gave it; the guards, the password-change and administrator MFA gates and every handler's own checks run for it as for its owner's sign-in, so it never does more than they could. Outside the administration permissions it acts as an ordinary user whatever its owner's role.
+
+- **Who holds keys.** Administrators, and anyone an administrator turns `User.apiKeysEnabled` on for; never an account awaiting approval. `SystemSettings.apiKeysEnabled`, off until an administrator turns it on, allows them at all: off, every key is refused and the management routes answer 403, except listing and revoking, so a leaked key can be found and revoked before keys go on again. Both are read on every key request, so taking either away stops existing keys at once (`services/apiKeys.ts`).
+- **What is stored.** `cozy_` and 32 random bytes; the `ApiKey` row keeps its SHA-256 hash (unique, the lookup's index), the first 12 characters to tell keys apart, its permissions, an optional expiry and when it was last used, written at most once a minute. The key itself is in the answer that makes or replaces it and nowhere else. Keys go with their owner's account.
+- **A key request never uses a session.** `skipSessionForApiKeys` wraps the session middleware, so a request that sends the header loads, saves and renews none, even beside a valid cookie, and sets no cookie. `authenticateApiKey`, on `/api` after the general limit, looks the key up and reads its owner as they are now, and gives the request a session object that is never stored, holding the owner's id and current role. Once the gate has placed a route outside the administration permissions, it sets that object's role to `USER` for the request; the MFA gate before it has seen the real one, and code that decides an administrator's power reads the role from the session, never the database. A key that does not exist or has expired answers 401 and is counted against the address by a failure limiter (20 in 15 minutes, then 429); only those count, and the 429 is checked only for a wrong key, so a correct key is never held back. Live connections take the session only; a key opens none.
+- **The route gate.** Express runs a matched route's handlers through `Route.prototype.dispatch`; `installApiKeyRouteGate` puts a check in front of it once per process, so it sees the route Express actually matched, never the address as asked. `createApp` notes each router it mounts with its path (`recordRouterMounts`), and `registerApiKeyRoutes` gives every route its full path, as written in the code. `routeAccess` (`services/apiKeyPermissions.ts`) places that path under one permission through `ROUTE_RULES`, the first match winning; `GET` and `HEAD` need Read, every other method Read and Write, unless the rule is marked read-only. A rule that places a route names its method and path; only an exclusion covers a prefix. A route no rule names, one the table never saw, one marked `EXCLUDED`, and any route reached with the header but no checked key, are refused with 403. Router-level middleware runs before the gate, so routers mount only guards there; `apiKeyRoutes.e2e.test.ts` checks that, that every rule and permission is used, that no catch-all places a route and no administration route needs more than Read, pins every route's permission and level or exclusion in `PLACEMENTS`, and sends a key with no permissions to every route.
+- **Never with a key.** Sign-in and the account's own credentials (`/api/auth/*`), setup, `/api/config` and `/health`, key management (`/api/api-keys/*`, which also refuses a key request itself, as a second lock), the admin routes that set or send someone's credentials or let them sign in, every backup route but the list, a backup's download, which holds every password hash and MFA secret, saving the settings, the test email, deleting orphaned files or an account, deleting a campaign with its `deletion-files` preview, the GM hand-over, every `/api/admin/game-systems` route and `POST /api/campaigns/import/game-system`, and the discards of kept sheet values. So the administration permissions are read only. `*` floors only the permissions marked `inEverything`, never an administration one, so a permission added later reaches existing keys only when marked. Inside routes a key may use, `assertSignedInSession` refuses a change to an email address, a role and the three permission flags; sending the stored value is no change.
+- **Managing keys.** `/api/api-keys` (`routes/apiKeys.ts`). A person manages only their own; someone else's key answers 404. Listing and revoking one's own need no API keys on the account. Making, regenerating and widening a key ask for the current password (`passwordCheckLimiter`), and each change writes an activity log line, never the key. An administrator may list every account's and revoke any, written to the activity log, but cannot change or replace another's, so nobody is handed a secret for someone else's account. A backup keeps the keys, and the restore's answer says to review them. The permissions offered come from the routes: the administration ones to administrators only, and Read and Write only where a route writes; a level not offered is refused, not lowered.
+
+### Sign-in through an OpenID Connect provider
+
+`routes/openid.ts` sends the browser to the provider and takes it back; `routes/adminSignIn.ts` holds the settings. Neither can be reached with an API key.
+
+- **Settings.** The `SignInSettings` row with any environment variable laid over it (`services/signInSettings.ts`). Kept apart from `SystemSettings`, whose whole row an API key with the Settings permission may read. A password always works while the provider's settings are incomplete. A provider address must be `http://` or `https://`, and in production `https://` unless its host is loopback, private or a name without a dot, the authorization endpoint unless loopback (`addressRefusal` in `utils/providerAddress.ts`, with `OPENED_BY`): the validator holds saved and pinned values to it, and `endpoints()` in `services/openid/provider.ts` refuses any that reach it anyway, discovered ones included. Autopopulate (`POST /api/admin/sign-in/discover`) has its own limiter, 20 in 15 minutes per administrator.
+- **The flow.** State, nonce and PKCE verifier travel in an encrypted cookie (`utils/sealed.ts`), so nothing is kept on the server and any replica can finish a sign-in. `services/openid/provider.ts` exchanges the code, sending the client secret by HTTP Basic unless the discovery document's `token_endpoint_auth_methods_supported` lists `client_secret_post` without `client_secret_basic` (`clientAuthMethod`; the document is asked for this even when every endpoint is set by hand, and an issuer URL that gives none is not asked again for ten minutes), and checks the ID token with `jose`; its signing keys are read again when needed.
+- **Accounts.** `services/openid/account.ts` finds an account by `User.oidcIssuer` and `User.oidcSubject`, links one by verified email (never an administrator's), or makes one for a verified address (or its owner connects it, `POST /api/auth/openid/connect`), and brings its role and permissions in step. `User.passwordHash` is null for an account only the provider signs in.
+- **Confirming a change.** `services/confirmIdentity.ts` is what every route that asks for the current password calls, except the password change, which answers 400 `No Password` to an account without one. For an account without one it takes a fresh sign-in at the provider, once, within five minutes.
+
 ### Role-Based Authorization
 
 Authorization is enforced at two levels, both by middleware named in the route declaration or mounted on its router:
 
-1. **Platform level** — `requireAdmin`, after `requireAuth`, which checks the role stored in the session. The admin routers mount the pair ahead of every route they hold (`router.use` in `routes/admin.ts`, and on `/orphaned-files` in `routes/adminStorage.ts`); the admin routes of `routes/users.ts` name both, and `GET /api/campaigns/admin/all` uses `adminOnly`, the same pair from `middleware/compose.ts`
+1. **Platform level** — `requireAdmin`, after `requireAuth`, which checks the role stored in the session. The admin routers mount the pair ahead of every route they hold (`router.use` in `routes/admin.ts`, on `/orphaned-files` in `routes/adminStorage.ts` and on `/game-systems` in `routes/adminGameSystems.ts`); the admin routes of `routes/users.ts` name both, and `GET /api/campaigns/admin/all` uses `adminOnly`, the same pair from `middleware/compose.ts`
 2. **Campaign level** — the guards composed in `middleware/compose.ts` (`campaignMember`, `campaignGM`). `loadCampaignMembership` reads the caller's `CampaignMembership` from the database for the `:campaignId` in the route's path, directly or through a router mounted with `mergeParams`, and never for a campaign id in the body; `requireGM` or `requireCampaignMember` then judges its role. The role comes from that row, never from the request
 
 ```typescript
@@ -887,9 +1002,9 @@ MFA uses the `otplib` library for TOTP secrets, setup links and verification. A 
 
 ### Administrators must use MFA
 
-An administrator cannot turn MFA off (`POST /api/auth/mfa/disable` answers 403), and one without it has seven days to set it up (`ADMIN_MFA_GRACE_MS` in `services/adminMfaPolicy.ts`). The seven days run from the latest of five moments: when the rule started on this instance, when the account was created, when it was made an administrator, when another administrator last reset its MFA, and when an invitation link set its password. All but the account's creation are read from the activity log, so the rule needs no column. The first time the rule is needed, a line is written there, and the earliest such line is its start, which gives an upgraded instance's administrators a full week. A promotion and a Reset MFA are logged with a mark that starts the account's week again, and so is an invitation link setting the password (`POST /api/auth/reset-password` with a link that lasts longer than a reset link, for an administrator with no `lastLoginAt`), since the invitation itself lasts a week.
+An administrator cannot turn MFA off (`POST /api/auth/mfa/disable` answers 403), and one without it has seven days to set it up (`ADMIN_MFA_GRACE_MS` in `services/adminMfaPolicy.ts`). The exception is an administrator the sign-in provider asks for the second factor instead (`providerAsksInstead`): the provider is ready, `skipTwoFactor` is on, and the account is connected to the provider and either has no password or password sign-in is off. Its `adminMfaDeadline` is null, so neither the banner nor the gate below applies. The seven days run from the latest of five moments: when the rule started on this instance, when the account was created, when it was made an administrator, when another administrator last reset its MFA, and when an invitation link set its password. All but the account's creation are read from the activity log, so the rule needs no column. The first time the rule is needed, a line is written there, and the earliest such line is its start, which gives an upgraded instance's administrators a full week. A promotion and a Reset MFA are logged with a mark that starts the account's week again, and so is an invitation link setting the password (`POST /api/auth/reset-password` with a link that lasts longer than a reset link, for an administrator with no `lastLoginAt`), since the invitation itself lasts a week.
 
-Until the deadline, the signed-in user the server returns carries `adminMfaDeadline`, which the pages show as a banner. After it, `middleware/adminMfa.ts`, mounted on `/api` after the password-change gate, answers every request 403 with `code: 'MFA_ENROLMENT_REQUIRED'`, except MFA setup and its verification, change password, sign-out, `/auth/me`, `/auth/ping`, `/auth/appearance` and `/config`; the API client then sends the browser to the MFA setup page. The gate reads the account once on each request a signed-in administrator makes, and ordinary users are not read. That read also refreshes the role the session holds: an administrator demoted while signed in loses the admin guards on their next request, and a session whose account is gone ends there. A database error lets the request through, so a passing fault cannot lock every administrator out. The live connection holds such an administrator to the same deadline (`pastAdminMfaDeadline`, shared with the gate): the socket handshake and every `authenticate` refuse them with `Unauthorized` and close the connection (`websocket/auth.ts`), and the page's check of its sign-in then meets the 403 and goes to the MFA setup page. A database error while the deadline is checked lets the connection through there too.
+Until the deadline, the signed-in user the server returns carries `adminMfaDeadline`, which the pages show as a banner; when it cannot be read, `clientUser` in `routes/auth.ts` leaves the field out, so a database error never fails a sign-in or `/auth/me`. After it, `middleware/adminMfa.ts`, mounted on `/api` after the password-change gate, answers every request 403 with `code: 'MFA_ENROLMENT_REQUIRED'`, except MFA setup and its verification, change password, sign-out, `/auth/me`, `/auth/ping`, `/auth/appearance` and `/config`; the API client then sends the browser to the MFA setup page. The gate reads the account once on each request a signed-in administrator makes, and ordinary users are not read. That read also refreshes the role the session holds: an administrator demoted while signed in loses the admin guards on their next request, and a session whose account is gone ends there. A database error lets the request through, so a passing fault cannot lock every administrator out. The live connection holds such an administrator to the same deadline (`pastAdminMfaDeadline`, shared with the gate): the socket handshake and every `authenticate` refuse them with `Unauthorized` and close the connection (`websocket/auth.ts`), and the page's check of its sign-in then meets the 403 and goes to the MFA setup page. A database error while the deadline is checked lets the connection through there too.
 
 ---
 
@@ -1279,11 +1394,40 @@ delete the pictures the new GM's maps use.
 
 ### Adding a Game System
 
-See [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the step-by-step guide.
+See [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the guide.
 
 ### How It Works
 
-Each game system is a set of coordinated files that must be kept in sync, wired in through `switch`/enum registration points (see [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for the exact list):
+Every question the app asks about a game system is answered by a registry: one entry for each system, and one for a character, template or campaign with no system. Code that needs to know something about a system asks its entry and compares no identifier itself. The registry has three layers:
+
+| Layer | Where | What it answers |
+|---|---|---|
+| The rules | `utils/rules/systemRules.ts`, the same file in both projects | What the server and the page must agree on: the sheet field that holds the character's name, the fields only the GM reads, where the sheet keeps hit points and how they change, the most hit points a sheet says its character has, whether it tracks hit dice, the scale of its stat blocks, and how initiative is settled for a character and for a creature. It also lists the systems (`BUILT_IN_SYSTEM_IDS`) |
+| The server's entries | `backend/src/game-systems/registry.ts` | What only the server has: the Zod schema a sheet is checked by, the starter templates, the conversion of sheets an older version stored, the move of fields from before 1.3.0, and what a sheet of the system looks like with no system recorded. Each entry carries its system's rules |
+| The browser's entries | `frontend/src/game-systems/`: `registry.ts`, one file for each system, `installedSystems.ts` for the installed packages the page holds, and five files that each hold one answer for every built-in system (`sheetRolls.ts`, `sheetPages.tsx`, `sheetWindows.tsx`, `creatureRolls.ts`, `statBlocks.tsx`); `sheetPages.tsx` and `sheetWindows.tsx` draw an installed package's sheet from its entry | What only the page has: labels, badge tint, credits, starting sheets, roll modes, conditions, the cone and diagonal rules, the creature model, and which sheet, rolls and stat block to draw. The page asks `systemRules` for the rules |
+
+**Asking.** `systemEntry(gameSystem)` in each registry and `systemRules(gameSystem)` take whatever a stored row or a payload holds and never throw. For `null`, `undefined` or a value CozyVTT does not know they answer as no system: a Flexible sheet's schema, no templates, no hit point rule and no initiative rule (the caller then rolls a flat d20), and on the page the creature editor and rolls of the system the entry names as `creatureSystem`, which is 5E. The entry of no system is written out like any other, so what the app does without a system is in one place. A value from before 1.7.0 is read as its new one first, by `legacy/gameSystemAliases.ts`, wherever a request, an archive or a file can still carry one; the registries are asked with a stored value or one already read this way. The frontend's `isKnownSystem` tells a system (a built-in one or an installed package the page holds) from a value it does not know where the page shows the latter as **Unsupported system**; `isBuiltInSystem` tells a built-in system where an answer is kept for each of those alone.
+
+**Files both projects hold.** The two projects share no package, so what both need is the same file in each, and a test in the backend suite compares the copies byte for byte:
+
+| File, in `backend/src/` and `frontend/src/` | Compared in |
+|---|---|
+| `utils/rules/systemRules.ts`, `fifthEdition.ts`, `fantasyD20.ts`, `horrorD100.ts`, `initiative.ts` | `backend/src/utils/rules/__tests__/fifthEdition.test.ts` |
+| `utils/rules/hitPoints.ts` | `backend/src/utils/rules/__tests__/hitPoints.test.ts` |
+| `utils/characterHp.ts` | `backend/src/utils/__tests__/characterHp.test.ts` |
+| `legacy/gameSystemAliases.ts`, `legacy/retiredGameSystem.ts` | `backend/src/__tests__/keepInStep.test.ts` |
+| `utils/formula.ts` (see [Formulas](#formulas)) | `backend/src/__tests__/keepInStep.test.ts` |
+| `utils/rules/packageSheet.ts` (see [Package sheets](#package-sheets)), with its tests as `utils/formula.ts` has them | `backend/src/__tests__/keepInStep.test.ts` |
+| `utils/rules/packageInitiative.ts`, how a package settles a character's initiative (`packageInitiative`), which the server's entry rolls by and the roll picker shows | `backend/src/__tests__/keepInStep.test.ts` |
+| `utils/rules/packageRetired.ts`, the shape of a package sheet's record of values no longer on the sheet (`retired`) and the reader of a stored one, which the server writes and filters and the page shows | `backend/src/__tests__/keepInStep.test.ts` |
+| `utils/rules/conditionNames.ts`, the name a condition is known by (`conditionKey`), which the package reader compares a package's conditions by and the page matches a condition to its badge and its listed spelling by | `backend/src/__tests__/keepInStep.test.ts` |
+| `utils/rules/packageDefinition.ts`, the type of a game system package. The build fails when a required key, a member of a union or the type of a value differs from what the schema of the package file parses (`validators/systemPackage/schema.ts`); `keepInStep.test.ts` compares the two key by key and catches the rest, such as an optional key only one of them has | `backend/src/__tests__/keepInStep.test.ts` |
+
+The list of systems is written in `BUILT_IN_SYSTEM_IDS`, which the backend's `GameSystem` is built from (`game-systems/index.ts`), and in the frontend's `GameSystem` enum; `keepInStep.test.ts` fails when the frontend's differs. In the database each system is a row of `InstalledGameSystem`, which a campaign, a character, a template and a creature name by its id in `gameSystem`, a foreign key that refuses the delete of a system in use. The rows of the built-in systems come from the migrations, held to the list by `installedGameSystemsMigration.test.ts`, and `ensureBuiltInSystems` (`services/builtInSystems.ts`) inserts any that is missing before the server listens. The table also has the columns an imported package's row will hold.
+
+**What keeps it so.** The entry types have no optional member, so a new answer added to one fails the build until every system and the entry of no system give it. `describe('a game system is named only by its registry')` in `backend/src/__tests__/keepInStep.test.ts` reads every source file of both projects and fails for one that writes a system's identifier outside its list of allowed files, each with its reason: the two `game-systems/` folders, `systemRules.ts`, the `legacy/` folders, a file named for the one system it belongs to, a system's sheet folder, the frontend's enum and its map of sheet types, and the bundled creatures. It also fails when anything on the server but the registry imports the conversion of older sheets (`legacy/sheetConversion.ts`).
+
+The files of one system, in each project (see [GAME_SYSTEMS.md](GAME_SYSTEMS.md) for what goes in each):
 
 ```
 Backend                              Frontend
@@ -1298,18 +1442,36 @@ utils/character-templates/            {System}CharacterSheet.tsx  ← the sheet
   {system}-templates.ts               (optionally split into a
   Named starting templates             …View / …Editor / components/ set)
 
-prisma/schema.prisma                constants/game-systems.ts
-  The GameSystem enum, which          Labels + the creation-dropdown options
-  game-systems/index.ts re-exports
+prisma/migrations/                  game-systems/registry.ts
+  The system's row in                 The system's entry: labels, tint,
+  InstalledGameSystem                 credits, starting sheets, roll modes,
+                                      conditions, cone rule and creature
+game-systems/registry.ts              model, which constants/game-systems.ts
+  The system's entry: its rules,      builds the labels and the
+  schema and templates                creation-dropdown options from
+
+utils/rules/systemRules.ts          game-systems/sheetRolls.ts,
+  The system's rules                  sheetPages.tsx, sheetWindows.tsx,
+                                      creatureRolls.ts, statBlocks.tsx
+                                      The system's rolls and sheets, and
+                                      its creatures' rolls and stat blocks
+
                                     types/gameSystem.ts
                                       The frontend's GameSystem enum
+
+                                    utils/rules/systemRules.ts
+                                      The system's rules, the same file
+                                      as the backend's
 ```
 
 Character data round-trips as JSON:
 
 ```
 User edits sheet → editor calls onSave(data, showToast?, tokenImageUrl?)
-→ CharacterEditorPage sends PUT /api/characters/:id { data, updatedAt }
+→ CharacterEditorPage sends PUT /api/characters/:id { data, updatedAt, gameSystem, systemChecksum }
+  (the system the sheet was drawn on and, for a package, the checksum of its definition)
+→ Backend refuses with 409 GAME_SYSTEM_CHANGED a sheet drawn on a package since
+  removed or with a version since replaced (drawnOn in services/gameSystemAccess)
 → Backend moves any pre-1.3.0 fields into the ones the sheet reads (utils/sheetFieldMigrations)
 → Backend validates data against the game-system Zod schema (mostly optional fields),
   or the Flexible layout when the character has no game system
@@ -1319,12 +1481,146 @@ User edits sheet → editor calls onSave(data, showToast?, tokenImageUrl?)
 → On a 409 the editor stays open: the host fetches the newest version, carries the
   user's changes onto it (utils/reapplyEdits, the difference between the version
   the editor opened and what it sent), shows them, and saves only on confirmation
-  (components/character/StaleSaveDialog)
+  (components/character/StaleSaveDialog); a newest version on another game system
+  is not carried onto, and the dialog says so
 → On load: GET /api/characters/:id returns character.data
-→ CharacterSheetRouter picks the sheet by character.gameSystem and hydrates it
+→ CharacterSheetRouter asks game-systems/sheetPages.tsx for the sheet of character.gameSystem and hydrates it
 ```
 
+### Formulas
+
+`utils/formula.ts` reads and works out formulas such as `floor((brawn - 10) / 2)`: a small language for writing a sheet's computed values as data, so that a value's rule can be stored and checked as text and is never code. `utils/rules/packageSheet.ts` reads a game system package's formulas with it (see [Package sheets](#package-sheets)). It treats every formula as written by a stranger.
+
+- **Two copies, no dependency.** The file is in `backend/src/utils/` and `frontend/src/utils/`, byte for byte, so the server and the page cannot read a formula differently. It imports nothing and uses no package: the whole language is the one file. Its tests are in each project's `utils/__tests__/formula.test.ts`, the frontend's being the backend's under one line importing Vitest. `keepInStep.test.ts` compares both pairs. It also reads the file's code for the usual ways text gets run or a member read by name (`eval`, `Function`, a regular expression, `Reflect`, the `in` operator, a timer, a square bracket anywhere but a short list of number indexes) and fails on one. That is a check of the text for slips, and no proof: an index under a listed name passes whatever it holds, so a change to the file is still read by a person.
+- **What a formula may hold.** Numbers; references (`brawn`, `hp.current`, `skills.climb.value`: a lower-case name, or two or three joined by dots); `+ - * / %`, brackets and a leading minus; `< <= > >= == !=`, which do not chain; `and`, `or`, `not`; and the functions `if`, `min`, `max`, `floor`, `ceil`, `round`, `abs`, `clamp` and `lookup(table, value)`. From loosest to tightest: `or`, `and`, `not`, a comparison, `+ -`, `* / %`, a leading minus. There is no text literal, no assignment, no reading a part off a value and no other call. A function's name is found with `Map.get` in a fixed table, and a reference is only ever handed, as text, to the caller's scope.
+- **Reading.** `parseFormula(source)` answers a `Formula` or a refusal: a fixed sentence and a position, never the text it refused. `FORMULA_LIMITS` caps a formula at 500 characters, 100 tokens and 20 levels of brackets, calls and leading signs, checked as the text is read, so the parser's recursion is bounded. The tree is kept inside the module and found by the `Formula` object itself; an object from anywhere else (a copy, parsed JSON) is not a formula and comes to null. The `Formula` type carries a mark only `parseFormula` gives, and `isFormula(value)` answers the same of any value.
+- **Working out.** `evaluateFormula(formula, scope)` asks the scope for each reference (`scope.value`) and each lookup (`scope.lookup`) and answers a number, a boolean, a text or null. It never throws and always ends: a division or remainder by zero, a number too large, a missing value, a value of the wrong kind and a scope that throws all give null. Text comes only from the scope, passes through `if`, and gives null in any arithmetic or comparison. A condition is a boolean or a number, where any but zero is true. `if` works out only the branch it takes. A true side settles `or` and a false side settles `and`, even beside a value that is missing; the left side is worked out first, and the right only when the left does not settle it.
+- **Order.** `formulaReferences(formula)` lists the fields and lookup tables a formula reads. `orderFormulas(formulas)` takes formulas keyed by the reference their answer is read by (`brawn_mod`, `hp.maximum`) and gives the order to work them out in, each after what it reads, or names a cycle. A formula reads another only where one of its references is that key, whole. It uses a queue and no recursion, in time that grows with the number of formulas and references. It never throws: what is not a `Map` counts as an empty one.
+- **What the caller checks with.** `FORMULA_WORDS` lists `and`, `or` and `not`: written alone each is a sign, so nothing a formula is to read can be named one. `formulaMayBeText(formula, sources)` answers whether a formula may come to a text, given which of its references and lookup tables may: text passes through a reference, a lookup and the branches of `if`, and nowhere else. It never throws, and an answer from `sources` that throws counts as text. `formulaMayBeNumber(formula, sources)` answers whether it may come to a number: a comparison, `and`, `or` and `not` come to true or false only, and so does a reference or lookup the sources say holds no number, or an `if` whose two branches can come to none. An answer that throws counts as a number.
+
+### Package sheets
+
+`utils/rules/packageSheet.ts` reads the formulas of a game system package (its type is `utils/rules/packageDefinition.ts`) and works out what they come to over a character's sheet. Both files are the same in both projects and import nothing but each other and `utils/formula.ts`, so the server and the page work a sheet out alike.
+
+- **Building.** `buildPackageSheet(definition)` answers a `PackageSheet` or the issues that refuse the package's formulas, each a place in the package and a fixed sentence that repeats nothing of the package but an id, at most 50 of them and never fewer than one for a refused package, whatever limit it is handed. It refuses: a formula `parseFormula` refuses, with that reason and the character it stopped at; a reference that names nothing a formula can read; a lookup the package does not have; a section, field, column, fixed row or lookup with the id `and`, `or` or `not`; formulas that read each other in a circle, which it names; a formula outside a GM-only part that reads a GM-only part, which also covers reading one through a computed field, since that field would have to be GM-only itself; and a roll's target or a resource's maximum that can come to text, or can only come to true or false. `mayBeText` and `mayBeNumber` say the same of each computed field, for the package reader's placeholders and initiative field. With `stored: true`, which the server's `readStoredPackage` and `packageEntry` and the page's store of installed packages pass, it refuses none of the rules added after packages could be installed (a formula of only true or false where a number is needed, a maximum reading its own resource's current value): a rule added later applies to imports and updates only. It never throws.
+- **What a reference reads.** A `number` or `boolean` field, or a `computed` field, by its id; a part of a resource as `<id>.current`, `<id>.maximum` or `<id>.temporary`, the temporary points only when the resource has them (`packageResourceReads`, which the package reader's check of dice placeholders asks too) and the maximum however it is given: the package's number, what its formula comes to, or the one the sheet stores; a number or boolean cell of a table with fixed rows as `<table>.<row>.<column>`; and, in a row roll's target, a number or boolean column of the row being rolled, by the column's id. Text, a select, a list, a whole resource and a whole table are refused. A placeholder names less than a formula: a number or computed field, a part of a resource or a number column of its row, as the reader's check allows, and a test holds the reader and the sheet to the same answer for each.
+- **Order.** Formulas are keyed by the reference others read them by: a computed field's id, and `<id>.maximum` for a maximum given by a formula. `order` lists those keys, each after what it reads. A roll's target is read by nothing and is worked out last.
+- **Working out.** `over(data)` works a sheet out once and answers any number of questions about it afterwards, which is what code asking several (a roll's placeholders and its target) uses; the methods below that take `data` are each `over(data)` and one question. `compute(data)` gives every keyed value. `rollTarget(part, data, row?)` gives the number a field's roll, or a table row's roll, is held against, and `placeholder(reference, data, row?)` the whole number a placeholder in a roll's dice stands for, a fraction rounded down; each is null where there is no number. `value(reference, data, row?)` gives whatever a formula naming the reference would read, and `maximum(resource, data)` a resource's maximum however it is given: the package's number, what its formula comes to, or the one the sheet stores when the package gives none (`packageResourceStores` says which parts of a resource a sheet stores). A stored value is read only when it is of the kind its field holds and within the field's bounds (`packageNumberBounds`, `packageNumberFits`, and whole numbers from 0 up for the parts of a resource, a maximum a formula gives being rounded down to one), and is null otherwise. A lookup gives the result of the first row that holds the number.
+- **Names from a stranger.** The parts of the package are put into `Map`s as it is read, and each object of a sheet is read through a `Map` made from its own keys (`Object.entries`), once per object. What each reference of the package's own formulas reads is found once and kept; a reference asked for afterwards that the package does not name is worked out each time and kept nowhere, so the sheet's memory is bounded by the package. No name from a package or a sheet indexes an object, so `hp.constructor` or a sheet key named `__proto__` reads nothing, and a value an object inherits is not a value of the sheet.
+- **Nothing parsed is stored.** A `Formula` lives only inside the built `PackageSheet`. The package keeps each formula as the text its file gave, and it is read again whenever a sheet is built.
+- **Cost.** A package of the largest size the format allows (1,000 fields, 2,000 formulas of 97 tokens, a chain of 952 computed fields, 50 lookups of 200 rows read to their last row) builds in about 40 ms and works a sheet out in about 6 ms; the tests hold these to 500 ms, and to 250 ms for a sheet worked out four times.
+
 ---
+
+### Game system packages
+
+A game system package is one JSON file that describes a game system as data ([GAME_SYSTEM_PACKAGES.md](GAME_SYSTEM_PACKAGES.md) is the authors' guide). A platform administrator imports one through the routes under `/api/admin/game-systems` (see [Installed packages](#installed-packages) below), which store it as a row of `InstalledGameSystem`, and the server loads every stored package into its registry (see [The registry at run time](#the-registry-at-run-time) below), so a campaign, a character and a character template can be on a package's system. The page draws a package's sheet from its definition (see [The registry in the browser](#the-registry-in-the-browser) below). Every file goes through the reader, in `backend/src/validators/systemPackage/`, which turns a file's bytes into a package or the reasons it is refused.
+
+`readSystemPackage(bytes)` treats the file as hostile whoever uploads it and never throws. Its stages run in this order, each only on what the one before let through:
+
+| Stage | Where | What it holds the file to |
+|---|---|---|
+| Size, encoding, nesting, a first count | `read.ts`, `utils/jsonDepth.ts` | 1 MB, UTF-8, 32 levels, and no more commas than 200,000 values need, all before anything parses it |
+| Keys written twice | `read.ts`, `utils/jsonRepeatedKeys.ts` | No object writes a key twice. Looked for in the text, since `JSON.parse` keeps the last value and drops the rest; a key is compared as it is read, escapes decoded |
+| Parsing and an exact count | `read.ts` | Readable JSON, one object, 200,000 values, no list or object larger than any the format has |
+| Keys and text no package may hold | `read.ts` | No key named `__proto__`, `constructor` or `prototype`, and none that holds a backslash; no control or invisible format characters; no number too large to read |
+| The format | `shape.ts`, `schema.ts` | The strict Zod schema, checked a part at a time so a file of many wrong values cannot make Zod build an issue for each |
+| What one part says of another | `check.ts` | Ids used once, the name field a text field, hit points a resource, every dice text one the dice roller takes with 0 for each placeholder, nothing the table reads being for the GM only; the same of the package's creatures, as a sheet of their own |
+| Formulas | `formulas.ts`, `utils/rules/packageSheet.ts`, `utils/rules/packageCreatures.ts` | Every formula read by the formula language and held to what it may name (see [Package sheets](#package-sheets)), the creatures' over their own parts alone, and no placeholder or initiative field naming a computed field that can come to text or only to true or false |
+| Starting sheets | `presets.ts`, `game-systems/packageSchema.ts` | Each preset holds only what a sheet of the package stores: it passes the sheet's schema and loses nothing to it, checked a key and a row at a time |
+
+A refusal lists at most 50 issues, each a path and a fixed sentence (`issues.ts`): a reason repeats nothing of the file but an id, and a key of the file's own is written into a path in quotes, in a few safe characters and cut short. An accepted file answers with the package, its canonical text (`canonical.ts`: keys sorted, no white space) and the SHA-256 of that text. The package holds each formula as the text the file gave; the formula stage reads them to prove they can be read and keeps nothing.
+
+#### The hostile file: each defence and its test
+
+Whoever uploads a package, its author is a stranger. This is every defence against the file, with the test file that holds it, so a change to one can be checked against the other. Paths are under `backend/src/`. A test (`validators/systemPackage/__tests__/defences.test.ts`) fails when a file named here does not exist, or when a test file of the reader is not named.
+
+| Defence | Where | Held by |
+|---|---|---|
+| Only a platform administrator, with two-factor authentication within its deadline, reaches a route; a refused caller's file is never read | `routes/adminGameSystems.ts`, `middleware/auth.ts` | `routes/__tests__/adminGameSystems.e2e.test.ts` |
+| The upload stops at 1 MB, is held in memory and never written to disk; a larger body is not handed to the reader | `routes/adminGameSystems.ts` (multer) | `routes/__tests__/adminGameSystems.e2e.test.ts` |
+| One file per administrator is read at a time, a stalled upload included; a form holding the null character and a request from another site are refused | `utils/oneAtATime.ts`, `middleware/nulCharacter.ts` | `utils/__tests__/oneAtATime.test.ts`, `routes/__tests__/adminGameSystems.e2e.test.ts` |
+| Size, UTF-8, 32 levels of nesting and a first count of values, all on the bytes and text before anything parses them | `validators/systemPackage/read.ts`, `utils/jsonDepth.ts` | `utils/__tests__/jsonDepth.test.ts`, `validators/systemPackage/__tests__/read.test.ts` |
+| A key written twice in one object is refused, found in the text in one pass with no recursion, holding at most 32 levels of twice 1,100 keys | `utils/jsonRepeatedKeys.ts` | `utils/__tests__/jsonRepeatedKeys.test.ts` (against what a generator wrote and against `JSON.parse`), `validators/systemPackage/__tests__/read.test.ts` |
+| 200,000 values, no list over 1,000 entries, no object over 1,100 keys, counted with a list of its own before any stage that costs by the value | `validators/systemPackage/read.ts` | `validators/systemPackage/__tests__/read.test.ts` ("a file built to exhaust the reader": each refused within 1 s and 28 MB) |
+| No key named `__proto__`, `constructor` or `prototype`, none holding a backslash, no control or invisible format characters, no half surrogate pair, no number read as infinite | `validators/systemPackage/read.ts` | `validators/systemPackage/__tests__/read.test.ts`, with the refused files in `validators/systemPackage/__fixtures__/refused/cases.ts` |
+| The strict format, a part at a time, so a file of many wrong values makes at most 50 issues; the whole schema then agrees | `validators/systemPackage/shape.ts`, `schema.ts` | `validators/systemPackage/__tests__/read.test.ts` (the part-wise and whole checks compared over the refused files and 3,000 changed ones) |
+| Ids: a package id is not a built-in system's value in any spelling, nor a word the app reads otherwise, nor `constructor` or `prototype`; no part takes an id the sheet or an object keeps | `validators/systemPackage/schema.ts`, `check.ts` | `validators/systemPackage/__tests__/read.test.ts`, `validators/systemPackage/__tests__/guide.test.ts` |
+| A refusal is at most 50 issues, each a path and a fixed sentence: nothing of the file reaches a reason but an id, and a key of the file's own is quoted, reduced to a few safe characters and cut. Two things of the file are shown, to the administrator who sent it and never logged: up to 40 characters around the first mistake of a text that is not JSON, found by a scanner that reads the text once with no recursion, and the titles and ids of the sections and parts an issue is in (its `place`), each only where a label may hold it; in both, any character a person cannot see is a question mark | `validators/systemPackage/issues.ts`, `reasons.ts`, `places.ts`, `utils/jsonSyntax.ts`, `utils/unseenText.ts` | `validators/systemPackage/__tests__/read.test.ts` (every reason held to printable text and a length, over random bytes, random JSON and the refused files), `validators/systemPackage/__tests__/places.test.ts`, `utils/__tests__/jsonSyntax.test.ts` |
+| The reader never throws, whatever it is handed | `validators/systemPackage/read.ts` | `validators/systemPackage/__tests__/read.test.ts`, `validators/systemPackage/__tests__/readStored.test.ts` |
+| Formulas are read by one closed grammar with limits on length, tokens and depth, name only parts of the sheet, and are never evaluated as code | `utils/formula.ts`, `validators/systemPackage/formulas.ts`, `utils/rules/packageSheet.ts` | `utils/__tests__/formula.test.ts`, `validators/systemPackage/__tests__/formulas.test.ts`, `utils/__tests__/packageSheet.test.ts` |
+| Dice texts are the dice roller's own grammar and limits, with placeholders that name numbers of the sheet | `validators/systemPackage/check.ts`, `parts.ts`, `utils/dice-parser.ts` | `validators/systemPackage/__tests__/read.test.ts` |
+| A package's creatures are a small sheet of their own: group and table sections only, no long text, resource or part for the GM only, at most 20 sections, 200 fields, 10 columns and 100 fixed rows a table, their formulas and dice naming only their own parts and the package's lookups, their formulas and options counted with the sheet's | `validators/systemPackage/schema.ts`, `check.ts`, `parts.ts`, `formulas.ts`, `utils/rules/packageCreatures.ts` | `validators/systemPackage/__tests__/read.test.ts` (with the refused files in `validators/systemPackage/__fixtures__/refused/cases.ts` and the largest creatures within the bound below), `utils/__tests__/packageCreatures.test.ts` |
+| Starting sheets hold only what a sheet of the package stores, checked a key and a row at a time | `validators/systemPackage/presets.ts` | `validators/systemPackage/__tests__/presets.test.ts` |
+| One canonical text and checksum for one package, whatever its key order, spacing or way of writing a number; a checksum is worked out from the package, never taken from a caller | `validators/systemPackage/canonical.ts` | `validators/systemPackage/__tests__/canonical.test.ts` |
+| The sheet's schema, the schema of a creature's values and the registry entry look nothing up on a plain object by a key of the file's; the largest package and the largest creatures build within a bound | `game-systems/packageSchema.ts`, `game-systems/packageEntry.ts` | `game-systems/__tests__/packageSchema.test.ts`, `game-systems/__tests__/packageEntry.test.ts` |
+| The largest legal file costs a bounded time and memory: read within 4 s and 128 MB, and previewed, imported and updated within 10 s and 200 MB a request (about 0.4 s and 1.2 s on a developer's machine) | the reader and `services/installedGameSystems.ts` | `validators/systemPackage/__tests__/read.test.ts` ("a file as large as a package can be"), `routes/__tests__/adminGameSystems.e2e.test.ts` |
+| A stored row is read again by every stage that reads a parsed value before it is compared, and a row written by hand is listed with each value held to its type and length; a definition never leaves through the list | `validators/systemPackage/read.ts` (`readStoredPackage`), `services/installedGameSystems.ts` | `validators/systemPackage/__tests__/readStored.test.ts`, `routes/__tests__/adminGameSystems.e2e.test.ts` |
+| An update or a restore moves each value a stored sheet holds that the new version has no place for into the sheet's `retired` record, in the same transaction for every sheet on the system, and brings back those it gives a place again; nothing else of a sheet changes, and one sheet that cannot be written leaves everything as it was. A value of a part only the GM read reaches nobody else, a part the new version opens to everyone included: each character's value of it moves to the record as the GM's. Every creature template, token template and token labelled with the system keeps the values the new version takes and has the rest written into its notes, in the same transaction and time, nothing dropped, and a stat block saved meanwhile is held to the package or brought by the change | `game-systems/retiredValues.ts`, `services/retiredSheetValues.ts`, `game-systems/creatureValues.ts`, `services/storedCreatureValues.ts`, `services/statBlockWalk.ts`, `services/statBlockInCampaign.ts`, `game-systems/packageChanges.ts`, `services/installedGameSystems.ts`, `utils/gmNotes.ts` | `game-systems/__tests__/retiredValues.test.ts`, `game-systems/__tests__/creatureValues.test.ts`, `routes/__tests__/packageUpdateRetired.e2e.test.ts`, `routes/__tests__/packageUpdateManySheets.e2e.test.ts`, `routes/__tests__/packageUpdateCreatures.e2e.test.ts`, `routes/__tests__/statBlockSaveGuard.e2e.test.ts`, `routes/__tests__/packageUpdateManyCreatures.e2e.test.ts`, `game-systems/__tests__/packageChanges.test.ts`, `routes/__tests__/adminGameSystems.e2e.test.ts` |
+| A refused file leaves only the paths of its issues in the server log, and nothing in the activity log | `routes/adminGameSystems.ts` | `routes/__tests__/adminGameSystems.e2e.test.ts` |
+| What the authors' guide says of the format is what the reader does | `docs/GAME_SYSTEM_PACKAGES.md` | `validators/systemPackage/__tests__/guide.test.ts` |
+
+Two things the list leans on. `JSON.parse` in some Node versions (seen in 24, and in 26 up to 26.11 at least; 26.13 reads them right) can read a key written with an escape as an earlier object's key in the same place, when that earlier key holds a backslash. CozyVTT runs on any Node 26, and a production image built earlier holds an earlier one, so the reader below keeps every supported version safe. JSON text from outside is read by `parseJsonExactly` (`utils/jsonExact.ts`), which hands `JSON.parse` a text with no escaped key and puts each key back as it is written: a package, a request body (`middleware/bodyParsers.ts`, only one holding a backslash is read again), a campaign archive's data files and a Universal VTT file. The live table's messages are read by the socket library's own parser; a sender can come out there only with a key they could have written plainly, and the web client writes no escaped key. The walk for repeated keys reads the text itself. And a check that gets stricter can refuse a package already installed: a stored row the reader no longer accepts cannot be compared, so it is replaced only while no sheet is on it.
+
+**The sheet's schema.** `game-systems/packageSchema.ts` builds the Zod schema a package character's sheet is checked by, as a built-in system has a hand-written one. A sheet is one flat object keyed by the ids of the package's parts, beside the keys every sheet carries (`SHEET_CHROME` in `validators/game-systems/sheetChrome.ts`: `themeColor` and `playerName`). Every key is optional and a key with no place is dropped, a computed field's among them. What each part stores is in [GAME_SYSTEMS.md](GAME_SYSTEMS.md#game-systems-from-a-package). Every limit is one the other sheets have (`sheetLimits.ts`), and a number is stored exactly when a formula would read it, since the schema and `packageSheet.ts` take a field's bounds from the same function. Option ids and row ids are held in `Set`s, never as the keys of an object that is indexed. `buildSheetSchema(definition)` keeps the last 32 schemas by the checksum of the package's canonical text, which it works out from the package itself and remembers for that object (`definitionChecksum` in `canonical.ts`), so no caller can name another package's checksum; `sheetSchemaOf(definition)` builds one without keeping it, and also gives the schema of each key and of one row, which is how the reader checks presets. The largest package 1 MB holds (1,000 fields, 95 tables of 50 columns) builds its schema in about 30 ms, and a full sheet of it, about 900 kB, is checked in 30 to 80 ms; the tests hold these to 500 ms and 1 s.
+
+**The entry.** `game-systems/packageEntry.ts` builds a package's registry entry, the third kind of `SystemEntry` (`kind: 'package'`) beside a built-in system's and no system's: its rules read from the package (hit points and initiative held to whole numbers, as the built-in sheets hold theirs), the schema above, its presets as starting sheets, and the package's formulas read into a `PackageSheet` that lives only in the entry. A package with a `creatures` block also has its creatures in the entry (`creatures`): the creature as a package of its own and its formulas read, by `utils/rules/packageCreatures.ts` (the same file in both projects, which the page's entry reads too), and the schema of the values a stat block keeps for one, built by `packageSchema.ts` (`buildCreatureValuesSchema`) and kept by the package's checksum as the sheet's schema is. A package without the block has none, and its other answers and its checksum are what they were. [GAME_SYSTEMS.md](GAME_SYSTEMS.md#a-packages-registry-entry) lists where each answer comes from. `systemEntry` answers with it for the id of a package the registry holds.
+
+#### Installed packages
+
+`routes/adminGameSystems.ts` holds the administrator's nine routes and `services/installedGameSystems.ts` what each decides. The upload is one multipart file taken by multer's memory storage with the package's 1 MB as its `fileSize`, so a larger body stops being read at the limit and nothing is written to disk; a file over the limit is answered with the reader's own size issue. `readPackageFile` runs the reader and then builds the registry entry (`packageEntry`), so whatever is stored is a package the registry can hold. One file per administrator is read at a time (`oneAtATime`).
+
+A row holds the definition the reader gave (`definition`), the checksum of its canonical text, and the name and version; an update moves the replaced definition to `previousDefinition`. The list never selects a definition: the authors, licence name and description are read from it inside the database (`definition->'authors'` and so on). A row may have been written by hand, so the query holds each to its JSON type and the format's limits (20 authors, 200 characters for an author and a licence name, 1,000 for a description) and nothing larger leaves the database; a value of another type is answered as none, and the row's own name, version and checksum are cut to their lengths.
+
+**What an update changes.** `game-systems/packageChanges.ts` compares two packages part by part, by id, and reports the parts added, the parts removed and the parts whose stored shape differs, each with the label the sheet shows for it and the title of its group (the new version's, but for a part taken away, which has the installed one's), and each choice, column and row a change names as `{ id, label }`, so that the page words the preview by labels and shows no id or type name of the format, where "stored shape" is what `packageSchema.ts` makes of the part: another type, a number with narrower bounds or one that must now be whole, choices taken from a select, columns or fixed rows taken from a table, a table changing between fixed and free rows, a resource that stores its maximum or temporary points where it did not or no longer does, a list losing its ticks, a text becoming the name. A computed field stores nothing, so one taken away is listed with `stored: false`. `packageChanges.test.ts` holds each kind to the two schemas: a sheet the old package stores as it is, which the new one would drop from or refuse, must be reported. The report errs towards naming a change (a text made a long text is one). The report is what the administrator reads; what happens to each sheet is decided by `retireForDefinition` (`game-systems/retiredValues.ts`) from the two definitions and the sheet itself. `updateGameSystem`, and `restoreGameSystem` with the row's `previousDefinition`, go through `replaceDefinition`: under the row's lock it reads the installed definition, and `retireStoredSheets` (`services/retiredSheetValues.ts`) reads every character and character template on the system twenty at a time by id (each can be a 1 MB sheet with a record of as much), each under its own lock (`FOR UPDATE`), runs it through `retireForDefinition`, and writes each sheet that changes, which moves its `updatedAt` on so that a page that loaded it before is answered `409` when it saves. A value the new version has no place for moves to the sheet's `retired` record and one the record keeps that fits again comes back ([GAME_SYSTEMS.md](GAME_SYSTEMS.md#what-a-package-characters-sheet-stores)); the counts come back as `retiredValues`, which the preview works out by the same run without writing. A sheet whose record would pass 1 MB is counted, the first 20 named with a character's owner (`overLimitSheets`), and the transaction is undone (`RetiredFull`) and the update refused. One that cannot be written fails the whole transaction. The transaction is given 40 seconds after up to 5 seconds' wait for a connection (`REPLACING_TRANSACTION`), ending 15 seconds inside the 60 the bundled nginx waits for an answer under `/api/` (`BUNDLED_PROXY_ANSWER_MS`, held to `nginx/locations.conf` by `keepInStep.test.ts`), so the page is answered and never shows a proxy error while the change commits; the page leaves these requests to the proxy (`timeout: 0`). 5,000 characters take about 5.5 s, about 1.2 ms each, so some 30,000 fit. One ended for running past it is answered as such (`timedOut`), with nothing kept. A save of a package sheet is written under the row's lock and checks the row's checksum (`holdToLoadedPackage`), so nothing checked by the replaced definition is stored after the update. A part that stops being for the GM only refuses nothing: `retireForDefinition` moves each character's value of it whole to the record, marked `gmOnly`, though it fits, so the opened part starts empty and what a GM wrote there is sent to the GM alone (`sheetWithoutGmOnlyRetired`) and comes back only to a part that is the GM's again. A template keeps its value, since a template saves no GM-only part. A part that becomes the GM's alone keeps its values. The only refusal left is a record past its limit. A restore keeps the definition it replaces as the previous one, so a second restore goes forward again. The parts of a creature (`creatures`, read as a sheet of its own by `creatureSheetDefinition`) are compared the same way into the report's `creatures`. Where the update removes or changes one (`changesStoredCreatures`), or the installed definition cannot be read, `moveStoredCreatureValues` (`services/storedCreatureValues.ts`) walks every stat block labelled with the system after the sheets, in the same transaction and on the same deadline and pace, by the walk a removal takes too (`walkStatBlocks`, `services/statBlockWalk.ts`): creature templates whose row or stat block names it and token templates, 200 at a time by id, each batch read in the statement that locks it (`FOR UPDATE`), and tokens on any map (an archive keeps them in campaigns on other systems), read only from the maps a JSONB containment test finds holding one, in two steps so a map's advisory lock, which is held to the commit, is held through the writing alone: each map's tokens are read and brought with no lock, then each map is locked and written where a digest of its tokens (`md5`) shows nothing wrote them meanwhile, or read and brought again under the lock. What it holds at once is bounded by the maps' sizes (`mapSteps`, `MAP_LIMITS`), a map past a share of it brought by itself under its lock; maps are locked in id order, and one found later below a map held is tried without waiting, the change ending as busy rather than waiting in a ring with a two-map move (`MapNotTaken`). A write of the live table to the first map locked waits about 0.45 s behind an update of 5,000 tokens on 50 maps (0.8 s when the maps were brought under their locks). Writing, the walk then goes over the tables again for any row or map it has not seen, until a pass finds none, so a row or a token written by something that does not hold to the package while it ran is brought too. `creatureForVersion` (`game-systems/creatureValues.ts`, the split an archive import uses too) keeps the `values` the new version takes, checks them against the new version's values schema (a stat block it would not take as kept undoes the whole change), and writes the rest after the stat block's notes, under a line naming both versions and the day (`valuesMovedLine`), and into further traits numbered on from any an earlier change wrote (`statBlockWithText`), under the replaced version's labels, a row's cell after the text the row is known by, and any piece those labels cannot name by its stored key; the label and `hpMax` stay, and a stat block cut past its 64 KB is counted. The walk counts the carriers (`creatures`, `tokenTemplates`, `creatureTokens`) and what moved (`creatureValues`); an update that leaves the creatures alone walks nothing and answers null counts. 5,000 tokens on 50 maps take about 1 s to update and 0.5 s to preview (`packageUpdateManyCreatures.e2e.test.ts`). A restore runs the same walk back, and takes nothing out of the notes. A write of a stat block labelled with its campaign's package holds to the package as a sheet's save does (`holdToPackage`, `services/statBlockInCampaign.ts`): in its transaction, before any map's lock (`withMapsLocked` runs it first), it takes the package row's share lock, which the change holding the row waits for and the other way about, so the two always take the row before a map and never wait on each other, and a save waiting for the row holds back none of the live table's writes to the map; and it is refused `409 GAME_SYSTEM_CHANGED` where the row is no longer the one the request was checked against. A save names the checksum of the definition its editor drew the stat block with (`systemChecksum`) and the fingerprint of the stat block as the editor took it (`drawnFrom`, `utils/rules/statBlockFingerprint.ts`, the same file in both projects), and is refused where the checksum is not the package's now. Whatever it names, it is refused where it would lose a value: one the package has no part for, or, over a stored stat block and unless it was drawn from that stat block as stored now, one it holds and the save leaves out, the lines an update wrote after its notes, or a "Values (part N)" trait (`refuseDrawnEarlier` as the request comes in, `refuseLosing` on the row as read once the package is held). That catches a page holding the new definition and still the table's copy from before the update, and lets a GM take out what an update wrote once they have copied it back. The editors then read the stat block again and list what the GM had changed (`components/campaign/npc-stat-blocks/statBlockReload.tsx`). A duplicate and a copy to another campaign read their source again holding the package, and a move between maps takes the share lock of each package its tokens' stat blocks name before the maps. A write takes the row with `NOWAIT` after its map's turn; where a change holds it, the transaction is undone and the write tried again from outside (`untilPackageFree`), so a write waiting for a package holds no connection and no map's turn. A write waits a few seconds at most for the row (`PACKAGE_ROW_WAIT_MS`), and its transaction is given room for three such waits in a row (`GUARDED_TRANSACTION_MS`, which `keepInStep.test.ts` holds to that); a wait that runs out, and a deadlock, which this order leaves no way to, are answered as the change being busy, by the helper the change answers it by (`lockWaitRanOut`, `utils/errors.ts`, and `GAME_SYSTEM_BUSY`). The pages answer a refusal of a stat block placed or copied from what they read before the update by reading the list or the map again (`readAgainAfterUpdate`). `gameSystem.changed` goes to each campaign on the package and to each other campaign whose creature, token template or map the walk wrote. The file already installed is recognised by its checksum, before the stored definition is looked at. Otherwise the installed definition is read again with `readStoredPackage` (`read.ts`), the reader's entry for a package that is already parsed: every stage but those about a file's bytes and text, since a package's text written out again can be longer than its file was (`1e8` becomes `100000000`), with the nesting and the count of values held on the value instead. One the reader no longer accepts cannot be compared, and the update goes ahead from nothing (`before: null`): each value the new version has no place for moves under its stored key, as the GM's unless the stored definition proves its part open ([GAME_SYSTEMS.md](GAME_SYSTEMS.md#how-installed-packages-are-loaded)).
+
+**Locks.** An update, an enable or disable and a removal each take the row's lock at the start of their transaction (`lockSystem`), and count and write inside it. A row that starts to name the system takes a key-share lock on the same row for its foreign key, which waits for that lock, so no character can appear between the count and the write, and two updates cannot both keep the same previous definition. The other way about, an open transaction that has made such a row holds the lock off, and a campaign's import may hold one for minutes: `lockSystem` asks with `FOR UPDATE SKIP LOCKED`, which never waits and raises no error, every 100 ms for 3 seconds, and then the route answers 409 and says to try again. A transaction the database client ends for running past its 33 seconds (Prisma's `P2028`, raised at its next query or at commit, with everything rolled back) is answered the same way (`changeHoldingLock`); an update's, a restore's and a removal's have their own time and answer (above). Those three also start with `SET LOCAL lock_timeout` (`REPLACING_LOCK_WAIT_MS`, 5 seconds): Prisma ends a transaction past its time only at its next statement, so a statement still waiting on a character's row lock or a map's advisory lock would otherwise carry the request past the proxy. A wait that runs out (SQLSTATE `55P03`) rolls back and answers `busy`, as a lock `lockSystem` could not take does. Every walk over a package's sheets and creatures, the previews' included (`readingAsOfNow`), calls `services/walkPace.ts` before each row: it gives the thread back with `setImmediate`, so players' requests are answered during a long walk, and stops the walk at its transaction's end (`WalkTimedOut`, answered as the timeout). A timed-out answer names the ten accounts holding the most on the package by stored size (`heaviestAccountsOn`: one aggregate query in a transaction of its own, its statement ended at 2 seconds); `keepInStep.test.ts` holds the slowest path (a file read and checked, the connection wait, the transaction's time and one lock wait) inside the proxy's 60 seconds with 2 to spare. An id that is not installed and a system CozyVTT ships are answered by a plain read before any of this (`installedPackage` in the router, ahead of the upload, and again in the service), so the row of a built-in system is never locked and nothing made on one waits for these routes. Of two imports of one id, the primary key lets one through and the other answers 409. A write that names a system whose row is gone is refused by the foreign key, which each route that writes a system a request names answers as 400 (`game-systems/unknownSystem.ts`). The one exception is the SRD creature import (`POST /api/campaigns/:campaignId/creatures/seed`): it writes a built-in system the caller did not choose, so a missing row there is the server's fault and stays a 500.
+
+**Removing a package something is on.** `removeGameSystem` removes a package nothing is on as soon as it holds the lock. When anything is on it (a campaign, a character, a template, a creature template by its row or its stat block's label, a token template or a token labelled with it: `somethingOn`), it answers what is on it and changes nothing, unless the administrator sent the package's id as `confirmId`. Then `services/gameSystemRemoval.ts` converts everything in the same transaction, given the time an update is given (`REPLACING_TRANSACTION`: 40 seconds after up to 5 seconds' wait for a connection, inside the bundled nginx's 60 for `/api/`, which `keepInStep.test.ts` holds to `nginx/locations.conf`), and the row is deleted last. It walks characters and character templates in batches of 20 by id (a sheet can be 1 MB), creature templates and token templates in batches of 200, each batch read once `SELECT … FOR UPDATE` holds its rows, and the maps whose tokens hold a labelled stat block (the same containment test as above) under each map's advisory lock, the one every write to a map's tokens takes. A sheet becomes a Flexible sheet with the `converted` record (`sheetToFlexible` in `game-systems/packageConversion.ts`, [GAME_SYSTEMS.md](GAME_SYSTEMS.md#when-a-package-is-removed)); the GM-only parts of a character in a campaign become personal notes of the campaign's GM (the GM seated first, or the owner where no one holds the seat), written with `createMany` per character, and are never written to the sheet; a sheet that does not fit is tried again with its choices written as ids and one legend; what a Flexible sheet still cannot hold goes, whole, to another note of that GM, or for a character in no campaign or a template onto further Flexible characters or templates of the same owner (`furtherSheets`), each sheet's notes and further sheets written before the next sheet is converted, so no sheet holds a removal back; a labelled stat block loses its label and values, written into its notes and past them into further traits (`statBlockWithText`), cut only past the stat block's 50 traits or 64 KB. A save of a sheet that read the row before the conversion waits for its lock and is then refused, since it writes only while the row is still on the system it checked against. Any failure or a timeout rolls the whole of it back, and the answer says nothing was changed. The same walk without writing counts for `GET …/removal` (`previewRemoval`, in one repeatable-read transaction), so the confirmation's counts are what the removal converts; 5,000 characters with GM-only parts in 20 campaigns, 200 templates, 500 creatures and 5,000 labelled tokens on 50 maps count in about half a second and convert in about five (`gameSystemRemovalTiming.e2e.test.ts`). After the commit the registry drops the package, and each converted campaign's live table is sent `campaign.settings.updated` with no system, then `gameSystem.changed` with the package's id and `change: removed` (`tellTables` in the router), on which a page reads again the game systems, the campaign, its roster, the map on screen and an open sheet (`CampaignContext`, `CampaignRoster`, `CharacterSheetViewerModal`). An update and a restore that change the package send the same event to every campaign on it, with `change: updated` or `restored` (`tellCampaignsOn`).
+
+**Campaign archives.** `services/campaignExporter.ts` writes the stored definition of a package campaign's system into its archive as `system-package.json` (`ARCHIVE_PACKAGE_FILE`). An import reads that file through `readPackageFile`, within the package's 1 MB, and never installs it (`services/archiveSystemPackage.ts`): `campaignPackage` refuses, before anything is written, a campaign whose package is not installed and enabled here, and says in the report when the file was not read or is another version or copy. Characters never travel in an archive, so only stat blocks meet a version difference: `services/campaignImportContent.ts` cuts each text and list to its limit, then keeps the `values` the installed version takes and writes the rest into notes and traits under the labels of the archive's copy (`statBlockWithText`). The split is `splitCreatureValues` in `game-systems/creatureValues.ts`, a character sheet's split (`splitValue` in `retiredValues.ts`) part by part and cell by cell: a cell outside its column's bounds leaves alone and the rest of its table stays, and a part of another type in the archive's copy leaves whole. `creatureValuesText` writes what leaves under those labels and anything they cannot name by its stored key, so no value is dropped. The write is held to the checksum the campaign was checked by, so an update or disable during the import answers `409` `GAME_SYSTEM_CHANGED`. The tenth route, `POST /api/campaigns/import/game-system` in `routes/campaigns.ts` (administrators only, under the import prefix so a proxy lets an archive's size through), answers the archive's `system-package.json` as text (`packageFileOfArchive` in `services/campaignImporter.ts`), which the Game Systems tab then previews and installs through the routes above.
+
+Each import, update, restore, enable, disable and removal writes a `SystemLog` entry with the administrator, the package's id, version and checksum; an update's and a restore's also count the characters and templates with values moved and brought back, and the creatures, token templates and tokens with values written into their notes and how many of those were cut, and a removal that converted what was on the package adds every count. A refused file is noted in the server log with the paths of its issues alone.
+
+#### The registry at run time
+
+`game-systems/registry.ts` holds the entry of each installed package beside the built-in systems', in a `Map` by id, with whether the package is enabled. `services/loadedGameSystems.ts` fills it: every package row before the server listens, the one row an administrator changed once that change has committed and before its route answers, and every row again after a restore, which first empties the registry so that nothing of the replaced database answers for the restored one. A stored definition is read by `readStoredPackage` before `packageEntry` builds from it. A row that cannot be read is logged and left out, and its characters and templates are closed until an administrator updates or removes it, both of which go ahead without the old definition ([GAME_SYSTEMS.md](GAME_SYSTEMS.md#how-installed-packages-are-loaded)). The registry swaps its `Map` whole, so a request sees a package as it was or as it is, and loads run one after another.
+
+```mermaid
+flowchart LR
+    A[Administrator's route] -->|commits| DB[(InstalledGameSystem)]
+    A -->|reloadAfterChange| L[loadedGameSystems.ts]
+    S[server.ts start] -->|loadInstalledSystemsAtStart| L
+    R[Restore] -->|forget, then load| L
+    DB --> L
+    L -->|readStoredPackage, packageEntry| REG[registry.ts]
+    REG -->|systemEntry| V[Sheet validation, GM-only filter, starting sheets]
+    REG -->|heldPackages| C[GET /api/game-systems and the definition route]
+```
+
+**What reads it.** The character and template routes check a package's sheet by its entry's schema, write the name to its name field and keep its GM-only parts to the GM, as they do for a built-in system; the live table's hit point and initiative handlers read the entry's rules ([GAME_SYSTEMS.md](GAME_SYSTEMS.md#what-the-server-does-for-a-package-character)). `validators/gameSystem.ts` decides which values a request may name, and `systemIsOffered` whether a new campaign, character or template may take a package: only an enabled one, except a character joining a campaign already on a disabled one.
+
+**For the page.** `routes/gameSystems.ts` answers two routes from the registry alone, for any signed-in user: `GET /api/game-systems`, the built-in systems and the enabled packages with what a picker shows, and `GET /api/game-systems/:id/definition`, a package's definition with its checksum as the `ETag`, answered `304` to a reader that already holds it. A disabled package's definition goes only to those with a character or a campaign on it and to administrators (`services/gameSystemAccess.ts`); to anyone else it is answered as a package that is not installed.
+
+#### The registry in the browser
+
+The page holds installed packages in two layers. The list (`GET /api/game-systems`) gives what a badge, a picker and **About CozyVTT** need: a package's name, tint, description, licence and checksum. The definition (`GET /api/game-systems/:id/definition`) is fetched when something needs the sheet. Both are held in `frontend/src/game-systems/installedSystems.ts`, a store that `registry.ts` asks after the built-in entries and before the entry of no system, as the server's registry does; it imports only the entry type's file, the entry of no system and the shared rules files, so the registry still loads with the sign-in page. A package's entry (`kind: 'package'`) answers from the list until its definition is held, its formulas read into a `PackageSheet` by the same `utils/rules/packageSheet.ts` the server uses, and from the definition alone for a package the list leaves out (a disabled one, whose characters still open for those the server sends it to). Its short label is its name up to 12 characters, otherwise the first letters of its first three words; its tint is one of the theme's tokens (red, blue and green are the built-in systems' own, amber the warning token, purple the accent), or plain for none.
+
+React Query fills the store (`hooks/queries/index.ts`): the list under `['gameSystems']`, fetched once signed in and again when the page regains focus (`contexts/InstalledSystemsBridge.tsx` keeps it mounted and empties the store on signing out), and each definition under `['gameSystemDefinition', id, checksum]`. A new checksum in the list is a new key and drops the definition held for the old one, so a package updated while the page is open is fetched again before its next sheet. No `If-None-Match` is sent by hand: the server answers `no-cache` with the checksum as the `ETag`, so the browser revalidates, and a `304` reaching axios would be thrown. A definition sent under a newer checksum than the list's (an administrator updated the package after the page fetched the list) has the list fetched again, and is held once the list names that checksum. `useInstalledSystem(id)` gives a sheet its entry, an `unsupported` one for a package id the page holds nothing for (never the entry of no system, which would draw it as Flexible), and whether the definition is loading, missing (a `404` alone, which the sheet shows as an unsupported system's) or failed (any other failure, or a definition the page cannot read).
+
+```mermaid
+flowchart LR
+    L[GET /api/game-systems] -->|useGameSystemsQuery| S[installedSystems.ts]
+    D[GET /api/game-systems/:id/definition] -->|useGameSystemDefinitionQuery| S
+    S --> R[registry.ts systemEntry]
+    R --> B[Badge, roster, gallery, guards in constants/game-systems.ts]
+```
+
+`components/character-sheets/package/PackageSheetView.tsx` draws a package's sheet from its entry, read-only: the sections in the definition's order, one display for each field type and each section type, a group in its `columns` from 640 px up and in one below. A value is shown as stored and a computed one as the entry's `PackageSheet` reads it (`over(data)`), so the page and the server cannot disagree; nothing from the package is set as markup or an attribute but text and `aria-label`. A roll fills its dice's `{id}` placeholders with `values.placeholder` and is offered only when every one has a number and the dice parser takes the result (`package/rolls.ts`). The placeholders are found and filled by `diceFilled` in the shared `utils/rules/packageSheet.ts`, as the server's package reader and its initiative roll find and fill them. The server sends a GM-only part to the campaign's GM alone, as stored. With `readerIsGm`, which the host sets from the campaign role, every GM-only part is drawn, one nothing is written in yet too; without it a GM-only section or field is drawn when its key is in the sheet the server sent, and a GM-only computed field when any GM-only key is. The windows over a character draw it (`game-systems/sheetWindows.tsx`), the Character Editor through `PackageCharacterSheet.tsx` (`game-systems/sheetPages.tsx`), and the Admin Panel's preview draws a package file's blank sheet with it.
+
+`package/PackageSheetEditor.tsx` edits that sheet, with Save, Cancel and the token picture as every editor has, and reports unsaved changes and `onDone` as the others do. It works on the stored sheet itself (`package/sheetEdits.ts`): each box writes its own key, so every key the editor does not draw goes back as it was, for the server's schema to keep or drop, and a save leaves out the computed fields and every GM-only part the editor does not draw. It draws one as the view does (`partsShown`), where `readerIsGm` is set or the sheet it was handed holds the key: the server sends those keys to the campaign's GM alone, and a GM's save replaces the whole sheet, so one left out would be deleted. Each box is held to what `buildSheetSchema` takes for its part: a number to `packageNumberBounds`, a resource to its `packageResourceStores` parts, a select to one of its options, told apart by their places so no package id is written into the page. Free tables add, move and remove rows; lists use the Flexible `ListEditor`. `backend/src/validators/game-systems/__tests__/editorShapes.test.ts` reads what the editor's test saved, and drops no key of it. A stale save names a package's parts by their labels when the host passes `packagePathLabels(definition)` to `describePath` (`utils/reapplyEdits.ts`). The same hosts as the view's draw the editor. `package/RetiredValues.tsx` lists the sheet's `retired` record under the sections of both, with **Discard** where the host passes `onDiscardRetired`.
+
+What answers for a package: its name and tint wherever a system is named, Use and Save as Template, which campaigns take its characters, and New Character, which in a campaign on a package offers that package's starting sheets, a disabled one's included. Its sheet is drawn by the view and the editor above once its definition is held; until then, and where the server answers 404 for the definition, it opens read-only (`UnsupportedSystemSheet`, with the reason). A creature's stat block is read as `statBlockReading` in `game-systems/statBlockSystem.ts` decides, and the Creature Library's list is limited to the campaign's package once the page holds it (`playedGameSystem`). Edit Token's **Temp HP** box on a creature is hidden where the campaign's hit points have no temporary points, a package's once its definition is held (`creatureTemporaryHpShown` in `utils/temporaryHp.ts`). A character file of a package character carries `systemPackage` (`id`, `version`, `checksum`): `utils/character-export.ts` takes them from the list, else from the held definition, else from `GET /api/game-systems/:id/definition`, and writes the id alone when that answers 404. On import, `ImportCharacterModal` fetches the list again (`fetchGameSystemsNow`) before `validateImportedCharacter` reads the file against it: a package not listed stops the import, another checksum adds a line to the preview, and a list that cannot be fetched stops it with a message saying so; the server checks the sheet against its installed package as for any write. The campaign page holds its campaign's definition (`useCampaignSystem`, which asks `useInstalledSystem`), so the table can answer for its package: a package character's hit points arrive from the server like any character's, and `hitPointRules(system)` in `game-systems/hitPointRules.ts` gives the page a package's hit point rules, read by `packageHitPoints` in the shared `utils/rules/packageSheet.ts` as the server's entry reads them, so **Temporary HP...** is offered on a package character whose hit points have temporary points. The server settles a package character's initiative by `packageInitiative` in the shared `utils/rules/packageInitiative.ts`, and `characterInitiative(system, data)` in `game-systems/initiativeRules.ts` gives the roll picker the same answer for its label. The token editor lists a held package's conditions (the entry's `conditions`, through `conditionsOffered`), and the map draws each condition's badge by `conditionAbbreviation(condition, entry)` with the campaign's entry: the package's abbreviation once its definition is held, and the first two letters for a name it does not list. Both subscribe to the installed systems (`useInstalledSystems`), so they answer as no system until the definition arrives, and again while an update has dropped it. The server keeps a token's conditions as free text for every system.
 
 ## Key Design Decisions
 

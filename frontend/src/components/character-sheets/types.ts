@@ -12,6 +12,15 @@ import { Character, CharacterData } from '../../types';
 export type CharacterSheetMode = 'view' | 'edit';
 
 /**
+ * Saves what a sheet's editor holds: the sheet, whether to say so, a token
+ * picture uploaded with it, and the checksum of the installed package's
+ * definition the sheet was drawn with, which only a package's sheet passes
+ * and the save names, so that a sheet drawn with a version an update has
+ * replaced since is refused.
+ */
+export type SheetSave = (data: CharacterData, showToast?: boolean, tokenImageUrl?: string, systemChecksum?: string) => Promise<void>;
+
+/**
  * Shared props interface for all character sheet components
  * All game-specific character sheets must implement this interface
  */
@@ -30,7 +39,7 @@ export interface CharacterSheetProps {
    * inventing a type: both ends of the round trip were typed and only the
    * callback between them was `any`.
    */
-  onSave?: (data: CharacterData, showToast?: boolean, tokenImageUrl?: string) => Promise<void>;
+  onSave?: SheetSave;
 
   /** Callback when edit mode is cancelled */
   onCancel?: () => void;

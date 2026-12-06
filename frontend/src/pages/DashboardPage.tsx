@@ -24,10 +24,13 @@ import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
 import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
 import { gameSystemName } from '@/constants/game-systems';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { AboutButton } from '@/components/common/AboutDialog';
 
 export default function DashboardPage() {
   const { user, logout } = useAuth();
+  // Names an installed package's characters once the list of systems arrives.
+  useInstalledSystems();
   const navigate = useNavigate();
   const { showToast } = useToast();
   const { mascotUrl } = useTheme();
@@ -155,6 +158,140 @@ export default function DashboardPage() {
       {/* Main Content */}
       <main id="main-content" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="space-y-8">
+          {/* Pending Invitations Section */}
+          {!loading && invitations.length > 0 && (
+            <section className="glass-panel p-6">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="p-2 rounded-lg bg-moss-green/10">
+                  <Mail className="w-6 h-6 text-brand-ink" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-semibold text-brand-ink font-heading">
+                    Pending Invitations
+                  </h2>
+                  <p className="text-sm text-warm-gray">
+                    You have {invitations.length} pending campaign invitation{invitations.length !== 1 ? 's' : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {invitations.map((invitation) => (
+                  <div
+                    key={invitation.id}
+                    className="p-4 rounded-lg bg-parchment/50 border border-moss-green/20 hover:border-moss-green/40 transition-colors cursor-pointer"
+                    onClick={() => setSelectedInvitation(invitation)}
+                  >
+                    <h3 className="font-semibold text-brand-ink mb-1">
+                      {invitation.campaign?.name}
+                    </h3>
+                    {invitation.campaign?.description && (
+                      <p className="text-sm text-warm-gray mb-2 line-clamp-2">
+                        {invitation.campaign.description}
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between text-xs text-warm-gray">
+                      <span>
+                        {invitation.campaign?.gm && `${CAMPAIGN_ROLE_LABEL[CampaignRole.GM]}: ${invitation.campaign.gm.displayName}`}
+                      </span>
+                      <button className="text-brand-ink hover:underline font-medium">
+                        View Invitation →
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Campaigns Section */}
+          <section>
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="text-2xl font-semibold text-brand-ink font-heading">
+                Your Campaigns
+              </h2>
+              <div className="flex items-center gap-2">
+                <Button
+                  onClick={() => setShowImportDialog(true)}
+                  variant="secondary" className="flex items-center gap-2"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span className="max-sm:sr-only">Import</span>
+                </Button>
+                <Button
+                  onClick={() => setShowCreateModal(true)}
+                  className="flex items-center gap-2"
+                >
+                  <Plus className="w-5 h-5" />
+                  Create Campaign
+                </Button>
+              </div>
+            </div>
+
+            {/* Error Message */}
+            {error && !loading && (
+              <div className="mb-6 bg-danger/10 border border-danger/20 rounded-lg p-4 flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-danger-ink shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="text-sm text-danger-ink font-medium">{error}</p>
+                </div>
+                <Button
+                  onClick={loadData}
+                  variant="secondary" className="text-xs py-1 px-3 shrink-0"
+                >
+                  Try Again
+                </Button>
+              </div>
+            )}
+
+            {/* Loading State — skeleton cards */}
+            {loading && (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {[...Array(3)].map((_, i) => (
+                  <CampaignCardSkeleton key={i} />
+                ))}
+              </div>
+            )}
+
+            {/* Empty State */}
+            {!loading && campaigns.length === 0 && (
+              <div className="glass-panel p-12 text-center">
+                <div className="max-w-md mx-auto">
+                  <div className="mb-4 inline-block p-4 rounded-full bg-moss-green/10">
+                    <img src={mascotUrl} alt="" className="w-12 h-12 object-contain" />
+                  </div>
+                  <h3 className="text-xl font-semibold text-brand-ink mb-2">
+                    No campaigns yet
+                  </h3>
+                  <p className="text-warm-gray mb-6">
+                    Create your first campaign to begin your adventure! As its game master (GM), you'll be able
+                    to invite players, create maps, and manage game sessions.
+                  </p>
+                  <Button
+                    onClick={() => setShowCreateModal(true)}
+                    className="inline-flex items-center gap-2"
+                  >
+                    <Plus className="w-5 h-5" />
+                    Create Your First Campaign
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* Campaign Grid */}
+            {!loading && campaigns.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {campaigns.map((campaign) => (
+                  <CampaignCard
+                    key={campaign.id}
+                    campaign={campaign}
+                    userRole={getUserRole(campaign)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
           {/* Quick Links Section */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {/* Characters Section */}
@@ -379,140 +516,6 @@ export default function DashboardPage() {
               </div>
             </section>
           </div>
-
-          {/* Pending Invitations Section */}
-          {!loading && invitations.length > 0 && (
-            <section className="glass-panel p-6">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="p-2 rounded-lg bg-moss-green/10">
-                  <Mail className="w-6 h-6 text-brand-ink" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-semibold text-brand-ink font-heading">
-                    Pending Invitations
-                  </h2>
-                  <p className="text-sm text-warm-gray">
-                    You have {invitations.length} pending campaign invitation{invitations.length !== 1 ? 's' : ''}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {invitations.map((invitation) => (
-                  <div
-                    key={invitation.id}
-                    className="p-4 rounded-lg bg-parchment/50 border border-moss-green/20 hover:border-moss-green/40 transition-colors cursor-pointer"
-                    onClick={() => setSelectedInvitation(invitation)}
-                  >
-                    <h3 className="font-semibold text-brand-ink mb-1">
-                      {invitation.campaign?.name}
-                    </h3>
-                    {invitation.campaign?.description && (
-                      <p className="text-sm text-warm-gray mb-2 line-clamp-2">
-                        {invitation.campaign.description}
-                      </p>
-                    )}
-                    <div className="flex items-center justify-between text-xs text-warm-gray">
-                      <span>
-                        {invitation.campaign?.gm && `${CAMPAIGN_ROLE_LABEL[CampaignRole.GM]}: ${invitation.campaign.gm.displayName}`}
-                      </span>
-                      <button className="text-brand-ink hover:underline font-medium">
-                        View Invitation →
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Campaigns Section */}
-          <section>
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-2xl font-semibold text-brand-ink font-heading">
-                Your Campaigns
-              </h2>
-              <div className="flex items-center gap-2">
-                <Button
-                  onClick={() => setShowImportDialog(true)}
-                  variant="secondary" className="flex items-center gap-2"
-                >
-                  <Upload className="w-4 h-4" />
-                  <span className="max-sm:sr-only">Import</span>
-                </Button>
-                <Button
-                  onClick={() => setShowCreateModal(true)}
-                  className="flex items-center gap-2"
-                >
-                  <Plus className="w-5 h-5" />
-                  Create Campaign
-                </Button>
-              </div>
-            </div>
-
-            {/* Error Message */}
-            {error && !loading && (
-              <div className="mb-6 bg-danger/10 border border-danger/20 rounded-lg p-4 flex items-start gap-3">
-                <AlertCircle className="w-5 h-5 text-danger-ink shrink-0 mt-0.5" />
-                <div className="flex-1">
-                  <p className="text-sm text-danger-ink font-medium">{error}</p>
-                </div>
-                <Button
-                  onClick={loadData}
-                  variant="secondary" className="text-xs py-1 px-3 shrink-0"
-                >
-                  Try Again
-                </Button>
-              </div>
-            )}
-
-            {/* Loading State — skeleton cards */}
-            {loading && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {[...Array(3)].map((_, i) => (
-                  <CampaignCardSkeleton key={i} />
-                ))}
-              </div>
-            )}
-
-            {/* Empty State */}
-            {!loading && campaigns.length === 0 && (
-              <div className="glass-panel p-12 text-center">
-                <div className="max-w-md mx-auto">
-                  <div className="mb-4 inline-block p-4 rounded-full bg-moss-green/10">
-                    <img src={mascotUrl} alt="" className="w-12 h-12 object-contain" />
-                  </div>
-                  <h3 className="text-xl font-semibold text-brand-ink mb-2">
-                    No campaigns yet
-                  </h3>
-                  <p className="text-warm-gray mb-6">
-                    Create your first campaign to begin your adventure! As its game master (GM), you'll be able
-                    to invite players, create maps, and manage game sessions.
-                  </p>
-                  <Button
-                    onClick={() => setShowCreateModal(true)}
-                    className="inline-flex items-center gap-2"
-                  >
-                    <Plus className="w-5 h-5" />
-                    Create Your First Campaign
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {/* Campaign Grid */}
-            {!loading && campaigns.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {campaigns.map((campaign) => (
-                  <CampaignCard
-                    key={campaign.id}
-                    campaign={campaign}
-                    userRole={getUserRole(campaign)}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
 
           {/* Notes and saved rolls from campaigns the user was removed from */}
           <LeftCampaignNotes />

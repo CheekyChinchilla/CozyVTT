@@ -1,0 +1,36 @@
+{
+  "sections": [
+    { "id": "identity-text", "title": "Identity", "type": "text", "value": "Name: Maren Tolk\nCalling: Pilot\nMotto: Read the water first.\nSailed through a great storm: Yes" },
+    {
+      "id": "makings-stats", "title": "Makings", "type": "stats",
+      "fields": [{ "id": "grit", "name": "Grit", "value": 40 }, { "id": "knack", "name": "Knack", "value": 65 }, { "id": "nerve", "name": "Nerve", "value": 55 }]
+    },
+    {
+      "id": "wear-stats", "title": "Wear", "type": "stats",
+      "fields": [{ "id": "strain", "name": "Strain", "value": 3 }, { "id": "strain-maximum", "name": "Strain, maximum", "value": 10 }, { "id": "luck", "name": "Luck", "value": 7 }]
+    },
+    { "id": "wear-text", "title": "Wear", "type": "text", "value": "Debts:\nOwes the chandler\nfor rope" },
+    { "id": "stamina", "title": "Stamina", "type": "stats", "fields": [{ "id": "current", "name": "Current", "value": 6 }, { "id": "maximum", "name": "Maximum", "value": 9 }] },
+    {
+      "id": "trades", "title": "Trades", "type": "table",
+      "columns": [{ "id": "trade", "name": "Trade" }, { "id": "value", "name": "Value" }, { "id": "practised", "name": "Practised" }],
+      "rows": [
+        { "id": "caulk", "cells": { "trade": "Caulk", "value": "30", "practised": "Yes" } },
+        { "id": "rig", "cells": { "trade": "Rig", "value": "45" } },
+        { "id": "haggle", "cells": { "trade": "Haggle" } },
+        { "id": "forecast", "cells": { "trade": "Forecast" } },
+        { "id": "swim", "cells": { "trade": "Swim" } }
+      ]
+    },
+    {
+      "id": "tools", "title": "Tools", "type": "table",
+      "columns": [{ "id": "tool", "name": "Tool" }, { "id": "condition", "name": "Condition" }, { "id": "edge", "name": "Edge" }],
+      "rows": [{ "id": "row-1", "cells": { "tool": "Mallet", "condition": "Worn", "edge": "2" } }]
+    },
+    { "id": "cargo", "title": "Cargo", "type": "list", "items": [{ "id": "c1", "text": "Rope", "checked": true }, { "id": "c2", "text": "Tar" }] },
+    { "id": "story", "title": "Story so far", "type": "text", "value": "Born on the tide flats" }
+  ],
+  "themeColor": "#336699",
+  "playerName": "Ines",
+  "converted": { "gameSystem": "brine-and-bellows", "name": "Brine & Bellows", "version": "1.0.0", "convertedAt": "2026-11-29T12:00:00.000Z" }
+}

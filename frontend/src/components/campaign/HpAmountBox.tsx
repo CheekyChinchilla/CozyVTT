@@ -1,0 +1,55 @@
+/**
+ * HpAmountBox
+ * A number box with Damage and Heal beside a set of hit point buttons: the
+ * amount typed is applied as that many hit points lost or gained, by the
+ * same call the ±1, 5 and 10 buttons make. The box takes a whole number;
+ * what is too big, or refused otherwise, is answered as the buttons' own
+ * changes are (the server decides, and the host shows what it answers).
+ */
+
+import { useState } from 'react';
+import Button from '@/components/ui/Button';
+
+interface HpAmountBoxProps {
+  /** Whose hit points these are, as the box is named for a screen reader. */
+  label: string;
+  /** Called with a negative delta for Damage and a positive one for Heal, the same as a button's. */
+  onApply: (delta: number) => void;
+  className?: string;
+}
+
+/** The longest amount typed: six digits, one more than the server allows, so it is the server that refuses a number too big. */
+const MAX_DIGITS = 6;
+
+export default function HpAmountBox({ label, onApply, className = '' }: HpAmountBoxProps) {
+  const [typed, setTyped] = useState('');
+  const amount = /^\d+$/.test(typed) ? Number.parseInt(typed, 10) : 0;
+
+  const apply = (sign: -1 | 1) => {
+    if (amount < 1) return;
+    onApply(sign * amount);
+    setTyped('');
+  };
+
+  return (
+    <div className={`flex flex-wrap items-center gap-1 ${className}`}>
+      <input
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        maxLength={MAX_DIGITS}
+        value={typed}
+        onChange={(e) => setTyped(e.target.value.trim())}
+        placeholder="HP"
+        aria-label={`Hit points to change, ${label}`}
+        className="input-cozy touch-target w-16 shrink-0 px-2 py-1 text-center text-xs"
+      />
+      <Button type="button" variant="danger" size="sm" disabled={amount < 1} onClick={() => apply(-1)} className="text-xs">
+        Damage
+      </Button>
+      <Button type="button" variant="secondary" size="sm" disabled={amount < 1} onClick={() => apply(1)} className="text-xs">
+        Heal
+      </Button>
+    </div>
+  );
+}

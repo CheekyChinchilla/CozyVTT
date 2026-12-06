@@ -11,7 +11,8 @@ import { broadcastToCampaign } from '../websocket/utils';
 import logger from '../utils/logger';
 import { acceptInvitationSchema } from '../validators/invitations';
 import { systemsCompatible } from '../utils/gameSystemCompatibility';
-import { clearGmNotes } from '../utils/gmNotes';
+import { clearGmNotes, sheetUnavailable } from '../utils/gmNotes';
+import { GAME_SYSTEM_NOT_AVAILABLE } from '../game-systems';
 import { standingInvitation } from '../utils/invitationState';
 
 const router = Router();
@@ -63,11 +64,10 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
       },
     });
 
-    // The GM goes as `gm`, and as `dm` too for this release, the name
-    // versions before 1.7.0 gave it, so a script made for one still reads it.
+    // The member who holds the GM seat goes as `gm`.
     return res.json(invitations.map(({ campaign: { memberships, ...campaign }, ...invitation }) => {
       const gm = memberships[0]?.user ?? null;
-      return { ...invitation, campaign: { ...campaign, gm, dm: gm } };
+      return { ...invitation, campaign: { ...campaign, gm } };
     }));
   } catch (error) {
     logger.error('Error fetching invitations', { err: error });
@@ -142,6 +142,12 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
         return res.status(400).json({
           message: `Character "${incompatibleCharacter.name}" is not compatible with campaign game system`,
         });
+      }
+
+      // Entering a campaign clears what was the last GM's, which cannot be
+      // told from the rest of a sheet the server cannot read.
+      if (characters.some((c) => sheetUnavailable(c.gameSystem))) {
+        return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
       }
     }
 

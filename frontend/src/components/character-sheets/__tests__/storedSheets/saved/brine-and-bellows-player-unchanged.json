@@ -1,0 +1,68 @@
+{
+  "themeColor": "#336699",
+  "playerName": "Ines Marrow",
+  "name": "Maren Tolk",
+  "calling": "pilot",
+  "motto": "Read the water first.",
+  "veteran": true,
+  "grit": 40,
+  "knack": 65,
+  "nerve": 55.5,
+  "strain": {
+    "current": 5
+  },
+  "luck": 12,
+  "debts": "Owes the chandler for a coil of rope.\nPays at the spring fair.",
+  "stamina": {
+    "current": 6
+  },
+  "trades": {
+    "caulk": {
+      "value": 30,
+      "practised": true
+    },
+    "rig": {
+      "value": 55,
+      "practised": false
+    },
+    "haggle": {
+      "value": 12,
+      "practised": true
+    },
+    "forecast": {
+      "value": 71,
+      "practised": false
+    },
+    "swim": {
+      "value": 40,
+      "practised": true
+    }
+  },
+  "tools": [
+    {
+      "id": "row-a",
+      "tool": "Sounding line",
+      "condition": "sound",
+      "edge": 2
+    },
+    {
+      "id": "row-b",
+      "tool": "Caulking iron",
+      "condition": "worn",
+      "edge": 0
+    }
+  ],
+  "cargo": [
+    {
+      "id": "item-a",
+      "text": "Tar",
+      "checked": true
+    },
+    {
+      "id": "item-b",
+      "text": "Oakum",
+      "checked": false
+    }
+  ],
+  "story": "Came down the coast in the autumn."
+}

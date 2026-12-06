@@ -8,6 +8,7 @@ import {
   useContext,
   useState,
   useEffect,
+  useEffectEvent,
   useCallback,
   useMemo,
   useRef,
@@ -18,7 +19,9 @@ import campaignService from '@/services/campaign.service';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGameStore } from '@/stores/gameStore';
-import type { Campaign, CampaignRole, CampaignStatus, CampaignMap, VibeSettings, CharacterHpUpdatedBroadcast, GmTransferredBroadcast, MemberRoleChangedBroadcast, VibeSettingsUpdatedBroadcast, CampaignSettingsUpdatedBroadcast } from '@/types';
+import type { Campaign, CampaignRole, CampaignStatus, CampaignMap, VibeSettings, CharacterHpUpdatedBroadcast, GmTransferredBroadcast, MemberRoleChangedBroadcast, VibeSettingsUpdatedBroadcast, CampaignSettingsUpdatedBroadcast, GameSystemChangedBroadcast } from '@/types';
+import { queryClient } from '@/lib/queryClient';
+import { refetchGameSystems } from '@/hooks/queries';
 import socketClient from '@/services/socket';
 import { apiErrorMessage, apiErrorStatus, errorSummary } from '@/utils/errors';
 import { withMemberRole } from '@/utils/campaignRoles';
@@ -563,15 +566,26 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     // Each answer is applied only while the page still shows this campaign:
     // one arriving after a switch to another would write over it.
     const stillShown = () => shownCampaignId.current === campaignId;
+    // A gameSystem.changed sent while the page was away is not replayed
+    // either: the list of game systems and the campaign's package
+    // definition are read again, as that event has them read.
+    const heldSystem = campaign?.gameSystem ?? null;
+    void refetchGameSystems(queryClient, heldSystem);
     let mapId = tableMapId();
     let isGm = userRoleRef.current === 'GM';
     try {
       const fresh = await campaignService.getCampaign(campaignId);
       if (!stillShown()) return;
+      // A package removed meanwhile left the campaign on no game system; an
+      // update or a removal rewrote its characters' sheets. They are taken
+      // as read now, as followSystemChange takes them.
+      if ((fresh.gameSystem ?? null) !== heldSystem) void refetchGameSystems(queryClient, fresh.gameSystem);
       setCampaign((prev) =>
         prev && prev.id === fresh.id
           ? {
               ...prev,
+              gameSystem: fresh.gameSystem,
+              characters: fresh.characters ?? prev.characters,
               status: fresh.status,
               memberships: fresh.memberships,
               currentMapId: fresh.currentMapId,
@@ -613,13 +627,15 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
           return;
         }
         // A map.changed that came in meanwhile is newer than this read.
-        if (tSeq === tableSeq.current) {
+        // Decided once: putTableMap counts this read's own write.
+        const newest = tSeq === tableSeq.current;
+        if (newest) {
           putTableMap(map);
           tableMap = map;
         }
         if (!keepPreparing) {
           if (prepared) setPrepared(null, prepared.id === mapId ? undefined : 'not-gm');
-          if (tSeq === tableSeq.current) showTokensOf(map);
+          if (newest) showTokensOf(map);
           else stopExpecting(mapId);
           setPlayerSpiritVisible(spiritVisible ?? false);
         }
@@ -652,7 +668,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
         console.error('[CampaignContext] Failed to refresh the map being prepared after reconnect:', errorSummary(err));
       }
     }
-  }, [campaign?.id, applyCampaignEffects, setPrepared, putTableMap, readMapAfterEdits]);
+  }, [campaign?.id, campaign?.gameSystem, applyCampaignEffects, setPrepared, putTableMap, readMapAfterEdits]);
 
   // Update currentVibe + activeVibeEffect when vibe.updated WS event arrives
   const updateVibe = useCallback((period: string, hue: string, filter: string) => {
@@ -681,13 +697,48 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     };
   }, [updateVibeSettings]);
 
+  // An administrator changed the game system package the campaign is on,
+  // or was on: removing it converts the campaign's characters to Flexible
+  // sheets and takes its creatures off it. The page reads again what the
+  // package decided: the list of game systems and the package's definition,
+  // the campaign with its game system and characters, and the map on screen
+  // (a map being prepared as well as the table's), so no token or character
+  // keeps what the page loaded.
+  const followSystemChange = useEffectEvent((change: GameSystemChangedBroadcast) => {
+    void refetchGameSystems(queryClient, change.gameSystem);
+    void refreshCurrentMap();
+    rereadCampaign(change.campaignId)
+      .then((fresh) => {
+        if (!fresh) return;
+        setCampaign((prev) => (prev && prev.id === fresh.id
+          ? { ...prev, gameSystem: fresh.gameSystem, memberships: fresh.memberships, characters: fresh.characters ?? prev.characters }
+          : prev));
+      })
+      .catch((err: unknown) => console.error('[CampaignContext] Failed to read the campaign again after its game system changed:', errorSummary(err)));
+  });
+
+  useEffect(() => {
+    const handleSystemChanged = (data: GameSystemChangedBroadcast) => {
+      if (shownCampaignId.current !== data?.campaignId) return;
+      followSystemChange(data);
+    };
+    socketClient.on('gameSystem.changed', handleSystemChanged);
+    return () => {
+      socketClient.off('gameSystem.changed', handleSystemChanged);
+    };
+  }, []);
+
   // The GM saved Campaign Settings. A player at the table takes them without a
   // reload: the chat box's cooldown, the campaign's name and description, and
   // whether they may draw on the map.
   useEffect(() => {
     const handleSettings = (data: CampaignSettingsUpdatedBroadcast) => {
       if (shownCampaignId.current !== data?.campaignId) return;
-      const { name, description, gameSystem, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } = data;
+      const { name, description, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } = data;
+      // Kept as sent, as the campaign's own answer is: an id this build does
+      // not know, an installed package's among them, is shown as an
+      // unsupported system wherever the campaign's system is read.
+      const gameSystem = data.gameSystem as Campaign['gameSystem'];
       setCampaign((prev) => (prev ? { ...prev, name, description, gameSystem, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } : null));
     };
     socketClient.on('campaign.settings.updated', handleSettings);

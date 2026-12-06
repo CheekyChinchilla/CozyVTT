@@ -47,6 +47,8 @@ vi.mock('@/services/api', () => {
 vi.mock('@/components/assets/AssetGrid', () => ({ default: () => null }));
 
 import NpcQuickEditor from '../NpcQuickEditor';
+import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
 const cultist: Token = {
   id: 'cultist', name: 'Cultist', characterId: null, imageUrl: '', position: { x: 0, y: 0 }, size: { width: 1, height: 1 },
@@ -84,11 +86,18 @@ it('offers Horror d100\'s four in a Horror d100 campaign', () => {
   expect(screen.queryByRole('button', { name: 'Grappled' })).not.toBeInTheDocument();
 });
 
+// An installed package's conditions are pinned in
+// NpcQuickEditorPackageConditions.test.tsx; a package held here lends no
+// other system its list.
 it.each(['FANTASY_D20', null])('offers no list, and a box for any condition, in %s', async (system) => {
+  clearInstalledSystems();
+  holdListedSystems([exampleRow()]);
+  holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
   campaign.gameSystem = system;
   open();
   await waitForDialogFocus();
   expect(screen.queryByRole('button', { name: 'Grappled' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Soaked' })).not.toBeInTheDocument();
   const box = screen.getByRole('textbox', { name: 'Add a condition' });
   expect((box as HTMLInputElement).maxLength).toBe(TOKEN_LIMITS.maxConditionLength);
 
@@ -96,6 +105,7 @@ it.each(['FANTASY_D20', null])('offers no list, and a box for any condition, in 
   await waitFor(() => expect(sentConditions()).toEqual(['Frightened 2']));
   expect(await screen.findByRole('button', { name: /Frightened 2/ })).toBeInTheDocument();
   expect((box as HTMLInputElement).value).toBe('');
+  clearInstalledSystems();
 });
 
 it('adds a typed condition with the Add button too, in any system', async () => {

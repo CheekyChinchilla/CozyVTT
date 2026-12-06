@@ -20,6 +20,7 @@ const viewer = vi.hoisted(() => ({ role: 'GM', user: { id: 'dm', platformRole: '
 const updateCampaign = vi.hoisted(() => vi.fn());
 const invitationsApi = vi.hoisted(() => ({
   listCampaignInvitations: vi.fn(), withdrawCampaignInvitation: vi.fn(), removeCampaignMember: vi.fn(), changeCampaignMemberRole: vi.fn(),
+  getCampaignDeletionFiles: vi.fn().mockResolvedValue({ files: [], kept: 0 }),
 }));
 vi.mock('@/services/api', () => ({ default: invitationsApi, api: invitationsApi }));
 const refreshCampaign = vi.hoisted(() => vi.fn());
@@ -119,6 +120,20 @@ describe('deleting the campaign', () => {
 
     await waitFor(() => expect(onDeleted).toHaveBeenCalledWith({ campaignId: 'c1', reason: 'campaign-deleted', message: 'The Keep was deleted.' }));
     expect(showToast).not.toHaveBeenCalled();
+    expect(deleteCampaign).toHaveBeenCalledWith('c1', []);
+  });
+
+  it('deletes the files only the campaign uses with it when the box is ticked', async () => {
+    current = campaign();
+    deleteCampaign.mockReset().mockResolvedValue({});
+    invitationsApi.getCampaignDeletionFiles.mockResolvedValueOnce({ files: [{ id: 'f1', name: 'Harbour map', type: 'MAP' }], kept: 0 });
+    render(<CampaignSettingsModal isOpen onClose={() => undefined} onDeleted={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Danger Zone' }));
+    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'The Keep' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Campaign' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Also delete the 1 file only this campaign uses' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Forever' }));
+    await waitFor(() => expect(deleteCampaign).toHaveBeenCalledWith('c1', ['f1']));
   });
 });
 

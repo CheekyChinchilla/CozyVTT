@@ -13,6 +13,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import type { Character, CampaignMembership } from '@/types';
 import CharacterSheetViewerModal from '../CharacterSheetViewerModal';
+import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
+import { applyRollMode, getModeLabels, systemSupportsAdvantage } from '@/utils/rollModes';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import { fifthEditionCharacter } from '../../character-sheets/fifth-edition/__tests__/fifthEditionFixture';
 import { fantasyD20Character } from '../../character-sheets/fantasy-d20/__tests__/fantasyD20Fixture';
 import { horrorD100Character } from '../../character-sheets/horror-d100/__tests__/sheetFixture';
@@ -214,5 +217,46 @@ describe('where Roll mode is not offered', () => {
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(rollMode()).toBeNull();
+  });
+  // The example package says its game does not roll twice for advantage.
+  it('on a sheet of an installed package that does not roll twice for advantage', () => {
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
+    open({ ...fifthEditionCharacter(), gameSystem: EXAMPLE_ID, userId: 'owner', campaignId: 'camp-1', data: { name: 'Wren' } } as Character);
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(rollMode()).toBeNull();
+    expect(systemSupportsAdvantage(EXAMPLE_ID)).toBe(false);
+    expect(applyRollMode('1d20+3', 'Mending', 'advantage', EXAMPLE_ID)).toEqual({ expression: '1d20+3', purpose: 'Mending' });
+    expect(getModeLabels(EXAMPLE_ID)).toEqual(getModeLabels(null));
+    clearInstalledSystems();
+  });
+});
+
+describe('Roll mode on a sheet of an installed package', () => {
+  // A package that says its game rolls twice for advantage takes the
+  // standard names; its sheet's rolls are held to them in packageSheetWindows.test.tsx.
+  it('is offered where the package rolls twice for advantage, starting at Normal', () => {
+    clearInstalledSystems();
+    const rollsTwice = examplePackage();
+    rollsTwice.dice = { ...rollsTwice.dice, advantage: true };
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, rollsTwice);
+    open({ ...fifthEditionCharacter(), gameSystem: EXAMPLE_ID, userId: 'owner', campaignId: 'camp-1', data: { name: 'Wren' } } as Character);
+
+    expect(within(rollMode()!).getAllByRole('button').map((mode) => mode.textContent)).toEqual(['Normal', 'Advantage', 'Disadvantage']);
+    expect(within(rollMode()!).getByRole('button', { name: 'Normal' })).toHaveAttribute('aria-pressed', 'true');
+    clearInstalledSystems();
+  });
+
+  it('is not offered while the package\'s definition is not held', () => {
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
+    open({ ...fifthEditionCharacter(), gameSystem: EXAMPLE_ID, userId: 'owner', campaignId: 'camp-1', data: { name: 'Wren' } } as Character);
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(rollMode()).toBeNull();
+    clearInstalledSystems();
   });
 });

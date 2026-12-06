@@ -7,24 +7,33 @@
 // ============================================
 
 import { z } from 'zod';
-import { GameSystemSchema } from './gameSystem';
+import { DrawnWithChecksumSchema, GameSystemSchema, PackageVersionSchema, SavedOnGameSystemSchema } from './gameSystem';
 import { MAX_TEMPORARY_HIT_POINTS } from '../utils/rules/hitPoints';
+import { SHEET_NAME_MAX } from './game-systems/sheetLimits';
 
 /** POST /api/characters */
 export const CreateCharacterSchema = z.object({
-  name: z.string().trim().min(1, 'Character name is required').max(200, 'Character name must be 200 characters or fewer'),
+  name: z.string().trim().min(1, 'Character name is required').max(SHEET_NAME_MAX, `Character name must be ${SHEET_NAME_MAX} characters or fewer`),
   data: z.any().optional(),
   tokenImageUrl: z.string().nullish(),
   gameSystem: GameSystemSchema.nullish(),
   campaignId: z.string().nullish(),
+  // The version of the package a character file was exported under, which
+  // labels the values the installed version has no place for.
+  packageVersion: PackageVersionSchema.optional(),
 });
 
 /** PUT /api/characters/:id */
 export const UpdateCharacterSchema = z.object({
-  name: z.string().trim().min(1, 'Character name is required').max(200, 'Character name must be 200 characters or fewer').optional(),
+  name: z.string().trim().min(1, 'Character name is required').max(SHEET_NAME_MAX, `Character name must be ${SHEET_NAME_MAX} characters or fewer`).optional(),
   data: z.any().optional(),
   tokenImageUrl: z.string().nullish(),
-  gameSystem: GameSystemSchema.nullish(),
+  // The game system the sheet was drawn on, and for a package the checksum
+  // of the definition it was drawn with. When sent, a save drawn on a system
+  // or a version the character is no longer on is refused (409
+  // GAME_SYSTEM_CHANGED, or 400 for a system it was never on).
+  gameSystem: SavedOnGameSystemSchema.nullish(),
+  systemChecksum: DrawnWithChecksumSchema.optional(),
   // The character's `updatedAt` as the caller loaded it. When sent, the save
   // is refused with 409 if the character has changed since; left out, the
   // save goes ahead whatever happened in between.

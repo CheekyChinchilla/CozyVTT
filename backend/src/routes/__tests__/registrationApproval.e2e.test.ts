@@ -22,7 +22,6 @@ jest.mock('../../services/systemSettings', () => ({
     id: 'test-settings',
     setupCompleted: true,
     instanceName: 'CozyVTT Test',
-    timezone: 'UTC',
     allowRegistration: true,
     requireAdminApproval: true,
   }),

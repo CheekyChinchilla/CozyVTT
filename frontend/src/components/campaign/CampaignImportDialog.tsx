@@ -21,7 +21,7 @@ import type { CampaignImportPreview, CampaignImportResult, CampaignImportSkipped
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import { apiErrorMessage, apiErrorStatus, errorMessage as thrownMessage } from '@/utils/errors';
-import { readArchiveManifest } from '@/utils/archiveManifest';
+import { readArchiveManifest, readArchivePackageVersion } from '@/utils/archiveManifest';
 import { formatFileSize } from '@/utils/format';
 
 interface CampaignImportDialogProps {
@@ -49,6 +49,19 @@ const SKIPPED_KIND: Record<CampaignImportSkipped['kind'], string> = {
   asset: 'file',
 };
 
+/**
+ * What the import would refuse this archive's game system with, as the
+ * server words it, or null where it would not or the server cannot say: the
+ * import checks again whatever this answers, so a failure here shows nothing.
+ */
+async function systemRefusal(file: Blob, gameSystem: string): Promise<string | null> {
+  try {
+    return await api.checkCampaignImportSystem(gameSystem, await readArchivePackageVersion(file));
+  } catch {
+    return null;
+  }
+}
+
 /** What to tell the user about a refused preview or import. */
 function refusalMessage(err: unknown, fallback: string): string {
   const message = apiErrorMessage(err);
@@ -71,6 +84,8 @@ export default function CampaignImportDialog({
   const [result, setResult] = useState<CampaignImportResult | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [loading, setLoading] = useState(false);
+  /** What the import would refuse the archive's game system with, shown before the campaign is named; null where it would not. */
+  const [systemWarning, setSystemWarning] = useState<string | null>(null);
 
   // Options
   const [campaignName, setCampaignName] = useState('');
@@ -82,6 +97,7 @@ export default function CampaignImportDialog({
     setPreview(null);
     setResult(null);
     setErrorMessage('');
+    setSystemWarning(null);
     setLoading(false);
     setCampaignName('');
     setImportTokens(true);
@@ -96,6 +112,7 @@ export default function CampaignImportDialog({
     setFile(selectedFile);
     setLoading(true);
     setErrorMessage('');
+    setSystemWarning(null);
 
     try {
       // Read here, the archive is sent once, to be imported. The server is
@@ -106,6 +123,7 @@ export default function CampaignImportDialog({
         formData.append('file', selectedFile);
         previewData = await api.previewCampaignImport(formData);
       }
+      setSystemWarning(await systemRefusal(selectedFile, previewData.gameSystem));
       setPreview(previewData);
       setCampaignName(previewData.campaignName);
       setStep('preview');
@@ -212,6 +230,13 @@ export default function CampaignImportDialog({
         {/* ── PREVIEW STEP ── */}
         {step === 'preview' && preview && (
           <div className="space-y-5">
+            {systemWarning !== null && (
+              <div role="alert" className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning-ink wrap-anywhere">
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+                <p>{systemWarning}</p>
+              </div>
+            )}
+
             {/* Archive summary */}
             <div className="grid grid-cols-2 gap-3">
               <StatCard icon={<MapIcon className="w-4 h-4" />} label="Maps" value={preview.mapCount} />

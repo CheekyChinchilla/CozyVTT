@@ -32,7 +32,7 @@ import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from '@/constants/statBlockLimits';
 import type { CreatureTemplate, NpcStatBlock } from '@/types';
-import { TokenType, GameSystem, AssetType, TokenDisposition } from '@/types';
+import { TokenType, AssetType, TokenDisposition } from '@/types';
 import {
   StatBlockViewer,
   buildCreatureStatBlock,
@@ -42,11 +42,22 @@ import {
 import { changeAbilitiesOrRating } from './npc-stat-blocks/statBlockProficiency';
 import { FANTASY_D20_ATTRIBUTE_LABELS, readAttributeModifiers } from './npc-stat-blocks/fantasyD20StatBlock';
 import PrintedSkillsEditor from './npc-stat-blocks/PrintedSkillsEditor';
-import { creatureModel, scoreLabel, withGameSystem } from './npc-stat-blocks/creatureModel';
+import { blankStatBlock, creatureModel, scoreLabel, statBlockEditing, withGameSystem } from './npc-stat-blocks/creatureModel';
+import PackageStatBlockEditor from './npc-stat-blocks/PackageStatBlockEditor';
+import {
+  LIST_REFRESHED, StatBlockReloaded, drawnFields, placedDrawnOn, readAgainAfterUpdate, readListed, redrawnStatBlock, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines,
+} from './npc-stat-blocks/statBlockReload';
+import { holdDefinition } from '@/game-systems/installedSystems';
+import { queryClient } from '@/lib/queryClient';
+import { refetchGameSystems } from '@/hooks/queries';
+import { isGameSystemChanged } from '@/utils/staleCharacter';
+import StatBlockNotHeld from './npc-stat-blocks/StatBlockNotHeld';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import NumberField from '@/components/ui/NumberField';
 import { SCORE_BOX_CLASS } from './npc-stat-blocks/scoreBox';
 import { ABILITY_KEYS, CHALLENGE_RATINGS, type AbilityKey } from '@/utils/rules/fifthEdition';
-import { GAME_SYSTEM_SHORT_LABELS, isGameSystem, playedGameSystem } from '@/constants/game-systems';
+import { isGameSystem, playedGameSystem } from '@/constants/game-systems';
+import { SRD_CREATURES_SYSTEM, systemEntry } from '@/game-systems/registry';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -56,6 +67,7 @@ import AssetPicker from '@/components/assets/AssetPicker';
 import { extractAssetId } from '@/utils/assetUrl';
 import { cn } from '@/utils/cn';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
+import { autoPlacement } from './map/viewCentre';
 
 // ============================================
 // Constants
@@ -73,7 +85,7 @@ const SOURCE_FILTERS = [
 ];
 
 /** The game system the SRD import seeds, whatever the campaign's. */
-const SRD_SYSTEM_LABEL = GAME_SYSTEM_SHORT_LABELS[GameSystem.FIFTH_EDITION];
+const SRD_SYSTEM_LABEL = SRD_CREATURES_SYSTEM.shortLabel;
 
 /**
  * The sentence the SRD 5.1's licence, CC BY 4.0, asks for wherever its
@@ -106,8 +118,23 @@ interface CreatureLibraryProps {
 
 export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProps) {
   const { campaign, viewedMap } = useCampaign();
-  // A campaign stored with a system CozyVTT no longer supports is one with none here.
+  // Drawn again when the installed packages arrive, so a package campaign's
+  // filter is offered once the page holds its package.
+  useInstalledSystems();
+  // The system the list may be limited to: a built-in system, or the
+  // installed package the campaign is on once the page holds it. A campaign
+  // stored with a system CozyVTT no longer supports has none to match.
   const campaignSystem = playedGameSystem(campaign?.gameSystem);
+  const campaignSystemLabel = systemEntry(campaignSystem).shortLabel;
+  // The checksum the list of game systems names the campaign's package by.
+  // A new one, an update the page was told of, reads the list again, whose
+  // creatures the update may have written into.
+  const campaignEntry = systemEntry(campaignSystem);
+  const packageChecksum = campaignEntry.kind === 'package' ? campaignEntry.checksum : null;
+  // The stat block screens are handed the campaign's own system, and play a
+  // package as none until the page holds its creatures.
+  const creatureSystem = campaign?.gameSystem ?? null;
+
 
   // ── Search & filter state ──
   const [searchQuery, setSearchQuery] = useState('');
@@ -123,6 +150,14 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
    * legitimately want to borrow a stat block as a starting point.
    */
   const [matchGameSystem, setMatchGameSystem] = useState(true);
+  // Challenge Rating is a 5E idea: only the stat blocks a rating drives (5E's,
+  // and those of a campaign with no system) have one to set. While the list
+  // is limited to a campaign's own system whose creatures carry none (Fantasy
+  // d20's level, Horror d100's, an installed game system's own stat block),
+  // the filter is not offered; it is once the list holds every system's
+  // creatures, 5E ones among them. A rating chosen before the filter went
+  // away is not sent.
+  const offersCr = creatureModel(campaignSystem) === 'derived' || !matchGameSystem;
 
   // ── Data state ──
   const [creatures, setCreatures] = useState<CreatureTemplate[]>([]);
@@ -164,6 +199,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // Kept apart from `error`, which every list load clears, so a failed
   // import's reason stays up when the list loads again.
   const [seedError, setSeedError] = useState<string | null>(null);
+  // Said once the list was read again after a place refused for an update of the game system; the next place clears it.
+  const [placeNotice, setPlaceNotice] = useState<string | null>(null);
 
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The search the list last loaded with. Opening the library loads the list
@@ -184,17 +221,18 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       const result = await api.listCreatures(campaign.id, {
         search: searchQuery || undefined,
         source: sourceFilter || undefined,
-        cr: crFilter || undefined,
+        cr: offersCr ? crFilter || undefined : undefined,
         // A campaign with no system set has nothing to match against, so it
         // always sees everything.
         gameSystem: matchGameSystem ? (campaignSystem ?? undefined) : undefined,
         limit: LIMIT,
         offset: newOffset,
       });
+      const read = readListed(result.creatures);
       if (resetOffset) {
-        setCreatures(result.creatures);
+        setCreatures(read);
       } else {
-        setCreatures((prev) => newOffset === 0 ? result.creatures : [...prev, ...result.creatures]);
+        setCreatures((prev) => newOffset === 0 ? read : [...prev, ...read]);
       }
       setTotal(result.total);
     } catch {
@@ -202,7 +240,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     } finally {
       setIsLoading(false);
     }
-  }, [campaign, campaignSystem, searchQuery, sourceFilter, crFilter, matchGameSystem, offset]);
+  }, [campaign, campaignSystem, searchQuery, sourceFilter, crFilter, offersCr, matchGameSystem, offset]);
 
   // Fetch on open and when filters change
   useEffect(() => {
@@ -217,15 +255,17 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     api.listCreatureFavorites(campaign.id)
       .then((res) => {
         setFavoriteIds(new Set(res.favoriteIds));
-        setFavoriteCreatures(res.creatures);
+        setFavoriteCreatures(readListed(res.creatures));
       })
       .catch(() => {})
       .finally(() => setIsLoadingFavorites(false));
     // matchGameSystem belongs here with the other filters: without it, toggling
     // between this campaign's system and all systems changed the dropdown but
-    // never refetched the list.
+    // never refetched the list. campaignSystem too: a package campaign's
+    // system is known once the page holds the package. packageChecksum: an
+    // update of that package.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- fetches on opening and on a filter change; typing searches through the debounce below
-  }, [isOpen, campaign?.id, sourceFilter, crFilter, matchGameSystem]);
+  }, [isOpen, campaign?.id, sourceFilter, crFilter, offersCr, matchGameSystem, campaignSystem, packageChecksum]);
 
   // Debounced search
   useEffect(() => {
@@ -266,11 +306,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const handlePlace = useCallback(async (creature: CreatureTemplate) => {
     if (!campaign || !viewedMap) return;
     setPlacingId(creature.id);
-
-    const position = {
-      x: Math.floor(viewedMap.width / 2),
-      y: Math.floor(viewedMap.height / 2),
-    };
+    setPlaceNotice(null);
 
     // HP from the creature's stat block; creatures saved before HP was tracked
     // fall back to 10, which the GM can adjust via NpcQuickEditor
@@ -280,7 +316,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       const tokenPayload = {
         name: creature.name,
         imageUrl: creature.imageUrl || '',
-        position,
+        ...autoPlacement(viewedMap),
         size: creature.size || { width: 1, height: 1 },
         type: TokenType.NPC,
         displayMode: creature.displayMode || 'pog',
@@ -294,6 +330,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         initiative: null,
         statBlock: creature.statBlock,
         creatureTemplateId: creature.id,
+        ...placedDrawnOn(creature),
       };
 
       const result = await api.addToken(
@@ -303,11 +340,24 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       );
       useGameStore.getState().addToken(result.token, viewedMap.id);
     } catch (err) {
+      // Placed from a list read before an update of the game system: the list and the favourites are read again, as the update left them.
+      const readAgain = async () => {
+        await fetchCreatures(true);
+        const favorites = await api.listCreatureFavorites(campaign.id).catch(() => null);
+        if (favorites !== null) {
+          setFavoriteIds(new Set(favorites.favoriteIds));
+          setFavoriteCreatures(readListed(favorites.creatures));
+        }
+      };
+      if (await readAgainAfterUpdate(err, creature.statBlock?.gameSystem, readAgain)) {
+        setPlaceNotice(LIST_REFRESHED);
+        return;
+      }
       setError(apiErrorMessage(err) || 'Failed to place creature on map');
     } finally {
       setPlacingId(null);
     }
-  }, [campaign, viewedMap]);
+  }, [campaign, viewedMap, fetchCreatures]);
 
   // ── Duplicate creature ──
   const handleDuplicate = useCallback(async (creatureId: string) => {
@@ -457,6 +507,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search creatures..."
+            aria-label="Search creatures"
             className="input-cozy w-full pl-8 text-sm"
           />
         </div>
@@ -483,16 +534,18 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                   <option key={f.value} value={f.value}>{f.label}</option>
                 ))}
               </select>
-              <select
-                value={crFilter}
-                onChange={(e) => setCrFilter(e.target.value)}
-                className="input-cozy text-xs w-20"
-              >
-                <option value="">All CR</option>
-                {CR_OPTIONS.map((cr) => (
-                  <option key={cr} value={cr}>CR {cr}</option>
-                ))}
-              </select>
+              {offersCr && (
+                <select
+                  value={crFilter}
+                  onChange={(e) => setCrFilter(e.target.value)}
+                  className="input-cozy text-xs w-20"
+                >
+                  <option value="">All CR</option>
+                  {CR_OPTIONS.map((cr) => (
+                    <option key={cr} value={cr}>CR {cr}</option>
+                  ))}
+                </select>
+              )}
             </div>
             {/* Only meaningful when the campaign has a system to match. */}
             {campaignSystem && (
@@ -503,7 +556,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 className="input-cozy text-xs w-full"
               >
                 <option value="campaign">
-                  {GAME_SYSTEM_SHORT_LABELS[campaignSystem]} only (this campaign)
+                  {campaignSystemLabel} only (this campaign)
                 </option>
                 <option value="all">All game systems</option>
               </select>
@@ -552,6 +605,11 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           {message}
         </div>
       ))}
+      {placeNotice && (
+        <div role="status" className="mx-4 mt-2 text-xs text-warning-ink bg-warning/10 border border-warning/30 rounded-cozy px-3 py-2">
+          {placeNotice}
+        </div>
+      )}
 
       {/* ── Favorites Section ── */}
       {favoriteCreatures.length > 0 && (
@@ -588,7 +646,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                     isExpanded={expandedId === creature.id}
                     isPlacing={placingId === creature.id}
                     isFavorite={true}
-                    gameSystem={campaignSystem}
+                    gameSystem={creatureSystem}
                     onToggle={() => setExpandedId(expandedId === creature.id ? null : creature.id)}
                     onPlace={() => handlePlace(creature)}
                     onDuplicate={() => handleDuplicate(creature.id)}
@@ -624,7 +682,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 campaign's system. Say so rather than looking broken. */}
             {!searchQuery && matchGameSystem && campaignSystem && (srdCount ?? 0) > 0 && (
               <p className="mt-2 text-xs text-stone-gray/60">
-                Showing {GAME_SYSTEM_SHORT_LABELS[campaignSystem]} creatures only.{' '}
+                Showing {campaignSystemLabel} creatures only.{' '}
                 <button
                   type="button"
                   onClick={() => { setMatchGameSystem(false); setShowFilters(true); }}
@@ -675,7 +733,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 isExpanded={expandedId === creature.id}
                 isPlacing={placingId === creature.id}
                 isFavorite={favoriteIds.has(creature.id)}
-                gameSystem={campaignSystem}
+                gameSystem={creatureSystem}
                 onToggle={() => setExpandedId(expandedId === creature.id ? null : creature.id)}
                 onPlace={() => handlePlace(creature)}
                 onDuplicate={() => handleDuplicate(creature.id)}
@@ -725,7 +783,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         <CreatureForm
           key={editingCreature?.id ?? 'new'}
           campaignId={campaign?.id || ''}
-          gameSystem={campaignSystem}
+          gameSystem={creatureSystem}
           editingCreature={editingCreature}
           asStep={formAsStep}
           headingRef={formHeadingRef}
@@ -761,7 +819,8 @@ interface CreatureRowProps {
   isExpanded: boolean;
   isPlacing: boolean;
   isFavorite: boolean;
-  gameSystem: GameSystem | null;
+  /** The campaign's own system. */
+  gameSystem: string | null;
   onToggle: () => void;
   onPlace: () => void;
   onDuplicate: () => void;
@@ -992,7 +1051,8 @@ function NameDescriptionList({
 
 interface CreatureFormProps {
   campaignId: string;
-  gameSystem: GameSystem | null;
+  /** The campaign's own system. */
+  gameSystem: string | null;
   editingCreature: CreatureTemplate | null;
   /** The form is a step of its own, in the list's place: it fills the panel. */
   asStep: boolean;
@@ -1003,9 +1063,31 @@ interface CreatureFormProps {
   onCancel: () => void;
 }
 
-function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, headingRef, onCreated, onEdited, onCancel }: CreatureFormProps) {
+function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature, asStep, headingRef, onCreated, onEdited, onCancel }: CreatureFormProps) {
   const isEdit = !!editingCreature;
   const sb = editingCreature?.statBlock;
+  // Drawn again when a package's definition arrives or is dropped.
+  useInstalledSystems();
+  // How the stat block is edited, as it is read (statBlockEditing): a new
+  // creature's is the campaign's blank one, named for a package whose
+  // creatures the page holds. A creature of such a package is edited by the
+  // package's own editor, kept whole here; the stat block of one naming a
+  // package the page does not hold cannot be edited, and is saved exactly
+  // as stored with the creature's own fields.
+  const editing = statBlockEditing(campaignSystem, sb ?? blankStatBlock(campaignSystem));
+  const gameSystem = editing.kind === 'system' ? editing.system : null;
+  const [packageBlock, setPackageBlock] = useState<NpcStatBlock | null>(sb ?? null);
+  // A package's stat block as the form took it, and the definition it was drawn with, which a save names
+  // (statBlockReload.tsx); once the form has read the stat block again, the version the list then names.
+  // A new package creature's is the blank stat block the form drew, which it is redrawn from after an update.
+  const [openedBlock, setOpenedBlock] = useState<NpcStatBlock | null>(() => sb ?? (editing.kind === 'package' ? blankStatBlock(campaignSystem) : null));
+  const [drawnWith, setDrawnWith] = useState<string | undefined>(() => statBlockDrawnWith(sb ?? blankStatBlock(campaignSystem)));
+  // What the GM had changed when a save was refused for an update of the game system, to copy back;
+  // and how many times the stat block was read again, which opens the editor afresh, nothing typed left in a box.
+  const [reloadedLines, setReloadedLines] = useState<string[] | null>(null);
+  const [reloads, setReloads] = useState(0);
+  // Whether the stat block was redrawn (a new creature) rather than read again (a stored one).
+  const [redrawn, setRedrawn] = useState(false);
 
   // ── Basic fields ──
   const [name, setName] = useState(editingCreature?.name ?? '');
@@ -1111,7 +1193,8 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
     // carry-forward below sees the current saves and skills. The stat block is
     // named for the campaign's game system, as the creature is.
     const source = withGameSystem({ ...sb, ...proficiencyFields }, gameSystem);
-    const statBlock = buildCreatureStatBlock({ ...source, level, ...(isFantasyD20 ? { attributeModifiers } : {}) }, {
+    const statBlock = editing.kind === 'notHeld' && sb !== undefined ? sb
+      : editing.kind === 'package' ? packageBlock ?? blankStatBlock(campaignSystem) : buildCreatureStatBlock({ ...source, level, ...(isFantasyD20 ? { attributeModifiers } : {}) }, {
       ac,
       hpMax,
       speed,
@@ -1134,10 +1217,18 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
 
     // A creature stored with a system this build does not know keeps it. The
     // form plays it as none, and sending that would store none in its place.
-    const keepStoredSystem = editingCreature?.gameSystem != null && !isGameSystem(editingCreature.gameSystem);
+    // A creature whose stat block cannot be edited here keeps it too.
+    const keepStoredSystem = editing.kind === 'notHeld'
+      || (editing.kind === 'system' && editingCreature?.gameSystem != null && !isGameSystem(editingCreature.gameSystem));
+    // A package's creature is saved under the package when that is the
+    // campaign's own, the only package the server takes on a creature, and
+    // with no system otherwise. One of a package without creatures is edited
+    // and saved as one with no system.
+    const packageRow = editing.kind === 'package' && editing.entry.id === campaignSystem ? editing.entry.id : null;
+    const rowSystem = editing.kind === 'package' ? packageRow : isGameSystem(gameSystem) ? gameSystem : null;
     const payload = {
       name: name.trim(),
-      ...(keepStoredSystem ? {} : { gameSystem }),
+      ...(keepStoredSystem ? {} : { gameSystem: rowSystem }),
       challengeRating: cr || null,
       creatureType: creatureType || null,
       alignment: alignment || null,
@@ -1150,13 +1241,49 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
 
     try {
       if (isEdit && editingCreature) {
-        const updated = await api.updateCreature(campaignId, editingCreature.id, payload);
+        const updated = await api.updateCreature(campaignId, editingCreature.id, payload, editing.kind === 'package' ? drawnFields(openedBlock, drawnWith) : {});
         onEdited(updated);
       } else {
-        const creature = await api.createCreature(campaignId, payload);
+        const creature = await api.createCreature(campaignId, payload, editing.kind === 'package' ? drawnFields(null, drawnWith) : {});
         onCreated(creature);
       }
     } catch (err) {
+      if (isEdit && editingCreature && editing.kind === 'package' && isGameSystemChanged(err)) {
+        // Drawn on a version an update has replaced: the stat block is read again as stored now, and what was changed is listed.
+        setReloadedLines(unsavedStatBlockLines(openedBlock, packageBlock));
+        try {
+          // The list first: the stat block read after it was brought to the version it names, which the next save names.
+          await refetchGameSystems(queryClient, editing.entry.id);
+          const fresh = await api.getCreature(campaignId, editingCreature.id);
+          const stored = (fresh.statBlock as NpcStatBlock | null | undefined) ?? null;
+          setPackageBlock(stored);
+          setOpenedBlock(stored);
+          setDrawnWith(statBlockListedWith(stored));
+          setReloads((count) => count + 1);
+        } catch (readErr) {
+          setFormError(apiErrorMessage(readErr) || 'Failed to read the creature again');
+        }
+        return;
+      }
+      if (!isEdit && editing.kind === 'package' && isGameSystemChanged(err)) {
+        // A new creature drawn on a version an update has replaced: redrawn on the new one, keeping what was typed where it has a place.
+        try {
+          await refetchGameSystems(queryClient, editing.entry.id);
+          const reply = await api.getGameSystemDefinition(editing.entry.id);
+          holdDefinition(reply.id, reply.checksum, reply.definition);
+          const fresh = blankStatBlock(campaignSystem);
+          const { statBlock: redrawnBlock, lines } = redrawnStatBlock(openedBlock, packageBlock, fresh);
+          setPackageBlock(redrawnBlock);
+          setOpenedBlock(fresh);
+          setDrawnWith(statBlockDrawnWith(fresh));
+          setRedrawn(true);
+          setReloadedLines(lines);
+          setReloads((count) => count + 1);
+        } catch (readErr) {
+          setFormError(apiErrorMessage(readErr) || 'Failed to read the game system again');
+        }
+        return;
+      }
       setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update creature' : 'Failed to create creature'));
     } finally {
       setIsSubmitting(false);
@@ -1213,6 +1340,15 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
         emptyMessage="No token images yet. Upload one to get started."
       />
 
+      {editing.kind === 'package' && (
+        <>
+          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} redrawn={redrawn} onDismiss={() => setReloadedLines(null)} />}
+          <PackageStatBlockEditor key={reloads} statBlock={packageBlock ?? blankStatBlock(campaignSystem)} onChange={setPackageBlock} entry={editing.entry} />
+        </>
+      )}
+      {editing.kind === 'notHeld' && <StatBlockNotHeld id={editing.id} />}
+
+      {editing.kind === 'system' && (<>
       {/* Type & Alignment */}
       <div className="grid grid-cols-2 gap-2">
         <div>
@@ -1396,6 +1532,8 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
         )}
       </div>
 
+      </>)}
+
       {/* Disposition */}
       <div>
         <label className="text-[10px] text-stone-gray block mb-0.5">Disposition</label>
@@ -1424,6 +1562,7 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
       </div>
 
       {/* ── Advanced Stats (collapsible) ── */}
+      {editing.kind === 'system' && (
       <div className="border-t border-moss-green/10 pt-2">
         <button
           type="button"
@@ -1473,6 +1612,7 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
           </div>
         )}
       </div>
+      )}
 
       {/* Submit */}
       <div className="flex gap-2 pt-1">
@@ -1495,7 +1635,7 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, asStep, heading
         </Button>
       </div>
 
-      {!isEdit && (
+      {!isEdit && editing.kind === 'system' && (
         <p className="text-[9px] text-stone-gray/50">
           Expand "Advanced Stats" to add traits, actions, and detailed stat block fields.
         </p>

@@ -9,7 +9,7 @@
  *
  * Usage:
  *   npm run validate:characters                         (validate all)
- *   npm run validate:characters -- --system FIFTH_EDITION  (one system; fifthedition works too)
+ *   npm run validate:characters -- --system <system>    (one system, named as --help lists them)
  *   npm run validate:characters -- --verbose            (show every error)
  *   npm run validate:characters -- --export             (write validation-report.json)
  *
@@ -32,15 +32,16 @@ import {
   SUPPORTED_GAME_SYSTEMS, type GameSystem, type SupportedGameSystem,
 } from '../game-systems';
 import { validateCharacterData } from '../validators/game-systems';
+import { loadInstalledSystems } from '../services/loadedGameSystems';
 import { LEGACY_GAME_SYSTEMS } from '../legacy/gameSystemAliases';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
-import { sheetAsRead } from '../legacy/sheetConversion';
+import { systemEntry } from '../game-systems/registry';
 import { errorCode } from '../utils/errors';
 
 interface ValidationIssue {
   characterId: string;
   characterName: string;
-  gameSystem: GameSystem | null;
+  gameSystem: string | null;
   errors: Array<{
     path: string;
     message: string;
@@ -54,7 +55,7 @@ interface ValidationReport {
   invalidCharacters: number;
   noGameSystem: number;
   systemBreakdown: {
-    [key in GameSystem]?: {
+    [system: string]: {
       total: number;
       valid: number;
       invalid: number;
@@ -83,9 +84,8 @@ function formatZodError(error: ZodError): Array<{ path: string; message: string;
 
 /**
  * A game system named on the command line: the name itself in any case, with
- * or without its underscores, so "FIFTH_EDITION", "fifth_edition" and
- * "fifthedition" all work, and so does the name an older version gave it,
- * written any of those ways.
+ * or without its underscores, and the name an older version gave it, written
+ * any of those ways.
  */
 function readGameSystem(value: string): SupportedGameSystem | null {
   const squash = (name: string) => name.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -106,7 +106,7 @@ export function parseValidateArgs(args: readonly string[]): ValidateOptions | { 
     else if (arg === '--system') {
       const value = args[i + 1];
       if (value === undefined || value.startsWith('--')) {
-        return { error: '--system needs a game system after it, for example --system FIFTH_EDITION' };
+        return { error: `--system needs a game system after it, for example --system ${SUPPORTED_GAME_SYSTEMS[0]}` };
       }
       const system = readGameSystem(value);
       if (!system) {
@@ -141,7 +141,8 @@ export async function validateCharacters(
     validCharacters: 0,
     invalidCharacters: 0,
     noGameSystem: 0,
-    systemBreakdown: {},
+    // With nothing every object has: a package's id may be the name of such a member.
+    systemBreakdown: Object.create(null) as ValidationReport['systemBreakdown'],
     issues: [],
   };
 
@@ -174,10 +175,11 @@ export async function validateCharacters(
     const breakdown = (report.systemBreakdown[gameSystem] ??= { total: 0, valid: 0, invalid: 0 });
     breakdown.total++;
 
-    // As the character routes do before validating a save. A Horror d100
-    // sheet still in the shape before 1.7.0 is judged as the server answers
-    // it and saves it, converted.
-    const result = validateCharacterData(gameSystem, migrateLegacySheetFields(gameSystem, sheetAsRead(gameSystem, character.data)));
+    // As the character routes do before validating a save. A sheet still in
+    // a shape an older version stored is judged as the server answers it and
+    // saves it, converted.
+    const read = systemEntry(gameSystem).sheetConversion?.asRead(character.data) ?? character.data;
+    const result = validateCharacterData(gameSystem, migrateLegacySheetFields(gameSystem, read));
 
     if (result.success) {
       report.validCharacters++;
@@ -309,17 +311,23 @@ export function exportValidationIssues(report: ValidationReport, outputPath: str
   return written;
 }
 
+/** The systems as a sentence lists them: "A, B or C". */
+const SYSTEMS_LISTED = `${SUPPORTED_GAME_SYSTEMS.slice(0, -1).join(', ')} or ${SUPPORTED_GAME_SYSTEMS[SUPPORTED_GAME_SYSTEMS.length - 1]}`;
+
+/** The first system, as the examples spell it: in lower case, without its underscore. */
+const SHORT_EXAMPLE = SUPPORTED_GAME_SYSTEMS[0].toLowerCase().replace(/_/g, '');
+
 const HELP = `
 Character Validation Script
 
 Usage:
   npm run validate:characters                      # Validate all characters
   npm run validate:characters -- --verbose         # Show full error details
-  npm run validate:characters -- --system FIFTH_EDITION   # Validate one game system
+  npm run validate:characters -- --system ${SUPPORTED_GAME_SYSTEMS[0]}   # Validate one game system
   npm run validate:characters -- --export          # Export issues to JSON
 
 Options:
-  --system <system>   Only this game system: FIFTH_EDITION, FANTASY_D20 or HORROR_D100,
+  --system <system>   Only this game system: ${SYSTEMS_LISTED},
                       in any case, with or without the underscores; the
                       names older versions used work too
   --verbose           Show detailed error messages for each character
@@ -331,7 +339,7 @@ could not run.
 
 Examples:
   npm run validate:characters
-  npm run validate:characters -- --system fifthedition --verbose
+  npm run validate:characters -- --system ${SHORT_EXAMPLE} --verbose
   npm run validate:characters -- --export --verbose
 `;
 
@@ -349,6 +357,9 @@ async function main(prisma: PrismaClient): Promise<number> {
     return 0;
   }
 
+  // A character of an installed game system package is judged by the
+  // package, which the registry holds only once it is loaded.
+  await loadInstalledSystems(prisma);
   const report = await validateCharacters(prisma, { gameSystem: parsed.gameSystem, verbose: parsed.verbose });
   printReport(report, parsed);
   if (parsed.export) exportValidationIssues(report, 'validation-report.json');

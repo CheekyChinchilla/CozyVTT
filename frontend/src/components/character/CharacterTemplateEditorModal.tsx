@@ -22,8 +22,10 @@ import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import { Input, Textarea } from '@/components/ui/Input';
 import { CharacterSheetRouter } from '@/components/character-sheets/CharacterSheetRouter';
-import { isStaleCharacterSave } from '@/utils/staleCharacter';
+import { isOutdatedSave, isStaleCharacterSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
+import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
+import { discardKeepsForm, packageStaleSaveKeys } from '@/components/character-sheets/package/staleSaveKeys';
 
 interface CharacterTemplateEditorModalProps {
   template: CharacterTemplate;
@@ -84,6 +86,23 @@ export default function CharacterTemplateEditorModal({
     updatedAt: template.updatedAt,
   };
 
+  // Discards a value no longer on the sheet. What is typed stays, and the
+  // sheet's form goes on from the version answered where that holds what
+  // it was made from.
+  const handleDiscardRetired = async (partId: string) => {
+    try {
+      const answered = await api.discardCharacterTemplateRetired(template.id, partId);
+      if (discardKeepsForm(openedSheetRef.current, answered.data)) {
+        setLoadedAt(answered.updatedAt);
+        openedSheetRef.current = answered.data as CharacterData;
+      }
+      setTemplate(answered);
+      onSaved();
+    } catch (err) {
+      showToast(apiErrorMessage(err) || 'The value could not be discarded. Please try again.', 'error');
+    }
+  };
+
   const handleSaveDetails = async () => {
     if (!name.trim()) {
       setError('A template name is required');
@@ -138,24 +157,33 @@ export default function CharacterTemplateEditorModal({
    * edits; caught here, the sheet took it as saved, went back to its view of
    * the unchanged template and lost them.
    */
-  const handleSheetSave = async (data: CharacterData, _showToast?: boolean, tokenImageUrl?: string) => {
+  const handleSheetSave = async (data: CharacterData, _showToast?: boolean, tokenImageUrl?: string, systemChecksum?: string) => {
     let saved: CharacterTemplate;
     let carriedOver = false;
+    // What the sheet was drawn on: its game system, and for a package the
+    // checksum of the definition, which its sheet passes.
+    const { gameSystem } = template;
     try {
       try {
-        saved = await api.updateCharacterTemplate(template.id, { data, updatedAt: loadedAt });
+        saved = await api.updateCharacterTemplate(template.id, { data, updatedAt: loadedAt, gameSystem, systemChecksum });
       } catch (error) {
-        // Saving over someone else's newer version would undo it. The sheet
+        // Saving over someone else's newer version, or one of the game
+        // system the sheet was not drawn with, would undo it. The sheet
         // stays in its editor, the changes are carried onto the newest
         // version, and that is saved once the user says so.
-        if (!isStaleCharacterSave(error)) throw error;
+        if (!isOutdatedSave(error)) throw error;
         const stored = await staleSave.reapply({
+          refused: error,
           opened: openedSheetRef.current,
           edited: data,
           withNewPicture: false,
           subject: 'template',
+          gameSystem,
+          labels: sheetPathLabels(gameSystem),
+          sheetKeys: packageStaleSaveKeys(gameSystem),
           fetchLatest: () => api.getCharacterTemplate(template.id),
-          save: (merged, updatedAt) => api.updateCharacterTemplate(template.id, { data: merged, updatedAt }),
+          save: (merged, updatedAt, systemVersion) =>
+            api.updateCharacterTemplate(template.id, { data: merged, updatedAt, gameSystem, systemChecksum: systemVersion ?? systemChecksum }),
         });
         if (!stored) throw error;
         saved = stored;
@@ -163,7 +191,7 @@ export default function CharacterTemplateEditorModal({
       }
     } catch (err) {
       // The user chose to keep editing; the dialog has said why.
-      if (isStaleCharacterSave(err)) throw err;
+      if (isOutdatedSave(err)) throw err;
       // Name each box the server refused, as the character editors do, so
       // whoever is over a limit knows what to shorten.
       showToast(
@@ -241,6 +269,10 @@ export default function CharacterTemplateEditorModal({
             onCancel={requestClose}
             onDirtyChange={setSheetDirty}
             allowTokenPicture={false}
+            // A template is in no campaign, so it has no GM to draw the GM's parts for.
+            readerIsGm={false}
+            // The window is opened only for whoever may edit the template.
+            onDiscardRetired={handleDiscardRetired}
             isTemplate
           />
         </div>

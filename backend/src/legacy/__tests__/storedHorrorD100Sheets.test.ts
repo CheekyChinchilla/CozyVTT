@@ -22,6 +22,7 @@ import path from 'path';
 import type { PrismaClient } from '@prisma/client';
 import { createIsolatedSchema, type IsolatedSchema } from '../../__tests__/helpers/isolatedSchema';
 import { HorrorD100SheetSchema } from '../../validators/game-systems/horrorD100Sheet.schema';
+import { ensureBuiltInSystems } from '../../services/builtInSystems';
 import { toJson } from '../../utils/prisma-json';
 import logger from '../../utils/logger';
 import * as converter from '../horrorD100Sheet';
@@ -30,6 +31,7 @@ import {
 } from '../storedHorrorD100Sheets';
 import { Client } from 'pg';
 import { createPrismaClient, databaseConnectionSettings } from '../../config/prismaClient';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 jest.setTimeout(120_000);
 
@@ -100,6 +102,8 @@ const run = () => convertStoredHorrorD100Sheets(db, { databaseUrl: schema.url })
 beforeAll(async () => {
   schema = createIsolatedSchema('horror_d100_conversion_test');
   db = createPrismaClient(schema.url);
+  // A schema of the test's own has no row for the game systems yet.
+  await ensureBuiltInSystems(db);
   userId = (await db.user.create({ data: { email: 'conversion@test.invalid', passwordHash: 'x', displayName: 'Converter' } })).id;
 });
 
@@ -409,7 +413,7 @@ describe('finding the sheets still to convert', () => {
     detector.mockClear();
     expect(await run()).toEqual({ converted: 0, kept: [], failed: [] });
     expect(detector).not.toHaveBeenCalled();
-    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(Date.now() - started).toBeLessThan(timeBudget(30_000));
   });
 });
 

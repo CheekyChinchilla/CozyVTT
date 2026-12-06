@@ -4,23 +4,17 @@
  * Uses lazy loading for code splitting and performance
  */
 
-import React, { Suspense, lazy } from 'react';
-import { GameSystem } from '../../types';
-import { CharacterSheetProps } from './types';
-import { FlexibleCharacterSheet } from './FlexibleCharacterSheet';
-import { UnsupportedSystemSheet } from './UnsupportedSystemSheet';
+import React, { Suspense } from 'react';
+import { InstalledSystemSheet } from './InstalledSystemSheet';
 import { CharacterSheetLoadingSpinner } from './LoadingSpinner';
 import { CharacterSheetErrorBoundary } from './ErrorBoundary';
+import { NO_SYSTEM, isBuiltInSystem, systemEntry } from '@/game-systems/registry';
+import { renderSheetPage, type SheetPageProps } from '@/game-systems/sheetPages';
 
-// Lazy-loaded game system character sheets
-const FifthEditionSheet = lazy(() => import('./fifth-edition/FifthEditionCharacterSheet'));
-const FantasyD20Sheet = lazy(() => import('./fantasy-d20/FantasyD20CharacterSheet'));
-const HorrorD100Sheet = lazy(() => import('./horror-d100/HorrorD100CharacterSheet'));
-
-export interface CharacterSheetRouterProps extends CharacterSheetProps {
+export interface CharacterSheetRouterProps extends SheetPageProps {
   /**
-   * Whether the sheet is a template's. Only the sheet of a system this build
-   * does not know reads it, to name a template in its line.
+   * Whether the sheet is a template's. Only a sheet shown read-only reads
+   * it, to name a template in its line.
    */
   isTemplate?: boolean;
 }
@@ -28,15 +22,16 @@ export interface CharacterSheetRouterProps extends CharacterSheetProps {
 /**
  * CharacterSheetRouter Component
  *
- * Routes to the appropriate character sheet based on character.gameSystem.
- * - 5E → FifthEditionCharacterSheet
- * - Fantasy d20 → FantasyD20CharacterSheet
- * - Horror d100 → HorrorD100CharacterSheet
+ * Routes to the appropriate character sheet based on character.gameSystem:
+ * - a game system CozyVTT ships → its sheet, from game-systems/sheetPages.tsx
  * - null/undefined → FlexibleCharacterSheet (system-agnostic JSON editor)
- * - a code this build does not know → UnsupportedSystemSheet (read-only)
+ * - an installed package → its sheet once its definition is held, a loading
+ *   state before, and the data read-only when it cannot be had
+ *   (InstalledSystemSheet)
+ * - a code no package can have → UnsupportedSystemSheet (read-only)
  *
- * Uses React.lazy() for code splitting - each game system's sheet is loaded
- * only when needed, reducing initial bundle size.
+ * Each game system's sheet is loaded only when needed (React.lazy() in
+ * sheetPages.tsx), reducing initial bundle size.
  */
 export const CharacterSheetRouter: React.FC<CharacterSheetRouterProps> = ({
   isTemplate = false,
@@ -44,27 +39,16 @@ export const CharacterSheetRouter: React.FC<CharacterSheetRouterProps> = ({
 }) => {
   const { character } = props;
 
-  // Render appropriate sheet based on game system
   const renderSheet = () => {
-    switch (character.gameSystem) {
-      case GameSystem.FIFTH_EDITION:
-        return <FifthEditionSheet {...props} />;
-
-      case GameSystem.FANTASY_D20:
-        return <FantasyD20Sheet {...props} />;
-
-      case GameSystem.HORROR_D100:
-        return <HorrorD100Sheet {...props} />;
-
-      case null:
-      case undefined:
-        // No game system - use flexible JSON-based sheet
-        return <FlexibleCharacterSheet {...props} />;
-
-      default:
-        // A system CozyVTT no longer supports: its data, read-only.
-        return <UnsupportedSystemSheet character={character} isTemplate={isTemplate} />;
-    }
+    const system = character.gameSystem;
+    // No game system - use flexible JSON-based sheet
+    if (system === null || system === undefined) return renderSheetPage(NO_SYSTEM, props);
+    if (isBuiltInSystem(system)) return renderSheetPage(systemEntry(system), props);
+    return (
+      <InstalledSystemSheet character={character} isTemplate={isTemplate}>
+        {(entry) => renderSheetPage(entry, props)}
+      </InstalledSystemSheet>
+    );
   };
 
   return (

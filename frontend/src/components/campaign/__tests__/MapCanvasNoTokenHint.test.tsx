@@ -111,6 +111,8 @@ import { useGameStore } from '@/stores/gameStore';
 const ON_THIS_MAP = 'You have no token on this map to see through. Ask your GM for one.';
 const IN_THE_SPIRIT_REALM = 'You have no token in the spirit realm to see through. Ask your GM for one.';
 const RULER_NOTE = 'Place your character token on the map to use the ruler';
+const GM_NO_MAP = 'Open Map Library and choose Create Map.';
+const PLAYER_NO_MAP = 'Your GM has not put a map on the table yet.';
 
 function mapWith(extra: Partial<CampaignMap> = {}): CampaignMap {
   return {
@@ -338,5 +340,40 @@ describe('where the line sits', () => {
       expect(classesOf(el)).not.toContain('pointer-events-auto');
     }
     expect(classesOf(line)).toEqual(expect.arrayContaining(['text-center', 'text-xs']));
+  });
+});
+
+// A table with no map said "No map loaded" twice, once painted on the canvas
+// under the other, and told a player to upload a map, which only the GM can.
+describe('a table with no map', () => {
+  it('tells the GM where to make one, once', () => {
+    h.set({ userRole: 'GM', currentMap: null });
+    render(<MapCanvas />);
+    expect(screen.getAllByText('No map loaded')).toHaveLength(1);
+    expect(screen.getByText(GM_NO_MAP)).toBeInTheDocument();
+    expect(screen.queryByText(PLAYER_NO_MAP)).toBeNull();
+  });
+
+  it('gives the GM a Create Map button that asks for what Map Library\'s Create Map opens', () => {
+    h.set({ userRole: 'GM', currentMap: null });
+    const onCreateMap = vi.fn();
+    render(<LayoutProvider compact={false}><MapCanvasOnly onCreateMap={onCreateMap} /></LayoutProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Create Map' }));
+    expect(onCreateMap).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a player no button', () => {
+    h.set({ currentMap: null });
+    render(<LayoutProvider compact={false}><MapCanvasOnly onCreateMap={vi.fn()} /></LayoutProvider>);
+    expect(screen.queryByRole('button', { name: 'Create Map' })).toBeNull();
+  });
+
+  it('tells a player the GM has not put one on the table', () => {
+    h.set({ currentMap: null });
+    render(<MapCanvas />);
+    expect(screen.getAllByText('No map loaded')).toHaveLength(1);
+    expect(screen.getByText(PLAYER_NO_MAP)).toBeInTheDocument();
+    expect(screen.queryByText(GM_NO_MAP)).toBeNull();
+    expect(screen.queryByText(/upload/i)).toBeNull();
   });
 });

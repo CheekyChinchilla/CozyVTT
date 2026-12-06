@@ -45,6 +45,8 @@ import type { UvttImportDecision } from '@/utils/uvttImport';
 interface MapManagerProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Open Create Map over the Library as it opens: the empty table's Create Map button asks for it. */
+  createOnOpen?: boolean;
 }
 
 // ============================================
@@ -220,7 +222,7 @@ function MapCard({
 // MapManager (main component)
 // ============================================
 
-export default function MapManager({ isOpen, onClose }: MapManagerProps) {
+export default function MapManager({ isOpen, onClose, createOnOpen = false }: MapManagerProps) {
   const { campaign, currentMap, viewedMap, isPreparing, updateMap, upsertCampaignMap, removeCampaignMap, openToPrepare, mayChangeViewedMap } = useCampaign();
   const tableSwitch = useTableSwitch();
 
@@ -230,6 +232,13 @@ export default function MapManager({ isOpen, onClose }: MapManagerProps) {
 
   // Modal state
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  // Create Map opens once for each time the Library is opened asking for it.
+  const [createAsked, setCreateAsked] = useState(false);
+  const askedNow = isOpen && createOnOpen;
+  if (askedNow !== createAsked) {
+    setCreateAsked(askedNow);
+    if (askedNow) setCreateModalOpen(true);
+  }
   const [editingMap, setEditingMap] = useState<CampaignMap | null>(null);
 
   // The map being opened to prepare, while it loads.
@@ -586,6 +595,7 @@ export default function MapManager({ isOpen, onClose }: MapManagerProps) {
       <CreateMapModal
         isOpen={createModalOpen}
         campaignId={campaign.id}
+        gameSystem={campaign.gameSystem}
         onClose={() => setCreateModalOpen(false)}
         onCreated={handleCreated}
       />

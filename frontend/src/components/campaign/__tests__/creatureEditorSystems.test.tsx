@@ -37,6 +37,8 @@ vi.mock('@/services/api', () => ({ api, default: api }));
 import CreatureLibrary from '../CreatureLibrary';
 import StatBlockEditor from '../npc-stat-blocks/StatBlockEditor';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
+import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
 const cultist: NpcStatBlock = {
   ac: 0, hpMax: 12, speed: '8', abilities: { str: 25, dex: 25, con: 25, int: 25, wis: 25, cha: 25 },
@@ -105,6 +107,32 @@ describe('a campaign of a system this build does not have', () => {
     await waitFor(() => expect(api.listCreatures).toHaveBeenCalled());
     expect(api.listCreatures.mock.lastCall?.[1]).toMatchObject({ gameSystem: undefined });
     expect(screen.queryByRole('combobox', { name: 'Game system filter' })).toBeNull();
+  });
+});
+
+// A campaign on an installed package whose definition the page does not
+// hold edits its creatures as one with none; its Creature Library is
+// limited to the package (CreatureLibraryPackageFilter.test.tsx).
+describe('a campaign on an installed package', () => {
+  it('never writes the package\'s id into a stat block', async () => {
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
+    const onChange = vi.fn();
+    render(<StatBlockEditor statBlock={cultist} onChange={onChange} gameSystem={EXAMPLE_ID} />);
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'STR' }), '0');
+    expect(onChange.mock.lastCall?.[0]).not.toHaveProperty('gameSystem');
+    clearInstalledSystems();
+  });
+
+  it('limits the Creature Library to the package, by its id', async () => {
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
+    campaign.gameSystem = EXAMPLE_ID;
+    api.listCreatures.mockClear();
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    await waitFor(() => expect(api.listCreatures).toHaveBeenCalled());
+    expect(api.listCreatures.mock.lastCall?.[1]).toMatchObject({ gameSystem: EXAMPLE_ID });
+    clearInstalledSystems();
   });
 });
 

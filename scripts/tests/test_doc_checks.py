@@ -169,6 +169,90 @@ class ClientCalls(unittest.TestCase):
         self.assertIn('api.ts:1', problems[0])
 
 
+KEY_TABLE = '''
+    export const ROUTE_RULES: readonly RouteRule[] = [
+      // { match: 'GET /api/commented', outcome: 'maps' },
+      { match: '/api/auth/**', outcome: EXCLUDED },
+      { match: 'DELETE /api/campaigns/:campaignId', outcome: EXCLUDED },
+      { match: '/api/campaigns/**', outcome: 'campaigns' },
+      { match: 'GET /api/campaigns/:campaignId', outcome: 'campaigns' },
+      { match: 'PUT /api/campaigns/:campaignId', outcome: 'campaigns' },
+      { match: 'POST /api/campaigns/import/preview', outcome: 'campaign-archives', readOnly: true },
+      { match: 'GET /api/auth/me', outcome: 'profile' },
+    ];
+'''
+
+KEY_SPEC = '''openapi: 3.0.3
+paths:
+  /api/campaigns/{campaignId}:
+    get:
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
+      responses: {}
+    put:
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      x-api-key-permission: campaigns
+      x-api-key-level: read
+    delete:
+      security:
+        - cookieAuth: []
+  /api/campaigns/import/preview:
+    post:
+      security:
+        - cookieAuth: []
+      x-api-key-permission: campaign-archives
+components: {}
+'''
+
+
+class KeyMarks(unittest.TestCase):
+    """The operations the OpenAPI file marks for API keys, against the permission table."""
+
+    def checker(self, table=KEY_TABLE, spec=KEY_SPEC):
+        src = Sources({'apiKeyPermissions.ts': table, 'spec.yaml': spec})
+        self.addCleanup(src.close)
+        sc = load('spec-coverage')
+        sc.KEY_RULES = src.path('apiKeyPermissions.ts')
+        sc.SPEC = src.path('spec.yaml')
+        return sc
+
+    def test_places_a_route_as_the_table_does(self):
+        sc = self.checker()
+        rules, problems = sc.key_rules()
+        self.assertEqual(problems, [])
+        self.assertEqual(len(rules), 7)
+        self.assertEqual(sc.key_access(rules, 'GET /api/campaigns/:x'), ('campaigns', 'read'))
+        self.assertEqual(sc.key_access(rules, 'PUT /api/campaigns/:x'), ('campaigns', 'write'))
+        self.assertEqual(sc.key_access(rules, 'POST /api/campaigns/import/preview'), ('campaign-archives', 'read'))
+        # Excluded, placed only by a rule naming many routes, an exclusion
+        # before the rule that would place it, and named by no rule.
+        self.assertIsNone(sc.key_access(rules, 'DELETE /api/campaigns/:x'))
+        self.assertIsNone(sc.key_access(rules, 'GET /api/campaigns/:x/maps'))
+        self.assertIsNone(sc.key_access(rules, 'GET /api/auth/me'))
+        self.assertIsNone(sc.key_access(rules, 'GET /api/commented'))
+
+    def test_names_each_operation_marked_unlike_the_table(self):
+        sc = self.checker()
+        problems = sc.key_marks_problems({
+            'GET /api/campaigns/:x', 'PUT /api/campaigns/:x', 'DELETE /api/campaigns/:x', 'POST /api/campaigns/import/preview',
+        })
+        self.assertEqual(len(problems), 3, problems)
+        self.assertTrue(any(p.startswith('POST /api/campaigns/import/preview: apiKeyAuth') for p in problems), problems)
+        self.assertIn('PUT /api/campaigns/:x: the permission table gives campaigns at write, the spec marks campaigns at read', problems)
+        self.assertIn('POST /api/campaigns/import/preview: the permission table gives campaign-archives at read, the spec marks no key', problems)
+
+    def test_names_an_entry_of_the_table_it_cannot_read(self):
+        sc = self.checker(table=KEY_TABLE.replace("outcome: 'maps' },\n      { match: '/api/auth/**'", "outcome: 'maps' },\n      { match: ADMIN, outcome: EXCLUDED },\n      { match: '/api/auth/**'"))
+        _rules, problems = sc.key_rules()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('read 7 of the 8 entries', problems[0])
+
+
 class WebsocketEvents(unittest.TestCase):
     def events(self, files):
         src = Sources(files)
@@ -347,7 +431,9 @@ class WebsocketEvents(unittest.TestCase):
         })
         rows = we.table({}, outbound).split('\n')
         self.assertIn('| Event | Sent to | Emitted from |', rows)
-        self.assertIn('| `everyone` | The campaign; the sender | `a.ts` |', rows)
+        # Sent from both files, so both are named.
+        self.assertIn('| `everyone` | The campaign; the sender | `a.ts`, `b.ts` |', rows)
+        self.assertIn('| `answer` | The sender | `a.ts` |', rows)
 
 
 if __name__ == '__main__':

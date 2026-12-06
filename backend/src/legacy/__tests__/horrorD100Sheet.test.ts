@@ -148,7 +148,9 @@ describe('a sheet of another game system', () => {
     .map((file): [string, unknown] => {
       const parsed: unknown = JSON.parse(fs.readFileSync(path.join(EXAMPLES, file), 'utf8'));
       const character = isFields(parsed) && isFields(parsed.character) ? parsed.character : {};
-      return [`Examples/${file}`, normaliseGameSystem(character.gameSystem) === GameSystem.HORROR_D100 ? undefined : character.data];
+      // A character on the example package has a sheet of that package, not of a built-in system.
+      const onBuiltIn = character.systemPackage === undefined;
+      return [`Examples/${file}`, onBuiltIn && normaliseGameSystem(character.gameSystem) !== GameSystem.HORROR_D100 ? character.data : undefined];
     })
     .filter(([, data]) => data !== undefined);
   const others: [string, unknown][] = [

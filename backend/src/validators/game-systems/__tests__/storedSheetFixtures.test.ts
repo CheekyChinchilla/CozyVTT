@@ -6,7 +6,8 @@
  *
  * That test compares what each editor saves for these sheets with a committed
  * copy. A field missing here is one it cannot see change, so a field added to
- * a schema fails here until the sheet has it too.
+ * a schema fails here until the sheet has it too. The sheet of the example
+ * game system package is held to the schema built from the package.
  */
 
 import fs from 'fs';
@@ -16,6 +17,16 @@ import { walkSheetSchema } from '../../../__tests__/helpers/sheetSchemaWalk';
 import { fifthEditionCharacterDataSchema } from '../fifthEdition.schema';
 import { fantasyD20CharacterDataSchema } from '../fantasyD20.schema';
 import { HorrorD100SheetSchema } from '../horrorD100Sheet.schema';
+import { sheetSchemaOf } from '../../../game-systems/packageSchema';
+import { readSystemPackage } from '../../systemPackage';
+import { bytesOf, exampleCopy } from '../../systemPackage/__fixtures__/refused/cases';
+
+/** The schema of the example package's sheets, built as an installed package's is. */
+function exampleSheetSchema(): z.ZodType {
+  const read = readSystemPackage(bytesOf(exampleCopy()));
+  if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+  return sheetSchemaOf(read.definition).schema;
+}
 
 const dir = path.resolve(__dirname, '../../../../../frontend/src/components/character-sheets/__tests__/storedSheets');
 
@@ -59,6 +70,7 @@ describe.each([
   ['5e', fifthEditionCharacterDataSchema],
   ['fantasy-d20', fantasyD20CharacterDataSchema],
   ['horror-d100', HorrorD100SheetSchema],
+  ['brine-and-bellows', exampleSheetSchema()],
 ] as const)('the stored %s sheet', (file, schema) => {
   const sheet: unknown = JSON.parse(fs.readFileSync(path.join(dir, `${file}.json`), 'utf8'));
   const { fields, texts } = contentsOf(sheet);

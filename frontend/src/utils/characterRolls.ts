@@ -5,6 +5,7 @@ import type { CharacterData } from '@/types';
 import { hitDieExpression, hitDiceMaximum, spendRoll, canSpendHitDie } from './hitDice';
 import { isValidDiceExpression } from './diceExpression';
 import { attackPurpose, damagePurpose, strikePurpose } from './rollPurposes';
+import { sheetRolls } from '@/game-systems/sheetRolls';
 
 // Re-exported so the many callers that reach for it here keep working.
 export { isValidDiceExpression };
@@ -18,6 +19,7 @@ import {
   horrorD100WeaponSkillRating,
 } from '@/utils/rules/horrorD100';
 import { horrorD100NamedSkills } from '@/constants/horrorD100SkillNames';
+import { horrorD100CharacteristicRollText, horrorD100SkillRollText } from './horrorD100RollText';
 import type {
   FifthEditionCharacterData,
   FifthEditionStats,
@@ -47,10 +49,17 @@ export interface RollOption {
   /** Human-readable purpose shown in the dice roller history */
   purpose: string;
   /**
-   * true for d20-based systems (5E, Fantasy d20): the caller may substitute
-   * "2d20kh1" (advantage) or "2d20kl1" (disadvantage) in place of "1d20".
+   * true for d20-based systems (5E, Fantasy d20) and an installed package
+   * that allows advantage: the caller may substitute "2d20kh1" (advantage)
+   * or "2d20kl1" (disadvantage) in place of a leading "1d20".
    */
   supportsAdvantage: boolean;
+  /**
+   * Set, to true, for a roll that goes to the GM alone wherever it is made:
+   * a roll of a part of a package's sheet for the GM, whose name carries
+   * that part's numbers. The picker hands it to its host so.
+   */
+  secret?: boolean;
   /**
    * Set when rolling this spends a hit die: the position of the pool it comes
    * out of. The host tells the server, so the count is decremented once and
@@ -59,12 +68,20 @@ export interface RollOption {
   hitDiceIndex?: number;
 }
 
+/** Rolls under a heading the sheet names: an installed package's, under the title of the section they are in. */
+export interface RollGroup {
+  title: string;
+  rolls: RollOption[];
+}
+
 export interface CharacterRolls {
   abilities:     RollOption[];   // Ability score / characteristic checks
   skills:        RollOption[];   // Skill checks
   savingThrows:  RollOption[];   // Saving throws / resistance rolls
   combat:        RollOption[];   // Attack rolls and damage rolls
   hitDice:       RollOption[];   // Spending a hit die on a short rest (5E)
+  /** An installed package's rolls, a group for each section of its sheet with rolls; absent for every other system. */
+  groups?:       RollGroup[];
 }
 
 // ---------------------------------------------------------------------------
@@ -442,22 +459,14 @@ function extractHorrorD100Rolls(data: HorrorD100Sheet): CharacterRolls {
     if (typeof value !== 'number' || !Number.isFinite(value)) continue;
     const name = HORROR_D100_CHARACTERISTIC_ROLLS[key];
     const target = horrorD100CharacteristicRoll(value);
-    abilities.push({
-      label:             `${name} (${key}×5, target: ${target}%)`,
-      expression:        '1d100',
-      purpose:           `${name} (${key}×5) — target: ${target}%`,
-      supportsAdvantage: false,
-    });
+    const text = horrorD100CharacteristicRollText(name, key, target);
+    abilities.push({ label: text.label, expression: '1d100', purpose: text.purpose, supportsAdvantage: false });
   }
 
   // Skills, named and ordered as the sheet lists them.
   for (const { name, value } of horrorD100NamedSkills(data.skills)) {
-    skills.push({
-      label:             `${name} — target: ${value}%`,
-      expression:        '1d100',
-      purpose:           `${name} — target: ${value}%`,
-      supportsAdvantage: false,
-    });
+    const text = horrorD100SkillRollText(name, value);
+    skills.push({ label: text.label, expression: '1d100', purpose: text.purpose, supportsAdvantage: false });
   }
 
   // Weapons
@@ -472,6 +481,8 @@ function extractHorrorD100Rolls(data: HorrorD100Sheet): CharacterRolls {
       // the weapon's own where the sheet has no such skill. A weapon with
       // neither has nothing to roll at, on the sheet as here.
       const target = horrorD100WeaponSkillRating(data.skills, w.skill ?? '', typeof w.skillValue === 'number' ? w.skillValue : Number.NaN);
+      // TODO(sheets): the sheet's weapon button names this roll "Knife (Fighting) — target: 50%" (WeaponsList.tsx)
+      // and this picker "Knife Attack — Fighting target: 50%"; one horrorD100RollText function should write both.
       if (!Number.isNaN(target)) {
         combat.push({
           label:             `${w.name} (${w.skill || 'Skill'}, target: ${target}%)`,
@@ -507,26 +518,40 @@ function extractHorrorD100Rolls(data: HorrorD100Sheet): CharacterRolls {
 // has no initiative roll at all. It now lives in utils/rules/initiative.ts,
 // duplicated to the backend so the server can decide what is actually rolled.
 
+/** No rolls at all: what a sheet with no game system offers. */
+export function noCharacterRolls(): CharacterRolls {
+  return { abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] };
+}
+
+// game-systems/sheetRolls.ts hands each system's sheets to one of these
+// three. The system decides which shape `data` is in, so each asserts the one
+// its system stores.
+
+/** The rolls of a 5E sheet. */
+export function fifthEditionCharacterRolls(data: CharacterData): CharacterRolls {
+  return extractFifthEditionRolls(data as FifthEditionCharacterData);
+}
+
+/** The rolls of a Fantasy d20 sheet. */
+export function fantasyD20CharacterRolls(data: CharacterData): CharacterRolls {
+  return extractFantasyD20Rolls(data as FantasyD20CharacterData);
+}
+
+/** The rolls of a Horror d100 sheet. */
+export function horrorD100CharacterRolls(data: CharacterData): CharacterRolls {
+  return extractHorrorD100Rolls(data as HorrorD100Sheet);
+}
+
 /**
  * Extract all rollable options from a character's data.
  *
- * @param gameSystem  The character's game system string (e.g. "FIFTH_EDITION")
+ * @param gameSystem  The character's game system, as stored; null for none
  * @param data        The raw `character.data` JSON object
+ * @param readerIsGm  Whether the reader is the GM of the character's campaign, from the campaign role:
+ *                    an installed package's parts for the GM alone are listed for them as its sheet draws them
  * @returns           Structured roll options grouped by category
  */
-export function getCharacterRolls(gameSystem: string | null, data: CharacterData | null | undefined): CharacterRolls {
-  if (!data) return { abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] };
-
-  // The system decides which shape `data` is in, which is exactly what the
-  // switch below is establishing — so each branch asserts the one it selected.
-  switch (gameSystem) {
-    case 'FIFTH_EDITION':
-      return extractFifthEditionRolls(data as FifthEditionCharacterData);
-    case 'FANTASY_D20':
-      return extractFantasyD20Rolls(data as FantasyD20CharacterData);
-    case 'HORROR_D100':
-      return extractHorrorD100Rolls(data as HorrorD100Sheet);
-    default:
-      return { abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] };
-  }
+export function getCharacterRolls(gameSystem: string | null, data: CharacterData | null | undefined, readerIsGm = false): CharacterRolls {
+  if (!data) return noCharacterRolls();
+  return sheetRolls(gameSystem, data, readerIsGm);
 }

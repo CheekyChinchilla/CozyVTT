@@ -25,27 +25,27 @@ import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
-import { playedGameSystem } from '@/constants/game-systems';
 import type { TokenTemplate, NpcStatBlock, Campaign } from '@/types';
 import { TokenType, AssetType, AssetScope, CampaignRole } from '@/types';
 import type { TokenDisplayMode } from '@/types';
 import StatBlockEditor from './npc-stat-blocks/StatBlockEditor';
+import {
+  LIST_REFRESHED, StatBlockReloaded, drawnFields, placedDrawnOn, readAgainAfterUpdate, readListed, statBlockDrawnWith, statBlockListedWith, unsavedStatBlockLines,
+} from './npc-stat-blocks/statBlockReload';
+import { queryClient } from '@/lib/queryClient';
+import { isGameSystemChanged } from '@/utils/staleCharacter';
+import { blankStatBlock, statBlockEditing } from './npc-stat-blocks/creatureModel';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import { useServerConfigQuery } from '@/hooks/queries';
+import { refetchGameSystems, useServerConfigQuery } from '@/hooks/queries';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { cn } from '@/utils/cn';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
-
-function defaultStatBlockForNpc(): NpcStatBlock {
-  return {
-    ac: 10,
-    speed: '30 ft.',
-    abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
-  };
-}
+import { autoPlacement } from './map/viewCentre';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { systemEntry } from '@/game-systems/registry';
 
 // ============================================
 // Props
@@ -112,7 +112,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
         limit: 100,
         offset: 0,
       });
-      setTemplates(result.templates);
+      setTemplates(readListed(result.templates));
       setTotal(result.total);
     } catch {
       setError('Failed to load token templates');
@@ -121,11 +121,18 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
     }
   }, [campaign, searchQuery, typeFilter]);
 
+  // The checksum the list of game systems names the campaign's package by.
+  // A new one, an update the page was told of, reads the list again, whose
+  // templates the update may have written into.
+  useInstalledSystems();
+  const campaignEntry = systemEntry(campaign?.gameSystem);
+  const packageChecksum = campaignEntry.kind === 'package' ? campaignEntry.checksum : null;
+
   useEffect(() => {
     if (!isOpen || !campaign) return;
     fetchTemplates();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetches on opening and on a type change; typing searches through the debounce below
-  }, [isOpen, campaign?.id, typeFilter]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetches on opening, on a type change and on an update of the campaign's package; typing searches through the debounce below
+  }, [isOpen, campaign?.id, typeFilter, packageChecksum]);
 
   // Debounced search, once the text has changed: opening loads the list
   // already, and a second load would clear a message just shown.
@@ -155,16 +162,12 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
     if (!campaign || !viewedMap) return;
     setPlacingId(template.id);
 
-    const position = {
-      x: Math.floor(viewedMap.width / 2),
-      y: Math.floor(viewedMap.height / 2),
-    };
 
     try {
       const tokenPayload = {
         name: template.name,
         imageUrl: template.imageUrl || '',
-        position,
+        ...autoPlacement(viewedMap),
         size: template.size || { width: 1, height: 1 },
         type: template.type || TokenType.OBJECT,
         displayMode: template.displayMode || 'pog',
@@ -178,6 +181,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
         initiative: null,
         statBlock: template.statBlock || null,
         sightRadius: template.sightRadius ?? 0,
+        ...placedDrawnOn(template),
       };
 
       const result = await api.addToken(
@@ -187,11 +191,16 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
       );
       useGameStore.getState().addToken(result.token, viewedMap.id);
     } catch (err) {
+      // Placed from a list read before an update of the game system: the list is read again, as the update left it.
+      if (await readAgainAfterUpdate(err, template.statBlock?.gameSystem, fetchTemplates)) {
+        setNotice(LIST_REFRESHED);
+        return;
+      }
       setError(apiErrorMessage(err) || 'Failed to place token on map');
     } finally {
       setPlacingId(null);
     }
-  }, [campaign, viewedMap]);
+  }, [campaign, viewedMap, fetchTemplates]);
 
   // ── Delete template ──
   const handleDelete = useCallback(async (id: string) => {
@@ -428,6 +437,7 @@ function TemplateRow({
   onToggleCopyMenu,
   onCopyToCampaign,
 }: TemplateRowProps) {
+  const { campaign } = useCampaign();
   const typeColors: Record<string, string> = {
     object: 'bg-warning/10 text-warning-ink',
     npc: 'bg-danger/10 text-danger-ink',
@@ -530,8 +540,8 @@ function TemplateRow({
             </button>
           </div>
 
-          {/* Details */}
-          {template.statBlock && (
+          {/* Details: a package creature keeps AC and speed only at values it never shows. */}
+          {template.statBlock && statBlockEditing(campaign?.gameSystem, template.statBlock as NpcStatBlock).kind === 'system' && (
             <div className="glass-panel p-2 text-[10px] text-stone-gray space-y-0.5">
               <div>AC {(template.statBlock as NpcStatBlock).ac} &middot; Speed {(template.statBlock as NpcStatBlock).speed}</div>
             </div>
@@ -652,6 +662,14 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
   const [statBlock, setStatBlock] = useState<NpcStatBlock | null>(
     (editingTemplate?.statBlock as NpcStatBlock | null) ?? null
   );
+  // The stat block as the form took it, and the definition of its package it was drawn with, which a save names
+  // (statBlockReload.tsx); once the form has read the stat block again, the version the list then names.
+  const [openedBlock, setOpenedBlock] = useState<NpcStatBlock | null>((editingTemplate?.statBlock as NpcStatBlock | null) ?? null);
+  const [drawnWith, setDrawnWith] = useState<string | undefined>(() => statBlockDrawnWith(editingTemplate?.statBlock as NpcStatBlock | null));
+  // What the GM had changed when a save was refused for an update of the game system, to copy back;
+  // and how many times the stat block was read again, which opens the editor afresh, nothing typed left in a box.
+  const [reloadedLines, setReloadedLines] = useState<string[] | null>(null);
+  const [reloads, setReloads] = useState(0);
   const [showStatBlock, setShowStatBlock] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -717,13 +735,30 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
           onEdited(editingTemplate);
           return;
         }
-        const updated = await api.updateTokenTemplate(campaignId, editingTemplate.id, changes);
+        const updated = await api.updateTokenTemplate(campaignId, editingTemplate.id, changes, changes.statBlock !== undefined ? drawnFields(openedBlock, drawnWith) : {});
         onEdited(updated);
       } else {
         const created = await api.createTokenTemplate(campaignId, payload);
         onCreated(created);
       }
     } catch (err) {
+      if (isEdit && editingTemplate && isGameSystemChanged(err)) {
+        // Drawn on a version an update has replaced: the stat block is read again as stored now, and what was changed is listed.
+        setReloadedLines(unsavedStatBlockLines(openedBlock, statBlock));
+        try {
+          // The list first: the stat block read after it was brought to the version it names, which the next save names.
+          await refetchGameSystems(queryClient, statBlock?.gameSystem ?? null);
+          const fresh = await api.getTokenTemplate(campaignId, editingTemplate.id);
+          const stored = (fresh.statBlock as NpcStatBlock | null | undefined) ?? null;
+          setStatBlock(stored);
+          setOpenedBlock(stored);
+          setDrawnWith(statBlockListedWith(stored));
+          setReloads((count) => count + 1);
+        } catch (readErr) {
+          setFormError(apiErrorMessage(readErr) || 'Failed to read the template again');
+        }
+        return;
+      }
       setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update template' : 'Failed to create template'));
     } finally {
       setIsSubmitting(false);
@@ -857,7 +892,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
           <button
             type="button"
             onClick={() => {
-              if (!statBlock) setStatBlock(defaultStatBlockForNpc());
+              if (!statBlock) setStatBlock(blankStatBlock(campaign?.gameSystem));
               setShowStatBlock((prev) => !prev);
             }}
             className="flex items-center gap-1 w-full text-left py-1 text-[10px] font-semibold text-brand-ink uppercase tracking-wide hover:text-brand-ink/80 transition-colors"
@@ -866,12 +901,14 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
             Stat Block
             {!statBlock && <span className="ml-1 text-stone-gray/60 normal-case font-normal">(none)</span>}
           </button>
+          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} />}
           {showStatBlock && statBlock && (
             <div className="pl-1 pt-1">
               <StatBlockEditor
+                key={reloads}
                 statBlock={statBlock}
                 onChange={setStatBlock}
-                gameSystem={playedGameSystem(campaign?.gameSystem)}
+                gameSystem={campaign?.gameSystem ?? null}
               />
               <button
                 type="button"

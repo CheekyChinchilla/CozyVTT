@@ -15,10 +15,18 @@
 // CampaignContext `useCampaign()` hook.
 // ============================================
 
-import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import campaignService from '@/services/campaign.service';
 import characterService from '@/services/character.service';
 import { api } from '@/services/api';
+import { adminService } from '@/services/admin.service';
+import { useAuth } from '@/contexts/AuthContext';
+import { holdDefinition, holdListedSystems, listedSystem } from '@/game-systems/installedSystems';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { apiErrorStatus } from '@/utils/errors';
+import { isGameSystemChanged } from '@/utils/staleCharacter';
+import { canNamePackage } from '@/constants/game-systems';
 import type { AssetScope, AssetType, Character, CharacterSummary, PersonalNoteSummary } from '@/types';
 
 export const queryKeys = {
@@ -29,6 +37,11 @@ export const queryKeys = {
   characterTemplates: (params: CharacterTemplateListParams) =>
     ['character-templates', params] as const,
   serverConfig: ['server-config'] as const,
+  gameSystems: ['gameSystems'] as const,
+  /** Every system the instance holds, with what is on each: the Admin Panel's Game Systems tab. */
+  adminGameSystems: ['admin', 'gameSystems'] as const,
+  /** A package's definition under the checksum the list names for it; null for a package the list leaves out. */
+  gameSystemDefinition: (id: string | null, checksum: string | null) => ['gameSystemDefinition', id, checksum] as const,
   leftCampaigns: ['left-campaigns'] as const,
   leftCampaignNote: (campaignId: string, noteId: string, updatedAt: string) =>
     ['left-campaign-note', campaignId, noteId, updatedAt] as const,
@@ -46,6 +59,159 @@ export function useServerConfigQuery() {
     queryFn: () => api.getServerConfig(),
     staleTime: Infinity,
     retry: 1,
+  });
+}
+
+/**
+ * The game systems a new campaign or character may choose (GET
+ * /api/game-systems), held in the registry's store
+ * (game-systems/installedSystems.ts) as they arrive. Fetched once signed in,
+ * and again whenever the page regains focus, so a package an administrator
+ * imported, updated or disabled meanwhile is seen without a reload. App.tsx
+ * keeps one of these mounted while signed in.
+ */
+export function useGameSystemsQuery() {
+  const { authenticated } = useAuth();
+  const query = useQuery({
+    queryKey: queryKeys.gameSystems,
+    queryFn: fetchListedSystems,
+    enabled: authenticated,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  // The cached list, held again after the store was emptied on signing out.
+  const { data } = query;
+  useEffect(() => {
+    if (data) holdListedSystems(data);
+  }, [data]);
+  return query;
+}
+
+/** The list of systems, fetched and held in the registry's store. */
+async function fetchListedSystems() {
+  const systems = await api.listGameSystems();
+  holdListedSystems(systems);
+  return systems;
+}
+
+/**
+ * Fetches the list of systems again, and the definition of `systemId` when
+ * it names a package, so the pickers and the sheets show what the server
+ * has now. Resolves once the list is held, for the caller to see whether a
+ * system is still offered; a list that cannot be fetched is fetched again
+ * when the page regains focus.
+ */
+export async function refetchGameSystems(client: QueryClient, systemId: string | null | undefined): Promise<void> {
+  if (canNamePackage(systemId)) void client.invalidateQueries({ queryKey: ['gameSystemDefinition', systemId] });
+  try {
+    await client.fetchQuery({ queryKey: queryKeys.gameSystems, queryFn: fetchListedSystems, staleTime: 0 });
+  } catch {
+    // Left for the next fetch: the caller shows the server's refusal either way.
+  }
+}
+
+/**
+ * Fetches the list of systems now and holds it, for a caller that acts on
+ * whether a package is listed: true once the list is held, false when it
+ * could not be fetched, so the caller says nothing about a package it does
+ * not know. Asked once, with no retry, so the wait is one request.
+ */
+export async function fetchGameSystemsNow(client: QueryClient): Promise<boolean> {
+  try {
+    await client.fetchQuery({ queryKey: queryKeys.gameSystems, queryFn: fetchListedSystems, staleTime: 0, retry: false });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * After the server refused a create, copy or template on `systemId`,
+ * fetches the systems again (`refetchGameSystems`) when the system is a
+ * package, which may have been disabled meanwhile (answered as a system the
+ * server does not support), or when the answer was GAME_SYSTEM_CHANGED
+ * (utils/staleCharacter.ts). Any other refusal is left alone. The caller
+ * shows the server's message.
+ */
+export async function refetchGameSystemsAfterRefusal(client: QueryClient, err: unknown, systemId: string | null | undefined): Promise<void> {
+  if (isGameSystemChanged(err) || canNamePackage(systemId)) await refetchGameSystems(client, systemId);
+}
+
+/**
+ * Every system the instance holds (GET /api/admin/game-systems), with how
+ * many campaigns, characters, templates and creatures are on each. For the
+ * Admin Panel's Game Systems tab; fetched again after each change made there
+ * (`refetchAfterGameSystemChange`).
+ */
+export function useAdminGameSystemsQuery() {
+  return useQuery({
+    queryKey: queryKeys.adminGameSystems,
+    queryFn: () => adminService.listGameSystems(),
+  });
+}
+
+/**
+ * After an administrator imported, updated, enabled, disabled or removed a
+ * package: the tab's list, and the list every picker reads with the
+ * package's definition, so this page offers what the server now does.
+ */
+export async function refetchAfterGameSystemChange(client: QueryClient, systemId: string): Promise<void> {
+  await Promise.all([
+    client.invalidateQueries({ queryKey: queryKeys.adminGameSystems }),
+    refetchGameSystems(client, systemId),
+  ]);
+}
+
+/**
+ * A definition the server sent that the page cannot hold: of another id,
+ * with formulas it cannot read, or under a checksum the list does not name
+ * even when fetched again.
+ */
+export class UnreadableDefinitionError extends Error {
+  constructor() {
+    super('The game system could not be read.');
+    this.name = 'UnreadableDefinitionError';
+  }
+}
+
+/**
+ * An installed package's definition (GET /api/game-systems/:id/definition),
+ * held in the registry's store with its formulas read. Keyed by the checksum
+ * the list names, so a package updated since is fetched again and the old
+ * definition is dropped. A package the list leaves out (a disabled one) is
+ * asked for by its id alone; the server answers it to those whose sheets
+ * need it, and 404 to anyone else.
+ *
+ * A definition under another checksum than the list's is one an
+ * administrator updated since the list was fetched: the list is fetched
+ * again, and the definition held once the list names its checksum, under
+ * the key that checksum gives. A 404 and a definition the page cannot read
+ * are not tried again.
+ */
+export function useGameSystemDefinitionQuery(id: string | null) {
+  const { authenticated } = useAuth();
+  const client = useQueryClient();
+  useInstalledSystems();
+  const checksum = id === null ? null : listedSystem(id)?.checksum ?? null;
+  return useQuery({
+    queryKey: queryKeys.gameSystemDefinition(id, checksum),
+    queryFn: async () => {
+      if (id === null) throw new UnreadableDefinitionError();
+      const reply = await api.getGameSystemDefinition(id);
+      if (reply.id !== id) throw new UnreadableDefinitionError();
+      const listedChecksum = listedSystem(id)?.checksum;
+      if (listedChecksum !== undefined && listedChecksum !== reply.checksum) {
+        // Put under the key the new checksum gives first, so the list naming it fetches it no second time.
+        client.setQueryData(queryKeys.gameSystemDefinition(id, reply.checksum), reply);
+        await client.fetchQuery({ queryKey: queryKeys.gameSystems, queryFn: fetchListedSystems, staleTime: 0 });
+      }
+      if (!holdDefinition(id, reply.checksum, reply.definition)) throw new UnreadableDefinitionError();
+      return reply;
+    },
+    enabled: authenticated && id !== null,
+    // A checksum names one definition for good; one fetched by id alone is asked for again as any list is.
+    ...(checksum !== null ? { staleTime: Infinity } : {}),
+    retry: (failures, error) => failures < 1 && !(error instanceof UnreadableDefinitionError) && apiErrorStatus(error) !== 404,
   });
 }
 

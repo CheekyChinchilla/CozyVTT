@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from 'crypto';
-import { PlatformRole, GameSystem } from '@prisma/client';
+import { PlatformRole } from '@prisma/client';
 import { createPrismaClient } from '../../config/prismaClient';
 import { hashPassword } from '../../services/auth';
 
@@ -58,7 +58,7 @@ export async function createTestUser(opts: {
  */
 export async function createTestCampaign(ownerId: string, opts: {
   name?: string;
-  gameSystem?: GameSystem | null;
+  gameSystem?: string | null;
 } = {}) {
   return prisma.campaign.create({
     data: {

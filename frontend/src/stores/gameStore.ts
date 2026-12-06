@@ -128,6 +128,12 @@ interface GameState {
    */
   characterHp: Record<string, CharacterHpInfo>;
   /**
+   * How many `character.hp.updated` each character has had, by character id.
+   * A roster read notes these when it starts, and its answer is not seeded
+   * over a character whose hit points were heard meanwhile.
+   */
+  characterHpHeard: Record<string, number>;
+  /**
    * Who has at least one live connection to the campaign, by user id, as the
    * last `presence.state` said; the server sends the whole set every time.
    * Read by the roster's dots and the chat's To list.
@@ -203,8 +209,12 @@ interface GameState {
   selectToken: (tokenId: string | null) => void;
   /** `character.hp.updated`: one character's hit points. */
   setCharacterHp: (characterId: string, hp: CharacterHpInfo) => void;
-  /** The roster's answer: every character it lists that has hit points. */
-  seedCharacterHp: (entries: { id: string; hp: CharacterHpInfo | null }[]) => void;
+  /**
+   * The roster's answer: every character it lists that has hit points, but
+   * one whose `characterHpHeard` count has moved from `heardAtRead`, the
+   * counts when the read started.
+   */
+  seedCharacterHp: (entries: { id: string; hp: CharacterHpInfo | null }[], heardAtRead?: Readonly<Record<string, number>>) => void;
   /** `presence.state`: the whole set of who is online. */
   setOnlineUserIds: (userIds: readonly string[]) => void;
   /** `drawings:state`, or a map switch: a map's drawings, whole. */
@@ -252,6 +262,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   peekSource: null,
   selectedTokenId: null,
   characterHp: {},
+  characterHpHeard: {},
   onlineUserIds: new Set(),
   drawings: [],
   drawingsMapId: null,
@@ -358,13 +369,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (get().selectedTokenId !== tokenId) set({ selectedTokenId: tokenId });
   },
 
-  setCharacterHp: (characterId, hp) => set((s) => ({ characterHp: { ...s.characterHp, [characterId]: hp } })),
+  setCharacterHp: (characterId, hp) => set((s) => ({
+    characterHp: { ...s.characterHp, [characterId]: hp },
+    characterHpHeard: { ...s.characterHpHeard, [characterId]: (s.characterHpHeard[characterId] ?? 0) + 1 },
+  })),
 
-  seedCharacterHp: (entries) =>
+  seedCharacterHp: (entries, heardAtRead) =>
     set((s) => {
       const characterHp = { ...s.characterHp };
       for (const { id, hp } of entries) {
-        if (hp) characterHp[id] = hp;
+        const heardSince = heardAtRead !== undefined && (s.characterHpHeard[id] ?? 0) !== (heardAtRead[id] ?? 0);
+        if (hp && !heardSince) characterHp[id] = hp;
       }
       return { characterHp };
     }),
@@ -402,7 +417,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       tokens: {}, tokensMapId: null, loadingTokensOf: null, heldTokenEvents: [],
       tokenOrder: [], heldAt: {}, combat: EMPTY_COMBAT, peekTokenId: null, peekSource: null, selectedTokenId: null,
-      characterHp: {}, onlineUserIds: new Set(), drawings: [], drawingsMapId: null,
+      characterHp: {}, characterHpHeard: {}, onlineUserIds: new Set(), drawings: [], drawingsMapId: null,
       sessionTab: storedSessionTab(), unreadChat: 0,
     }),
 }));

@@ -40,6 +40,28 @@ export function errorCode(err: unknown): string | undefined {
 }
 
 /**
+ * Whether `error` is the database's refusal of a lock wait that ran past
+ * lock_timeout (SQLSTATE 55P03), or of a wait it ended as a deadlock
+ * (40P01): either way something being saved held a row or a map, nothing
+ * the transaction wrote stays, and it can be asked again. A change of a
+ * game system package and every stat block write that holds to one answer
+ * it as the package being busy (GAME_SYSTEM_BUSY in
+ * services/gameSystemAccess.ts).
+ */
+export function lockWaitRanOut(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  const look = (value: unknown, depth: number): boolean => {
+    if (depth > 6 || typeof value !== 'object' || value === null || seen.has(value)) return false;
+    seen.add(value);
+    const fields = value as Record<string, unknown>;
+    if (['55P03', '40P01', 'P2034'].some((code) => fields.code === code || fields.originalCode === code)) return true;
+    if (typeof fields.message === 'string' && /\b55P03\b|\b40P01\b|lock timeout|deadlock detected/i.test(fields.message)) return true;
+    return look(fields.meta, depth + 1) || look(fields.cause, depth + 1) || look(fields.driverAdapterError, depth + 1);
+  };
+  return look(error, 0);
+}
+
+/**
  * The constraint a Prisma foreign key failure (`P2003`) names, or undefined
  * for any other error. Prisma 7's PostgreSQL adapter reports it as
  * `meta.driverAdapterError.cause.constraint.index`; Prisma's own engine put

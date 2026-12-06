@@ -41,7 +41,33 @@ From the **Dashboard**, click **Create Campaign**. Fill in:
 
 Click **Create Campaign** and you're taken directly to the campaign page.
 
+**A game system your administrator installed.** If the administrator of your server has installed game systems beyond the three CozyVTT comes with, each one they have enabled is listed in **Game System** by its name, after the three. Choosing one shows its badge in its colour, its description, and the line "A campaign on a game system an administrator installed keeps it: it cannot be changed to another game system later." The campaign's characters are made on that game system's sheet, from the starting sheets it offers. To play under another game system, make a new campaign.
+
+A game system the administrator has disabled is not offered for a new campaign. A campaign already on it carries on as before: its players can still open their sheets and make new characters in it. If the game system is disabled while you have **Create Campaign** open, creating the campaign shows the server's message, "CozyVTT does not support that game system.", the list is fetched again, and **Game System** goes back to Flexible (No System) so you can choose again.
+
 *Screenshot pending — Campaign creation modal.*
+
+### A game system your administrator removed
+
+An administrator can remove an installed game system that campaigns are on. Nothing on it is deleted, and you go on playing:
+
+- **The campaign** becomes a campaign with no game system, as Flexible (No System) is.
+- **Each character** becomes a Flexible sheet holding everything its sheet held: numbers and hit points as stats, text as text, its lists and its tables. Worked-out values and roll buttons go, since they came from the game system. See [When a package is removed](GAME_SYSTEM_PACKAGES.md#when-a-package-is-removed) for what each part becomes.
+- **What a sheet kept for the GM alone** is not put on the Flexible sheet, which its player reads. It becomes one of your own notes in the campaign (the **Notes** tab, see [Your Own Notes](USER_GUIDE.md#your-own-notes)), which only you read, titled with the character's name and the game system's, such as "Maren Tolk (Brine & Bellows)". A very long one is split into several, "…, part 2" and so on. These notes count towards the 200 you may keep in a campaign: past 200, delete some before you start another.
+- **A sheet holding more than a Flexible sheet can** keeps what fits, all of it as text, and ends with a section called **The rest of this sheet**. The rest goes to another note of yours, titled like the first with ", rest of the sheet" after it, such as "Maren Tolk (Brine & Bellows), rest of the sheet" (and ", part 2" and on). These are values the player could read on the sheet, so you may copy them back or pass them on. A player's character in no campaign, and a character template, keeps the rest on further sheets named after it instead, "Maren Tolk (rest of the sheet, part 2)" and on, which its owner finds with their other characters or templates. Before any of this, a sheet whose choices have long labels is tried with each choice written by its short id and the labels once in a section called **Choices**; most sheets then fit whole.
+- **If the server could not read the game system** when it was removed, a character in your campaign keeps only a section saying so, and every value of its sheet goes to one of your notes, titled as above, each value under the name the sheet stored it by. Which were yours alone could not be told, so read them before you pass any on.
+- **Creatures, token templates and tokens** of that game system keep their numbers as lines at the end of their **Notes**, and past the notes' 5,000 characters in further traits named **Values (part 2)** and on, and are edited and rolled as creatures of a campaign with no game system.
+
+If you are at the table when it happens, the table follows: the campaign is shown with no game system, and the roster and the map are read again, with the creatures' new notes.
+
+### A game system your administrator updated
+
+An administrator can install a new version of a game system they installed while your campaign is on it. Nothing is deleted, and an open table reads the campaign again:
+
+- **A value on a character that the new version has no place for**, such as one of a field taken away or a number outside what its box now takes, moves to **Values no longer on the sheet** at the foot of the sheet, and its box starts empty. See [Values no longer on the sheet](#values-no-longer-on-the-sheet).
+- **A part only you read that the new version opens to everyone** starts empty for everyone, and what each character held there moves to **Values no longer on the sheet** as **GM only**, for you alone to copy back or discard.
+- **A value on a creature, token template or token that the new version has no place for** is written at the end of its **Notes**, under a line naming both versions, and past the notes' 5,000 characters into traits named **Values (part 2)** and on. See [Creatures of a game system your administrator installed](#creatures-of-a-game-system-your-administrator-installed).
+- **If your administrator goes back with Restore version**, a character's moved values return to their boxes while the boxes are empty; a creature's stay in its notes, for you to copy back.
 
 ### Campaign Settings
 
@@ -50,7 +76,7 @@ Once inside the campaign, click the **Campaign Settings** button (gear icon in t
 - **General** — the **Campaign Name** and **Description**, saved with **Save Changes**; **Players may draw**, on in every campaign until you turn it off and saved as soon as you switch it (see [Drawing on the map](#drawing-on-the-map)); and **Export Campaign** (see [Exporting a Campaign](#exporting-a-campaign))
 - **Chat** — **Enable message cooldown**, off by default, makes everyone in the chat, you included, wait between messages, for the **Cooldown duration** you set (1 to 300 seconds). While someone waits, a line under their chat box counts down, such as "Wait 5s before sending another message"
 - **Members** — everyone in the campaign, the players you have invited who have not answered yet (under **Invited**, each with the date it runs out and an **×** to withdraw it), with **Invite Player**, the role picker that makes a member a **Player** or a **Spectator** (see [Changing a member's role](#changing-a-members-role)), the crown that hands the GM seat on (see [Handing the game to someone else](#handing-the-game-to-someone-else)) and the remove button (see [Removing a Player](#removing-a-player))
-- **Danger Zone** — **Delete Campaign**, shown only to the campaign's owner (whether or not they are still its GM) and to administrators, once the campaign's name is typed to confirm. It deletes the maps, tokens, chat history and session records; characters stay with their owners, and each uploaded file moves to the personal library of whoever uploaded it
+- **Danger Zone** — **Delete Campaign**, shown only to the campaign's owner (whether or not they are still its GM) and to administrators, once the campaign's name is typed to confirm. It deletes the maps, tokens, chat history and session records; characters stay with their owners, and each uploaded file moves to the personal library of whoever uploaded it. The last confirmation lists the files only this campaign uses, those its maps, tokens, creatures and settings use and nothing else (no character, template, document or other campaign), that you could delete in the Asset Library, with a box to delete them with it (**Also delete the 3 files only this campaign uses**, for three). Left unticked, they move as the others do
 
 *Screenshot pending — Campaign settings panel.*
 
@@ -85,9 +111,9 @@ The left sidebar's **Campaign Roster** shows all players currently in your campa
 
 **Moving a token to another map.** Switching maps offers to bring tokens along, a token's right-click menu offers **Move to Map…**, and in the Token Manager the map icon (**Move to another map**) opens **Move to which map?**. A token that moves keeps everything about it: its type, who controls it, its darkvision, hit points, conditions, notes and stat block.
 
-**Placing a character.** Drag any character from the roster onto the canvas, or right-click it and choose **Add to Map**, which drops it in the centre of the current map. On a touch screen, drag it by the grip at the start of its row, or press and hold the row for the menu. Either works whether or not the character has a token picture: one without a picture is drawn as a coloured circle with its initial, the same as a creature with no art. The token is created as a **player** token, controlled by whoever owns the character while they are a player, so they can move it themselves; a character of your own, or one a spectator owns, is placed with no controller, so you move it. Only the controller can, and the map is drawn from the controller's point of view; change it any time in **Edit Token → Controlled By**.
+**Placing a character.** Drag any character from the roster onto the canvas, or right-click it and choose **Add to Map**, which puts it near the middle of what you are looking at, on the nearest free square (see [Placing Tokens on the Map](#placing-tokens-on-the-map)). On a touch screen, drag it by the grip at the start of its row, or press and hold the row for the menu. Either works whether or not the character has a token picture: one without a picture is drawn as a coloured circle with its initial, the same as a creature with no art. The token is created as a **player** token, controlled by whoever owns the character while they are a player, so they can move it themselves; a character of your own, or one a spectator owns, is placed with no controller, so you move it. Only the controller can, and the map is drawn from the controller's point of view; change it any time in **Edit Token → Controlled By**.
 
-**Hit points and the character menu.** A character with hit points on its sheet shows a bar on its roster card. You get **−5**, **−** (one down), **+** (one up) and **+5** buttons on every character; a player has them on their own character only. The minus buttons are damage: in 5E and Fantasy d20 they take temporary hit points first, as the rules do, and only what is left comes off the character's hit points, which stop at 0. A Horror d100 character's hit points go below 0 when the damage is more than is left, since its rules keep track of the number. The plus buttons heal, up to the maximum, and never add temporary hit points. Click a character to read its sheet, or right-click it (on a touch screen, press and hold it) for **View Character Sheet**, **Roll...**, **Temporary HP...** (see [Granting Temporary Hit Points](#granting-temporary-hit-points)), **Edit Character Sheet**, **Add to Map** and **Remove from Campaign**. Remove from Campaign takes the character out of the campaign and leaves it with its owner; you can do it to any player's character, and the player can bring it back with **Assign to Campaign** on their Characters page.
+**Hit points and the character menu.** A character with hit points on its sheet shows a bar on its roster card. You get **−5**, **−** (one down), **+** (one up) and **+5** buttons on every character; a player has them on their own character only. The minus buttons are damage: in 5E and Fantasy d20 they take temporary hit points first, as the rules do, and only what is left comes off the character's hit points, which stop at 0. A Horror d100 character's hit points go below 0 when the damage is more than is left, since its rules keep track of the number. A character of a game system your administrator installed has the hit points its game system names, whatever it calls them: the minus buttons take its temporary points first where it has them, and stop at 0 unless the game system lets its hit points go below 0. The plus buttons heal, up to the maximum, and never add temporary hit points. Under the buttons, a small box takes a whole number of hit points, such as 23, and **Damage** and **Heal** apply it the same way the buttons do: **Damage** takes it off as the minus buttons would, **Heal** adds it as the plus buttons would. The box empties once the change is sent, and the server refuses a number past 100,000. Click a character to read its sheet, or right-click it (on a touch screen, press and hold it) for **View Character Sheet**, **Roll...**, **Temporary HP...** (see [Granting Temporary Hit Points](#granting-temporary-hit-points)), **Edit Character Sheet**, **Add to Map** and **Remove from Campaign**. Remove from Campaign takes the character out of the campaign and leaves it with its owner; you can do it to any player's character, and the player can bring it back with **Assign to Campaign** on their Characters page.
 
 **Stacking tokens is a GM privilege.** Players are stopped from finishing a move on a square someone else is standing in — the rules say you cannot end your move in another creature's space, and the map now enforces it. You are exempt: place a rider on a mount, pile up a swarm or arrange scenery however you need to. A creature at zero hit points does not block anyone; it is drawn faded and can be stood on. Players only know a creature is down if they can see its hit points, so for them this applies to characters, their own tokens and creatures whose **Show HP bar** is on; a creature whose bar you keep off still looks standing to them, and still blocks its square, until you remove it. And if you do stack a token on top of a player's, they can still click the square and get their own token back.
 
@@ -111,6 +137,11 @@ What happens:
   stay at the table; you simply stop having the GM's controls.
 - **It happens live.** Nobody has to reload. If you are both in the session when
   you do it, the controls move between you there and then.
+- **The GM's own characters show their GM-only parts.** A sheet's GM-only
+  parts (a Horror d100 sheet's **GM's Notes**, or a part a game system your
+  administrator installed keeps for the GM) are sent to the campaign's GM. If
+  the new GM has a character in the campaign, they can now read those parts of
+  their own sheet. This is expected: they are the GM now.
 - **Owning the campaign does not move.** If you created it, you still own it —
   which means you can still delete it, and you can be made GM again later.
 
@@ -156,11 +187,13 @@ Before you can use a map in your campaign, it needs to live in the **Asset Libra
 
 ### Adding Maps to Your Campaign
 
+Until a campaign has a map, its table says **No map loaded** and has a **Create Map** button for you, which opens the same window as **Create Map** in the **Map Library**; your players see "Your GM has not put a map on the table yet." and no button.
+
 Once your map is in the asset library:
 
 1. Inside your campaign, click **Map Library** (the map icon) in the header
 2. The Map Library panel opens
-3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
+3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
 4. The map is now available to switch to at any time
 
 **Where an Upload New picture goes.** The upload window offers two places for the map picture, and for the spirit layer picture, with a line under each saying what it means. **Personal** is selected at first.
@@ -361,7 +394,7 @@ Click **Token Manager** (the crossed-swords icon) in the campaign header to open
 
 ### Creating a Token
 
-The Token Manager opens on the form for a new token. Fill in what applies, then click **Place on Map**; the token appears in the middle of the current map, ready to move into position.
+The Token Manager opens on the form for a new token. Fill in what applies, then click **Place on Map**; the token appears near the middle of what you are looking at, on a free square, ready to move into position (see [Placing Tokens on the Map](#placing-tokens-on-the-map)).
 
 - **Token Type** — **Player**, **NPC / Creature** or **Object**
 - **Character** — for a Player token, the character it stands for, listed by name with its owner in brackets. The token then opens that character's sheet and rolls with its numbers. Picking one names the token after the character if you have not typed a name, sets **Controlled by** to its owner while they are a player, and uses the character's token picture if you pick no image. **No character** leaves the token linked to nothing. Dragging a character from the roster, or **Add to Map** on it, does the same in one step
@@ -388,7 +421,7 @@ Tokens aren't automatically placed on the map. Where they come from depends on w
 - **NPCs and monsters** — the **Place on Map** button on a creature in the **Creature Library**, or on a token template.
 - **Anything you built yourself** — **Place on Map** in the **Token Manager**.
 
-Everything except a character dragged from the roster lands in the middle of the current map. Move it where it belongs the way you move any token: **click** it to pick it up, move the pointer to the square, and **click** that square to put it down. Letting go of the mouse button does not put a token down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. While you hold one, the bottom left of the map shows how far it has come from its square, such as "Carried 15 ft (3 sq)", measured as the ruler measures (the player guide's [Moving Your Token](PLAYER_GUIDE.md#moving-your-token) has it in full); in Player Preview it shows only for a token the preview draws. You can move any token at any time, a paused or ended session included. On a touch screen, put your finger on a token and slide it to the square, or tap it and then tap the square, as the player guide's [On a touch screen](PLAYER_GUIDE.md#on-a-touch-screen) describes; with a wall, fog or light tool or **Draw** up, your finger goes to the tool instead.
+Everything except a character dragged from the roster lands near the middle of what you are looking at, as the map is panned and zoomed on your screen: on the nearest square that no other token on its layer covers, whatever its size, so tokens added one after another do not pile up. When the map has a token of the same name already, the new one is numbered, "Goblin 2", "Goblin 3", and so on; the creature or template it came from keeps its own name. If you add several at once from two screens, each still gets a square and a number of its own. Move it where it belongs the way you move any token: **click** it to pick it up, move the pointer to the square, and **click** that square to put it down. Letting go of the mouse button does not put a token down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. While you hold one, the bottom left of the map shows how far it has come from its square, such as "Carried 15 ft (3 sq)", measured as the ruler measures (the player guide's [Moving Your Token](PLAYER_GUIDE.md#moving-your-token) has it in full); in Player Preview it shows only for a token the preview draws. You can move any token at any time, a paused or ended session included. On a touch screen, put your finger on a token and slide it to the square, or tap it and then tap the square, as the player guide's [On a touch screen](PLAYER_GUIDE.md#on-a-touch-screen) describes; with a wall, fog or light tool or **Draw** up, your finger goes to the tool instead.
 
 Clicking a token also selects it, with a dashed light-blue ring, and right-clicking a token selects the one whose menu opens. A click on empty ground clears the selection; dragging the map leaves it alone. While a wall, fog or light tool, **Draw**, the ruler or the area template is up, or **Ping** is pressed, a click goes to that tool, so the selection stays as it was. Switching maps starts with nothing selected.
 
@@ -414,17 +447,17 @@ Choose the display mode in the Token Manager's **Add Token** section when you pl
 
 Right-click any token on the map and choose **Edit Token**, or click the pencil beside it in the Token Roster, to open the quick editor. It opens for player, NPC and object tokens; the HP, stat block and disposition sections are shown for NPCs. From here you can:
 
-- Update HP (current, max, and temporary). The minus buttons are damage and take temporary hit points first, and only what is left comes off the creature's hit points, as on a character's roster card; the plus buttons heal and never add temporary hit points
+- Update HP (current, max, and temporary). The minus buttons are damage and take temporary hit points first, and only what is left comes off the creature's hit points, as on a character's roster card; the plus buttons heal and never add temporary hit points. A box under the buttons takes a whole number, such as 23, and **Damage** and **Heal** apply it as the buttons would. The **Temp HP** box follows the game system the creature's stat block was made for, as its rolls do (see [Rolling for NPC Tokens](#rolling-for-npc-tokens)): there is none on a Horror d100 creature, which has no temporary hit points, in any campaign, while a 5E creature from **Import 5E SRD** keeps it in a Horror d100 campaign. There is none on a creature of a game system your administrator installed, whose creatures keep no temporary hit points, and none on a stat block that names no game system in a campaign whose game system's hit points have no temporary points. A creature that already has some shows the box, so you can take them off. A token template of such a creature, and a token placed from one or imported in a campaign archive, holds none
 - Rename the token
-- View and edit the stat block (for NPC tokens with creature template data). An edit is saved a moment after you stop typing, or straight away when you click out of the stat block, switch it back to **View** or close the editor
+- View and edit the stat block (for NPC tokens with creature template data). An edit is saved a moment after you stop typing, or straight away when you click out of the stat block, switch it back to **View** or close the editor. **View** shows it as the game system it was made for shows one (see [Rolling for NPC Tokens](#rolling-for-npc-tokens)): a creature from **Import 5E SRD** shows its 5E stat block in any campaign, and one that names no game system is shown plainly in a campaign with none or of a game system your administrator installed. A creature of a game system your administrator installed shows what that game system describes: its sections, with a dice button on each roll (the roll goes to the dice log as from **Roll...**), its hit points under the game system's name for them, the lists it uses under its titles, and the notes; no AC, speed or ability scores. One made for a game system that is not available here says so, with **Try again** when the game system could not be loaded, and shows its lists and notes; it shows the creature once the table has loaded that game system, if it can
 - **Change the token image** — click the token avatar in the editor's header to open the image picker
 - **Save the image back to the creature template** — so future placements of that creature reuse the same image
 - **Hide from Players** or **Show to Players**, the same switch as the eye in the roster and as **Hide from Players** / **Reveal to Players** on the right-click menu
 - **Obscure Identity** or **Reveal Identity**, the same switch as on the right-click menu, in the roster and in the Token Manager (see [Obscuring a Token's Identity](#obscuring-a-tokens-identity))
 - Set which way the token faces in **Facing**, in degrees clockwise (see [Turning a Token](#turning-a-token))
-- Apply or remove conditions. A 5E campaign is offered all fifteen 5E conditions, the same set the character sheet uses, and a Horror d100 campaign the sheet's four: Major Wound, Dying, Unconscious and Temporary Insanity. A token that carries a condition offered before 1.7.0 keeps it, shown as one you typed. Under the 5E conditions, an **Effects** group offers the states a spell, a class feature or an action leaves a creature in, which the rules do not count as conditions: **Baned**, **Blessed**, **Concentrating**, **Dodging**, **Hasted**, **Hunter's Mark**, **Raging** and **Slowed**. An effect goes on and comes off as a condition does. A token marked **Hexed** before 1.7.0 keeps it, shown as a condition of your own. In every game system you can also type a condition of your own, such as *Frightened 2* or *Marked*, and press Enter or **+** to add it; it can be up to 60 characters, and a token can carry up to 50 conditions and effects. At 50, the listed ones it doesn't carry and the **+** button are greyed out, with a note saying so, until you take one off. Typing a listed condition or effect adds the listed one, in any capitals and with a straight or a curly apostrophe, and one the token already has, spelled either way, is not added twice. Click a condition above the list to take it off. Each one shows as a small amber badge above the token — a two-letter code, so **PA**ralyzed, **PO**isoned, **PE**trified and **PR**one stay distinguishable at a glance. The effects have codes of their own: **BA** Baned, **BS** Blessed, **CO** Concentrating, **DO** Dodging, **HA** Hasted, **HM** Hunter's Mark, **RG** Raging and **SL** Slowed. Past four, the rest collapse into a grey **+N** badge so the row never grows wider than the token. Anyone can hover a token to read its conditions in full, or tap it on a touch screen, players included — they can't act around a condition they can't identify
+- Apply or remove conditions. A 5E campaign is offered all fifteen 5E conditions, the same set the character sheet uses, and a Horror d100 campaign the sheet's four: Major Wound, Dying, Unconscious and Temporary Insanity. A token that carries a condition offered before 1.7.0 keeps it, shown as one you typed. A campaign of a game system your administrator installed is offered the conditions that system lists, as soon as the table has loaded the system; until then, as in a campaign with no system, you type them. Its badges show the code the system gives each condition, of up to four characters; a long code's badge is up to twice as wide, and its letters are narrowed to fit. A condition the system doesn't list, one you typed or one a token kept after the system was updated, still shows, with its first two letters as its badge. Under the 5E conditions, an **Effects** group offers the states a spell, a class feature or an action leaves a creature in, which the rules do not count as conditions: **Baned**, **Blessed**, **Concentrating**, **Dodging**, **Hasted**, **Hunter's Mark**, **Raging** and **Slowed**. An effect goes on and comes off as a condition does. A token marked **Hexed** before 1.7.0 keeps it, shown as a condition of your own. In every game system you can also type a condition of your own, such as *Frightened 2* or *Marked*, and press Enter or **+** to add it; it can be up to 60 characters, and a token can carry up to 50 conditions and effects. At 50, the listed ones it doesn't carry and the **+** button are greyed out, with a note saying so, until you take one off. Typing a listed condition or effect adds the listed one, in any capitals and with a straight or a curly apostrophe, and one the token already has, spelled either way, is not added twice. Click a condition above the list to take it off. Each one shows as a small amber badge above the token — a two-letter code, so **PA**ralyzed, **PO**isoned, **PE**trified and **PR**one stay distinguishable at a glance. The effects have codes of their own: **BA** Baned, **BS** Blessed, **CO** Concentrating, **DO** Dodging, **HA** Hasted, **HM** Hunter's Mark, **RG** Raging and **SL** Slowed. Past four, the rest collapse into a grey **+N** badge, which keeps the row short, though it can still reach past the sides of a small token. Anyone can hover a token to read its conditions in full, or tap it on a touch screen, players included — they can't act around a condition they can't identify
 
-If a change cannot be saved, for example while the connection is down, a message says why. A button or a list goes back to what it was; what you typed into a box (the name, initiative, notes or the stat block) stays there, so you can put it right and save it again. Changes made to the token elsewhere while the editor is open, by you in another tab or by a player on their own token, show as they arrive. **Hide from Players** and **Obscure Identity** change only once the change is saved, and always show the token as your players have it, however it was last changed.
+If a change cannot be saved, for example while the connection is down, a message says why. A button or a list goes back to what it was; what you typed into a box (the name, initiative, notes or the stat block) stays there, so you can put it right and save it again. Changes made to the token elsewhere while the editor is open, by you in another tab or by a player on their own token, show as they arrive. If your administrator changes the campaign's game system while a stat block edit is still waiting to be saved, that edit is not saved, a message says so, the stat block shows what the change left (an update may have written some of its values into its notes), and the editor lists what you had typed until you dismiss it; check your edit there. A number still in its box is saved into the stat block as the change left it when you leave the box. **Hide from Players** and **Obscure Identity** change only once the change is saved, and always show the token as your players have it, however it was last changed.
 
 ### Granting Temporary Hit Points
 
@@ -436,7 +469,7 @@ Temporary hit points don't add together, in 5E or in Fantasy d20. When the creat
 - **On a character's token, or a character in the roster,** they go on the character's sheet, and every token of that character shows them.
 - **Players** get the item on their own characters, from the roster or from their token, but not on a creature they control or on another player's character.
 
-A Horror d100 sheet keeps no temporary hit points, since its rules give a character none. So the item isn't offered there, nor in a campaign with no game system.
+A Horror d100 sheet keeps no temporary hit points, since its rules give a character none. So the item isn't offered there, nor in a campaign with no game system. On a character of a game system your administrator installed, it's offered where that game system's hit points have temporary points. On a creature's token it follows the game system the creature's stat block was made for, as **Edit Token** shows its **Temp HP** box: offered on a 5E or Fantasy d20 creature in any campaign, and not on a Horror d100 creature or a creature of a game system your administrator installed. If the administrator updates that game system while the window is open, **Grant** says "This game system was just updated. Try again in a moment." and the window stays open; press **Grant** again a moment later.
 
 *Screenshot pending — NPC quick editor popup with image picker.*
 
@@ -477,32 +510,42 @@ After setting a token's image, you can save it back to the creature template so 
 
 ### Rolling for NPC Tokens
 
-Right-click an NPC token on the map (GM only) and choose **Roll...** to open the NPC roll picker. It surfaces every rollable option from the token's stat block:
+Right-click an NPC token on the map (GM only), or its row in the initiative tracker, and choose **Roll...** to open the NPC roll picker. It surfaces every rollable option from the token's stat block, the attacks and actions first, as they are what a fight reaches for, then the rest:
 
-- **Ability checks** — STR, DEX, CON, INT, WIS, CHA (1d20 + ability modifier)
-- **Saving throws** — all six saves. A proficient save is marked ●, an expert one ◆
-- **Skills** — the skills the stat block records a bonus for, each labelled with the ability it uses. Anything else is covered by the ability checks above
 - **Combat** — attack rolls (`+N to hit` parsed from action descriptions) and damage rolls (every `XdY+Z` expression extracted from each action)
+- **Saving throws** — all six saves. A proficient save is marked ●, an expert one ◆
+- **Skills** — the skills the stat block records a bonus for, each labelled with the ability it uses. Anything else is covered by the ability checks below
+- **Ability checks** — STR, DEX, CON, INT, WIS, CHA (1d20 + ability modifier)
 
-For d20 systems (5E, Fantasy d20) the picker also has a **Roll mode** list of **Normal**, **Advantage** and **Disadvantage**, which rewrites the dice expression before rolling (`2d20kh1` / `2d20kl1`). In Fantasy d20 it reads **Normal**, **Fortune** and **Misfortune**.
+**The creature's game system** is the one its stat block was made for, and it decides the rolls and the roll mode the picker offers. A stat block you make in a campaign is that campaign's game system's, and editing a creature keeps the game system its stat block already names; a creature from **Import 5E SRD** is a 5E one in every campaign, so in a Horror d100 or Fantasy d20 campaign it still offers its 5E rolls with **Advantage** and **Disadvantage**. A stat block that names no game system is the campaign's, and 5E in a campaign with no game system. In a campaign of a game system your administrator installed, a creature is that game system's only when its stat block names it, as every creature made in its editor does; one that names no game system, made there before the game system described its creatures, is a 5E one, and so is a 5E creature from **Import 5E SRD**. One made for a game system that is not available here offers nothing to roll from its stat block, only the custom roll.
 
-> **Rolling from a player's sheet.** You can roll from any player character's sheet, opened from the **Campaign Roster**, as its player can: a click rolls a stat, a right-click on an ability, a save, a skill or an attack (on a touch screen, press and hold it) offers **Normal**, **Advantage** and **Disadvantage** for that roll, and **Roll mode** in the sheet's header sets one of them for every such roll until you change it or close the sheet. It starts at **Normal** each time the sheet opens and is not saved. A Fantasy d20 sheet names them **Fortune** and **Misfortune**; a Horror d100 sheet has neither. The roll goes to the dice log under the character's name. See [Rolling from your sheet](PLAYER_GUIDE.md#rolling-from-your-sheet).
+The picker also has a **Roll mode** list of **Normal**, **Advantage** and **Disadvantage** where the creature's game system has them, which rewrites the dice expression before rolling (`2d20kh1` / `2d20kl1`). A mode changes only a roll whose dice start with one d20, so never a damage roll. The list is the same from the map and from the initiative tracker:
 
-> **Tokens linked to a player's character** are the exception. They roll from the character sheet rather than from a stat block, so their menu offers the sheet's own **Roll...** and a **View Character Sheet** entry instead of the NPC picker. Both used to be listed at once, which put two identical-looking **Roll...** entries on the same menu. Both are offered only while the character is in this campaign: a token keeps its character after the character leaves, and then offers neither. A sheet that cannot be loaded says why.
+| The creature's game system | **Roll mode** |
+|---|---|
+| 5E | **Normal**, **Advantage**, **Disadvantage** |
+| Fantasy d20 | **Normal**, **Fortune**, **Misfortune** |
+| Horror d100 | None |
+| A game system your administrator installed | **Normal**, **Advantage**, **Disadvantage** where the game system allows advantage, once the table has loaded it; none otherwise |
+
+> **Rolling from a player's sheet.** You can roll from any player character's sheet, opened from the **Campaign Roster**, as its player can: a click rolls a stat, a right-click on an ability, a save, a skill or an attack (on a touch screen, press and hold it) offers **Normal**, **Advantage** and **Disadvantage** for that roll, and **Roll mode** in the sheet's header sets one of them for every such roll until you change it or close the sheet. It starts at **Normal** each time the sheet opens and is not saved. A Fantasy d20 sheet names them **Fortune** and **Misfortune**; a Horror d100 sheet has neither. The sheet of a game system your administrator installed has **Roll mode**, and no right-click menu, where the game system allows advantage, and a mode there changes only a roll whose dice start with one d20. The roll goes to the dice log under the character's name. See [Rolling from your sheet](PLAYER_GUIDE.md#rolling-from-your-sheet).
+
+> **Tokens linked to a player's character** are the exception. They roll from the character sheet rather than from a stat block, so their menu offers the sheet's own **Roll...** and a **View Character Sheet** entry instead of the NPC picker. The menu has one **Roll...** entry. Both are offered only while the character is in this campaign: a token keeps its character after the character leaves, and then offers neither. A sheet that cannot be loaded says why. For a character of a game system your administrator installed, **Roll...** lists its sheet's rolls under the titles of the sheet's sections, each with its dice and the number it is held against, such as "Climb (1d100, target: 45)"; the dice log names the roll with its target, "Climb — target: 45", and you and the players compare the total with it, since CozyVTT doesn't mark a roll a success or a failure. A roll that needs a number the sheet doesn't have is left out. A roll of a section or field the game system keeps for the GM goes to you alone, as a secret roll, whether you roll it from the sheet or from **Roll...** and whatever map it is on, since its name and dice carry that part's numbers. See [The sheet of an installed game system](PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
 
 > **Spending a player's hit dice.** A 5E character's menu includes a **Hit Dice** section, and choosing one rolls a single die plus their Constitution and takes one off their pool — on *their* sheet, not a copy of it. That is deliberate, so you can cover a short rest for someone who isn't at the table, but it is a change to their character rather than just a roll. The hit points are not applied automatically; use the **+** on their roster card for the amount rolled.
 
 > **Changing a character someone has open.** Hit points you change from the roster, and hit dice you spend, reach a sheet that player has open to read straight away. If they have it open in the editor, their next save is refused rather than putting the old values back. Their editor stays open, puts their own changes onto the new version, which keeps the hit points you set, and asks them to confirm before saving; where you both changed the same thing, they choose which to keep. The same goes the other way when you are editing a sheet the player changes, including one opened with **Edit Character Sheet** from the roster's right-click menu.
 
-**What each system offers.** The rolls on the menu depend on your campaign's game system, because not every system has something meaningful to compute from a stat block:
+**What each system offers.** The rolls on the menu depend on the creature's game system, because not every system has something meaningful to compute from a stat block:
 
 | System | Stat-block rolls |
 |---|---|
 | 5E | Full — abilities, saves, skills and combat, with bonuses derived from ability scores and Challenge Rating |
 | Fantasy d20 | Full — using the modifiers printed on the stat block, with Fortitude/Reflex/Will saves |
-| Horror d100 | Custom Roll only — a percentile system has no d20 rolls to offer |
+| Horror d100 | Each characteristic at five times its value, under its roll's name, such as "Effort (STR×5, target: 60%)", and each skill the stat block lists at its value, such as "Spot — target: 45%": 1d100 rolls named as a Horror d100 character's are, and you compare the total with the target. Then the damage its actions write as dice, such as `1D8` or `1D6+1D4` as one roll. A damage bonus written in words, such as `+DB` or `+dm`, is not added: the stat block has no SIZ to work it out from, so roll it yourself |
+| A game system your administrator installed | Where it describes its creatures, their rolls, as its characters' are: under the titles of the creature's sections, each with its dice and the number it is held against, such as "Grit (1d100, target: 60)"; the dice log names the roll with its target. A roll that needs a number the stat block doesn't hold, or holds outside what the game system now allows, is left out. Nothing until the table has loaded the game system. One that does not describe its creatures: as 5E |
 
-If a token doesn't have a stat block, or you're running one of the systems above that offers none, there's a custom roll box at the bottom of the picker — type any valid dice expression (e.g. `3d8+2`) and an optional label, then click **Roll**. The result appears in the **Dice** panel for everyone, with the token's name as context (e.g. *"Goblin: Scimitar Damage = 5"*); an obscured or hidden token, or one on the spirit layer, is named *Unknown creature* there, since the Dice panel reaches players who are not sent it.
+A token with no stat block says "No stat block on this token.", and a stat block with nothing in it to roll says "Nothing on this stat block can be rolled.". Either way, and with any stat block, there's a custom roll box at the bottom of the picker — type any valid dice expression (e.g. `3d8+2`) and an optional label, then click **Roll**. The result appears in the **Dice** panel for everyone, with the token's name as context (e.g. *"Goblin: Scimitar Damage = 5"*); an obscured or hidden token, or one on the spirit layer, is named *Unknown creature* there, since the Dice panel reaches players who are not sent it.
 
 *Screenshot pending — NPC roll picker with stat-block-derived options.*
 
@@ -560,8 +603,8 @@ The library supports:
 
 - **Search** — Type in the search bar to filter by creature name
 - **Source filter** — **SRD 5.1** for imported creatures, or **Custom / Homebrew** for your own
-- **Challenge Rating filter** — Narrow down by CR
-- **Game system filter** — Defaults to your campaign's own system, so a Horror d100 table isn't scrolling past the 5E SRD's 300 monsters. Switch it to **All game systems** to browse everything — useful when you want to adapt a stat block from another system. Creatures saved without a system recorded always appear, whichever way this is set
+- **Challenge Rating filter** — Narrow down by CR. CR is a 5E rating, so the filter is offered in a 5E campaign and one with no game system; in a Fantasy d20 or Horror d100 campaign, or one on a game system your administrator installed with creatures of its own, it appears once **Game system filter** is set to **All game systems**
+- **Game system filter** — Defaults to your campaign's own system, so a Horror d100 table isn't scrolling past the 5E SRD's 300 monsters. Switch it to **All game systems** to browse everything — useful when you want to adapt a stat block from another system. Creatures saved without a system recorded always appear, whichever way this is set. In a campaign on a game system your administrator installed, it's offered under that game system's short name once the table has loaded it
 - **Pagination** — Results load in pages; scroll down and click **Load More** to fetch additional creatures
 
 > **Library looks empty in a non-5E campaign?** Only 5E ships SRD content, and the library defaults to your campaign's system. The empty state offers a one-click switch to **All game systems**.
@@ -576,9 +619,9 @@ Favorites appear in a collapsible **"Favorites"** section at the top of the Crea
 
 ### Placing Creatures on the Map
 
-Click any creature in the library to expand its details, then click **Place on Map**. A new NPC token is created in the middle of the current map with:
+Click any creature in the library to expand its details, then click **Place on Map**. A new NPC token is created near the middle of what you are looking at, on a free square (see [Placing Tokens on the Map](#placing-tokens-on-the-map)), with:
 
-- The creature's name
+- The creature's name, numbered if the map has a token of that name already
 - Its stat block (viewable and editable in the quick editor)
 - Its hit points, taken from the stat block's **HP Max** (creatures with no HP recorded start at 10 — adjust in the quick editor)
 - Its HP bar **shown to players**; untick **Show HP bar to players** in Edit Token to keep its hit points secret
@@ -600,6 +643,8 @@ Click **Create Custom** at the top of the Creature Library to create a custom cr
 - **Size** — Grid size (default 1×1)
 - **Disposition** — Hostile, friendly, or neutral
 - **Display Mode** — Pog, top-down, or full-art
+
+In a campaign on a game system your administrator installed that describes its own creatures, the form shows that game system's creature in place of the stat block boxes: see [Creatures of a game system your administrator installed](#creatures-of-a-game-system-your-administrator-installed).
 
 Custom creatures are scoped to your campaign and fully editable. **Delete** on a custom creature asks first, naming it; tokens already on a map keep their own copy of its stats. A custom creature belongs to the campaign: if the account that made it is deleted, it stays in the campaign's library, and whoever runs the campaign can still edit or delete it.
 
@@ -692,6 +737,30 @@ Click the **pencil icon** (Edit creature) next to any custom creature in the lib
 
 SRD creatures cannot be edited directly. Duplicate them first, then edit the copy.
 
+### Creatures of a game system your administrator installed
+
+A game system your administrator installed may describe its own creatures. In a campaign on one that does, the Creature Library's form, the stat block in **Edit Token** and the stat block of a token template show that game system's creature instead of the 5E boxes:
+
+| What you see | What it does |
+|---|---|
+| The game system's sections | Its boxes, tables and worked-out values, in its order and under its names. A worked-out value follows what you type and can't be typed over. A table you add rows to holds up to 50 rows |
+| Hit points, under the game system's name for them | Worked out and shown, not typed, when the game system works them out or fixes them; they change as you type the numbers they come from, and show **—** while those numbers give none. Otherwise you type them. Tokens placed from the creature start with them, or with 10 when there are none |
+| The lists the game system uses, under its titles (such as its attacks) | A name and a description each, up to 50 entries a list, as a trait or an action is |
+| **Notes** | Up to 5,000 characters |
+
+AC, speed, the six ability scores, Challenge Rating, creature type, alignment and the detail lines (senses, languages and the rest) aren't shown. Whatever a creature already held in them is kept.
+
+- **A new creature** starts from the game system's starting numbers, and is saved as that game system's creature.
+- **A creature of another game system keeps its own boxes.** A 5E creature from **Import 5E SRD**, or a duplicate of one, opens in the 5E boxes in any campaign and stays a 5E creature when you save it. A stat block that names no game system is edited as the campaign's.
+- **After your administrator updates the game system**, a creature keeps every value the new version takes. A value it has no place for (a field taken away, a number outside what the field now takes, a choice no longer offered, a cell of a column taken away) is written at the end of the creature's notes under a line saying where it came from, such as "Values from version 1.0.0 that version 1.1.0 has no place for (2026-11-30):", under the name it had, such as "Grit: 150", a cell after the row it was in, such as "Knacks, Climb rigging: Value 75", and past the notes into further traits called "Values (part 2)" and on, numbered on from any an earlier update wrote; its box starts empty. Those traits show under **Traits** in the stat block and its editor even when the game system lists no traits, and so does any list a game system doesn't use that holds entries. Copy a value back into its box if it belongs there.
+- **If you were editing a creature when the update came**, in the Creature Library, a token template or **Edit Token**, saving it doesn't write over what the update wrote: the editor says "The game system was updated, so this creature was reloaded and your change to its stat block was not saved.", shows the creature as the update left it, and lists what you had changed, under the names the boxes had, so you can copy it back where it still belongs; the list stays until you press **Dismiss** or close the editor. A new creature you were making in the Creature Library is redrawn on the new version instead: what you typed is kept where the new version has a place for it, anything it has no place for is listed, and **Create Creature** makes it on the new version. In **Edit Token**, a number still in its box is saved into the creature as the update left it when you leave the box. The same holds for an edit you start in the moment between the update and your map being read again.
+- **If you place a creature or a token template on the map, or duplicate a token, from what your screen read before the update**, it isn't placed: the Creature Library or the token templates say "The game system was updated, so the list was refreshed. Place it again.", and a duplicate says "The game system was updated, so the map was read again. Duplicate the token again." Do it again: it goes on the map as the update left it. A Creature Library or token template list open when your screen hears of the update reads itself again. Hit points worked out from the creature's numbers show what the new version's formula comes to, and are stored the next time you change the creature; a token already on a map keeps its own. If the administrator goes back to the earlier version, the boxes come back empty and the values stay in the notes.
+- **A number outside what the game system allows now**, which a creature saved at the moment of an update can still hold, is shown with what the box takes, and kept until you change it. A note at the top of the stat block lists each one; the creature can't be saved until you change them.
+- **While the game system is loading**, a creature of it shows "Loading game system…" and can't be edited yet. A creature of a game system that isn't available to you, or of one that no longer describes creatures, says its stat block can't be edited here. (Removing a game system takes its creatures off it first: see [A game system your administrator removed](#a-game-system-your-administrator-removed).) Nothing is written over its numbers: in the Creature Library you can still change its name, picture and disposition, and its stat block is saved as it was.
+- **Before the table has loaded the game system, and on one that doesn't describe creatures**, creatures are made and edited with the 5E boxes, as in a campaign with no game system.
+
+Their rolls, their initiative and the stat block **Edit Token** shows when you're not editing follow the game system too: see [Rolling for NPC Tokens](#rolling-for-npc-tokens) and [Combat and Initiative](#combat-and-initiative).
+
 ### Creature Token Images
 
 The **Token Image** field in the creature editor gives you two ways to set a picture:
@@ -735,7 +804,7 @@ There are two ways to create a template:
 
 ### Placing Templates on a Map
 
-Expand a template in the library and click **Place on Map** to create a new token from the template on the current map. The token inherits all of the template's properties.
+Expand a template in the library and click **Place on Map** to create a new token from the template on the current map, placed as under [Placing Tokens on the Map](#placing-tokens-on-the-map). The token inherits all of the template's properties.
 
 ### Editing and Deleting Templates
 
@@ -748,6 +817,8 @@ For **NPC-type templates**, the edit form includes the full stat block editor �
 ### Copying Templates to Another Campaign
 
 If you GM multiple campaigns, you can copy a template from one campaign to another. Expand the template, click **Copy**, and pick the target campaign from the list. A message at the top of the library names the campaign the copy went to, or says why it could not be made. You must have the GM role in both campaigns.
+
+A template whose stat block is a creature of a game system your administrator installed stays that game system's creature only in a campaign on it. Copied to a campaign of another game system, or of none, its stat block names no game system, and its **Notes** gain a line naming that game system (such as `Game system: brine-and-bellows`) and its numbers as the stat block stored them (such as `grit: 60`), with what the notes' 5,000 characters cannot hold in further traits named **Values (part 2)** and on.
 
 ---
 
@@ -774,6 +845,7 @@ A large campaign takes as long to export as your connection needs; nothing gives
 - Token templates
 - All associated asset files (map images, token images) that you can open yourself. Those in the campaign's own library and in your own **Personal** library go with their name, description and tags, so the Asset Library shows them in the imported campaign as it does here, and its search and tag chips find them as they did. A picture from another member's own library that the campaign uses, such as a player's token art, goes as its file alone, named after it in the imported campaign: what its owner called it stays theirs. A picture's or sound file's name over 255 characters, which versions of CozyVTT before 1.5.2 kept from an upload, goes shortened to 255 with its extension kept, as an upload shortens it today. A picture that has been deleted, or that someone uploaded to their own library and who has since left the campaign, is left out: the map or token that used it arrives without a picture, with everything else intact. Such a map shows "This map has no picture" until you choose one in **Edit Map**; a token without one is drawn as a plain marker until you choose one in **Edit Token**
 - Campaign settings (name, description, game system, vibe settings, spirit layer, **Players may draw**)
+- For a campaign on a game system your administrator installed, a copy of that game system's package as this server has it, from which the administrator of the server you take the archive to can install the same game system (see [Campaigns on an installed game system](#campaigns-on-an-installed-game-system))
 - With **Include audio assets** ticked, the sound files the atmosphere uses, so each period and the ambient track play again in the imported campaign. Without it, the imported campaign's periods and ambient sound have no track, the import window says which, and you can choose new ones in the Atmosphere panel
 
 **What's NOT included:**
@@ -807,7 +879,8 @@ An archive exported by an older version of CozyVTT imports into a newer one, wit
 - **Refused as a whole:** an archive of more than 1,000 files (one for each map and each picture or sound file), or with more than 10 MB of creatures, of token templates or of one map's data. Nothing is imported. Exporting checks the same limits and says when a campaign is over them, so a campaign that exports can be imported again.
 - **Creatures and token templates past 2,000:** an archive carries up to 2,000 of each. Any after the first 2,000 are left out and listed under **Left out** as one line. Exporting a campaign with more than 2,000 custom creatures or token templates says so instead of saving an archive.
 - **Shortened:** a map name over 200 characters, a token name over 200 characters, an asset's name over 200 characters or description over 1,000, token notes over 5,000 characters, and text or lists in a stat block longer than the creature editor allows (an action's description over 5,000 characters, say, or more than 50 actions). Older versions of CozyVTT stored some of these at any length, and an imported creature that kept them could not be placed on a map or saved.
-- **Game system:** a campaign or creature whose game system this server does not know, from a hand-edited archive for example, is imported with none.
+- **Game system:** a campaign or creature whose game system this server does not know, from a hand-edited archive for example, is imported with none. A campaign on a game system your administrator installed is described under [Campaigns on an installed game system](#campaigns-on-an-installed-game-system).
+- **Creatures of a game system your administrator installed:** a creature, token template or token whose stat block is that game system's keeps its numbers when the same game system is installed on this server and they fit it. When some fit, it keeps those and the game system, and only the rest are written into its **Notes** as below; when none fit, it keeps the game system with every number in its **Notes**, so it still opens in that game system's boxes. When the game system is not installed here, or the campaign is imported on another game system, its stat block arrives with no game system, its numbers are written into its **Notes** (under the names the archive's copy of the game system gives them, and as the archive stored them when it carries no copy), and what the notes' 5,000 characters cannot hold into further traits named **Values (part 2)** and on, and **Changed to fit** says so. A stat block names such a game system only in a campaign on it, and so does a creature in the library, which is otherwise imported with none, also listed.
 - **Moved:** a token that is not on a whole square, or that hangs off the edge of its map, is put on the nearest whole square inside it.
 - **Left out on its own:** a token that CozyVTT cannot store (one with no position, for example), and any tokens past the first 1,000 on a map. The rest of the map is imported. A stat block that cannot be stored even when shortened is left off its token or template, which are kept; a creature, which needs one, is left out.
 - **Walls, doors and lights left behind:** a wall, door or light that CozyVTT cannot store, one more than 500 squares outside its map, and any past the first 5,000 walls and doors or the first 200 lights on a map are not imported. The rest of the map is. The window lists these under **Changed to fit**, as a note on the map they belonged to, and not under **Left out**.
@@ -816,6 +889,19 @@ An archive exported by an older version of CozyVTT imports into a newer one, wit
 - **Pictures and sound** that are missing from the archive, larger than an upload of their kind may be, or not a format the upload window accepts, are left out, and whatever used them arrives without them. So is a picture over the size and frame limits an upload has (see [Asset Types](USER_GUIDE.md#asset-types) in the User Guide), with the limit it is over as the reason.
 
 An import either brings in the whole campaign or nothing at all. If it stops part-way, because the archive turns out to be damaged or the server runs into a problem of its own, no half-made campaign is left in your list and none of its pictures are left on the server. The window says what went wrong; when the problem was the server's, it says so and whoever runs the server can find the details in its log. Try again once that is sorted out.
+
+### Campaigns on an installed game system
+
+A campaign on a game system your administrator installed needs that game system on the server you import it to. Its archive carries a copy of the game system's package, which the import reads but never installs:
+
+| The server you import to | What happens |
+|---|---|
+| Has the game system installed and enabled, the same version | The campaign, its creatures, token templates and tokens keep the game system, and nothing about it is listed |
+| Has it installed and enabled, another version or another copy of the same version | The campaign is imported on the version this server has, and **Changed to fit** says so, such as *The campaign was exported with version 1.0.0 of its game system "harbour-tales", and this server has version 1.1.0, so it was imported on version 1.1.0.* A creature, token template or token keeps the numbers this version takes; any it does not, such as one for a part this version took away, go into its **Notes**, and past their 5,000 characters into traits named **Values (part 2)** and on, under the names the archive's version gave them. **Changed to fit** says so for each |
+| Does not have it installed, or has it disabled | Nothing is imported: no campaign, picture or file is left. The message names the game system and its version, such as *This campaign is for the game system package "harbour-tales", version 1.0.0, which is not installed on this server or is disabled, so nothing was imported. An administrator can install it from this archive in the Admin Panel's Game Systems tab, or enable it there.* The **Import Campaign** window warns you as soon as you choose the archive, starting *Importing will be refused:*. Give your administrator the archive (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide), then import it again |
+| Has it updated or disabled by an administrator while your import is being saved | Nothing is imported, and the window says *The campaign's game system was updated or disabled while the campaign was being imported, so nothing was imported. Try again.* Import the archive again |
+
+An archive that names a game system without carrying a copy of it, such as one edited by hand, is checked by the game system's id alone. A copy the import cannot read, one larger than 1 MB, or a copy of another game system counts as no copy, and **Changed to fit** says so. Character sheets never go into an archive, so nothing on a player's sheet, the parts for the GM alone included, leaves the server this way.
 
 ### Security Notes
 
@@ -917,6 +1003,10 @@ A Horror d100 character's sheet has a **GM's Notes** box, on the **Story** tab o
 The notes stay with your campaign. If the character is moved into another campaign, brought into one when its owner accepts an invitation, or copied, the notes are left behind, and a character in no campaign shows them to nobody. **Save as Template** leaves them behind too, since everyone on the instance can read a template, even when you are the one saving it. Notes written before version 1.5.2, including any a player typed into the box, are shown to the GM only.
 
 **Original values.** A character made before version 1.7.0 was converted to the rebuilt sheet, and the bottom of its **Story** tab lists what it held before: the old characteristics, hit points, Sanity, Luck, MOV and every old skill value. You see it for every such character in your campaign, as its owner does, and nobody can change it, so it settles what a number was when a player asks. **Kept as written**, at its end, lists any value the rebuilt sheet had no place for, exactly as it was typed; the player or you can copy it to where it belongs. See [Horror d100](USER_GUIDE.md#horror-d100).
+
+### Values no longer on the sheet
+
+When your administrator updates a game system they installed, a value a character holds that the new version has no place for, such as a field taken away or a number outside what the field now takes, moves to **Values no longer on the sheet**, at the foot of the character's sheet and of its editor. You see it for every character in your campaign, as its owner does, and nobody can change it. You and its owner can discard one with **Discard** beside its name, which asks first: a discarded value cannot be brought back. A value from a section or field the game system keeps for the GM is shown to you alone, marked **GM only**, only you can discard it, and it is left behind with the GM-only parts when the character moves into another campaign. When an update makes a part that was yours alone open to everyone, what you wrote there moves here as **GM only** and the part starts empty for the player too: copy back anything the player may read, or discard it. It never goes back into the opened part by itself. A part an update makes yours alone keeps what it holds, and from then on only you see it. Copy a value back into its box if it belongs there; if a later version gives the field back, the value goes back into it by itself while the field is empty. See [The sheet of an installed game system](PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system).
 
 ### Character Assignment
 
@@ -1175,9 +1265,21 @@ You keep everything else: only you decide who is in the fight, drag the order ar
 | **5E** | `d20 +` Dexterity modifier, plus the sheet's **other bonus** box (a feat's +5, Jack of All Trades, and so on); two d20s keeping the higher when the sheet's **Advantage on initiative** box is ticked |
 | **Fantasy d20** | `d20 +` the stat named by the sheet's **Uses:** dropdown — Perception by default, Stealth when someone is sneaking |
 | **Horror d100** | **No roll.** Characters are ranked in DEX order, so the control reads **Set Initiative** and takes their DEX. Nothing appears in the dice log, because no dice were thrown |
-| **NPCs** | A 5E stat block rolls from its recorded Dexterity. A stat block made for another game system, and a token with no sheet or stat block, rolls a plain d20 |
+| **A game system your administrator installed** | What the game system says: a roll with the numbers from the character's sheet in it, such as `1d10 + 6`, or a number from the sheet with no roll, where the control reads **Set Initiative** and nothing appears in the dice log. A game system that says neither rolls a plain d20 |
 
 Two things worth knowing. **In Horror d100**, whatever moves a character's place for one round, such as a spell, which is cast one place later for each of its levels, depends on the round rather than the character, so click the value and type it in when it applies. And a 5E character with **Advantage on initiative** ticked rolls two d20s and keeps the higher, unless their sheet shows a level of exhaustion or the **Poisoned** condition, which cancel it ([Rolling Your Own Initiative](PLAYER_GUIDE.md#rolling-your-own-initiative)). A condition you mark on their token doesn't count, so type the value in by hand when one should.
+
+**A creature's initiative** follows the game system its stat block was made for (see [Rolling for NPC Tokens](#rolling-for-npc-tokens)), as long as that system counts on the campaign's scale. Horror d100 ranks by DEX, up to 99; the other systems, a game system your administrator installed among them, roll about a d20.
+
+| The creature | Its initiative |
+|---|---|
+| Any creature, in a campaign with no game system | A plain d20 |
+| A creature of a system on another scale than the campaign's: a Horror d100 creature outside a Horror d100 campaign, or any other creature in one | A plain d20 |
+| A creature of a system on the campaign's scale | That system's rule: a 5E creature rolls `d20 +` its Dexterity modifier in a 5E or Fantasy d20 campaign or one of a game system your administrator installed; a Horror d100 creature in a Horror d100 campaign takes its DEX, and nothing appears in the dice log |
+| A creature of a game system your administrator installed, in a campaign of that game system | What the game system says for its creatures, from the numbers on its stat block: a roll such as `1d10 + 6`, or a number with no roll |
+| The same creature in a campaign of any other game system | A plain d20 |
+
+A creature whose stat block names no game system counts as the campaign's, and as a 5E one in a campaign of a game system your administrator installed. A plain d20 is also rolled for a Fantasy d20 creature, for one whose game system gives no rule for creatures or is not available here, for one missing the number its rule needs (such as its DEX), and for a token with no sheet or stat block.
 
 Since values are saved on the token, you can always click a number and correct it, whatever produced it.
 
@@ -1245,11 +1347,11 @@ Change a creature's hit points on its token, in **Edit Token** or the quick edit
 
 ### Removing Combatants
 
-Click the remove button next to any combatant to pull them from the tracker (when they flee, are defeated, or the situation changes).
+Click the remove button next to any combatant to pull them from the tracker (when they flee, are defeated, or the situation changes). Their number is cleared from their token too.
 
 ### Ending Combat
 
-Click **End combat** (the circled ✕ beside **Next Turn**) and confirm with **End Combat**. The order is cleared for everyone; the initiative values stay on the tokens, and the next fight starts from an empty order as you add combatants to it.
+Click **End combat** (the circled ✕ beside **Next Turn**) and confirm with **End Combat**. The order is cleared for everyone, and so is each combatant's number on its token (the **Initiative** box in the quick editor); the next fight starts from an empty order as you add combatants to it.
 
 ---
 

@@ -4,13 +4,14 @@
 // ============================================
 
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { ZoomIn, ZoomOut, Maximize2, Grid3x3, Palette, Ghost, Ruler, Zap, MapPin, Pencil, Paintbrush, SlidersHorizontal } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Grid3x3, Palette, Ghost, Ruler, Zap, MapPin, Pencil, Paintbrush, Plus, SlidersHorizontal } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { campaignHasCharacter as campaignHasTokenCharacter, canRollTokenCharacter } from '@/utils/tokenCharacter';
 import { tokenTemporaryHp, type TemporaryHpTarget } from '@/utils/temporaryHp';
 import { useTableRoll } from '@/hooks/useTableRoll';
+import { secretRoll } from '@/utils/secretRolls';
 import { useGameStore, useTokenList, useCurrentTurnTokenId, useMapPeekTokenId, useCharacterHp, useSelectedTokenId } from '@/stores/gameStore';
 import { useMapControls } from '@/hooks/useMapControls';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -29,7 +30,7 @@ import type {
   Character,
   MapPingedBroadcast,
 } from '@/types';
-import { GameSystem, TokenLayer } from '@/types';
+import { TokenLayer } from '@/types';
 import type { WallSegment, FogState, LightSource } from '@/types/walls';
 import {
   drawMapImage,
@@ -117,6 +118,7 @@ import { characterTokenRequest, readCharacterTokenDrag } from '@/utils/character
 import { controlsToken } from '@/utils/tokenOwnership';
 import { ROTATION_STEP, turned } from '@/utils/tokenRotation';
 import { createTokenTurns } from './map/tokenTurns';
+import { publishViewCentre, forgetViewCentre } from './map/viewCentre';
 import { tokenMenuHasItems, tokenMenuItems, type TokenMenuActions, type TokenMenuView } from './map/tokenMenuItems';
 import { doorMenuItems } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
@@ -160,9 +162,12 @@ import { TokenSheetPicture, tokenSheetLine } from '@/components/campaign/compact
 import { anyMenuShown, menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus';
 import '@/styles/spirit-effects.css';
 import { mapImageState, pictureFor, PICTURE_DECODE_WAIT_MS, type LoadedPicture } from './map/mapImageState';
+import { MAP_LIBRARY_TOOL } from './SessionToolbar';
 import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
-import { playedGameSystem } from '@/constants/game-systems';
+import { systemEntry } from '@/game-systems/registry';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { MAP_REFRESHED, placedDrawnOn, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
 
 /** Returns the accent color for the spirit layer style string. Used for spirit token ring. */
 function getSpiritAccentColor(style: string | null | undefined): string {
@@ -217,13 +222,15 @@ interface MapCanvasProps {
   onEditToken?: (token: Token) => void;
   /** The ? key: the page shows the keyboard shortcuts window, which it holds. */
   onShowShortcuts?: () => void;
+  /** The GM's Create Map button on a table with no map: the page opens what Map Library's Create Map opens. */
+  onCreateMap?: () => void;
 }
 
-export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasProps) {
+export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }: MapCanvasProps) {
   // `currentMap` here is the map this page shows (viewedMap): the table's,
   // or one the GM is preparing. Every emit, request and filter below is for
   // it; the table's own map is the context's to follow (receiveTableMap).
-  const { viewedMap: currentMap, isPreparing, receiveTableMap, updateMap, registerViewedMapGuard, userRole, campaign, updateCampaignSpiritLayer, gmViewBothPlanes, playerSpiritVisible, setPlayerSpiritVisible, activeVibeEffect, updateVibe, activeAtmosphereEffect } = useCampaign();
+  const { viewedMap: currentMap, isPreparing, receiveTableMap, updateMap, registerViewedMapGuard, refreshCurrentMap, userRole, campaign, updateCampaignSpiritLayer, gmViewBothPlanes, playerSpiritVisible, setPlayerSpiritVisible, activeVibeEffect, updateVibe, activeAtmosphereEffect } = useCampaign();
   const characterHpCache = useCharacterHp();
   // Live token state comes from the game store, not the campaign context —
   // socket handlers write there directly (outside React), and this
@@ -239,6 +246,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
   // The token this page has selected, which the keyboard acts on.
   const selectedTokenId = useSelectedTokenId();
   const prefersReducedMotion = useReducedMotion();
+  // The campaign's game system, which condition badges are drawn by. Drawn
+  // again when the installed systems the page holds change, so an installed
+  // package's badges follow its definition as it arrives or an update drops
+  // it; the entry is the same object until then.
+  useInstalledSystems();
+  const conditionSystem = systemEntry(campaign?.gameSystem);
   // joinedEpoch is 0 until this connection has authenticated into the campaign,
   // and a new number after each rejoin. Anything that asks the server for map
   // state watches it, because a request sent before the campaign is joined is
@@ -1141,6 +1154,16 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mapControls is a new object each render; lastFittedMapIdRef keeps the fit to once per map
   }, [mapShown, currentMap?.id, canvasSize.width, canvasSize.height]);
 
+  // The square in the middle of the view, which a token added with no drop
+  // position starts from (map/viewCentre.ts).
+  const { screenToGrid } = mapControls;
+  const viewedMapId = currentMap?.id;
+  useEffect(() => {
+    if (!viewedMapId || canvasSize.width === 0 || canvasSize.height === 0) return undefined;
+    publishViewCentre(viewedMapId, screenToGrid({ x: canvasSize.width / 2, y: canvasSize.height / 2 }));
+    return () => forgetViewCentre(viewedMapId);
+  }, [viewedMapId, canvasSize.width, canvasSize.height, screenToGrid]);
+
   // ============================================
   // WebSocket Event Listeners
   // ============================================
@@ -1845,18 +1868,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
 
     clearLayer(ctx);
 
-    // If no map, show empty state, in CSS pixels at the centre
-    if (!currentMap || !terrainSource) {
-      ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = '#8b7d6b'; // stone-gray
-      ctx.font = '16px system-ui';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('No map loaded', canvas.width / dpr / 2, canvas.height / dpr / 2);
-      ctx.restore();
-      return;
-    }
+    // No map, or no picture yet: the page's own message over the canvas
+    // says which (shownImageState).
+    if (!currentMap || !terrainSource) return;
 
     const viewport: Viewport = {
       zoom: mapControls.zoom,
@@ -1997,9 +2011,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
         pulsePhase: prefersReducedMotion ? 0.5 : pulsePhaseAt(Date.now()),
         peekTokenId,
         selectedTokenId,
+        conditionSystem,
       }, viewport);
     });
-  }, [currentMap, mapShown, mapControls.panOffset, mapControls.zoom, dpr, campaign?.spiritLayerStyle, tokens, tokenImages, animatingTokens, heldAt, draggedToken, dragOffset, carrierSquare, hoverToken, viewerRevealed, viewerOwn, previewing, previewedPlane, ruleFor, gmShowSpiritTokens, gmViewBothPlanes, characterHpCache, currentTurnTokenId, prefersReducedMotion, peekTokenId, selectedTokenId, isGM, previewControls]);
+  }, [currentMap, mapShown, mapControls.panOffset, mapControls.zoom, dpr, campaign?.spiritLayerStyle, conditionSystem, tokens, tokenImages, animatingTokens, heldAt, draggedToken, dragOffset, carrierSquare, hoverToken, viewerRevealed, viewerOwn, previewing, previewedPlane, ruleFor, gmShowSpiritTokens, gmViewBothPlanes, characterHpCache, currentTurnTokenId, prefersReducedMotion, peekTokenId, selectedTokenId, isGM, previewControls]);
 
   /**
    * Draw the OVERLAY layer (top canvas): dynamic-lighting darkness, GM light
@@ -2178,7 +2193,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
             aimMapPx: aoeAimRef.current,
             hoverExact: aoeAltHeldRef.current || !aoeSnap,
             feetPerSquare: currentMap.feetPerSquare ?? 5,
-            coneRule: campaign?.gameSystem === GameSystem.FANTASY_D20 ? 'quarter-circle' : 'width-equals-distance',
+            coneRule: systemEntry(campaign?.gameSystem).coneRule,
           }, viewport);
         }
 
@@ -2304,7 +2319,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
   useEffect(() => {
     markDirty('tokens');
     if (currentMap?.lightingEnabled) markDirty('overlay');
-  }, [markDirty, tokens, tokenImages, animatingTokens, hoverToken, characterHpCache, gmShowSpiritTokens, currentMap?.lightingEnabled, currentTurnTokenId, peekTokenId, selectedTokenId, previewing, previewViewer]);
+  }, [markDirty, tokens, tokenImages, animatingTokens, hoverToken, characterHpCache, conditionSystem, gmShowSpiritTokens, currentMap?.lightingEnabled, currentTurnTokenId, peekTokenId, selectedTokenId, previewing, previewViewer]);
 
   // Publish this map's own token hover so the initiative tracker can tint the
   // matching row — the other half of the cross-highlight.
@@ -3621,6 +3636,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
         );
         const result = await api.addToken(campaign.id, currentMap.id, {
           ...tokenCopyRequest(token, position),
+          ...placedDrawnOn(token),
           // A copy starts fresh and belongs to nobody's character:
           // two tokens on one sheet would follow the same hit
           // points and both count as that player's own.
@@ -3631,6 +3647,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
         });
         useGameStore.getState().addToken(result.token, currentMap.id);
       } catch (err) {
+        // Copied as the table held it before an update of the game system: the map is read again, as the update left it.
+        if (await readAgainAfterUpdate(err, token.statBlock?.gameSystem, refreshCurrentMap)) {
+          showToast(MAP_REFRESHED, 'warning');
+          return;
+        }
         // A copy is a new token, so an older one whose fields predate
         // validation is refused: say which, so the GM can fix it in Edit Token.
         showToast(apiErrorMessage(err) || 'Failed to duplicate the token', 'error');
@@ -5149,8 +5170,16 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
             <Grid3x3 className="w-12 h-12 text-brand-ink/30 mx-auto mb-3" />
             <p className="text-sm text-warm-gray mb-2">No map loaded</p>
             <p className="text-xs text-stone-gray/70">
-              Upload a map to get started
+              {isGM
+                ? `Open ${MAP_LIBRARY_TOOL.label} and choose Create Map.`
+                : 'Your GM has not put a map on the table yet.'}
             </p>
+            {isGM && onCreateMap && (
+              <Button type="button" onClick={onCreateMap} className={`mt-4 inline-flex items-center gap-2${compact ? ' min-h-11' : ''}`}>
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                Create Map
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -5342,10 +5371,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
           // The dice log goes to the whole table, so an obscured token's
           // rolls are filed under the name everyone may see.
           publicName={characterRollPublicName(tokens.find((t) => t.id === rollPicker.tokenId), user?.id)}
+          readerIsGm={isGM}
           // A token on a map the table is not on is the GM's to know of, so
           // its rolls are secret while the GM prepares that map.
-          onRoll={(expression, purpose, characterName) =>
-            tableRoll({ expression, purpose, characterName, ...(isPreparing ? { secret: true } : {}) })
+          // A roll of a part of a package's sheet for the GM alone is secret wherever.
+          onRoll={(expression, purpose, characterName, secret) =>
+            tableRoll({ expression, purpose, characterName, ...secretRoll(isPreparing, secret) })
           }
           // Only offered when this token is already in the initiative order and
           // this viewer may roll for it — the GM for anyone, a player for a
@@ -5366,7 +5397,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts }: MapCanvasPro
         return (
           <NpcRollPicker
             token={npcToken}
-            gameSystem={playedGameSystem(campaign?.gameSystem) ?? 'FIFTH_EDITION'}
+            gameSystem={campaign?.gameSystem ?? null}
             anchorX={npcRollPicker.at.x}
             anchorY={npcRollPicker.at.y}
             onRoll={(expression, purpose, characterName) =>

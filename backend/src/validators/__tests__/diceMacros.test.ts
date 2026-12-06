@@ -28,6 +28,7 @@ import {
   MAX_ROLL_CHARACTER_NAME_LENGTH,
   MAX_ROLL_PURPOSE_LENGTH,
 } from '../diceLimits';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 /** The first issue message, which is what the routes return. */
 const refusal = (result: { success: boolean; error?: { issues: { message: string }[] } }) =>
@@ -142,7 +143,7 @@ describe('CreateDiceMacroSchema', () => {
   it('refuses a 1 MB expression on its length alone, within 50 ms', () => {
     const started = performance.now();
     const result = CreateDiceMacroSchema.safeParse({ name: 'Long', expression: '1d6+' + '1'.repeat(1_000_000) });
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(timeBudget(50));
     expect(result.error?.issues.map((issue) => issue.code)).toEqual(['too_big']);
   });
 });

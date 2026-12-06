@@ -27,6 +27,7 @@ import api from '@/services/api';
 import campaignService from '@/services/campaign.service';
 import InvitePlayerModal from './InvitePlayerModal';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import CampaignDeletionFiles from './CampaignDeletionFiles';
 import { CampaignRole } from '@/types';
 import type { AccessRevoked, AssignableCampaignRole, CampaignMembership, CampaignInvitationSummary } from '@/types';
 import Button from '@/components/ui/Button';
@@ -130,6 +131,8 @@ export default function CampaignSettingsModal({
   const [deleteConfirmName, setDeleteConfirmName] = useState('');
   const [deletingCampaign, setDeletingCampaign] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  // The files ticked to go with the campaign, from its last confirmation.
+  const [filesToDelete, setFilesToDelete] = useState<string[]>([]);
 
   // Seed the form when the dialog opens, or for another campaign. Not on
   // every campaign object: the page fetches the same campaign again when
@@ -338,7 +341,7 @@ export default function CampaignSettingsModal({
     setShowDeleteConfirm(false);
     setDeletingCampaign(true);
     try {
-      await campaignService.deleteCampaign(campaign.id);
+      await campaignService.deleteCampaign(campaign.id, filesToDelete);
       onDeleted({ campaignId: campaign.id, reason: 'campaign-deleted', message: `${campaign.name} was deleted.` });
     } catch (err) {
       showToast(apiErrorMessage(err) ?? 'Failed to delete campaign', 'error');
@@ -853,9 +856,10 @@ export default function CampaignSettingsModal({
                     <h3 className="text-sm font-bold text-danger-ink mb-1">Delete Campaign</h3>
                     <p className="text-sm text-danger-ink">
                       Permanently deletes this campaign and all associated maps, tokens, chat
-                      history, and session records. Characters and uploaded assets are{' '}
-                      <strong>not</strong> deleted: characters stay with their owners, and each
-                      uploaded file moves to the personal library of whoever uploaded it.
+                      history, and session records. Characters are <strong>not</strong> deleted:
+                      they stay with their owners. Each uploaded file moves to the personal
+                      library of whoever uploaded it, unless you choose to delete the files
+                      only this campaign uses when you confirm.
                     </p>
                     <p className="text-sm text-danger-ink mt-2">
                       This action <strong>cannot be undone</strong>.
@@ -884,7 +888,7 @@ export default function CampaignSettingsModal({
 
                   <Button
                     type="button"
-                    onClick={() => setShowDeleteConfirm(true)}
+                    onClick={() => { setFilesToDelete([]); setShowDeleteConfirm(true); }}
                     disabled={!deleteNameMatches || deletingCampaign}
                     variant="danger" className="w-full flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
@@ -941,7 +945,9 @@ export default function CampaignSettingsModal({
         isLoading={deletingCampaign}
         onConfirm={handleDeleteCampaign}
         onCancel={() => setShowDeleteConfirm(false)}
-      />
+      >
+        <CampaignDeletionFiles campaignId={campaign.id} open={showDeleteConfirm} onChange={setFilesToDelete} />
+      </ConfirmDialog>
 
       {/* Invite player modal */}
       {/* Mounted from its first opening on, so it fades out on close. */}

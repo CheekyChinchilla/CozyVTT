@@ -59,7 +59,7 @@ echo "================================================"
 # A backup or restore that was stopped part-way leaves its working copy of
 # the database in /tmp, which is a volume in the Docker setup and outlives
 # the container. Nothing is running yet, so any found now is a leftover.
-if ! rm -rf /tmp/cozyvtt-db-* /tmp/cozyvtt-restore-* 2>/dev/null; then
+if ! rm -rf /tmp/cozyvtt-db-* /tmp/cozyvtt-restore-* /tmp/cozyvtt-migrate-* 2>/dev/null; then
   echo "⚠️  Could not remove a leftover backup or restore folder from /tmp; it holds a copy of the database." >&2
 fi
 
@@ -107,15 +107,51 @@ done
 
 echo "✅ Database connection successful"
 
+# The migrations need PostgreSQL 13 or newer (gen_random_uuid() is built in
+# from 13). On an older server the first start would stop part-way through a
+# migration, and every start after it at "found failed migrations" with no
+# cause, so the version is checked first and named. A check that cannot run
+# at all says nothing here: the migrations then report what is wrong.
+VERSION_CHECK="DO \$\$ BEGIN IF current_setting('server_version_num')::int < 130000 THEN RAISE EXCEPTION 'CozyVTT needs PostgreSQL 13 or newer; this database server runs PostgreSQL %', current_setting('server_version'); END IF; END \$\$;"
+if ! CHECKED=$(echo "$VERSION_CHECK" | ./node_modules/.bin/prisma db execute --stdin 2>&1); then
+  if echo "$CHECKED" | grep -q "CozyVTT needs PostgreSQL 13 or newer"; then
+    echo "❌ Error: $(echo "$CHECKED" | grep -m 1 "CozyVTT needs PostgreSQL 13 or newer" | sed 's/.*\(CozyVTT needs\)/\1/')."
+    echo "   Upgrade the database server to PostgreSQL 13 or newer (the Docker setup runs 15), then start again."
+    echo "   Nothing in the database was changed."
+    exit 1
+  fi
+fi
+
 echo ""
 echo "🔄 Running database migrations..."
 
+# The migrations' output is kept as it is shown, so a failure can name the
+# migration that failed: the status command the hint below suggests lists
+# only the migrations not yet applied, never the failed one.
+DEPLOY_OUTPUT=$(mktemp /tmp/cozyvtt-migrate-XXXXXX 2>/dev/null || echo /dev/null)
+
+# The migration a failed `prisma migrate deploy` names in its output ($1):
+# the one it was applying (P3018, "Migration name: ..."), or one an earlier
+# start left failed (P3009, "The `...` migration started at ... failed").
+failed_migration() {
+  sed -n -E \
+    -e 's/^[[:space:]]*Migration name: ([0-9]{14}_[A-Za-z0-9_]+).*/\1/p' \
+    -e 's/^[[:space:]]*The `([0-9]{14}_[A-Za-z0-9_]+)` migration started at .* failed.*/\1/p' \
+    "$1" 2>/dev/null | head -n 1
+}
+
 # The project's own Prisma: npx writes to the home folder, which is read-only
 # in the production image.
-if ./node_modules/.bin/prisma migrate deploy; then
+if ( set -o pipefail; ./node_modules/.bin/prisma migrate deploy 2>&1 | tee "$DEPLOY_OUTPUT" ); then
   echo "✅ Migrations completed successfully"
+  if [ "$DEPLOY_OUTPUT" != /dev/null ]; then rm -f "$DEPLOY_OUTPUT"; fi
 else
+  FAILED_MIGRATION=$(failed_migration "$DEPLOY_OUTPUT")
+  if [ "$DEPLOY_OUTPUT" != /dev/null ]; then rm -f "$DEPLOY_OUTPUT"; fi
   echo "❌ Error: Migration failed"
+  if [ -n "$FAILED_MIGRATION" ]; then
+    echo "   The migration that failed is $FAILED_MIGRATION. Recover that one: the command below lists the migrations still to run, and does not always name the one that failed."
+  fi
   echo "   The first failure above names the cause. To list the migrations while the backend restarts, run on the host:"
   echo "   docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate status"
   echo "   How to recover: docs/DEPLOYMENT.md, 'The backend keeps restarting, and its log says Migration failed'"

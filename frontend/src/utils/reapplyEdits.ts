@@ -40,6 +40,8 @@ export interface Reapplied<T> {
   merged: T;
   applied: ReappliedEdit[];
   conflicts: EditConflict[];
+  /** The user's changes to keys the sheet no longer has a place for (SheetKeys.onSheet): shown, and left out of `merged`. */
+  gone: ReappliedEdit[];
 }
 
 type Plain = Record<string, unknown>;
@@ -117,11 +119,47 @@ function merge(
   return latest;
 }
 
-export function reapplyEdits<T>(opened: T, edited: T, latest: T): Reapplied<T> {
+/**
+ * What a sheet's game system says of its top-level keys, where it says
+ * anything: an installed package's (components/character-sheets/package/
+ * staleSaveKeys.ts).
+ */
+export interface SheetKeys {
+  /** Keys the server keeps as stored whatever a save sends: left out of what is compared, and of what is sent. */
+  readonly serverKeeps: ReadonlySet<string>;
+  /**
+   * Whether the sheet now has a place for a top-level key, where that is
+   * known. A change of the user's to a key it has none for is listed in
+   * `gone` and left as the newest version has it, which the server would
+   * otherwise drop with no word.
+   */
+  readonly onSheet?: (key: string) => boolean;
+  /**
+   * The version of the game system that said this, which a save of the
+   * merged sheet names: the checksum of an installed package's definition.
+   */
+  readonly version?: string;
+}
+
+/** `value` without the top-level keys in `keys`; anything that is no object as it is. */
+function withoutKeys(value: unknown, keys: ReadonlySet<string>): unknown {
+  return isPlain(value) ? Object.fromEntries(Object.entries(value).filter(([key]) => !keys.has(key))) : value;
+}
+
+export function reapplyEdits<T>(opened: T, edited: T, latest: T, keys?: SheetKeys): Reapplied<T> {
   const applied: ReappliedEdit[] = [];
   const conflicts: EditConflict[] = [];
-  const merged = merge([], opened, edited, latest, applied, conflicts) as T;
-  return { merged, applied, conflicts };
+  const kept = keys?.serverKeeps ?? new Set<string>();
+  const newest = withoutKeys(latest, kept);
+  const merged = merge([], withoutKeys(opened, kept), withoutKeys(edited, kept), newest, applied, conflicts);
+  const onSheet = keys?.onSheet;
+  if (onSheet === undefined) return { merged: merged as T, applied, conflicts, gone: [] };
+  const off = ({ path }: { path: EditPath }): boolean => typeof path[0] === 'string' && !onSheet(path[0]);
+  const gone = [...applied.filter(off), ...conflicts.filter(off).map(({ path, mine }) => ({ path, mine }))];
+  // What the user changed there is left as the newest version has it.
+  let sheet: unknown = merged;
+  for (const key of new Set(gone.map(({ path }) => String(path[0])))) sheet = setAt(sheet, [key], isPlain(newest) ? newest[key] : undefined);
+  return { merged: sheet as T, applied: applied.filter((edit) => !off(edit)), conflicts: conflicts.filter((conflict) => !off(conflict)), gone };
 }
 
 /** `value` with `replacement` at `path`, copying each level on the way down. */
@@ -180,23 +218,34 @@ function entryName(entry: unknown): string | null {
 }
 
 /**
- * A field's place on the sheet in words, for telling the user what changed:
- * "Inventory › Torch › Quantity". A list entry is named by its own name in
- * `sheet` where it has one, and by its position otherwise.
+ * What a sheet calls the part at `path` (a key, or a list entry's place,
+ * and every step before it), given the sheet's value there; null where the
+ * words of the key, or the entry's own name, say it. A sheet whose keys are
+ * not words a player reads gives one: an installed game system's labels.
  */
-export function describePath(path: EditPath, sheet: unknown): string {
+export type PathLabel = (path: EditPath, value: unknown) => string | null;
+
+/**
+ * A field's place on the sheet in words, for telling the user what changed:
+ * "Inventory › Torch › Quantity". Each step is what `labelOf` calls it where
+ * it is given and names it; otherwise a list entry is named by its own name
+ * in `sheet` where it has one, and by its position, and a key by its words.
+ */
+export function describePath(path: EditPath, sheet: unknown, labelOf?: PathLabel): string {
   const parts: string[] = [];
   let node: unknown = sheet;
-  for (const segment of path) {
+  path.forEach((segment, at) => {
+    let words: string;
     if (typeof segment === 'number') {
       const entry = Array.isArray(node) ? node[segment] : undefined;
-      parts.push(entryName(entry) ?? `Entry ${segment + 1}`);
+      words = entryName(entry) ?? `Entry ${segment + 1}`;
       node = entry;
     } else {
-      parts.push(fieldWords(segment));
+      words = fieldWords(segment);
       node = isPlain(node) ? node[segment] : undefined;
     }
-  }
+    parts.push(labelOf?.(path.slice(0, at + 1), node) ?? words);
+  });
   return parts.join(' › ');
 }
 

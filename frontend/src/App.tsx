@@ -4,11 +4,13 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
+import { hasSignedOut } from '@/services/signedOut';
 import { queryClient } from '@/lib/queryClient';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
 import ThemeSyncBridge from '@/contexts/ThemeSyncBridge';
+import { InstalledSystemsBridge } from '@/contexts/InstalledSystemsBridge';
 import { PlatformRole } from '@/types/user.types';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import ErrorBoundary from '@/components/common/ErrorBoundary';
@@ -22,6 +24,7 @@ const RegisterPage        = lazy(() => import('@/pages/auth/RegisterPage'));
 const ForgotPasswordPage  = lazy(() => import('@/pages/auth/ForgotPasswordPage'));
 const ResetPasswordPage   = lazy(() => import('@/pages/auth/ResetPasswordPage'));
 const ChangePasswordPage  = lazy(() => import('@/pages/auth/ChangePasswordPage'));
+const ConfirmedPage       = lazy(() => import('@/pages/auth/ConfirmedPage'));
 const MFAVerifyPage       = lazy(() => import('@/pages/auth/MFAVerifyPage'));
 const MFASetupPage     = lazy(() => import('@/pages/MFASetupPage'));
 const SetupWizardPage  = lazy(() => import('@/pages/SetupWizardPage'));
@@ -66,6 +69,8 @@ function App() {
         <AuthProvider>
           {/* Sync per-user theme prefs with auth state */}
           <ThemeSyncBridge />
+          {/* The game systems an administrator installed, while signed in */}
+          <InstalledSystemsBridge />
           {/* Skip to main content — WCAG 2.4.1 Bypass Blocks */}
           <a
             href="#main-content"
@@ -88,6 +93,7 @@ function App() {
           <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/accept-invite" element={<ResetPasswordPage invite />} />
+          <Route path="/auth/confirmed" element={<ConfirmedPage />} />
           <Route path="/auth/mfa-verify" element={<MFAVerifyPage />} />
           <Route path="/auth/mfa-setup" element={<MFASetupPage />} />
           {/* Signed in, but the account still has to replace an admin-issued
@@ -184,7 +190,7 @@ function App() {
   );
 }
 
-function WelcomePage() {
+export function WelcomePage() {
   const { authenticated } = useAuth();
   const navigate = useNavigate();
   const [registrationAllowed, setRegistrationAllowed] = useState(false);
@@ -209,18 +215,35 @@ function WelcomePage() {
       .catch(() => setRegistrationAllowed(false));
   }, []);
 
+  // null = still checking. Where people go directly to the sign-in provider,
+  // the sign-in page sends them on, so this page hands over to it. A browser
+  // where someone signed out, and nobody has signed in since, stays, as on
+  // the sign-in page.
+  const [skipsToProvider, setSkipsToProvider] = useState<boolean | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api.getSignInOptions()
+      .then((options) => { if (!cancelled) setSkipsToProvider(options.openid?.autoLaunch === true && !hasSignedOut()); })
+      .catch(() => { if (!cancelled) setSkipsToProvider(false); });
+    return () => { cancelled = true; };
+  }, []);
+
   if (authenticated) {
     return <Navigate to="/dashboard" replace />;
   }
 
   // Wait for the setup check before deciding welcome-vs-wizard, so a fresh
   // install never flashes the login screen first.
-  if (needsSetup === null) {
+  if (needsSetup === null || (!needsSetup && skipsToProvider === null)) {
     return <PageLoader />;
   }
 
   if (needsSetup) {
     return <Navigate to="/setup" replace />;
+  }
+
+  if (skipsToProvider) {
+    return <Navigate to="/auth/login" replace />;
   }
 
   return (

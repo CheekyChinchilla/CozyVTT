@@ -15,6 +15,15 @@
 // before the trap records where it came from, so focus could not return to
 // the opener, and the trap then moved it to the first control anyway.
 //
+// Focus goes back to the control that opened the dialog. A control that is
+// turned off while its work runs (Remove, counting what a game system holds;
+// Save, while it saves) loses focus when it is turned off, so nothing holds
+// focus as the dialog opens; the page remembers the last control that had
+// focus, and the dialog returns there when nothing held it. A control still
+// turned off as the dialog closes (Save stays off while the stale-save dialog
+// it opened waits for an answer) takes focus once it is turned on again, if
+// nothing else has taken it meanwhile.
+//
 // On the campaign page's compact layout the browser's Back closes the dialog
 // on top as Escape does (components/campaign/compact/sheetHistory.ts), so an
 // open trap there holds a place on the history; the desktop's is untouched.
@@ -31,6 +40,48 @@ const FOCUSABLE_SELECTORS = [
   'textarea:not([disabled])',
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
+
+/** The last element that took focus, which a dialog opened with nothing focused returns to. */
+let lastFocused: HTMLElement | null = null;
+if (typeof document !== 'undefined') {
+  document.addEventListener('focusin', (event) => {
+    if (event.target instanceof HTMLElement) lastFocused = event.target;
+  });
+}
+
+/** How long a control still turned off as its dialog closes is waited for. */
+const RETURN_WAIT_MS = 30_000;
+
+/**
+ * Puts focus back on the control a dialog came from. One still turned off is
+ * focused when it is turned on again, unless the user has put focus
+ * somewhere meanwhile or it has left the page.
+ */
+function returnFocus(target: HTMLElement | null): void {
+  if (target === null || !target.isConnected) return;
+  if (!target.matches(':disabled')) {
+    target.focus();
+    return;
+  }
+  const stop = () => {
+    observer.disconnect();
+    document.removeEventListener('focusin', stop);
+    window.clearTimeout(timer);
+  };
+  const observer = new MutationObserver(() => {
+    if (!target.isConnected) {
+      stop();
+      return;
+    }
+    if (target.matches(':disabled')) return;
+    stop();
+    const active = document.activeElement;
+    if (active === null || active === document.body) target.focus();
+  });
+  observer.observe(target, { attributes: true, attributeFilter: ['disabled'] });
+  document.addEventListener('focusin', stop);
+  const timer = window.setTimeout(stop, RETURN_WAIT_MS);
+}
 
 /** An open trap, known by its identity. */
 type OpenTrap = object;
@@ -93,15 +144,25 @@ export function useFocusTrap(isOpen: boolean, onClose?: () => void, options: Foc
     openTraps.push(trap);
     openedRef.current = nextOpening();
 
-    // Remember the element that had focus before the modal opened
-    previousFocusRef.current = document.activeElement as HTMLElement;
+    // Remember the element that had focus before the modal opened; where
+    // nothing has, the last one that did, if it is still on the page and is
+    // not in the dialog.
+    const active = document.activeElement as HTMLElement | null;
+    const nothingFocused = active === null || active === document.body;
+    const last = lastFocused;
+    previousFocusRef.current = nothingFocused && last !== null && last.isConnected && !containerRef.current?.contains(last) ? last : active;
 
     // Focus the marked field, or else the first focusable element, after the
-    // DOM has settled
+    // DOM has settled. Where the focus has moved into the dialog since it
+    // opened, the user put it there before the frame came (a slow device, a
+    // large sheet), and it stays: moving it would send what they type next
+    // somewhere else.
+    const focusedAtOpen = document.activeElement;
     const frame = requestAnimationFrame(() => {
       const container = containerRef.current;
       if (!container) return;
-      if (keepFocusInsideRef.current && container.contains(document.activeElement)) return;
+      const focused = document.activeElement;
+      if (container.contains(focused) && (keepFocusInsideRef.current || focused !== focusedAtOpen)) return;
 
       const first =
         container.querySelector<HTMLElement>('[data-autofocus]') ??
@@ -165,7 +226,7 @@ export function useFocusTrap(isOpen: boolean, onClose?: () => void, options: Foc
       document.removeEventListener('keydown', handleKeyDown);
       openTraps.splice(openTraps.indexOf(trap), 1);
       // Restore focus to the element that was focused before the modal opened
-      previousFocusRef.current?.focus();
+      returnFocus(previousFocusRef.current);
     };
   // onCloseRef is stable (created by useRef) — no need to include it.
    

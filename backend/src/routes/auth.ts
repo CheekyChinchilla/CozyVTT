@@ -2,10 +2,13 @@ import type {} from '../types/express';
 import { Router, Request, Response } from 'express';
 import qrcode from 'qrcode';
 import { registerUser, authenticateUser, sanitizeUser, hashPassword, verifyPassword, RegistrationError, answeredBusy } from '../services/auth';
+import { confirmIdentity } from '../services/confirmIdentity';
+import { getSignInConfig } from '../services/signInSettings';
 import { rememberMeMaxAge } from '../config/sessionDurations';
 import { validatePasswordStrength } from '../utils/validation';
 import { isSmtpConfigured, sendPasswordResetEmail } from '../services/email';
 import { destroyUserLoginSessions, capLoginSessions } from '../services/sessionStore';
+import { accountMayHoldKeys, apiKeysEnabledOnInstance } from '../services/apiKeys';
 import { voidOutstandingResetLinks, issueResetToken, findResetTokenRow, RESET_LINK_TTL_MS } from '../services/passwordResetTokens';
 import { endLiveSockets, announceRosterChange } from '../websocket/utils';
 import { generateBackupCodes, hashBackupCodes, verifyBackupCode } from '../utils/backupCodes';
@@ -74,13 +77,31 @@ export async function recordSignIn(req: Request, userId: string): Promise<void> 
  * null for everyone else, which the pages show as a banner, and how many MFA
  * backup codes are left (null with MFA off), which the profile shows. Only
  * the count leaves the server, never the codes' hashes.
+ *
+ * When the deadline cannot be read, the field is left out and the pages show
+ * no banner: a transient database error never stops a sign-in or the page
+ * load, as the two-factor gate lets the request through (middleware/adminMfa).
  */
 export async function clientUser(user: Parameters<typeof sanitizeUser>[0]) {
-  const deadline = await adminMfaDeadline(user);
+  let deadline: { adminMfaDeadline: string | null } | Record<string, never>;
+  try {
+    const date = await adminMfaDeadline(user);
+    deadline = { adminMfaDeadline: date ? date.toISOString() : null };
+  } catch (error) {
+    logger.warn('Could not read the administrator two-factor deadline; answering without it', { err: error, userId: user.id });
+    deadline = {};
+  }
   return {
     ...sanitizeUser(user),
-    adminMfaDeadline: deadline ? deadline.toISOString() : null,
+    ...deadline,
     mfaBackupCodesRemaining: user.mfaEnabled ? user.mfaBackupCodes.length : null,
+    // Without one, the pages confirm a change through the sign-in provider.
+    hasPassword: user.passwordHash !== null,
+    providerConnected: user.oidcSubject !== null,
+    // Whether this account may make and use API keys now: the instance allows
+    // them, and the account is an administrator or has been given them. The
+    // pages show the API key settings only when it may.
+    apiKeysAllowed: accountMayHoldKeys(user) && (await apiKeysEnabledOnInstance()),
   };
 }
 
@@ -92,6 +113,25 @@ export async function clientUser(user: Parameters<typeof sanitizeUser>[0]) {
  * person starts again with their password.
  */
 export const MFA_PENDING_MAX_AGE_MS = 5 * 60 * 1000;
+
+/** The code on GET /me's 401 while a sign-in waits for its two-factor code. */
+export const MFA_PENDING = 'MFA_PENDING';
+
+/** Whether a sign-in is waiting for its code and still may have it. */
+function mfaStepOpen(req: Request): boolean {
+  const since = req.session.mfaPendingAt;
+  return req.session.mfaPending === true && since !== undefined && Date.now() - since <= MFA_PENDING_MAX_AGE_MS;
+}
+
+/** Leave a fresh session at the code step: the first factor is proved, and nothing is signed in yet. */
+export async function holdForMfa(req: Request, userId: string, rememberMe: boolean): Promise<void> {
+  // A privilege transition: a fresh id before the session carries any weight.
+  await regenerateSession(req);
+  req.session.mfaPending = true;
+  req.session.mfaPendingUserId = userId;
+  req.session.mfaRememberMe = rememberMe;
+  req.session.mfaPendingAt = Date.now();
+}
 
 /**
  * How long after issuing a reset link forgot-password issues no other for the
@@ -109,6 +149,8 @@ export const RESET_LINK_COOLDOWN_MS = 5 * 60 * 1000;
 // ============================================
 
 const router = Router();
+
+const PASSWORD_SIGN_IN_OFF = 'Signing in with a password is turned off on this server.';
 
 /**
  * Rate limiting for endpoints that check a credential: 5 wrong answers per 15
@@ -228,7 +270,7 @@ router.post('/register', hashingPerAddress, accountCreationLimiter, async (req: 
       // Enforce system settings for all subsequent registrations
       const settings = await getSystemSettings();
 
-      if (!settings.allowRegistration) {
+      if (!settings.allowRegistration || !(await getSignInConfig()).passwordSignIn) {
         return res.status(403).json({
           error: 'Registration Disabled',
           message: 'Registration is currently disabled. Please contact an administrator.',
@@ -303,6 +345,10 @@ router.post('/login', hashingPerAddress, credentialLimiter, accountLoginLimiter,
   const { email, password, rememberMe } = body.data;
 
   try {
+    if (!(await getSignInConfig()).passwordSignIn) {
+      return res.status(403).json({ error: 'Password Sign-In Off', message: PASSWORD_SIGN_IN_OFF });
+    }
+
     // Authenticate user
     const user = await authenticateUser({
       email,
@@ -329,14 +375,7 @@ router.post('/login', hashingPerAddress, credentialLimiter, accountLoginLimiter,
     }
 
     if (user.mfaEnabled) {
-      // A privilege transition: a fresh id before the session carries any weight.
-      await regenerateSession(req);
-
-      // Set pending MFA state — do NOT fully authenticate yet
-      req.session.mfaPending = true;
-      req.session.mfaPendingUserId = user.id;
-      req.session.mfaRememberMe = !!rememberMe;
-      req.session.mfaPendingAt = Date.now();
+      await holdForMfa(req, user.id, !!rememberMe);
 
       return res.status(200).json({
         mfaRequired: true,
@@ -406,6 +445,9 @@ router.get('/me', async (req: Request, res: Response) => {
   if (!req.session.userId) {
     return res.status(401).json({
       error: 'Unauthorized',
+      // A sign-in through the provider reaches the code step by a page load,
+      // so the pages learn from here that it is waiting.
+      ...(mfaStepOpen(req) && { code: MFA_PENDING }),
       message: 'Not authenticated',
     });
   }
@@ -458,7 +500,12 @@ router.get('/me', async (req: Request, res: Response) => {
  * Issues a password reset link for an existing account and sends it, unless a
  * link was issued within the cooldown.
  */
-async function issueResetLinkFor(user: { id: string; email: string; displayName: string }): Promise<void> {
+async function issueResetLinkFor(user: { id: string; email: string; displayName: string; passwordHash: string | null }): Promise<void> {
+  // An account the provider alone signs in does not gain a password by email,
+  // which would go on working after the provider stopped letting it in. With
+  // the provider turned off, a link is its way back.
+  if (user.passwordHash === null && (await getSignInConfig()).openidReady) return;
+
   // A link issued within the cooldown is left as it is: nothing new is
   // sent and nothing is voided, so one inbox cannot be flooded or have
   // its link pulled from under it by repeated requests.
@@ -678,6 +725,13 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
       });
     }
 
+    if (user.passwordHash === null) {
+      return res.status(400).json({
+        error: 'No Password',
+        message: 'This account has no password: it signs in through your sign-in provider.',
+      });
+    }
+
     // Verify current password
     const isValid = await verifyPassword(user.passwordHash, currentPassword);
     if (!isValid) {
@@ -756,13 +810,10 @@ router.delete('/account', requireAuth, hashingPerAddress, passwordCheckLimiter, 
     }
 
     // Verify password
-    const passwordValid = await verifyPassword(user.passwordHash, password);
-    if (!passwordValid) {
-      passwordCheckLimiter.recordFailure(req);
-      return res.status(401).json({
-        error: 'Authentication Failed',
-        message: 'Incorrect password',
-      });
+    const confirmed = await confirmIdentity(req, user, password, { missing: 'Password is required', wrong: 'Incorrect password' });
+    if (!confirmed.ok) {
+      if (confirmed.wrongPassword) passwordCheckLimiter.recordFailure(req);
+      return res.status(confirmed.status).json(confirmed.body);
     }
 
     // See services/accountDeletion.ts for what stays and what goes. The
@@ -829,9 +880,10 @@ router.post('/mfa/setup', requireAuth, hashingPerAddress, credentialLimiter, asy
       });
     }
 
-    if (!(await verifyPassword(user.passwordHash, password))) {
-      credentialLimiter.recordFailure(req);
-      return res.status(401).json({ error: 'Authentication Failed', message: 'Incorrect password' });
+    const confirmed = await confirmIdentity(req, user, password, { missing: 'Password is required', wrong: 'Incorrect password' });
+    if (!confirmed.ok) {
+      if (confirmed.wrongPassword) credentialLimiter.recordFailure(req);
+      return res.status(confirmed.status).json(confirmed.body);
     }
 
     // Generate TOTP secret
@@ -945,8 +997,7 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
     // Too long since the password step: the pending sign-in ends here, and
     // the person proves the password again. A pending session from before
     // this check existed has no time and counts as expired.
-    const since = req.session.mfaPendingAt;
-    if (since === undefined || Date.now() - since > MFA_PENDING_MAX_AGE_MS) {
+    if (!mfaStepOpen(req)) {
       req.session.mfaPending = undefined;
       req.session.mfaPendingUserId = undefined;
       req.session.mfaRememberMe = undefined;
@@ -1023,12 +1074,13 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
       remainingBackupCodes = Number(spent[0].remaining);
     }
 
-    // MFA passed — create full session. rememberMe is captured before the
-    // regenerate clears the pending session.
-    const rememberMe = req.session.mfaRememberMe;
+    // MFA passed — create full session. What the pending session says of the
+    // sign-in is captured before the regenerate clears it.
+    const { mfaRememberMe: rememberMe, viaOpenid } = req.session;
     await regenerateSession(req);
     req.session.userId = user.id;
     req.session.platformRole = user.platformRole;
+    req.session.viaOpenid = viaOpenid;
     await recordSignIn(req, user.id);
     req.session.mfaPending = undefined;
     req.session.mfaPendingUserId = undefined;
@@ -1109,10 +1161,10 @@ router.post('/mfa/disable', requireAuth, hashingPerAddress, credentialLimiter, a
     }
 
     // Verify password
-    const passwordValid = await verifyPassword(user.passwordHash, password);
-    if (!passwordValid) {
-      credentialLimiter.recordFailure(req);
-      return res.status(401).json({ error: 'Authentication Failed', message: 'Incorrect password' });
+    const confirmed = await confirmIdentity(req, user, password, { missing: 'Password is required', wrong: 'Incorrect password' });
+    if (!confirmed.ok) {
+      if (confirmed.wrongPassword) credentialLimiter.recordFailure(req);
+      return res.status(confirmed.status).json(confirmed.body);
     }
 
     // Verify TOTP token (once: see utils/totp)
@@ -1171,10 +1223,10 @@ router.post('/mfa/backup-codes', requireAuth, hashingPerAddress, credentialLimit
     }
 
     // Verify password
-    const passwordValid = await verifyPassword(user.passwordHash, password);
-    if (!passwordValid) {
-      credentialLimiter.recordFailure(req);
-      return res.status(401).json({ error: 'Authentication Failed', message: 'Incorrect password' });
+    const confirmed = await confirmIdentity(req, user, password, { missing: 'Password is required', wrong: 'Incorrect password' });
+    if (!confirmed.ok) {
+      if (confirmed.wrongPassword) credentialLimiter.recordFailure(req);
+      return res.status(confirmed.status).json(confirmed.body);
     }
 
     // Generate new backup codes
@@ -1211,7 +1263,8 @@ router.get('/registration-status', async (_req: Request, res: Response) => {
       return res.status(200).json({ allowRegistration: true });
     }
     const settings = await getSystemSettings();
-    return res.status(200).json({ allowRegistration: settings.allowRegistration });
+    const { passwordSignIn } = await getSignInConfig();
+    return res.status(200).json({ allowRegistration: settings.allowRegistration && passwordSignIn });
   } catch {
     // Safe fallback: hide registration link on error
     return res.status(200).json({ allowRegistration: false });

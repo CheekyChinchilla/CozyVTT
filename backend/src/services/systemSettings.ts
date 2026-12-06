@@ -13,7 +13,6 @@ import logger from '../utils/logger';
 const DEFAULT_SETTINGS = {
   setupCompleted: false,
   instanceName: 'CozyVTT',
-  timezone: 'UTC',
   allowRegistration: false,
   requireAdminApproval: true,
 } as const;
@@ -106,6 +105,7 @@ export async function updateSystemSettings(data: {
   instanceName?: string;
   allowRegistration?: boolean;
   requireAdminApproval?: boolean;
+  apiKeysEnabled?: boolean;
   themeId?: string;
   /**
    * The four colours of the custom theme, checked by the route

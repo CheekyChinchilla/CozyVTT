@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { isValidDiceExpression } from '../diceExpression';
+import { diceExpressionProblem, isValidDiceExpression } from '../diceExpression';
 import { parseDiceExpression } from '../dice-parser';
 
 const parserAccepts = (expression: string) => {
@@ -38,5 +38,20 @@ describe('isValidDiceExpression', () => {
   it('gives the verdict the parser gives', () => {
     const values = ['1d20', '2d6+', 'dddd', '1d8+4 S', 'adv', '200d6', '1d6 + 2', 'not dice', '1d4+half DB'];
     expect(values.map(isValidDiceExpression)).toEqual(values.map(parserAccepts));
+  });
+});
+
+// "d20 adv" was refused with a message about "2d20kh1", the parser's own
+// rewrite of "adv", which the user never typed; "d%" was refused.
+describe('diceExpressionProblem', () => {
+  it.each(['d20 adv', '1d20 adv', 'd20 dis', 'd20+5 adv', 'd%', '2d%+1'])('rolls %j', (expression) => {
+    expect(diceExpressionProblem(expression)).toBeNull();
+  });
+
+  it.each([
+    ['2d6 adv', 'Invalid dice expression: "adv" rolls one d20 twice, so the roll before it needs exactly one d20'],
+    ['adv 5', 'Invalid dice expression: Missing an operator between "adv" and "5"'],
+  ])('refuses %j in words about what was typed', (expression, problem) => {
+    expect(diceExpressionProblem(expression)).toBe(problem);
   });
 });

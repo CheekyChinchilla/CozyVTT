@@ -166,6 +166,32 @@ it('sends to the member chosen, and shows the message as a whisper while it goes
   expect(screen.getByText('sending…')).toBeTruthy();
 });
 
+it('puts the To list back to Everyone once a whisper is sent, and marks the composer while one is chosen', async () => {
+  await openPanel();
+  const composer = () => box().closest('[data-whispering]');
+  expect(composer()).toBeNull();
+
+  fireEvent.change(picker(), { target: { value: 'mara' } });
+  expect(composer()).not.toBeNull();
+
+  send('Meet me by the well');
+  expect(sendChatMessage.mock.calls[0][0]).toMatchObject({ recipientId: 'mara' });
+  expect(picker().value).toBe('');
+  expect(composer()).toBeNull();
+  expect(document.querySelector('p.text-accent-ink')).toBeNull();
+
+  send('Hello, all');
+  expect(sendChatMessage.mock.calls[1][0]).not.toHaveProperty('recipientId');
+});
+
+it('leaves the To list as it was after a one-off /w', async () => {
+  await openPanel();
+  fireEvent.change(picker(), { target: { value: 'mara' } });
+  send('/w Cole psst');
+  expect(sendChatMessage.mock.calls[0][0]).toMatchObject({ recipientId: 'cole' });
+  expect(picker().value).toBe('mara');
+});
+
 it('sends a message to everyone with no recipient', async () => {
   await openPanel();
   send('Hello, all');

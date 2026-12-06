@@ -1,0 +1,53 @@
+{
+  "name": "Wren Tallow",
+  "playerName": "Ines",
+  "motto": "Read the water first.",
+  "calling": "pilot",
+  "veteran": true,
+  "grit": 40,
+  "knack": 65,
+  "nerve": 55.5,
+  "luck": 7,
+  "debts": "Owes the chandler\nfor rope",
+  "strain": {
+    "current": 3
+  },
+  "stamina": {
+    "current": 6
+  },
+  "trades": {
+    "caulk": {
+      "value": 30,
+      "practised": true
+    },
+    "rig": {
+      "value": 45
+    }
+  },
+  "tools": [
+    {
+      "id": "id-1",
+      "tool": "Adze",
+      "condition": "sound",
+      "edge": 3
+    },
+    {
+      "id": "id-2",
+      "tool": ""
+    }
+  ],
+  "cargo": [
+    {
+      "id": "id-3",
+      "text": "Tar",
+      "checked": true
+    },
+    {
+      "id": "id-4",
+      "text": "Oakum",
+      "checked": false
+    }
+  ],
+  "story": "Came down the coast in the autumn.",
+  "gm_notes": "Does not know the harbour master is her uncle."
+}

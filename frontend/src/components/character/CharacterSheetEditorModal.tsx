@@ -15,16 +15,16 @@ import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { CharacterSheetErrorBoundary } from '../character-sheets/ErrorBoundary';
 import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
 
-// Import editor components
-import FifthEditionCharacterEditor from '../character-sheets/fifth-edition/FifthEditionCharacterEditor';
-import FantasyD20CharacterEditor from '../character-sheets/fantasy-d20/FantasyD20CharacterEditor';
-import HorrorD100CharacterEditor from '../character-sheets/horror-d100/HorrorD100CharacterEditor';
-import { FlexibleCharacterSheetEdit } from '../character-sheets/flexible/FlexibleCharacterSheetEdit';
-import { UnsupportedSystemSheet } from '../character-sheets/UnsupportedSystemSheet';
-import { isSupportedOrNoSystem } from '@/constants/game-systems';
+// The editor of each game system
+import { renderSheetEditor, type SheetEditorProps } from '@/game-systems/sheetWindows';
+import { InstalledSystemSheet } from '../character-sheets/InstalledSystemSheet';
+import { sheetPathLabels } from '../character-sheets/package/pathLabels';
+import { discardKeepsForm, packageStaleSaveKeys } from '../character-sheets/package/staleSaveKeys';
+import { isBuiltInOrNoSystem } from '@/constants/game-systems';
+import { systemEntry } from '@/game-systems/registry';
 import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
-import { isStaleCharacterSave } from '@/utils/staleCharacter';
+import { isOutdatedSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
 import { isSignedOutSave, SIGNED_OUT_NOT_SAVED } from '@/utils/signedOut';
 import { reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
@@ -34,12 +34,19 @@ interface CharacterSheetEditorModalProps {
   character: Character;
   onClose: () => void;
   onSaved?: () => void; // Optional callback after save
+  /**
+   * Whether the editor is the GM of the character's campaign, from the
+   * campaign role: an installed package's sheet then draws and sends the
+   * parts for the GM alone. False when left out, as outside a campaign.
+   */
+  readerIsGm?: boolean;
 }
 
 export default function CharacterSheetEditorModal({
   character,
   onClose,
   onSaved,
+  readerIsGm = false,
 }: CharacterSheetEditorModalProps) {
   const [saving, setSaving] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
@@ -54,33 +61,62 @@ export default function CharacterSheetEditorModal({
   const [loadedAt, setLoadedAt] = useState(character.updatedAt);
   const openedSheetRef = useRef(character.data);
   const staleSave = useStaleSaveReapply();
+  // The character as the last discard here answered it, shown until the one
+  // handed in is as new: a host such as the roster does not load it again.
+  const [discardedTo, setDiscardedTo] = useState<Character | null>(null);
+  const shown = discardedTo !== null && Date.parse(discardedTo.updatedAt) > Date.parse(character.updatedAt) ? discardedTo : character;
+
+  // Discards a value no longer on the sheet. What is typed stays, and the
+  // form goes on from the version answered where that holds what it was
+  // made from.
+  const handleDiscardRetired = async (partId: string) => {
+    try {
+      const { character: answered } = await api.discardCharacterRetired(character.id, partId);
+      if (discardKeepsForm(openedSheetRef.current, answered.data)) {
+        setLoadedAt(answered.updatedAt);
+        openedSheetRef.current = answered.data;
+      }
+      setDiscardedTo(answered);
+      onSaved?.();
+    } catch (error) {
+      console.error('Error discarding a value:', errorSummary(error));
+      showToast(apiErrorMessage(error) || 'The value could not be discarded. Please try again.', 'error');
+    }
+  };
 
   // Handle save. The editors pass a freshly-uploaded token image URL as the
   // third argument — forward it so the character's token actually updates.
   // (Omit it when undefined so an edit that didn't touch the token keeps the
-  // existing image.)
-  const handleSave = async (data: CharacterData, _showToast?: boolean, tokenImageUrl?: string) => {
+  // existing image.) A package's sheet passes the checksum of the definition
+  // it was drawn with as the fourth, which the save names with the system.
+  const handleSave = async (data: CharacterData, _showToast?: boolean, tokenImageUrl?: string, systemChecksum?: string) => {
     const picture = tokenImageUrl !== undefined ? { tokenImageUrl } : {};
+    const { gameSystem } = shown;
     try {
       setSaving(true);
       let saved: Character;
       let carriedOver = false;
       try {
-        ({ character: saved } = await api.updateCharacter(character.id, { data, updatedAt: loadedAt, ...picture }));
+        ({ character: saved } = await api.updateCharacter(character.id, { data, updatedAt: loadedAt, gameSystem, systemChecksum, ...picture }));
       } catch (error) {
-        // Saving over a newer version would undo it. The editor stays open,
-        // the player's changes are carried onto the newest version, and that
-        // is saved once they say so.
-        if (!isStaleCharacterSave(error)) throw error;
+        // Saving over a newer version, or one of the game system the sheet
+        // was not drawn with, would undo it. The editor stays open, the
+        // player's changes are carried onto the newest version, and that is
+        // saved once they say so.
+        if (!isOutdatedSave(error)) throw error;
         const stored = await staleSave.reapply({
+          refused: error,
           opened: openedSheetRef.current,
           edited: data,
           withNewPicture: tokenImageUrl !== undefined,
+          gameSystem,
+          labels: sheetPathLabels(gameSystem),
+          sheetKeys: packageStaleSaveKeys(gameSystem),
           fetchLatest: async () => (await api.getCharacter(character.id)).character,
           // The sheet behind loads it too, and the Characters page with it.
           onLatest: () => onSaved?.(),
-          save: async (merged, updatedAt) =>
-            (await api.updateCharacter(character.id, { data: merged, updatedAt, ...picture })).character,
+          save: async (merged, updatedAt, systemVersion) =>
+            (await api.updateCharacter(character.id, { data: merged, updatedAt, gameSystem, systemChecksum: systemVersion ?? systemChecksum, ...picture })).character,
         });
         if (!stored) throw error;
         saved = stored;
@@ -114,7 +150,7 @@ export default function CharacterSheetEditorModal({
       }
 
       // The player chose to keep editing; the dialog has said why.
-      if (isStaleCharacterSave(error)) throw error;
+      if (isOutdatedSave(error)) throw error;
 
       // Say which boxes the server refused, so the player knows what to fix.
       const validationErrors = apiValidationIssues(error);
@@ -148,55 +184,23 @@ export default function CharacterSheetEditorModal({
   // answer, so this one stands aside.
   const modalRef = useFocusTrap(true, confirmClose || staleSave.asking ? undefined : handleCancel);
 
-  // Render appropriate character sheet editor based on game system
+  // The editor of the character's game system. An installed package's is
+  // drawn once its definition is held; until then, and when it cannot be
+  // had, InstalledSystemSheet shows a loading state or the data read-only,
+  // with nothing to save.
   const renderCharacterEditor = () => {
-    // A system CozyVTT no longer supports has no editor: its data, read-only.
-    if (!isSupportedOrNoSystem(character.gameSystem)) {
-      return <UnsupportedSystemSheet character={character} />;
-    }
-    switch (character.gameSystem) {
-      case 'FIFTH_EDITION':
-        return (
-          <FifthEditionCharacterEditor
-            character={character}
-            onSave={handleSave}
-            onCancel={handleCancel}
-            onDirtyChange={setHasUnsavedChanges}
-            onDone={onClose}
-          />
-        );
-      case 'FANTASY_D20':
-        return (
-          <FantasyD20CharacterEditor
-            character={character}
-            onSave={handleSave}
-            onCancel={handleCancel}
-            onDirtyChange={setHasUnsavedChanges}
-            onDone={onClose}
-          />
-        );
-      case 'HORROR_D100':
-        return (
-          <HorrorD100CharacterEditor
-            character={character}
-            onSave={handleSave}
-            onCancel={handleCancel}
-            onDirtyChange={setHasUnsavedChanges}
-            onDone={onClose}
-          />
-        );
-      default:
-        // Flexible character sheet
-        return (
-          <FlexibleCharacterSheetEdit
-            character={character}
-            onSave={handleSave}
-            onCancel={handleCancel}
-            onDirtyChange={setHasUnsavedChanges}
-            onDone={onClose}
-          />
-        );
-    }
+    const editorProps: SheetEditorProps = {
+      character: shown,
+      onSave: handleSave,
+      onCancel: handleCancel,
+      onDirtyChange: setHasUnsavedChanges,
+      onDone: onClose,
+      readerIsGm,
+      // The editor is opened only for whoever may edit the character.
+      onDiscardRetired: handleDiscardRetired,
+    };
+    if (isBuiltInOrNoSystem(shown.gameSystem)) return renderSheetEditor(systemEntry(shown.gameSystem), editorProps);
+    return <InstalledSystemSheet character={shown}>{(entry) => renderSheetEditor(entry, editorProps)}</InstalledSystemSheet>;
   };
 
   // Portaled to the body, as the sheet it is opened over is (sheetShell.ts).

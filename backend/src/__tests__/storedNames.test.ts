@@ -3,11 +3,12 @@
  *
  * Version 1.7.0 gave the game systems and the GM's role CozyVTT's own names,
  * and its migration renamed every stored value. This holds the new names in
- * the database's enums and in the code that reads or writes them, and the
+ * the database's enums, in the list of game systems (rows of a table since
+ * 1.8.0) and in the code that reads or writes them, and the
  * old ones nowhere in either package but the two copies of the alias table
  * that read them as the new (legacy/gameSystemAliases.ts), which must take
- * each one. The route, the event and its fields, and the invitation's field
- * that older versions named for the role are still sent for this release.
+ * each one. The route older versions named for the role is still taken;
+ * nothing the server sends carries an older version's name for it.
  *
  * A source file, type, function or variable may be renamed freely. What a
  * database row, a campaign archive, a character file, a browser's storage or
@@ -23,7 +24,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { CampaignRole, DrawingAudience, GameSystem, MessageType } from '@prisma/client';
+import { CampaignRole, DrawingAudience, MessageType } from '@prisma/client';
 import { SUPPORTED_GAME_SYSTEMS } from '../game-systems';
 import { getCharacterTemplate } from '../utils/character-templates';
 import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templates';
@@ -69,9 +70,8 @@ interface Kept {
   written: RegExp;
 }
 
-/** The database's enums that hold a game system or the GM, with the values each holds now. */
+/** The database's enums that hold the GM, with the values each holds now. */
 const ENUMS: Array<{ enumName: string; values: readonly string[]; expected: readonly string[] }> = [
-  { enumName: 'GameSystem', values: Object.values(GameSystem), expected: ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100'] },
   { enumName: 'CampaignRole', values: Object.values(CampaignRole), expected: ['GM', 'PLAYER', 'SPECTATOR'] },
   { enumName: 'MessageType', values: Object.values(MessageType), expected: ['PLAYER', 'GM', 'SYSTEM', 'DICE_ROLL', 'CHARACTER_ACTION', 'WHISPER'] },
   { enumName: 'DrawingAudience', values: Object.values(DrawingAudience), expected: ['ALL', 'GM'] },
@@ -121,7 +121,7 @@ const KEPT: Kept[] = [
   { name: 'newGmId', pkg: 'backend', written: /^\s+newGmId: /m },
   { name: 'newGmId', pkg: 'frontend', written: /\.newGmId\b/ },
   // The GM a pending invitation names, in the invitation's campaign.
-  { name: 'gm', pkg: 'backend', written: /campaign: \{ \.\.\.campaign, gm, dm: gm \}/ },
+  { name: 'gm', pkg: 'backend', written: /campaign: \{ \.\.\.campaign, gm \}/ },
   { name: 'gm', pkg: 'frontend', written: /^\s+gm\?: \{$/m },
   // What the app keeps in a browser.
   { name: 'cozyvtt_user_theme', pkg: 'frontend', written: /'cozyvtt_user_theme'/ },
@@ -134,28 +134,18 @@ const KEPT: Kept[] = [
   { name: 'cozyvtt-paint-drafts', pkg: 'frontend', written: /'cozyvtt-paint-drafts'/ },
 ];
 
-/**
- * The names versions before 1.7.0 sent, still sent beside the new ones for
- * this release so a script or a browser tab made for one keeps working. Each
- * goes in the release after.
- */
-const SENT_FOR_THIS_RELEASE: Kept[] = [
-  { name: 'campaign.dm.transferred', pkg: 'backend', written: /broadcastToCampaign\(campaignId, 'campaign\.dm\.transferred', transferred\)/ },
-  { name: 'previousDmId', pkg: 'backend', written: /^\s+previousDmId: outgoing\?\.userId \?\? null,$/m },
-  { name: 'newDmId', pkg: 'backend', written: /^\s+newDmId: incomingId,$/m },
-  { name: 'dm', pkg: 'backend', written: /campaign: \{ \.\.\.campaign, gm, dm: gm \}/ },
-];
-
 describe('the names stored data and the wire use', () => {
   it.each(ENUMS)('the database enum $enumName holds $expected', ({ values, expected }) => {
     expect([...values]).toEqual([...expected]);
   });
 
-  it.each(KEPT)('$name is written as $written in the $pkg code', ({ pkg, written }) => {
-    expect(filesWriting(pkg, written)).not.toEqual([]);
+  // A game system is stored as the id of its row since 1.8.0; the ids of the
+  // systems CozyVTT ships are the values the enum held.
+  it('the game systems CozyVTT ships are stored as FIFTH_EDITION, FANTASY_D20 and HORROR_D100', () => {
+    expect([...SUPPORTED_GAME_SYSTEMS]).toEqual(['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100']);
   });
 
-  it.each(SENT_FOR_THIS_RELEASE)('$name, as older versions sent it, is still written as $written in the $pkg code', ({ pkg, written }) => {
+  it.each(KEPT)('$name is written as $written in the $pkg code', ({ pkg, written }) => {
     expect(filesWriting(pkg, written)).not.toEqual([]);
   });
 
@@ -242,21 +232,29 @@ describe('the keys only the Horror d100 sheet before 1.7.0 had', () => {
   });
 });
 
-/** The window where a character is made, which asks the server for a starter sheet by template name. */
-const NEW_CHARACTER_WINDOW = 'frontend/src/components/character/NewCharacterModal.tsx';
+/**
+ * Where the starting sheets the window for a new character offers are listed:
+ * each game system's entry in the frontend's registry, and the entry for no
+ * system. The window asks the server for one by its template name.
+ */
+const REGISTRY_ENTRIES = 'frontend/src/game-systems/';
 
-/** The template names a list of the window's options gives, as `value: '<name>'`. */
+/** The template names a list of an entry's starting sheets gives, as `value: '<name>'`. */
 const valuesIn = (options: string): string[] => [...options.matchAll(/value: '([^']+)'/g)].map((match) => match[1]);
 
 /** The template names the window offers, by game system, and for a character with none. */
 function templateNamesSent(): { bySystem: Map<string, string[]>; flexible: string[] } {
-  const text = code.frontend.get(NEW_CHARACTER_WINDOW) ?? '';
   const bySystem = new Map<string, string[]>();
-  for (const [, system, options] of text.matchAll(/\[GameSystem\.(\w+)\]: \[([\s\S]*?)\n {2}\],/g)) {
-    bySystem.set(system, valuesIn(options));
+  let flexible: string[] = [];
+  for (const [rel, text] of code.frontend) {
+    if (!rel.startsWith(REGISTRY_ENTRIES)) continue;
+    const options = /\n {2}starterPresets: \[([\s\S]*?)\n {2}\],/.exec(text);
+    if (!options) continue;
+    const system = /\n {2}id: GameSystem\.(\w+),/.exec(text);
+    if (system) bySystem.set(system[1], valuesIn(options[1]));
+    else if (/\n {2}id: null,/.test(text)) flexible = valuesIn(options[1]);
   }
-  const flexible = /if \(!gameSystem\) \{\s*return \[([\s\S]*?)\];/.exec(text);
-  return { bySystem, flexible: flexible ? valuesIn(flexible[1]) : [] };
+  return { bySystem, flexible };
 }
 
 // The server answers a template name it does not know with the blank sheet,

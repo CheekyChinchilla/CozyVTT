@@ -20,6 +20,8 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { hashResetToken } from '../../services/passwordResetTokens';
+import { prisma as appPrisma } from '../../config/database';
+import * as signInSettings from '../../services/signInSettings';
 
 const app = createTestApp();
 const created: string[] = [];
@@ -183,5 +185,31 @@ describe('an invited administrator', () => {
     const days = await acceptAndReadDeadline(user.email, token);
     expect(days).toBeGreaterThan(0.4);
     expect(days).toBeLessThan(0.6);
+  });
+});
+
+describe('when the deadline cannot be read', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    resetAdminMfaPolicyCache();
+  });
+
+  it('still answers /me, without the deadline, when the sign-in settings cannot be read', async () => {
+    const { agent } = await signedIn('ADMIN', false);
+    jest.spyOn(signInSettings, 'getSignInConfig').mockRejectedValue(new Error('Connection lost'));
+    const me = await agent.get('/api/auth/me');
+    expect(me.status).toBe(200);
+    expect(me.body.user).not.toHaveProperty('adminMfaDeadline');
+  });
+
+  it('still signs in and answers /me, without the deadline, when the deadline query fails', async () => {
+    resetAdminMfaPolicyCache();
+    jest.spyOn(appPrisma.systemLog, 'findFirst').mockRejectedValue(new Error('Connection lost'));
+    const { agent, login } = await signedIn('ADMIN', false);
+    expect(login.status).toBe(200);
+    expect(login.body.user).not.toHaveProperty('adminMfaDeadline');
+    const me = await agent.get('/api/auth/me');
+    expect(me.status).toBe(200);
+    expect(me.body.user).not.toHaveProperty('adminMfaDeadline');
   });
 });

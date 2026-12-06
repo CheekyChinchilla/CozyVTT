@@ -11,8 +11,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const { previewCampaignImport, importCampaign } = vi.hoisted(() => ({ previewCampaignImport: vi.fn(), importCampaign: vi.fn() }));
-vi.mock('@/services/api', () => ({ default: { previewCampaignImport, importCampaign } }));
+const { previewCampaignImport, importCampaign, checkCampaignImportSystem } = vi.hoisted(() => ({
+  previewCampaignImport: vi.fn(), importCampaign: vi.fn(), checkCampaignImportSystem: vi.fn(),
+}));
+vi.mock('@/services/api', () => ({ default: { previewCampaignImport, importCampaign, checkCampaignImportSystem } }));
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('react-router', () => ({ useNavigate: () => navigate }));
 
@@ -33,6 +35,8 @@ function chooseArchive() {
 beforeEach(() => {
   previewCampaignImport.mockReset();
   importCampaign.mockReset();
+  checkCampaignImportSystem.mockReset();
+  checkCampaignImportSystem.mockResolvedValue(null);
   navigate.mockReset();
 });
 
@@ -263,5 +267,70 @@ describe('CampaignImportDialog sends the archive once', () => {
     expect(await screen.findByText('Invalid archive: missing manifest.json')).toBeTruthy();
     expect(previewCampaignImport).toHaveBeenCalledTimes(1);
     expect(importCampaign).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignImportDialog preview of a campaign on a game system package', () => {
+  const manifest = (gameSystem: string) => ({
+    formatVersion: 1, exportedAt: '2026-10-06T00:00:00.000Z', exportedFrom: 'CozyVTT v1.8.0', campaignName: 'Salt Marsh',
+    gameSystem, mapCount: 2, tokenCount: 4, creatureCount: 1, tokenTemplateCount: 0, assetCount: 2, includesAudio: false, totalSizeBytes: 5000,
+  });
+  const MISSING = 'Importing will be refused: this campaign is for the game system package "harbour-tales", version 1.0.0, which is not installed on this server or is disabled. An administrator can install it from this archive in the Admin Panel\'s Game Systems tab, or enable it there.';
+
+  /** An archive whose manifest, and package file if `version` is given, are readable in the browser, so the server is not asked to preview it. */
+  async function chooseReadable(gameSystem: string, version: string | null) {
+    const entries = [
+      { name: 'manifest.json', data: JSON.stringify(manifest(gameSystem)) },
+      ...(version === null ? [] : [{ name: 'system-package.json', data: JSON.stringify({ id: gameSystem, version }) }]),
+    ];
+    const bytes = await zipFixture(entries);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File([bytes as BlobPart], 'salt-marsh.cozyvtt', { type: 'application/zip' })] } });
+  }
+
+  it('warns, with what the server says the import would do, before the campaign is named, and still offers the import', async () => {
+    checkCampaignImportSystem.mockResolvedValue(MISSING);
+    render(<CampaignImportDialog isOpen onClose={() => undefined} />);
+    await chooseReadable('harbour-tales', '1.0.0');
+
+    const warning = await screen.findByRole('alert');
+    expect(warning).toHaveTextContent(MISSING);
+    expect(checkCampaignImportSystem).toHaveBeenCalledWith('harbour-tales', '1.0.0');
+    expect(previewCampaignImport).not.toHaveBeenCalled();
+    // Above the name box, which it is shown before.
+    const name = screen.getByLabelText('Campaign Name');
+    expect(warning.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Import Campaign/ })).toBeEnabled();
+  });
+
+  it('names no version to the server where the archive carries no readable package file', async () => {
+    render(<CampaignImportDialog isOpen onClose={() => undefined} />);
+    await chooseReadable('harbour-tales', null);
+    await screen.findByLabelText('Campaign Name');
+    expect(checkCampaignImportSystem).toHaveBeenCalledWith('harbour-tales', null);
+  });
+
+  it('shows no warning where the server has nothing to say', async () => {
+    render(<CampaignImportDialog isOpen onClose={() => undefined} />);
+    await chooseReadable('FIFTH_EDITION', null);
+    await screen.findByLabelText('Campaign Name');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the preview without a warning where asking the server fails', async () => {
+    checkCampaignImportSystem.mockRejectedValue(httpError(500, { message: 'Broke' }));
+    render(<CampaignImportDialog isOpen onClose={() => undefined} />);
+    await chooseReadable('harbour-tales', '1.0.0');
+    await screen.findByLabelText('Campaign Name');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('asks about the game system of an archive the server had to preview, too', async () => {
+    previewCampaignImport.mockResolvedValue(manifest('harbour-tales'));
+    checkCampaignImportSystem.mockResolvedValueOnce(MISSING);
+    render(<CampaignImportDialog isOpen onClose={() => undefined} />);
+    chooseArchive();
+    expect(await screen.findByRole('alert')).toHaveTextContent(MISSING);
+    expect(checkCampaignImportSystem).toHaveBeenCalledWith('harbour-tales', null);
   });
 });

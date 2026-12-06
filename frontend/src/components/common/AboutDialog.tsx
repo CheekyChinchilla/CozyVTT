@@ -9,13 +9,22 @@
 // AboutButton opens it; the dashboard, the profile page, the sign-in page and
 // a campaign's Campaign Info each have one, so the credits can be reached
 // signed in or not, and where the sheets are used.
+//
+// Signed in, it also shows the notice of each game system package the server
+// lists, after CozyVTT's own credits and apart from them. A package's name,
+// licence name and notice are a stranger's text, so each is shown as text
+// only, its line breaks kept; a notice's addresses are not made links. Signed
+// out the page holds no list, so only the built-in systems are credited.
 
 import { useId, useState } from 'react';
 import { Info } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import NoticeText from '@/components/common/NoticeText';
-import { COZYVTT_ORC_STATEMENTS, GAME_CONTENT_NOTICES, INDEPENDENT_PRODUCT } from '@/constants/gameContentNotices';
+import { COZYVTT_ORC_STATEMENTS, INDEPENDENT_PRODUCT } from '@/constants/gameContentNotices';
+import { GAME_CONTENT_NOTICES } from '@/game-systems/registry';
+import { listedEntries } from '@/game-systems/installedSystems';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { cn } from '@/utils/cn';
 
 /** The licence's text, which the window links. */
@@ -27,14 +36,18 @@ export const SOURCE_CODE_URL = 'https://github.com/CheekyChinchilla/CozyVTT';
 const LINK_CLASS =
   'underline underline-offset-2 text-brand-ink hover:text-brand-ink/80 focus:outline-hidden focus:ring-2 focus:ring-brand rounded-xs';
 
-/** A part of the window, named by its heading. */
-function Part({ title, children }: { title: string; children: React.ReactNode }) {
+/** A part of the window, named by its heading; a part within a part has a smaller one. */
+function Part({ title, nested = false, children }: { title: string; nested?: boolean; children: React.ReactNode }) {
   const headingId = useId();
+  const Heading = nested ? 'h4' : 'h3';
   return (
     <section aria-labelledby={headingId} className="space-y-2">
-      <h3 id={headingId} className="text-base font-semibold text-brand-ink font-heading">
+      <Heading
+        id={headingId}
+        className={cn('font-semibold text-brand-ink font-heading wrap-anywhere', nested ? 'text-sm' : 'text-base')}
+      >
         {title}
-      </h3>
+      </Heading>
       {children}
     </section>
   );
@@ -43,6 +56,33 @@ function Part({ title, children }: { title: string; children: React.ReactNode })
 interface AboutDialogProps {
   open: boolean;
   onClose: () => void;
+}
+
+/** The notices of the packages the server lists, in its order; nothing while it lists none. */
+function InstalledNotices() {
+  useInstalledSystems();
+  const packages = listedEntries();
+  if (packages.length === 0) return null;
+  return (
+    <div className="space-y-4 border-t border-brand/15 pt-4">
+      <Part title="Installed game systems">
+        <p>
+          These game systems were installed on this server by its administrators and are not part of CozyVTT.
+          Each one&apos;s notice is shown as its package gives it.
+        </p>
+        <div className="space-y-4">
+          {packages.map(({ id, label, licence }) => (
+            <Part key={id} title={label} nested>
+              <p className="text-xs wrap-anywhere">Licence: {licence.name}</p>
+              {licence.notice !== null && licence.notice !== '' && (
+                <p className="text-xs whitespace-pre-wrap wrap-anywhere">{licence.notice}</p>
+              )}
+            </Part>
+          ))}
+        </div>
+      </Part>
+    </div>
+  );
 }
 
 export default function AboutDialog({ open, onClose }: AboutDialogProps) {
@@ -112,6 +152,8 @@ export default function AboutDialog({ open, onClose }: AboutDialogProps) {
             in the source code.
           </p>
         </div>
+
+        <InstalledNotices />
       </div>
     </Modal>
   );

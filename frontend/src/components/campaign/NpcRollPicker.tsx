@@ -13,7 +13,11 @@ import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'rea
 import { Dices, X, ChevronDown } from 'lucide-react';
 import type { Token } from '@/types';
 import type { RollOption, CharacterRolls } from '@/utils/characterRolls';
-import { buildNpcRolls } from '@/utils/npcRolls';
+import { noNpcRolls } from '@/utils/npcRolls';
+import { creatureRollModes, creatureRollSections, creatureRolls } from '@/game-systems/creatureRolls';
+import { statBlockReading } from '@/game-systems/statBlockSystem';
+import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import CustomRollFooter from './CustomRollFooter';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { flipOntoScreen } from '@/components/ui/menu';
@@ -21,7 +25,7 @@ import { menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus'
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { BottomSheet } from '@/components/campaign/compact/BottomSheet';
 import { tokenPublicName } from '@/utils/tokenDisplayName';
-import { applyRollMode, getModeLabels, ROLL_MODES, systemSupportsAdvantage, type RollMode } from '@/utils/rollModes';
+import { applyRollModeWith, ROLL_MODES, type RollMode } from '@/utils/rollModes';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -29,8 +33,14 @@ import { applyRollMode, getModeLabels, ROLL_MODES, systemSupportsAdvantage, type
 
 interface NpcRollPickerProps {
   token: Token;
-  /** Optional game system override. Defaults to "FIFTH_EDITION" for advantage UI. */
-  gameSystem?: string | null;
+  /**
+   * The campaign's game system as the campaign holds it. The stat block is
+   * read as game-systems/statBlockSystem.ts says (statBlockReading): as the
+   * system its label names, as this one where it names none and CozyVTT
+   * ships it, and as 5E's otherwise; what it offers to roll, and in which
+   * roll modes, is asked of game-systems/creatureRolls.ts with that.
+   */
+  gameSystem: string | null;
   /**
    * Called with the expression, purpose, and the token's name. The name used to
    * be prefixed onto the purpose because the roll had nowhere else to carry it;
@@ -63,7 +73,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
   if (rolls.length === 0) return null;
   return (
     <div>
-      <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-warm-gray bg-parchment/40">
+      <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-warm-gray bg-parchment/40 wrap-anywhere">
         {title}
       </div>
       {rolls.map((opt, i) => (
@@ -73,7 +83,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
           className={rollRow(compact)}
         >
           <Dices className="w-3 h-3 text-brand-ink shrink-0" />
-          <span className="flex-1">{opt.label}</span>
+          <span className="flex-1 min-w-0 wrap-anywhere">{opt.label}</span>
         </button>
       ))}
     </div>
@@ -86,7 +96,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
 
 export default function NpcRollPicker({
   token,
-  gameSystem = 'FIFTH_EDITION',
+  gameSystem,
   onRoll,
   onClose,
   anchorX,
@@ -98,24 +108,29 @@ export default function NpcRollPicker({
 
   const [mode, setMode] = useState<RollMode>('normal');
   const [modeOpen, setModeOpen] = useState(false);
+  // Drawn again when the page comes to hold an installed package's
+  // definition, which its creature's rolls and roll modes wait for.
+  const installed = useInstalledSystems();
 
-  // The campaign's system decides what can be rolled from a stat block, not
-  // just how the buttons are labelled. Horror d100 returns nothing and falls
-  // through to the custom roll input below, rather than being offered 5E dice
-  // for a game that has none.
+  // The stat block's system decides what can be rolled from it, not just
+  // how the buttons are labelled: a Horror d100 creature rolls 1d100
+  // against its characteristics and skills.
+  const reading = useMemo(
+    () => statBlockReading(gameSystem, token.statBlock),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- installed is the version of the installed game systems the registry answers from: the stat block is read again when the page comes to hold the creature's package
+    [gameSystem, token.statBlock, installed]
+  );
   const rolls: CharacterRolls = useMemo(
-    () => buildNpcRolls(token.statBlock ?? null, gameSystem ?? null),
-    [token.statBlock, gameSystem]
+    () => (token.statBlock ? creatureRolls(reading, token.statBlock) : noNpcRolls()),
+    [token.statBlock, reading]
   );
 
-  const hasAdvantage = systemSupportsAdvantage(gameSystem ?? null);
-  const modeLabels = getModeLabels(gameSystem ?? null);
+  const modes = creatureRollModes(reading);
+  const modeLabels = modes ?? STANDARD_ROLL_MODE_LABELS;
 
-  const hasAnyRolls =
-    rolls.abilities.length > 0 ||
-    rolls.skills.length > 0 ||
-    rolls.savingThrows.length > 0 ||
-    rolls.combat.length > 0;
+  // The attacks and actions first (game-systems/creatureRolls.ts).
+  const sections = creatureRollSections(reading, rolls);
+  const hasAnyRolls = sections.length > 0;
 
   // Position picker, flipping if needed
   useEffect(() => {
@@ -160,7 +175,7 @@ export default function NpcRollPicker({
 
   const handleRollOption = (opt: RollOption) => {
     const { expression, purpose } = opt.supportsAdvantage
-      ? applyRollMode(opt.expression, opt.purpose, mode, gameSystem ?? null)
+      ? applyRollModeWith(opt.expression, opt.purpose, mode, modes)
       : opt;
     onRoll(expression, purpose, tokenPublicName(token));
     onClose();
@@ -171,8 +186,8 @@ export default function NpcRollPicker({
   // draws the same under its own.
   const body = (
     <>
-      {/* Roll Mode Selector (d20 systems only) */}
-      {hasAdvantage && hasAnyRolls && (
+      {/* Roll Mode Selector, where the system the stat block belongs to has modes */}
+      {modes !== null && hasAnyRolls && (
         <div className="shrink-0 px-3 py-2 border-b border-moss-green/10 bg-parchment/30">
           <div className="text-xs text-warm-gray mb-1">Roll mode</div>
           <div className="relative">
@@ -208,21 +223,27 @@ export default function NpcRollPicker({
       <div className={`flex-1 min-h-0 overflow-y-auto${compact ? ' overscroll-contain' : ''}`}>
         {!hasAnyRolls && (
           <div className="px-3 py-4 text-sm text-warm-gray text-center">
-            No stat block on this token.
-            <br />
-            <span className="text-xs">Add one via Edit Token, or use a custom roll below.</span>
+            {token.statBlock ? (
+              <>
+                Nothing on this stat block can be rolled.
+                <br />
+                <span className="text-xs">Add to it via Edit Token, or use a custom roll below.</span>
+              </>
+            ) : (
+              <>
+                No stat block on this token.
+                <br />
+                <span className="text-xs">Add one via Edit Token, or use a custom roll below.</span>
+              </>
+            )}
           </div>
         )}
 
         {hasAnyRolls && (
           <div className="divide-y divide-moss-green/10">
-            <Section title="Abilities"     rolls={rolls.abilities}    onRoll={handleRollOption} compact={compact} />
-            <Section title="Saving Throws" rolls={rolls.savingThrows} onRoll={handleRollOption} compact={compact} />
-            <Section title="Skills"        rolls={rolls.skills}       onRoll={handleRollOption} compact={compact} />
-            <Section title="Combat"        rolls={rolls.combat}       onRoll={handleRollOption} compact={compact} />
-            {/* Always empty for a creature — a stat block has no pool to spend —
-                but listed so the two pickers show the same categories. */}
-            <Section title="Hit Dice"      rolls={rolls.hitDice}      onRoll={handleRollOption} compact={compact} />
+            {sections.map((section, index) => (
+              <Section key={index} title={section.title} rolls={section.rolls} onRoll={handleRollOption} compact={compact} />
+            ))}
           </div>
         )}
       </div>

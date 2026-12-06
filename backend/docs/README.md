@@ -7,11 +7,11 @@ itself.
 > own web client calls. They are not versioned, carry no compatibility promise,
 > and may change shape or disappear in a point release.
 >
-> A program *can* use them: there are no API keys or service accounts, but
-> signing in with a user's own credentials returns a session cookie that works
-> for both REST and Socket.io. It simply comes with no stability promise, and
-> acts only with that user's permissions. Treat these files as a map of the
-> current code.
+> A program *can* use them, with a personal API key (REST only) or by signing
+> in with a user's own credentials, which returns a session cookie that works
+> for both REST and Socket.io. There are no service accounts. Either way it
+> comes with no stability promise, and acts only with that user's permissions.
+> Treat these files as a map of the current code.
 
 ## Files
 
@@ -50,7 +50,14 @@ cannot read: a path held in a variable or worked out in a template,
 would leave a route out of both counts while the check passed. It also checks
 every request the frontend's API client (`frontend/src/services/api.ts`)
 sends against the catalogue, so a route renamed in the routers and the YAML
-fails here before the page's request answers 404.
+fails here before the page's request answers 404. And it holds the operations
+the YAML marks for personal API keys (`apiKeyAuth` in `security`, with
+`x-api-key-permission` and `x-api-key-level`) to `ROUTE_RULES` in
+`backend/src/services/apiKeyPermissions.ts`, read as `routeAccess()` reads it:
+the first rule that matches wins, a route no rule names is refused, `GET`
+needs Read, and so does a rule marked `readOnly`. A route the table places and
+the YAML leaves unmarked fails, and so does the reverse, or a different
+permission or level; so does an entry of the table this cannot read.
 
 The second regenerates the event inventory from the handlers and fails on any
 difference from the one in the doc: a new or removed event, a handler that
@@ -97,8 +104,9 @@ Comments are blanked before any of this is read, so a gate that is commented
 out changes the row just as deleting it would, and a handler or an emit that
 is commented out is not listed.
 
-The **Sent to** column of the server's events is read from each place the
-event is sent: the helper it goes through (`broadcastToCampaign` the campaign,
+The **Emitted from** column names every file an event is sent from, in
+alphabetical order. The **Sent to** column of the server's events is read
+from each place the event is sent: the helper it goes through (`broadcastToCampaign` the campaign,
 `broadcastToUser` one user's sockets, `emitToMapReaders` and `tellMapReaders`
 map readers, their `As` forms map readers as their role sees it,
 `emitMoveToVisibleSockets` map readers sent the token), or what `.emit(` is
@@ -137,6 +145,13 @@ must be one of its documented paths, and the header of `redocly.yaml` must say
 how many lint rules it turns off. `keepInStep.test.ts` checks the YAML's list
 of the kinds of thing that can use an asset against the code.
 
+Two more tests hold a document to the code. `backend/src/validators/systemPackage/__tests__/guide.test.ts`
+holds the package authors' guide (`docs/GAME_SYSTEM_PACKAGES.md`) to the
+reader: its limits, keys, examples and rules. `defences.test.ts`, beside it,
+holds the index of defences against a hostile package file in
+`docs/ARCHITECTURE.md`: every file it names exists, each defence names a
+test file, and every test file of the reader is named.
+
 ### Validate
 
 ```bash
@@ -144,9 +159,10 @@ cd backend
 npx @redocly/cli lint docs/API_DOCUMENTATION.yaml --config docs/redocly.yaml
 ```
 
-Reports `Your API description is valid` plus a handful of long-standing
-warnings — 6 at the time of writing, all pre-existing and none of them
-structural. Errors are worth acting on; that warning count is the baseline.
+Reports `Your API description is valid` plus a handful of warnings, none of
+them structural: 5 with release 2.84.0, two for answers whose `oneOf` shapes
+overlap and three for the sign-in provider routes that only redirect (`302`,
+so no `2XX`). Errors are worth acting on; that warning count is the baseline.
 The count can move between Redocly releases, so to compare two versions of
 the spec, run the same release on both (`npx @redocly/cli@<version> lint …`).
 Lint is not one of the gates.

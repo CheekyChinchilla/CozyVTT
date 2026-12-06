@@ -1,0 +1,30 @@
+/**
+ * A number on an installed game system's sheet, with its roll button where
+ * the field has a roll the sheet can make: one whose every placeholder
+ * stands for a whole number on the sheet and that the dice roller takes.
+ * The roll is named by its label, or by the field's where it has none,
+ * with its target after it, within the length the server takes (fieldRoll).
+ */
+
+import React from 'react';
+import type { PackageComputedField, PackageNumberField } from '@/utils/rules/packageDefinition';
+import { RollButton } from '../RollButton';
+import { fieldRoll } from '../rolls';
+import type { SheetReading } from '../sheetValues';
+
+interface ValueWithRollProps {
+  text: string;
+  field: PackageNumberField | PackageComputedField;
+  reading: SheetReading;
+}
+
+export const ValueWithRoll: React.FC<ValueWithRollProps> = ({ text, field, reading }) => {
+  const onRoll = reading.roll;
+  const roll = onRoll ? fieldRoll(field, reading.values) : null;
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="min-w-0 text-2xl font-bold text-brand-ink">{text}</span>
+      {roll !== null && onRoll && <RollButton roll={roll} onRoll={onRoll} />}
+    </div>
+  );
+};

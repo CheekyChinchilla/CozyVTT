@@ -3,9 +3,12 @@
  * A small floating modal that lets a player pick a roll from their character sheet
  * via the right-click context menu on the Campaign Roster or a token on the map.
  *
- * Shows: Abilities (Characteristics for Horror d100) | Skills | Saving Throws | Combat
- * For d20 systems also shows a roll-mode selector: Normal / Advantage / Disadvantage
- * (labelled Fortune / Misfortune for Fantasy d20).
+ * Shows: Abilities (Characteristics for Horror d100) | Skills | Saving Throws | Combat,
+ * or, for a character of an installed package, its sheet's rolls under the
+ * titles of its sections, once the page holds the package's definition.
+ * For d20 systems, and an installed package that allows advantage, also shows
+ * a roll-mode selector: Normal / Advantage / Disadvantage (labelled Fortune /
+ * Misfortune for Fantasy d20).
  *
  * Drawn on the body (components/ui/FloatingLayer.tsx), where the panel
  * dividers cannot take the presses on it. On the compact layout it is a
@@ -13,7 +16,7 @@
  * which closes itself: the popover's placing and closers are off there.
  */
 
-import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Dices, X, ChevronDown } from 'lucide-react';
 import { api } from '@/services/api';
 import type { Character } from '@/types';
@@ -22,8 +25,12 @@ import {
   type RollOption,
   type CharacterRolls,
 } from '@/utils/characterRolls';
-import { resolveCharacterInitiative } from '@/utils/rules/initiative';
 import { applyRollMode, getModeLabels, ROLL_MODES, systemSupportsAdvantage, type RollMode } from '@/utils/rollModes';
+import { systemEntry } from '@/game-systems/registry';
+import { characterInitiative } from '@/game-systems/initiativeRules';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { useInstalledSystem } from '@/hooks/useInstalledSystem';
+import Button from '@/components/ui/Button';
 import CustomRollFooter from './CustomRollFooter';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { flipOntoScreen } from '@/components/ui/menu';
@@ -50,8 +57,12 @@ interface CharacterRollPickerProps {
    *
    * Resolves whether the roll was made, when the host can tell, so a hit die
    * is spent only for a roll that was.
+   *
+   * `secret` is given, as true, for a roll that must go to the GM alone
+   * wherever the picker was opened: a roll of a part of a package's sheet
+   * for the GM. The host sends it so (secretRoll in utils/secretRolls.ts).
    */
-  onRoll: (expression: string, purpose: string, characterName?: string) => void | Promise<boolean>;
+  onRoll: (expression: string, purpose: string, characterName?: string, secret?: boolean) => void | Promise<boolean>;
   /**
    * The name to file rolls under in place of the character's. The dice log
    * goes to the whole table, so a picker opened from an obscured token passes
@@ -73,6 +84,13 @@ interface CharacterRollPickerProps {
    * decided by the server; this only controls what is shown.
    */
   onRollInitiative?: () => void;
+  /**
+   * Whether the reader is the GM of the character's campaign, from the
+   * campaign role: an installed package's parts for the GM alone are then
+   * listed as the sheet draws them for the GM, the worked-out ones too. It
+   * decides only what is listed; the server decides what the sheet holds.
+   */
+  readerIsGm?: boolean;
   onClose: () => void;
   /** Position (from mouse event) — picker will flip if it would overflow viewport */
   anchorX: number;
@@ -101,7 +119,8 @@ const Section: React.FC<SectionProps> = ({ title, rolls, mode: _mode, onRoll, co
 
   return (
     <div>
-      <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-warm-gray bg-parchment/40">
+      {/* A package's section title or roll name can be one long word: it wraps in the row. */}
+      <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-warm-gray bg-parchment/40 wrap-break-word">
         {title}
       </div>
       {rolls.map((opt, i) => (
@@ -111,7 +130,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, mode: _mode, onRoll, co
           className={rollRow(compact)}
         >
           <Dices className="w-3 h-3 text-brand-ink shrink-0" />
-          <span className="flex-1">{opt.label}</span>
+          <span className="flex-1 min-w-0 wrap-break-word">{opt.label}</span>
         </button>
       ))}
     </div>
@@ -122,6 +141,40 @@ const Section: React.FC<SectionProps> = ({ title, rolls, mode: _mode, onRoll, co
 // Main component
 // ---------------------------------------------------------------------------
 
+/** What the picker says while an installed package's rolls wait for its definition. */
+const DEFINITION_LOADING = 'Loading game system…';
+/** What it says when the definition could not be fetched or read. */
+const DEFINITION_FAILED = "This game system could not be loaded, so its rolls can't be listed.";
+/** What it says when the server has no definition of it for this user. */
+const DEFINITION_MISSING = "This game system isn't available here, so its rolls can't be listed.";
+
+/**
+ * The line in place of an installed package's rolls while the page fetches
+ * its definition (useInstalledSystem, which shares the campaign page's
+ * fetch): loading, and once the fetch has failed, why, with **Try again**
+ * where trying again could help. The custom roll below still works.
+ */
+function DefinitionPending({ id }: { id: string }) {
+  const { definitionError, definitionMissing, retryDefinition } = useInstalledSystem(id);
+  if (!definitionError && !definitionMissing) {
+    return (
+      <div role="status" className="flex items-center justify-center py-8 text-warm-gray text-sm">
+        {DEFINITION_LOADING}
+      </div>
+    );
+  }
+  return (
+    <div role="alert" className="px-3 py-6 space-y-3 text-sm text-center">
+      <p className="text-danger-ink wrap-anywhere">{definitionError ? DEFINITION_FAILED : DEFINITION_MISSING}</p>
+      {definitionError && (
+        <Button type="button" variant="secondary" size="sm" onClick={retryDefinition}>
+          Try again
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export default function CharacterRollPicker({
   character: initialCharacter,
   characterId,
@@ -129,16 +182,20 @@ export default function CharacterRollPicker({
   publicName,
   onSpendHitDie,
   onRollInitiative,
+  readerIsGm = false,
   onClose,
   anchorX,
   anchorY,
 }: CharacterRollPickerProps) {
   const compact = useCompactLayout();
+  // Drawn again when the installed game systems the page holds change: a
+  // package character's rolls, roll modes and initiative wait for its
+  // package's definition, which can arrive while the picker is open.
+  const installed = useInstalledSystems();
   const pickerRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
 
   const [character, setCharacter] = useState<Character | null>(initialCharacter ?? null);
-  const [rolls, setRolls] = useState<CharacterRolls | null>(null);
   const [loading, setLoading] = useState(!initialCharacter);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<RollMode>('normal');
@@ -147,21 +204,24 @@ export default function CharacterRollPicker({
   // Fetch character if not provided
   useEffect(() => {
     if (initialCharacter) {
-      const extracted = getCharacterRolls(initialCharacter.gameSystem, initialCharacter.data);
-      setRolls(extracted);
       setLoading(false);
       return;
     }
     if (!characterId) { setError('No character provided'); setLoading(false); return; }
 
     api.getCharacter(characterId)
-      .then(({ character: c }) => {
-        setCharacter(c);
-        setRolls(getCharacterRolls(c.gameSystem, c.data));
-      })
+      .then(({ character: c }) => setCharacter(c))
       .catch(() => setError('Failed to load character data'))
       .finally(() => setLoading(false));
-  }, [initialCharacter, characterId]);  
+  }, [initialCharacter, characterId]);
+
+  // The rolls of the character passed in, or of the one fetched.
+  const rolled = initialCharacter ?? character;
+  const rolls = useMemo<CharacterRolls | null>(
+    () => (rolled ? getCharacterRolls(rolled.gameSystem, rolled.data, readerIsGm) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- installed is the version of the installed game systems the registry answers from: the rolls are read again when the page comes to hold the character's package
+    [rolled, readerIsGm, installed],
+  );
 
   // Position picker, flipping if needed
   useEffect(() => {
@@ -209,7 +269,8 @@ export default function CharacterRollPicker({
       ? applyRollMode(opt.expression, opt.purpose, mode, character?.gameSystem ?? null)
       : opt;
 
-    const made = onRoll(expression, purpose, publicName ?? character?.name);
+    const name = publicName ?? character?.name;
+    const made = opt.secret === true ? onRoll(expression, purpose, name, true) : onRoll(expression, purpose, name);
     // Spent once the roll is made: a refused roll used to take the die
     // anyway. After the roll, so a failure to decrement cannot swallow it.
     const hitDiceIndex = opt.hitDiceIndex;
@@ -228,22 +289,29 @@ export default function CharacterRollPicker({
   // What initiative means for this character, purely so the entry can describe
   // itself ("1d20+3", or "DEX 65" for a system that does not roll). The server
   // works the same thing out from the same shared rules when the roll is
-  // actually made — this never decides the outcome.
-  const initiative = resolveCharacterInitiative(gameSystem, character?.data);
+  // actually made — this never decides the outcome. An installed package's
+  // answer waits for its definition.
+  const initiative = characterInitiative(gameSystem, character?.data);
 
   const characterName = character?.name ?? 'Character';
+  // An installed package's rolls wait for its definition, which the
+  // campaign page fetches (useCampaignSystem); the picker is drawn again
+  // when it comes.
+  const entry = systemEntry(gameSystem);
+  const awaitingDefinition = entry.kind === 'package' && entry.definition === null;
   const hasAnyRolls = rolls && (
     rolls.abilities.length > 0 ||
     rolls.skills.length > 0 ||
     rolls.savingThrows.length > 0 ||
-    rolls.combat.length > 0
+    rolls.combat.length > 0 ||
+    (rolls.groups ?? []).some((group) => group.rolls.length > 0)
   );
 
   // Everything below the popover's header: the sheet on the compact layout
   // draws the same under its own.
   const body = (
     <>
-      {/* Roll Mode Selector (d20 systems only) */}
+      {/* Roll Mode Selector (d20 systems, and a package that allows advantage) */}
       {hasAdvantage && !loading && hasAnyRolls && (
         <div className="shrink-0 px-3 py-2 border-b border-moss-green/10 bg-parchment/30">
           <div className="text-xs text-warm-gray mb-1">Roll mode</div>
@@ -304,8 +372,9 @@ export default function CharacterRollPicker({
             >
               <Dices className="w-3 h-3 text-brand-ink shrink-0" />
               {/* The wording follows the system. Horror d100 ranks
-                  combatants by Dexterity with no die involved, so offering to
-                  "roll" would promise something that does not happen. */}
+                  combatants by Dexterity with no die involved, and a package
+                  may take a field's number, so offering to "roll" would
+                  promise something that does not happen. */}
               <span className="flex-1">
                 {initiative?.kind === 'fixed' ? 'Set Initiative' : 'Roll Initiative'}
               </span>
@@ -316,7 +385,9 @@ export default function CharacterRollPicker({
           </div>
         )}
 
-        {!loading && !error && !hasAnyRolls && (
+        {!loading && !error && !hasAnyRolls && awaitingDefinition && gameSystem !== null && <DefinitionPending id={gameSystem} />}
+
+        {!loading && !error && !hasAnyRolls && !awaitingDefinition && (
           <div className="px-3 py-6 text-sm text-warm-gray text-center">
             No rollable stats found for this character.
             <br />
@@ -327,13 +398,17 @@ export default function CharacterRollPicker({
         {!loading && !error && rolls && (
           <div className="divide-y divide-moss-green/10">
             {/* Headed as the sheet names them: a Horror d100 sheet has characteristics. */}
-            <Section title={gameSystem === 'HORROR_D100' ? 'Characteristics' : 'Abilities'} rolls={rolls.abilities} mode={mode} onRoll={handleRollOption} compact={compact} />
+            <Section title={entry.abilitiesTitle} rolls={rolls.abilities} mode={mode} onRoll={handleRollOption} compact={compact} />
             <Section title="Skills" rolls={rolls.skills} mode={mode} onRoll={handleRollOption} compact={compact} />
             {rolls.savingThrows.length > 0 && (
               <Section title="Saving Throws" rolls={rolls.savingThrows} mode={mode} onRoll={handleRollOption} compact={compact} />
             )}
             <Section title="Combat" rolls={rolls.combat} mode={mode} onRoll={handleRollOption} compact={compact} />
             <Section title="Hit Dice" rolls={rolls.hitDice} mode={mode} onRoll={handleRollOption} compact={compact} />
+            {/* An installed package's rolls, under its sections' titles, which are drawn as text. */}
+            {(rolls.groups ?? []).map((group, index) => (
+              <Section key={index} title={group.title} rolls={group.rolls} mode={mode} onRoll={handleRollOption} compact={compact} />
+            ))}
           </div>
         )}
       </div>

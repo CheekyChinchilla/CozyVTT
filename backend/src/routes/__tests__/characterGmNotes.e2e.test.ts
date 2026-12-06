@@ -14,7 +14,7 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
-import { GameSystem } from '@prisma/client';
+import { GameSystem } from '../../game-systems';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createWsTestServer, waitForEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';

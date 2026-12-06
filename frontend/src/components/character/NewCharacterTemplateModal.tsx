@@ -9,9 +9,14 @@
 
 import { useState } from 'react';
 import { FileText } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
-import { GAME_SYSTEM_OPTIONS } from '@/constants/game-systems';
+import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
+import { canNamePackage, gameSystemName } from '@/constants/game-systems';
+import { packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
+import { offeredSystems } from '@/game-systems/registry';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
@@ -36,6 +41,10 @@ export default function NewCharacterTemplateModal({
   initial,
 }: NewCharacterTemplateModalProps) {
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  // The systems offered change as the list of installed ones arrives or is fetched again.
+  useInstalledSystems();
+  const offered = offeredSystems();
 
   const [name, setName] = useState(initial?.name ?? '');
   const [description, setDescription] = useState('');
@@ -46,6 +55,9 @@ export default function NewCharacterTemplateModal({
   // When prefilled from an existing sheet the system is fixed — the data only
   // makes sense against the system it was written for.
   const systemLocked = initial?.data !== undefined;
+  // The server takes a new template only on a system offered for one: a
+  // sheet of a disabled package, say, cannot be saved as a template.
+  const lockedSystemRefused = systemLocked && !!gameSystem && !offered.some((entry) => entry.id === gameSystem);
 
   const handleSubmit = async () => {
     if (!name.trim()) {
@@ -56,7 +68,8 @@ export default function NewCharacterTemplateModal({
     setSaving(true);
     setError(null);
     try {
-      let data = initial?.data;
+      // A package sheet's values no longer on the sheet are its own: a template takes none.
+      let data = canNamePackage(gameSystem) ? packageSheetWithoutRetired(initial?.data) : initial?.data;
 
       // No sheet supplied: start from the backend's blank for this system so
       // every required field is present, exactly as character creation does.
@@ -88,6 +101,12 @@ export default function NewCharacterTemplateModal({
         (err as { response?: { data?: { message?: string } } }).response?.data?.message ??
         'Failed to create the template';
       setError(message);
+      // A package disabled or updated meanwhile: the list is fetched again,
+      // and a package it no longer offers is no longer chosen, unless the
+      // sheet being saved holds it. The server's message stays shown.
+      const tried = gameSystem;
+      await refetchGameSystemsAfterRefusal(queryClient, err, tried);
+      if (!systemLocked && tried && !offeredSystems().some((entry) => entry.id === tried)) setGameSystem('');
     } finally {
       setSaving(false);
     }
@@ -105,7 +124,7 @@ export default function NewCharacterTemplateModal({
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={handleSubmit} loading={saving}>
+          <Button onClick={handleSubmit} loading={saving} disabled={lockedSystemRefused}>
             Publish Template
           </Button>
         </>
@@ -152,6 +171,9 @@ export default function NewCharacterTemplateModal({
               ? 'Taken from the sheet this template was made from.'
               : 'Fixed once published, the same way a character works.'
           }
+          error={lockedSystemRefused
+            ? 'This sheet\'s game system is not offered for new templates on this server, so it cannot be saved as a template.'
+            : undefined}
         >
           {(props) => (
             <Select
@@ -161,11 +183,15 @@ export default function NewCharacterTemplateModal({
               onChange={(e) => setGameSystem(e.target.value)}
             >
               <option value="">Flexible (No System)</option>
-              {GAME_SYSTEM_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
+              {offered.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
                 </option>
               ))}
+              {/* The system of the sheet saved as a template, when it is offered no longer: the server says whether it takes it. */}
+              {gameSystem && !offered.some((entry) => entry.id === gameSystem) && (
+                <option value={gameSystem}>{gameSystemName(gameSystem)}</option>
+              )}
             </Select>
           )}
         </Field>

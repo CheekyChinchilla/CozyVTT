@@ -54,6 +54,7 @@ ROUTES = os.path.join(ROOT, 'backend', 'src', 'routes')
 SPEC = os.path.join(ROOT, 'backend', 'docs', 'API_DOCUMENTATION.yaml')
 GUIDE = os.path.join(ROOT, 'docs', 'API_REFERENCE.md')
 CLIENT = os.path.join(ROOT, 'frontend', 'src', 'services', 'api.ts')
+KEY_RULES = os.path.join(ROOT, 'backend', 'src', 'services', 'apiKeyPermissions.ts')
 
 
 def read(path):
@@ -248,6 +249,118 @@ def in_guide():
     }
 
 
+def key_rules():
+    """
+    (rules, problems): ROUTE_RULES in backend/src/services/apiKeyPermissions.ts,
+    in order, as (method or None, path, outcome, read only), and every entry of
+    the table this cannot read.
+    """
+    text = read(KEY_RULES)
+    code = masked(text, keep_strings=True)
+    table = re.search(r'\bROUTE_RULES\b[^=]*=\s*\[', code)
+    if not table:
+        return [], [f'{os.path.relpath(KEY_RULES, ROOT)}: no ROUTE_RULES table']
+    body = code[table.end():closing(code, table.end() - 1)]
+    entry = re.compile(
+        r"""\{\s*match:\s*'(?:(GET|POST|PUT|PATCH|DELETE) )?([^'\s]+)',\s*outcome:\s*(?:'([\w-]+)'|(EXCLUDED))"""
+        r"""(?:,\s*readOnly:\s*(true))?\s*,?\s*\}"""
+    )
+    rules = [(m.group(1), m.group(2), m.group(3) or 'excluded', bool(m.group(5))) for m in entry.finditer(body)]
+    problems = []
+    if len(rules) != body.count('{'):
+        problems.append(f'{os.path.relpath(KEY_RULES, ROOT)}: read {len(rules)} of the {body.count("{")} entries of ROUTE_RULES')
+    return rules, problems
+
+
+def key_access(rules, route):
+    """
+    (permission, level) a key needs for `METHOD /path` (normalised), or None
+    when no key may use it, as routeAccess() in apiKeyPermissions.ts decides:
+    the first rule that matches wins, only an exclusion names more than one
+    route, and a route no rule names is refused.
+    """
+    method, path = route.split(' ', 1)
+    for rule_method, pattern, outcome, read_only in rules:
+        if rule_method is not None and rule_method != method:
+            continue
+        many = rule_method is None or pattern.endswith('/**')
+        if outcome != 'excluded' and many:
+            continue
+        if pattern.endswith('/**'):
+            base = norm(pattern[:-3])
+            hit = path == base or path.startswith(base + '/')
+        else:
+            hit = path == norm(pattern)
+        if hit:
+            if outcome == 'excluded':
+                return None
+            return outcome, 'read' if method == 'GET' or read_only else 'write'
+    return None
+
+
+def spec_key_marks():
+    """
+    (marks, problems): `METHOD /path` → (permission, level) for every
+    operation in the OpenAPI document that lists `apiKeyAuth` in its
+    `security`, from its `x-api-key-permission` and `x-api-key-level`; and
+    each operation that carries some of the three without the rest.
+    """
+    marks, problems = {}, []
+    current, op, fields, in_security = None, None, {}, False
+
+    def finish():
+        if op is None:
+            return
+        keyed = fields.get('apiKeyAuth', False)
+        perm, level = fields.get('permission'), fields.get('level')
+        if keyed and perm and level:
+            marks[op] = (perm, level)
+        elif keyed or perm or level:
+            problems.append(f'{op}: apiKeyAuth, x-api-key-permission and x-api-key-level go together')
+
+    for line in read(SPEC).split('\n'):
+        path = re.match(r'^  (/\S*):\s*$', line)
+        method = re.match(r'^    (get|post|put|patch|delete):\s*$', line)
+        if path or method or re.match(r'^\S', line):
+            finish()
+            op, fields, in_security = None, {}, False
+            if path:
+                current = path.group(1)
+            elif method and current:
+                op = norm(f'{method.group(1).upper()} {current}')
+            continue
+        if op is None:
+            continue
+        key = re.match(r'^      ([\w-]+):\s*(.*)$', line)
+        if key:
+            in_security = key.group(1) == 'security'
+            if key.group(1) == 'x-api-key-permission':
+                fields['permission'] = key.group(2).strip()
+            elif key.group(1) == 'x-api-key-level':
+                fields['level'] = key.group(2).strip()
+        elif in_security and re.match(r'^        - apiKeyAuth: \[\]\s*$', line):
+            fields['apiKeyAuth'] = True
+    finish()
+    return marks, problems
+
+
+def key_marks_problems(spec):
+    """
+    Every way the operations the OpenAPI document marks for API keys differ
+    from what apiKeyPermissions.ts lets a key reach.
+    """
+    rules, problems = key_rules()
+    marks, unpaired = spec_key_marks()
+    problems += unpaired
+    for route in sorted(spec):
+        wanted, marked = key_access(rules, route), marks.get(route)
+        if wanted != marked:
+            want = f'{wanted[0]} at {wanted[1]}' if wanted else 'no key'
+            have = f'{marked[0]} at {marked[1]}' if marked else 'no key'
+            problems.append(f'{route}: the permission table gives {want}, the spec marks {have}')
+    return problems
+
+
 def spec_parses():
     """
     The OpenAPI document loads as YAML at all. The line-based reads above do
@@ -294,6 +407,14 @@ def main():
                 print('    ', x)
     if not (code - spec) and not (spec - code):
         print('  complete, and nothing documented that is not routed')
+    keyed = key_marks_problems(spec)
+    if keyed:
+        failed = True
+        print(f'  routes marked for API keys unlike backend/src/services/apiKeyPermissions.ts ({len(keyed)}):')
+        for x in keyed:
+            print('    ', x)
+    else:
+        print(f'  {len(spec_key_marks()[0])} marked for API keys, each with its permission and level, as apiKeyPermissions.ts places them')
 
     requests, unread = client_calls()
     print(f'\nfrontend/src/services/api.ts — {len(requests)} requests')

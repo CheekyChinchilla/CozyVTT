@@ -28,7 +28,7 @@ vi.mock('@/contexts/ThemeContext', () => ({
 }));
 
 const SETTINGS: AdminSystemSettings = {
-  id: 's1', instanceName: 'Friday Night Table', timezone: 'UTC', allowRegistration: true, requireAdminApproval: false,
+  id: 's1', instanceName: 'Friday Night Table', allowRegistration: true, requireAdminApproval: false, apiKeysEnabled: true,
   themeId: 'cozy-default', customThemeColors: null, fontId: 'default',
   customLogoUrl: null, customFaviconUrl: null, customMascotUrl: null,
 };
@@ -63,6 +63,22 @@ async function openSettings() {
 }
 
 describe('the Settings tab', () => {
+  it('shows Allow API keys off for a server that sends no setting, as a new instance starts', async () => {
+    const older: Partial<AdminSystemSettings> = { ...SETTINGS };
+    delete older.apiKeysEnabled;
+    adminService.getSettings.mockResolvedValue(older);
+    await openSettings();
+
+    expect(screen.getByRole('switch', { name: 'Allow API keys' })).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('names the registration switches by their labels', async () => {
+    await openSettings();
+
+    expect(screen.getByRole('switch', { name: 'Allow Public Registration' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Require Admin Approval' })).toHaveAttribute('aria-checked', 'false');
+  });
+
   it('has no Timezone setting', async () => {
     await openSettings();
 

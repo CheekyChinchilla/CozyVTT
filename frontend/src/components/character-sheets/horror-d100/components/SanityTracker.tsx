@@ -12,6 +12,7 @@
 import React from 'react';
 import { Brain, AlertTriangle, Skull } from 'lucide-react';
 import NumberField from '../../../ui/NumberField';
+import { ResourceBar } from '../../ResourceBar';
 
 interface SanityTrackerProps {
   /** Current sanity points */
@@ -53,7 +54,6 @@ export const SanityTracker: React.FC<SanityTrackerProps> = ({
   // full. A sheet with no starting Sanity is judged against its maximum.
   const reference = starting > 0 ? starting : maximum;
   const ratio = reference > 0 ? current / reference : 0;
-  const percentage = Math.max(0, Math.min(100, Math.round(ratio * 100)));
 
   // Determine danger level and color. The fills are tints, as the numbers sit
   // on them; Shaken and Fragile share the warning colour, Fragile at the
@@ -87,15 +87,8 @@ export const SanityTracker: React.FC<SanityTrackerProps> = ({
         </div>
       </div>
 
-      {/* Progress Bar */}
-      {/* The number is above the bar: no one text colour reads on both the
-          fill and the track in every theme. */}
-      <div className="relative w-full h-4 bg-ink/10 rounded-full overflow-hidden border border-spirit/30">
-        <div
-          className={`absolute inset-y-0 left-0 ${dangerLevel.color} transition-all duration-300 ease-out`}
-          style={{ width: `${percentage}%` }}
-        />
-      </div>
+      {/* Progress Bar. The number is above it, as ResourceBar says. */}
+      <ResourceBar value={current} of={reference} fillClassName={dangerLevel.color} borderClassName="border-spirit/30" />
 
       {/* Stats Grid */}
       <div className="grid grid-cols-3 gap-3">

@@ -33,6 +33,7 @@ import RemoveTokenDialog from './RemoveTokenDialog';
 import { setTokenFlag } from '@/utils/tokenFlags';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
 import { assetNameFrom } from '@/utils/assetName';
+import { autoPlacement } from './map/viewCentre';
 
 // ============================================
 // Constants
@@ -179,18 +180,14 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
     setIsAdding(true);
     setError(null);
 
-    // Place at the center of the current map
-    const position = {
-      x: Math.floor(viewedMap.width / 2),
-      y: Math.floor(viewedMap.height / 2),
-    };
-
+    // Placed near the middle of what the GM is looking at, on a free square
+    // (the server settles it, and numbers a name the map already has).
     try {
       // Build type-specific payload
       const basePayload = {
         name: tokenName.trim(),
         imageUrl: selectedAsset?.id || pickedCharacter?.tokenImageUrl || '',
-        position,
+        ...autoPlacement(viewedMap),
         size: tokenSize,
         type: tokenType,
         displayMode,

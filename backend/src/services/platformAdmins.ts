@@ -15,10 +15,10 @@ import { prisma } from '../config/database';
  * deleting itself, and an admin deleting another.
  */
 
-/** Whether no admin other than this user exists. */
+/** Whether no other admin can sign in: one still waiting for approval cannot, and nobody would be left to approve them. */
 export async function isOnlyAdmin(userId: string, db: Prisma.TransactionClient = prisma): Promise<boolean> {
   const others = await db.user.count({
-    where: { platformRole: 'ADMIN', id: { not: userId } },
+    where: { platformRole: 'ADMIN', isApproved: true, id: { not: userId } },
   });
   return others === 0;
 }

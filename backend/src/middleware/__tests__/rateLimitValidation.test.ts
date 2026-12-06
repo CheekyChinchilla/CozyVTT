@@ -49,6 +49,7 @@ beforeAll(async () => {
   const { campaignPreviewLimiter, campaignImportLimiter, campaignExportLimiter } = require('../campaignArchiveLimits') as typeof import('../campaignArchiveLimits');
   const { invitationEmailLimiter } = require('../invitationEmailLimiter') as typeof import('../invitationEmailLimiter');
   const { leftNotesDownloadLimiter } = require('../leftNotesDownloadLimiter') as typeof import('../leftNotesDownloadLimiter');
+  const { discoveryLimiter } = require('../../routes/adminSignIn') as typeof import('../../routes/adminSignIn');
   limiters = [
     ['the general limit', createGeneralApiLimiter()],
     ['emailDispatchLimiter', emailDispatchLimiter],
@@ -60,6 +61,7 @@ beforeAll(async () => {
     ['campaignExportLimiter', campaignExportLimiter],
     ['invitationEmailLimiter', invitationEmailLimiter],
     ['leftNotesDownloadLimiter', leftNotesDownloadLimiter],
+    ['discoveryLimiter', discoveryLimiter],
   ];
   // The invitation limiter counts only invitations that send an email, which
   // needs mail settings; without them every request would skip it.
@@ -69,7 +71,7 @@ beforeAll(async () => {
 });
 
 it('writes nothing while the limiters are made', () => {
-  expect(limiters).toHaveLength(10);
+  expect(limiters).toHaveLength(11);
   expect(written()).toEqual([]);
 });
 

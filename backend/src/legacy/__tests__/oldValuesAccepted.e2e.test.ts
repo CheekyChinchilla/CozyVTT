@@ -22,6 +22,8 @@ import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tes
 import { writeZip } from '../../__tests__/helpers/zipFixtures';
 import { importCampaign } from '../../services/campaignImporter';
 import { getBlankTemplate } from '../../utils/character-templates';
+import { sheetIssues, validateCharacterData } from '../../validators/game-systems';
+import { systemEntry } from '../../game-systems/registry';
 import { readJsonObject } from '../../utils/prisma-json';
 import { LEGACY_GAME_SYSTEMS, LEGACY_GM } from '../gameSystemAliases';
 
@@ -103,6 +105,31 @@ describe('a game system named by its old value', () => {
     expect((await prisma.character.findUniqueOrThrow({ where: { id: made.body.character.id } })).gameSystem).toBe(now);
   });
 
+  it.each(OLD)('holds a character made with %s to the sheet of %s, and stores what that sheet\'s schema keeps', async (old, now) => {
+    const blank = getBlankTemplate(now).data;
+
+    const made = await gm.post('/api/characters').send({ name: `Held ${now}`, gameSystem: old, data: { ...blank, strayKey: 'dropped' } });
+    expect(made.status).toBe(201);
+    const stored = readJsonObject((await prisma.character.findUniqueOrThrow({ where: { id: made.body.character.id } })).data);
+    const expected = validateCharacterData(now, { ...blank, characterName: `Held ${now}`, playerName: 'Old Values GM' });
+    if (!expected.success) throw new Error(`the ${now} blank sheet does not pass its schema`);
+    expect(stored).toEqual(JSON.parse(JSON.stringify(expected.data)));
+    expect(stored).not.toHaveProperty('strayKey');
+
+    // Not a sheet of that system: refused with the problems that system's schema finds.
+    const hitPoints = systemEntry(now).rules.hitPoints;
+    if (!hitPoints) throw new Error(`${now} keeps no hit points`);
+    const wrong = { ...blank, characterName: `Held ${now}`, playerName: 'Old Values GM', [hitPoints.field]: 'not hit points' };
+    const refused = await gm.post('/api/characters').send({ name: `Refused ${now}`, gameSystem: old, data: wrong });
+    expect(refused.status).toBe(400);
+    expect(refused.body.message).toBe('Character data does not match game system schema');
+    const changed = await gm.put(`/api/characters/${made.body.character.id}`).send({ gameSystem: old, data: wrong });
+    expect(changed.status).toBe(400);
+    const problems = validateCharacterData(now, wrong);
+    if (problems.success) throw new Error('text passed as hit points');
+    expect(changed.body.validationErrors).toEqual(sheetIssues(problems.errors));
+  });
+
   it.each(OLD)('makes a character template with %s, stored as %s, and lists templates by it', async (old, now) => {
     const made = await gm.post('/api/character-templates').send({ name: `Old template ${now}`, gameSystem: old, data: getBlankTemplate(now).data });
     expect(made.status).toBe(201);
@@ -164,7 +191,7 @@ describe('the GM\'s old value', () => {
     expect(back.status).toBe(200);
   });
 
-  it('names a pending invitation\'s GM under its new field and its old one', async () => {
+  it('names a pending invitation\'s GM under its new field alone', async () => {
     const invitee = await createTestUser({ displayName: 'Old Values Invitee' });
     try {
       const agent = await signIn(invitee.email);
@@ -172,7 +199,7 @@ describe('the GM\'s old value', () => {
       const res = await agent.get('/api/invitations');
       expect(res.status).toBe(200);
       expect(res.body[0].campaign.gm).toEqual({ displayName: 'Old Values GM' });
-      expect(res.body[0].campaign.dm).toEqual(res.body[0].campaign.gm);
+      expect(res.body[0].campaign).not.toHaveProperty('dm');
     } finally {
       await cleanupUsers([invitee.id]);
     }

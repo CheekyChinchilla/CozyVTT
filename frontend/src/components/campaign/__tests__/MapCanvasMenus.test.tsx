@@ -20,6 +20,8 @@ import { CampaignRole, TokenLayer, TokenType, type CampaignMap, type RosterMembe
 import type { WallSegment } from '@/types/walls';
 import { contact, mouse } from '@/test/pointer';
 import { openCharacterMenu } from '@/test/characterMenuRows';
+import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -46,6 +48,8 @@ const h = vi.hoisted(() => {
     state,
     sent,
     raw,
+    refreshCurrentMap: vi.fn(),
+    refetchGameSystems: vi.fn(),
     api: {
       getCharacter: vi.fn(),
       updateToken: vi.fn(),
@@ -66,6 +70,7 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => undefined }) }));
+vi.mock('@/hooks/queries', async (original) => ({ ...(await original<typeof import('@/hooks/queries')>()), refetchGameSystems: h.refetchGameSystems }));
 vi.mock('@/contexts/CampaignContext', async () => {
   const { useSyncExternalStore } = await import('react');
   const mapActions = (await import('@/test/viewedMapContext')).mapActionsFor(() => h.state.currentMap, () => undefined);
@@ -96,6 +101,7 @@ vi.mock('@/contexts/CampaignContext', async () => {
         updateVibe: noop,
         activeAtmosphereEffect: null,
         characterHpCache: {},
+        refreshCurrentMap: h.refreshCurrentMap,
       };
     },
   };
@@ -145,6 +151,7 @@ vi.mock('@/services/api', () => {
 import MapCanvas from '../MapCanvas';
 import CampaignRoster from '../CampaignRoster';
 import { useGameStore } from '@/stores/gameStore';
+import { MAP_REFRESHED } from '../npc-stat-blocks/statBlockReload';
 
 function mapNamed(id: string, extra: Partial<CampaignMap> = {}): CampaignMap {
   return {
@@ -327,6 +334,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   h.sent.length = 0;
+  h.refreshCurrentMap.mockReset();
+  h.refetchGameSystems.mockReset().mockResolvedValue(undefined);
   // A sheet never arrives, so neither the viewer nor the roll picker gets past loading.
   h.api.getCharacter.mockReset().mockReturnValue(new Promise(() => undefined));
   for (const name of ['updateToken', 'saveTokenAsTemplate', 'moveTokens', 'deleteToken']) h.api[name].mockReset().mockResolvedValue({});
@@ -702,6 +711,24 @@ describe('what each item does', () => {
     expect(closed).toBe(true);
   });
 
+  it('Duplicate Token of a package creature names the definition the page lists its package by', async () => {
+    holdListedSystems([exampleRow()]);
+    const statBlock = { gameSystem: EXAMPLE_ID, ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, values: { grit: 60 } };
+    await chooseOn(goblin({ statBlock }), 'Duplicate Token');
+    expect(h.api.addToken).toHaveBeenCalledWith('campaign-1', 'map-a', expect.objectContaining({ statBlock, systemChecksum: EXAMPLE_CHECKSUM }));
+  });
+
+  it('Duplicate Token of a stat block an update has written into reads the map and the game systems again, and says to duplicate it again', async () => {
+    h.api.addToken.mockRejectedValueOnce({ response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message: 'This game system was updated while your change was being saved. Nothing was saved. Try again.' } } });
+    const statBlock = { gameSystem: EXAMPLE_ID, ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, values: { grit: 60 } };
+    await chooseOn(goblin({ statBlock }), 'Duplicate Token');
+    // The canvas says it in its own toast.
+    expect(await screen.findByText(MAP_REFRESHED)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was saved/)).toBeNull();
+    expect(h.refreshCurrentMap).toHaveBeenCalled();
+    expect(h.refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
+  });
+
   it('Save as Template saves the token and closes the menu', async () => {
     const { closed } = await chooseOn(goblin(), 'Save as Template');
     expect(h.api.saveTokenAsTemplate).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ name: 'Goblin', type: 'npc' }));
@@ -764,21 +791,27 @@ describe('where a roll picker from the token menu opens', () => {
     expect(placeOf(screen.getByPlaceholderText('e.g. 2d6+3').closest<HTMLElement>('div.fixed')!)).toEqual(['160px', '360px']);
   });
 
-  // A stat block is read as 5E's when the campaign's system gives no other
-  // rules, so the picker offers 5E's Roll mode: in a campaign with no system,
-  // or one CozyVTT no longer supports.
+  // An unlabelled stat block is read as 5E's when the campaign's system gives
+  // no other rules: in a campaign with no system, one CozyVTT no longer
+  // supports, or an installed package, where every creature made before the
+  // package had creatures is a 5E stat block with no label. Its roll modes
+  // are 5E's in each.
   it.each([
     ['no system', null],
     ['a system CozyVTT no longer supports', 'SOMETHING_ELSE'],
-  ])("gives a creature's picker the 5E rules in a campaign with %s", async (_case, gameSystem) => {
+    ['an installed package', EXAMPLE_ID],
+  ])("gives a creature's picker the 5E rolls in a campaign with %s", async (_case, gameSystem) => {
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
     h.set({ gameSystem });
     render(<MapCanvas />);
     show(goblin({ statBlock: { ac: 15, speed: '30 ft.', abilities: { str: 8, dex: 14, con: 10, int: 10, wis: 8, cha: 8 } } }));
     rightClick(0, 19);
     await choose('Roll...');
 
-    expect(screen.getByText('Roll mode')).toBeInTheDocument();
+    expect(screen.queryByText('Roll mode')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'DEX +2' })).toBeInTheDocument();
+    clearInstalledSystems();
   });
 
   it("opens a character's picker at the pointer", async () => {

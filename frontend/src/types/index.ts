@@ -12,8 +12,41 @@ import type { CharacterHpInfo } from '@/utils/characterHp';
 // ============================================
 
 import { GameSystem } from './gameSystem';
+import type { SystemPackage } from '@/utils/rules/packageDefinition';
 
 export { GameSystem };
+
+/**
+ * A game system as a campaign, character or template stores it: a built-in
+ * system's GameSystem value, or the id of a package an administrator
+ * installed. The registry (game-systems/registry.ts) answers for either.
+ */
+export type SystemId = string;
+
+/**
+ * A system as GET /api/game-systems lists it: the built-in systems first,
+ * then each enabled package. Everything but the id is null for a built-in
+ * system, which the page describes itself.
+ */
+export interface ListedGameSystem {
+  id: SystemId;
+  builtIn: boolean;
+  name: string | null;
+  version: string | null;
+  /** The package's checksum, which its definition is fetched and held by. */
+  checksum: string | null;
+  licence: { name: string; notice: string | null } | null;
+  description: string | null;
+  /** One of the tint names a package may choose; the page draws any other as no tint. */
+  tint: string | null;
+}
+
+/** What GET /api/game-systems/:id/definition answers. */
+export interface GameSystemDefinitionReply {
+  id: SystemId;
+  checksum: string;
+  definition: SystemPackage;
+}
 
 export enum PlatformRole {
   ADMIN = 'ADMIN',
@@ -55,6 +88,14 @@ export enum AssetType {
   AVATAR = 'AVATAR',
   DOCUMENT = 'DOCUMENT',
   OTHER = 'OTHER',
+}
+
+/** GET /api/campaigns/:campaignId/deletion-files */
+export interface CampaignDeletionFiles {
+  /** The files only the campaign uses that the caller may delete. */
+  files: Array<{ id: string; name: string; type: AssetType }>;
+  /** How many other files of the campaign move to their uploaders. */
+  kept: number;
 }
 
 export enum AssetScope {
@@ -202,13 +243,20 @@ export interface NpcStatBlock {
   gameSystem?: string;
   /** Any extra freeform notes */
   notes?: string;
+  /**
+   * A creature of an installed game system package: its numbers and texts by
+   * the ids of the package's creature parts (utils/rules/packageCreatures.ts).
+   * The server keeps them only on a stat block labelled with a package it
+   * holds that describes creatures, and only the parts that package names.
+   */
+  values?: Record<string, unknown>;
 }
 
 /** Creature template from the library (DB model). */
 export interface CreatureTemplate {
   id: string;
   name: string;
-  gameSystem: GameSystem | null;
+  gameSystem: SystemId | null;
   source: string;
   challengeRating: string | null;
   creatureType: string | null;
@@ -262,6 +310,21 @@ export interface User {
   globalAssetManager: boolean;
   /** May edit or delete anyone's character template, not just their own. */
   templateEditor: boolean;
+  /** An administrator has given this account API keys. Administrators hold them regardless. */
+  apiKeysEnabled?: boolean;
+  /**
+   * Whether this account may make and use API keys now: the instance allows
+   * them, and it is an administrator or has been given them. Sent with the
+   * signed-in user only.
+   */
+  apiKeysAllowed?: boolean;
+  /**
+   * False when the sign-in provider alone signs this account in. Sent with the
+   * signed-in user, and with each user of the Admin Panel's list.
+   */
+  hasPassword?: boolean;
+  /** Whether the sign-in provider signs the account in. */
+  providerConnected?: boolean;
   mfaEnabled: boolean;
   avatarUrl: string | null;
   bio: string | null;
@@ -279,6 +342,88 @@ export interface User {
   adminMfaDeadline?: string | null;
   /** How many MFA backup codes are left; null with MFA off. */
   mfaBackupCodesRemaining?: number | null;
+}
+
+/** What the sign-in page offers. */
+export interface SignInOptions {
+  passwordSignIn: boolean;
+  openid: { autoLaunch: boolean; buttonText: string } | null;
+}
+
+/** How people sign in, as an administrator sets it. */
+export interface SignInSettings {
+  passwordSignIn: boolean;
+  openidEnabled: boolean;
+  issuerUrl: string;
+  tokenIssuer: string;
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  userinfoEndpoint: string;
+  jwksUri: string;
+  clientId: string;
+  groupsClaim: string;
+  adminGroup: string;
+  userGroup: string;
+  permissionsClaim: string;
+  matchBy: 'none' | 'email';
+  autoRegister: boolean;
+  autoLaunch: boolean;
+  skipTwoFactor: boolean;
+  buttonText: string;
+}
+
+export interface AdminSignIn {
+  settings: SignInSettings;
+  clientSecretSet: boolean;
+  openidReady: boolean;
+  /** Whether a password signs anyone in now: also while the provider is not ready. */
+  passwordSignIn: boolean;
+  /** Whether this administrator has signed in through the provider as it is now set up. */
+  canTurnOffPasswordSignIn: boolean;
+  redirectUri: string;
+  /** Fields an environment variable sets, which cannot be changed here. */
+  pinned: string[];
+}
+
+/** A key's level for one permission. "none" is never stored. */
+export type ApiKeyLevel = 'none' | 'read' | 'write';
+
+/** The sections of the API key editor, in order. */
+export type ApiKeyPermissionGroup = 'campaigns' | 'personal' | 'admin';
+
+/** A permission a key can be given, with the levels this account is offered. */
+export interface ApiKeyPermission {
+  id: string;
+  /** Its name in the editor, with the description in a line under it. */
+  name: string;
+  description: string;
+  group: ApiKeyPermissionGroup;
+  levels: ApiKeyLevel[];
+  /** Whether "Everything" raises this permission. */
+  inEverything: boolean;
+}
+
+/** A personal API key as listed: never the key itself. */
+export interface ApiKey {
+  id: string;
+  userId: string;
+  /** Whose key it is; only in an administrator's list of every key. */
+  owner?: { displayName: string; email: string };
+  name: string;
+  /** The key's first characters, to tell keys apart. */
+  prefix: string;
+  /** `{ permission or "*": "read" | "write" }`; a permission left out is no access. */
+  permissions: Record<string, 'read' | 'write'>;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  expired: boolean;
+}
+
+/** What making or replacing a key answers: the only time the key is shown. */
+export interface ApiKeyWithSecret {
+  apiKey: ApiKey;
+  key: string;
 }
 
 /** A campaign member's user, as the campaign routes send it. */
@@ -323,7 +468,7 @@ export interface CharacterTemplate {
   id: string;
   name: string;
   description: string | null;
-  gameSystem: GameSystem | null;
+  gameSystem: SystemId | null;
   /** Always a GLOBAL asset — a template is readable by everyone, so its image must be too. */
   tokenImageUrl: string | null;
   data: unknown;
@@ -385,9 +530,10 @@ export interface SystemStats {
 export interface AdminSystemSettings {
   id: string;
   instanceName: string;
-  timezone: string;
   allowRegistration: boolean;
   requireAdminApproval: boolean;
+  /** Personal API keys for the whole instance. */
+  apiKeysEnabled: boolean;
   themeId: string;
   customThemeColors: Record<string, string> | null;
   fontId: string;
@@ -567,7 +713,7 @@ export interface Campaign {
   name: string;
   description: string | null;
   ownerId: string;
-  gameSystem: GameSystem | null;
+  gameSystem: SystemId | null;
   status: CampaignStatus;
   currentMapId: string | null;
   vibeSettings: VibeSettings;
@@ -640,7 +786,7 @@ export interface CampaignInvitation {
     id: string;
     name: string;
     description: string | null;
-    gameSystem: GameSystem | null;
+    gameSystem: SystemId | null;
     status: CampaignStatus;
     owner?: {
       displayName: string;
@@ -810,7 +956,7 @@ export interface Character {
   id: string;
   userId: string;
   campaignId: string | null;
-  gameSystem: GameSystem | null;
+  gameSystem: SystemId | null;
   name: string;
   data: CharacterData;
   tokenImageUrl: string | null;
@@ -953,7 +1099,7 @@ export interface RosterMember {
     id: string;
     name: string;
     tokenImageUrl: string | null;
-    gameSystem: GameSystem | null;
+    gameSystem: SystemId | null;
     userId: string;
     hp: CharacterHpInfo | null;
   }[];
@@ -1205,13 +1351,13 @@ export interface ChangePasswordRequest {
 // Campaign
 export interface CreateCampaignRequest {
   name: string;
-  gameSystem?: GameSystem;
+  gameSystem?: SystemId;
   description?: string;
 }
 
 export interface UpdateCampaignRequest {
   name?: string;
-  gameSystem?: GameSystem | null;
+  gameSystem?: SystemId | null;
   /** null clears it. */
   description?: string | null;
   status?: CampaignStatus;
@@ -1228,8 +1374,10 @@ export interface CreateCharacterRequest {
   name: string;
   data?: CharacterData;
   tokenImageUrl?: string;
-  gameSystem?: GameSystem | null;
+  gameSystem?: SystemId | null;
   campaignId?: string;
+  /** The version of the package a character file names, which labels the values the installed version has no place for. */
+  packageVersion?: string;
 }
 
 export interface UpdateCharacterRequest {
@@ -1241,6 +1389,13 @@ export interface UpdateCharacterRequest {
    * save with 409 if the character has changed since.
    */
   updatedAt?: string;
+  /**
+   * The game system the sheet was drawn on, and for an installed package the
+   * checksum of the definition it was drawn with. The server refuses the save
+   * with 409 GAME_SYSTEM_CHANGED if the package was removed or updated since.
+   */
+  gameSystem?: SystemId | null;
+  systemChecksum?: string;
 }
 
 // Map
@@ -1302,6 +1457,19 @@ export interface CreateTokenRequest {
   creatureTemplateId?: string | null;
   /** GM only: hide what the token is from players who do not control it. */
   obscured?: boolean;
+  /**
+   * Added with no drop position: `position` is where to start looking. The
+   * server puts the token on the nearest square free of other tokens on its
+   * layer and numbers its name if the map has it ("Goblin 2").
+   */
+  autoPlace?: boolean;
+  /**
+   * With a stat block labelled with a game system package: the checksum of
+   * the definition the list it was placed from was drawn with
+   * (statBlockReload.tsx's placedDrawnOn). The server answers 409
+   * GAME_SYSTEM_CHANGED when the package has been updated since.
+   */
+  systemChecksum?: string;
 }
 
 export interface UpdateTokenRequest {
@@ -1329,6 +1497,20 @@ export interface UpdateTokenRequest {
   creatureTemplateId?: string | null;
   /** GM only: hide what the token is from players who do not control it. */
   obscured?: boolean;
+  /**
+   * With a stat block labelled with a game system package: the checksum of
+   * the definition it was drawn with. The server answers 409
+   * GAME_SYSTEM_CHANGED when the package has been updated since.
+   */
+  systemChecksum?: string;
+  /** The fingerprint of the stat block as the editor took it (statBlockReload.tsx's drawnFields). */
+  drawnFrom?: string;
+}
+
+/** What a save of a stat block names it was drawn on: its package's definition and the stat block as the editor took it (statBlockReload.tsx). */
+export interface StatBlockDrawnOn {
+  systemChecksum?: string;
+  drawnFrom?: string;
 }
 
 // ============================================
@@ -1510,10 +1692,27 @@ export interface CampaignSettingsUpdatedBroadcast {
   campaignId: string;
   name: string;
   description: string | null;
-  gameSystem: GameSystem | null;
+  /** The id of the campaign's game system: one CozyVTT ships or an installed package. Null for none. */
+  gameSystem: string | null;
   chatCooldownEnabled: boolean;
   chatCooldownSeconds: number;
   playersMayDraw: boolean;
+}
+
+/** What happened to a game system package, as `gameSystem.changed` says. */
+export type GameSystemChange = 'removed' | 'updated' | 'restored';
+
+/**
+ * An administrator changed the game system package a campaign is on, or
+ * was on until it was removed (`gameSystem.changed`): the page reads again
+ * what the package decides. The server declares the same fields
+ * (backend/src/routes/adminGameSystems.ts; keepInStep.test.ts).
+ */
+export interface GameSystemChangedBroadcast {
+  campaignId: string;
+  /** The package's id. */
+  gameSystem: string;
+  change: GameSystemChange;
 }
 
 // Atmosphere Events

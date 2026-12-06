@@ -66,12 +66,6 @@ enum LogLevel {
   CRITICAL
 }
 
-enum GameSystem {
-  FIFTH_EDITION
-  FANTASY_D20
-  HORROR_D100
-}
-
 enum InvitationStatus {
   PENDING
   ACCEPTED
@@ -99,15 +93,25 @@ enum DrawingLayer {
 model User {
   id           String       @id @default(uuid())
   email        String       @unique
-  passwordHash String
+  // Null: the account has no password and signs in through the OpenID Connect
+  // provider alone (services/openid).
+  passwordHash String?
   displayName  String
   platformRole PlatformRole @default(USER)
+
+  // The account at the OpenID Connect provider that signs in as this one: the
+  // provider's issuer and its id for the person there. Both null when none does.
+  oidcIssuer  String?
+  oidcSubject String?
 
   // Permissions
   globalAssetManager Boolean @default(false)
   // Can edit and delete anyone's character template, not just their own.
   // Defaults off — an admin grants it, the same way globalAssetManager works.
   templateEditor     Boolean @default(false)
+  // May create and use personal API keys. Defaults off — an admin grants it,
+  // the same way the two above work. Admins may hold keys without it.
+  apiKeysEnabled     Boolean @default(false)
 
   // MFA
   mfaEnabled     Boolean  @default(false)
@@ -152,8 +156,32 @@ model User {
   mapExplorations     MapExploration[]
   drawings            MapDrawing[]
   documentLinks       CampaignDocument[]
+  importedSystems     InstalledGameSystem[]
+  apiKeys             ApiKey[]
 
-  @@index([email])
+  @@unique([oidcIssuer, oidcSubject])
+}
+
+// A personal API key: lets a script or integration call the REST API as its
+// owner, narrowed to the areas in `permissions` (services/apiKeys). Only the
+// SHA-256 hash of the key is kept; the key itself is shown once.
+model ApiKey {
+  id          String    @id @default(uuid())
+  userId      String
+  name        String    @db.VarChar(100)
+  // The first characters of the key, so the owner can tell keys apart.
+  prefix      String    @db.VarChar(16)
+  keyHash     String    @unique @db.VarChar(64)
+  // { permission: "read" | "write" }; a permission left out is no access.
+  permissions Json      @default("{}")
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  // Null: the key never expires.
+  expiresAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 // ============================================
@@ -190,7 +218,6 @@ model PasswordResetToken {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([token])
   @@index([userId])
 }
 
@@ -204,8 +231,9 @@ model Campaign {
   description String?        @db.Text
   status      CampaignStatus @default(PREPARATION)
 
-  // Game System
-  gameSystem GameSystem?
+  // Game System: the id of an InstalledGameSystem row; null = Flexible
+  gameSystem String?
+  system     InstalledGameSystem? @relation(fields: [gameSystem], references: [id], onDelete: Restrict)
 
   // Ownership
   ownerId String
@@ -262,6 +290,7 @@ model Campaign {
 
   @@index([ownerId])
   @@index([status])
+  @@index([gameSystem])
 }
 
 model CampaignMembership {
@@ -299,6 +328,7 @@ model CampaignInvitation {
 
   @@unique([userId, campaignId])
   @@index([userId, status])
+  @@index([campaignId])
 }
 
 // ============================================
@@ -338,6 +368,8 @@ model PersonalNote {
   /// The only query shape there is: this user's notes in this campaign, most
   /// recently edited first.
   @@index([userId, campaignId, updatedAt])
+  /// Deleting a campaign finds its notes without reading every note.
+  @@index([campaignId])
 }
 
 model DiceMacro {
@@ -374,6 +406,8 @@ model DiceMacro {
   /// buttons people build muscle memory for; ordering by `updatedAt` the way
   /// notes do would move one to the front every time it was edited.
   @@index([userId, campaignId, createdAt])
+  /// Deleting a campaign finds its saved rolls without reading every one.
+  @@index([campaignId])
 }
 
 model CampaignDocument {
@@ -422,6 +456,54 @@ model Session {
 }
 
 // ============================================
+// GAME SYSTEMS
+// ============================================
+
+/// A game system this instance knows: the three CozyVTT ships (`builtIn`,
+/// whose sheets and rules are code, src/game-systems/registry.ts) and each
+/// package an administrator imported. `Campaign`, `Character`,
+/// `CharacterTemplate` and `CreatureTemplate` name one by its id in
+/// `gameSystem`, or none (a Flexible sheet). A row cannot be deleted while
+/// any of them names it.
+model InstalledGameSystem {
+  /// A built-in's stored value (`FIFTH_EDITION`) or a package's own id
+  /// (`[a-z0-9][a-z0-9-]{2,39}`), which an archive and a character file carry.
+  id String @id
+
+  /// One of the systems CozyVTT ships. Never imported, updated or removed.
+  builtIn Boolean @default(false)
+  /// Off: left out of the pickers; campaigns and characters already on it work as before.
+  enabled Boolean @default(true)
+
+  /// The package's name and version, as its file gives them. Null for a built-in.
+  name    String?
+  version String?
+
+  /// The package as checked and stored, keys in a fixed order. Null for a
+  /// built-in. Up to 1 MB: a list never selects it.
+  definition Json?
+  /// SHA-256 of `definition`, in hex. Null for a built-in.
+  checksum   String?
+  /// `definition` as it was before the last update. Null until one is made.
+  previousDefinition Json?
+
+  /// The administrator who imported it; null for a built-in, and once that
+  /// account is deleted.
+  importedById String?
+  importedBy   User?   @relation(fields: [importedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  campaigns          Campaign[]
+  characters         Character[]
+  characterTemplates CharacterTemplate[]
+  creatureTemplates  CreatureTemplate[]
+
+  @@index([importedById])
+}
+
+// ============================================
 // CHARACTER MANAGEMENT
 // ============================================
 
@@ -436,8 +518,9 @@ model Character {
   campaignId String?
   campaign   Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
 
-  // Game System
-  gameSystem GameSystem?
+  // Game System: the id of an InstalledGameSystem row; null = Flexible
+  gameSystem String?
+  system     InstalledGameSystem? @relation(fields: [gameSystem], references: [id], onDelete: Restrict)
 
   // Character Data
   name          String
@@ -473,7 +556,8 @@ model CharacterTemplate {
   description String? @db.Text
 
   // null = flexible / system-agnostic, matching Character.gameSystem
-  gameSystem GameSystem?
+  gameSystem String?
+  system     InstalledGameSystem? @relation(fields: [gameSystem], references: [id], onDelete: Restrict)
 
   /// Must reference a GLOBAL-scoped asset. A template is visible to everyone,
   /// so a USER-scoped image would 403 for every reader but its owner.
@@ -584,6 +668,8 @@ model MapDrawing {
   createdAt DateTime        @default(now())
 
   @@index([mapId])
+  /// Deleting an account finds its drawings without reading every drawing.
+  @@index([authorId])
 }
 
 /// What one player has explored on one map: the cells their vision has
@@ -602,6 +688,7 @@ model MapExploration {
 
   @@unique([mapId, userId])
   @@index([mapId])
+  @@index([userId])
 }
 
 // ============================================
@@ -713,6 +800,10 @@ model Message {
 
   @@index([campaignId, createdAt])
   @@index([campaignId, recipientId, createdAt])
+  /// Deleting an account finds its messages without reading the whole history.
+  @@index([userId])
+  /// The same for the whispers sent to it.
+  @@index([recipientId])
 }
 
 model DiceRoll {
@@ -736,6 +827,14 @@ model DiceRoll {
   characterName String?
   purpose       String? // e.g., "Attack roll", "Perception check"
 
+  // The check, for a roll made against a target. Nothing writes either yet:
+  // both are null on every roll (docs/FUTURE_FEATURES.md has judging rolls).
+  /// The number the total is compared with.
+  target  Int?
+  /// How the server judged the total against the target: `success` or
+  /// `failure`, kept as text so the list can grow.
+  outcome String?
+
   // Visibility
   secret Boolean @default(false) // Secret rolls visible only to roller and GM
 
@@ -743,6 +842,8 @@ model DiceRoll {
   rolledAt DateTime @default(now())
 
   @@index([campaignId, rolledAt])
+  /// Deleting an account finds its rolls without reading the whole history.
+  @@index([userId])
 }
 
 // ============================================
@@ -754,7 +855,8 @@ model CreatureTemplate {
 
   // Classification
   name         String
-  gameSystem   GameSystem?
+  gameSystem   String?
+  system       InstalledGameSystem? @relation(fields: [gameSystem], references: [id], onDelete: Restrict)
   source       String      @default("custom") // "srd", "custom", or a homebrew source name
   challengeRating String?  // e.g. "1/4", "5", "20"
 
@@ -809,6 +911,7 @@ model CreatureFavorite {
 
   @@unique([campaignId, userId, creatureId])
   @@index([campaignId, userId])
+  @@index([creatureId])
 }
 
 // ============================================
@@ -866,6 +969,42 @@ model SystemLog {
 // SYSTEM SETTINGS
 // ============================================
 
+// How people sign in: with a password, through an OpenID Connect provider, or
+// both (services/signInSettings). One row, with id 1. Apart from
+// SystemSettings, whose whole row an API key with the Settings permission may
+// read. An environment variable overrides any field here.
+model SignInSettings {
+  id             Int     @id @default(1)
+  passwordSignIn Boolean @default(true)
+
+  // The provider
+  openidEnabled         Boolean @default(false)
+  issuerUrl             String  @default("")
+  tokenIssuer           String  @default("")
+  authorizationEndpoint String  @default("")
+  tokenEndpoint         String  @default("")
+  userinfoEndpoint      String  @default("")
+  jwksUri               String  @default("")
+  clientId              String  @default("")
+  // Encrypted under SESSION_SECRET (utils/sealed).
+  clientSecret          String  @default("") @db.Text
+
+  // Roles and permissions from the provider
+  groupsClaim      String @default("")
+  adminGroup       String @default("")
+  userGroup        String @default("")
+  permissionsClaim String @default("")
+
+  // Signing in
+  matchBy       String  @default("none") // "none" | "email"
+  autoRegister  Boolean @default(false)
+  autoLaunch    Boolean @default(false)
+  skipTwoFactor Boolean @default(false)
+  buttonText    String  @default("")
+
+  updatedAt DateTime @updatedAt
+}
+
 model SystemSettings {
   id String @id @default(uuid())
 
@@ -874,7 +1013,6 @@ model SystemSettings {
 
   // Instance Configuration
   instanceName String  @default("CozyVTT")
-  timezone     String  @default("UTC")
 
   // User Registration Settings
   allowRegistration Boolean @default(false)
@@ -887,6 +1025,11 @@ model SystemSettings {
   customLogoUrl     String?
   customFaviconUrl  String?
   customMascotUrl   String?
+
+  // Personal API keys for the whole instance. Off, as a new or upgraded
+  // instance starts: every key is refused and nobody may make one, whatever
+  // their account allows. An administrator turns it on.
+  apiKeysEnabled Boolean @default(false)
 
   // Campaign Export/Import
   campaignExportSizeLimit Int @default(524288000) // 500 MB in bytes

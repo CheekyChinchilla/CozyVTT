@@ -13,6 +13,7 @@
  * identical, so a form never allows what the server refuses.
  */
 import { MAX_ABILITY_SCORE, MIN_ABILITY_SCORE } from '../utils/rules/fifthEdition';
+import { systemRules } from '../utils/rules/systemRules';
 
 export const STAT_BLOCK_LIMITS = {
   /** The longest name a creature or token template may have. */
@@ -23,6 +24,8 @@ export const STAT_BLOCK_LIMITS = {
   maxAlignmentLength: 100,
   /** The longest challenge rating. */
   maxChallengeRatingLength: 10,
+  /** The most hit points a stat block may give a creature. */
+  maxHitPoints: 99_999,
   /** The longest hit dice, such as "2d6". */
   maxHitDiceLength: 50,
   /** The longest speed. */
@@ -75,17 +78,18 @@ export interface StatBlockNumberBounds {
 
 /**
  * The bounds on a stat block's six scores and its skills, by the game system
- * the stat block names. A Horror d100 creature keeps its characteristics in
- * the score slots and its skills as percentages, so its bounds are wider. Every
+ * the stat block names, whose rules give its scale (utils/rules/systemRules.ts).
+ * A Horror d100 creature keeps its characteristics in the score slots and its
+ * skills as percentages, the percentile scale, so its bounds are wider. Every
  * other system, and a stat block that names none, keeps 5E's scores and the
  * skill bound every system shares.
  */
 export function statBlockNumberBounds(gameSystem: string | null | undefined): StatBlockNumberBounds {
-  const horrorD100 = gameSystem === 'HORROR_D100';
+  const percentile = systemRules(gameSystem).statBlockScale === 'percentile';
   return {
     minScore: MIN_ABILITY_SCORE,
-    maxScore: horrorD100 ? STAT_BLOCK_LIMITS.maxHorrorD100Characteristic : MAX_ABILITY_SCORE,
+    maxScore: percentile ? STAT_BLOCK_LIMITS.maxHorrorD100Characteristic : MAX_ABILITY_SCORE,
     minSkill: STAT_BLOCK_LIMITS.minBonus,
-    maxSkill: horrorD100 ? STAT_BLOCK_LIMITS.maxHorrorD100Skill : STAT_BLOCK_LIMITS.maxBonus,
+    maxSkill: percentile ? STAT_BLOCK_LIMITS.maxHorrorD100Skill : STAT_BLOCK_LIMITS.maxBonus,
   };
 }

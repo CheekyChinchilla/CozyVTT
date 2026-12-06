@@ -4,16 +4,15 @@
  * Character Management
  */
 
-import { GameSystem, type SupportedGameSystem } from '../../game-systems';
+import type { SupportedGameSystem } from '../../game-systems';
+import { systemEntry } from '../../game-systems/registry';
 import type { CharacterTemplate } from './types';
-import { getFifthEditionTemplate } from './fifthEdition-templates';
-import { getFantasyD20Template } from './fantasyD20-templates';
-import { getHorrorD100Template } from './horrorD100-templates';
 
 export type { CharacterTemplate };
 
 /**
- * Get a specific template for a game system
+ * Get a specific template for a game system CozyVTT ships. A package's
+ * starting sheets are its entry's (game-systems/registry.ts).
  * @param gameSystem - The game system
  * @param templateName - Optional template name (defaults to 'blank')
  * @returns The character template
@@ -22,16 +21,9 @@ export function getCharacterTemplate(
   gameSystem: SupportedGameSystem,
   templateName?: string
 ): CharacterTemplate {
-  switch (gameSystem) {
-    case GameSystem.FIFTH_EDITION:
-      return getFifthEditionTemplate(templateName);
-    case GameSystem.FANTASY_D20:
-      return getFantasyD20Template(templateName);
-    case GameSystem.HORROR_D100:
-      return getHorrorD100Template(templateName);
-    default:
-      throw new Error(`Unsupported game system: ${gameSystem}`);
-  }
+  const entry = systemEntry(gameSystem);
+  if (entry.kind !== 'builtIn') throw new Error(`Unsupported game system: ${gameSystem}`);
+  return entry.templates.get(templateName);
 }
 
 /**

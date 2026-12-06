@@ -192,3 +192,13 @@ describe('beside another menu', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the order of the list', () => {
+  it('shows the attacks and actions first, then the saves, the skills and the abilities', () => {
+    render(<NpcRollPicker token={token({})} gameSystem="FIFTH_EDITION" onRoll={vi.fn()} onClose={() => undefined} anchorX={0} anchorY={0} />);
+    const headings = screen.getAllByText(/^(Combat|Saving Throws|Skills|Abilities)$/).map((el) => el.textContent);
+    expect(headings).toEqual(['Combat', 'Saving Throws', 'Skills', 'Abilities']);
+    const rolls = screen.getAllByRole('button').filter((b) => /Attack|Save|Stealth|STR/.test(b.textContent ?? ''));
+    expect(rolls[0].textContent).toMatch(/^Handaxe \(Attack/);
+  });
+});

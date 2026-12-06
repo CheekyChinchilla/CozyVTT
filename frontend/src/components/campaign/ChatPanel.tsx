@@ -697,6 +697,9 @@ export default function ChatPanel() {
 
     // Clear input and scroll
     setMessageInput('');
+    // A whisper chosen in the To list is for this message; the next one goes
+    // to everyone unless the list is set again.
+    if (to === recipient) setRecipient(null);
     setTimeout(() => scrollToBottom(true), 50);
 
     // Start rate limit cooldown
@@ -998,7 +1001,10 @@ export default function ChatPanel() {
       </div>
 
       {/* Input Area */}
-      <div className={`${compact ? 'px-3 py-2' : 'p-4'} border-t border-moss-green/20`}>
+      <div
+        data-whispering={goesTo ? 'true' : undefined}
+        className={`${compact ? 'px-3 py-2' : 'p-4'} border-t ${goesTo ? 'border-accent bg-accent/15' : 'border-moss-green/20'}`}
+      >
         <form onSubmit={handleSubmit} className="space-y-2">
           {/* Who the message goes to (keyed by user id: display names are not
               unique), the box and Send. The compact layout's Chat sheet puts

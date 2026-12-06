@@ -72,6 +72,13 @@ describe('MFASetupPage', () => {
     expect(setupMFA).not.toHaveBeenCalled();
   });
 
+  it('has the main landmark the skip link goes to', () => {
+    mockUseAuth.mockReturnValue(authState({ setupMFA: vi.fn() }));
+    renderPage();
+
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
+  });
+
   it('starts enrolment with the password and shows the QR code', async () => {
     const setupMFA = vi.fn().mockResolvedValue({ message: 'ok', qrCodeUrl: 'data:image/png;base64,AA', secret: 'SECRETKEY' });
     mockUseAuth.mockReturnValue(authState({ setupMFA }));

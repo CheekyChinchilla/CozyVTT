@@ -297,18 +297,22 @@ describe('what stopping the backend waits for, in the deployment guide', () => {
 });
 
 describe('the game systems named in the guides', () => {
-  const constants = read('frontend/src/constants/game-systems.ts');
-  const options = constants.slice(constants.indexOf('export const GAME_SYSTEM_OPTIONS'));
-  /** The systems the creation lists offer: a commented-out entry starts with //, not with value. */
-  const selectable = [...options.slice(0, options.indexOf('];')).matchAll(/^\s*value: GameSystem\.(\w+)/gm)].map((m) => m[1]);
+  const registry = read('frontend/src/game-systems/registry.ts');
+  const entries = registry.slice(registry.indexOf('const BUILT_IN:'));
+  /**
+   * The systems the creation lists offer, which are the registry's entries
+   * (offeredSystems in the registry lists every one first): a
+   * commented-out entry starts with //, not with its system.
+   */
+  const selectable = [...entries.slice(0, entries.indexOf('};')).matchAll(/^\s*\[GameSystem\.(\w+)\]:/gm)].map((m) => m[1]);
   const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 
   // A system that was in the code but not in the lists a game system is
   // chosen from was called shipped, planned and on the roadmap, and the
   // number of systems counted it. Every system the code has can be chosen.
-  it('are counted in GAME_SYSTEMS.md as the ones that can be chosen', () => {
+  it('are counted in GAME_SYSTEMS.md as the built-in ones that can be chosen', () => {
     expect(selectable).toEqual([...SUPPORTED_GAME_SYSTEMS]);
-    expect(read('docs/GAME_SYSTEMS.md')).toContain(`CozyVTT currently ships ${words[selectable.length]} systems you can choose`);
+    expect(read('docs/GAME_SYSTEMS.md')).toContain(`CozyVTT ships ${words[selectable.length]} built-in systems`);
   });
 });
 

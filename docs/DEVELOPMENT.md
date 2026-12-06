@@ -26,7 +26,7 @@ This guide covers everything you need to run CozyVTT locally **for development w
 | Tool | Minimum Version | Notes |
 |------|----------------|-------|
 | Node.js | 26.x | Use `nvm` or `fnm` to manage versions |
-| PostgreSQL | 14+ | Or use the Docker Compose stack |
+| PostgreSQL | 13+ (15 recommended) | Or use the Docker Compose stack, which runs 15 |
 | npm | 11+ | Comes with Node.js 26 |
 | Docker + Docker Compose | Any recent | Optional — needed for the containerized setup |
 | Python | 3 | For the documentation checks; `pip install pyyaml` for the YAML and nginx checks |
@@ -40,7 +40,8 @@ cozyvtt/
 ├── backend/               Express API server
 │   ├── src/
 │   │   ├── config/        Configuration loading and validation
-│   │   ├── game-systems/  The GameSystem enum, re-exported from Prisma
+│   │   ├── game-systems/  GameSystem, the built-in systems by their stored values, and the registry of what the server knows of each system
+│   │   ├── legacy/        The one place the values older versions stored are read
 │   │   ├── middleware/     Auth and role guards, the sign-in and other limiters, upload checks
 │   │   ├── routes/        Express route handlers
 │   │   ├── scripts/       Scripts run by hand: data migrations, checks, the SRD creature seed
@@ -63,7 +64,9 @@ cozyvtt/
 │   │   ├── components/    Reusable UI components (incl. ui/ primitives)
 │   │   │   └── character-sheets/  Game system sheet components
 │   │   ├── constants/     Game system labels, and limits copied from the backend (keepInStep.test.ts compares them)
-│   │   ├── contexts/      React context providers (Auth, WebSocket, Campaign, Layout, Theme, Toast)
+│   │   ├── game-systems/  The registry of what the page knows of each game system, and each system's sheets, rolls and creature stat blocks
+│   │   ├── contexts/      React context providers (Auth, WebSocket, Campaign, Layout, Theme, Toast), and the bridges that keep the theme and the installed game systems in step with who is signed in
+│   │   ├── legacy/        The backend's file of the values older versions used, for a character file an older version exported
 │   │   ├── stores/        Zustand stores: live session state, and the Mapmaker's
 │   │   ├── hooks/         Custom React hooks (incl. queries/ for React Query)
 │   │   ├── lib/           React Query client setup
@@ -78,7 +81,7 @@ cozyvtt/
 ├── .github/               The CI workflow, Dependabot's settings and the issue templates
 ├── assets/                The logo the README shows
 ├── docs/                  User and developer documentation
-├── Examples/              Example character sheets for each game system, as JSON
+├── Examples/              Example character sheets for each game system, and an example game system package with a newer version and a character, as JSON
 ├── nginx/                 The bundled reverse proxy's configuration
 ├── scripts/               The doc, nginx and coverage checks (Python)
 ├── docker-compose.yml     Production Docker stack (default)
@@ -110,6 +113,25 @@ Copy `backend/.env.example` to `backend/.env` and fill in the values.
 | `SMTP_SECURE` | No | `false` | Use TLS (`true`) or STARTTLS (`false`) |
 | `APP_URL` | No | `http://localhost:3000` | Public URL used in email links |
 | `FRONTEND_URL` | No | — | An older name for `APP_URL`, read only when `APP_URL` is not set |
+| `ALLOW_PASSWORD_AUTHENTICATION` | No | — | `true` or `false`: whether a password signs anyone in. `true` is the way back in if the provider stops working |
+| `OIDC_ENABLED` | No | — | `true` offers sign-in through the OpenID Connect provider, once the issuer, client ID and secret are set |
+| `OIDC_ISSUER_URL` | No | — | The provider's issuer URL. With `NODE_ENV=production` this and the four endpoints must be `https://` unless the host is loopback, private or a name without a dot (the authorization endpoint: loopback only); one that is not is ignored with a warning (`utils/providerAddress.ts`) |
+| `OIDC_TOKEN_ISSUER` | No | — | The `iss` the provider puts in its tokens, when it differs from its discovery document's |
+| `OIDC_AUTHORIZATION_ENDPOINT` | No | — | Read from the discovery document when not set |
+| `OIDC_TOKEN_ENDPOINT` | No | — | Read from the discovery document when not set |
+| `OIDC_USERINFO_ENDPOINT` | No | — | Read from the discovery document when not set |
+| `OIDC_JWKS_URI` | No | — | Read from the discovery document when not set |
+| `OIDC_CLIENT_ID` | No | — | The client ID the provider issued |
+| `OIDC_CLIENT_SECRET` | No | — | The client secret; set here, it is never in the database |
+| `OIDC_GROUPS_CLAIM` | No | — | The claim holding a person's groups, which then decide their role |
+| `OIDC_ADMIN_GROUP` | No | — | The group that makes an administrator; when not set, groups make nobody an administrator |
+| `OIDC_USER_GROUP` | No | — | The group that makes a user (`user` when not set) |
+| `OIDC_PERMISSIONS_CLAIM` | No | — | The claim holding a permissions object for accounts that are not administrators |
+| `OIDC_MATCH_BY` | No | — | `email` links an existing account by its verified email address; `none` links none |
+| `OIDC_AUTO_REGISTER` | No | — | `true` makes an account at a person's first sign-in |
+| `OIDC_AUTO_LAUNCH` | No | — | `true` sends the sign-in page straight to the provider |
+| `OIDC_SKIP_TWO_FACTOR` | No | — | `true` leaves two-factor authentication to the provider for people it signs in |
+| `OIDC_BUTTON_TEXT` | No | — | What the provider's button on the sign-in page says |
 | `INSTANCE_NAME` | No | — | The name emails use while the name in Admin > Settings is empty or still CozyVTT |
 | `SETUP_TOKEN` | No | — | The token the setup wizard asks for; unset, the backend makes one and prints it in its log until setup has run |
 | `UPLOAD_DIR` | No | `uploads` | Where uploaded files are stored, relative to the backend folder |
@@ -321,6 +343,22 @@ npx prisma generate
 npx prisma migrate deploy
 ```
 
+**Put every statement of a new migration in one `DO $$` block** before you
+apply it: `DO $$`, `BEGIN`, the generated statements, `END $$;`, as
+`20261117065317_add_api_keys` does. Generate it without applying it
+(`npx prisma migrate dev --create-only --name describe_your_change`, or
+`migrate diff` as below), wrap it, then apply it. `prisma migrate deploy` may
+run a file's statements one at a time, so a generated file that fails part-way
+keeps its first statements, and the recovery in `docs/DEPLOYMENT.md` (mark it
+rolled back, start again) then fails on them. A DO block is one statement, undone as a
+whole. Do not use `BEGIN;` and `COMMIT;` instead: Prisma then reports a failure
+without the database's message or the migration's name.
+`migrationsUndoneAsWhole.test.ts` checks every migration after
+`20261112013825_name_systems_and_gm_role`, 1.7.0's last. (A file that holds
+a `DO $$` block is sent to the database whole by the current Prisma,
+and runs as one transaction; a file of plain statements is sent one statement
+at a time. The one block keeps that from depending on Prisma.)
+
 > ⚠️ **If `migrate dev` reports drift and offers a reset, answer no: a reset deletes everything in the database.** The sign-in session store makes a table named `session` the first time the backend starts. Until 1.5.3 no migration made it, so on a database the backend ran against before then, `migrate dev` finds a table its migrations do not account for and offers that reset. `npx prisma migrate deploy` applies the migration that describes the table, which finds it and changes nothing, and the backend container's start script runs that command each time the container starts; outside Docker, run it yourself. From then on the database matches the migrations. `migrate dev` also refuses to run where it cannot ask questions, such as from a script. Either way, a migration can be generated from the existing migrations into a scratch database instead. Prisma empties that database each time, so give it one of its own:
 >
 > ```bash
@@ -453,6 +491,52 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > If those suites fail with `relation "session" does not exist`, the test
 > database was last pushed from an older branch: run the `db push` above
 > again.
+
+> **The game systems' rows come from the run.** A campaign or character names
+> its game system by the id of a row of `InstalledGameSystem`. The migrations
+> insert the rows of the built-in systems, and `db push` runs no migration,
+> so jest's global setup inserts them before any suite starts
+> (`ensureBuiltInSystems`, `src/services/builtInSystems.ts`), as the backend
+> does before it listens. A test that makes a schema of its own with
+> `createIsolatedSchema` and needs the rows calls it with its own client.
+
+> **A push that stops for data loss.** `db push` stops, changing nothing,
+> when the schema drops a column that holds values. It does on a test
+> database last pushed from a branch older than 1.8.0's migration, for
+> `SystemSettings.timezone` where the settings row is there, and for the
+> `gameSystem` column of any of `Campaign`, `Character`, `CharacterTemplate`
+> and `CreatureTemplate` that holds a row with a system: a push changes a
+> column's type by dropping the column and adding it again. With those
+> tables empty it goes through. The test database is a throwaway, so drop it
+> and push again:
+> `docker exec cozyvtt-test-pg psql -U cozyvtt -d postgres -c 'DROP DATABASE cozyvtt_test' -c 'CREATE DATABASE cozyvtt_test'`.
+> Never answer it with `--accept-data-loss` on a database you want to keep.
+
+> **Two suites make a scratch database or schema from the migrations.**
+> `migrationsMatchSchema.test.ts` has Prisma compare the migrations with
+> `schema.prisma` in a database it creates and drops beside the test one, so
+> the test database's role must be allowed to create a database (the
+> throwaway container's is). The migration tests
+> (`installedGameSystemsMigration.test.ts`, `storedNamesMigration.test.ts`)
+> run the earlier migrations into a schema of their own, and
+> `apiKeysMigration.test.ts` and `installedGameSystemsMigrationDeploy.test.ts`
+> have Prisma itself run them into one.
+
+> **One suite runs only when asked.** `packageLargestSheetsTiming.e2e.test.ts`
+> times a package update, restore and removal, and their previews, with the
+> largest sheets the limits allow: it writes about 100 MB into the test
+> database and takes minutes, so a plain run skips it. Run it with
+> `MEASURE_LARGEST_SHEETS=1`, and set `MEASURE_LARGEST_SHEETS_OUT` to a file
+> name to have the times written there in place of the test's output:
+> `MEASURE_LARGEST_SHEETS=1 DATABASE_URL=… npx jest packageLargestSheetsTiming`.
+
+> **A test that times work gives it `timeBudget(ms)`**
+> (`src/__tests__/helpers/timeBudget.ts`; the frontend holds the same file for
+> the tests both projects share). Write the budget for a developer's machine
+> running without coverage; on CI (`CI=true`) or with the backend's
+> `--coverage`, both slower, it is four times as long. A bound that must stay under a time
+> something else sets, such as a lock held for a known time or one of the
+> app's timeouts, keeps its plain number.
 
 ### Frontend Tests (Vitest)
 
@@ -630,6 +714,13 @@ Some of those deserve a note:
   end. The file sets `DATABASE_URL` to that schema before it loads the app,
   with `require` (see TypeScript below), because the app's database client
   reads it once.
+- **A game system is named only by its registry.** `backend/src/__tests__/keepInStep.test.ts`
+  reads every source file of both projects and fails for one that writes a
+  system's identifier outside the two `game-systems/` folders,
+  `utils/rules/systemRules.ts`, the `legacy/` folders, a system's own files
+  and the few others its `ALLOWED` list gives a reason for. Code that needs
+  to know something about a system asks `systemEntry`
+  ([GAME_SYSTEMS.md](GAME_SYSTEMS.md#how-a-game-system-is-wired)).
 - **Facts written in more than one place are tested, not trusted.** `backend/src/__tests__/keepInStep.test.ts`
   fails when a file the nginx service mounts on its own (`nginx/nginx.conf`,
   `nginx/locations.conf`, `nginx/trusted-proxies.envsh`, read from the
@@ -748,6 +839,19 @@ Some of those deserve a note:
   fails when a test file sends a request to a route still listed in
   `UNTESTED`, so the list cannot go on claiming a gap that has closed. Add a
   new route's test, then its line in `TESTED`.
+- **Every route is placed for API keys.** `ROUTE_RULES` in
+  `backend/src/services/apiKeyPermissions.ts` names each route a key may use
+  by its method and path, with its permission; a route it does not name is
+  refused to every key. `backend/src/routes/__tests__/apiKeyRoutes.e2e.test.ts`
+  pins every route's permission and level, or its exclusion, in `PLACEMENTS`
+  and fails until a new route has both its rule and its line. Exclude
+  anything that signs in, sets credentials, changes the whole instance or
+  converts stored data.
+- **The API key gate rides on Express's route dispatch.**
+  `installApiKeyRouteGate` in `backend/src/middleware/apiKeys.ts` wraps
+  `Route.prototype.dispatch`. After upgrading `express` or `router`, run
+  `apiKeyRoutes.e2e.test.ts`: it sends a key to every route and fails if the
+  gate no longer runs.
 - **The route tests read Express's router stack through one helper.**
   `backend/src/__tests__/helpers/routeInventory.ts` walks `app.router.stack`
   for the route inventory, the limiter wiring, the campaign role guards, the
@@ -856,7 +960,10 @@ also does what self-hosters run and a developer usually does not:
   `package.json` holds the dependency at a fixed version under `overrides`,
   naming the package that asks for it. `keepInStep.test.ts`
   fails once an update of that package asks for the held version or a newer
-  one, which is when the override has to go.
+  one, which is when the override has to go. The frontend holds `ws` at
+  8.23.1 under `engine.io-client`, the socket library's client, which asks
+  for 8.21 and the advisory against it: remove that override once a release
+  of `engine.io-client` asks for 8.23 or newer.
 
 Every action the workflow uses is pinned to a commit, with its version in a
 comment, and `.github/dependabot.yml` asks for a weekly pull request into
@@ -914,6 +1021,43 @@ tagged, rehearse exactly that:
 
 Take the rehearsal down afterwards with `docker compose down -v` in that
 checkout, which deletes its database, and `git worktree remove`.
+
+### Changing the package format
+
+An installed game system package is kept in its row as the reader accepted
+it, and read again (`readStoredPackage`) every time the server starts. A row
+the reader refuses leaves its package out of the registry, and every
+character and template on it is sent empty to everyone but the GM until an
+administrator updates or removes it. Both go ahead without the old
+definition: an update moves each value the new version has no place for to
+the sheet's values no longer on the sheet under its stored key, and a
+removal converts by the sheets alone. That keeps nobody stuck, but labels
+and the GM's parts are lost to the comparison, so a release must never make
+the reader refuse what an earlier release stored.
+
+Two fixtures in `backend/src/validators/systemPackage/__fixtures__/` hold
+the stored forms, each in canonical form: `storedPackage-1.8.0.json`, the
+example package as development builds of 1.8.0 stored it before the reader
+wrote `integer` in (its numbers that say nothing of `integer` take
+fractions, as they did then), and `storedPackage-as-imported.json`, the
+example as an import stores it now, with `integer` written into every number
+and `starts` where the example says it: the form released servers hold.
+`readStored.test.ts` reads each, builds its registry entry and checks what
+it means. A change to the format, a new `cozyVttPackage` number, or a check
+the reader makes more strictly keeps both passing: the reader goes on
+accepting the older forms (writing a missing key's old default into a stored
+definition as it reads it, as `validators/systemPackage/defaults.ts` does),
+or a migration rewrites the stored rows into the new form in the same
+release. Never edit a fixture to make a test pass; add one for the new format
+beside them when the format number changes.
+
+A stored definition can be larger than the file it came from (defaults
+written in, numbers written out in full). What leaves the server is held to
+a file's size by one rule: a campaign archive carries the definition in the
+shortest form an import reads back to the same package
+(`archivedPackageText`: defaults a file's import would write left out,
+numbers in their shortest form). For a package this version imported it is
+never longer than the file that was imported.
 
 ---
 

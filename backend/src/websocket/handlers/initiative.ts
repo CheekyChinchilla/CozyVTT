@@ -9,14 +9,11 @@
 // ============================================
 
 import { Server } from 'socket.io';
+import type { Prisma } from '@prisma/client';
 import { AuthenticatedSocket, type AuthenticatedFields } from '../auth';
 import { prisma } from '../../config/database';
 import { rollDice, parseDiceExpression, DiceParserError } from '../../utils/dice-parser';
-import {
-  resolveCharacterInitiative,
-  resolveStatBlockInitiative,
-  DEFAULT_INITIATIVE_EXPRESSION,
-} from '../../utils/rules/initiative';
+import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../utils/rules/initiative';
 import logger from '../../utils/logger';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
@@ -40,7 +37,7 @@ import {
 } from '../initiativeState';
 import { bestEffort, campaignSockets, getSocketInstance, stillInCampaign } from '../utils';
 import { stateRequestAllowed, withinCeiling } from '../shared';
-import { sheetAsRead } from '../../legacy/sheetConversion';
+import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
 type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
@@ -205,6 +202,32 @@ async function setTokenInitiative(mapId: string, tokenId: string, value: number 
 }
 
 /**
+ * Clear the number each combatant's token was given in the fight, once it
+ * has left the order: removed, or the fight ended, or rolled for after
+ * either (initiative.roll clears it then). A token keeps no number
+ * between fights (initiative.add never reads one). A failure is logged and
+ * the order's change stands.
+ */
+async function clearStoredInitiative(combatants: readonly Pick<CombatantEntry, 'tokenId' | 'mapId'>[]): Promise<void> {
+  const byMap = new Map<string, Set<string>>();
+  for (const c of combatants) byMap.set(c.mapId, (byMap.get(c.mapId) ?? new Set()).add(c.tokenId));
+  for (const [mapId, ids] of byMap) {
+    try {
+      await withMapsLocked([mapId], async (tx) => {
+        const fresh = await tx.map.findUnique({ where: { id: mapId }, select: { tokens: true } });
+        if (!fresh) return;
+        const tokens = readTokens(fresh.tokens);
+        if (!tokens.some((t) => ids.has(t.id) && t.initiative !== null && t.initiative !== undefined)) return;
+        const cleared = tokens.map((t) => (ids.has(t.id) ? { ...t, initiative: null } : t));
+        await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(cleared) } });
+      });
+    } catch (error) {
+      logger.warn('A token kept its initiative number after leaving the order; the change stands', { err: error, mapId });
+    }
+  }
+}
+
+/**
  * Whether every member who is not a GM is sent `token`, online or not: it
  * stands on the map the table is showing, and the role filter keeps it for
  * each of them (visible, on their plane). A roll for a token some player is
@@ -218,6 +241,20 @@ async function sentToEveryPlayer(campaignId: string, token: ReturnType<typeof re
   if (campaign?.currentMapId !== mapId) return false;
   const spiritVisibility = await getSpiritVisibilityBatch(campaignId, members.map((m) => m.userId));
   return members.every((m) => filterTokensByRole([token], m.role, spiritVisibility.get(m.userId) ?? false, m.userId).length > 0);
+}
+
+/**
+ * How initiative is settled for a character, from its sheet, by its game
+ * system's rules; null where nothing of its system applies and its token
+ * rolls the default. A sheet still in an older shape is read converted,
+ * nothing written. A game system package's rules settle it as the package's
+ * table says: a roll with the sheet's numbers in it, a field's number, or
+ * none. A character whose system the registry does not hold is answered as
+ * one with no game system.
+ */
+function characterInitiative(gameSystem: string | null, data: Prisma.JsonValue): InitiativeResolution | null {
+  const entry = systemEntry(gameSystem);
+  return entry.rules.characterInitiative(entry.sheetConversion?.asRead(data) ?? data);
 }
 
 export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSocket): void {
@@ -299,9 +336,13 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
 
       // The turn passes on, and an emptied order ends the fight, as when a
       // combatant's token is deleted (withoutCombatants).
-      const next = withoutCombatants(getCombatState(socket.campaignId), (c) => c.tokenId === tokenId);
+      const before = getCombatState(socket.campaignId);
+      const next = withoutCombatants(before, (c) => c.tokenId === tokenId);
       if (next) setCombatState(socket.campaignId, next);
       await broadcastInitiativeState(socket.campaignId);
+      // After the send: a roll writing the token's number holds its map, and
+      // the order must not wait for it.
+      if (next) await clearStoredInitiative(before.combatants.filter((c) => c.tokenId === tokenId));
     } catch (error) {
       logger.error('initiative.remove failed', { err: error });
       socket.emit('error', { message: 'Failed to remove from initiative' });
@@ -453,7 +494,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       // dice expression cannot express. Deciding here also means the tracker's
       // die and the map menu produce the same number by construction rather
       // than by both remembering to compute it the same way.
-      let resolution = null as ReturnType<typeof resolveCharacterInitiative>;
+      let resolution: InitiativeResolution | null = null;
       if (token.characterId) {
         // Only a character of this campaign. Character ids are visible to
         // every member of any shared campaign, and anyone can be the GM of a
@@ -463,17 +504,19 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
           where: { id: token.characterId, campaignId: socket.campaignId },
           select: { gameSystem: true, data: true },
         });
-        if (character) {
-          // A sheet still in an older shape is read converted, nothing written.
-          resolution = resolveCharacterInitiative(character.gameSystem, sheetAsRead(character.gameSystem, character.data));
-        }
+        if (character) resolution = characterInitiative(character.gameSystem, character.data);
       }
       if (!resolution && token.statBlock) {
         const campaign = await prisma.campaign.findUnique({
           where: { id: socket.campaignId },
           select: { gameSystem: true },
         });
-        resolution = resolveStatBlockInitiative(campaign?.gameSystem ?? null, token.statBlock);
+        // Read as statBlockEntry decides: the system its label names, where
+        // the server holds it; an unlabelled block as its built-in campaign's
+        // system, and as 5E in a package campaign. A creature of a system
+        // whose numbers are on another scale than the campaign's rolls a
+        // plain d20 (creatureInitiativeIn).
+        resolution = creatureInitiativeIn(campaign?.gameSystem, token.statBlock);
       }
 
       // Nothing system-specific applies (a flexible sheet, a bare NPC token).
@@ -551,12 +594,16 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         });
         current.combatants = sortCombatants(current.combatants);
         setCombatState(socket.campaignId, current);
+      } else {
+        // The token left the order, or the fight ended, while it was rolled
+        // for: the number just stored is cleared again, as leaving does.
+        await clearStoredInitiative([{ tokenId, mapId }]);
       }
 
       // Store the roll in the dice history and announce it, but only when dice
       // were actually thrown. A Horror d100 character's initiative is
-      // simply their Dexterity, and a dice-log entry claiming otherwise would
-      // be a lie. The value still reaches everyone through the initiative
+      // simply their Dexterity, a package's may be a field's number, and a
+      // dice-log entry claiming otherwise would be a lie. The value still reaches everyone through the initiative
       // broadcast below.
       const campaignId = socket.campaignId;
       const roll = rollResult;
@@ -707,7 +754,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
   });
 
   /**
-   * INITIATIVE.END — GM ends combat and clears all state.
+   * INITIATIVE.END — GM ends combat and clears all state, the numbers on
+   * the combatants' tokens included.
    */
   socket.on('initiative.end', async () => {
     try {
@@ -715,8 +763,10 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (!withinCeiling(socket, 'initiative.end')) return;
       if (socket.role !== 'GM') { socket.emit('error', { message: 'Only the GM can end combat' }); return; }
 
+      const { combatants } = getCombatState(socket.campaignId);
       clearCombatState(socket.campaignId);
       await broadcastInitiativeState(socket.campaignId);
+      await clearStoredInitiative(combatants);
       logger.info('initiative.end', { campaignId: socket.campaignId });
     } catch (error) {
       logger.error('initiative.end failed', { err: error });

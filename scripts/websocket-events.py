@@ -81,10 +81,9 @@ FORWARDERS = ('broadcastToCampaign', 'broadcastToUser', 'emitMoveToVisibleSocket
 def sources():
     seen = set()
     for pattern in HANDLERS:
-        # Sorted: glob returns files in the filesystem's order, and an event
-        # emitted from two files is listed under the first one read, so an
-        # unsorted walk gave a different table (and a failing --check) on a
-        # different machine.
+        # Sorted: glob returns files in the filesystem's order, and an
+        # unsorted walk once gave a different table (and a failing --check)
+        # on a different machine.
         for path in sorted(glob.glob(pattern, recursive=True)):
             normalised = path.replace('\\', '/')
             if '__tests__' in normalised or normalised in seen:
@@ -379,7 +378,8 @@ def collect():
                 name = m.group(2)
                 if name in ('error',):
                     continue
-                entry = outbound.setdefault(name, {'file': os.path.basename(path), 'to': set()})
+                entry = outbound.setdefault(name, {'files': set(), 'to': set()})
+                entry['files'].add(os.path.basename(path))
                 entry['to'].add(sent_to(plain, m, handlers))
     return inbound, outbound
 
@@ -524,7 +524,8 @@ def table(inbound, outbound):
     for name in sorted(outbound):
         to = '; '.join(sorted(outbound[name]['to']))
         to = to[:1].upper() + to[1:]
-        lines.append(f"| `{name}` | {to} | `{outbound[name]['file']}` |")
+        files = ', '.join(f'`{f}`' for f in sorted(outbound[name]['files']))
+        lines.append(f"| `{name}` | {to} | {files} |")
     return '\n'.join(lines)
 
 

@@ -22,8 +22,10 @@ import { refuseNulCharacters } from './middleware/nulCharacter';
 import { originCheck } from './middleware/originCheck';
 import { errorHandler } from './middleware/errorHandler';
 import { refuseWhileDatabaseIsReplaced } from './middleware/restoreGate';
+import { authenticateApiKey, installApiKeyRouteGate, recordRouterMounts, registerApiKeyRoutes, skipSessionForApiKeys } from './middleware/apiKeys';
 import setupRoutes from './routes/setup';
 import authRoutes from './routes/auth';
+import openidRoutes from './routes/openid';
 import campaignRoutes from './routes/campaigns';
 import campaignMacroRoutes from './routes/campaignMacros';
 import campaignDocumentRoutes from './routes/campaignDocuments';
@@ -37,7 +39,11 @@ import creatureRoutes from './routes/creatures';
 import tokenTemplateRoutes from './routes/tokenTemplates';
 import adminRoutes from './routes/admin';
 import adminStorageRoutes from './routes/adminStorage';
+import adminSignInRoutes from './routes/adminSignIn';
+import adminGameSystemRoutes from './routes/adminGameSystems';
+import gameSystemRoutes from './routes/gameSystems';
 import configRoutes from './routes/config';
+import apiKeyRoutes from './routes/apiKeys';
 import { prisma } from './config/database';
 import { positiveIntegerFromEnv } from './config/env';
 
@@ -86,6 +92,13 @@ export function createGeneralApiLimiter(): RequestHandler {
 
 export function createApp(options: AppOptions): express.Express {
   const app = express();
+
+  // Every route checks a personal API key against its permission as Express
+  // dispatches it (middleware/apiKeys.ts). Once per process.
+  installApiKeyRouteGate();
+
+  // Each router mounted below and the path it is mounted at, for that check.
+  const mounts = recordRouterMounts(app);
 
   // Trust the first proxy hop (Nginx).
   // Required so that:
@@ -169,7 +182,9 @@ export function createApp(options: AppOptions): express.Express {
   // SESSION MANAGEMENT
   // ============================================
 
-  app.use(session(options.session));
+  // A request with an API key never loads or saves a session: the key alone
+  // says who it is (middleware/apiKeys.ts).
+  app.use(skipSessionForApiKeys(session(options.session)));
 
   // ============================================
   // SETUP WIZARD GATE
@@ -207,6 +222,10 @@ export function createApp(options: AppOptions): express.Express {
   const generalApiLimiter = options.generalApiLimiter ?? createGeneralApiLimiter();
   if (generalApiLimiter !== false) app.use('/api', generalApiLimiter);
 
+  // A request with an X-API-Key header is its owner's, held to the key's
+  // permissions, and the gates below apply to it as to the owner.
+  app.use('/api', authenticateApiKey);
+
   // Accounts flagged `mustChangePassword` (admin-created, or admin-reset) can do
   // nothing but change it until they do — see middleware/passwordChange.ts
   app.use('/api', requirePasswordChanged);
@@ -224,12 +243,20 @@ export function createApp(options: AppOptions): express.Express {
   // Authentication: login, register, password reset, MFA
   app.use('/api/auth', authRoutes);
 
+  // Sign-in through an OpenID Connect provider
+  app.use('/api/auth/openid', openidRoutes);
+
   // User management
   app.use('/api/users', userRoutes);
 
   // Admin panel (requires ADMIN platform role)
   app.use('/api/admin', adminRoutes);
   app.use('/api/admin', adminStorageRoutes);
+  app.use('/api/admin', adminSignInRoutes);
+  app.use('/api/admin', adminGameSystemRoutes);
+
+  // Game systems for the page: the list to choose from, and a package's definition
+  app.use('/api/game-systems', gameSystemRoutes);
 
   // Campaigns
   app.use('/api/campaigns', campaignRoutes);
@@ -245,6 +272,9 @@ export function createApp(options: AppOptions): express.Express {
   // Campaign invitations
   app.use('/api/invitations', invitationRoutes);
 
+  // Personal API keys (never reachable with one)
+  app.use('/api/api-keys', apiKeyRoutes);
+
   // Asset library
   app.use('/api/assets', assetRoutes);
 
@@ -256,6 +286,8 @@ export function createApp(options: AppOptions): express.Express {
 
   // Token Templates (nested under campaigns)
   app.use('/api/campaigns/:campaignId/token-templates', tokenTemplateRoutes);
+
+  registerApiKeyRoutes(app, mounts);
 
   // Whatever no route above answered. Mounted without a path, which matches
   // every one.

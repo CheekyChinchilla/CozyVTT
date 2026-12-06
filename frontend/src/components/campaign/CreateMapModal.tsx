@@ -5,13 +5,14 @@
 // colour chosen (map/paint/drawnMapSize.ts)
 // ============================================
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import { MapPin, Loader2, ZoomIn, ZoomOut, Sparkles } from 'lucide-react';
 import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, CreateMapRequest } from '@/types';
-import { AssetType, GameSystem } from '@/types';
-import { GAME_SYSTEM_SHORT_LABELS } from '@/constants/game-systems';
+import { AssetType } from '@/types';
+import { diagonalRuleNote } from '@/constants/game-systems';
+import { systemEntry } from '@/game-systems/registry';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
@@ -29,6 +30,8 @@ import MapDimensionField from './MapDimensionField';
 interface CreateMapModalProps {
   isOpen: boolean;
   campaignId: string;
+  /** The campaign's game system, whose diagonal rule the map starts on. */
+  gameSystem: string | null;
   onClose: () => void;
   /** The map made, and for a drawn map the picture uploaded for it. */
   onCreated: (map: CampaignMap, drawnPicture?: Asset) => void;
@@ -36,6 +39,10 @@ interface CreateMapModalProps {
 
 /** What a browser that made no PNG of the blank picture is told. */
 const NO_PICTURE_MADE = "This browser could not make the map's picture. Choose fewer squares and try again.";
+
+/** The line under each diagonal rule: the game systems whose default it is. */
+const FLAT_RULE_NOTE = diagonalRuleNote('flat');
+const ALTERNATING_RULE_NOTE = diagonalRuleNote('alternating');
 
 const count = (n: number) => n.toLocaleString('en-US');
 
@@ -46,9 +53,12 @@ const count = (n: number) => n.toLocaleString('en-US');
 export default function CreateMapModal({
   isOpen,
   campaignId,
+  gameSystem,
   onClose,
   onCreated,
 }: CreateMapModalProps) {
+  // A system with no rule of its own starts on Flat.
+  const systemDiagonalRule = systemEntry(gameSystem).diagonalRule ?? 'flat';
   // From a picture, or drawn in CozyVTT.
   const [making, setMaking] = useState<'picture' | 'drawing'>('picture');
   const drawing = making === 'drawing';
@@ -61,13 +71,14 @@ export default function CreateMapModal({
   const [spiritAssetId, setSpiritAssetId] = useState<string | null>(null);
 
   // Map metadata
+  const nameId = useId();
   const [name, setName] = useState('');
   const [width, setWidth] = useState(20);
   const [height, setHeight] = useState(20);
   const [gridSize, setGridSize] = useState(50);
   const [feetPreset, setFeetPreset] = useState<'5' | '10' | 'custom'>('5');
   const [feetCustom, setFeetCustom] = useState(5);
-  const [diagonalRule, setDiagonalRule] = useState<'flat' | 'alternating'>('flat');
+  const [diagonalRule, setDiagonalRule] = useState<'flat' | 'alternating'>(systemDiagonalRule);
 
   // Preview zoom (1 = fit-to-preview, higher zooms in)
   const [previewZoom, setPreviewZoom] = useState(1);
@@ -96,13 +107,13 @@ export default function CreateMapModal({
       setGridSize(50);
       setFeetPreset('5');
       setFeetCustom(5);
-      setDiagonalRule('flat');
+      setDiagonalRule(systemDiagonalRule);
       setPreviewZoom(1);
       setDetectedGrid(null);
       setIsDetecting(false);
       setError(null);
     }
-  }, [isOpen]);
+  }, [isOpen, systemDiagonalRule]);
 
   // When the map image changes, attempt to auto-detect the grid
   useEffect(() => {
@@ -318,10 +329,11 @@ export default function CreateMapModal({
 
               {/* Map Name */}
               <div>
-                <label className="block text-sm font-medium text-stone-gray mb-1">
+                <label htmlFor={nameId} className="block text-sm font-medium text-stone-gray mb-1">
                   Map Name <span className="text-danger-ink">*</span>
                 </label>
                 <input
+                  id={nameId}
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -498,7 +510,7 @@ export default function CreateMapModal({
                             <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
                               Flat — every square costs the same
                             </span>
-                            <p className="text-xs text-stone-gray/50">{GAME_SYSTEM_SHORT_LABELS[GameSystem.FIFTH_EDITION]} default</p>
+                            {FLAT_RULE_NOTE && <p className="text-xs text-stone-gray/50">{FLAT_RULE_NOTE}</p>}
                           </div>
                         </label>
                         <label className="flex items-start gap-3 cursor-pointer group">
@@ -515,7 +527,7 @@ export default function CreateMapModal({
                             <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
                               Alternating — {diagonalStepCosts(feetPerSquare, 'alternating').join('/')} ft diagonals
                             </span>
-                            <p className="text-xs text-stone-gray/50">{GAME_SYSTEM_SHORT_LABELS[GameSystem.FANTASY_D20]} default</p>
+                            {ALTERNATING_RULE_NOTE && <p className="text-xs text-stone-gray/50">{ALTERNATING_RULE_NOTE}</p>}
                           </div>
                         </label>
                       </div>

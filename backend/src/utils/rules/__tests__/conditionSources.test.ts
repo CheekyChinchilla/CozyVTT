@@ -62,12 +62,22 @@ describe('5E conditions have a single source', () => {
   });
 
   it('gives the token editor the 5E list in a 5E campaign', () => {
-    const source = readFileSync(path.join(FRONTEND, 'utils/conditions.ts'), 'utf8');
-    expect(source).toMatch(/case GameSystem\.FIFTH_EDITION:\s*return FIFTH_EDITION_CONDITIONS;/);
+    // conditionsOffered answers with the conditions of the system's entry in
+    // the registry, the 5E entry's are the shared list, and utils/conditions
+    // hands on that same list under its name.
+    const conditions = readFileSync(path.join(FRONTEND, 'utils/conditions.ts'), 'utf8');
+    expect(conditions).toMatch(/return systemEntry\(gameSystem\)\.conditions;/);
+    expect(conditions).toMatch(/export \{[^}]*\bFIFTH_EDITION_CONDITIONS\b[^}]*\} from '@\/game-systems\/conditionLists';/);
+    const entry = readFileSync(path.join(FRONTEND, 'game-systems/fifthEdition.ts'), 'utf8');
+    expect(entry).toMatch(/\n {2}id: GameSystem\.FIFTH_EDITION,\n/);
+    expect(entry).toMatch(/\n {2}conditions: FIFTH_EDITION_CONDITIONS,\n/);
+    expect(entry).toMatch(/import \{[^}]*\bFIFTH_EDITION_CONDITIONS\b[^}]*\} from '\.\/conditionLists';/);
+    expect(declaresOwnConditionList(entry)).toBe(false);
+    expect(declaresOwnConditionList(conditions)).toBe(false);
   });
 
   it('the shared list holds all fifteen conditions', () => {
-    const source = readFileSync(path.join(FRONTEND, 'utils/conditions.ts'), 'utf8');
+    const source = readFileSync(path.join(FRONTEND, 'game-systems/conditionLists.ts'), 'utf8');
     const block = source.slice(source.indexOf('FIFTH_EDITION_CONDITIONS'));
     const listed = (block.slice(0, block.indexOf('];')).match(/'([A-Z][a-z]+)'/g) ?? [])
       .map((s) => s.replace(/'/g, ''));

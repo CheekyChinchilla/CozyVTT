@@ -450,6 +450,8 @@ export function buildDumpArgs(dbUrl: string, sqlPath: string): string[] {
     ...(schema === 'public' ? [] : [`--schema=${name}`]),
     // The login sessions: a backup that carried them would sign every
     // sign-in of the day back in when restored (see restoreTrailer).
+    // Personal API keys are kept, so a restore keeps integrations working;
+    // the restore's answer tells the administrator to review them.
     `--exclude-table-data=${name}.session`,
   ];
 }

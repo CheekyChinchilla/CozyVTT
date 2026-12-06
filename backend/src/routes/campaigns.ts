@@ -17,16 +17,22 @@ import { issueMessages } from '../validators/issueMessages';
 import { saveVibeSettings, vibeAudioRefusal } from '../services/vibeSave';
 import { prepareCampaignExport, ExportTooLargeError, type PreparedExport } from '../services/campaignExporter';
 import { CAMPAIGN_ARCHIVE_MAX_BYTES, megabytes } from '../utils/campaignArchiveSize';
-import { previewCampaignImport, importCampaign, importTempDirectory, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
+import { previewCampaignImport, importCampaign, importTempDirectory, packageFileOfArchive, CampaignSystemChangedError, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
+import { GAME_SYSTEM_CHANGED } from '../services/gameSystemAccess';
+import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { ArchiveRefusedError } from '../utils/archive';
-import { CreateCampaignSchema, UpdateCampaignSchema, TransferGMSchema, CampaignInviteSchema, VibeSettingsSchema } from '../validators/campaigns';
+import { packageUnavailableMessage } from '../services/archiveSystemPackage';
+import { ImportSystemCheckSchema } from '../validators/gameSystem';
+import { CreateCampaignSchema, UpdateCampaignSchema, TransferGMSchema, CampaignInviteSchema, VibeSettingsSchema, DeleteCampaignSchema } from '../validators/campaigns';
+import { campaignFilesOnDeletion, deleteCampaignAndFiles } from '../services/campaignDeletion';
 import { CreatePersonalNoteSchema, UpdatePersonalNoteSchema, MAX_NOTES_PER_CAMPAIGN } from '../validators/personalNotes';
 import { UpdateSessionNotesSchema, EndSessionSchema } from '../validators/sessionNotes';
 import { listLeftCampaigns, getLeftCampaign, getLeftCampaignNote, getLeftCampaignNotes } from './leftCampaigns';
 import { leftNotesDownloadLimiter } from '../middleware/leftNotesDownloadLimiter';
-import { CampaignRole, type GameSystem, type Prisma } from '@prisma/client';
+import { CampaignRole, type Prisma } from '@prisma/client';
 import { normaliseRole } from '../legacy/gameSystemAliases';
-import { sheetAsRead } from '../legacy/sheetConversion';
+import { systemEntry, systemIsOffered } from '../game-systems/registry';
+import { GAME_SYSTEM_NOT_SUPPORTED, isSupportedGameSystem } from '../game-systems';
 import { errorMessage } from '../utils/errors';
 import { inSerializableTransaction } from '../utils/serializable';
 import { toJson, readJsonObject } from '../utils/prisma-json';
@@ -228,6 +234,13 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     }
     const { name, description, gameSystem } = parsed.data;
 
+    // A new campaign takes only a system that is offered: one CozyVTT ships,
+    // or an enabled package. A disabled package is answered as one that is
+    // not installed.
+    if (gameSystem && !systemIsOffered(gameSystem)) {
+      return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
+    }
+
     // Create campaign with default vibe settings and optional gameSystem
     const campaign = await prisma.campaign.create({
       data: {
@@ -268,6 +281,8 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       campaign: campaignWithMemberships,
     });
   } catch (error) {
+    const unknownSystem = unknownGameSystemRefusal(error);
+    if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error creating campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -424,10 +439,10 @@ router.get('/:campaignId/characters', campaignMember, async (req: AuthenticatedR
     const roster = memberships.map((membership) => {
       const memberCharacters = characters
         .filter((c) => membership.characterIds.includes(c.id))
-        .map(({ data, ...char }) => ({
-          ...char,
-          hp: extractCharacterHp(char.gameSystem, readJsonObject(sheetAsRead(char.gameSystem, data))),
-        }));
+        .map(({ data, ...char }) => {
+          const entry = systemEntry(char.gameSystem);
+          return { ...char, hp: extractCharacterHp(entry.rules, readJsonObject(entry.sheetConversion?.asRead(data) ?? data)) };
+        });
 
       return {
         userId: membership.userId,
@@ -458,11 +473,16 @@ export interface CampaignSettingsUpdatedBroadcast {
   campaignId: string;
   name: string;
   description: string | null;
-  gameSystem: GameSystem | null;
+  /** The id of the campaign's game system: one CozyVTT ships or an installed package. Null for none. */
+  gameSystem: string | null;
   chatCooldownEnabled: boolean;
   chatCooldownSeconds: number;
   playersMayDraw: boolean;
 }
+
+/** What a campaign answers a change of its game system to or from an installed package. */
+const CAMPAIGN_SYSTEM_FIXED =
+  'A campaign cannot be changed to or from a game system an administrator installed. Make a new campaign instead.';
 
 /**
  * PUT /api/campaigns/:campaignId
@@ -481,7 +501,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     }
     const { name, description, status, vibeSettings, spiritLayerEnabled, spiritLayerStyle, gameSystem, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } = parsed.data;
 
-    const updateData: Prisma.CampaignUpdateInput = {};
+    const updateData: Prisma.CampaignUncheckedUpdateInput = {};
     if (name !== undefined) updateData.name = name;
     if (description !== undefined) updateData.description = description;
     if (status !== undefined) updateData.status = status;
@@ -500,6 +520,22 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     // Handle gameSystem update
     if (gameSystem !== undefined) {
+      const stored = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { gameSystem: true } });
+      const from = stored?.gameSystem ?? null;
+      if (gameSystem !== from) {
+        // A package that is not offered is answered as one that is not installed.
+        if (gameSystem !== null && !systemIsOffered(gameSystem)) {
+          return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
+        }
+        // A campaign takes a package when it is made, and keeps the system it
+        // was made with: whatever names an installed package on either side,
+        // one the registry does not hold included, is refused.
+        const isPackage = (system: string | null): boolean => system !== null && !isSupportedGameSystem(system);
+        if (isPackage(from) || isPackage(gameSystem)) {
+          return res.status(400).json({ error: 'Validation Error', message: CAMPAIGN_SYSTEM_FIXED });
+        }
+      }
+
       // Changing the system under existing characters is allowed, but logged.
       const characterCount = await prisma.character.count({
         where: { campaignId },
@@ -534,6 +570,8 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
           campaignId,
           name: campaign.name,
           description: campaign.description,
+          // As stored, which is how the campaign's own routes answer it: the
+          // id of an installed system, a package's included, or none.
           gameSystem: campaign.gameSystem,
           chatCooldownEnabled: campaign.chatCooldownEnabled,
           chatCooldownSeconds: campaign.chatCooldownSeconds,
@@ -550,6 +588,8 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
       campaign,
     });
   } catch (error) {
+    const unknownSystem = unknownGameSystemRefusal(error);
+    if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error updating campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -589,8 +629,36 @@ router.put('/:campaignId/vibe', campaignGM, async (req: AuthenticatedRequest, re
 });
 
 /**
+ * GET /api/campaigns/:campaignId/deletion-files
+ * The campaign's files that could be deleted with it: those only it uses
+ * that the caller could delete in the Asset Library (services/campaignDeletion).
+ * Requires: Campaign owner or Admin, as the deletion does
+ */
+router.get('/:campaignId/deletion-files', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.session.userId!;
+    const platformRole = req.session.platformRole!;
+    const { campaignId } = req.params;
+    if (!(await canDeleteCampaign(userId, campaignId, platformRole))) {
+      return res.status(403).json({
+        error: 'Forbidden',
+        message: 'Only the campaign owner or admin can delete this campaign',
+      });
+    }
+    return res.json(await campaignFilesOnDeletion(campaignId, { userId, isAdmin: platformRole === 'ADMIN' }));
+  } catch (error) {
+    logger.error('Error listing the files a campaign deletion could take', { err: error });
+    return res.status(500).json({
+      error: 'Internal Server Error',
+      message: 'Failed to list the campaign\'s files',
+    });
+  }
+});
+
+/**
  * DELETE /api/campaigns/:campaignId
- * Delete a campaign
+ * Delete a campaign. With `deleteFiles`, the files named there that only the
+ * campaign uses, and the caller may delete, go with it.
  * Requires: Campaign owner or Admin
  */
 router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, res: Response) => {
@@ -609,25 +677,24 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
       });
     }
 
-    // Convert CAMPAIGN-scoped assets to USER scope before deleting.
-    // Each asset is reassigned to its uploader's personal library.
-    //
-    // One transaction, so a delete that fails leaves the library as it was.
-    // The campaign's row is locked first: an asset written into the campaign
-    // holds a share lock on that row until it commits, so none can land
-    // between the two writes and be left a campaign asset with no campaign,
-    // which the permission check lets anyone read. The array form has no
-    // time limit, which a large campaign's cascade may need.
-    await prisma.$transaction([
-      prisma.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`,
-      prisma.asset.updateMany({
-        where: { campaignId, scope: 'CAMPAIGN' },
-        data: { scope: 'USER', campaignId: null },
-      }),
-      prisma.campaign.delete({
-        where: { id: campaignId },
-      }),
-    ]);
+    const parsed = DeleteCampaignSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'Validation Error',
+        message: parsed.error.issues[0]?.message ?? 'Invalid deletion request',
+      });
+    }
+
+    // The files asked for that only the campaign uses go with it; every other
+    // campaign file moves to its uploader's personal library. One transaction,
+    // with the campaign's row locked first, so a delete that fails leaves the
+    // library as it was and no upload lands between the writes as a campaign
+    // file with no campaign, which the permission check lets anyone read.
+    const { deletedFiles } = await deleteCampaignAndFiles(
+      campaignId,
+      { userId, isAdmin: platformRole === 'ADMIN' },
+      parsed.data.deleteFiles ?? []
+    );
 
     // The live half of the cascade: sockets still in the room would keep
     // relaying to each other and fail every write against the missing row.
@@ -641,6 +708,7 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
 
     return res.status(200).json({
       message: 'Campaign deleted successfully',
+      deletedFiles,
     });
   } catch (error) {
     logger.error('Error deleting campaign', { err: error });
@@ -1286,18 +1354,12 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
       }
       await applyRoleToLiveSockets(incomingId, campaignId, 'GM');
 
-      // Sent under the name and with the fields versions before 1.7.0 used
-      // as well, for this release, so a tab or script made for one still
-      // hears that the seat moved.
       const transferred = {
         campaignId,
         previousGmId: outgoing?.userId ?? null,
         newGmId: incomingId,
-        previousDmId: outgoing?.userId ?? null,
-        newDmId: incomingId,
       };
       broadcastToCampaign(campaignId, 'campaign.gm.transferred', transferred);
-      broadcastToCampaign(campaignId, 'campaign.dm.transferred', transferred);
       await followNewRoles(campaignId, [...steppedDown, incomingId]);
     } catch (error) {
       logger.error('GM transfer committed but live sockets were not updated', {
@@ -2318,6 +2380,52 @@ router.post('/import/preview', authenticated, oneCampaignArchiveAtATime, campaig
 });
 
 /**
+ * POST /api/campaigns/import/game-system
+ * Upload a .cozyvtt archive and get back the game system package file it
+ * carries, as text, for the Admin Panel's Game Systems tab to preview and
+ * install through /api/admin/game-systems as it would the file itself.
+ * Installs nothing, and reads nothing else of the archive. Under the import
+ * prefix, which a proxy lets take an archive's size (nginx/locations.conf).
+ * Requires: platform ADMIN, checked before the upload is read. Per user: the
+ * preview's hourly limit, and one archive operation at a time.
+ */
+router.post('/import/game-system', adminOnly, oneCampaignArchiveAtATime, campaignPreviewLimiter, takeImportUpload, async (req: AuthenticatedRequest, res: Response) => {
+  await answerAfterRemovingArchive(req, res, async (archivePath) => {
+    try {
+      const packageFile = (await packageFileOfArchive(archivePath)).toString('utf8');
+      logger.info('Game system package taken from a campaign archive', { userId: req.session.userId });
+      return { status: 200, body: { packageFile } };
+    } catch (error: unknown) {
+      if (error instanceof ArchiveRefusedError) {
+        logger.warn('Game system package not taken from a campaign archive', { error: error.message, userId: req.session.userId });
+        return { status: 400, body: { error: 'Invalid Archive', message: error.message } };
+      }
+      logger.error('Taking a game system package from a campaign archive failed', { error: errorMessage(error) });
+      return { status: 500, body: { error: 'Read Failed', message: 'The archive could not be read. The server log has the details.' } };
+    }
+  });
+});
+
+/**
+ * POST /api/campaigns/import/system-check
+ * Body (JSON): gameSystem (the archive manifest's), packageVersion (the
+ * version of the package file the archive carries, if it does).
+ * Answers { message }: a warning that POST /api/campaigns/import would
+ * refuse a campaign on that game system, saying why and what an
+ * administrator can do, or null where it would not refuse for it.
+ * Reads no archive: the import window asks it before filling in a name, so
+ * a large archive is not sent to learn its package is missing.
+ * Requires: Authentication.
+ */
+router.post('/import/system-check', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = ImportSystemCheckSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Validation Error', message: parsed.error.issues[0]?.message ?? 'Invalid request' });
+  }
+  return res.json({ message: packageUnavailableMessage(parsed.data.gameSystem, parsed.data.packageVersion ?? null) });
+});
+
+/**
  * POST /api/campaigns/import
  * Upload a .cozyvtt archive and create a new campaign from it.
  * Body (multipart): file + optional JSON fields:
@@ -2352,6 +2460,9 @@ router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportL
       if (error instanceof ArchiveRefusedError) {
         logger.warn('Campaign import refused', { error: error.message, userId: req.session?.userId });
         return { status: 400, body: { error: 'Import Failed', message: error.message } };
+      }
+      if (error instanceof CampaignSystemChangedError) {
+        return { status: 409, body: { error: 'Conflict', code: GAME_SYSTEM_CHANGED.code, message: error.message } };
       }
       // Nothing was kept (the importer undoes a failed import), and the
       // detail of the server's own failure is for the log, not the caller.

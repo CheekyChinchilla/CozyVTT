@@ -11,7 +11,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { Plus, LogOut, Loader2, RefreshCw, Upload } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import characterService from '@/services/character.service';
-import { useCampaignsQuery, useCharactersQuery, queryKeys, toCharacterSummary } from '@/hooks/queries';
+import { useCampaignsQuery, useCharactersQuery, queryKeys, refetchGameSystemsAfterRefusal, toCharacterSummary } from '@/hooks/queries';
 import CharacterCard from '@/components/character/CharacterCard';
 import NewCharacterModal, { type TemplatePublishFailure } from '@/components/character/NewCharacterModal';
 import DeleteCharacterModal from '@/components/character/DeleteCharacterModal';
@@ -106,6 +106,7 @@ export default function CharactersPage() {
       showSuccess(`${character.name} copied successfully`);
     } catch (err) {
       showToast(apiErrorMessage(err) || 'Failed to copy character', 'error');
+      void refetchGameSystemsAfterRefusal(queryClient, err, character.gameSystem);
     }
   };
 
@@ -153,23 +154,25 @@ export default function CharactersPage() {
   // The sheet is fetched for the export, since the list carries none.
   const handleExport = async (character: CharacterSummary) => {
     try {
-      characterService.exportCharacterJSON(await characterService.getCharacter(character.id));
+      await characterService.exportCharacterJSON(await characterService.getCharacter(character.id));
       showSuccess(`Exported ${character.name}`);
     } catch (err) {
       showToast(apiErrorMessage(err) || 'Failed to export the character', 'error');
     }
   };
 
-  const handleImport = async (data: { name: string; gameSystem: string | null; data: CharacterData }) => {
+  const handleImport = async (data: { name: string; gameSystem: string | null; data: CharacterData; packageVersion?: string }) => {
     // Errors propagate to the modal, which handles the display
     const importedCharacter = await characterService.createCharacter({
       name: data.name,
       data: data.data,
       gameSystem: data.gameSystem as import('@/types').GameSystem | null,
+      ...(data.packageVersion !== undefined ? { packageVersion: data.packageVersion } : {}),
     });
 
     setCharactersData((prev) => [toCharacterSummary(importedCharacter), ...prev]);
     showSuccess(`${data.name} imported successfully`);
+    return importedCharacter.data;
   };
 
   const handleLogout = async () => {

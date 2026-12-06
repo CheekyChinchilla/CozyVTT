@@ -28,6 +28,7 @@ No technical knowledge required. Let's go.
 9. [The Initiative Tracker](#the-initiative-tracker)
 10. [The Vibe Tracker](#the-vibe-tracker)
 11. [Managing Your Characters](#managing-your-characters)
+    - [The sheet of an installed game system](#the-sheet-of-an-installed-game-system)
 12. [Your Profile](#your-profile)
 13. [Quick Reference](#quick-reference)
     - [Keyboard Shortcuts](#keyboard-shortcuts)
@@ -53,6 +54,8 @@ The link is valid for **7 days**. If it expires, ask your administrator to send 
 3. You'll be asked immediately to choose your own password — this is required, and until you do, the temporary one won't get you anywhere else in the app
 
 Either way you end up with a password only you know. Pick something you'll actually remember.
+
+If your administrator has set up an identity provider, the sign-in page also has a button to sign in through it; see [Logging In](USER_GUIDE.md#logging-in) in the User Guide.
 
 *Screenshot pending — Login page.*
 
@@ -96,6 +99,9 @@ Ask your GM which system you're playing:
 | Fantasy d20 (ORC) | Tactical fantasy with three actions a turn, proficiency ranks and four degrees of success |
 | Horror d100 | Investigative horror on percentile dice, with Sanity and rolls from your characteristics |
 | Flexible | Homebrew or rules-light systems |
+| A game system your administrator installed | Listed by its name after the three above, when your administrator has installed and enabled it |
+
+If you choose a **Campaign** in the dialog, the game system is the campaign's and cannot be changed. Each game system offers its starting sheets under **Character Template**: a blank sheet first, then any ready-made characters. For a game system your administrator installed, these are the starting sheets it comes with, listed once they have loaded. If they cannot be loaded, the dialog says so and **Create Character** stays greyed out; unless the server said it has no such game system, **Try again** fetches them again.
 
 *Screenshot pending — New character dialog with game system options.*
 
@@ -143,7 +149,7 @@ On a computer, or a tablet held sideways, the page has three main areas, describ
 - Campaign name and description at the top
 - The **Campaign Roster** showing all players and their characters
 - A small dot beside each person shows whether they're **in session** right now — green if they're connected, grey if not. Handy for telling "thinking" apart from "their internet fell over"
-- A character with hit points on its sheet shows a bar on its card, with the current and maximum beside it. On your own character you also get a row of buttons to change them: **−5**, **−** (one down), **+** (one up) and **+5**. Your GM has them on every character. The minus buttons are damage, so in 5E and Fantasy d20 your temporary hit points go first, and your hit points stop at 0. A Horror d100 character's hit points go below 0 when the damage is more than is left, since its rules keep track of the number
+- A character with hit points on its sheet shows a bar on its card, with the current and maximum beside it. On your own character you also get a row of buttons to change them: **−5**, **−** (one down), **+** (one up) and **+5**, and under them a small box that takes a whole number of hit points, such as 23, with **Damage** and **Heal** buttons that apply it as the minus and plus buttons would. Your GM has them on every character. The minus buttons are damage, so in 5E and Fantasy d20 your temporary hit points go first, and your hit points stop at 0. A Horror d100 character's hit points go below 0 when the damage is more than is left, since its rules keep track of the number. A character of a game system your administrator installed shows the hit points its game system names, such as stamina, and the buttons work on those: temporary points go first where it has them, and the value stops at 0 and at its most
 - Click a character to read its sheet. Right-click one for a menu (on a touch screen, press and hold it): **View Character Sheet** for anyone's character, and for your own **Roll...**, **Temporary HP...** (see [Temporary hit points](#temporary-hit-points)), **Edit Character Sheet** and **Remove from Campaign**, which takes the character out of the campaign and keeps it in your library
 - If you're curious about your fellow adventurers, it's all here
 - **Your role** at the bottom of the **Campaign Info** panel, and under it **Leave Campaign**, which takes you out of the campaign after asking (see [Leaving a campaign](#leaving-a-campaign)), and **About CozyVTT**, which shows the credits for the game rules the sheets use (see [Credits](USER_GUIDE.md#credits))
@@ -182,7 +188,7 @@ On a phone, on most tablets held upright and in a browser window narrower than 1
 | **Chat** | The chat. A number on the button counts the messages that came in while it was closed |
 | **Dice** | The dice roller |
 | **Initiative** | The turn order |
-| **Party** | The campaign's info, the roster with your character's hit point buttons, **Leave Campaign** and **About CozyVTT** |
+| **Party** | The roster, opening on your own characters with their hit point buttons, then the campaign's info, **Leave Campaign** and **About CozyVTT** |
 | **More** | **Notes**, **Session** (the vibe and past sessions), **Documents** (your GM's rulebooks and handouts) and **Shortcuts** |
 
 Each opens as a sheet over the map. Chat, Dice, Initiative and Party open at half the screen's height, so you can watch the map, and pinch, pan or tap it, while you chat or roll. Tap the bar at the top of the sheet, or drag it up, for the full height. Close it with its **✕**, its button or **Map**, a drag down, or your phone's **Back**. **Back** also closes a window opened over the map, such as a character sheet; its editor asks **Discard Changes?** first if you have changed something.
@@ -273,7 +279,7 @@ Chat is for everything: in-character dialogue, out-of-character coordination, qu
 **Chat tips:**
 - **System notices**, a small grey line centred in the chat, announce session events like a session starting, pausing or ending
 - **Dice results** appear in the **Dice** panel, the tab beside chat, not in the conversation itself
-- **Whispers** reach one person only: choose them in the **To** list above the box, or start a message with `/w` or `/whisper` and their name (`/w Mara Meet me by the well`). The line under the box names who it will reach before you send it. Only the two of you see it, marked with a lock; the GM does not see whispers between players. See [Whispering to one person](USER_GUIDE.md#whispering-to-one-person)
+- **Whispers** reach one person only: choose them in the **To** list above the box, or start a message with `/w` or `/whisper` and their name (`/w Mara Meet me by the well`). The line under the box names who it will reach before you send it, and the **To** list goes back to **Everyone** once the whisper is sent. Only the two of you see it, marked with a lock; the GM does not see whispers between players. See [Whispering to one person](USER_GUIDE.md#whispering-to-one-person)
 - Scroll up to read the history, and press **Load More** at the top for older messages. The chat holds the newest 400 at a time, and the whole log stays on the server
 - A message that doesn't get through, because the connection dropped or the chat cooldown is still running, is marked **Not sent**. **Retry** sends it again, and a message that did get through after all is not posted twice if you retry within ten minutes; **Discard** removes it
 
@@ -290,12 +296,14 @@ Type directly into the expression input and press **Enter** or **Roll**. The opt
 |-----------|-------------|
 | `d20` | One d20 |
 | `2d6` | Two d6s, summed |
-| `d100` | Percentile roll |
+| `d100` or `d%` | Percentile roll |
 | `1d20+5` | d20 plus 5 |
 | `2d6-1` | 2d6 minus 1 |
 | `4d6kh3` | Four d6s, keep highest three |
 | `4d6kl3` | Four d6s, keep lowest three |
 | `4d6dl1` | Four d6s, drop the lowest one |
+| `adv` or `dis` | Two d20s, keep the higher (advantage) or the lower (disadvantage); the same as `2d20kh1` and `2d20kl1` |
+| `d20+5 adv` | `adv` or `dis` after a roll with one d20 rolls that d20 twice: here two d20s, the higher kept, plus 5. The roll before the word needs exactly one d20 |
 
 One roll can hold up to 100 dice in all, dice of up to 1,000 sides, and numbers up to 9,999, and the expression can be 200 characters long. Its total must stay within about 2.1 billion either way, however the dice land, and it can never divide by something that could be zero, so `1d20/0` and `9999*9999*9999` are refused. Spaces are fine around `+`, `-`, `*` and `/`, but two terms need an operator between them: `1d20 5` is refused, where `1d20+5` is meant. Anything over those limits is refused with a message saying which, and a roll made while the session is paused follows exactly the same rules.
 
@@ -360,7 +368,7 @@ Your character's sheet rolls at the table when you open it on the campaign page,
 
 On a Fantasy d20 sheet the menu reads **Normal**, **Fortune** and **Misfortune**, which roll the same way. Click or tap anywhere else, or press **Esc**, to close the menu; the sheet stays open. Damage and hit dice have no menu, since the rules give advantage to ability checks, saving throws and attack rolls only. A Horror d100 sheet rolls `1d100` and has no menu. Its characteristics roll at five times their value, each under its roll's name (Effort for STR, Luck for POW and so on), and the **Dice** panel shows the chance to roll under.
 
-**Roll mode, for a run of rolls.** When several rolls in a row have advantage, set **Roll mode** in the sheet's header to **Advantage** (or **Disadvantage**). Every ability, saving throw, skill and attack you click or tap after that rolls that way, and the **Dice** panel says so on each one. It stays set until you change it back to **Normal** or close the sheet, starts at **Normal** each time you open the sheet, and is highlighted while it's set to anything else, so you can see it's on. Damage and hit dice still roll as written, and a choice in the menu goes for that one roll whatever **Roll mode** says. On a Fantasy d20 sheet it reads **Normal**, **Fortune** and **Misfortune**. A Horror d100 sheet has no **Roll mode**, and neither has a sheet you can't roll from, such as another player's character or a sheet opened from the **Characters** page.
+**Roll mode, for a run of rolls.** When several rolls in a row have advantage, set **Roll mode** in the sheet's header to **Advantage** (or **Disadvantage**). Every ability, saving throw, skill and attack you click or tap after that rolls that way, and the **Dice** panel says so on each one. It stays set until you change it back to **Normal** or close the sheet, starts at **Normal** each time you open the sheet, and is highlighted while it's set to anything else, so you can see it's on. Damage and hit dice still roll as written, and a choice in the menu goes for that one roll whatever **Roll mode** says. On a Fantasy d20 sheet it reads **Normal**, **Fortune** and **Misfortune**. A Horror d100 sheet has no **Roll mode**, and neither has a sheet you can't roll from, such as another player's character or a sheet opened from the **Characters** page. The sheet of an installed game system has it where the game system says its rolls can be made twice, keeping the better or the worse; there it changes only a roll whose dice start with one d20, and leaves any other roll, such as `1d100`, as written.
 
 ---
 
@@ -436,7 +444,7 @@ When a spell or a feature gives your character temporary hit points, right-click
 
 Temporary hit points don't add together. If your character already has some, the window asks which to keep: **Keep 10** leaves the ones you have, **Take 12** swaps them for the new ones. Damage takes them first, healing never brings them back, and everyone at the table sees them on your roster card and your token's bar.
 
-It's offered in 5E and Fantasy d20, on your own character, while your sheet has hit points. A Horror d100 sheet keeps no temporary hit points (its rules give a character none), so it isn't there. You can't give them to another player's character, or to a creature you control; ask your GM.
+It's offered in 5E and Fantasy d20, on your own character, while your sheet has hit points. A Horror d100 sheet keeps no temporary hit points (its rules give a character none), so it isn't there. A character of a game system your administrator installed has it where that game system gives its hit points temporary points. If the game system is updated while the window is open, it says "This game system was just updated. Try again in a moment."; press **Grant** again a moment later. You can't give them to another player's character, or to a creature you control; ask your GM.
 
 ### Why parts of the map are dark
 
@@ -575,7 +583,7 @@ If a creature is somewhere you haven't explored, you won't see a ring for it —
 
 **Not sure which wolf is which?** Hover a name in the tracker and that creature's token lights up on the map with a thin white outline. It works the other way too — hover a token on the map and its row in the turn order tints. Hovering only points; it never selects or moves anything.
 
-**Reading conditions on the map.** A creature under a condition carries small amber badges above its token, each a two-letter code — **PA** for Paralyzed, **PO** for Poisoned, **PR** for Prone, and so on. In 5E the GM can mark effects the same way, with codes of their own, such as **BS** for Blessed, **CO** for Concentrating and **HM** for Hunter's Mark. If it has more than four, the extras collapse into a grey **+N** badge. Hover the token, or tap it on a touch screen, and the card in the bottom-left (on a phone, across the foot of the map) names every condition in full, so you can tell a Paralyzed enemy from a merely Poisoned one before deciding what to do about it.
+**Reading conditions on the map.** A creature under a condition carries small amber badges above its token, each a two-letter code — **PA** for Paralyzed, **PO** for Poisoned, **PR** for Prone, and so on. In 5E the GM can mark effects the same way, with codes of their own, such as **BS** for Blessed, **CO** for Concentrating and **HM** for Hunter's Mark. In a game system your administrator installed, the codes are the ones that system gives, up to four characters long. If it has more than four, the extras collapse into a grey **+N** badge, always the last; a condition typed with a "+" at the start, such as "+2 AC", stays amber. Hover the token, or tap it on a touch screen, and the card in the bottom-left (on a phone, across the foot of the map) names every condition in full, so you can tell a Paralyzed enemy from a merely Poisoned one before deciding what to do about it.
 
 ### Rolling Your Own Initiative
 
@@ -599,6 +607,7 @@ Your GM can still roll for you (and re-roll, or type a value in by hand) — han
 | **5E** | `d20 +` your Dexterity modifier, plus the **other bonus** box on your sheet; two d20s keeping the higher with **Advantage on initiative** ticked |
 | **Fantasy d20** | `d20 +` whichever stat the **Uses:** dropdown names — Perception unless your GM asks for something else |
 | **Horror d100** | Nothing is rolled. Characters act in DEX order, so the button reads **Set Initiative** and takes your DEX |
+| **A game system your administrator installed** | What the game system says, shown beside **Roll Initiative**: a roll with numbers from your sheet in it, or a number from your sheet with no roll, where the button reads **Set Initiative** and nothing appears in the **Dice** panel. If it says neither, a plain d20 |
 
 **5E players — the "other bonus" box.** Your Dexterity is added automatically, but plenty of things add to initiative beyond it: a feat that adds a flat +5, a Bard's Jack of All Trades or a Champion's Remarkable Athlete, subclasses that let you use a different ability. Put the total of those in **Initiative — other bonus** on the Combat tab and it's included every time; the box takes anything from -30 to +30. The Initiative number itself is worked out for you now, so there's nothing to keep in step by hand.
 
@@ -648,9 +657,42 @@ If you leave the editor with changes you haven't saved, you'll be asked to confi
 
 Renaming a character on its sheet renames it everywhere: the card in your library, the editor's title bar, and your GM's roster all follow.
 
-**If your character changes while you're editing it**, say your GM takes hit points with the **−** on your roster card, your save is refused so it can't put the old numbers back. You don't lose what you typed. The editor stays open and a box headed **This character has changed** lists your changes, already put onto the new version, which keeps the hit points your GM set. Press **Save my changes** to save them, or **Keep editing** to carry on without saving. If you both changed the same thing, the box shows your value and the newer one, and you pick which to keep before saving. A sheet you only have open to read on the campaign page follows changes by itself. One opened from the Characters page, or the Character Editor, does not update while it is open.
+**If your character changes while you're editing it**, say your GM takes hit points with the **−** on your roster card, your save is refused so it can't put the old numbers back. You don't lose what you typed. The editor stays open and a box headed **This character has changed** lists your changes, already put onto the new version, which keeps the hit points your GM set. Press **Save my changes** to save them, or **Keep editing** to carry on without saving. If you both changed the same thing, the box shows your value and the newer one, and you pick which to keep before saving. If your administrator updated your character's game system meanwhile and took away a field you typed into, the box lists what you typed under **No longer on the sheet**, in full, and doesn't save it; copy it if you want it. If they removed the game system, which turns its characters into Flexible sheets, a box headed **This sheet's game system has changed** says so and nothing is saved: copy what you want to keep, close the editor and open your character again. A sheet you only have open to read on the campaign page follows changes by itself. One opened from the Characters page, or the Character Editor, does not update while it is open.
 
 > **Tip:** Update your character after each session — update HP, spell slots, inventory, and anything that changed. Your GM will thank you.
+
+### The sheet of an installed game system
+
+The administrator of your server can install game systems beyond the three CozyVTT comes with. A character of an installed game system has a sheet laid out by that game system:
+
+| On the sheet | What it means |
+|---|---|
+| Sections and fields | In the order the game system lists them, each value under its field's name. A group of fields is laid out in columns on a wide screen and in one column on a phone. A table wider than the screen scrolls sideways inside its own box. On a phone, a sheet or an editor of six sections or more starts with a button for each section, which scrolls to it. |
+| Numbers worked out for you | Some values, such as half of a score, are worked out from others by the game system and follow them. One shows a dash while a value it needs is empty. |
+| A dice button | Beside a field or a table row, it rolls at the table, as the rest of a sheet does (see [Rolling from your sheet](#rolling-from-your-sheet)). The **Dice** panel names the roll as the game system does, and where the roll has a number it is held against, puts it after the name, such as "Climb — target: 45": you compare the total with it, as on a Horror d100 sheet, and CozyVTT doesn't mark the roll a success or a failure. A long name is cut short, keeping the target, so the whole is at most 300 characters. A number with a fraction goes into a roll rounded down, as it does for initiative. A roll has no button when it needs a number your sheet doesn't have yet, when a number it needs is above 9,999 or below -9,999, or when the roll written out would be longer than 200 characters or could come to a total too large for the dice roller. These rolls have no Advantage and Disadvantage menu: where the game system allows advantage, set **Roll mode** in the sheet's header, which rolls a roll that starts with one d20 twice and any other roll as written. |
+| A bar with two numbers | A value that is spent and regained, such as stamina: what is left, then the most it can be. One nothing has been written in yet, as on a new character, is full. Where the game system says it is the character's hit points, it is also the bar on your roster card and your token, and the roster's buttons change it. |
+| **GM only** | A section or field the game system keeps for the GM of the character's campaign. It is sent to them alone, so nobody else sees it. |
+| **Values no longer on the sheet** | Shown to you and your GM when your administrator has updated the game system and its new version has no place for something your sheet held: a field taken away, a number outside what the field now takes, a choice no longer offered, a table's row or column taken away. A line at the top of the sheet, in the editor too, says so, and its link takes you to this box. Each value is kept here as it was, under its field's name, with the version it came from; a table's rows and a list's entries are a line each. Nothing on the sheet uses them and nobody can change them. Type one back in where it belongs if you want it, or wait: if a later version gives the field back, the value goes back into it by itself, as long as the field is still empty. To be rid of one, press **Discard** beside its name; you and your GM can, and it asks first, since a discarded value cannot be brought back. A value from a part kept for the GM is shown to the GM alone, and only the GM can discard it; a field only the GM could read until an update opened it starts empty for you, since what the GM wrote there stays theirs. On a character template, whoever may edit the template can discard. A character file you export keeps them, but a character imported from it starts without them: only values the importing server's version has no place for start there. |
+| The line at the foot | The game system's name, its version and its licence, with any credit the licence asks to be shown. |
+
+**Rolling from your token.** Right-click your token, or your character in the **Campaign Roster**, and choose **Roll...** (on a touch screen, press and hold it). The menu lists the rolls of your sheet's dice buttons under the titles of the sheet's sections, each with the dice it rolls and its target, such as "Climb (1d100, target: 45)", and the **Dice** panel names the roll as the button does. A roll that needs a number your sheet doesn't have yet is left out, as its button is. Where the game system allows advantage, the menu's **Roll mode** works as the sheet's does. The rolls appear once the game system has loaded, which takes a moment the first time you open the campaign; until then the menu says "Loading game system…". If it cannot be loaded, the menu says so, with **Try again** where trying again may help; the custom roll at its foot still works.
+
+When you edit a character of an installed game system, each field is a box of its kind, in the same order and columns:
+
+| In the editor | What it does |
+|---|---|
+| A number box | Takes only the numbers the game system allows, and only whole numbers in some boxes. A number outside them is not kept: the box says which numbers it takes, and moves to the nearest one when you leave it. Empty the box to leave the value blank. |
+| A list of choices | Offers the game system's choices. **Not chosen** leaves it blank. A choice the game system no longer offers shows as **(no longer offered)**, and the sheet can't be saved until you pick another or **Not chosen**. |
+| Numbers worked out for you | Shown as they come to, with no box: they follow what you type. |
+| A value that is spent and regained | You type what is left, and its temporary points where it has them. Until you type one, the box shows the most it can be. Where the game system sets the most it can be, that is shown beside it; otherwise you type it too. |
+| A table | Where the game system names the rows, you fill in the boxes of each row. In any other table, **Add Row** adds a row, the arrows move a row up or down, and the bin removes it. On a phone each such row is a card, every column's name over its box with the arrows and the bin under them; from 640 pixels wide it is a row of the table. |
+| A list | **Add Item** adds an entry and the bin removes one. Drag an entry by its grip to move it, or use its **Move up** and **Move down** buttons. Some lists have a tick on each entry. |
+| **GM only** | Only the GM of the character's campaign sees and edits these. A save by anyone else leaves them as they were. |
+| **Values no longer on the sheet** | Shown under the fields, as on the sheet, so you can copy a value back into a box. Saving never changes them. **Discard** works here as on the sheet, and what you have typed stays. |
+
+The character's name can't be left empty: **Save** asks for one first. Otherwise **Save** and **Cancel** work as on any sheet (see [Editing Your Character](#editing-your-character)).
+
+**If your administrator removes the game system**, your character becomes a Flexible sheet that holds every value it held, and the parts kept for the GM go to the notes of your campaign's GM (they are deleted for a character in no campaign). See [A game system your administrator installed](USER_GUIDE.md#a-game-system-your-administrator-installed) in the User Guide.
 
 ### Levelling up (5E)
 
@@ -706,6 +748,8 @@ If you already wrote a second damage die into a weapon's notes, it stays exactly
 
 **Import:** Click **Import** on the Characters page and upload a previously exported JSON file. The character appears in your library.
 
+A file exported under another version of an installed game system imports too. Anything this server's version has no place for, such as a field the newer version took away or a number now outside what its field takes, is kept under **Values no longer on the sheet** at the foot of the sheet, labelled with the field's name, or its id where this version has no such field, and the file's version, and the import window says how many values went there. Copy one back into its box if it belongs somewhere new, or discard it. See [Character files of an installed game system](USER_GUIDE.md#your-character-library) for the rest.
+
 A file exported by an older version of CozyVTT imports into a newer one, and a Horror d100 character from before version 1.7.0 is converted to the rebuilt sheet as it comes in, with its **Original values** kept. It does not work the other way: a file exported by 1.7.0 or later names its game system in a way 1.6.0 and older do not know, and they refuse it.
 
 > **Tip:** Export your character after every few sessions as a backup. It takes five seconds and could save you hours of re-entry if something goes wrong.
@@ -735,7 +779,7 @@ A new avatar replaces the old one, and the old picture is deleted. **Remove Avat
 
 ### Security Settings
 
-**Change Password:** In the Security section, enter your current password and your new password (twice), then click **Change Password**.
+**Change Password:** In the Security section, enter your current password and your new password (twice), then click **Change Password**. An account with no password, which only your identity provider signs in, has no **Change Password** form (see [Your Sign-in Provider](USER_GUIDE.md#your-sign-in-provider)).
 
 **Multi-Factor Authentication (MFA):** For extra security, press **Enable** beside **Two-Factor Authentication**. You'll need an authenticator app (Google Authenticator, Authy, 1Password, etc.). Enter your current password to begin, scan the QR code shown during setup, verify the code to confirm, and save the 10 backup codes somewhere safe. Turning MFA on signs out your other devices. The Profile page then shows how many backup codes you have left, and **Backup Codes** makes new ones.
 

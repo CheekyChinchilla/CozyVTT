@@ -76,6 +76,23 @@ describe('the SRD import in an empty library', () => {
   });
 });
 
+describe('the SRD import, wherever the library names it', () => {
+  it('names the creatures as 5E\'s to an administrator, in the header and in the empty list', async () => {
+    api.getSeedStatus.mockResolvedValue({ srdCount: 0, customCount: 0, seedInProgress: false, canSeed: true });
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+
+    expect(await screen.findByRole('button', { name: 'Import 5E SRD' })).toBeInTheDocument();
+    expect(screen.getByText('Import ~320 5E SRD creatures with full stat blocks, for every campaign on this server.')).toBeInTheDocument();
+  });
+
+  it('names them as 5E\'s to a GM who cannot import them', async () => {
+    api.getSeedStatus.mockResolvedValue({ srdCount: 0, customCount: 0, seedInProgress: false, canSeed: false });
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+
+    expect(await screen.findByText(/^The ~320 5E SRD creatures have not been imported on this server\./)).toBeInTheDocument();
+  });
+});
+
 describe('loading the library', () => {
   it('loads the list once when it opens', async () => {
     // The search box's 300 ms wait used to fire once on opening too, so the

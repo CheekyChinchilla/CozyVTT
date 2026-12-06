@@ -1,7 +1,8 @@
 /**
  * Checking a character file before it is imported. The file comes off the
  * user's disk, possibly from another CozyVTT instance, so its game system may
- * be one this instance does not have.
+ * be one this instance does not have. An installed package's files:
+ * characterFilePackage.test.ts.
  */
 import { describe, it, expect } from 'vitest';
 import { validateImportedCharacter } from '../character-export';

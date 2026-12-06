@@ -12,6 +12,7 @@ import os from 'os';
 import path from 'path';
 import { pictureLimitProblem, PICTURE_LIMITS } from '../pictureLimits';
 import { craftedGif, craftedAnimatedWebp, plainPng, pngHeader } from '../../__tests__/helpers/animatedPictures';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 let dir: string;
 
@@ -182,7 +183,7 @@ describe('reading the limits', () => {
     const gif = craftedGif({ width: 16_384, height: 16_384, frames: 100_000 });
     const started = Date.now();
     expect(await pictureLimitProblem(gif, 'TOKEN')).toMatch(/100,000 frames/);
-    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(Date.now() - started).toBeLessThan(timeBudget(2_000));
   });
 
   // The image library takes time that grows with the square of a WebP's
@@ -194,7 +195,7 @@ describe('reading the limits', () => {
     expect(await pictureLimitProblem(webp, 'MAP')).toBe(
       'This animation has more than 1,000 frames. An animated picture can have at most 1,000.'
     );
-    expect(Date.now() - started).toBeLessThan(500);
+    expect(Date.now() - started).toBeLessThan(timeBudget(500));
   });
 
   it('counts a WebP\'s frames from a file as well as from bytes', async () => {
@@ -202,6 +203,6 @@ describe('reading the limits', () => {
     fs.writeFileSync(file, await craftedAnimatedWebp({ width: 4, height: 4, frames: 100_000 }));
     const started = Date.now();
     expect(await pictureLimitProblem(file, 'MAP')).toMatch(/more than 1,000 frames/);
-    expect(Date.now() - started).toBeLessThan(500);
+    expect(Date.now() - started).toBeLessThan(timeBudget(500));
   });
 });

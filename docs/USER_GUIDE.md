@@ -54,7 +54,7 @@ Give your instance its identity:
 - **Instance Name** — Appears in the browser tab and in every email the instance sends (e.g., "The Mossy Lantern"). You can change it later under **Admin Panel → Settings**.
 - **Enable Public Registration** — Tick it to let new users register themselves. For private groups, leave it unticked and create accounts manually from the Admin Panel
 
-Earlier versions also asked for a **Timezone** here and showed it under **Admin Panel → Settings**. Nothing ever used it, so it has been removed; times are shown in each person's own browser time zone, as they always were. An instance that saved one keeps it stored, unused.
+Earlier versions also asked for a **Timezone** here and showed it under **Admin Panel → Settings**. Nothing ever used it, so it has been removed; times are shown in each person's own browser time zone, as they always were. 1.8.0 removes the stored value; one other than UTC is kept in a line of the activity log.
 
 *Screenshot pending — System configuration step.*
 
@@ -82,13 +82,15 @@ Only two passwords from one internet address are checked at the same moment. A t
 
 When the second limit locks an account, the Admin Panel's **Activity** tab gets a line naming the account and the address the last wrong password came from (see [The activity log](#the-activity-log-admins)).
 
-**Clearing a sign-in lock (admins).** In the **Users** tab of the Admin Panel, a locked account shows **Locked until** and the time the lock ends by itself. The lock counts wrong passwords, and on an account with two-factor sign-in wrong codes too (five in fifteen minutes); the time shown is whichever ends later. **Clear lock** on that row asks you to confirm, then lets the account sign in at once with its usual password, and writes a line to the **Activity** tab. If the owner did not make those attempts, someone may be guessing the password, so consider resetting it as well. The locks are kept in the backend's memory, so restarting it also clears them, and the list shows a lock as it stood when the tab was opened: **Refresh** reads it again. The same goes for the password you confirm when changing your password, your email address or deleting your account: ten wrong ones in fifteen minutes, and those three say "Too many wrong passwords, please try again later".
+**Clearing a sign-in lock (admins).** In the **Users** tab of the Admin Panel, a locked account shows **Locked until** and the time the lock ends by itself. The lock counts wrong passwords, and on an account with two-factor sign-in wrong codes too (five in fifteen minutes); the time shown is whichever ends later. **Clear lock** on that row asks you to confirm, then lets the account sign in at once with its usual password, and writes a line to the **Activity** tab. If the owner did not make those attempts, someone may be guessing the password, so consider resetting it as well. The locks are kept in the backend's memory, so restarting it also clears them, and the list shows a lock as it stood when the tab was opened: **Refresh** reads it again. The same goes for the password you confirm when changing your password, your email address or deleting your account, or making, regenerating or widening an API key: ten wrong ones in fifteen minutes between them, and each says "Too many wrong passwords, please try again later".
 
 **How long a sign-in lasts.** Tick **Remember me** on the sign-in page to stay signed in between visits. Without it, a sign-in ends after an hour with no activity; with it, after 30 days with no activity. Those are the usual lengths; the person who runs your instance can change them. A campaign page that is open counts as activity, and so does a character sheet with unsaved changes, so neither drops you in the middle of a game. Whichever you choose, **a sign-in lasts at most 30 days**, however much you use it. Your administrator can change both lengths. When the 30 days run out you are taken to the sign-in page, which says "Your sign-in has reached its 30-day limit. Sign in again." Signing in again takes you back to the page you were on.
 
 *GIF pending — Login flow with MFA step.*
 
 **Forgot your password?** If your instance has email configured, use the **Forgot password?** link on the sign-in page; it opens a page headed **Forgot your password?**. Otherwise contact your platform administrator, who can email you a reset link or generate a temporary password from the Admin Panel. On an instance that cannot send email, the page the link opens says "Password reset by email is not available" and offers no form. If the page says "Your request could not be completed, so no email was sent", try again in a few minutes. Only the newest link works: asking for another one cancels the one before, and each link can be used once. Asking again within five minutes sends nothing new, and the link you already have keeps working; if it has not arrived after five minutes, ask again.
+
+**Signing in through your identity provider.** If your administrator has set one up, the sign-in page has a button saying **Sign in with your provider** or words your administrator chose. It takes you to the provider's own sign-in page and back, signed in. Your administrator may have set the sign-in page to go straight to the provider; add `?autoLaunch=0` to its address to see CozyVTT's page anyway. If the provider does not let you in, the sign-in page says why in one sentence, such as "Your sign-in provider is not connected to an account here."; [Your Sign-in Provider](#your-sign-in-provider) explains connecting an account you already have. **Sign Out** in CozyVTT does not sign you out at the provider, so on a shared computer sign out there too, or the next person to press the button signs in as you. For administrators, [Signing In Through an Identity Provider](OPENID_CONNECT.md) explains the setup.
 
 **First time signing in?** An account someone else created for you always ends its first sign-in with you choosing your own password. Until you do, the temporary password you were given won't open anything else — so nobody, including the admin who created the account, keeps a way in.
 
@@ -105,7 +107,25 @@ CozyVTT has two platform-level roles:
 
 Your role badge is visible on your profile page.
 
-**Never signed in (admins).** In the **Users** tab of the Admin Panel, the **Last Login** column shows when each account last signed in. An account whose owner has not signed in yet, such as one you invited or created, shows **Never signed in** there instead. On an instance with email set up, such a row also has an **Invite** button, which emails a fresh invitation link and cancels any link sent before. Running the setup wizard counts as signing in, and so does registering when it signs the person in straight away; an account that had to wait for an administrator's approval counts from its first sign-in. Once the owner has signed in, the button goes away and **Send Reset Link** is the way to help them.
+**Never signed in (admins).** In the **Users** tab of the Admin Panel, the **Last Login** column shows when each account last signed in. An account whose owner has not signed in yet, such as one you invited or created, shows **Never signed in** there instead. On an instance with email set up, such a row also has an **Invite** button, which emails a fresh invitation link and cancels any link sent before. An account your sign-in provider made has no password to set, so its row has no **Invite** button. Running the setup wizard counts as signing in, and so does registering when it signs the person in straight away; an account that had to wait for an administrator's approval counts from its first sign-in. Once the owner has signed in, the button goes away and **Send Reset Link** is the way to help them.
+
+### API keys
+
+An API key lets a script or another tool use CozyVTT as you, such as a dice bot for your group chat that reads your characters, or a tool that sets up maps. API keys are off until an administrator turns on **Allow API Keys** in the Admin Panel's **Settings** tab. Then administrators can make keys, and anyone else can once an administrator has turned **API Keys** on for their account.
+
+**Where to find them.** Open **Profile** (click your avatar at the top right) and look in its **Security** section, under **Two-Factor Authentication**. **API Keys** appears there only while keys are allowed both on the server (**Allow API Keys**) and for your account: always for an administrator, and for anyone else once an administrator has turned on the **API Keys** badge beside their account in **Users**. If an administrator allows them while your Profile page is open, reload the page to see the section.
+
+**New key** asks for your current password, a name, how long it lasts (90 days unless you choose otherwise) and what it may reach: each area at **No access**, **Read** or **Read & write**. **Everything** gives every area at least that level, except **Administration**; an area added in a later version is part of it only when that version's notes say so; the **Administration** areas are given one by one, and only to **Read**: a key cannot change settings, make or delete backups, delete orphaned files or delete accounts. A key never does more than your account can. Outside the **Administration** areas a key acts as your account without the administrator role, even when you are an administrator: it cannot reach other people's accounts or campaigns. It does keep the permissions an administrator has given your account, **Global Assets** and template editing, including ones given after the key was made, so a key on an account allowed to edit shared character sheets can change or delete them.
+
+The key is shown once, when you make it. Copy it then and keep it secret; CozyVTT keeps only a fingerprint of it, so it cannot show it again. If you lose it, **Regenerate** gives the same key a new secret and the old one stops working at once; it asks for your password too. Editing a key asks for your password only to give it more access or a later expiry. **Revoke** ends a key for good. The list shows each key's first characters, when it was last used and when it expires.
+
+A key cannot sign in, join a live table, or change your password, email address or two-factor settings. It cannot delete a campaign or hand it to another GM either; you sign in for those. A key keeps working after you sign out or change your password, so if you think someone else has got into your account, revoke your keys as well.
+
+A key reaches the same routes CozyVTT's own pages use. They are not a public API: they can change in any release, so a tool built on them is unsupported and may need changing after an upgrade. [API changes](api-changes/README.md) lists what each release changes for such tools.
+
+If an administrator takes API keys away from your account, its keys stop working at once, and **API Keys** still lists them so you can revoke them. Making, changing, regenerating and revoking a key each write a line to the activity log, naming the key and its first characters, never the key itself.
+
+**For admins.** In the **Users** tab of the Admin Panel, the **API Keys** badge beside an account gives it keys or takes them away; taking them away stops its keys at once. Giving an account **Global Assets** or template editing gives its existing keys that power too. In the **Settings** tab, **Allow API Keys** turns keys off for everyone, and **API keys on this instance** lists every account's keys, with **Revoke** for each, also while keys are off: if a key leaks, turn keys off, revoke it, then turn them on again. A key can never download a backup. Revoking someone else's key is written to the activity log. Backups keep the keys, so restoring one brings its keys back as they were: a key revoked since works again and one made since is gone. After a restore, look through **API keys on this instance** and revoke any key that should not be working.
 
 ### The activity log (admins)
 
@@ -113,16 +133,17 @@ The **Activity** tab of the Admin Panel, headed **Platform Activity** and reload
 
 - creates, invites, approves or deletes an account;
 - makes someone an administrator, or takes the role away;
-- grants or takes away **Global Assets** or template editing;
+- grants or takes away **Global Assets**, template editing or **API Keys**;
 - changes someone else's email address, display name, avatar or bio (the line says the bio changed and keeps none of its text);
 - resets someone's password or two-factor authentication, or sends them a reset link or an invitation;
 - clears an account's sign-in lock;
 - changes the instance's settings or default theme (only the settings whose value changed are listed, and saving without changing anything writes no line);
 - makes, deletes or restores a backup, or deletes leftover files;
+- imports, updates, restores, enables, disables or removes a game system package (see [Game systems](#game-systems-admins));
 - moves someone else's personal file into a campaign or to **Global** (the line names the file, its owner and where it went);
 - sends a test email from the **Settings** tab.
 
-The instance writes lines of its own too, such as an account locked after too many wrong passwords. Each line of **Recent Admin Actions** shows:
+The instance writes lines of its own too, such as an account locked after too many wrong passwords, a line each time anyone makes, changes, regenerates or revokes a personal API key (see [API keys](#api-keys)), and a warning naming the address when one sends 20 wrong API keys within 15 minutes. Each line of **Recent Admin Actions** shows:
 
 | Column | What it shows |
 |---|---|
@@ -131,7 +152,91 @@ The instance writes lines of its own too, such as an account locked after too ma
 | **By** | The administrator who acted, by display name and email address. **The instance** for a line the instance wrote itself |
 | **Action** | What was done, naming the account it was done to by its email address. Under a change to an account or to the settings, **What changed** opens a list of each value before and after, except a bio, which shows only **Bio: changed**. Lines about the settings written by earlier versions list every setting that was sent, with its new value only |
 
-**What the log keeps, and for how long.** Lines are kept for as long as the instance exists: nothing removes them, and there is no control to clear them. A line names the account it was about by its email address, and deleting that account leaves the line as it is. **By** is looked up each time the tab opens, so if the administrator's own account is deleted later, their lines stay and **By** shows **Deleted account**. **What a line stores about an account change:** the email address, display name and avatar address before and after, and whether Global Assets and template editing were granted or taken away. For a bio it stores only that the bio changed: none of the old or new text is kept, so nothing a person wrote about themselves stays in the log. Lines written by earlier versions of CozyVTT still hold the bio text they stored; they are not rewritten. The log is part of every backup.
+**What the log keeps, and for how long.** Lines are kept for as long as the instance exists: nothing removes them, and there is no control to clear them. A line names the account it was about by its email address, and deleting that account leaves the line as it is. **By** is looked up each time the tab opens, so if the administrator's own account is deleted later, their lines stay and **By** shows **Deleted account**. **What a line stores about an account change:** the email address, display name and avatar address before and after, and whether Global Assets, template editing and API Keys were granted or taken away. For a bio it stores only that the bio changed: none of the old or new text is kept, so nothing a person wrote about themselves stays in the log. Lines written by earlier versions of CozyVTT still hold the bio text they stored; they are not rewritten. The log is part of every backup.
+
+### Game systems (admins)
+
+The **Game Systems** tab of the Admin Panel lists every game system on the instance, and installs more from *game system packages*: files that each describe a game system's character sheet, its starting sheets and its rolls. CozyVTT ships no packages. How to write one is in [Game System Packages](GAME_SYSTEM_PACKAGES.md), which the tab links to as **How to write a game system package**. To try the tab out, the project's `Examples/` folder has an example package, a character on it and a newer version of it; [Try it](GAME_SYSTEM_PACKAGES.md#try-it) walks through them. You are responsible for having the right to use a package you install.
+
+**The list.** The three game systems CozyVTT comes with come first, marked **Part of CozyVTT**. They have no buttons: they cannot be changed or removed. Each installed package follows, with its **Id** (small text you can select, to quote in a report or an issue), its **Version**, **Authors** and **Licence**, whether it is **Enabled** or **Disabled**, and how many **Campaigns**, **Characters**, **Templates** and **Creatures** are on it. **Refresh** reads the list again.
+
+**Importing a package.**
+
+1. Under **Import a game system**, click **Choose File** and pick the package's `.json` file, or a campaign archive (`.cozyvtt`) exported from a campaign on the game system, which carries a copy of its package. Its name appears beside the buttons.
+2. Click **Preview**. For a campaign archive, the archive is sent to the server first, which takes the package out of it and reads nothing else of it; an archive can be up to 500 MB, so this can take a while on a slow connection. The server reads the package and installs nothing. If it can read it, you see the package's name, id, version, authors, licence and description, its starting sheets, and its blank sheet as it will look to players, with the parts for the GM shown too. If it cannot, you see "CozyVTT cannot read this file as a game system package:" and each problem it found (at most 50), as the place in the file and what is wrong there: the section and part by their titles and ids, such as "Makings (makings) › Grit (grit) › default", with the path under it, or for a file that is not JSON the line and column of its first mistake ([Reading a refusal](GAME_SYSTEM_PACKAGES.md#reading-a-refusal) explains both). Fix the file, then choose it again and preview it.
+3. Click **Import**. The package joins the list, enabled. GMs can choose it for a new campaign straight away, and players can make characters on it.
+
+**Import** sends the package as it was when you clicked **Preview**. If you edit the file afterwards, choose it again. If a game system with the file's id is installed already, the preview says so and offers no **Import**: use **Update** on that package's row. A file larger than 1 MB is not read in full: the server answers it with the problem "The file is larger than 1 MB, the most a package can be."
+
+**A GM's campaign archive.** A campaign on a game system package can be imported only where that package is installed and enabled. A GM who imports one here without it sees *This campaign is for the game system package "harbour-tales", version 1.0.0, which is not installed on this server or is disabled, so nothing was imported. An administrator can install it from this archive in the Admin Panel's Game Systems tab, or enable it there.*, and nothing is imported. The **Import Campaign** window warns them as soon as they choose the archive, above the campaign's name, with *Importing will be refused: this campaign is for the game system package "harbour-tales", version 1.0.0, which is not installed on this server or is disabled.* and the same sentence about the administrator, and they can still press **Import Campaign**. Choose their archive under **Import a game system** as above, or **Enable** the package if it is disabled; the GM can then import the archive again. An archive from another version of a package you have installed imports on your version: see [Campaigns on an installed game system](GM_GUIDE.md#campaigns-on-an-installed-game-system) in the GM Guide. A GM's import never installs or changes a package.
+
+**Disable and Enable.** **Disable** stops a package being offered for anything new: a new campaign, a new character outside a campaign, or a new character template. Everything already on it works as before: its campaigns, characters and templates open and save as usual, and a new character can still be made in a campaign that is on it. **Enable** offers it again.
+
+**Updating a package.** A new version of a package keeps its id and has a higher version number.
+
+1. Click **Update** on the package's row, then **Choose File** and pick the new version's `.json` file, or a campaign archive carrying it.
+2. Click **Preview**. You see the new version as for an import, and under "Installed: version 1.0.0. This file: version 1.1.0." what it changes for the sheets already stored, one line for each part, by the label the sheet shows and in plain words, with what happens to the values players and GMs have written there: "Motto becomes a long text; what players wrote stays.", "Luck now takes whole numbers from 0 to 20; values outside that or with a fraction move to Values no longer on the sheet.", "The row Haggle is removed from Trades; what characters hold in it moves to Values no longer on the sheet." Parts taken away or changed come first, then parts that are now for the GM alone or shown to players, then parts added. A row added to a table and a new condition are not listed, as they change nothing stored. Where two parts share a label, the line says which group each is in. Changes to labels and to the order of things are not listed, as they change nothing stored. Below that, how many characters and character templates have values moved or brought back, such as "On 3 characters and 1 character template, values move to Values no longer on the sheet." Where the new version changes what a creature holds, its lines come under **On creatures**, say that what does not fit is written into their notes, and are followed by how many creatures, token templates and tokens use the package's stat blocks and on how many values go into their notes, such as "2 creatures and 5 tokens use this game system's stat blocks."
+3. Read the notice above **Update**: an update changes what characters and creatures hold, and it cannot be undone except by restoring a backup. Make one first in the Backups tab; **Open Backups** goes there (the file you chose is not kept, so choose it again afterwards).
+4. Click **Update**. You should see "Game system updated" with the same list, and the row shows the new version.
+
+If the file is of another game system, the preview says "This file is a different game system", names both ids, and offers no **Update**. A file that is the package already installed changes nothing.
+
+| What the new version does | What happens |
+|---|---|
+| Takes away or changes a part that characters' and character templates' sheets hold values in | The update goes through. Each value the new version has no place for moves to **Values no longer on the sheet** at the foot of that character's or template's sheet, with a line at the top of the sheet that links to it ([The sheet of an installed game system](PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system)), and its field starts empty; every other value stays as it was. A value comes back if a later version gives its part back and the field is still empty. [A new version of a package](GAME_SYSTEM_PACKAGES.md#a-new-version-of-a-package) lists each kind of change |
+| Lets everyone read a part that only the GM reads now | The update goes through. Each value a character holds in that part moves to **Values no longer on the sheet** as one only the GM sees, since a GM may have written there, and the part starts empty for everyone; the value never comes back into it by itself. The preview says so on that part's line |
+| Makes a part the GM's alone | The update goes through, and the part keeps its values: from then on only the GM sees them |
+| Takes away or changes a part a creature holds values in, while creatures in a Creature Library, token templates or tokens on a map, in any campaign, have the package's stat blocks | The update goes through. On each of them, the values the new version takes stay; each value it has no place for is written into the creature's notes, under a line naming both versions and the day, under the name the old version gave it, and past the notes into further traits ("Values (part 2)" and on), and its field starts empty. A GM editing one of them at that moment has their change refused and the creature read again, with what they typed listed to copy back. The preview shows them under **On creatures**. [A new version of a package with creatures](GAME_SYSTEM_PACKAGES.md#a-new-version-of-a-package-with-creatures) lists each kind of change |
+| Anything else: labels, the order of things, formulas, rolls, new parts | The update goes through and no stored value changes |
+
+**Restoring the previous version.** Once a package has been updated, its row has **Restore version** followed by the version the last update replaced, such as **Restore version 1.0.0**.
+
+1. Click **Restore version 1.0.0**. The server works out what putting that version back would change, as for an update, and installs nothing: you see the parts it adds, takes away and changes, how many characters and character templates have values brought back from **Values no longer on the sheet** (or moved there), and whether the server would refuse it, with the same rules as an update: going back to a version where a part the GM alone reads now was open moves its values there too, as the GM's.
+2. Read the notice above **Restore**: a restore changes what characters and creatures hold, and it cannot be undone except by restoring a backup. **Open Backups** goes to the Backups tab to make one.
+3. Click **Restore**. You should see "Game system restored", and the row's version goes back to 1.0.0.
+
+A restore is an update back to that version: values that left the sheets in the update come back into their fields where they are still empty. Values the update wrote into creatures' notes do not: a creature's parts come back empty, its notes keep the values, and a GM copies back the ones they want. The restore's preview says so. The version you restored from becomes the one the row offers, so pressing **Restore version** again goes forward again. Only the version the last update replaced is kept, so you can go back one step at a time.
+
+**A package the server cannot read.** A package installed by a later version of CozyVTT, after going back to an earlier one, or changed in the database by hand, may be one this version cannot read. The server log then says "An installed game system could not be loaded" when it starts, and the package's characters and templates show nothing to anyone but their GM until you update or remove it. Both work: an update's preview says the file cannot be compared with what is installed, and each value the new version has no place for moves to **Values no longer on the sheet** under the name the sheet stores it by, or, on a creature, token template or token, into its notes under that name. Unless the installed package plainly shows a value's part was open to everyone, the value is treated as the GM's: it moves there as one only the GM sees, even where the new version has a field for it that everyone reads. A removal's window says how it converts (below).
+
+**Removing a package.** **Remove** first asks the server what is on the package. To stop a package being chosen without removing it, disable it instead.
+
+- **Nothing on it:** **Remove** asks once, then deletes the package from the server. Its file can be imported again later.
+- **Something on it:** nothing is deleted. Everything on the package is converted to what CozyVTT keeps without a game system, in one step that either finishes or changes nothing: its campaigns go on with no game system, its characters and character templates become Flexible sheets holding every value, and its creatures, token templates and tokens keep their values in their notes. What a sheet kept for the GM alone goes to a note of the GM of the character's campaign, which only that GM reads; on a character in no campaign, or on a template, there is no GM to keep it, and it is deleted. A sheet holding more than a Flexible sheet can first has its choices written by their short ids, with each label once in a section called **Choices**. Only if it still does not fit does it keep what fits, the rest going to another note of the campaign's GM, or, for a character in no campaign or a template, onto further sheets named after it ("(rest of the sheet, part 2)" and on) for its owner or author. Further templates are seen by everyone in the template list. Nothing is cut. [When a package is removed](GAME_SYSTEM_PACKAGES.md#when-a-package-is-removed) says what each part of a sheet becomes, and [A game system your administrator removed](GM_GUIDE.md#a-game-system-your-administrator-removed) what GMs see.
+
+To remove a package something is on:
+
+1. Click **Remove** on its row. A window opens saying what happens to each kind of thing on the package: campaigns, characters, character templates, creatures, token templates and tokens, how many values only the GM can read go into GM notes and how many are deleted, and how many creatures hold more than their notes and traits can (so this line is almost never shown). A kind there is none of is left out, so the window lists only what is on this package. Where a character or template holds more than a Flexible sheet can, a line says how many, and where the rest of each goes; further lines say how many personal notes the removal writes for GMs, and how many further characters and templates it makes. Where the package cannot be read, the window says so: each value is then kept under the name the sheet stores it by, and every value of a character in a campaign goes to a note of the campaign's GM, since which were the GM's alone cannot be told. On a character in no campaign or a template, a value whose part the installed package does not plainly show as open is deleted, as values only the GM can read are there, and counted with them. The window also says that importing the package again later does not turn the Flexible sheets back into the game system's sheets, or give the campaigns and creatures their game system back.
+2. Download a backup first: the window says so, and **Open Backups** takes you to the Admin Panel's **Backups** tab, where **Create Backup** makes one to download (see [Database Backups](DEPLOYMENT.md#via-the-admin-panel)). A removal cannot be undone, and a backup is the only way back. Restoring a backup takes the whole server back to when the backup was made, so anything done on it since is lost too.
+3. Back on **Game Systems**, click **Remove** again, and type the package's id, as the window shows it, in the box. **Remove** in the window is offered only once the id matches, and a line beside it says so while it is off.
+4. Click **Remove**. You should see "Game system removed, and what was on it converted", and the package leaves the list. Tables open on its campaigns follow at once.
+
+No single sheet holds a removal back.
+
+**Messages you may see.** Each one is the server's, and in every case nothing was changed:
+
+| Message | What it means |
+|---|---|
+| *Another game system package of yours is still being read. Try again when it has finished.* | You sent a file while another of yours was still being read. Wait a moment and try again |
+| *The file is larger than 1 MB, the most a package can be.* (a problem with the whole file) | A package is at most 1 MB |
+| *This campaign archive carries no game system package. Only an archive exported from a campaign on an installed game system package has one.* | The archive is of a campaign on one of the game systems CozyVTT comes with, or on none, or was exported by a version of CozyVTT that did not put the package in. Ask for the package's own file |
+| *The game system package in this archive is larger than 1 MB, the most a package can be.* | The archive's copy of the package is larger than any package may be, so it was not read. It may be damaged, or not a CozyVTT export |
+| *A game system with this id is already installed. Update it instead.* | It was installed after your preview. Use **Update** on the package's row, which the list now shows |
+| *This file is a different game system: its id is not the one being updated. Nothing was changed.* | A file of another package was sent to be the update. The tab's preview says so first and offers no **Update**, so you meet this only from a script |
+| *This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.* | A sheet keeps at most 1 MB of values no longer on the sheet, and this update would take some past it. It happens only after many versions that each took large texts from the sheets. Under the message, and in the preview, are how many characters and character templates hold it back and up to 20 of them: each one's kind, name and id, and a character's owner by display name and email address. Keep the parts in the new version that those sheets would lose, or ask the owners of the characters listed, or their GMs, and whoever edits the templates listed, to discard values they no longer need with **Discard** under **Values no longer on the sheet**, which makes room |
+| *Bringing the characters, character templates and creatures on this game system to this version took longer than the server allows. Nothing was changed.* | The server has 40 seconds to bring every sheet and creature on the package to the new version, enough for about 30,000 characters and character templates on an ordinary machine; 5,000 tokens take under a second. It ran out of time, and nothing was changed. Under the message are the accounts holding the most on the package, up to 10, each with how many characters and templates and how much they take. Ask them to trim or delete what they no longer need, or delete an account in **Users**, then try again. Trying again when fewer people are playing helps only when the server was busy |
+| *This is the package already installed. Nothing was changed.* | The file under **Update** is the one installed |
+| *This game system has no earlier version to restore. Nothing was changed.* | The package has not been updated since it was imported. You meet this only from a script: the row offers no **Restore version** then |
+| *The earlier version kept for this game system cannot be read, so it cannot be restored. Nothing was changed.* | The version the last update replaced was written for a version of CozyVTT whose package format this one does not read. Update with its file instead |
+| *Something on this game system is being saved right now. Nothing was changed. Try again in a moment.* | Something on the package was being saved, or the server had no time for the change. An update, a restore or a removal also says this when a sheet or map it needs stayed in use by someone else for more than 5 seconds. Try again in a moment |
+| *This game system is in use. Nothing was removed. To convert everything on it and remove it, send its id as confirmId.* | Something was put on the package after you clicked **Remove** on a package nothing was on. Under the message is what is on it now; click **Remove** again |
+| *Working out what this would change for the characters, character templates and creatures on this game system took longer than the server allows. Nothing was changed.* | The preview of an update or a restore goes through every sheet and creature on the package, and has 40 seconds for it, as the update itself has. The update would run out of time too; see the next message, and the list of accounts below it |
+| *Counting what is on this game system took longer than the server allows.* | **Remove** could not count what is on the package in time. Under the message are the accounts holding the most on it, as for an update. Try again when the server is less busy, or once they have trimmed what they hold |
+| *The id given to confirm the removal is not this game system's id. Nothing was removed.* | The id sent to confirm was not the package's. The window offers **Remove** only once the id matches, so you meet this only from a script |
+| *Converting what is on this game system took longer than the server allows. Nothing was changed.* | The conversion is given 40 seconds. Under the message are the accounts holding the most on the package, as for an update. Try again when the server is less busy, or once they have trimmed what they hold |
+| *Failed to remove the game system. Nothing was changed.* | Something went wrong on the server; its log says what. The removal is one step, so nothing on the package was converted |
+
+Each import, update, restore, enable, disable and removal is written to the [activity log](#the-activity-log-admins).
 
 ### Campaign Roles
 
@@ -153,19 +258,21 @@ After logging in, the **Dashboard** is your home base. From here you can see eve
 
 ### What's on the Dashboard
 
-**Quick Stats** — A summary row showing how many campaigns you're running, how many you're playing in, and how many are currently active.
+The page lists, from the top, what you are most likely to come for.
 
-**Pending Invitations** — If a GM has invited you to a campaign, a banner appears here. You can accept (and choose which of your characters to bring) or decline.
+**Pending Invitations** — If a GM has invited you to a campaign, a banner appears first, above everything else on the page. You can accept (and choose which of your characters to bring) or decline.
 
 *Screenshot pending — Pending invitation banner.*
 
-**Your Campaigns** — A grid of campaign cards. Each card shows the campaign name, description, your role, and the current session status. Click any campaign card to jump right in.
+**Your Campaigns** — A grid of campaign cards, next. Each card shows the campaign name, description, your role, and the current session status. Click any campaign card to jump right in.
 
 *Screenshot pending — Campaign card grid with status indicators.*
 
+**Your Characters**, **Asset Library**, **Documents** and **Character Templates** — each section has a button that takes you to that page in one click. They come after your invitations and campaigns, so on a phone you do not scroll past them to reach a campaign.
+
 **Notes From Campaigns You Have Left** — Shown only if you left a campaign, or a GM removed you from one, in which you kept personal notes or saved rolls. **Open** beside a campaign shows each note and your saved rolls, and **Download** in the window it opens saves them all as one Markdown file. They cannot be changed here. If the campaign is deleted, they are deleted with it.
 
-**Your Characters**, **Asset Library**, **Documents** and **Character Templates** — each section has a button that takes you to that page in one click.
+**Quick Stats** — A summary row at the foot of the page showing how many campaigns you're running, how many you're playing in, and how many are currently active.
 
 ### Creating a New Campaign
 
@@ -328,7 +435,7 @@ Each token has:
 - **Size** — How many grid squares the token occupies (default 1×1)
 - **Display Mode** — **Pog** (circular), **Top-Down** (overhead art), or **Full-Art** (full rectangular image)
 - **Disposition** — Hostile (red), Friendly (teal), or Neutral (amber) — affects a creature's placeholder color and ring
-- **Conditions** — Two-letter amber badges above the token for status effects (**PO**isoned, **ST**unned, and so on). Hover any token, or tap it on a touch screen, to read its conditions in full
+- **Conditions** — Two-letter amber badges above the token for status effects (**PO**isoned, **ST**unned, and so on; a game system your administrator installed gives codes of its own, up to four characters). Hover any token, or tap it on a touch screen, to read its conditions in full
 - **Layer** — The material plane or the spirit layer; a spirit-layer token is seen only by players in the spirit realm
 - **Darkvision** — How far it sees without light, in grid squares
 - **Hidden** or **Obscured** — Hidden tokens are not sent to players at all; an obscured one shows only as a grey shape with a question mark
@@ -362,9 +469,23 @@ From here you can:
 
 One account can have up to 1,000 characters, copies included. Past that, creating, copying or importing another says so; deleting one you no longer need makes room. A copy's name is the original's with " (Copy)" added, shortened if needed so the whole name stays within 200 characters.
 
+**Character files of an installed game system.** The file of a character on a game system your administrator installed also names that game system's package: its id, and the version and copy installed on your server. Importing it works like this:
+
+| The server you import on | What happens |
+|---|---|
+| Has the same version and copy of the package | The character is imported as usual. |
+| Has another version, or another copy of the same version | The preview says so in a line above the character, such as *This file was exported with version 1.0.0 of its game system, and this server has version 1.1.0.* You can still import it. Every value this server's version has no place for (a field it took away, a number outside what a field now takes, a choice it no longer offers, a table's row or column it took away) is kept under **Values no longer on the sheet** at the foot of the new sheet, under its field's name (or its id where this version has no such field) and the version the file names, and the window says how many before it closes. Nothing is left out and nothing stops the import. A value of a part kept for the GM is kept there only when the campaign's GM imports the character into that campaign, and never on a template. |
+| Does not have the package, or has it disabled | Nothing is imported. The message names the package's id and the file's version, such as *This character is for the game system package "harbour-tales", version 1.2.0, which is not installed on this server or is disabled.* Ask your administrator to install or enable it, then import the file again. |
+
+A file you wrote yourself may name the package's id alone; it is imported if the server has that package installed and enabled. When you choose any file of an installed game system, the window first asks the server which game systems it has; if that fails, it says *Could not check this server's game systems. Try again.* and imports nothing. Files of the three game systems CozyVTT comes with, and of a character with no system, are written and read as before.
+
 ### Creating a Character
 
 Click **Create Character** to open the character creation dialog. Choose your **Game System** first — this determines which character sheet you'll fill out.
+
+The game systems are the three CozyVTT comes with, then any your administrator installed and enabled, by name. Choosing a **Campaign** in the dialog sets the game system to the campaign's. A game system's starting sheets are offered under **Character Template**, the blank sheet first; an installed game system's are listed once they have loaded, and if they cannot be loaded the dialog says so and creates nothing. See [Step 1: Start a New Character](PLAYER_GUIDE.md#step-1-start-a-new-character).
+
+If an administrator updated the game system while the character was being made, nothing is saved and the dialog shows "This game system was updated while your change was being saved. Nothing was saved. Try again." Press **Create Character** again. The same message can answer **Copy/Duplicate**, **Use** on a template, and publishing a template.
 
 *Screenshot pending — New character dialog with game system selector.*
 
@@ -376,15 +497,17 @@ The Character Editor is where you fill in every detail about your character — 
 
 *Screenshot pending — Character editor with 5E sheet open.*
 
+An ability score on a 5E or Fantasy d20 sheet goes from 1 to 30. Leaving its box puts a score outside that back within it, and the 5E editor says so under the box as you type.
+
 Click **Save** to save your progress. A timestamp in the header shows when your character was last saved. If you try to leave with changes you haven't saved, you'll be asked to confirm first — that covers the back arrow and closing or reloading the browser tab. After a save, leaving is silent. Anything you type while a save is still going through stays in the editor, which then stays open with it, counted as unsaved, until you press **Save** again.
 
-**If a save is refused because a box is too long or a list has too many entries**, a message starting "Not saved." names the first five boxes at fault and what is wrong with each, such as `backstory: Can be at most 100,000 characters`, and says how many more there are. Nothing you typed is lost; the editor stays open. Shorten or remove what the message names, then press **Save** again. A sheet saved before a limit existed still opens as it was; the limit is checked the next time you save. This works the same in the editor that opens over a character sheet on the Characters page or at the table.
+**If a save is refused because a box is too long, a list has too many entries or a number is out of range**, a message starting "Not saved." names the first five boxes at fault and what is wrong with each, such as `Backstory: Can be at most 100,000 characters` or `Strength modifier: Can be at most 10`, and says how many more there are. Nothing you typed is lost; the editor stays open. Shorten or remove what the message names, then press **Save** again. A sheet saved before a limit existed still opens as it was; the limit is checked the next time you save. This works the same in the editor that opens over a character sheet on the Characters page or at the table.
 
 **The 5E editor checks a sheet before saving it.** If **Race** or **Class** is empty, maximum hit points or **Armor Class** is below 1, an attack, item or spell you typed in has no name, a hit die has no class, or the spell save DC or passive Perception would be below 1, nothing is saved. A red box above the sheet lists what to fix, the editor opens the tab the first one is on, and a note under each box says what is wrong; it goes as soon as you change that box. The boxes also stop at what a sheet stores when you leave them: **Armor Class** and maximum hit points at 1, a custom skill's **Other** at -30 to +30, and the **Other bonus** of the spell save DC and of passive Perception where either would reach 1; the text boxes stop at the length a sheet stores. An attack holds at most 20 properties. A sheet stored with more than 20 spell slots of a level, or an initiative, passive Perception or spellcasting bonus outside -30 to +30, opens with that number brought within range and a note above the sheet naming each one, such as "level 3 spell slots (24 to 20)"; saving keeps the new values.
 
 **The Fantasy d20 and Horror d100 editors check names before saving.** If a Fantasy d20 sheet's ancestry, heritage or class is empty, or a strike, lore, spell, ritual, item or feat has no name, or a Horror d100 sheet's profession or era is empty, one of its seven characteristics has no number, or a weapon or a piece of armor has no name, nothing is saved. A red box above the sheet lists what to fill in, and the editor opens the tab the first one is on.
 
-**If the character changed while you were editing it**, for example your GM took hit points at the table or you saved it from another window, your save is refused so that it cannot put the old values back. Nothing you typed is lost. The editor stays open and a box headed **This character has changed** lists your changes, already put onto the newest version of the character. Press **Save my changes** to save them, or **Keep editing** to go back to the editor without saving anything. If you changed something that was also changed in the newer version, it is listed under **Changed in both places** with both values; pick the one to keep for each, and **Save my changes** becomes available. This works the same in the editor that opens over a character sheet on the Characters page or at the table.
+**If the character changed while you were editing it**, for example your GM took hit points at the table or you saved it from another window, your save is refused so that it cannot put the old values back. Nothing you typed is lost. The editor stays open and a box headed **This character has changed** lists your changes, already put onto the newest version of the character. Press **Save my changes** to save them, or **Keep editing** to go back to the editor without saving anything. If you changed something that was also changed in the newer version, it is listed under **Changed in both places** with both values; pick the one to keep for each, and **Save my changes** becomes available. On the sheet of an installed game system that your administrator updated meanwhile, the box appears even if nothing else changed and says the game system was updated, and a value you typed into a field the new version took away is listed under **No longer on the sheet**, in full, and is not saved: copy it if you want to keep it. The page then loads the new version, on the Characters page as at the table, so your next save goes through. If your administrator removed the game system meanwhile, which turns its characters into Flexible sheets, a box headed **This sheet's game system has changed** says so and nothing is saved: copy anything you want to keep, then close the editor and open the character again. This works the same in the editor that opens over a character sheet on the Characters page or at the table.
 
 **Lists on a sheet stop at 500 entries.** On a 5E, Fantasy d20 or Horror d100 sheet that covers inventory or possessions, attacks, strikes or weapons, spells, cantrips, features, feats and the other lists, and the boxes that take a list, such as languages, senses and possessions; the traits of one Fantasy d20 strike stop at 50, a 5E sheet's **Your Own Skills** at 30, and the **Other Damage Rolls** of one 5E attack at 10, while a Horror d100 sheet's Firearm specialties run to 503 and its **Own Skills** to 504, so that a character converted from before 1.7.0 keeps every one it had. At 500 the **+ Add** button is greyed out and a note under it says the list is full; remove an entry to add another. The Cantrips box and the boxes that take a list stop taking entries at the limit. On a Fantasy d20 sheet an item bonus is from -30 to +30 and a spell rank has at most 20 slots, no more of them used than there are; the boxes correct a number outside that when you leave them, and lowering a rank's total brings its used count down with it. A sheet saved with more entries opens with all of them, and cannot be saved until the list is shortened; the message after **Save** names the list.
 
@@ -396,24 +519,24 @@ You can also click **Export** in the editor header at any time to download a JSO
 
 A template is a starter sheet somebody has already filled in and shared. If you're new to a system — or your GM has prepared something for you — starting from one saves you a blank page.
 
-Open **Character Templates** from the dashboard. Every template on the instance is listed; filter by game system, search by name, or tick **Only mine** to see just your own.
+Open **Character Templates** from the dashboard. Every template on the instance is listed; filter by game system (the three CozyVTT comes with, any your administrator installed and enabled, and Flexible), search by name, or tick **Only mine** to see just your own.
 
 **Using one.** Click **Use** on any template. That creates a character that belongs entirely to you — you can rename it and change anything you like, and the original template is untouched. Whoever published it has no control over your character.
 
 **Publishing one.** There are four ways:
 
-- **New Template** on the templates page, which starts from a blank sheet for the system you pick
-- **Save as Template** in the character editor, which publishes the sheet you're looking at. The character's picture goes with it only if it is a global asset; a picture you uploaded yourself is left out, and a message says so (see the note on template images below)
+- **New Template** on the templates page, which starts from a blank sheet for the system you pick. A game system your administrator installed is offered while it is enabled
+- **Save as Template** in the character editor, which publishes the sheet you're looking at. The character's picture goes with it only if it is a global asset; a picture you uploaded yourself is left out, and a message says so (see the note on template images below). A sheet of a game system your administrator has disabled cannot be saved as a template: the window says so and **Publish Template** stays greyed out
 - while creating a character, if you want to keep the character and share it at the same time
 - **Import** on the templates page, which publishes a character JSON file as a template
 
-Templates you publish are visible to everyone on your instance, so a template never keeps the player's name, and a Horror d100 character's GM's Notes are left out. You can edit or delete your own at any time while you have an account; if you delete your account, they stay in the library for everyone, no longer linked to you. One account can publish up to 500 templates; past that, publishing another says so, and deleting one you no longer need makes room.
+Templates you publish are visible to everyone on your instance, so a template never keeps the player's name, and a Horror d100 character's GM's Notes, like the GM-only parts of an installed game system's sheet, are left out. You can edit or delete your own at any time while you have an account; if you delete your account, they stay in the library for everyone, no longer linked to you. One account can publish up to 500 templates; past that, publishing another says so, and deleting one you no longer need makes room.
 
 **Editing one.** The pencil on one of your templates opens **Edit Template**, with the name and description at the top and the sheet below. **Save Details** saves the name and description and closes the dialog; the sheet's own **Save** saves the sheet, and the dialog stays open showing it. If the sheet has changes you haven't saved, closing the dialog asks first, and **Save Details** keeps it open so you can save them. The template's sheet has no token picture box, because a template's picture has to be a global asset (see the note below).
 
-If someone else saved the template while you had it open, such as a template editor tidying it, your save is refused so that it cannot put the older version back. For the sheet, a box headed **This template has changed** lists your changes, already put onto the newest version, and works as it does for a character (see [The Character Editor](#the-character-editor)): **Save my changes** saves them, **Keep editing** goes back without saving. For **Save Details**, if the other person changed the name or description too, a message under the name says what it is now called, and pressing **Save Details** again saves yours in its place; otherwise yours is saved straight away.
+If someone else saved the template while you had it open, such as a template editor tidying it, your save is refused so that it cannot put the older version back. For the sheet, a box headed **This template has changed** lists your changes, already put onto the newest version, and works as it does for a character (see [The Character Editor](#the-character-editor)): **Save my changes** saves them, **Keep editing** goes back without saving. The same goes for a template's game system updated or removed while you had it open. For **Save Details**, if the other person changed the name or description too, a message under the name says what it is now called, and pressing **Save Details** again saves yours in its place; otherwise yours is saved straight away.
 
-**Importing from another instance.** The **Import** button accepts any character JSON — one you exported from this instance, one you wrote yourself, or one exported from a *different* CozyVTT server. That last case is the useful one: export a character from wherever you built it, bring the file to a new instance, and publish it there for that group to copy. Character exports and templates hold the same thing — a sheet plus a game system — so no conversion is involved. You'll see a preview before anything is published, and you can set the name and description at that point. A file made for a game system this instance doesn't have is refused when you choose it, with the message "This character is for a game system this CozyVTT does not have."
+**Importing from another instance.** The **Import** button accepts any character JSON — one you exported from this instance, one you wrote yourself, or one exported from a *different* CozyVTT server. That last case is the useful one: export a character from wherever you built it, bring the file to a new instance, and publish it there for that group to copy. Character exports and templates hold the same thing — a sheet plus a game system — so no conversion is involved. You'll see a preview before anything is published, and you can set the name and description at that point. A file made for a game system this instance doesn't have is refused when you choose it, with the message "This character is for a game system this CozyVTT does not have." A file naming a game system package is read as on the Characters page (see [Character files of an installed game system](#your-character-library)): if this server does not have that package installed and enabled, it is refused with the message naming the package, such as *This character is for the game system package "harbour-tales", which is not installed on this server or is disabled.*, and nothing is published.
 
 > **A note on template images.** A template's picture has to be a **global** asset, because everyone who can see the template needs to be able to load it — a personal asset would show as broken for everyone but you. If you don't have permission to upload global assets, pick an existing global one or leave the image blank.
 
@@ -499,9 +622,15 @@ Running a homebrew game or a system that doesn't have a dedicated sheet? The **F
 
 A Flexible sheet can hold up to 100 sections. A stats section holds up to 200 stats, a list or a table up to 1,000 rows, a table up to 50 columns, and a text section up to 100,000 characters.
 
-To put the sections, or the entries of a list, in another order, drag them up or down. With a mouse you can take hold of one anywhere but in a text box; on a phone or a tablet, take hold of the grip, the six dots at its left, so that a swipe anywhere else scrolls the sheet.
+To put the sections, or the entries of a list, in another order, drag them up or down. With a mouse you can take hold of one anywhere but in a text box; on a phone or a tablet, take hold of the grip, the six dots at its left, so that a swipe anywhere else scrolls the sheet. An entry of a list also has **Move up** and **Move down** buttons, which a keyboard reaches.
 
 *Screenshot pending — Flexible character sheet.*
+
+#### A game system your administrator installed
+
+Your administrator can install game systems beyond the three above, from *game system packages*. A character of one has a sheet laid out by its game system, with its own sections, worked-out numbers and dice buttons: [The sheet of an installed game system](PLAYER_GUIDE.md#the-sheet-of-an-installed-game-system) in the Player Guide describes it, and **Values no longer on the sheet** at its foot. The line at the foot of the sheet names the game system, its version and its licence.
+
+If your administrator removes the game system, your character becomes a Flexible sheet holding every value it held: numbers as stats, text as text, its lists and its tables. Worked-out numbers and dice buttons go, since they came from the game system, and what the sheet kept for the GM goes to the notes of the GM of the character's campaign (it is deleted for a character in no campaign). See [When a package is removed](GAME_SYSTEM_PACKAGES.md#when-a-package-is-removed).
 
 #### Unsupported system
 
@@ -514,6 +643,13 @@ CozyVTT once held the start of a sheet for a fourth game system. It never offere
 Importing a campaign archive that names that system makes a campaign with no system and says so in the import window. A character file that names it is imported the same way: the window says *This file's game system is no longer supported, so the character is imported with none, as a Flexible sheet.*, and what the file held is stored with the character.
 
 **Unsupported system** is what the app shows wherever it names a game system it does not know. The sheet of such a character opens as a Flexible sheet that you can read but not change, under the line *This character was made for a game system CozyVTT no longer supports. Its data is kept; you can export or delete it.* A template's opens the same way, under the line *This template was made for a game system CozyVTT no longer supports. Its data is kept; you can delete it.* Since 1.7.0 the server neither stores nor sends such a system, so you should meet neither unless a page was left open across an upgrade; reload it.
+
+A character or template of a game system your administrator installed opens the same way, read-only, when its sheet cannot be drawn:
+
+| The line over the sheet | What it means |
+|---|---|
+| *This character was made for a game system that is not installed on this server, or that the server could not load. Its data is kept; you can export or delete it.* (for a template: *...; you can delete it.*) | The server has no such game system to send, or could not read the one it has. Ask your administrator. |
+| *The sheet of this character's game system, (its name), could not be loaded, so its data is shown as stored and cannot be changed here. Nothing has been changed.* The name is left out where your browser does not have it, such as for a game system your administrator has disabled. | Your browser did not get the game system, or could not read it. Press **Try again**, or reload the page later. |
 
 ---
 
@@ -677,12 +813,12 @@ The chat holds the newest 400 messages. While you are at the newest message, the
 A whisper is a message that only you and one other member of the campaign can see.
 
 1. In the **To** list above the message box, choose the person. The GM has a group of their own at the top, **GM** (or **GM, not in session**). The other members in the session right now come next, under **In session**, and the rest under **Not in session**.
-   You should see "Only you and Mara can see this." under the box (with their name in place of Mara's). When the person is the GM, the GM's shield shows beside it.
+   You should see "Only you and Mara can see this." under the box (with their name in place of Mara's). When the person is the GM, the GM's shield shows beside it. The whole message area is tinted for as long as a whisper is chosen, so you can tell it from a message to the table.
 2. Type your message and press **Enter**.
    It appears in the chat with a lock, **Whisper to Mara** and its own colour. Mara sees it with a lock and **Whisper from** your name.
-3. To talk to the whole table again, choose **Everyone** in the **To** list. The list keeps the person you chose until you change it.
+3. Once the whisper is sent, the **To** list goes back to **Everyone**, so the next message is for the whole table. To go on whispering to the same person, choose them again, or start the message with `/w` and their name (below).
 
-To whisper a single message without changing the list, start it with `/w` (or `/whisper`) and the person's name, such as `/w Mara Meet me by the well`. A name with a space in it works as you would type it (`/w Mara Lee Over here`), and the start of a name is enough when it fits only one person. When one member's name is another's with a word added, such as Mara and Mara Lee, either name fits both of them, so nobody can choose a name that catches whispers meant for someone else. As you type, the line under the box names who the message will reach, whatever the **To** list says, so check it before you press **Enter**. If the name fits more than one person, or nobody, the line says so, and the message is not sent; choose the person in the **To** list instead.
+To whisper a single message without using the list, start it with `/w` (or `/whisper`) and the person's name, such as `/w Mara Meet me by the well`. A name with a space in it works as you would type it (`/w Mara Lee Over here`), and the start of a name is enough when it fits only one person. When one member's name is another's with a word added, such as Mara and Mara Lee, either name fits both of them, so nobody can choose a name that catches whispers meant for someone else. As you type, the line under the box names who the message will reach, whatever the **To** list says, so check it before you press **Enter**. If the name fits more than one person, or nobody, the line says so, and the message is not sent; choose the person in the **To** list instead.
 
 **Two members with the same name** are never shown alike, since anyone can choose their own name:
 
@@ -927,7 +1063,7 @@ The Profile page takes a display name of 1 to 50 characters, and a bio of up to 
 Your email address is how you sign in, and where a password reset link is sent.
 
 1. On your **Profile & Settings** page, click **Change Email** under your address in **Profile Information**.
-2. Type the new address in **New Email Address** and your password in **Current Password**.
+2. Type the new address in **New Email Address** and your password in **Current Password**. An account with no password confirms at the provider instead (see [An account with no password](#your-sign-in-provider)).
 3. Click **Change Email**. **Cancel**, or **Escape** while the form has the focus, closes it and changes nothing.
 
 If it worked, the page says "Email changed to" and the new address, and shows the new address in **Profile Information**. Sign in with the new address from now on.
@@ -946,6 +1082,8 @@ If it is refused, the form says why and keeps what you typed:
 | "Current password is incorrect" | The password was wrong. It counts towards the ten wrong passwords in fifteen minutes described under [Logging In](#logging-in) |
 | "Too many wrong passwords, please try again later" | Ten wrong passwords in fifteen minutes, counted together with changing your password and deleting your account. Try again fifteen minutes after the first of the ten |
 | "Email already in use" | Another account on this instance has that address |
+| "Your email address identifies you to the sign-in provider. Ask an administrator to change it." | Your administrator has set up an identity provider that links accounts by email address, so only an administrator can change an address. Nothing was changed, and the try does not count towards the five below |
+| "Confirm it is you by signing in again, then try again." | Your account has no password, and the sign-in again at the provider was missing or more than five minutes ago. Click **Sign in again to confirm it is you**, then try again |
 | "You have tried to change your email address 5 times in the last hour, the most this server allows. Please try again later." | Every try that reaches this check counts, with the right password or a wrong one, and whether or not the address was taken. The two refusals at the top of this table are made by the page, and a try refused with "Too many wrong passwords" is turned away before the check; none of those count. You can try again an hour after the first of the five. The limit stops someone using your sign-in to find out which addresses have accounts |
 | "The server is busy, try again in a moment." | Too many passwords were being checked on the server at once. Try again shortly; the try still counts towards the five |
 
@@ -987,7 +1125,29 @@ For extra account security, press **Enable** beside **Two-Factor Authentication*
 
 You'll also receive 10 **backup codes** when you set up MFA: store these somewhere safe. They're your lifeline if you lose access to your authenticator app: on the code page, **Can't access your app? Use a backup code** takes one in place of the code, and each one works once. They are shown once: until you tick the box saying you have saved them, the browser asks before you reload or close the page. If you lose them anyway, make new ones from **Backup Codes** on your Profile page, with your password. The Profile page shows how many you have left beside **Enabled** (for example "7 of 10 backup codes left"), and after you sign in with a backup code a line at the top of the next page says how many remain, with a reminder to make new ones once three or fewer are left.
 
-**Administrators must use MFA.** If your account is a platform administrator and MFA is off, a banner on every page says by which date it has to be on (7 days from when your account became subject to the rule: the upgrade that introduced it, your account's creation, the moment you were made an administrator or, if you were invited, the moment you set your password from the invitation email, whichever is latest), with a **Set it up now** link to the setup page. After that date the app takes you to the setup page, and until MFA is on the account can do only three things: set it up, change its password, or sign out. Other accounts are not affected. An administrator cannot turn MFA off; if you lose your authenticator and your backup codes, another administrator can reset it from **Admin → Users**, which gives you 7 days to set it up again.
+**Administrators must use MFA.** If your account is a platform administrator and MFA is off, a banner on every page says by which date it has to be on (7 days from when your account became subject to the rule: the upgrade that introduced it, your account's creation, the moment you were made an administrator or, if you were invited, the moment you set your password from the invitation email, whichever is latest), with a **Set it up now** link to the setup page. After that date the app takes you to the setup page, and until MFA is on the account can do only three things: set it up, change its password, or sign out. Other accounts are not affected. One exception: with **Leave two-factor authentication to the provider** on, an administrator whom only the identity provider can sign in (connected to it with no password, or any connected administrator once **Password sign-in** is off) is not held to this, since the provider's own second factor stands in for it (see [Without a password](OPENID_CONNECT.md#without-a-password)). An administrator cannot turn MFA off; if you lose your authenticator and your backup codes, another administrator can reset it from **Admin → Users**, which gives you 7 days to set it up again.
+
+### Your API Keys
+
+**API Keys** sits in the **Security** section of this page, under **Two-Factor Authentication**, once keys are allowed on the server and for your account (an administrator's account always is); reload the page if an administrator has just allowed them. See [API keys](#api-keys) for what a key can do and how to make one.
+
+### Your Sign-in Provider
+
+Where your administrator has set up an identity provider, the **Security** section of this page has **Sign-in provider**, for an account that has a password. Connecting your account lets the provider sign you in; your password keeps working as well.
+
+1. Enter your password in **Current Password** under **Sign-in provider**, and press **Connect**.
+2. Sign in at the provider, in the same tab. CozyVTT asks the provider to have you sign in even if you already are, so it is sure who is connecting.
+3. You come back to your Profile, where **Sign-in provider** says "Connected. You can sign in with it or with your password."
+
+**Connect a different account** does the same with another account at the provider, replacing the first. If the page says "That account at your sign-in provider already signs in to another account here.", that provider account is connected to someone else's account here; ask your administrator. If it says "Your sign-in provider did not confirm it was you.", the provider sent you back without having you sign in again: sign out at the provider, then press **Connect** once more. Disconnecting is not possible yet; an administrator can delete the account.
+
+**An account with no password.** An account your provider made at your first sign-in, or one linked to the provider by your email address, has no password: the provider alone signs it in, so **Sign-in provider** and **Change Password** are not shown. Where CozyVTT asks for your current password, such as when making an API key, changing your email address, setting up or turning off two-factor authentication, or deleting your account, it shows **Sign in again to confirm it is you** instead, under the label **Confirm it is you**:
+
+1. Click **Sign in again to confirm it is you**. It opens the provider in a new tab, and the form you were filling in stays as it was in the first tab.
+2. Sign in at the provider. The new tab then says **Confirmed**, "Close this tab and go on where you were.", and closes by itself where the browser allows it.
+3. Back in the first tab, the link has "Confirmed for one change in the next five minutes." under it. Finish the form within five minutes.
+
+If the new tab says **Not Confirmed**, the provider did not confirm it was you, and the sentence under it says what to do. The first tab says "Not confirmed. The other tab says why. Use the link to try again." A provider that cannot ask you to sign in again cannot confirm a change; an administrator can then give your account a password.
 
 ### Themes & Fonts
 
@@ -1002,6 +1162,8 @@ Your choice is saved to your account and applies immediately. While you drag one
 ### Signing Out
 
 Click **Sign Out** in the Danger Zone section, or **Logout** at the top of the dashboard, to log out.
+
+If you signed in through an identity provider, this signs you out of CozyVTT only; sign out at the provider too on a shared computer.
 
 ---
 
@@ -1018,7 +1180,9 @@ To open it, click **About CozyVTT**:
 | The sign-in page | Under the sign-in form, so it can be read without an account |
 | A campaign | At the foot of the **Campaign Info** panel, under **Your role** (on a phone, in **Party**) |
 
-The window lists each game system's credit under the system's name, then the statements CozyVTT makes about its own material. The web addresses in a credit open in a new tab. Close the window with **Close**, the **X** or `Esc`.
+The window lists each game system's credit under the system's name, then the statements CozyVTT makes about its own material. The web addresses in a credit open in a new tab.
+
+Signed in, the window then has a part named **Installed game systems**, when your server's administrators have installed any game system packages. It lists each one by its name, with the licence it is under and the notice its package gives, shown as plain text just as the package wrote it. On the sign-in page you see CozyVTT's own credits only. Close the window with **Close**, the **X** or `Esc`.
 
 The full notices are in [GAME_CONTENT_NOTICES.md](../GAME_CONTENT_NOTICES.md), which also says what each game system takes from its open rules. The open game rules CozyVTT draws on are not offered under its own licence, the AGPL-3.0: each stays under its own.
 
@@ -1061,7 +1225,7 @@ If a character sheet window says **Error Loading Character Sheet**, that sheet h
 
 ### I lost connection mid-session
 
-CozyVTT reconnects by itself for as long as the connection is away, trying again every few seconds at first and then every 30 seconds, and at once when you come back to a tab or a phone screen you had left. The connection indicator shows **Connecting...** meanwhile. Your session state (token positions, etc.) is preserved, and chat messages other people sent while you were away, a pause or the end of the session, the map the table moved to, the vibe, the weather and ambient track, the spirit layer, and a dice history the GM cleared are all brought up to date once you're back. A chat message you send while disconnected is marked **Not sent**; click **Retry** once you are back. If the indicator shows **Connection Error** or **Disconnected**, press **Retry**, or refresh the page; everything should be right where you left it.
+CozyVTT reconnects by itself for as long as the connection is away, trying again every few seconds at first and then every 30 seconds, and at once when you come back to a tab or a phone screen you had left. The connection indicator shows **Connecting...** meanwhile. Your session state (token positions, etc.) is preserved, and chat messages other people sent while you were away, the tokens as they now stand (moved, placed, removed, hurt or given a condition), each character's hit points in the roster and on the map, a pause or the end of the session, the map the table moved to, the vibe, the weather and ambient track, the spirit layer, a dice history the GM cleared, and a game system your administrator updated or removed are all brought up to date once you're back. A chat message you send while disconnected is marked **Not sent**; click **Retry** once you are back. If the indicator shows **Connection Error** or **Disconnected**, press **Retry**, or refresh the page; everything should be right where you left it.
 
 If the page says "You were removed from this campaign." or "This campaign was deleted.", the GM has removed you or the campaign is gone, and the page takes you to your dashboard. It says "You left this campaign." when you have left it, from this tab or another. A page that reconnects more than a minute after you left or were removed says "You are not a member of this campaign." instead, and one that reconnects after the campaign was deleted says "This campaign does not exist. It may have been deleted." See [If you leave or are removed](PLAYER_GUIDE.md#if-you-leave-or-are-removed).
 
@@ -1087,7 +1251,7 @@ Every other browser or device signed in to the account is signed out at the same
 
 > **If you run a campaign,** whether you created it or were handed the GM seat, hand the seat to someone else in the campaign's settings, or delete the campaign, before you delete your account; until then the deletion is refused and tells you which campaigns are in the way. A campaign you created but someone else now runs as GM passes to them automatically.
 
-If you are the instance's only admin, the deletion is refused with a message saying so: an instance must always have an admin. Promote another user to admin from the Admin Panel first, then delete your account.
+If you are the instance's only admin, the deletion is refused with a message saying so: an instance must always have an admin. Promote another user to admin from the Admin Panel first, then delete your account. An admin still waiting for approval does not count until they are approved.
 
 ### I forgot my password
 

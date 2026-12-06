@@ -9,12 +9,10 @@
  */
 
 import request from 'supertest';
-import { GameSystem, AssetType, AssetScope } from '@prisma/client';
+import { AssetType, AssetScope } from '@prisma/client';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { getBlankCharacterTemplate } from '../../validators/game-systems';
-// The app's own GameSystem enum. Same string values as Prisma's, but a
-// distinct nominal type, and this is the one the validators are typed against.
-import { GameSystem as AppGameSystem } from '../../game-systems';
+import { GameSystem } from '../../game-systems';
 import {
   prisma,
   createTestUser,
@@ -32,7 +30,7 @@ const app = createTestApp();
  * checked against — which it did on the first attempt.
  */
 const fifthEditionSheet = {
-  ...(getBlankCharacterTemplate(AppGameSystem.FIFTH_EDITION) as Record<string, unknown>),
+  ...(getBlankCharacterTemplate(GameSystem.FIFTH_EDITION) as Record<string, unknown>),
   characterName: 'Template Hero',
 };
 
@@ -211,13 +209,13 @@ describe('Character template routes', () => {
   describe('what a template never carries', () => {
     // Every system's sheet with a player's name, and Horror d100's with
     // the GM's Notes, as Save as Template sends a character's.
-    const sheets = [AppGameSystem.FIFTH_EDITION, AppGameSystem.FANTASY_D20, AppGameSystem.HORROR_D100].map(
+    const sheets = [GameSystem.FIFTH_EDITION, GameSystem.FANTASY_D20, GameSystem.HORROR_D100].map(
       (gameSystem) => ({
         gameSystem,
         data: {
           ...(getBlankCharacterTemplate(gameSystem) as Record<string, unknown>),
           playerName: 'Their Player',
-          ...(gameSystem === AppGameSystem.HORROR_D100 && { notes: 'The GM alone knows this' }),
+          ...(gameSystem === GameSystem.HORROR_D100 && { notes: 'The GM alone knows this' }),
         },
       })
     );
@@ -267,7 +265,7 @@ describe('Character template routes', () => {
     it('keeps a Fantasy d20 sheet\'s own notes, which are not the GM\'s', async () => {
       const res = await createTemplate(authorAgent, {
         gameSystem: GameSystem.FANTASY_D20,
-        data: { ...(getBlankCharacterTemplate(AppGameSystem.FANTASY_D20) as Record<string, unknown>), notes: 'Keep the shield polished' },
+        data: { ...(getBlankCharacterTemplate(GameSystem.FANTASY_D20) as Record<string, unknown>), notes: 'Keep the shield polished' },
       });
       expect(res.status).toBe(201);
       expect(res.body.data.notes).toBe('Keep the shield polished');

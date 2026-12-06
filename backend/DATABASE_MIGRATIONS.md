@@ -33,6 +33,11 @@ them again. A sheet that fails is logged and left as it was, the backend starts
 all the same and answers that sheet converted, and the next start tries it
 again.
 
+Before that conversion it makes sure each game system CozyVTT ships has its row
+in `InstalledGameSystem` (`src/services/builtInSystems.ts`). The migration that
+made the table inserts them, so on a migrated database this finds nothing to
+do; it is what gives a database laid out by `prisma db push` its rows.
+
 A restore from the Admin Panel also runs `prisma migrate deploy` once the
 backup has loaded, and then the same conversion, so a backup taken on an older
 release is brought up to the running version without a restart. If either step
@@ -94,7 +99,7 @@ about; the list is not exhaustive.
 - `20260211040616_init` - Initial database schema
 - `20260211043730_add_system_settings` - System settings table for setup wizard
 - `20260215000000_add_password_reset` - Password reset tokens
-- `20260220041038_add_game_system_support` - The `GameSystem` enum, and a `gameSystem` column on campaigns and characters
+- `20260220041038_add_game_system_support` - The `GameSystem` enum, and a `gameSystem` column on campaigns and characters (the enum became rows of a table in `20261113200959_add_installed_game_systems`)
 - `20260417000000_migrate_light_bright_dim` - Rewrites the `lights` of every map
   from the old radius-and-intensity form to a bright radius and a dim radius
   (bright is half the old radius, dim is the old radius, so the area lit stays
@@ -248,6 +253,164 @@ about; the list is not exhaustive.
   values, so going back means restoring a backup taken before the upgrade.
   `src/legacy/__tests__/storedNamesMigration.test.ts` builds a 1.6.0 database
   from the migrations before it and checks every step.
+- `20261113200959_add_installed_game_systems` - The game systems become rows
+  of a table. `InstalledGameSystem` holds a row for each of the three systems
+  CozyVTT ships (`builtIn`), and later one for each package an administrator
+  imports. `Campaign.gameSystem`, `Character.gameSystem`,
+  `CharacterTemplate.gameSystem` and `CreatureTemplate.gameSystem` change
+  from the `GameSystem` enum to text holding the id of a row, with a foreign
+  key that refuses the delete of a system any row names; every stored value
+  keeps its spelling, and null stays null. The enum type is dropped once no
+  column uses it. `DiceRoll` gains `target` and `outcome`, which nothing writes
+  yet, so both are null on every roll. Like every migration it runs by itself when the backend
+  starts. It is written by hand: the script `migrate diff` writes for a
+  column's change of type drops the column and adds it again, which would
+  empty it. In order, it:
+  1. stops, before anything changes, if a campaign, character, character
+     template or creature names a game system that is none of the three,
+     with `Rows name a game system CozyVTT does not know.` and a count for
+     each table. 1.7.0's migration left the enum holding only the three, so
+     this takes a label added to the type by hand;
+  2. creates `InstalledGameSystem`, with its index and its key to the
+     administrator who imported a package (set to null when that account is
+     deleted);
+  3. inserts the three built-in rows;
+  4. changes each of the four columns to text with `ALTER COLUMN ... TYPE
+     TEXT USING ("gameSystem"::text)`, which rebuilds the index on each, and
+     adds an index on `Campaign.gameSystem`;
+  5. adds the four foreign keys, `ON DELETE RESTRICT`;
+  6. adds `DiceRoll.target` (integer) and `DiceRoll.outcome` (text),
+     nullable, with no default;
+  7. adds an index for nine foreign keys that no index started with:
+     `Message(userId)`, `Message(recipientId)`, `DiceRoll(userId)`,
+     `MapExploration(userId)`, `MapDrawing(authorId)`,
+     `CreatureFavorite(creatureId)`, `PersonalNote(campaignId)`,
+     `DiceMacro(campaignId)` and `CampaignInvitation(campaignId)`, so deleting
+     an account or a campaign no longer reads those tables in full;
+  8. drops `User_email_idx` and `PasswordResetToken_token_idx`, each of which
+     repeated the unique index on the same column;
+  9. drops `SystemSettings.timezone`, which nothing has read since setup
+     stopped asking for it. A value other than `UTC` is first written to the
+     system log, in the line "The instance timezone setting was removed;
+     nothing read it.";
+  10. drops the `GameSystem` type.
+
+  No row is deleted, and no sheet or other JSON value is read or changed.
+  Each step looks before it changes anything, so a second run changes
+  nothing, and every step is in one `DO $$` block, so a failure of any of
+  them leaves the database as it was; Prisma then records the migration as failed, and the
+  recovery is the one under
+  [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data),
+  with this migration's name.
+
+  **What it costs.** Step 4 makes PostgreSQL write the four tables again,
+  `Character` among them, and rebuild their indexes: an enum is not stored
+  as text. The rows are copied as they are. Step 7 reads `Message` and
+  `DiceRoll` once each. So the first start after the upgrade takes longer on
+  a large instance, and needs free disk of about the size of those four
+  tables while it runs. Every other step changes the catalogue alone.
+
+  **Rows on a database no migration made.** `prisma db push` lays out the
+  table and inserts nothing. `ensureBuiltInSystems`
+  (`src/services/builtInSystems.ts`) inserts whichever built-in row is
+  missing; the backend calls it before it listens, and the test suite's
+  global setup before any test. The ids the migration inserts are held to
+  `BUILT_IN_SYSTEM_IDS` by the migration's test.
+
+  **Going back.** The version before cannot read an upgraded database: its
+  client expects the enum. There are two ways back.
+  1. Restore the backup taken before the upgrade, as
+     [Going back to the version you came from](../docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from)
+     describes. It always works, and everything done since the upgrade goes
+     with it.
+  2. Run `prisma/reverse/add_installed_game_systems.sql`, which keeps what
+     was done since. It needs every imported game system package removed
+     first, and stops with "A game system package is still installed." and
+     nothing changed if one is there. It puts the enum and the four columns
+     back as they were, every value kept, drops the table, the two `DiceRoll`
+     columns and the ten indexes of steps 4 and 7, recreates the two
+     indexes of step 8, adds `SystemSettings.timezone` again as `UTC`, and
+     removes the migration from Prisma's record, so a later upgrade runs
+     this one again, though the API keys migration after it stays recorded
+     and is not run again (the older version starts with or without the
+     record). What it
+     loses: the two columns of rolls, which nothing writes (the rolls,
+     their totals and their breakdowns stay), and a timezone other than `UTC`, whose old value
+     is in the system log. It covers this migration alone. With the backend
+     stopped and the newer version's files still in place:
+
+     ```bash
+     docker compose stop backend
+     docker compose exec -T database psql -U cozyvtt -d cozyvtt -v ON_ERROR_STOP=1 < backend/prisma/reverse/add_installed_game_systems.sql
+     ```
+
+     Its last line is `COMMIT` when it worked. On a refusal it prints
+     `ERROR:` with the reason and stops, with nothing changed. Put your own
+     `DATABASE_USER` and `DATABASE_NAME` in place of `cozyvtt` if `.env` sets
+     them. Without Docker, `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f
+     prisma/reverse/add_installed_game_systems.sql` from the `backend` folder
+     (leave any `?schema=` off the address, and where it named one run `SET
+     search_path` to that schema first). Then check out the older version and
+     start it.
+
+  `src/__tests__/installedGameSystemsMigration.test.ts` builds a 1.7.0
+  database from the migrations before it, fills the four tables with every
+  value and none, and checks every row, the layout, a second run, a failure
+  part-way, the refusal of step 1, and the reverse script, which must leave
+  the layout as it was before the migration.
+  `src/__tests__/migrationsMatchSchema.test.ts` has Prisma compare the
+  migrations with `schema.prisma`.
+
+- `20261117065317_add_api_keys` - Personal API keys. A new table,
+  `ApiKey` (a unique index on `keyHash`, an index on `userId`, and a foreign
+  key to `User` that deletes an account's keys with it), and two boolean
+  columns with a constant default: `User.apiKeysEnabled` and
+  `SystemSettings.apiKeysEnabled`, both `false`, so no account holds keys and
+  the instance allows none until an administrator turns them on. Purely
+  additive: no existing row or column is changed, and PostgreSQL adds a column
+  with a constant default without writing the table again. Like every
+  migration it runs by itself when the backend starts. Its statements are in
+  one `DO` block, so a failure of any of them, such as a table named `ApiKey`
+  that another program made, leaves neither column behind, and the migration
+  runs again from its beginning once the cause is moved aside and the failure
+  marked rolled back. **Going back.** Restoring the backup taken before the
+  upgrade, by the Admin Panel or `restore.sh`, replaces the whole schema, so
+  the table and columns go with it. The reverse script in the entry above
+  leaves the table, the two columns and this migration's record in place; the
+  version before reads only the columns and tables it knows.
+  `src/__tests__/apiKeysMigration.test.ts` has Prisma run it where such a
+  table is in its way, then recover as above, and
+  `src/__tests__/migrationsMatchSchema.test.ts` has Prisma compare the
+  migrations with `schema.prisma`.
+
+- `20261203190000_add_openid_sign_in` - Signing in through an OpenID
+  Connect provider. A new table, `SignInSettings` (one row, `id` 1, every
+  column but `updatedAt` with a default; Prisma writes the row the first
+  time the settings are read), two nullable text columns, `User.oidcIssuer`
+  and `User.oidcSubject`, with a unique index on the pair (PostgreSQL lets
+  any number of rows hold two NULLs, so existing accounts are fine), and
+  `User.passwordHash` made nullable: an account the provider alone signs in
+  has none. Purely additive: no row is changed, and dropping a `NOT NULL`
+  changes the catalogue alone. Its statements are in one `DO` block, so a
+  failure of any of them leaves none applied, and the recovery is the one
+  under
+  [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data).
+  **Going back.** Restoring the backup taken before the upgrade replaces
+  the whole schema, so the table and columns go with it. The reverse script
+  of `20261113200959_add_installed_game_systems` leaves the table, the
+  columns and this migration's record in place, and the version before
+  starts on it: its `migrate deploy` reports nothing to apply. No reverse
+  script is needed for this migration. Prisma 7's client, which 1.7.0 uses,
+  reads a NULL `passwordHash` without an error, and 1.7.0 reads the column
+  only to check a password, where Argon2 refuses a NULL and the check answers
+  false, so a password sign-in for such an account is refused as a wrong
+  password (401). Every other read of the account works as before, an open
+  session included, and a password given to it on 1.7.0 (a reset link or a
+  temporary password) signs it in. Checked against 1.7.0 with such a database. A later upgrade finds this migration
+  recorded and leaves the NULLs as they are.
+  `src/__tests__/migrationsMatchSchema.test.ts` has Prisma compare the
+  migrations with `schema.prisma`, and
+  `src/__tests__/migrationsUndoneAsWhole.test.ts` checks the file's shape.
 
 ## Data migrations (one-off scripts)
 
@@ -378,7 +541,9 @@ Checks every character against its game system's rules the way a save does,
 after moving older fields as a save does, and lists each one the server would
 refuse, with its id and the fields at fault. A Horror d100 sheet still in the
 shape before 1.7.0 is judged converted, as the server answers and saves it.
-Nothing is written.
+A character of an installed game system package is judged by the package,
+which the script loads as the server does; one whose package cannot be read
+is listed with "Unknown game system". Nothing is written.
 
 ```bash
 npm run validate:characters                          # every character
@@ -449,12 +614,26 @@ npx prisma migrate deploy
 
 The migration then runs again from its beginning. This is the recovery for
 1.7.0's migration, named above, and for any other that failed with nothing
-changed. If it fails a second time, take the last lines of
+changed, `20261113200959_add_installed_game_systems` and
+`20261117065317_add_api_keys` and `20261203190000_add_openid_sign_in`
+among them: put the name
+the log gives in the command. If it fails a second time, take the last lines of
 `docker compose logs backend` and the output of `migrate status`, run the same
 way as the `resolve` command above, and open an issue with both. If you have to
 get back to a working instance first, go back to the version you came from with
 the backup taken before the upgrade (see
 [Going back to the version you came from](../docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from)).
+
+Where the migration failed with nothing changed, as
+`20261113200959_add_installed_game_systems` does when its first step stops it
+with `Rows name a game system CozyVTT does not know`, the older version runs
+on the database as it is and no backup needs restoring. Run the `resolve`
+command above first, with the newer version's files in place, and only then
+check out the older version: its own `migrate deploy` stops at a record of a
+failed migration (P3009) just as the newer one does, and finds nothing
+pending once the record is marked rolled back.
+[The backend keeps restarting, and its log says `Migration failed`](../docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed)
+gives the commands.
 
 ### Migration conflicts (development only)
 
@@ -490,6 +669,13 @@ npm run prisma:migrate
 This will:
 1. Generate a new migration file
 2. Apply it to your development database
+
+Every statement of a migration goes in one `DO $$ … END $$;` block, so a
+failure of any of them leaves none applied. Generate it without applying it
+(`npx prisma migrate dev --create-only --name describe_your_change`), wrap it,
+then apply it with `npx prisma migrate dev`; `docs/DEVELOPMENT.md` (Running
+Migrations) says why, and `src/__tests__/migrationsUndoneAsWhole.test.ts`
+checks it.
 
 Since Prisma 7 it no longer regenerates the Prisma client; run
 `npx prisma generate` afterwards.

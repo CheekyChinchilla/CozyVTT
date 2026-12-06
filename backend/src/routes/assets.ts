@@ -464,7 +464,8 @@ router.post(
         req.session.userId!,
         type as AssetType,
         assetScope,
-        campaignId
+        campaignId,
+        req.session.platformRole === 'ADMIN'
       );
       if (!decision.allowed) {
         // Clean up uploaded file
@@ -883,7 +884,7 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
     const { name, description, format, content, scope, campaignId } = parsed.data;
     const userId = req.session.userId!;
 
-    const decision = await canPlaceAssetAtScope(userId, 'DOCUMENT', scope, campaignId);
+    const decision = await canPlaceAssetAtScope(userId, 'DOCUMENT', scope, campaignId, req.session.platformRole === 'ADMIN');
     if (!decision.allowed) {
       return res.status(decision.status).json({
         error: decision.status === 400 ? 'Validation Error' : 'Forbidden',
@@ -1048,7 +1049,8 @@ const pictureSaveTurns = createTurnQueue();
  * whole, and the thumbnail is made again the same way. The answer is the
  * asset and `imageUrl`, the address the map should be given: the picture's
  * own with `?v=<the time in ms>`, which changes every save, so each open
- * table asks for the new picture.
+ * table asks for the new picture. The upload and its thumbnail are removed
+ * before any answer is sent.
  */
 router.put(
   '/:id/picture',
@@ -1096,24 +1098,25 @@ router.put(
   async (req: PictureReplaceRequest, res: Response) => {
     const upload = req.file!.path;
     let thumbnail: string | null = null;
-    try {
+    /** The save, as the status and body to answer with. */
+    const save = async (): Promise<[number, object]> => {
       const done = await pictureSaveTurns.turnFor(req.replacing!);
       try {
         // Read again in the picture's turn: a save, a delete or a move may have landed meanwhile.
         const asset = await prisma.asset.findUnique({ where: { id: req.replacing! } });
         if (!asset) {
-          return res.status(404).json({ error: 'Not Found', message: 'Asset not found' });
+          return [404, { error: 'Not Found', message: 'Asset not found' }];
         }
         if (!isDrawnPicture(asset) || asset.scope !== 'CAMPAIGN' || asset.campaignId !== req.campaignId) {
-          return res.status(400).json({ error: 'Validation Error', message: NOT_A_DRAWN_PICTURE });
+          return [400, { error: 'Validation Error', message: NOT_A_DRAWN_PICTURE }];
         }
         const target = storedFilePath(asset.filePath);
         const format = path.extname(target).toLowerCase();
         if (path.extname(upload).toLowerCase() !== format) {
-          return res.status(400).json({
+          return [400, {
             error: 'Validation Error',
             message: `The new picture must be a ${format.slice(1).toUpperCase()} file, as the picture it replaces is.`,
-          });
+          }];
         }
 
         thumbnail = await generateThumbnail(upload);
@@ -1143,23 +1146,29 @@ router.put(
             for (const leftover of [target, thumbnailPath && storedFilePath(thumbnailPath)]) {
               if (leftover) await deleteFile(leftover).catch((err) => logger.error('Error removing a picture saved after it was deleted', { err }));
             }
-            return res.status(404).json({ error: 'Not Found', message: 'Asset not found' });
+            return [404, { error: 'Not Found', message: 'Asset not found' }];
           }
           throw error;
         }
-        return res.status(200).json({ message: 'Picture saved', asset: updated, imageUrl: mapPictureAddress(asset.id, Date.now()) });
+        return [200, { message: 'Picture saved', asset: updated, imageUrl: mapPictureAddress(asset.id, Date.now()) }];
       } finally {
         done();
       }
+    };
+
+    let answer: [number, object];
+    try {
+      answer = await save();
     } catch (error) {
       logger.error('Error saving over a drawn picture', { err: error });
-      return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to save the picture' });
-    } finally {
-      // The upload and its thumbnail were copied into place, or are not wanted.
-      for (const leftover of [upload, thumbnail]) {
-        if (leftover) await deleteFile(leftover).catch((err) => logger.error('Error removing an upload after saving a picture', { err }));
-      }
+      answer = [500, { error: 'Internal Server Error', message: 'Failed to save the picture' }];
     }
+    // The upload and its thumbnail were copied into place, or are not wanted.
+    // Removed before the answer, so a caller told the outcome finds neither left.
+    for (const leftover of [upload, thumbnail]) {
+      if (leftover) await deleteFile(leftover).catch((err) => logger.error('Error removing an upload after saving a picture', { err }));
+    }
+    return res.status(answer[0]).json(answer[1]);
   }
 );
 
@@ -1723,7 +1732,7 @@ router.patch('/:id/scope', authenticated, async (req: AuthenticatedRequest, res:
       // member who could not upload here cannot publish here either. That is
       // the GM, or a player moving token art.
       if (scope === 'CAMPAIGN' && resolvedCampaignId) {
-        const placement = await canPlaceAssetAtScope(userId, asset.type, 'CAMPAIGN', resolvedCampaignId);
+        const placement = await canPlaceAssetAtScope(userId, asset.type, 'CAMPAIGN', resolvedCampaignId, isAdmin);
         if (!placement.allowed) {
           return res.status(placement.status).json({ error: 'Forbidden', message: placement.message });
         }

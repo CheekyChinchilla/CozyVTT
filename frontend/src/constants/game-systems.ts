@@ -1,83 +1,36 @@
 /**
  * Game Systems Constants
- * Display labels, descriptions, and form options for game systems
+ * Display labels, descriptions, and form options for game systems, each read
+ * from the system's entry in the registry (game-systems/registry.ts), which
+ * is where a label, a tint or a description is written.
  */
 
-import { GameSystem } from '../types';
+import type { CampaignMap, GameSystem, SystemId } from '../types';
+import { NO_SYSTEM, builtInEntries, isBuiltInSystem, isKnownSystem, perSystem, systemEntry, type SystemTint } from '../game-systems/registry';
+import { PACKAGE_ID_PATTERN } from './sheetLimits';
+
+export { PACKAGE_TINTS } from '../game-systems/entry';
+export { packageShortLabel } from '../game-systems/installedSystems';
 
 /**
  * Display labels for each game system
  */
-export const GAME_SYSTEM_LABELS: Record<GameSystem, string> = {
-  [GameSystem.FIFTH_EDITION]: '5E (SRD 5.1)',
-  [GameSystem.FANTASY_D20]: 'Fantasy d20 (ORC)',
-  [GameSystem.HORROR_D100]: 'Horror d100',
-};
+export const GAME_SYSTEM_LABELS: Record<GameSystem, string> = perSystem((entry) => entry.label);
 
 /**
  * Short display labels for each game system
  */
-export const GAME_SYSTEM_SHORT_LABELS: Record<GameSystem, string> = {
-  [GameSystem.FIFTH_EDITION]: '5E',
-  [GameSystem.FANTASY_D20]: 'ORC d20',
-  [GameSystem.HORROR_D100]: 'd100',
-};
+export const GAME_SYSTEM_SHORT_LABELS: Record<GameSystem, string> = perSystem((entry) => entry.shortLabel);
+
+/**
+ * The tint each system's badge is drawn in, wherever a system is labelled.
+ */
+export const GAME_SYSTEM_TINTS: Record<GameSystem, SystemTint> = perSystem((entry) => entry.tint);
 
 /**
  * Descriptions for each game system
  */
-/**
- * The tint each system's badge is drawn in, wherever a system is labelled.
- *
- * These use the semantic tokens purely as a set of distinguishable, themed
- * hues: a 5E badge is not "danger", it just needs to look different from a
- * Fantasy d20 one and stay readable on every theme.
- */
-export const GAME_SYSTEM_TINTS: Record<GameSystem, { bg: string; text: string; border: string }> = {
-  [GameSystem.FIFTH_EDITION]: { bg: 'bg-danger/10', text: 'text-danger-ink', border: 'border-danger/30' },
-  [GameSystem.FANTASY_D20]: { bg: 'bg-info/10', text: 'text-info-ink', border: 'border-info/30' },
-  [GameSystem.HORROR_D100]: { bg: 'bg-success/10', text: 'text-success-ink', border: 'border-success/30' },
-};
-
-export const GAME_SYSTEM_DESCRIPTIONS: Record<GameSystem, string> = {
-  [GameSystem.FIFTH_EDITION]:
-    'Heroic fantasy with classes, levels and a d20. Compatible with fifth edition.',
-  [GameSystem.FANTASY_D20]:
-    'Tactical fantasy with three actions a turn, proficiency ranks and four degrees of success.',
-  [GameSystem.HORROR_D100]:
-    'Investigative horror on percentile dice, with Sanity and Luck.',
-};
-
-/**
- * Options array for form selects
- */
-export interface GameSystemOption {
-  value: GameSystem;
-  label: string;
-  shortLabel: string;
-  description: string;
-}
-
-export const GAME_SYSTEM_OPTIONS: GameSystemOption[] = [
-  {
-    value: GameSystem.FIFTH_EDITION,
-    label: GAME_SYSTEM_LABELS[GameSystem.FIFTH_EDITION],
-    shortLabel: GAME_SYSTEM_SHORT_LABELS[GameSystem.FIFTH_EDITION],
-    description: GAME_SYSTEM_DESCRIPTIONS[GameSystem.FIFTH_EDITION],
-  },
-  {
-    value: GameSystem.FANTASY_D20,
-    label: GAME_SYSTEM_LABELS[GameSystem.FANTASY_D20],
-    shortLabel: GAME_SYSTEM_SHORT_LABELS[GameSystem.FANTASY_D20],
-    description: GAME_SYSTEM_DESCRIPTIONS[GameSystem.FANTASY_D20],
-  },
-  {
-    value: GameSystem.HORROR_D100,
-    label: GAME_SYSTEM_LABELS[GameSystem.HORROR_D100],
-    shortLabel: GAME_SYSTEM_SHORT_LABELS[GameSystem.HORROR_D100],
-    description: GAME_SYSTEM_DESCRIPTIONS[GameSystem.HORROR_D100],
-  },
-];
+export const GAME_SYSTEM_DESCRIPTIONS: Record<GameSystem, string> = perSystem((entry) => entry.description);
 
 /**
  * Get display label for a game system
@@ -98,26 +51,45 @@ export function getGameSystemLabel(
 }
 
 /**
- * Whether `code` names a game system this build knows. A character or
- * campaign stored with the value of a system CozyVTT no longer supports
- * names one it does not, as can a file made on another instance.
+ * Whether `code` names one of the game systems CozyVTT ships. An installed
+ * package's id is not one; nor is the value of a system CozyVTT no longer
+ * supports, or one a file made on another instance names.
  */
 export function isGameSystem(code: unknown): code is GameSystem {
-  return typeof code === 'string' && Object.prototype.hasOwnProperty.call(GAME_SYSTEM_LABELS, code);
+  return isBuiltInSystem(code);
 }
 
 /**
- * Whether a character, template or campaign has a game system this build
- * knows, or none: what can be edited, used or published as a template. The
- * value of a system CozyVTT no longer supports is neither, and its sheet is
- * shown read-only.
+ * Whether a character, template or campaign has a game system the page can
+ * answer for (one CozyVTT ships, or an installed package it holds), or none:
+ * what can be used or published as a template. The value of a system
+ * CozyVTT no longer supports is neither, and its sheet is shown read-only.
  */
 export function isSupportedOrNoSystem(code: unknown): boolean {
+  return !code || isKnownSystem(code);
+}
+
+/**
+ * Whether a character's sheet is one CozyVTT draws itself: a built-in
+ * system's, or a Flexible one. An installed package's sheet opens read-only,
+ * as an unsupported system's does, until the page draws a package's sheet.
+ */
+export function isBuiltInOrNoSystem(code: unknown): boolean {
   return !code || isGameSystem(code);
 }
 
+/**
+ * Whether `code` is a value an installed package's id can be: 3 to 40
+ * lowercase letters, digits and hyphens. The value of a system an older
+ * version had, written in capitals, is not, nor is a system CozyVTT ships;
+ * the page asks the server for no package by such a value.
+ */
+export function canNamePackage(code: unknown): code is string {
+  return typeof code === 'string' && !isBuiltInSystem(code) && PACKAGE_ID_PATTERN.test(code);
+}
+
 /** What a character, template or campaign with no game system is called. */
-export const FLEXIBLE_SYSTEM_LABEL = 'Flexible';
+export const FLEXIBLE_SYSTEM_LABEL = NO_SYSTEM.label;
 
 /** What a game system code this build does not know is called, wherever a system is named. */
 export const UNSUPPORTED_SYSTEM_LABEL = 'Unsupported system';
@@ -131,19 +103,80 @@ export const UNSUPPORTED_SYSTEM_TEMPLATE_NOTICE =
   'This template was made for a game system CozyVTT no longer supports. Its data is kept; you can delete it.';
 
 /**
- * The name to show for a character's or campaign's game system: its label,
- * Flexible for none, and Unsupported system for a code this build does not know.
+ * Why the page shows a sheet as stored, read-only, in place of the sheet of
+ * its game system:
+ * - `retired`: the value names no system CozyVTT has, nor can name a
+ *   package: a system an older version had, or one a file from elsewhere names;
+ * - `notInstalled`: a package the server has no definition of for this
+ *   reader (it answered 404): not installed here, or one it could not load;
+ * - `unreadable`: a package whose definition did not reach the page, or
+ *   reached it and could not be read here.
  */
-export function gameSystemName(gameSystem: GameSystem | string | null | undefined): string {
-  if (!gameSystem) return FLEXIBLE_SYSTEM_LABEL;
-  return isGameSystem(gameSystem) ? GAME_SYSTEM_LABELS[gameSystem] : UNSUPPORTED_SYSTEM_LABEL;
+export type UnsupportedSheetReason = 'retired' | 'notInstalled' | 'unreadable';
+
+/**
+ * The line over a sheet shown read-only for `reason`, naming a template as
+ * one. `systemName` is the package's name where the page has it, which only
+ * the `unreadable` line names: it is a stranger's text, shown as text.
+ */
+export function unsupportedSheetNotice(reason: UnsupportedSheetReason, isTemplate: boolean, systemName: string | null = null): string {
+  const subject = isTemplate ? 'template' : 'character';
+  const youCan = isTemplate ? 'you can delete it' : 'you can export or delete it';
+  switch (reason) {
+    case 'retired':
+      return isTemplate ? UNSUPPORTED_SYSTEM_TEMPLATE_NOTICE : UNSUPPORTED_SYSTEM_NOTICE;
+    case 'notInstalled':
+      return `This ${subject} was made for a game system that is not installed on this server, or that the server could not load. Its data is kept; ${youCan}.`;
+    case 'unreadable': {
+      const system = systemName ? `game system, ${systemName},` : 'game system';
+      return `The sheet of this ${subject}'s ${system} could not be loaded, so its data is shown as stored and cannot be changed here. Nothing has been changed.`;
+    }
+  }
 }
 
 /**
- * A campaign's game system as the app plays it: none for a code this build
- * does not know, so such a campaign's creature library, rolls and initiative
- * are those of a campaign with no system.
+ * The name to show for a character's or campaign's game system: its label
+ * (an installed package's name), Flexible for none, and Unsupported system
+ * for a code the page cannot answer for.
  */
-export function playedGameSystem(gameSystem: GameSystem | string | null | undefined): GameSystem | null {
-  return isGameSystem(gameSystem) ? gameSystem : null;
+export function gameSystemName(gameSystem: SystemId | null | undefined): string {
+  if (!gameSystem) return FLEXIBLE_SYSTEM_LABEL;
+  return isKnownSystem(gameSystem) ? systemEntry(gameSystem).label : UNSUPPORTED_SYSTEM_LABEL;
+}
+
+/**
+ * A campaign's game system as the app plays it: a built-in system or an
+ * installed package the page holds, and none for any other code, so such a
+ * campaign's characters, rolls and starting sheets are those of a campaign
+ * with no system.
+ */
+export function playedGameSystem(gameSystem: SystemId | null | undefined): SystemId | null {
+  return gameSystem && isKnownSystem(gameSystem) ? gameSystem : null;
+}
+
+/**
+ * The game system a character must have to be made in, or join, a campaign
+ * of `campaignSystem`: the campaign's own when it is a built-in system or
+ * an installed package's id, whether or not the page holds the package (a
+ * disabled one is not listed, and its definition is fetched for a sheet
+ * made there). The server compares the stored values
+ * (utils/gameSystemCompatibility.ts), and for these the answers agree.
+ *
+ * Any other value is answered as none, where the server would ask for a
+ * character of that value. No campaign holds one: the server refuses such
+ * a value on input, an archive naming one imports with no system, and
+ * 1.7.0's migration cleared the one value older versions could store.
+ */
+export function campaignCharacterSystem(campaignSystem: SystemId | null | undefined): SystemId | null {
+  return canNamePackage(campaignSystem) ? campaignSystem : playedGameSystem(campaignSystem);
+}
+
+/**
+ * The line under a diagonal rule in a map's settings: the systems whose
+ * default the rule is, by their short labels. Null for a rule that is no
+ * system's default.
+ */
+export function diagonalRuleNote(rule: CampaignMap['diagonalRule']): string | null {
+  const systems = builtInEntries().filter((entry) => entry.diagonalRule === rule).map((entry) => entry.shortLabel);
+  return systems.length > 0 ? `${systems.join(', ')} default` : null;
 }

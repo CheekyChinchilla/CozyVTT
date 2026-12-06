@@ -7,7 +7,8 @@
 // ============================================
 
 import { z } from 'zod';
-import { GameSystemSchema } from './gameSystem';
+import { DrawnWithChecksumSchema, GameSystemSchema, PackageVersionSchema, SavedOnGameSystemSchema } from './gameSystem';
+import { SHEET_NAME_MAX } from './game-systems/sheetLimits';
 
 /** POST /api/character-templates */
 export const CreateCharacterTemplateSchema = z.object({
@@ -15,12 +16,17 @@ export const CreateCharacterTemplateSchema = z.object({
     .string()
     .trim()
     .min(1, 'Template name is required')
-    .max(200, 'Template name must be 200 characters or fewer'),
+    .max(SHEET_NAME_MAX, `Template name must be ${SHEET_NAME_MAX} characters or fewer`),
   description: z.string().trim().max(2000, 'Description must be 2000 characters or fewer').nullish(),
   data: z.any().optional(),
   tokenImageUrl: z.string().max(500).nullish(),
   gameSystem: GameSystemSchema.nullish(),
+  // As a character's.
+  packageVersion: PackageVersionSchema.optional(),
 });
+
+/** What a save sends to be checked against, which changes nothing of the template by itself. */
+const SAVE_GUARDS: ReadonlySet<string> = new Set(['updatedAt', 'gameSystem', 'systemChecksum']);
 
 /** PUT /api/character-templates/:id */
 export const UpdateCharacterTemplateSchema = z
@@ -29,17 +35,21 @@ export const UpdateCharacterTemplateSchema = z
       .string()
       .trim()
       .min(1, 'Template name cannot be empty')
-      .max(200, 'Template name must be 200 characters or fewer')
+      .max(SHEET_NAME_MAX, `Template name must be ${SHEET_NAME_MAX} characters or fewer`)
       .optional(),
     description: z.string().trim().max(2000).nullish(),
     data: z.any().optional(),
     tokenImageUrl: z.string().max(500).nullish(),
+    // The game system the sheet was drawn on, and for a package the checksum
+    // of the definition it was drawn with, as a character's save sends them.
+    gameSystem: SavedOnGameSystemSchema.nullish(),
+    systemChecksum: DrawnWithChecksumSchema.optional(),
     // The template's `updatedAt` as the caller loaded it. When sent, the save
     // is refused with 409 if the template has changed since; left out, the
     // save goes ahead whatever happened in between.
     updatedAt: z.iso.datetime({ message: 'updatedAt must be the ISO timestamp the template was loaded with' }).optional(),
   })
-  .refine((obj) => Object.keys(obj).some((key) => key !== 'updatedAt'), {
+  .refine((obj) => Object.keys(obj).some((key) => !SAVE_GUARDS.has(key)), {
     message: 'At least one field must be provided',
   });
 

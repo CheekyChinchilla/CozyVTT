@@ -1,7 +1,7 @@
 /**
  * The example characters are built from their systems' open rules.
  *
- * Every built-in template and every file in `Examples/` names only rules
+ * Every built-in template and every character file of a built-in system in `Examples/` names only rules
  * elements its system's open rules have, each recorded in OPEN_CONTENT_NAMES
  * with where it is: its class, ancestry and the rest, its features, spells,
  * items and attacks, and the proficiencies, languages, conditions, weapon
@@ -35,13 +35,15 @@ const EXAMPLES_DIR = path.resolve(__dirname, '../../../../..', 'Examples');
 function exampleFiles(): Example[] {
   return readdirSync(EXAMPLES_DIR)
     .filter((file) => file.endsWith('.json'))
-    .map((file) => {
+    .flatMap((file) => {
       const parsed = JSON.parse(readFileSync(path.join(EXAMPLES_DIR, file), 'utf8')) as {
-        character?: { gameSystem?: unknown; data?: Sheet };
+        character?: { gameSystem?: unknown; data?: Sheet; systemPackage?: unknown };
       };
-      const system = parsed.character?.gameSystem;
+      // The example game system package, its update and its character are held to the package's schema by examplePackageFiles.test.ts.
+      if (parsed.character?.systemPackage !== undefined || parsed.character === undefined) return [];
+      const system = parsed.character.gameSystem;
       if (!isSupportedGameSystem(system)) throw new Error(`Examples/${file} names no supported game system`);
-      return { label: `Examples/${file}`, system, data: parsed.character?.data ?? {} };
+      return [{ label: `Examples/${file}`, system, data: parsed.character.data ?? {} }];
     });
 }
 

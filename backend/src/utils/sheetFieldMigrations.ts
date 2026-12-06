@@ -22,6 +22,7 @@
  */
 
 import { collectSheetFeatures, mergeFeatureEntries, readFeatureEntries } from './featureEntries';
+import { systemEntry } from '../game-systems/registry';
 
 export type Sheet = Record<string, unknown>;
 
@@ -412,42 +413,34 @@ export function migrateHorrorD100(sheet: Sheet, notes: string[]): Sheet {
 }
 
 /**
- * Keys that only a sheet written before 1.3.0 carries, for each system. A sheet
- * holding none of them is left exactly as it was sent.
+ * Whether a sheet carries keys that only one written before 1.3.0 does, for
+ * each system. A sheet holding none of them is left exactly as it was sent.
  */
-function hasLegacyFields(gameSystem: string, sheet: Sheet): boolean {
-  switch (gameSystem) {
-    case 'FIFTH_EDITION':
-      return (
-        ['features', 'languages', 'personalityTraits', 'ideals', 'bonds', 'flaws', 'allies'].some((key) => key in sheet) ||
-        Array.isArray(sheet.proficiencies)
-      );
-    case 'FANTASY_D20':
-      return ['attacks', 'specialAbilities', 'senses', 'resistances', 'immunities'].some((key) => key in sheet);
-    case 'HORROR_D100':
-      return 'player' in sheet;
-    default:
-      return false;
-  }
+export function fifthEditionHasOldFields(sheet: Sheet): boolean {
+  return (
+    ['features', 'languages', 'personalityTraits', 'ideals', 'bonds', 'flaws', 'allies'].some((key) => key in sheet) ||
+    Array.isArray(sheet.proficiencies)
+  );
+}
+
+export function fantasyD20HasOldFields(sheet: Sheet): boolean {
+  return ['attacks', 'specialAbilities', 'senses', 'resistances', 'immunities'].some((key) => key in sheet);
+}
+
+export function horrorD100HasOldFields(sheet: Sheet): boolean {
+  return 'player' in sheet;
 }
 
 /**
  * A sheet with any pre-1.3.0 fields moved to where the sheet reads them.
  *
  * Anything that is not a sheet, a system with no older shape, and a sheet with
- * no older fields come back as they were, the same value.
+ * no older fields come back as they were, the same value. Which fields a
+ * system's older sheets carried, and how they move, its registry entry says.
  */
 export function migrateLegacySheetFields(gameSystem: string | null | undefined, data: unknown): unknown {
-  if (!gameSystem || !isSheet(data) || !hasLegacyFields(gameSystem, data)) return data;
-  const notes: string[] = [];
-  switch (gameSystem) {
-    case 'FIFTH_EDITION':
-      return migrateFifthEdition(data, notes);
-    case 'FANTASY_D20':
-      return migrateFantasyD20(data, notes);
-    case 'HORROR_D100':
-      return migrateHorrorD100(data, notes);
-    default:
-      return data;
-  }
+  if (!gameSystem || !isSheet(data)) return data;
+  const { oldFields } = systemEntry(gameSystem);
+  if (!oldFields || !oldFields.has(data)) return data;
+  return oldFields.migrate(data);
 }

@@ -53,6 +53,14 @@ class CharacterService {
   }
 
   /**
+   * Discard what a package character keeps under a part id no longer on its sheet
+   */
+  async discardRetired(id: string, partId: string): Promise<Character> {
+    const response = await api.discardCharacterRetired(id, partId);
+    return response.character;
+  }
+
+  /**
    * Delete a character (validates campaign assignment)
    */
   async deleteCharacter(id: string): Promise<void> {
@@ -84,10 +92,11 @@ class CharacterService {
   }
 
   /**
-   * Export character as JSON
+   * Export character as JSON. Rejects, downloading nothing, when the
+   * installed package a character is on cannot be found out.
    */
-  exportCharacterJSON(character: Character): void {
-    downloadCharacterJSON(character);
+  exportCharacterJSON(character: Character): Promise<void> {
+    return downloadCharacterJSON(character);
   }
 }
 

@@ -61,8 +61,11 @@ import {
 } from '../../websocket/initiativeState';
 import logger from '../../utils/logger';
 import * as setupGate from '../../middleware/setup';
-import { LEFT_OUT_OF_BACKUP, NAME_LEFT_OUT_OF_BACKUP } from '../admin';
+import { API_KEYS_AFTER_RESTORE, LEFT_OUT_OF_BACKUP, NAME_LEFT_OUT_OF_BACKUP } from '../admin';
 import { getFilePath } from '../../utils/fileUtils';
+import { installPackage, storePackageRow, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { systemEntry, systemIsHeld } from '../../game-systems/registry';
+import * as loadedSystems from '../../services/loadedGameSystems';
 
 /**
  * The migration run: the project's own Prisma, from the folder the backend
@@ -652,6 +655,106 @@ describe('POST /api/admin/backups/restore', () => {
     expect((await admin.get('/api/admin/backups')).status).toBe(200);
   });
 
+  describe('the installed game system packages', () => {
+    const KEPT = 'restore-pkg-kept';
+    const GONE = 'restore-pkg-gone';
+
+    beforeEach(async () => {
+      for (const id of [KEPT, GONE]) await uninstallPackage(id);
+    });
+
+    afterAll(async () => {
+      for (const id of [KEPT, GONE]) await uninstallPackage(id);
+    });
+
+    it('are loaded from the restored database before it answers: a row the registry did not hold is held, and an entry with no row is not', async () => {
+      // The database after the load is the test database as it stands: one
+      // row the registry never loaded, and none for a package it holds.
+      await storePackageRow(KEPT);
+      await installPackage(GONE);
+      await prisma.installedGameSystem.delete({ where: { id: GONE } });
+      expect(systemIsHeld(KEPT)).toBe(false);
+      expect(systemIsHeld(GONE)).toBe(true);
+      stubTools();
+
+      const res = await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }));
+
+      expect(res.status).toBe(200);
+      expect(systemEntry(KEPT).kind).toBe('package');
+      expect(systemIsHeld(GONE)).toBe(false);
+    });
+
+    it('are loaded after the migrations and the conversion of the sheets', async () => {
+      const order: string[] = [];
+      stubTools();
+      const stub = execFileMock.getMockImplementation();
+      execFileMock.mockImplementation((cmd: string, ...rest: unknown[]) => {
+        order.push(cmd);
+        return stub?.(cmd, ...rest);
+      });
+      convertSheets.mockImplementation(async () => {
+        order.push('convert');
+        return { converted: 0, kept: [], failed: [] };
+      });
+      const load = jest.spyOn(loadedSystems, 'loadInstalledSystems').mockImplementation(async () => {
+        order.push('load');
+        return { held: [], leftOut: [] };
+      });
+      try {
+        expect((await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }))).status).toBe(200);
+      } finally {
+        load.mockRestore();
+      }
+      expect(order).toEqual(['pg_dump', 'psql', MIGRATE, 'convert', 'load']);
+    });
+
+    it('are all forgotten once the database is replaced, so none of the old database answers when the migration run fails', async () => {
+      await installPackage(KEPT);
+      stubTools({ cmd: MIGRATE, stderr: 'Error: P1001' });
+
+      const res = await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }));
+
+      expect(res.status).toBe(500);
+      // Closed until the restart the answer asks for.
+      expect(systemIsHeld(KEPT)).toBe(false);
+    });
+
+    it('stay as they were when the load of the backup fails: the database is unchanged', async () => {
+      await installPackage(KEPT);
+      stubTools({ cmd: 'psql', stderr: 'ERROR:  syntax error' });
+
+      const res = await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }));
+
+      expect(res.status).toBe(500);
+      expect(systemEntry(KEPT).kind).toBe('package');
+    });
+
+    it('answer Restore Incomplete when they cannot be loaded, and log the restore', async () => {
+      await installPackage(KEPT);
+      stubTools();
+      const load = jest.spyOn(loadedSystems, 'loadInstalledSystems').mockRejectedValue(new Error('the database is away'));
+      const startedAt = new Date();
+      let res;
+      try {
+        res = await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }));
+      } finally {
+        load.mockRestore();
+      }
+
+      expect(res.status).toBe(500);
+      expect(res.body.error).toBe('Restore Incomplete');
+      expect(res.body.message).toMatch(/installed game systems/);
+      expect(res.body.message).toMatch(/restart the backend/i);
+      expect(res.body.message).toMatch(/saved as backup-/);
+      expect(systemIsHeld(KEPT)).toBe(false);
+      const logged = await prisma.systemLog.findMany({
+        where: { userId: adminId, message: 'Restored instance from backup', createdAt: { gte: startedAt } },
+      });
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toMatchObject({ level: 'WARNING', context: expect.objectContaining({ gameSystemsNotLoaded: true }) });
+    });
+  });
+
   it('converts no sheet when the migration run fails', async () => {
     stubTools({ cmd: MIGRATE, stderr: 'Error: P1001' });
     const res = await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }));
@@ -1102,6 +1205,15 @@ describe('POST /api/admin/backups', () => {
     expect((await fs.stat(madeFile)).size).toBe(marked);
     const names = (await admin.get('/api/admin/backups')).body.backups.map((b: { filename: string }) => b.filename);
     expect(names).toContain(res.body.safetyBackup);
+  });
+
+  it('tells the administrator that the backup\'s API keys came back, and to review them', async () => {
+    stubTools();
+    const res = await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }));
+    expect(res.status).toBe(200);
+    expect(res.body.apiKeys).toBe(API_KEYS_AFTER_RESTORE);
+    expect(res.body.apiKeys).toContain('a key revoked since the backup works again');
+    expect(res.body.message).toContain('Review API keys on this instance in the Settings tab.');
   });
 
   // A restore puts back the uploaded files a backup holds, so the backup has

@@ -79,7 +79,7 @@ describe('what the in-page editor says about a refused save', () => {
 
     const [text, kind] = await saveRefused();
 
-    expect(text).toBe('Not saved. inventory: Can hold at most 500 entries; backstory: Can be at most 100,000 characters');
+    expect(text).toBe('Not saved. Inventory: Can hold at most 500 entries; Backstory: Can be at most 100,000 characters');
     expect(kind).toBe('error');
   });
 
@@ -90,9 +90,9 @@ describe('what the in-page editor says about a refused save', () => {
 
     const [text] = await saveRefused();
 
-    expect(text).toContain('inventory.0.name: Too long');
-    expect(text).toContain('inventory.4.name: Too long');
-    expect(text).not.toContain('inventory.5.name');
+    expect(text).toContain('Inventory 1 name: Too long');
+    expect(text).toContain('Inventory 5 name: Too long');
+    expect(text).not.toContain('Inventory 6 name');
     expect(text).toMatch(/and 3 more\.?$/);
   });
 

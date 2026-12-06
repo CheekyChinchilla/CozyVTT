@@ -13,6 +13,7 @@
 
 import { randomUUID } from 'crypto';
 import { parseUVTT } from './uvttParser';
+import { timeBudget } from '../__tests__/helpers/timeBudget';
 
 // Wrapped so a test can see whether the parser made an id for anything.
 jest.mock('crypto', () => {
@@ -276,7 +277,7 @@ describe('parseUVTT', () => {
       const started = Date.now();
       expect(() => parseUVTT(manyPoints(1_000_000))).toThrow(/more than a map can hold/i);
       expect(uuidMock).not.toHaveBeenCalled();
-      expect(Date.now() - started).toBeLessThan(5000);
+      expect(Date.now() - started).toBeLessThan(timeBudget(5000));
     }, 30000);
 
     it('refuses a file with far more points than a map holds before reading it as JSON', () => {

@@ -1,8 +1,7 @@
 /**
  * The body of PUT /api/admin/settings. Every field is optional, and a field
  * left out keeps its stored value. Fields this does not name are ignored,
- * `timezone` among them: nothing used it, and the column keeps whatever an
- * older version stored.
+ * `timezone` among them: nothing used it, and it is no longer stored.
  *
  * The theme is painted for every visitor, the sign-in page included, so the
  * theme, font and custom colours are checked against the same lists and
@@ -17,6 +16,8 @@ export const UpdateSystemSettingsSchema = z.object({
   instanceName: z.string().optional(),
   allowRegistration: z.boolean().optional(),
   requireAdminApproval: z.boolean().optional(),
+  /** Personal API keys for the whole instance. */
+  apiKeysEnabled: z.boolean().optional(),
   themeId: z.enum(THEME_IDS).optional(),
   fontId: z.enum(FONT_IDS).optional(),
   /** null clears the custom colours. */

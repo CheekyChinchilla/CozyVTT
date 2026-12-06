@@ -17,6 +17,7 @@ import type {
   AdminBackup,
   CreatedBackup,
 } from '@/types';
+import type { AdminGameSystem, ArchivePackageFile, PackagePreview, PackageRemoved, PackageSummary, PackageUpdated, RemovalPreview } from '@/types/adminGameSystems';
 
 class AdminService {
   async getStats(): Promise<SystemStats> {
@@ -44,7 +45,7 @@ class AdminService {
 
   async updateUser(
     userId: string,
-    data: { platformRole?: string; globalAssetManager?: boolean; templateEditor?: boolean }
+    data: { platformRole?: string; globalAssetManager?: boolean; templateEditor?: boolean; apiKeysEnabled?: boolean }
   ): Promise<User> {
     const { user } = await api.updateUser(userId, data as Partial<User>);
     return user;
@@ -132,6 +133,48 @@ class AdminService {
 
   async restoreBackup(file: File): Promise<RestoreReply> {
     return api.restoreAdminBackup(file);
+  }
+
+  async listGameSystems(): Promise<AdminGameSystem[]> {
+    return api.listAdminGameSystems();
+  }
+
+  async previewGameSystem(file: File): Promise<PackagePreview> {
+    return api.previewGameSystemPackage(file);
+  }
+
+  /** The package file a campaign archive carries, taken out of it on the server. */
+  async packageFromArchive(archive: File): Promise<ArchivePackageFile> {
+    return api.packageFromCampaignArchive(archive);
+  }
+
+  async importGameSystem(file: File): Promise<{ message: string; system: AdminGameSystem }> {
+    return api.importGameSystemPackage(file);
+  }
+
+  async updateGameSystem(id: string, file: File): Promise<PackageUpdated> {
+    return api.updateGameSystemPackage(id, file);
+  }
+
+  /** What restoring the version a package's last update replaced would install and change. */
+  async previewGameSystemRestore(id: string): Promise<PackageSummary> {
+    return api.previewGameSystemRestore(id);
+  }
+
+  async restoreGameSystem(id: string): Promise<PackageUpdated> {
+    return api.restoreGameSystem(id);
+  }
+
+  async setGameSystemEnabled(id: string, enabled: boolean): Promise<{ message: string; system: AdminGameSystem }> {
+    return api.setGameSystemEnabled(id, enabled);
+  }
+
+  async gameSystemRemoval(id: string): Promise<RemovalPreview> {
+    return api.gameSystemRemoval(id);
+  }
+
+  async removeGameSystem(id: string, confirmId?: string): Promise<PackageRemoved | null> {
+    return api.removeGameSystem(id, confirmId);
   }
 }
 

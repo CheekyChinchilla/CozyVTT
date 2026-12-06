@@ -1,6 +1,6 @@
 # Future Features & Backlog
 
-A running list of features, polish, and ideas that have been discussed or scoped but are not yet built. Use this to capture work that's not ready for the current release without losing the idea.
+A running list of features, polish, and ideas that have been discussed or scoped but are not yet built. Use this to capture work that's not ready for the current release without losing the idea. Nothing here is promised for a release or a date: work is taken up as time allows, in the order that makes sense.
 
 **How to use this doc:**
 - New ideas go under **Backlog** with a short description and any relevant context.
@@ -20,24 +20,48 @@ _Nothing in progress._
 
 ## Known issues
 
-Bugs confirmed in a released version and not fixed yet. Each entry starts with the release it is planned for, which can move as work is scheduled. Most are marked in the code with a `TODO(<area>)` comment at the spot. "Suspected" means read from the code and not yet reproduced. Delete an entry when its fix ships, as with the rest of this file.
+Bugs confirmed in a released version and not fixed yet. Most are marked in the code with a `TODO(<area>)` comment at the spot. "Suspected" means read from the code and not yet reproduced. Delete an entry when its fix ships, as with the rest of this file.
 
 ### Character sheets
 
-- `after the next release` **The 5E editor gives no box to clear the old Exhausted condition.** A sheet saved before 1.3.0, when exhaustion had no levels, can still hold Exhausted among its conditions. The sheet shows it, and it cancels advantage on initiative, but the editor lists every condition but that one, since it tracks exhaustion by level. It needs the editor to read the old condition into the exhaustion level, at least 1, when the sheet opens, and drop it from the conditions (`FifthEditionCharacterEditor.tsx`).
+- **The 5E editor gives no box to clear the old Exhausted condition.** A sheet saved before 1.3.0, when exhaustion had no levels, can still hold Exhausted among its conditions. The sheet shows it, and it cancels advantage on initiative, but the editor lists every condition but that one, since it tracks exhaustion by level. It needs the editor to read the old condition into the exhaustion level, at least 1, when the sheet opens, and drop it from the conditions (`FifthEditionCharacterEditor.tsx`).
 
-- `after the next release` **The Horror d100 Skills tab is long to edit on a phone.** Each skill takes two lines there (its name, then its base, value, notes and remove buttons), so a character with a few specialties scrolls through about eight screens, under a header and tab strip that fill the first. It needs a denser phone layout: one line a skill, or categories that fold (`horror-d100/components/SkillsList.tsx`).
+- **The Horror d100 Skills tab is long to edit on a phone.** Each skill takes two lines there (its name, then its base, value, notes and remove buttons), so a character with a few specialties scrolls through about eight screens, under a header and tab strip that fill the first. It needs a denser phone layout: one line a skill, or categories that fold (`horror-d100/components/SkillsList.tsx`).
+
+- **Opening and saving a 5E or Horror d100 sheet can change its colour.** A sheet whose stored colour is a preset name the editor's list does not have is saved with the first preset's name, though nobody picked it. The editor should save the name back as it was until another colour is chosen, as the Fantasy d20 editor does (`FifthEditionCharacterEditor.tsx`, `HorrorD100CharacterEditor.tsx`).
+
+- **A ticked and an unticked entry in a Flexible list read the same to a screen reader.** The tick is a picture with no words. It should say which it is, as hidden text beside the picture or as a read-only checkbox (`flexible/components/sections/ListDisplay.tsx`).
+
+- **A character a player makes on a game system package starts with its GM-only number fields empty.** A starting sheet carries the defaults of the GM-only number fields, the server drops them from a player's new character, and the GM then sees those parts empty where the package gave a default. The server should fill the defaults of GM-only parts when a character is made (`game-systems/packageEntry.ts`).
 
 ### Creatures
 
-- `after the next release` **A Horror d100 creature has no SIZ or EDU.** It keeps its characteristics in the stat block's six score slots, POW in Wisdom's and CHA in Charisma's, so SIZ and EDU have nowhere to go, and its percentile skills sit in the same list as 5E's skill bonuses. It needs a Horror d100 creature model, with its eight characteristics, its damage modifier and percentile skills (`validators/statBlock.ts`).
+- **A Horror d100 creature has no SIZ or EDU.** It keeps its characteristics in the stat block's six score slots, POW in Wisdom's and CHA in Charisma's, and its percentile skills sit in the same list as 5E's skill bonuses. The work is the backlog entry **Horror d100 creature stat blocks**, under [Polish / tech debt](#polish--tech-debt).
+
+- **A Horror d100 creature's skills show with a sign.** A stat block prints them as "Spot +45", the way 5E prints a bonus, where a percentage reads "Spot 45%" (`npc-stat-blocks/statBlockProficiency.ts`).
+
+- **Two creature skills can differ only by capital letters.** Adding "spot" to a stat block that has "Spot" makes a second skill, and a second roll. The check for a skill already there should ignore case (`npc-stat-blocks/PrintedSkillsEditor.tsx`).
+
+### Accounts and sign-in
+
+- **The buttons on an API key's row are small for a finger.** **Edit**, **Regenerate** and **Revoke** in **Profile** are 28 pixels across on a phone, where the rest of the page keeps to 44 (`profile/ApiKeysSection.tsx`).
+
+- **Change Email shows its form to someone who may not change their address.** While accounts are linked to the identity provider by email, only an administrator changes an address, and the form answers so after it is filled in and confirmed. It should say so in place of the form (`profile/ChangeEmailForm.tsx`).
+
+- **A confirmation the identity provider did not give leaves no line in the log.** The person is told "Your sign-in provider did not confirm it was you", but the backend's log says nothing, so an administrator asked about it has nothing to read (`routes/openid.ts`).
+
+### Windows
+
+- **The page behind an open window scrolls.** The wheel over the dimmed area beside a window moves the page underneath. The page should stay put while any window is open (`ui/Modal.tsx`).
+
+- **Suspected: in Firefox on Windows, a long window that scrolls as a whole does not scroll.** Seen on the New API key window, which now scrolls only its form; not reproduced in Firefox, Chromium or WebKit on Linux.
 
 ### Maps
 
-- `after the next release` **Every wall, window and door on the map reaches every player, fog of war or not,** so a player who reads what their browser was sent can learn the layout of rooms their screen still covers. Their browser needs the walls to work out what their characters can see, so changing it is a design question: which walls a player is sent under fog, and what their line of sight does at the edge of what they were sent (`filterMapData` in `utils/spirit-layer.ts`). The GM guide's fog section already says the walls are sent. Since 1.5.4 a player cannot open or close a door wholly under fog.
-- `after the next release` **A token dropped past the edge of a map the GM has just made smaller stays where it was dropped on screen.** The server refuses the drop, but the mover's screen, and the screens that watched the drag, keep the token where it was carried until it moves again or the page is reloaded. Other refused drops are put back; this one should be too, judged from the map as the server read it (`handlers/tokens.ts`).
-- `after the next release` **A polygon being clicked out in Mapmaker, or a curve not yet bent, is lost on a reload or on leaving the map.** Nothing asks first, and the draft does not keep them. They should count as paint not saved, as a selection you moved does (`paint/usePaintSurface.ts`).
-- `after the next release` **A screen can show the walls from before a door was opened, or a wall added, at the moment Mapmaker's Save adds room walls.** The Save sends the map's whole list of walls to every page once it is stored, so a door opened or closed, or a wall added from another device, in between can reach a page first and then be undone there by the older list until the page is reloaded. The stored walls are right. It needs the list sent while the walls are still held for the Save, or a version a page can compare to refuse an older list (`routes/maps.ts`, the walls batch route).
+- **Every wall, window and door on the map reaches every player, fog of war or not,** so a player who reads what their browser was sent can learn the layout of rooms their screen still covers. Their browser needs the walls to work out what their characters can see, so changing it is a design question: which walls a player is sent under fog, and what their line of sight does at the edge of what they were sent (`filterMapData` in `utils/spirit-layer.ts`). The GM guide's fog section already says the walls are sent. Since 1.5.4 a player cannot open or close a door wholly under fog.
+- **A token dropped past the edge of a map the GM has just made smaller stays where it was dropped on screen.** The server refuses the drop, but the mover's screen, and the screens that watched the drag, keep the token where it was carried until it moves again or the page is reloaded. Other refused drops are put back; this one should be too, judged from the map as the server read it (`handlers/tokens.ts`).
+- **A polygon being clicked out in Mapmaker, or a curve not yet bent, is lost on a reload or on leaving the map.** Nothing asks first, and the draft does not keep them. They should count as paint not saved, as a selection you moved does (`paint/usePaintSurface.ts`).
+- **A screen can show the walls from before a door was opened, or a wall added, at the moment Mapmaker's Save adds room walls.** The Save sends the map's whole list of walls to every page once it is stored, so a door opened or closed, or a wall added from another device, in between can reach a page first and then be undone there by the older list until the page is reloaded. The stored walls are right. It needs the list sent while the walls are still held for the Save, or a version a page can compare to refuse an older list (`routes/maps.ts`, the walls batch route).
 
 ---
 
@@ -45,7 +69,7 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
 
 ### User-facing
 
-- `after the next release` **Animated maps and tokens.** A token can be a GIF, and a WebP map or token is accepted whether or not it is animated, but on the map both stay on their first frame: in tests in Chrome 153 and Firefox 156 a canvas drew only the first frame of an animated GIF, WebP or PNG, however often it repainted, so playing one needs the browser's frame decoder (`ImageDecoder`, in Chrome and in Firefox from about 133, not in Safari) drawing each frame into the map layer, with a still picture where it is missing. An animated picture carries no script, so the guards that matter stay as they are: the content check, the image library limited to its PNG, JPEG, WebP and GIF readers (`utils/sharpInput.ts`), and the page's security policy. Since 1.5.4 an upload or import of a map, token or avatar is refused over 16,384 pixels on a side, and an animation over 1,000 frames or over 200 million pixels across its frames for a map (50 million for a token or avatar), read from the picture's header before anything is unpacked (`utils/pictureLimits.ts`). Needs: a map-layer playback hook (current frame and one ahead, frame durations, loop count, closing every frame), paused under reduced motion, in a hidden tab and by a per-viewer Pause button; a decision on tokens, whose layer would repaint at the frame rate; and, before accepting animated PNG (refused today as `image/apng`), a frame count read from its `acTL` chunk, since the image library does not report an APNG's frames and it would pass the limits unchecked. Large animated maps cost every player a lot (a 4,096-pixel frame took over 150 ms to decode in a test), so the guides would advise modest sizes. The map's layers are now drawn at the screen's pixel ratio, the rework this was waiting for. Today, animated token pictures also play forever in the Token Roster, the Token Manager and the token hover card, whatever the reduced-motion setting.
+- **Animated maps and tokens.** A token can be a GIF, and a WebP map or token is accepted whether or not it is animated, but on the map both stay on their first frame: in tests in Chrome 153 and Firefox 156 a canvas drew only the first frame of an animated GIF, WebP or PNG, however often it repainted, so playing one needs the browser's frame decoder (`ImageDecoder`, in Chrome and in Firefox from about 133, not in Safari) drawing each frame into the map layer, with a still picture where it is missing. An animated picture carries no script, so the guards that matter stay as they are: the content check, the image library limited to its PNG, JPEG, WebP and GIF readers (`utils/sharpInput.ts`), and the page's security policy. Since 1.5.4 an upload or import of a map, token or avatar is refused over 16,384 pixels on a side, and an animation over 1,000 frames or over 200 million pixels across its frames for a map (50 million for a token or avatar), read from the picture's header before anything is unpacked (`utils/pictureLimits.ts`). Needs: a map-layer playback hook (current frame and one ahead, frame durations, loop count, closing every frame), paused under reduced motion, in a hidden tab and by a per-viewer Pause button; a decision on tokens, whose layer would repaint at the frame rate; and, before accepting animated PNG (refused today as `image/apng`), a frame count read from its `acTL` chunk, since the image library does not report an APNG's frames and it would pass the limits unchecked. Large animated maps cost every player a lot (a 4,096-pixel frame took over 150 ms to decode in a test), so the guides would advise modest sizes. The map's layers are now drawn at the screen's pixel ratio, the rework this was waiting for. Today, animated token pictures also play forever in the Token Roster, the Token Manager and the token hover card, whatever the reduced-motion setting.
 - **Sound effects.** Dice-roll and notification audio. Needs: a small library of royalty-free sounds bundled in `frontend/public/sounds/`, a `useSound()` hook, and an opt-in toggle on the profile page. The toggle was removed on 2026-04-27 because no audio existed; restore it together with this feature.
 - **Browser notifications.** Desktop alerts when it's a player's turn (initiative tracker), or when chat activity happens while the tab is backgrounded. Needs: `Notification.requestPermission()` flow, a per-user opt-in toggle, server-side hooks for turn change + chat broadcast events. Removed alongside sound effects on 2026-04-27.
 - **Per-user default dice color.** Surface a color in the dice picker so a player's rolls visually stand apart in the dice panel. Needs: pass the color into the dice log (`DiceRoller.tsx` and `DiceResult.tsx`) and the socket roll payload metadata, then re-add the color picker on the profile page. Removed on 2026-04-27 pending the renderer wiring.
@@ -57,43 +81,67 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
 - **EPUB and other document formats in the library.** #39 asked for "PDF and standard e-reader formats"; the library shipped with PDF, plain text and Markdown, which a browser can show on its own. EPUB cannot: it is a zip of XHTML that needs a reader library (`epub.js` or similar), and every one of them renders the book's own HTML inside an iframe through `blob:` URLs, which means loosening the Content-Security-Policy the whole instance runs under, and trusting a third party to sanitise a file an anonymous user uploaded. That is the one genuinely risky part of the original request, and it is separable, so it waits. **Revisit if** people ask for it with real books in hand; the answer will hinge on finding a reader that renders into a sandboxed frame without `allow-same-origin`, and on measuring what the CSP change exposes.
 - **Admin upload UI for instance branding (logo / favicon / mascot).** The backend already accepts `customLogoUrl` / `customFaviconUrl` / `customMascotUrl` on `SystemSettings`, as paths this instance serves, and `ThemeContext` reads them and dynamically swaps the favicon when set. What's missing is a file-upload form on the Admin → Appearance tab so an instance operator can swap branding at runtime without redeploy. Until then, operators replace the defaults at `frontend/public/default-logo.png` and `frontend/public/default-mascot.png` and rebuild.
 - **A per-user storage quota, as an admin setting.** Nothing limits how much one account uploads in total; the upload rate limit slows a script, and the Admin Panel's System Overview warns once the disk holding the uploads is over 80% full. A quota would sum each user's `Asset.fileSize` before accepting an upload, with a limit set in **Admin → Settings**, off by default so no upgrade starts refusing uploads. It needs a column in `SystemSettings` (a migration), the check in the upload, typed-document and UVTT routes and in campaign import, and a clear refusal saying how much space the user has left.
-- `after the next release` **Disable an account.** An administrator can approve an account but cannot suspend one; the choices today are deleting it, which removes its characters and notes, or resetting its password. A disabled account would keep its data and could not sign in until an administrator enables it again. A password reset would not undo it, and the automatic sign-in lock would stay a separate thing that clears itself. It needs a field on the account (a migration); the check at every way in (password sign-in, the two-factor step, existing sessions, live table connections, password reset and invitations); disabling to end the account's sessions and live connections at once; the rule that keeps an instance from losing its last administrator; a message shown only after the right password, so no one can test which accounts exist; a reset request that answers as usual and sends nothing; a decision about campaigns a disabled account runs as GM; and a line in **Admin → Activity**.
-- `after the next release` **A history of character saves.** ([#41](https://github.com/CheekyChinchilla/CozyVTT/issues/41)) A save replaces the sheet, so an edit made by mistake, or a save from a page left open, cannot be taken back. Keeping earlier versions needs a table of its own (a migration), a decision on how many to keep and for how long, and a way to look at one and restore it.
+- **Disable an account.** An administrator can approve an account but cannot suspend one; the choices today are deleting it, which removes its characters and notes, or resetting its password. A disabled account would keep its data and could not sign in until an administrator enables it again. A password reset would not undo it, and the automatic sign-in lock would stay a separate thing that clears itself. It needs a field on the account (a migration); the check at every way in (password sign-in, the two-factor step, existing sessions, live table connections, password reset and invitations); disabling to end the account's sessions and live connections at once; the rule that keeps an instance from losing its last administrator; a message shown only after the right password, so no one can test which accounts exist; a reset request that answers as usual and sends nothing; a decision about campaigns a disabled account runs as GM; and a line in **Admin → Activity**.
+- **Disconnect an account from the identity provider.** Neither the owner nor an administrator can remove an account's link to the provider; an administrator can only delete the account. Needs a **Disconnect** in **Profile** for an account that has a password (one without would be left with no way in), and one in **Admin → Users** that ends the account's sign-ins, live connections and API keys, since removing someone at the provider stops only their next sign-in. Both write a line to the activity log.
+- **Sign out at the provider too.** **Sign Out** ends the CozyVTT sign-in only, so on a shared computer the provider's button signs the last person in again. The provider's end-session endpoint (OpenID Connect RP-Initiated Logout, read from the discovery document) would end both, as an option, since some people want to stay signed in at the provider.
+- **Link existing accounts by the provider's user name.** Accounts can be linked by a verified email address or connected from **Profile**. CozyVTT accounts have no unique user name (display names repeat), so this needs one first, and the same care as email linking: only a name the provider vouches for, and never an administrator's account.
+- **Style the provider's button on the sign-in page.** An administrator can change its text only. A colour and an icon would make it look like the provider's own, within the instance's theme and with enough contrast in light and dark themes.
+- **Sign CozyVTT's token request with a key (`private_key_jwt`).** The client secret goes to the provider by HTTP Basic, or in the request body where the provider asks for that. Some providers prefer or require a signed assertion. Needs a key pair CozyVTT keeps, a JWKS address the provider reads its public key from, and a setting to choose the method.
+- **A history of character saves.** ([#41](https://github.com/CheekyChinchilla/CozyVTT/issues/41)) A save replaces the sheet, so an edit made by mistake, or a save from a page left open, cannot be taken back. Keeping earlier versions needs a table of its own (a migration), a decision on how many to keep and for how long, and a way to look at one and restore it.
 - **Item and spell lists shared across a campaign or the instance.** ([#56](https://github.com/CheekyChinchilla/CozyVTT/issues/56)) Each sheet holds its own items and spells, typed in by hand.
 - **The app in other languages.** ([#30](https://github.com/CheekyChinchilla/CozyVTT/issues/30)) Every word the app shows is written into its code in English. Translating it means gathering them into per-language files and choosing a library to read them. Not planned yet.
 - **Each start looks through every Horror d100 sheet for one an older version stored.** The database does the looking and no sheet is loaded, so it cannot stop a start, but it took about 7 seconds over 512 MB of sheets. A stored mark that the instance has none left would skip it.
 - **Maximum hit points, power points and Sanity a GM can type on a Horror d100 sheet.** The sheet works the three out (from CON and SIZ, from POW, and from Knowledge (Blasphemous Lore)) and shows them without a box, though the sheet stores them so that a GM may change them. A group using the open d100 rules' Total Hit Points option, CON plus SIZ undivided, cannot hold that maximum through the editor, and neither can a GM who rules a character's maximum up or down. It needs a box for each, a way to say the number is the GM's and no longer follows its characteristic, and the roster's hit point bar reading the same number.
 - **Easy and Difficult rolls on a Horror d100 sheet.** A Horror d100 sheet has no **Roll mode**: a roll is a single d100 against the full chance. The open d100 rules double the chance of an Easy roll and halve a Difficult one, and give a special and a critical success at a fifth and a twentieth of the chance. A menu on each stat could offer the two, and the dice could say which level a roll reached. This replaces the entry for an extra tens die.
+- **Mark a package roll a success or a failure in the dice log.** A roll from the sheet of a game system package carries its target in its name, and the table compares the total with it. The dice log could say **Success** or **Failure** itself, as the package's `dice.check` reads a roll. The server would work out the dice and the target from the character's sheet as it holds it, never from what a browser sends, and judge the total itself; a judged roll could be asked for only by the character's owner, the player controlling a token bound to the character, and the campaign's GM, as initiative is. A stored roll has `target` and `outcome` columns for it, which nothing writes today. Needs: a roll event that names the character and the roll, the dice log drawing the outcome, and a reading for `d20-high`, whose packages say only that higher is better.
+- **Keep a package's GM-only computed fields from players entirely.** A GM-only computed field is shown to the GM alone, but every reader's browser holds the package, formulas included, and works the field out; one that reads only parts players see can be worked out by any player who looks. The server could leave the formulas of GM-only computed fields out of the definition it sends a player and work the values out for the GM from the sheet it holds. Needs: a definition answered per reader, the GM's values sent with the sheet, and the sheet page reading them.
+- **Export a Flexible sheet as a package.** An **Export as package** button on the Flexible editor would write a package file from a sheet laid out by hand, for its author to finish: a way to start a package without writing JSON. Needs: each Flexible section matched to a package section, ids made from the labels, and the file checked by the package reader before it is offered.
+- **Pictures in a package.** A package holds no pictures; a system's badge is a colour. A package archive could carry a cover and token art, read through the picture checks and limits a campaign archive's import has. Needs: a place for each picture in the package format, and the archive read as a hostile file.
+- **A package installed for one campaign.** Only an administrator installs a package, for the whole server. A GM installing one for their own campaign alone needs a decision on who may install, how far its limits reach, and what happens to the campaign's archive and its characters' files elsewhere.
+- **Conditional fields and modifiers in a package.** A section shown only when a field has a value, and a condition that adds to a roll. Both need new keys in the package format, read alike by the server and the page.
+- **A built-in game system written as a package.** Not needed for anything; writing the simplest built-in system as a package once would show how far the format reaches.
+- **Dice from the sheet in a package.** A placeholder in a package's dice stands only for a number added, so `{pool}d6` and `1d{die}` are refused, and a text column cannot be rolled: weapon damage, hit dice and pools sized by a stat are typed into the dice roller by hand. Needs: the reader to allow a placeholder beside `d`, checked with each placeholder at 1, and the dice roller's own limits on what a sheet fills in.
+- **Dice pools that count successes, and exploding dice.** The dice roller keeps or drops dice (`kh`, `kl`, `dl`) and nothing more: no `10d10>7`, no `3d6!`, and no `4d6d1` for `4d6dl1`. A pool game's package can keep its sheet, and its players roll by hand. Needs: the notation in the dice parser both projects share, with a security review of its own, the dice log showing which dice counted, and a package key to roll one.
+- **Worked-out columns and more than one roll on a row, in a package table.** A table's columns are typed in and a row has one roll, so a skill's total, or an attack and its damage on one weapon row, needs a group of computed fields written one by one. Needs: a `computed` column type with formulas over its row, and a list of row rolls.
+- **Formulas that read a choice or add up a list, in a package.** A formula cannot read a `select`, so a class cannot decide a hit die, nor add up a free table's rows or a list, such as weight carried. Needs: an option carrying a number, or a formula comparing a select with an option's id, and functions that sum or count a column.
+- **A JSON Schema file for package authors' editors.** An editor given one completes keys and marks a wrong key or a missing comma as the author types. Needs: the schema written from the package format, a test holding it to the reader, and `$schema` accepted and ignored in a package file.
+- **Move a campaign or a Flexible character onto a package.** A campaign's game system never changes, and a Flexible character cannot become a package's, so a group that started on Flexible while their administrator wrote a package types everything again. Needs: each Flexible section matched to the package's parts, what does not fit kept under **Values no longer on the sheet**, and a rule for the campaign's creatures.
+- **Tell pages outside a campaign of a package update at once.** A campaign's pages read the game system again when it is updated or removed. The Characters page, a sheet editor opened outside a campaign and other administrators' Game Systems tab learn of it only when a save is refused or the page is loaded again. Needs: an event to each signed-in page holding the package.
+- **A package's own word for hit points at the table.** A package can call its hit points something else, such as Vigor, and its sheet says so. The token's card, **Edit Token**, the temporary points window, the initiative tracker and the roster's buttons say "HP" or "Hit Points" for every system. Needs: the label read from the package wherever a token's or a character's hit points are named, for a character from the resource its sheet uses and for a creature from its stat block.
+- **Everything a restore brings back, in its preview.** The preview before **Restore version**, as before an update, lists the parts whose stored values change. A row or a choice the earlier version gives back, a column that holds values again and limits that widen get no line, though values kept under **Values no longer on the sheet** go back into them. Needs: the server's change report naming rows, choices and columns added and limits widened, and a line for each in the preview.
+- **Dice commands in chat.** `/roll 2d6+3` or `/r d20` typed in the chat is sent as text. Read as a roll, it would go to the dice log without a trip to the dice roller. Needs: the chat box handing a command to the dice roller, with the secret roll's rules.
+- **A player's own volume for ambient audio.** The GM's music plays at the GM's volume, and a player can only mute the browser tab. A slider for each listener, kept in their browser, would let them turn it down.
 
 ### GM tools
 
 - **Let the GM read whispers, as a campaign setting.** A whisper is for its two people alone, and the GM sees one only when they are one of them. Some tables may want the GM copied on whispers between players, to keep the game's secrets in one place or to watch for harassment. A **GM can read whispers** setting in **Campaign Settings**, off by default, would make the GM one more reader, on the live message (`handlers/chat.ts`) and in the chat history (`GET /api/campaigns/:campaignId/messages`), and the **To** list would then say "Only you, Mara and the GM can see this". It needs a column on `Campaign` (a migration). Build it if tables ask.
-- `after the next release` **A light a token carries.** A torch, a lantern or a *Light* cantrip moves with whoever holds it, but every light today is placed on the map at a fixed point (`LightSource`, in map pixels), and a token has only its own darkvision (`sightRadius`). A token would carry a light of its own, with bright and dim radius, colour and on/off as a map light has, drawn at its centre and following it as it moves, kept with the token when it is saved as a template or creature. The server decides what players see by the lights (`filterTokensByLighting` in `backend/src/utils/spirit-layer.ts`, and the line-of-sight cache for lights), so a carried light has to count there too, and to move with the token when it is put down; while it is carried, the light stays where the token stands, as sight does.
+- **A light a token carries.** A torch, a lantern or a *Light* cantrip moves with whoever holds it, but every light today is placed on the map at a fixed point (`LightSource`, in map pixels), and a token has only its own darkvision (`sightRadius`). A token would carry a light of its own, with bright and dim radius, colour and on/off as a map light has, drawn at its centre and following it as it moves, kept with the token when it is saved as a template or creature. The server decides what players see by the lights (`filterTokensByLighting` in `backend/src/utils/spirit-layer.ts`, and the line-of-sight cache for lights), so a carried light has to count there too, and to move with the token when it is put down; while it is carried, the light stays where the token stands, as sight does.
 
 - **Keep a creature's token picture from players until it is on the table.** A map's picture stays out of a player's Asset Library until the table is on a map using it (`mapPictureHidden` in `backend/src/services/permissions.ts`), but token pictures are listed to every member at once, so the picture of a creature uploaded into the campaign's library for a later scene shows there before the creature appears. Token pictures would need a rule of their own: listed for a player while a token on the current map, a character or a template in the campaign uses it, or while they uploaded it.
+- **An initiative formula for a campaign with no game system.** In a campaign with no system, creatures and Flexible characters roll a plain d20 for initiative. A GM could set a formula in **Campaign Settings**, such as a d20 plus a creature's Dexterity modifier or a stat a Flexible sheet names, for the server to roll by. Needs: a column on `Campaign` (a migration), the setting and its broadcast, and the initiative rule reading it.
+- **Apply a roll to a token.** Damage and healing are typed on the roster or in **Edit Token**. A button on a damage roll in the dice log could take it off the selected tokens, or heal them by it.
+- **Roll initiative for every creature at once.** Each combatant's die is pressed one by one. One button could roll for every creature in the order without a value, as a secret roll where the token is hidden.
+- **A Previous Turn button.** **Next Turn** cannot be taken back, so a turn passed by mistake is put right by hand.
+- **Resize a token after it is placed.** **Edit Token** has no size, so an enlarged creature, or a wrong pick, is placed again.
+- **Show a handout on every screen.** Each player opens a document or picture from the list themselves. A GM's **Show to everyone** could open it on each screen at once.
+- **Invite by link or code.** An invitation finds an existing account by its display name. A link or a code the GM hands out would let a player join, and sign up, from it. Needs: a decision on who may sign up through one, and when it expires.
+- **A creature at 0 hit points leaves the turn order.** It stays in the order, drawn faded, and its turn comes round until the GM removes it. The tracker could mark it defeated and skip it, with **Remove** one click away.
+- **No window for the GM's secret rolls.** Each secret roll the GM makes, an initiative roll for a hidden creature included, opens a **Secret Roll** window to close. The roll is in the GM's dice log already, marked secret, so a short notice would do.
 - **Show that a hidden-HP creature is down.** Players are sent a creature's hit points only when its HP bar is on, so a creature at 0 HP with its bar off still looks standing to them and blocks its square. A separate "down" flag the server could send without the numbers would let the body fade and be stood on.
 - **GM soundboard (layered audio).** One track plays at a time today: a one-shot from the Atmosphere panel replaces the vibe's music until it ends or is stopped, and then the music returns. True layering, the vibe's bed plus one-shot effects over it, needs a second audio channel end to end: stored state, its own broadcast, a second player element with volume and fade, and the asset read rule widened to every asset in the playing set. That is the foundation of a GM soundboard and belongs with it.
 - **Reveal an obscured token to one player.** Obscure Identity is all-or-nothing today. A Perception roll that lets one player make the creature out, while the others still see a shape, needs a per-player reveal kept on the server, the way explored memory is kept per user.
 - **A per-token "vision on/off" switch.** A token with its vision turned off contributes nothing to what its player sees, useful when a player controls several tokens (a familiar, a mount, an unconscious character) and one of them should not see. A boolean on the token JSON, GM-only like `sightRadius`, applied where the viewer set is built (`filterTokensByLighting` on the server, the `viewerOwn` filter in `MapCanvas`) so the shared visibility rule stays untouched; it needs carrying through every place a token is created or copied, the import schemas, and the shared vision fixture. The projected-screen case it was first asked for (#67) is covered by previewing from a token instead.
-- **Optionally reveal along a carried token's path.** Sight and explored memory follow a token only where it is put down, for every drag. A GM could choose instead that a player's explored areas fill in along the path as the GM drags their token, to walk a party through a map ahead of play. A per-map flag beside **Remember Explored Areas** could offer that, off by default. The drag frames already carry `dragging: true`, so the switch would be one decision in the store's `receiveTokenMove`: apply a frame as a move when the map allows it. It needs a column with a default (an additive migration), the map settings route and broadcast, the Edit Map checkbox and the GM guide. Not planned for any release yet.
+- **Optionally reveal along a carried token's path.** Sight and explored memory follow a token only where it is put down, for every drag. A GM could choose instead that a player's explored areas fill in along the path as the GM drags their token, to walk a party through a map ahead of play. A per-map flag beside **Remember Explored Areas** could offer that, off by default. The drag frames already carry `dragging: true`, so the switch would be one decision in the store's `receiveTokenMove`: apply a frame as a move when the map allows it. It needs a column with a default (an additive migration), the map settings route and broadcast, the Edit Map checkbox and the GM guide. Not planned yet.
 - **Wall collision (`wallsBlockMovement`).** Previously implemented and removed due to bugs. If reattempted, start fresh without reviving the old code.
 - **Auto-detection of walls from map images.** LLM, contour, and trace approaches all failed previously. Treat any future attempt as new R&D, not a continuation.
 - **Paint over an uploaded picture.** Mapmaker is meant only for a map drawn in CozyVTT, whose picture is tagged `cozyvtt-drawn-map`, and for a map with no picture. Adding a door or a passage to an uploaded map picture would need the picture copied into the campaign's library first, so the uploaded file is never changed, and a limit on how large a picture opens to paint on a phone.
-- `after the next release` **Layers for Mapmaker.** A floor and a detail layer, flattened on save, so a floor's texture can be changed under what is drawn over it; only if GMs ask for it after using Mapmaker.
-- `after the next release` **A room's walls move with it under Select.** Select moves a picture's pixels only, so a room drawn and not yet saved leaves its walls where it was drawn (the GM guide says so). The walls waiting for Save that lie inside a lifted box could move and resize with it, and go back with it on Undo.
+- **Layers for Mapmaker.** A floor and a detail layer, flattened on save, so a floor's texture can be changed under what is drawn over it; only if GMs ask for it after using Mapmaker.
+- **A room's walls move with it under Select.** Select moves a picture's pixels only, so a room drawn and not yet saved leaves its walls where it was drawn (the GM guide says so). The walls waiting for Save that lie inside a lifted box could move and resize with it, and go back with it on Undo.
 - **Add room to a drawn map without stretching it.** Edit Map's **Width** and **Height** stretch a map's picture, a drawn one's too, and move its walls and lights with it. Growing a drawn map by squares, with the new ground blank and everything already on it left in place, needs the picture made larger in the browser and the fog of war kept for the squares that were there.
 - **A token template that keeps its facing.** A token placed from a template always faces the default way, because `TokenTemplate` has no rotation column. It needs one (a migration), the template editor and the placement.
 - **Hex and gridless maps.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Every map is a square grid, and a token always lands on its squares. Each person can hide the grid lines with **Toggle Grid**, which helps on a picture printed with hexes or with no grid, but tokens still snap. The smallest step, a switch on a map to place its tokens anywhere, needs a setting stored on the map (a migration) and more besides: the server checks a token's position as whole squares, and what a token covers, the fog of war, moving a token with the keyboard and measuring all count in squares. A hex grid needs its own coordinates, drawing, distances and spell areas.
 
 ### Polish / tech debt
-
-- **Stop sending the GM's hand-over under its old name.** 1.7.0 sends
-  `campaign.gm.transferred` and, for that release only, the same payload as
-  `campaign.dm.transferred`, both with `previousDmId` and `newDmId` beside
-  `previousGmId` and `newGmId`; `GET /api/invitations` names the GM as `dm`
-  beside `gm` the same way. The release after drops the old event, the two
-  old fields and `dm`, with an API note. Old values sent to the server stay
-  accepted for good, the `PUT /api/campaigns/:campaignId/dm` path among them.
 
 - **Player fog as a cached raster.** A player's fog is drawn on the overlay
   layer (so walls, doors and glows sit under it), one filled rectangle per
@@ -121,43 +169,40 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
   nowhere but the data volume and `/var/run/postgresql`.
   **Do** before 15 leaves support; **revisit** sooner if a feature needs it.
 
-- **Move the remaining libraries to their current major versions.** Every
-  other library is on its current major version; the changelog of each
-  release says which moved. **Done** in 1.7.0 for reading archives: yauzl in
-  place of unzipper. Dependabot opens a pull request for each new
-  major version, apart from those `.github/dependabot.yml` holds back.
+- **Move the remaining libraries to their current major versions.** Six
+  libraries are a major version behind: TypeScript 7 in both projects,
+  Prisma 8 and argon2 0.45 in the backend, and in the frontend
+  framer-motion 15 and two test tools, jsdom 31 and
+  @testing-library/jest-dom 8. Every other library
+  is on its current major version; the changelog of each release says which
+  moved. Dependabot opens a pull request for each new major version, apart
+  from those `.github/dependabot.yml` holds back.
   **Do** Prisma 8 next in the data layer: it is a rewrite and still a release
   candidate, so wait until it is stable with a patch release or two, and move
   to the `prisma-client` generator with it. **Defer** TypeScript 6.1 and 7
   until typescript-eslint supports them, and for 7 the backend's ts-jest too.
   **Defer** argon2 0.45 until its upstream bug in the order of its hashing
-  parameters is fixed. jsdom 31, a test tool, comes through Dependabot once
-  its two weeks of waiting are up.
+  parameters is fixed. framer-motion 15, jsdom 31 and
+  @testing-library/jest-dom 8 were left where they were while 1.8.0 was
+  tested; take each on its own branch with the full gates.
 
 - **Small database changes to make with the next migration.** Each of these is
   a change to the database too small to be a release's only migration. The
   next release that changes the database anyway, the move to a current
   PostgreSQL major at the latest, should take them, each in a reviewed,
-  data-preserving migration. 1.7.0's migration took the renames this list
-  also held (the game systems' and the GM's stored values, the retired
-  system's value, the Horror d100 sheet's stored keys and the schema's
-  comments; see its changelog) and left these, to keep that migration to
-  what the renames needed:
-  - Indexes for foreign keys that no index starts with:
-    `Message(userId)`, `DiceRoll(userId)`, `MapExploration(userId)`,
-    `CreatureFavorite(creatureId)`, `PersonalNote(campaignId)`,
-    `DiceMacro(campaignId)` and `CampaignInvitation(campaignId)`. Deleting an
-    account or a campaign reads through each of those tables in full, and chat
-    and dice history grow for as long as an instance runs. Not slow at the
-    sizes seen so far.
-  - The two indexes that repeat a unique index on the same column:
-    `User_email_idx` and `PasswordResetToken_token_idx`. They cost every write
-    to those tables and speed up nothing.
+  data-preserving migration. 1.7.0's and 1.8.0's migrations took others this
+  list held (see their changelogs) and left these:
   - `Map.baseLayerUrl`, which every create, update and import has set to the
     same address as `imageUrl` since 1.0. Its readers (who may see a picture,
     what uses an asset, the campaign export) move to `imageUrl` first.
-  - `SystemSettings.timezone`, which nothing reads since setup stopped asking
-    for it.
+  - Four foreign keys that no index starts with:
+    `CreatureFavorite(userId)`, `CampaignDocument(linkedById)`,
+    `TokenTemplate(createdById)` and `Campaign(currentMapId)`. Deleting an
+    account or a map reads each of those tables in full; all four are small.
+  - Four indexes that repeat the leading column or columns of a unique index
+    on the same table: `MapExploration_mapId_idx`,
+    `CampaignMembership_userId_idx`, `CampaignDocument_campaignId_idx` and
+    `CreatureFavorite_campaignId_userId_idx`.
 
 - **A backup of tens of thousands of uploaded files is slow to make.** yazl,
   which writes backups, looks through every entry before the one it writes
@@ -201,16 +246,17 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
   #33 covers the cases reported so far (handing off, stepping back, an agent GM
   narrating while the owner plays).
 
-- **Horror d100 creature stat blocks.** Creature rolls are
-  dispatched per game system (`buildNpcRolls` in `frontend/src/utils/npcRolls.ts`),
-  and this one offers no rolls at all, since a d100 game has no d20 rolls,
-  ability modifiers or proficiency bonus to compute from.
-  Its NPC tokens fall back to the free-form custom roll input, which works but
-  leaves the GM doing the arithmetic. Doing this properly means a creature
-  shape of its own, with characteristics and percentile skill values, plus its
-  own stat block editor and viewer. It has no SRD seed data to test against. See the "Creature and
-  NPC stat blocks" section of `docs/GAME_SYSTEMS.md` for where the branch points
-  are.
+- **Horror d100 creature stat blocks.** A Horror d100 creature's **Roll...**
+  offers 1d100 rolls against the characteristics and skills its stat block
+  holds, and the damage its actions write as dice (`horrorD100NpcRolls` in
+  `frontend/src/utils/npcRolls.ts`). What is left: the stat block keeps its
+  characteristics in the six shared score slots, so it has no SIZ or EDU, and
+  with no SIZ it cannot work out a damage bonus, which a damage roll never
+  adds. Doing this fully means a creature shape of its own, with SIZ, EDU and
+  the damage bonus, plus its own stat block editor and viewer, with its eight
+  characteristics and percentile skills (`validators/statBlock.ts`). It has
+  no SRD seed data to test against. See the "Creature and NPC stat blocks" section
+  of `docs/GAME_SYSTEMS.md` for where the branch points are.
 
 - **A shared character-sheet header / action bar.** Each system editor (5E,
   Fantasy d20, Horror d100) draws its own header: the Save and Cancel
@@ -245,7 +291,7 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
   attribute and item bonus, which the editor does not edit, and would change
   every stored strike's bonus, so it waits for its own change.
 
-- **`docs/API_REFERENCE.md` covers 86 of the 171 routes.** Deliberate: it is a
+- **`docs/API_REFERENCE.md` covers about half the routes.** Deliberate: it is a
   hand-written guide to the endpoints people ask about, and
   `backend/docs/API_DOCUMENTATION.yaml` is the complete list.
   `scripts/spec-coverage.py` enforces the split and prints the current counts:
@@ -319,11 +365,21 @@ Bugs confirmed in a released version and not fixed yet. Each entry starts with t
   on canvas images, and a test that renders the policy with an address set.
   **Revisit if** someone needs it with a setup a proxy cannot cover.
 
-- `after the next release` **The campaign header on an iPad on its side.** Since its
+- **The campaign header on an iPad on its side.** Since its
   icon buttons grew to 44 pixels for a finger, the header takes two rows on an
   iPad held sideways, about 45 pixels of the map's height. Tighter gaps between
   its icons on a touch screen would bring it back to one row, if a check on a
   real iPad finds the lost height matters.
+
+- **Convert a very large account's package sheets in resumable steps.** An
+  update, a restore or a removal of a package brings every sheet on it in one
+  transaction, inside the time the bundled proxy waits for an answer. Past
+  about 1,300 of the largest sheets on one server it runs out of time,
+  changes nothing, and names the ten accounts holding the most, for the
+  administrator to ask them to trim their sheets. Batches that each commit,
+  with the package marked as changing until the last, would have no ceiling.
+  Needs: a state a half-done change can be read in, and every reader of a
+  sheet waiting for it or reading either version.
 
 - **Roll from a character sheet with the keyboard.** A sheet's rollable
   stats roll on a click or a tap, but none of them takes the keyboard's focus,

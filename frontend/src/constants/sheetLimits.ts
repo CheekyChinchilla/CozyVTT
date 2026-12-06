@@ -88,6 +88,16 @@ export const HORROR_D100_FIREARM_LIST_MAX = SHEET_LIST_MAX + 3;
 export const HORROR_D100_OWN_SKILL_LIST_MAX = SHEET_LIST_MAX + 4;
 
 /**
+ * 5E and Fantasy d20: the lowest and highest ability score a sheet stores,
+ * and the modifier each gives, (score - 10) / 2 rounded down. The editors
+ * hold a score to these, so a save is not refused for one.
+ */
+export const SHEET_ABILITY_SCORE_MIN = 1;
+export const SHEET_ABILITY_SCORE_MAX = 30;
+export const SHEET_ABILITY_MODIFIER_MIN = Math.floor((SHEET_ABILITY_SCORE_MIN - 10) / 2);
+export const SHEET_ABILITY_MODIFIER_MAX = Math.floor((SHEET_ABILITY_SCORE_MAX - 10) / 2);
+
+/**
  * Fantasy d20: an item bonus, or an item penalty. In the rules they run
  * from +4 down to -2, so this admits homebrew several times over and stays
  * far below the dice roller's own limit of 9,999 on a modifier.
@@ -131,3 +141,120 @@ export const FIFTH_EDITION_DAMAGE_TYPE_MAX = 40;
 
 /** 5E: one property of an attack, bounded so the field cannot be used as storage. */
 export const FIFTH_EDITION_WEAPON_PROPERTY_LENGTH_MAX = 60;
+
+/**
+ * Game system packages: the limits on the file an administrator imports to
+ * add a game system. The file's formulas have limits of their own, beside
+ * the code that reads them.
+ */
+
+/** A package file, in bytes: 1 MB. */
+export const PACKAGE_MAX_BYTES = 1024 * 1024;
+
+/** A package's own id: 3 to 40 lowercase letters, digits and hyphens. */
+export const PACKAGE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{2,39}$/;
+
+/** The id of a section, field, column, fixed row, lookup or preset. */
+export const PACKAGE_FIELD_ID_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
+
+/** A package's version: three numbers of up to five digits, such as 1.0.0. */
+export const PACKAGE_VERSION_PATTERN = /^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$/;
+
+/** A package's checksum: the SHA-256 of its canonical text, in lowercase hex. */
+export const PACKAGE_CHECKSUM_PATTERN = /^[0-9a-f]{64}$/;
+
+/** A name, title, label, option, author or licence name. */
+export const PACKAGE_LABEL_MAX = 200;
+
+/** A package's description. */
+export const PACKAGE_DESCRIPTION_MAX = 1000;
+
+/** A licence notice. */
+export const PACKAGE_NOTICE_MAX = 5000;
+
+/** Authors a package names. */
+export const PACKAGE_MAX_AUTHORS = 20;
+
+/** Sections on a package's sheet. */
+export const PACKAGE_MAX_SECTIONS = 100;
+
+/**
+ * Fields on a package's sheet, counted over all its groups. A section that
+ * is a part of its own (a table, a list, a text or a resource) counts as a
+ * section, and a table's columns have a limit of their own.
+ */
+export const PACKAGE_MAX_FIELDS = 1000;
+
+/** Columns a group of fields is laid out in. */
+export const PACKAGE_GROUP_COLUMNS_MAX = 4;
+
+/** Options of one select. */
+export const PACKAGE_MAX_OPTIONS = 200;
+
+/** Columns of one table. */
+export const PACKAGE_MAX_COLUMNS = 50;
+
+/** Rows a package fixes in one table. */
+export const PACKAGE_MAX_FIXED_ROWS = 500;
+
+/** Formulas in a package: computed fields, formula maximums and roll targets. */
+export const PACKAGE_MAX_FORMULAS = 2000;
+
+/**
+ * A number a package writes: a field's minimum, maximum or default, a
+ * resource's fixed maximum or a number in a lookup, either side of zero.
+ */
+export const PACKAGE_NUMBER_MAX = 999_999_999;
+
+/** A roll's dice text: the dice roller's own limit on an expression. */
+export const PACKAGE_DICE_MAX = 200;
+
+/** Conditions a package lists for tokens. */
+export const PACKAGE_MAX_CONDITIONS = 100;
+
+/** A condition's abbreviation. */
+export const PACKAGE_CONDITION_ABBREVIATION_MAX = 4;
+
+/** Lookup tables in a package. */
+export const PACKAGE_MAX_LOOKUPS = 50;
+
+/** Rows of one lookup table. */
+export const PACKAGE_MAX_LOOKUP_ROWS = 200;
+
+/** Starting sheets a package offers. */
+export const PACKAGE_MAX_PRESETS = 20;
+
+/**
+ * Values in a package file, counted before anything else reads them: every
+ * text, number, list and object, however deep. The fixed rows of every table
+ * a package may have, each with its id and one label, come to this many.
+ */
+export const PACKAGE_MAX_VALUES = 200_000;
+
+/** Options over all the selects of a package, fields and columns together. */
+export const PACKAGE_MAX_OPTIONS_TOTAL = 5000;
+
+/**
+ * A package's creatures: a creature lives inside a stat block of at most
+ * 64 KB, on a map whose tokens are one JSON column, so its sheet is a small
+ * one. Its formulas count towards the package's formulas, and its options
+ * towards the package's options.
+ */
+
+/** Sections of a creature. */
+export const PACKAGE_MAX_CREATURE_SECTIONS = 20;
+
+/** Fields of a creature, counted over all its groups. */
+export const PACKAGE_MAX_CREATURE_FIELDS = 200;
+
+/** Columns of one table of a creature. */
+export const PACKAGE_MAX_CREATURE_COLUMNS = 10;
+
+/** Rows a package fixes in one table of a creature. */
+export const PACKAGE_MAX_CREATURE_FIXED_ROWS = 100;
+
+/** Rows a stored creature holds in one table whose rows the GM adds. */
+export const PACKAGE_MAX_CREATURE_ROWS = 50;
+
+/** Lists of names and descriptions a package's creatures use: each of the stat block's five once. */
+export const PACKAGE_MAX_CREATURE_TEXTS = 5;

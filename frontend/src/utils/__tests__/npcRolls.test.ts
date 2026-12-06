@@ -130,6 +130,20 @@ describe('buildNpcRolls — dice the parser refuses', () => {
     const damage = buildNpcRolls(titan, 'FIFTH_EDITION').combat.filter((o) => o.purpose.startsWith('Crush Damage'));
     expect(damage.map((o) => o.expression)).toEqual(['1d6']);
   });
+
+  it('numbers the damage rolls it offers in order, leaving out the ones it refuses', () => {
+    const drake: NpcStatBlock = {
+      ...goblin,
+      actions: [{ name: 'Rend', description: 'Melee Weapon Attack: +5 to hit. Hit: 7 (2d6) slashing, plus 700 (200d6) fire, plus 3 (1d6) cold.' }],
+    };
+    const damage = buildNpcRolls(drake, 'FIFTH_EDITION').combat.filter((o) => o.purpose.startsWith('Rend Damage'));
+    expect(damage.map((o) => [o.label, o.purpose, o.expression])).toEqual([
+      ['Rend (Damage 1 2d6)', 'Rend Damage 1', '2d6'],
+      ['Rend (Damage 2 1d6)', 'Rend Damage 2', '1d6'],
+    ]);
+    const single = buildNpcRolls({ ...drake, actions: [{ name: 'Rend', description: 'Hit: 700 (200d6) fire, plus 3 (1d6) cold.' }] }, 'FIFTH_EDITION');
+    expect(single.combat.map((o) => [o.label, o.purpose])).toEqual([['Rend (Damage 1d6)', 'Rend Damage']]);
+  });
 });
 
 describe('buildNpcRolls — Fantasy d20', () => {
@@ -179,16 +193,16 @@ describe('buildNpcRolls — Fantasy d20', () => {
   });
 });
 
-describe('buildNpcRolls — systems without a d20 model', () => {
-  // The defect this fixes: a Horror d100 NPC was offered 1d20 + ability
-  // modifier rolls for a percentile system with no ability modifiers.
-  it('offers nothing for HORROR_D100', () => {
+describe('buildNpcRolls — Horror d100', () => {
+  // A percentile system with no ability modifiers: never a 1d20 roll.
+  it('offers 1d100 rolls and damage for HORROR_D100, and no d20 roll', () => {
     const rolls = buildNpcRolls(goblin, 'HORROR_D100');
 
-    expect(rolls.abilities).toHaveLength(0);
-    expect(rolls.skills).toHaveLength(0);
+    expect(rolls.abilities).toHaveLength(6);
+    expect(rolls.skills.map((roll) => roll.purpose)).toEqual(['Stealth — target: 6%']);
     expect(rolls.savingThrows).toHaveLength(0);
-    expect(rolls.combat).toHaveLength(0);
+    expect([...rolls.abilities, ...rolls.skills, ...rolls.combat].some((roll) => roll.expression.startsWith('1d20'))).toBe(false);
+    expect([...rolls.abilities, ...rolls.skills].every((roll) => roll.expression === '1d100' && !roll.supportsAdvantage)).toBe(true);
   });
 
   // A campaign stored with a system CozyVTT no longer supports plays as one
@@ -201,7 +215,7 @@ describe('buildNpcRolls — systems without a d20 model', () => {
   it('reports which systems have a modelled structure', () => {
     expect(systemSupportsNpcRolls('FIFTH_EDITION')).toBe(true);
     expect(systemSupportsNpcRolls('FANTASY_D20')).toBe(true);
-    expect(systemSupportsNpcRolls('HORROR_D100')).toBe(false);
+    expect(systemSupportsNpcRolls('HORROR_D100')).toBe(true);
     expect(systemSupportsNpcRolls('SOMETHING_ELSE')).toBe(false);
     expect(systemSupportsNpcRolls(null)).toBe(false);
   });

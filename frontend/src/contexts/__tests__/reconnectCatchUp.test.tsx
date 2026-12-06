@@ -30,7 +30,7 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me' } 
 
 import { CampaignProvider, useCampaign } from '../CampaignContext';
 import { useGameStore } from '@/stores/gameStore';
-import type { Token } from '@/types';
+import type { CampaignMap, Token } from '@/types';
 
 const campaignAs = (status: string, currentMapId: string, role: string) => ({
   id: 'c1', name: 'Test', status, currentMapId, maps: [], memberships: [{ userId: 'me', role }],
@@ -216,4 +216,146 @@ it('picks up the vibe, the atmosphere and the spirit layer', async () => {
   expect(latest!.activeAtmosphereAudio).toBeNull();
   expect(latest!.campaign?.spiritLayerEnabled).toBe(true);
   expect(latest!.campaign?.spiritLayerStyle).toBe('shadow');
+});
+
+// The map read after a rejoin was put on screen, but its tokens were not:
+// a token the GM moved, added or removed, or whose hit points or conditions
+// changed, while the page was offline stayed as it was until a reload.
+it('shows the tokens as the server holds them after a rejoin', async () => {
+  const wren = { id: 'wren', name: 'Wren', position: { x: 12, y: 9 }, conditions: [] };
+  const goblin = { id: 'goblin', name: 'Goblin', position: { x: 3, y: 3 }, hp: { current: 7, max: 7 } };
+  getCampaign.mockResolvedValueOnce(campaignAs('ACTIVE', 'm1', 'PLAYER'));
+  getMap.mockResolvedValueOnce({ map: { id: 'm1', tokens: [wren, goblin] }, spiritVisible: false });
+  render(
+    <MemoryRouter initialEntries={['/campaigns/c1']}>
+      <Routes>
+        <Route path="/campaigns/:id" element={<CampaignProvider><Probe /></CampaignProvider>} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await waitFor(() => expect(useGameStore.getState().tokens.wren?.position).toEqual({ x: 12, y: 9 }));
+
+  // While the page was offline: Wren moved two squares and fell prone, the
+  // goblin was hurt, and a wolf was placed.
+  const wolf = { id: 'wolf', name: 'Wolf', position: { x: 5, y: 5 } };
+  getCampaign.mockResolvedValueOnce(campaignAs('ACTIVE', 'm1', 'PLAYER'));
+  getMap.mockResolvedValueOnce({
+    map: { id: 'm1', tokens: [{ ...wren, position: { x: 14, y: 9 }, conditions: ['prone'] }, { ...goblin, hp: { current: 2, max: 7 } }, wolf] },
+    spiritVisible: false,
+  });
+  await act(async () => { await latest!.catchUpAfterReconnect(); });
+
+  const { tokens, tokenOrder, tokensMapId, loadingTokensOf } = useGameStore.getState();
+  expect(tokens.wren.position).toEqual({ x: 14, y: 9 });
+  expect(tokens.wren.conditions).toEqual(['prone']);
+  expect(tokens.goblin.hp).toEqual({ current: 2, max: 7 });
+  expect(tokenOrder).toEqual(['wren', 'goblin', 'wolf']);
+  expect(tokensMapId).toBe('m1');
+  expect(loadingTokensOf).toBeNull();
+});
+
+// The table moved to another map while the page was away: the new map came
+// on screen with the old map's tokens drawn over it.
+it('shows the new map\'s tokens when the table moved while the page was away', async () => {
+  getCampaign.mockResolvedValueOnce(campaignAs('ACTIVE', 'm1', 'PLAYER'));
+  getMap.mockResolvedValueOnce({ map: { id: 'm1', tokens: [{ id: 'cellar-goblin', position: { x: 1, y: 1 } }] }, spiritVisible: false });
+  render(
+    <MemoryRouter initialEntries={['/campaigns/c1']}>
+      <Routes>
+        <Route path="/campaigns/:id" element={<CampaignProvider><Probe /></CampaignProvider>} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await waitFor(() => expect(Object.keys(useGameStore.getState().tokens)).toEqual(['cellar-goblin']));
+
+  getCampaign.mockResolvedValueOnce(campaignAs('ACTIVE', 'm2', 'PLAYER'));
+  getMap.mockResolvedValueOnce({ map: { id: 'm2', tokens: [{ id: 'hall-wren', position: { x: 4, y: 4 } }] }, spiritVisible: false });
+  await act(async () => { await latest!.catchUpAfterReconnect(); });
+
+  expect(latest!.currentMap?.id).toBe('m2');
+  expect(Object.keys(useGameStore.getState().tokens)).toEqual(['hall-wren']);
+  expect(useGameStore.getState().tokensMapId).toBe('m2');
+});
+
+// A map.changed heard while the read was out is newer than its answer.
+it('keeps a map.changed heard while the map was read over the read\'s answer', async () => {
+  getCampaign.mockResolvedValueOnce(campaignAs('ACTIVE', 'm1', 'PLAYER'));
+  getMap.mockResolvedValueOnce({ map: { id: 'm1', tokens: [{ id: 'wren', position: { x: 12, y: 9 } }] }, spiritVisible: false });
+  render(
+    <MemoryRouter initialEntries={['/campaigns/c1']}>
+      <Routes>
+        <Route path="/campaigns/:id" element={<CampaignProvider><Probe /></CampaignProvider>} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await waitFor(() => expect(useGameStore.getState().tokens.wren?.position).toEqual({ x: 12, y: 9 }));
+
+  getCampaign.mockResolvedValueOnce(campaignAs('ACTIVE', 'm1', 'PLAYER'));
+  let releaseMap: () => void = () => {};
+  getMap.mockImplementationOnce((_c: string, mapId: string) => new Promise((resolve) => {
+    releaseMap = () => resolve({ map: { id: mapId, tokens: [{ id: 'wren', position: { x: 14, y: 9 } }] }, spiritVisible: false });
+  }));
+  let catching: Promise<void> = Promise.resolve();
+  act(() => { catching = latest!.catchUpAfterReconnect(); });
+  await waitFor(() => expect(getMap).toHaveBeenCalledTimes(2));
+
+  act(() => { latest!.receiveTableMap({ id: 'm1', tokens: [{ id: 'wren', position: { x: 16, y: 9 } }] } as CampaignMap); });
+  await act(async () => { releaseMap(); await catching; });
+
+  expect(useGameStore.getState().tokens.wren.position).toEqual({ x: 16, y: 9 });
+});
+
+// A gameSystem.changed sent while the page was offline is not replayed: an
+// administrator's update of the campaign's package, or its removal, was not
+// seen until the window lost and regained focus.
+it('reads the game systems and the campaign package again, and takes a game system changed meanwhile', async () => {
+  const { queryClient } = await import('@/lib/queryClient');
+  const fetchQuery = vi.spyOn(queryClient, 'fetchQuery').mockResolvedValue([]);
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
+  getCampaign.mockResolvedValueOnce({ ...campaignAs('ACTIVE', 'm1', 'PLAYER'), gameSystem: 'harbour-game', characters: [{ id: 'ch1', name: 'Wren' }] });
+  render(
+    <MemoryRouter initialEntries={['/campaigns/c1']}>
+      <Routes>
+        <Route path="/campaigns/:id" element={<CampaignProvider><Probe /></CampaignProvider>} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await waitFor(() => expect(latest?.currentMap?.id).toBe('m1'));
+  fetchQuery.mockClear();
+  invalidate.mockClear();
+
+  // While the page was offline the package was removed: the campaign has no game system now.
+  getCampaign.mockResolvedValueOnce({ ...campaignAs('ACTIVE', 'm1', 'PLAYER'), gameSystem: null, characters: [{ id: 'ch1', name: 'Wren', gameSystem: null }] });
+  await act(async () => { await latest!.catchUpAfterReconnect(); });
+
+  expect(fetchQuery).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['gameSystems'] }));
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition', 'harbour-game'] });
+  expect(latest!.campaign?.gameSystem).toBeNull();
+  expect(latest!.campaign?.characters).toEqual([{ id: 'ch1', name: 'Wren', gameSystem: null }]);
+  fetchQuery.mockRestore();
+  invalidate.mockRestore();
+});
+
+// An update of the campaign's package rewrites its characters' sheets while
+// the campaign stays on it; a page offline then catches up on them too.
+it('takes the characters as they are now, though the game system is the same', async () => {
+  const { queryClient } = await import('@/lib/queryClient');
+  const fetchQuery = vi.spyOn(queryClient, 'fetchQuery').mockResolvedValue([]);
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
+  getCampaign.mockResolvedValueOnce({ ...campaignAs('ACTIVE', 'm1', 'PLAYER'), gameSystem: 'harbour-game', characters: [{ id: 'ch1', name: 'Wren', data: { motto: 'Old' } }] });
+  render(
+    <MemoryRouter initialEntries={['/campaigns/c1']}>
+      <Routes>
+        <Route path="/campaigns/:id" element={<CampaignProvider><Probe /></CampaignProvider>} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await waitFor(() => expect(latest?.currentMap?.id).toBe('m1'));
+
+  getCampaign.mockResolvedValueOnce({ ...campaignAs('ACTIVE', 'm1', 'PLAYER'), gameSystem: 'harbour-game', characters: [{ id: 'ch1', name: 'Wren', data: { retired: {} } }] });
+  await act(async () => { await latest!.catchUpAfterReconnect(); });
+
+  expect(latest!.campaign?.characters).toEqual([{ id: 'ch1', name: 'Wren', data: { retired: {} } }]);
+  fetchQuery.mockRestore();
+  invalidate.mockRestore();
 });

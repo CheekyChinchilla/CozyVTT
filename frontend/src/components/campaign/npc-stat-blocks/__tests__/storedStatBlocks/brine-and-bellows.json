@@ -1,0 +1,51 @@
+{
+  "gameSystem": "brine-and-bellows",
+  "ac": 0,
+  "speed": "",
+  "abilities": {
+    "str": 10,
+    "dex": 10,
+    "con": 10,
+    "int": 10,
+    "wis": 10,
+    "cha": 10
+  },
+  "hpMax": 11,
+  "creatureType": "Drowned wanderer",
+  "values": {
+    "grit": 60,
+    "knack": 45,
+    "nerve": 55,
+    "knacks": [
+      {
+        "id": "row-1",
+        "knack_name": "Climb rigging",
+        "value": 70
+      },
+      {
+        "id": "row-2",
+        "knack_name": "Mend sail",
+        "value": 35
+      }
+    ]
+  },
+  "traits": [
+    {
+      "name": "Salt-crusted",
+      "description": "Shrugs off the first splash of each round."
+    }
+  ],
+  "actions": [
+    {
+      "name": "Boathook",
+      "description": "Reaches two squares away and pulls the target closer."
+    }
+  ],
+  "reactions": [
+    {
+      "name": "Duck under the boom",
+      "description": "Kept as stored; the package names no reactions."
+    }
+  ],
+  "notes": "Found under the old pier at low tide."
+}

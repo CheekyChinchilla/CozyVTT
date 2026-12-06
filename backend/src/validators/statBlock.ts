@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { MAX_PROFICIENCY_BONUS } from '../utils/rules/fifthEdition';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from './statBlockLimits';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
+import { heldPackage } from '../game-systems/registry';
 
 /**
  * Storage bounds for any save or skill bonus. A Horror d100 creature's
@@ -63,6 +64,43 @@ const MAX_KEY_LENGTH = STAT_BLOCK_LIMITS.maxBonusKeyLength;
  */
 export const MAX_STAT_BLOCK_LENGTH = 64 * 1024;
 export const MAX_EXTRA_STAT_BLOCK_KEYS = 20;
+
+/** What a stat block holding `values` is refused with when nothing reads them. */
+export const STAT_BLOCK_VALUES_REFUSED =
+  'A stat block holds values only when it names an installed game system that describes creatures.';
+
+/**
+ * Whether `value` is an object made as JSON makes one: no list, and no
+ * prototype but a plain object's own, of whichever realm made it (a copy
+ * made by structuredClone may come from another), or none.
+ */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === null || (typeof prototype === 'object' && Object.getPrototypeOf(prototype) === null);
+}
+
+/**
+ * The schema of the values a creature of the package `gameSystem` keeps:
+ * that of a package the registry holds with a `creatures` block, enabled
+ * or not; null for a built-in system, no system, and any other package.
+ */
+function creatureValuesSchema(gameSystem: unknown): z.ZodType | null {
+  const held = heldPackage(gameSystem);
+  return held?.entry.creatures?.valuesSchema ?? null;
+}
+
+/**
+ * Whether the server can check the values a stat block labelled `label`
+ * keeps: only where the label names a package it holds with creatures. A
+ * stat block keeping values under any other label (one of its campaign's
+ * own package while the server has not loaded it, or one an older version
+ * kept beside a 5E stat block as a key it did not name) keeps values that
+ * nothing here reads, which a copy keeps as they are stored.
+ */
+export function checksCreatureValues(label: unknown): boolean {
+  return creatureValuesSchema(normaliseGameSystem(label) ?? label) !== null;
+}
 
 export interface StatBlockSchemaOptions {
   /** Max entries in each of traits/actions/bonusActions/reactions/legendaryActions. */
@@ -173,7 +211,7 @@ export function createNpcStatBlockSchema(options: StatBlockSchemaOptions) {
   const shape = {
     ac: z.number().int().min(0).max(99),
     // Optional: stat blocks created before HP tracking have neither field
-    hpMax: z.number().int().min(1).max(99999).optional(),
+    hpMax: z.number().int().min(1).max(STAT_BLOCK_LIMITS.maxHitPoints).optional(),
     hitDice: z.string().max(STAT_BLOCK_LIMITS.maxHitDiceLength).optional(),
     speed: z.string().max(options.maxSpeedLength),
     // TODO(creatures): a Horror d100 creature has eight characteristics
@@ -218,12 +256,19 @@ export function createNpcStatBlockSchema(options: StatBlockSchemaOptions) {
     alignment: z.string().max(STAT_BLOCK_LIMITS.maxAlignmentLength).optional(),
     // The system the stat block's numbers are on. One an older version
     // named is stored as its new value; any other text is kept as given.
+    // A package's id is held to the campaign's own before this check, where
+    // the stat block is written (services/statBlockInCampaign.ts).
     gameSystem: z
       .string()
       .max(50)
       .optional()
       .transform((named) => normaliseGameSystem(named) ?? named),
     notes: z.string().max(STAT_BLOCK_LIMITS.maxNotesLength).optional(),
+    // A creature of a game system package keeps its numbers and texts here,
+    // by the ids of the package's creature parts. Taken as an object here and
+    // held to the package after (below): never read as a record, which would
+    // copy every key the request sent into a new object.
+    values: z.custom<Record<string, unknown>>(isPlainObject, { message: 'Values must be an object.' }).optional(),
   };
   const named = new Set(Object.keys(shape));
 
@@ -251,6 +296,30 @@ export function createNpcStatBlockSchema(options: StatBlockSchemaOptions) {
           message: `Stat block is too large (${Math.round(options.maxStoredLength / 1024)} KB maximum)`,
         });
       }
+    })
+    // A creature's values are held to the package the stat block names, which
+    // keeps only its creature parts: a computed field, any other key and a
+    // key named for what every object has are left out of what is stored.
+    .transform((block, ctx) => {
+      if (block.values === undefined) return block;
+      const schema = creatureValuesSchema(block.gameSystem);
+      if (schema === null) {
+        ctx.issues.push({ code: 'custom', message: STAT_BLOCK_VALUES_REFUSED, path: ['values'], input: block.values });
+        return z.NEVER;
+      }
+      const values = schema.safeParse(block.values);
+      if (!values.success) {
+        // Each issue as the values' schema gave it (its code, origin and
+        // limit), under `values`, so a caller that cuts what is too long (the
+        // campaign importer) can cut it here too. A parsed issue no longer
+        // carries the type of its input, which a raw one is typed by.
+        for (const issue of values.error.issues) {
+          const raw: z.core.$ZodRawIssue = { ...issue, path: ['values', ...issue.path] } as z.core.$ZodRawIssue;
+          ctx.issues.push(raw);
+        }
+        return z.NEVER;
+      }
+      return { ...block, values: values.data as Record<string, unknown> };
     });
 }
 
@@ -273,3 +342,28 @@ export const AUTHORING_STAT_BLOCK_LIMITS: StatBlockSchemaOptions = {
 export const NpcStatBlockSchema = createNpcStatBlockSchema(AUTHORING_STAT_BLOCK_LIMITS);
 
 export type NpcStatBlockInput = z.infer<typeof NpcStatBlockSchema>;
+
+/**
+ * A stored stat block as a copy of it is stored (a creature duplicated, a
+ * token template copied to another campaign). It is checked as a stat block
+ * a request sends is: when it passes, the copy holds what the check keeps.
+ * A block stored before a check existed may not pass it, and is still
+ * copied, as it is stored, but without `values` its package refuses.
+ * Values nothing here can check (checksCreatureValues) are copied exactly
+ * as stored, beside the rest as the check keeps it. What is no object
+ * holds no values, and is copied as it is.
+ */
+export function storedStatBlockCopy(statBlock: unknown): unknown {
+  if (statBlock === null || statBlock === undefined) return statBlock;
+  if (isPlainObject(statBlock) && Object.prototype.hasOwnProperty.call(statBlock, 'values') && !checksCreatureValues(statBlock.gameSystem)) {
+    const { values, ...rest } = statBlock;
+    const checked = NpcStatBlockSchema.safeParse(rest);
+    return { ...(checked.success ? checked.data : rest), values };
+  }
+  const parsed = NpcStatBlockSchema.safeParse(statBlock);
+  if (parsed.success) return parsed.data;
+  if (!isPlainObject(statBlock)) return statBlock;
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(statBlock)) if (key !== 'values') copy[key] = value;
+  return copy;
+}

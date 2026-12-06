@@ -64,12 +64,22 @@ export const ChangePasswordBodySchema = z.object({
   newPassword: password('New password'),
 });
 
-export const PasswordBodySchema = z.object({ password: password('Password') });
+/**
+ * The current password, confirming who asks for a change. Left out by an
+ * account that has none; the route refuses it missing from any other
+ * (services/confirmIdentity).
+ */
+const confirmingPassword = z
+  .string({ error: 'Password must be text' })
+  .max(MAX_PASSWORD_LENGTH, { error: `Password must be ${MAX_PASSWORD_LENGTH} characters or fewer` })
+  .optional();
+
+export const PasswordBodySchema = z.object({ password: confirmingPassword });
 
 export const MfaVerifyBodySchema = z.object({ token: text('Verification code', MAX_CODE_LENGTH) });
 
 export const MfaDisableBodySchema = z.object({
-  password: password('Password'),
+  password: confirmingPassword,
   token: text('Authentication code', MAX_CODE_LENGTH),
 });
 

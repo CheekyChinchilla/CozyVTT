@@ -9,6 +9,7 @@
  */
 
 import express from 'express';
+import { parseJsonExactly } from '../utils/jsonExact';
 
 /**
  * Express defaults to 100kb, which is smaller than the largest thing the app
@@ -22,7 +23,7 @@ import express from 'express';
  * of the body. This is a backstop against absurd payloads, not the real limit:
  * what keeps the notes table from filling up is the validator's character cap.
  */
-export const MAX_REQUEST_BODY = '1mb';
+export const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 
 /**
  * An empty object as the body of a request that sent no JSON.
@@ -36,11 +37,46 @@ export const emptyBodyWhenNone: express.RequestHandler = (req, _res, next) => {
   next();
 };
 
+/** The text of each JSON body that holds a backslash, kept to be read again. */
+const textToReread = new WeakMap<express.Request, string>();
+
+/**
+ * Keeps the text of a JSON body that holds a backslash, which any key
+ * written with an escape does. A body in a character set this decoder
+ * does not know (UTF-32) is left as express.json read it; no client sends
+ * one.
+ */
+function keepTextWithBackslash(req: express.Request, _res: unknown, body: Buffer, encoding: string): void {
+  if (!body.includes(0x5c)) return;
+  let text: string;
+  try {
+    text = new TextDecoder(encoding || 'utf-8').decode(body);
+  } catch {
+    return;
+  }
+  textToReread.set(req, text);
+}
+
+/**
+ * Reads again, with every key as it is written (utils/jsonExact.ts), a
+ * body express.json parsed with Node's JSON.parse, which in some Node
+ * versions misreads a key written with an escape (see that file). Only a
+ * body that holds a backslash.
+ */
+export const bodyKeysReadExactly: express.RequestHandler = (req, _res, next) => {
+  const text = textToReread.get(req);
+  if (text !== undefined) {
+    textToReread.delete(req);
+    req.body = parseJsonExactly(text);
+  }
+  next();
+};
+
 /**
  * The body parsers, in the order they must be mounted. JSON only: the web
  * client sends nothing else, and a plain HTML form (urlencoded) is the one
  * body another site can post without asking first.
  */
 export function bodyParsers(): express.RequestHandler[] {
-  return [express.json({ limit: MAX_REQUEST_BODY }), emptyBodyWhenNone];
+  return [express.json({ limit: MAX_REQUEST_BODY_BYTES, verify: keepTextWithBackslash }), bodyKeysReadExactly, emptyBodyWhenNone];
 }

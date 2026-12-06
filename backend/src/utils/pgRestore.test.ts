@@ -36,6 +36,7 @@ import {
   RESTORE_TRAILER,
 } from './pgRestore';
 import { PRISMA_ONLY_PARAMETERS } from '../config/prismaClient';
+import { timeBudget } from '../__tests__/helpers/timeBudget';
 
 /** An instance that keeps its data in the public schema, as every install the guides describe does. */
 const PUBLIC_DB = 'postgresql://u:p@h:5432/db';
@@ -171,6 +172,8 @@ describe('buildDumpArgs', () => {
 
   it('leaves the login sessions out, so a restore cannot bring back a sign-in that was ended since', () => {
     expect(buildDumpArgs('postgresql://x', '/tmp/db.sql')).toContain('--exclude-table-data=public.session');
+    // The personal API keys are kept in every backup.
+    expect(buildDumpArgs('postgresql://x', '/tmp/db.sql').filter((arg) => arg.includes('ApiKey'))).toEqual([]);
   });
 
   it('dumps an install that keeps its data in public exactly as before', () => {
@@ -254,7 +257,7 @@ describe('isOwnershipStatement', () => {
   ])('answers %s within 50 ms', (_label, crafted) => {
     const started = performance.now();
     expect(isOwnershipStatement(crafted)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(timeBudget(50));
   });
 
   it('leaves the other ALTER statements a dump needs', () => {

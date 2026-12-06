@@ -87,6 +87,8 @@ describe('stored password hashes', () => {
 describe('sanitizeUser', () => {
   const mockUser: User = {
     id: 'user-001',
+    oidcIssuer: 'https://id.example.com',
+    oidcSubject: 'person-1',
     email: 'alice@example.com',
     displayName: 'Alice',
     passwordHash: '$argon2id$v=19$test-hash-value',
@@ -100,6 +102,7 @@ describe('sanitizeUser', () => {
     mustChangePassword: false,
     globalAssetManager: false,
     templateEditor: false,
+    apiKeysEnabled: false,
     rememberMe: false,
     preferences: null,
     lastLoginAt: null,

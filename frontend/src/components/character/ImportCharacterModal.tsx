@@ -5,23 +5,30 @@
  * with validation, preview, and name conflict handling.
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { Upload, AlertCircle, CheckCircle, FileText } from 'lucide-react';
-import { readJSONFile, validateImportedCharacter } from '@/utils/character-export';
+import { fileNamesPackage, GAME_SYSTEMS_UNCHECKED, readJSONFile, validateImportedCharacter } from '@/utils/character-export';
+import { fetchGameSystemsNow } from '@/hooks/queries';
+import { queryClient } from '@/lib/queryClient';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
-import type { GameSystem } from '@/types';
+import type { SystemId } from '@/types';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorMessage } from '@/utils/errors';
 import type { CharacterData } from '@/types';
+import { canNamePackage } from '@/constants/game-systems';
+import { packageRetiredEntries, packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
 
 interface ImportCharacterModalProps {
   onClose: () => void;
+  /** Creates the character or template, and answers its sheet as the server stored it: its record says what was kept off the sheet. */
   onImport: (data: {
     name: string;
     gameSystem: string | null;
     data: CharacterData;
     description?: string;
-  }) => Promise<void>;
+    /** The version of the package a file names, which labels the values the installed version has no place for. */
+    packageVersion?: string;
+  }) => Promise<unknown>;
   existingCharacterNames: string[];
   /**
    * What the JSON is being imported as.
@@ -50,25 +57,48 @@ export default function ImportCharacterModal({
   const [error, setError] = useState<string | null>(null);
   const [previewData, setPreviewData] = useState<{
     name: string;
-    gameSystem: GameSystem | null;
+    gameSystem: SystemId | null;
     data: CharacterData;
   } | null>(null);
   const [nameConflict, setNameConflict] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [packageVersion, setPackageVersion] = useState<string | undefined>(undefined);
+  // How many values of the imported sheet the server kept off it, once it has imported one that had any.
+  const [keptOff, setKeptOff] = useState<number | null>(null);
   const [importName, setImportName] = useState('');
   const [importDescription, setImportDescription] = useState('');
+  // Counts the files chosen, so a file still being read when another is
+  // chosen (a slow check of the server's game systems) changes nothing.
+  const readCount = useRef(0);
 
   // Handle file selection
   const handleFileSelect = async (selectedFile: File) => {
+    const read = ++readCount.current;
+    const current = () => read === readCount.current;
     setFile(selectedFile);
     setError(null);
     setPreviewData(null);
     setNameConflict(false);
     setNotice(null);
+    setPackageVersion(undefined);
 
     try {
       setIsLoading(true);
       const jsonData = await readJSONFile(selectedFile);
+      if (!current()) return;
+      // A file of an installed package is read against the packages the
+      // server lists now, so one installed, updated or disabled since the
+      // list was fetched is answered as the server would. The app's own
+      // client, as the list is held for the whole page. When the list
+      // cannot be fetched, nothing is said about the package.
+      if (fileNamesPackage(jsonData)) {
+        const listed = await fetchGameSystemsNow(queryClient);
+        if (!current()) return;
+        if (!listed) {
+          setError(GAME_SYSTEMS_UNCHECKED);
+          return;
+        }
+      }
       const validation = validateImportedCharacter(jsonData);
 
       if (!validation.valid) {
@@ -79,6 +109,7 @@ export default function ImportCharacterModal({
       if (validation.character) {
         setPreviewData(validation.character);
         setNotice(validation.notice ?? null);
+        setPackageVersion(validation.packageVersion);
 
         // Check for name conflict
         const characterName = validation.character.name;
@@ -90,9 +121,9 @@ export default function ImportCharacterModal({
         }
       }
     } catch (err: unknown) {
-      setError(errorMessage(err) || 'Failed to read file');
+      if (current()) setError(errorMessage(err) || 'Failed to read file');
     } finally {
-      setIsLoading(false);
+      if (current()) setIsLoading(false);
     }
   };
 
@@ -134,16 +165,22 @@ export default function ImportCharacterModal({
       setIsLoading(true);
       setError(null);
 
-      await onImport({
+      const isPackage = canNamePackage(previewData.gameSystem);
+      const created = await onImport({
         name: importName,
         gameSystem: previewData.gameSystem,
-        data: previewData.data,
+        // A package sheet's values no longer on the sheet are never stored from a file: they stay in the file.
+        data: isPackage ? packageSheetWithoutRetired(previewData.data) : previewData.data,
         ...(isTemplate && importDescription.trim()
           ? { description: importDescription.trim() }
           : {}),
+        ...(isPackage && packageVersion !== undefined ? { packageVersion } : {}),
       });
 
-      onClose();
+      // The server keeps what this server's version has no place for off the sheet, in its record: say how much.
+      const kept = isPackage && created ? packageRetiredEntries(created).length : 0;
+      if (kept > 0) setKeptOff(kept);
+      else onClose();
     } catch (err: unknown) {
       setError(
         apiErrorMessage(err) ||
@@ -162,7 +199,8 @@ export default function ImportCharacterModal({
       title={isTemplate ? 'Import Template' : 'Import Character'}
       icon={Upload}
       size="lg"
-      closeDisabled={isLoading}
+      // Held only while an import is being sent; reading a file sends nothing.
+      closeDisabled={isLoading && previewData !== null}
     >
         {isTemplate && !previewData && (
           <p className="text-sm text-ink-secondary mb-4">
@@ -230,8 +268,26 @@ export default function ImportCharacterModal({
           </div>
         )}
 
+        {/* What the server kept off the sheet it imported */}
+        {keptOff !== null && (
+          <div className="space-y-4">
+            <div role="status" className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-4 flex items-start gap-3">
+              <CheckCircle className="w-5 h-5 text-brand-ink shrink-0 mt-0.5" />
+              <div>
+                <h4 className="font-semibold text-brand-ink mb-1">{isTemplate ? 'Template published' : 'Character imported'}</h4>
+                <p className="text-sm text-ink">
+                  {`${keptOff === 1 ? '1 value' : `${keptOff} values`} from the file ${keptOff === 1 ? 'has' : 'have'} no place on this server's version of the sheet. ${keptOff === 1 ? 'It is' : 'They are'} kept under Values no longer on the sheet, at the foot of the sheet.`}
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button onClick={onClose}>Close</Button>
+            </div>
+          </div>
+        )}
+
         {/* Preview */}
-        {previewData && (
+        {previewData && keptOff === null && (
           <div className="space-y-6">
             <div className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-4">
               <div className="flex items-start gap-3 mb-4">

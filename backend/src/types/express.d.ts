@@ -24,6 +24,12 @@ declare module 'express-session' {
     // follow within MFA_PENDING_MAX_AGE_MS (routes/auth.ts); a pending session
     // from before this field existed counts as expired.
     mfaPendingAt?: number;
+    // When an account with no password last signed in again at the OpenID
+    // Connect provider to confirm a change (ms since the epoch). Spent by the
+    // change it confirms (services/confirmIdentity).
+    identityConfirmedAt?: number;
+    // True when this sign-in was made through the OpenID Connect provider.
+    viaOpenid?: boolean;
   }
 }
 
@@ -31,6 +37,16 @@ declare global {
   namespace Express {
     interface Request {
       userId?: string;
+      /**
+       * Set when the request authenticated with a personal API key
+       * (middleware/apiKeys.ts); the session is then the key's owner, never
+       * stored.
+       */
+      apiKey?: {
+        id: string;
+        userId: string;
+        permissions: Record<string, string>;
+      };
     }
   }
 }

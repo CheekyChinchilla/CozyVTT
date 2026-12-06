@@ -26,13 +26,15 @@
  *                 disadvantage together cancel to one d20.
  *   Fantasy d20 — initiative is a Perception check, or another skill the GM
  *                 calls for (Stealth when sneaking up on someone, and so on).
- *   Horror d100 — combatants act in DEX order, highest first.
- *                 There is NO initiative roll. See the note on HORROR_D100.
+ *   Horror d100 — combatants act in DEX order, highest first, creatures
+ *                 as characters. There is NO initiative roll. See the
+ *                 note on horrorD100CharacterInitiative.
  */
 
 import { abilityModifier, exhaustionLevel, formatModifier } from './fifthEdition';
 import { fantasyD20PerceptionTotal, fantasyD20SkillTotal } from './fantasyD20';
 import { normaliseGameSystem } from '../../legacy/gameSystemAliases';
+import { systemRules } from './systemRules';
 
 // ---------------------------------------------------------------------------
 // Result type
@@ -270,11 +272,90 @@ function horrorD100Dexterity(data: unknown): number {
 }
 
 // ---------------------------------------------------------------------------
+// Each system's initiative rule, which its rules in rules/systemRules.ts name
+// ---------------------------------------------------------------------------
+
+/** A 5E character's initiative, from their sheet: a d20, or two keeping the higher with advantage. */
+export function fifthEditionCharacterInitiative(data: unknown): InitiativeResolution | null {
+  if (!data) return null;
+  return d20With(fifthEditionInitiativeModifier(data), fifthEditionInitiativeAdvantage(data) === 'advantage');
+}
+
+/** A Fantasy d20 character's initiative, from their sheet. */
+export function fantasyD20CharacterInitiative(data: unknown): InitiativeResolution | null {
+  if (!data) return null;
+  return d20With(fantasyD20InitiativeBonus(data));
+}
+
+/**
+ * A Horror d100 character's place in the order, from their sheet.
+ *
+ * Not a roll. Horror d100 ranks combatants in DEX order, highest first: the
+ * rules have no initiative die. (Whatever moves a character's place in one
+ * round belongs to the round and not to the character, so the GM applies it
+ * by hand: a spell is cast one DEX rank later for each of its levels; open
+ * d100 rules, p. 57, Casting Time.)
+ */
+export function horrorD100CharacterInitiative(data: unknown): InitiativeResolution | null {
+  if (!data) return null;
+  const dex = horrorD100Dexterity(data);
+  return { kind: 'fixed', value: dex, label: `DEX ${dex}` };
+}
+
+/**
+ * The game system a stat block is labelled with, as it is named now; null
+ * for a stat block that names none. A label an older version wrote names its
+ * system as the new one does (legacy/gameSystemAliases.ts).
+ */
+function statBlockLabel(block: Record<string, unknown> | null): string | null {
+  const label = block?.gameSystem;
+  return typeof label === 'string' && label !== '' ? (normaliseGameSystem(label) ?? label) : null;
+}
+
+/**
+ * A creature's initiative in the game system `system`, from a stat block that
+ * keeps its abilities as raw scores keyed by `dex`: a d20 plus the Dexterity
+ * modifier. Null without a Dexterity score, which callers roll as a plain d20.
+ *
+ * So is a stat block labelled with a game system other than `system`: its
+ * scores are on that system's scale, and a Horror d100 DEX of 80 read as a
+ * 5E score would be +35.
+ */
+export function scoredStatBlockInitiative(system: string, statBlock: unknown): InitiativeResolution | null {
+  const block = rec(statBlock);
+  const label = statBlockLabel(block);
+  if (label !== null && label !== system) return null;
+  const abilities = rec(block?.abilities);
+  if (!abilities || typeof abilities.dex !== 'number') return null;
+  return d20With(abilityModifier(abilities.dex));
+}
+
+/**
+ * A creature's place in the order in the game system `system`, from its stat
+ * block: its DEX, which it keeps in Dexterity's slot, with nothing rolled.
+ * Horror d100 places its creatures so, as it does its characters.
+ *
+ * A stat block that names no system was made in its own campaign, and is
+ * read as `system`'s. Null for one labelled with another system, whose
+ * scores are on that system's scale, and for one whose DEX is no finite
+ * number; callers roll those as a plain d20.
+ */
+export function statBlockDexInitiative(system: string, statBlock: unknown): InitiativeResolution | null {
+  const block = rec(statBlock);
+  const label = statBlockLabel(block);
+  if (label !== null && label !== system) return null;
+  const dex = rec(block?.abilities)?.dex;
+  if (typeof dex !== 'number' || !Number.isFinite(dex)) return null;
+  return { kind: 'fixed', value: dex, label: `DEX ${dex}` };
+}
+
+// ---------------------------------------------------------------------------
 // Public resolution
 // ---------------------------------------------------------------------------
 
 /**
- * How initiative should be determined for a player character.
+ * How initiative should be determined for a player character, by the rules
+ * of its game system (rules/systemRules.ts).
  *
  * Returns null for a system with no initiative rule we can apply (including
  * Flexible/custom sheets), which callers should treat as "fall back to a plain
@@ -284,56 +365,23 @@ export function resolveCharacterInitiative(
   gameSystem: string | null | undefined,
   data: unknown
 ): InitiativeResolution | null {
-  if (!data) return null;
-
-  switch (gameSystem) {
-    case 'FIFTH_EDITION':
-      return d20With(fifthEditionInitiativeModifier(data), fifthEditionInitiativeAdvantage(data) === 'advantage');
-
-    case 'FANTASY_D20':
-      return d20With(fantasyD20InitiativeBonus(data));
-
-    case 'HORROR_D100': {
-      // Not a roll. Horror d100 ranks combatants in DEX order, highest
-      // first: the rules have no initiative die. (Whatever moves a
-      // character's place in one round belongs to the round and not to the
-      // character, so the GM applies it by hand: a spell is cast one DEX rank
-      // later for each of its levels; open d100 rules, p. 57, Casting Time.)
-      const dex = horrorD100Dexterity(data);
-      return { kind: 'fixed', value: dex, label: `DEX ${dex}` };
-    }
-
-    default:
-      return null;
-  }
+  return systemRules(gameSystem).characterInitiative(data);
 }
 
 /**
- * How initiative should be determined for an NPC token, from its stat block.
+ * How initiative should be determined for an NPC token, from its stat block,
+ * by the rules of the campaign's game system (rules/systemRules.ts).
  *
- * Only 5E stat blocks carry enough structure to derive this — abilities are
- * stored as raw scores keyed by `dex`. Everything else returns null and rolls a
- * plain d20, which is what a stat block without recorded ability scores can
- * honestly support.
- *
- * So does a stat block labelled with a game system other than the campaign's:
- * its scores are on that system's scale, and a Horror d100 DEX of 80 read
- * as a 5E score would be +35. A label an older version wrote names its
- * system as the new one does (legacy/gameSystemAliases.ts).
+ * A 5E stat block rolls from its Dexterity (scoredStatBlockInitiative), and
+ * a Horror d100 one is placed at its DEX (statBlockDexInitiative).
+ * Everything else returns null and rolls a plain d20, which is what a stat
+ * block without recorded ability scores can honestly support.
  */
 export function resolveStatBlockInitiative(
   gameSystem: string | null | undefined,
   statBlock: unknown
 ): InitiativeResolution | null {
-  if (gameSystem !== 'FIFTH_EDITION') return null;
-  const block = rec(statBlock);
-  const label = block?.gameSystem;
-  if (typeof label === 'string' && label !== '' && (normaliseGameSystem(label) ?? label) !== gameSystem) {
-    return null;
-  }
-  const abilities = rec(block?.abilities);
-  if (!abilities || typeof abilities.dex !== 'number') return null;
-  return d20With(abilityModifier(abilities.dex));
+  return systemRules(gameSystem).statBlockInitiative(statBlock);
 }
 
 /** The expression a caller should use when nothing system-specific applies. */

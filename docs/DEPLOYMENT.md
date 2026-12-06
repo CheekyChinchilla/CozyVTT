@@ -33,6 +33,7 @@ This guide covers deploying CozyVTT to a **production server** using Docker Comp
 - Docker 24+ and Docker Compose v2
 - A domain name pointing to your server's IP (optional for LAN-only use)
 - At least 1 GB RAM; 2 GB recommended for comfortable operation
+- PostgreSQL 13 or newer, only if you use a database server of your own instead of the one the Docker setup runs (which is 15). On an older one the backend does not start, and its log says `CozyVTT needs PostgreSQL 13 or newer`; without Docker, see [Install PostgreSQL 15](#2-install-postgresql-15)
 
 Once it is built, CozyVTT needs no internet access to run, and visitors' browsers contact no site but yours: the pages, pictures and fonts all come from your own server. Building the images downloads software, and the Creature Library's **Import 5E SRD** button fetches the creatures from Open5e (api.open5e.com) when an administrator presses it; email is sent only through the SMTP server you configure.
 
@@ -448,9 +449,11 @@ Whatever proxy you use, it must:
 - Pass the `Host` header visitors used through unchanged (in nginx, `proxy_set_header Host $host;`, as every example in this guide does). The app page's security policy names the live table's connection by that host, and some browsers need it named
 - Pass `X-Forwarded-Proto` to the backend, and `X-Forwarded-For` with the visitor's own address last (see [Visitor addresses and sign-in limits](#visitor-addresses-and-sign-in-limits))
 - Allow request bodies of at least **55 MB** (covers the default `MAX_MAP_SIZE_MB=50` plus overhead), and more if you raise any `MAX_*_SIZE_MB` — see [Upload Size Limits](#upload-size-limits)
-- For importing campaigns: allow `/api/campaigns/import` (which also covers `/api/campaigns/import/preview`) a request body of at least **505 MB**, the 500 MB largest archive plus overhead, and give it about **300 seconds** to answer, since a large archive takes minutes to unpack. The bundled nginx allows 512 MB there whatever `NGINX_MAX_BODY_SIZE` says. Without this, importing an archive bigger than your body limit shows "This archive is larger than the server accepts", and a slow import shows an error while the backend carries on and finishes it. Where your proxy can, pass the upload straight through instead of saving it first (`proxy_request_buffering off` in nginx)
+- For importing campaigns: allow `/api/campaigns/import` (which also covers `/api/campaigns/import/preview`, and `/api/campaigns/import/game-system`, where an administrator installs a game system package from a campaign archive) a request body of at least **505 MB**, the 500 MB largest archive plus overhead, and give it about **300 seconds** to answer, since a large archive takes minutes to unpack. The bundled nginx allows 512 MB there whatever `NGINX_MAX_BODY_SIZE` says. Without this, importing an archive bigger than your body limit shows "This archive is larger than the server accepts", and a slow import shows an error while the backend carries on and finishes it. Where your proxy can, pass the upload straight through instead of saving it first (`proxy_request_buffering off` in nginx)
 - For the Admin Panel's backups: allow `/api/admin/backups/restore` a request body as large as your biggest backup (the bundled nginx allows 4 GB), and give both `/api/admin/backups` and `/api/admin/backups/restore` about **600 seconds** to answer (most proxies wait 60). Making or restoring a backup, uploaded files and all, happens inside that one request. Without this, restoring a backup bigger than your body limit fails with **413**, and making a backup that takes longer than your proxy waits shows **504**; the backend carries on, and the backup appears in the list when it is done. Where your proxy can, have it pass the restore upload straight through instead of saving it first (`proxy_request_buffering off` in nginx), so a stranger cannot fill its disk
 - Let a large campaign import or backup restore take its time to arrive on a slow connection. CozyVTT itself waits up to an hour for an upload, so it is your proxy's limits that count: give these paths a body timeout that drops a client that **stops** sending, not one that ends a slow but steady upload. nginx's `client_body_timeout` works that way (60 seconds between two pieces of the upload, by default), and the bundled nginx relies on it
+
+It must not add an `X-API-Key` header of its own to requests it passes on. CozyVTT reads that header as a personal API key, and a request carrying one ignores the visitor's sign-in, so every visitor would be signed out. Passing on a header a visitor sent is fine.
 
 Optional: have your proxy compress the backend's answers (gzip for `application/json`), as the bundled nginx does. A map's tokens, walls and fog travel as JSON and shrink to a fraction of their size. The frontend container already compresses the app's own scripts and styles.
 
@@ -478,7 +481,7 @@ git pull           # get the update
 git stash pop      # re-apply your edits
 ```
 
-If `git stash pop` reports a conflict, the file will contain both versions marked with `<<<<<<<`, `=======` and `>>>>>>>` lines. Open it, keep the lines you want, and delete the markers. Then tell Git you are done, and throw away the copy it kept of your edits (they are in the file now):
+If `git stash pop` reports a conflict, the file will contain both versions marked with `<<<<<<<`, `=======` and `>>>>>>>` lines. The lines between `<<<<<<< Updated upstream` and `=======` are the new release's; those between `=======` and `>>>>>>> Stashed changes` are your edits. Open the file, keep the lines you want (usually both: the release's new lines and your own), and delete the three marker lines. Then tell Git you are done, and throw away the copy it kept of your edits (they are in the file now):
 
 ```bash
 git reset          # mark the conflict as settled; your edits stay in the file
@@ -493,7 +496,9 @@ Then `docker compose up -d --build`. Skip these two commands and the next `git p
 
 If you update often and would rather never deal with the above, Docker Compose can read a **second, personal file** that sits on top of the shipped one. Name it `docker-compose.override.yml` and put it next to `docker-compose.yml`; `docker compose up -d` picks it up automatically, and CozyVTT's `.gitignore` already excludes it, so `git pull` will never touch it.
 
-Copy the ready-made example to get started:
+**If you use the bundled nginx, do not copy the example file below.** It is for running your own reverse proxy: it switches the bundled nginx off, which on a default install takes your site offline. Make an empty `docker-compose.override.yml` instead and put only your own changes in it, each under its service, as [Database Backups](#database-backups) shows for a backup folder.
+
+If you run your own reverse proxy, copy the ready-made example to get started:
 
 ```bash
 cp docker-compose.override.example.yml docker-compose.override.yml
@@ -786,6 +791,8 @@ node --version
 If it worked, this prints `v26` followed by the rest of the version number, for example `v26.11.1`.
 
 ### 2. Install PostgreSQL 15
+
+CozyVTT needs PostgreSQL 13 or newer, and these steps install 15. If you use a server you already have, check its version first with `sudo -u postgres psql -c 'SHOW server_version;'` on its machine. Without Docker nothing checks it for you: on an older server `npx prisma migrate deploy` in step 3 stops part-way through the migrations with an error, and the database keeps a note of the migration that did not finish, which [The backend keeps restarting, and its log says `Migration failed`](#the-backend-keeps-restarting-and-its-log-says-migration-failed) shows how to clear once the server is upgraded. (The Docker setup checks the version before any migration, and stops with `CozyVTT needs PostgreSQL 13 or newer; this database server runs PostgreSQL` and the version it found.)
 
 Ubuntu's own package archive carries a single PostgreSQL version per release (14 on Ubuntu 22.04), so `postgresql-15` comes from the PostgreSQL project's package repository. Add it first:
 
@@ -1170,6 +1177,8 @@ The rest of what the backend reads from its environment. Every one is optional; 
 | `BACKUP_DIR` | `backups` | Where the Admin Panel writes backups (see [File Storage](#file-storage)) | No: change the backups volume instead |
 | `INSTANCE_NAME` | none | The name emails use while the **Instance Name** in **Admin → Settings** is empty or still CozyVTT | No |
 | `FRONTEND_URL` | none | An older name for `APP_URL`, read only when `APP_URL` is not set | No: the compose file always sets `APP_URL` |
+| `ALLOW_PASSWORD_AUTHENTICATION` and the eighteen `OIDC_*` settings | none: the Admin Panel decides | Signing in through an identity provider. Each one set overrides its field under **Admin → Settings → Sign-in**; [Settings in the environment](OPENID_CONNECT.md#settings-in-the-environment) lists them | Yes |
+| `NODE_EXTRA_CA_CERTS` | none | A certificate authority of your own for the backend to trust, for an identity provider whose certificate it signed | No: [set it in `docker-compose.override.yml`](OPENID_CONNECT.md#a-provider-whose-certificate-your-own-authority-signed-optional) |
 
 The instance's name is not an environment setting: set it in the setup wizard or in **Admin → Settings → Instance Name**. It is the browser tab's title and is used in every email the instance sends.
 
@@ -1213,18 +1222,19 @@ For large or multi-server deployments, consider mounting an S3-compatible object
 
 ## Per-User Permissions
 
-Beyond the platform role (Admin / User), two permissions are granted individually from **Admin Panel → Users**, as pill toggles beside each user's role. Both default to off, including on upgrade, and neither appears for admins, who have both implicitly.
+Beyond the platform role (Admin / User), three permissions are granted individually from **Admin Panel → Users**, as pill toggles beside each user's role. All three default to off, including on upgrade, and none appears for admins, who have them implicitly. **API Keys** appears only while **Allow API Keys** is on in **Settings**.
 
 | Permission | Grants |
 |---|---|
 | **Global Assets** | Upload, re-scope and delete instance-wide assets that every user can see |
 | **Templates** | Edit or delete anyone's character template, not just their own — for curating what users have published |
+| **API Keys** | Make personal API keys, so a script can act as that account (see [API keys](USER_GUIDE.md#api-keys)); taking it away stops the account's keys at once |
 
-Grant these sparingly: both write content visible to every user on the instance. Revoking either takes effect on the user's next request; they do not need to sign out.
+Grant the first two sparingly: both write content visible to every user on the instance. Revoking any of them takes effect on the user's next request; they do not need to sign out.
 
 The **USER** / **ADMIN** pill beside a name changes that person's role, and it asks first: making someone an administrator spells out what that gives them, and taking it away says they lose the Admin Panel. Nothing changes until you confirm.
 
-An instance always keeps at least one admin. While you are the only one, you cannot remove your own admin role or delete your own account; promote another user to **Admin** first. Nothing else can make someone an admin once setup has run, so this is what stops an instance ending up with nobody able to manage it.
+An instance always keeps at least one admin who can sign in. While you are the only one, you cannot remove your own admin role or delete your own account; promote another user to **Admin** first. An admin still waiting for approval does not count until you approve them, since they cannot sign in. Once setup has run, only an admin can make someone an admin, or your identity provider's groups where an administrators' group is set (see [Roles and permissions](OPENID_CONNECT.md#roles-and-permissions)), so this is what stops an instance ending up with nobody able to manage it.
 
 ---
 
@@ -1312,7 +1322,7 @@ sudo sh -c 'mv backend/backups/*.zip /srv/cozyvtt-backups/'
 
 **Do not pick a folder inside `backend/uploads/`.** A backup holds every credential on the instance, and `uploads/` is the folder you may sync or copy anywhere. Under Docker nothing stops you: the backend sees only its own `/app/backups` and cannot tell where that is on the host. `BACKUP_DIR` applies only to an install without Docker, and there a folder inside the uploads directory is refused.
 
-**Admin Panel → Backups → Restore** replaces the database with the backup's, copies the backup's uploaded files over the existing ones (a file the backup does not have is left where it is), then runs this version's migrations and converts a backup's Horror d100 characters and templates from before 1.7.0 to the rebuilt sheet, so a backup from an older CozyVTT can be restored into a newer one and is brought up to date on its own, with no restart. A backup made by any version from 1.5.0 to 1.6.0 restores into 1.7.0 this way, and ends up as an instance upgraded to 1.7.0 does: the game systems and the GM's role under their new names, and every Horror d100 sheet converted with its original values kept. If either step fails, or some sheets could not be converted, the restore says the backup was restored but is not complete (with how many sheets, which the backend log names), and asks you to restart the backend, which runs both again. A sheet that could not be converted is still shown in the rebuilt shape meanwhile.
+**Admin Panel → Backups → Restore** replaces the database with the backup's, copies the backup's uploaded files over the existing ones (a file the backup does not have is left where it is), then runs this version's migrations and converts a backup's Horror d100 characters and templates from before 1.7.0 to the rebuilt sheet, so a backup from an older CozyVTT can be restored into a newer one and is brought up to date on its own, with no restart. A backup made by any version from 1.5.0 to 1.7.0 restores this way, and ends up as an instance upgraded to this version does: the game systems and the GM's role under their current names, the game systems in a table of their own, and every Horror d100 sheet converted with its original values kept. If either step fails, or some sheets could not be converted, the restore says the backup was restored but is not complete (with how many sheets, which the backend log names), and asks you to restart the backend, which runs both again. A sheet that could not be converted is still shown in the rebuilt shape meanwhile.
 
 Before anything is touched, the file is checked: its name must end in `.zip`, it must be a ZIP archive of at most 4 GB that unpacks to at most 10 GiB in at most 100,000 files, each with a name of at most 1,024 bytes that the server can write (a damaged backup can hold a file and a folder of the same name), and its database must be a complete `pg_dump` of a CozyVTT database, holding nothing but SQL. A file that fails any of these is refused with the reason on screen, and nothing has changed. Only one restore runs at a time: while one is running, a second restore, and **Create Backup**, are refused until it has finished. A backup of the database as it is at that moment is then written to the backup list (database only, named like any other backup), so restoring the wrong file can be undone by restoring that one; the restore names it when it finishes. The database is loaded in a single step that is undone as a whole if any part of it fails, so a backup that cannot be applied leaves your existing data untouched, and the reason is in the backend log:
 
@@ -1329,7 +1339,7 @@ docker compose logs backend | grep -i restore
 ./backend/scripts/restore.sh restore-me.sql.gz
 ```
 
-Then put the backup's uploaded files back over the existing ones, restart the backend straight away (the restart brings an older backup up to this version and converts its Horror d100 sheets; until then the running backend cannot read a backup from before 1.7.0 properly), and delete the working copy, which holds every credential:
+Then put the backup's uploaded files back over the existing ones, restart the backend straight away (the restart brings an older backup up to this version and converts its Horror d100 sheets; until then the running backend cannot read a backup from before 1.8.0 properly), and delete the working copy, which holds every credential:
 
 ```bash
 sudo unzip -o backend/backups/backup-2026-01-01T03-00-00.zip 'uploads/*' -d backend/
@@ -1340,6 +1350,8 @@ rm restore-me.sql.gz
 A database-only backup (the kind a restore makes first) has no uploaded files, and the `unzip` for the uploaded files then says nothing matched; that is expected. If `unzip` is missing, install it (`sudo apt install unzip` on Debian or Ubuntu). Without Docker, run `restore.sh` with `DATABASE_URL` set, as in [Via the included scripts](#via-the-included-scripts), unpack the uploaded files into your uploads folder, run `cd backend && npx prisma migrate deploy` to bring an older backup up to this version (without Docker the backend does not do this when it starts), and restart the backend the way you run it, which converts its Horror d100 sheets.
 
 **A restore signs everyone out.** Backups made from now on leave the login sessions out, and a restore empties whatever sessions an older backup carried, so a sign-in that was ended after the backup was made (a password change, a removed account) cannot come back with it. Every open game connection is dropped just before the database is replaced, and until the restore has finished nobody can reconnect and every page's requests are answered "The instance is being restored from a backup. Try again in a minute": a change someone made during the load would otherwise be written over the restored data. Everyone signs in again afterwards. Stopping play before you restore spares your players the interruption.
+
+**A restore brings back the API keys the backup held.** Personal API keys are kept in every backup, so a script or tool that uses one goes on working after a restore. The other side of that: a key revoked since the backup was made works again, and a key made since is gone. The Admin Panel's restore says so when it finishes. Afterwards, sign in and open **Admin Panel → Settings → API keys on this instance**, and revoke any key there that should not be working, such as one you revoked because it leaked. A restore from the command line brings the keys back the same way and does not remind you, so check the list then too. See [API keys](USER_GUIDE.md#api-keys).
 
 If the backend is stopped while a restore is running, the uploaded backup it was working from is left in the backups folder as `restore-temp-….zip`; it is deleted the next time the backend starts.
 
@@ -1388,14 +1400,20 @@ database container's own `psql`, and `docker compose pull database` followed by
 
 **Restart the backend as soon as a restore finishes.** The restore empties the
 login sessions an older backup carried, as part of that same single step, so
-every sign-in has ended and everyone signs in again. The script cannot reach
+every sign-in has ended and everyone signs in again. The backup's API keys come
+back as it held them; once the backend is up, review **API keys on this
+instance** in the Admin Panel's **Settings** tab (see the Admin Panel's restore
+above). The script cannot reach
 the running backend, though: a game table that is already open keeps its live
 connection, with the identity and campaign role it had before the restore,
 until the backend restarts. The restart also brings a backup from an older
 CozyVTT up to this version and converts its Horror d100 sheets to the rebuilt
 sheet. A backup from before 1.7.0 names the game systems and the GM's role as
 older versions did, which the running backend cannot read, so most pages fail
-until it restarts. The script prints the command when it finishes:
+until it restarts. A backup from 1.7.0 lacks what 1.8.0 added to the database,
+so until the restart nobody can sign in (signing in shows an error), a dice
+roll fails and the dice history does not load. The script prints the command
+when it finishes:
 
 ```bash
 docker compose restart backend
@@ -1666,33 +1684,89 @@ Use `docker compose up -d`, which reads `.env` again; `docker compose restart` k
 
 ### The backend keeps restarting, and its log says `Migration failed`
 
-`docker compose ps` shows the backend as `Restarting` after an upgrade, and nobody can open CozyVTT. A database migration did not finish: the server was stopped or lost power part-way through it, or the database refused a step. (On a brand-new install the same line usually means a character in `DATABASE_PASSWORD` broke the database's address; see [Configure environment](#2-configure-environment).) Look for what the database said. The log gives it once, at the first failure; from the second restart on it only repeats `migrate found failed migrations`, so search the whole log:
+`docker compose ps` shows the backend as `Restarting` after an upgrade, and nobody can open CozyVTT. A database migration did not finish: the server was stopped or lost power part-way through it, or the database refused a step. The two causes seen most are a full disk and something another program made on CozyVTT's tables, such as a view a reporting tool reads; both are below. (On a brand-new install the same line usually means a character in `DATABASE_PASSWORD` broke the database's address; see [Configure environment](#2-configure-environment).) Look for what the database said. The log gives it once, at the first failure; from the second restart on it only repeats `migrate found failed migrations`, so search the whole log:
 
 ```bash
 docker compose logs backend | grep -B2 -A8 "Database error"
 ```
 
-You should see the migration's name, a line starting `Database error code:` and, under `Database error:`, the database's own message, such as `could not extend file` or `No space left on device` for a full disk. If the command prints nothing, either the migration was cut short by a stop or a power cut and there is no cause to remove, or the backend has restarted so often that the first failure is no longer in the log.
+Every failed start also says which migration failed, on a line such as `The migration that failed is 20261113200959_add_installed_game_systems.` under `Migration failed`; that is the name to use below. (The `migrate status` command the log suggests lists the migrations still to run, and does not always name the one that failed.) The search should show the migration's name, a line starting `Database error code:` and, under `Database error:`, the database's own message, such as `could not extend file` or `No space left on device` for a full disk. If the command prints nothing, either the migration was cut short by a stop or a power cut and there is no cause to remove, or the backend has restarted so often that the first failure is no longer in the log.
 
-Each migration runs as a single step that is undone as a whole when any part of it fails, so your data is as it was before the upgrade. The database keeps a note of the migration that did not finish, though, and while the note is there every start stops at it with `Migration failed`. Do not reset or delete anything. If the message names a cause, remove it first (free disk space, for example), or the migration fails the same way again. Then clear the note, naming the migration the log names, and start again, which runs the migration from its beginning:
+Each migration runs as a single step that is undone as a whole when any part of it fails, so your data is as it was before that migration. 1.8.0 has three, run one after the other: `20261113200959_add_installed_game_systems`, which gives the game systems a table of their own, then `20261117065317_add_api_keys`, which adds the API keys, then `20261203190000_add_openid_sign_in`, which adds the settings for signing in through an identity provider. Each is undone on its own: if the second fails, the first stays done, and the log names the second. The database keeps a note of the migration that did not finish, though, and while the note is there every start stops at it with `Migration failed`. Do not reset or delete anything. If the message names a cause, remove it first, or the migration fails the same way again (see the causes below). Then clear the note, naming the migration the log names, and start again, which runs the migration from its beginning:
 
 ```bash
-docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate resolve --rolled-back 20261112013825_name_systems_and_gm_role
+docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate resolve --rolled-back 20261113200959_add_installed_game_systems
 docker compose up -d
 ```
 
-The name above is 1.7.0's migration, which renames the stored game systems and the GM's role; put the name from your log in its place if it differs. `docker compose run` starts a container of its own for the one command, because `docker compose exec` needs a backend that is running. The first command should say the migration is marked as rolled back, and within a minute or two `docker compose ps` should show the backend as `healthy`. Check the log as in [Updating CozyVTT](#updating-cozyvtt).
+The name above is 1.8.0's first migration; put the name from your log in its place if it differs, such as `20261117065317_add_api_keys` for the second or `20261203190000_add_openid_sign_in` for the third. `docker compose run` starts a container of its own for the one command, because `docker compose exec` needs a backend that is running. The first command should say the migration is marked as rolled back, and within a minute or two `docker compose ps` should show the backend as `healthy`. Check the log as in [Updating CozyVTT](#updating-cozyvtt).
 
 Without Docker, the same two steps from the `backend` folder are:
 
 ```bash
-npx prisma migrate resolve --rolled-back 20261112013825_name_systems_and_gm_role
+npx prisma migrate resolve --rolled-back 20261113200959_add_installed_game_systems
 npx prisma migrate deploy
 ```
 
 Then restart the backend the way you run it.
 
-If the migration fails again, take the last lines of the log and open an issue with them. To have a working instance meanwhile, go back to the version you came from, as [Going back to the version you came from](#going-back-to-the-version-you-came-from) describes.
+**A full disk.** The database's message says `could not extend file` or `No space left on device`. `df -h` shows how full each disk is; free space on the one that holds the database (in the Docker setup, the disk Docker keeps its volumes on) before you clear the note. 1.8.0's first migration needs free space of about the size of the campaigns, characters, character templates and creatures tables.
+
+**Something another program made on CozyVTT's tables.** A program other than CozyVTT, such as a reporting or backup tool pointed at the database, may have added a view (a saved query over a table), a rule or a trigger to one of its tables. The database will not change a column such an object uses, and its message says so, for example `cannot alter type of a column used by a view or rule`, with a line under it starting `DETAIL:` that names the object, such as `rule _RETURN on view campaign_systems_report depends on column "gameSystem"`. CozyVTT makes no views of its own, so every view this lists was made by something else:
+
+```bash
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "SELECT table_name FROM information_schema.views WHERE table_schema = 'public';"
+```
+
+Use your own `DATABASE_USER` and `DATABASE_NAME` from `.env` in place of `cozyvtt` if you changed them. Keep the view's definition, so the program that needs it can have it back after the upgrade, then remove it, with the view's name from the `DETAIL:` line in place of `campaign_systems_report`:
+
+```bash
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -At -c "SELECT 'CREATE VIEW campaign_systems_report AS ' || pg_get_viewdef('campaign_systems_report', true);" > campaign_systems_report.sql
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "DROP VIEW campaign_systems_report;"
+```
+
+The first line writes to `campaign_systems_report.sql` a whole `CREATE VIEW` statement that makes the view again as it is now; the second should print `DROP VIEW`. Then clear the note and start again as above. After the upgrade, this makes the view again from that file:
+
+```bash
+docker compose exec -T database psql -U cozyvtt -d cozyvtt < campaign_systems_report.sql
+```
+
+If it says `type "GameSystem" does not exist`, the view compared a game system with a value of a type 1.8.0 removes: delete each `::"GameSystem"` from the file and run it again, since the game system is plain text now.
+
+**A table named `ApiKey` made by another program.** The log names `20261117065317_add_api_keys`, and the database's message is `relation "ApiKey" already exists`. That migration makes CozyVTT's table of that name, so one that is already there was made by something else. The migration was undone as a whole, and the first one stays done. Move the other program's table, with its rows, into a schema (a separate set of tables in the same database) of its own:
+
+```bash
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "CREATE SCHEMA set_aside;" -c 'ALTER TABLE "ApiKey" SET SCHEMA set_aside;'
+```
+
+It should print `CREATE SCHEMA` and `ALTER TABLE`. Renaming the table in place is not enough, because its primary key and indexes keep their names, which the migration may need for its own. Then clear the note, naming `20261117065317_add_api_keys`, and start again as above. The program that made the table now finds it as `set_aside."ApiKey"`.
+
+**A table named `SignInSettings` made by another program.** The log names `20261203190000_add_openid_sign_in`, and the database's message is `relation "SignInSettings" already exists`. As with `ApiKey` above, the migration was undone as a whole and the ones before it stay done. Move the other program's table into a schema of its own:
+
+```bash
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -c "CREATE SCHEMA IF NOT EXISTS set_aside;" -c 'ALTER TABLE "SignInSettings" SET SCHEMA set_aside;'
+```
+
+It should print `CREATE SCHEMA` and `ALTER TABLE`. Then clear the note, naming `20261203190000_add_openid_sign_in`, and start again as above. The program that made the table now finds it as `set_aside."SignInSettings"`.
+
+If the migration fails again, take the last lines of the log and open an issue with them. To have a working instance meanwhile, go back to the version you came from, as [Going back to the version you came from](#going-back-to-the-version-you-came-from) describes. When the log names 1.8.0's second or third migration, the first one has already changed the database, so going back to 1.7.0 means restoring the backup you took before the upgrade, as described there.
+
+If the log says `CozyVTT needs PostgreSQL 13 or newer`, the backend stopped before running any migration, and nothing was changed: upgrade the database server, then start again.
+
+One message means starting again will not help: `Rows name a game system CozyVTT does not know`, followed by a count for each kind of row. 1.8.0's first migration looks for it before it changes anything, so your data is as it was. A campaign, character, template or creature holds a game system that is none of CozyVTT's own, which only an edit made to the database by hand can put there. Open an issue with the message.
+
+To have a working instance meanwhile, go back to 1.7.0. No backup needs restoring, because nothing was changed, but the note of the unfinished migration has to be cleared first, while the newer version's files are still in place. Checking out 1.7.0 with the note still there leaves the backend restarting as before, since 1.7.0 stops at the same note. From the CozyVTT folder:
+
+```bash
+docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate resolve --rolled-back 20261113200959_add_installed_game_systems
+git checkout v1.7.0
+docker compose up -d --build
+```
+
+1. The first line clears the note. It should say the migration is marked as rolled back.
+2. `git checkout v1.7.0` puts the older version's files in place, and the last line builds and starts it. `docker compose ps` should show the backend as `healthy` within a minute or two, and everything is as it was before the upgrade.
+
+Without Docker, run `npx prisma migrate resolve --rolled-back 20261113200959_add_installed_game_systems` from the `backend` folder, then `git checkout v1.7.0`, then the commands under [Without Docker](#without-docker) from `cd backend` on. To upgrade again later, run `git checkout main` before `git pull origin main`; the migration stops with the same message until the rows it counts are corrected.
 
 ### A container stops with "Permission denied", "Operation not permitted" or "Read-only file system"
 
@@ -1785,26 +1859,26 @@ docker compose up -d --build
 docker compose logs backend | grep -i migrat
 ```
 
-Database migrations run automatically via `prisma migrate deploy` on every startup. Downtime is typically under 30 seconds while containers restart; a release that changes many rows, as 1.7.0 does, takes longer on a large instance. If the log says `Migration failed`, see [The backend keeps restarting, and its log says `Migration failed`](#the-backend-keeps-restarting-and-its-log-says-migration-failed).
+Database migrations run automatically via `prisma migrate deploy` on every startup. Downtime is typically under 30 seconds while containers restart; a release that changes many rows or writes large tables again, as 1.7.0 and 1.8.0 do, takes longer on a large instance. If the log says `Migration failed`, see [The backend keeps restarting, and its log says `Migration failed`](#the-backend-keeps-restarting-and-its-log-says-migration-failed).
 
 > **Back up before you upgrade.** See [Database Backups](#database-backups): one command, `./backend/scripts/backup.sh`, and back up `backend/uploads/` alongside it.
 
 ### Going back to the version you came from
 
-A release's **Upgrading** notes say how to go back from it. Where the release changed the database, the older version cannot read it, and going back means restoring the backup you took before the upgrade. That is so for 1.7.0: 1.6.0 and older know neither the new names of the game systems and the GM's role nor the rebuilt Horror d100 sheet. Everything done since the upgrade goes with the restore.
+A release's **Upgrading** notes say how to go back from it. Where the release changed the database, the older version cannot read it, and going back means restoring the backup you took before the upgrade. That is so for 1.7.0: 1.6.0 and older know neither the new names of the game systems and the GM's role nor the rebuilt Horror d100 sheet. It is so for 1.8.0 too, which keeps the game systems in a table of their own that 1.7.0 does not know. For that change 1.8.0 also has a second way back, which keeps what you did since the upgrade, described [below](#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional). Everything done since the upgrade goes with the restore.
 
-From the CozyVTT folder, with your own backup's name in the second line and the version you came from in the third:
+From the CozyVTT folder, with your own backup's name in the second line and the version you came from in the third (here 1.7.0, going back from 1.8.0):
 
 ```bash
 docker compose stop backend
 ./backend/scripts/restore.sh ./backups/cozyvtt_20260101_030000.sql.gz
-git checkout v1.6.0
+git checkout v1.7.0
 docker compose up -d --build
 ```
 
 1. The first line stops the backend, so the newer version cannot bring the restored database up to date again. The database keeps running, which the restore needs.
 2. The restore asks you to type `yes` and prints `Restore complete`. Leave out the restart it suggests: the last line starts the backend. The restore ends every sign-in, so everyone signs in again afterwards.
-3. `git checkout v1.6.0` puts the older version's files in place, and the last line builds and starts it. `docker compose ps` should show the backend as `healthy` within a minute or two.
+3. `git checkout v1.7.0` puts the older version's files in place, and the last line builds and starts it. `docker compose ps` should show the backend as `healthy` within a minute or two.
 
 A backup from the Admin Panel is a `.zip` holding the database and the uploaded files. Take the database out of it for the restore script, put the uploaded files back, and delete the working copy, which holds every credential. These lines go in place of the second line above:
 
@@ -1815,15 +1889,45 @@ sudo unzip -o backend/backups/backup-2026-01-01T03-00-00.zip 'uploads/*' -d back
 rm restore-me.sql.gz
 ```
 
-Without Docker, the order is the same: stop the backend the way you run it (`pm2 stop cozyvtt-backend`), restore the backup with `DATABASE_URL` set, as [Via the included scripts](#via-the-included-scripts) shows, run `git checkout v1.6.0`, then run the commands under [Without Docker](#without-docker) from `cd backend` on, which install, build and start the older version.
+Without Docker, the order is the same: stop the backend the way you run it (`pm2 stop cozyvtt-backend`), restore the backup with `DATABASE_URL` set, as [Via the included scripts](#via-the-included-scripts) shows, run `git checkout v1.7.0`, then run the commands under [Without Docker](#without-docker) from `cd backend` on, which install, build and start the older version.
 
 Afterwards, have everyone reload their CozyVTT tabs: a page still open from the newer version sends requests the older one refuses. To upgrade again later, run `git checkout main` before `git pull origin main`.
 
 Campaign archives and character files go forward only, too. A file exported by an older version imports into a newer one. One exported by 1.7.0 names the game systems by their new names, so 1.6.0 and older refuse such a character file, and import such a campaign archive with no game system and without its drawings for the GM alone.
 
+#### Putting the game systems back as 1.7.0 keeps them, without a restore (optional)
+
+Restoring the backup, above, always works. This way is for an instance that has been played on since the upgrade to 1.8.0 and wants to keep that play. It runs a script that takes back one change to the database, the one that gave the game systems a table of their own, and covers nothing else. 1.8.0's two other changes to the database stay in place: the API keys table, with the instance's **Allow API Keys** setting and each account's **API Keys** badge, and the settings for signing in through an identity provider, with each account's link to the provider. 1.7.0 uses neither, and an upgrade later finds both already there. Every campaign, character, template and creature keeps its game system, and every dice roll made since the upgrade stays with its total.
+
+The script needs every game system package you imported to be removed first, from the Admin Panel. If one is still installed it stops and changes nothing. Removing a package that something is on converts it for good: its characters become Flexible sheets and its campaigns have no game system (see [Game systems](USER_GUIDE.md#game-systems-admins) in the User Guide). If you need those characters as they were, restore the backup instead.
+
+From the CozyVTT folder, still on 1.8.0:
+
+```bash
+docker compose stop backend
+docker compose exec -T database psql -U cozyvtt -d cozyvtt -v ON_ERROR_STOP=1 < backend/prisma/reverse/add_installed_game_systems.sql
+git checkout v1.7.0
+docker compose up -d --build
+```
+
+1. The first line stops the backend, so nothing writes to the database while it changes. The database keeps running.
+2. The second line runs the script inside the database container. `-U` and `-d` are the database's user and name: put your own in place of `cozyvtt` if you set `DATABASE_USER` or `DATABASE_NAME` in `.env`. Its last line of output should be `COMMIT`. If it prints `ERROR:` instead, nothing was changed: read the reason, and do not go on to the third line.
+3. The last two lines put 1.7.0's files in place and start it. `docker compose ps` should show the backend as `healthy` within a minute or two.
+
+The script works as a single step that is undone as a whole if any part of it fails. Take a backup first all the same (`./backend/scripts/backup.sh`, before the first line). To upgrade again later, run `git checkout main` before `git pull origin main`; the upgrade then runs the first migration again, and leaves the API keys table and the sign-in settings, which are still there, as they are.
+
+**Accounts that sign in only through your identity provider.** This matters only if anyone has signed in through an identity provider (see [Signing In Through an Identity Provider](OPENID_CONNECT.md)). An account made at its first sign-in through the provider, or linked to it by email, has no password, and 1.7.0 has no button for the provider. On 1.7.0 such an account:
+
+- cannot sign in: a password typed for it is refused with "Invalid email or password", as a wrong one is;
+- stays signed in where it already was, until it signs out or the sign-in ends;
+- shows in the Admin Panel's **Users** tab like any other account, and an administrator can rename or delete it there;
+- can be given a password, after which it signs in with that password: with **Forgot password?** on the sign-in page, if your instance sends email, or by an administrator with the **Pwd** button beside it in **Users**, then **Generate Temporary Password** or **Send Reset Link**.
+
+Accounts that have a password as well sign in with it as before. **If you sign in only through the provider yourself, have another administrator give you a password before you go back**, with the same **Pwd** button in 1.8.0, which cannot reset your own: otherwise, on an instance that sends no email, nobody may be left who can sign in as an administrator. With no other administrator, restore the backup instead, as above. After an upgrade to 1.8.0 again, the provider signs these accounts in as before, and a password given to one in the meantime keeps working beside it.
+
 ### One-off data migration (only if upgrading from before 1.3.0)
 
-**None of 1.4.0, 1.5.0, 1.5.1, 1.5.2, 1.5.3, 1.5.4, 1.6.0 and 1.7.0 needs a manual step here**: their database migrations run automatically, and 1.5.1, 1.5.2 and 1.5.4 have none. Two of them change existing data: 1.5.3 clears the author of any custom creature whose account had already been deleted, and keeps the creature; 1.7.0 gives the stored game systems and the GM's role their new names, and on its first start converts every Horror d100 character and character template to the sheet rebuilt on the open rules, keeping the old values in each sheet, before it lets anyone in. The backend log says how many it converted, and names any sheet that kept values it could not place or could not be converted (`docker compose logs backend | grep -i "Horror d100"`); a sheet it could not convert is still shown converted, and the next start tries it again. (1.5.0 has four things to know after the upgrade, all in the changelog's upgrade note: backups now live in `backend/backups/`, MFA backup codes must be regenerated, a production instance refuses to start while `DATABASE_PASSWORD` is still the placeholder, and an install without Docker needs the database role to own the database before a backup can be restored.) This section applies only if you have characters created on a version **before 1.3.0** and never ran it.
+**None of 1.4.0, 1.5.0, 1.5.1, 1.5.2, 1.5.3, 1.5.4, 1.6.0, 1.7.0 and 1.8.0 needs a manual step here**: their database migrations run automatically, and 1.5.1, 1.5.2 and 1.5.4 have none. Two of them change existing data: 1.5.3 clears the author of any custom creature whose account had already been deleted, and keeps the creature; 1.7.0 gives the stored game systems and the GM's role their new names, and on its first start converts every Horror d100 character and character template to the sheet rebuilt on the open rules, keeping the old values in each sheet, before it lets anyone in. The backend log says how many it converted, and names any sheet that kept values it could not place or could not be converted (`docker compose logs backend | grep -i "Horror d100"`); a sheet it could not convert is still shown converted, and the next start tries it again. (1.5.0 has four things to know after the upgrade, all in the changelog's upgrade note: backups now live in `backend/backups/`, MFA backup codes must be regenerated, a production instance refuses to start while `DATABASE_PASSWORD` is still the placeholder, and an install without Docker needs the database role to own the database before a backup can be restored.) This section applies only if you have characters created on a version **before 1.3.0** and never ran it.
 
 Characters made from the built-in templates of those versions keep some of their content in fields the sheet no longer reads: a Fantasy d20 character's strikes and class features, and a 5E character's languages, personality traits, ideals, bonds, flaws and allies. Saving a character moves its own content to the right place. Until a character is saved or moved, though, a Fantasy d20 sheet shows no strikes or class features. Run this once to move every character at once:
 
@@ -1904,7 +2008,8 @@ Before going live:
 - [ ] **CORS_ORIGIN** — Set to your specific domain, not a wildcard
 - [ ] **Setup finished** — The setup wizard has been completed, so `curl -s https://your-domain.com/api/setup/status` prints `"setupCompleted":true`. Until then the wizard, protected by the setup token, is the only thing the instance offers
 - [ ] **Registration** — **Enable Public Registration** is **off** for private instances. You choose this in the setup wizard, and can change it later with **Allow Public Registration** in **Admin → Settings**
-- [ ] **Admin MFA** — Every administrator account has two-factor authentication on. CozyVTT requires it: an administrator without it sees a banner for 7 days, then can only set it up, change their password or sign out
+- [ ] **API keys** — **Allow API Keys** in **Admin → Settings** stays off (it starts off) unless someone needs a script to act as their account, and the **API Keys** badge in **Admin → Users** goes only to the accounts that need it. After restoring a backup, look through **API keys on this instance** in **Settings** and revoke any key that should not be working: a restore brings back the keys the backup held (see [API keys](USER_GUIDE.md#api-keys))
+- [ ] **Admin MFA** — Every administrator account has two-factor authentication on. CozyVTT requires it: an administrator without it sees a banner for 7 days, then can only set it up, change their password or sign out. The one exception is an administrator only your identity provider signs in while **Leave two-factor authentication to the provider** is on: make sure the provider asks that administrator for a second factor ([Without a password](OPENID_CONNECT.md#without-a-password))
 - [ ] **Backups tested** — Automated backups configured and a restore drill completed successfully
 - [ ] **Upload isolation** — `backend/uploads/` is served only through authenticated backend endpoints, not directly by the web server
 - [ ] **Security headers** — CozyVTT sends its own (Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy) from the container that serves the app page, so they arrive whether you use the bundled Nginx or your own proxy. A manual install has no such container: its Nginx example in [Manual Deployment](#manual-deployment) sets them in `location /`. Confirm with `curl -sI https://your-host/ | grep -i content-security`. If your proxy strips or overwrites response headers, stop doing that. **HSTS**: the backend already sends `Strict-Transport-Security: max-age=31536000; includeSubDomains` with every answer from `/api`, so a browser that has used the instance over HTTPS keeps that name on HTTPS for a year (see [HTTPS is remembered by browsers](#https-is-remembered-by-browsers)). The app page itself carries it only if you turn on the commented line in the `nginx/conf.d/https.conf` example
@@ -1996,7 +2101,7 @@ Alternatives in the same family: **Tailscale Funnel** (P2P, no third-party termi
 
 CozyVTT keeps a description of its HTTP routes in [`backend/docs/API_DOCUMENTATION.yaml`](../backend/docs/API_DOCUMENTATION.yaml) (an OpenAPI 3.0 file), and of its live-connection events in [`backend/docs/WEBSOCKET_DOCUMENTATION.md`](../backend/docs/WEBSOCKET_DOCUMENTATION.md). They are for developers. Running an instance needs neither, and there is nothing to set up or host.
 
-They describe what the web client calls. That is **not a public API**: it is not versioned, carries no compatibility promise, and can change in any release. A program can still use it by signing in as a user, and it then acts with that user's permissions. The [Community Projects](../README.md#community-projects) section of the README says more.
+They describe what the web client calls. That is **not a public API**: it is not versioned, carries no compatibility promise, and can change in any release. A program can still use it, by signing in as a user or, once an administrator turns on **Allow API Keys**, with a personal API key that user made (see [API keys](USER_GUIDE.md#api-keys)), and it then acts with that user's permissions. The [Community Projects](../README.md#community-projects) section of the README says more.
 
 ### Reading it
 
@@ -2016,7 +2121,7 @@ There is no need to serve it from your instance. The bundled nginx only sees its
 The routes are the same whether the file is published or not, since the web client's own code shows them to anyone who loads the page. What protects an instance is:
 
 - every request is checked on the server: that the caller is signed in, their role in the campaign, and that they may touch what they ask for (`backend/src/middleware/` and `backend/src/services/permissions.ts`)
-- rate limits: 5 failed sign-ins per 15 minutes and 10 new accounts per hour from one address, 5 changes of one's own email address an hour per account, 300 requests a minute from one address, 30 uploads a minute per user, 20 campaign imports, 20 import previews and 20 campaign exports an hour per user, one at a time, 20 campaign invitation emails an hour per GM, and a limit per account on every kind of event sent to the live table (chat, dice, token moves, the GM's controls), set far above what a game sends
+- rate limits: 5 failed sign-ins per 15 minutes, 20 wrong API keys per 15 minutes and 10 new accounts per hour from one address, 5 changes of one's own email address an hour per account, 300 requests a minute from one address, 30 uploads a minute per user, 20 campaign imports, 20 import previews and 20 campaign exports an hour per user, one at a time, 20 campaign invitation emails an hour per GM, and a limit per account on every kind of event sent to the live table (chat, dice, token moves, the GM's controls), set far above what a game sends
 - uploads checked by what the file contains, not by its name or the type it claims
 - Argon2id password hashing and a strong `SESSION_SECRET`
 - security headers on every response: from helmet on the API, and from the frontend container on the app page (the manual install's Nginx example sets them itself)

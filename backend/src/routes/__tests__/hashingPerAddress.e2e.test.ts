@@ -175,8 +175,11 @@ it('is on every route that hashes or checks a password', () => {
     .sort();
   expect(capped).toEqual([
     'DELETE /api/auth/account',
+    'PATCH /api/api-keys/:id',
     'POST /api/admin/users',
     'POST /api/admin/users/invite',
+    'POST /api/api-keys',
+    'POST /api/api-keys/:id/regenerate',
     'POST /api/auth/change-password',
     'POST /api/auth/login',
     'POST /api/auth/mfa/backup-codes',
@@ -184,10 +187,12 @@ it('is on every route that hashes or checks a password', () => {
     'POST /api/auth/mfa/setup',
     'POST /api/auth/mfa/verify',
     'POST /api/auth/mfa/verify-login',
+    'POST /api/auth/openid/connect',
     'POST /api/auth/register',
     'POST /api/auth/reset-password',
     'POST /api/setup/init',
     'POST /api/users/:id/reset-password',
+    'PUT /api/admin/sign-in',
     'PUT /api/users/:id',
   ]);
 });

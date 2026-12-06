@@ -16,7 +16,16 @@ import {
 import { featureEntrySchema } from './featureEntry.schema';
 import { alliesAndOrganizationsSchema } from './alliesAndOrganizations.schema';
 import { sheetList } from './sheetLists';
-import { FANTASY_D20_ITEM_BONUS_MAX, FANTASY_D20_ITEM_BONUS_MIN, SHEET_ROW_TAGS_MAX, SPELL_SLOTS_MAX } from './sheetLimits';
+import {
+  FANTASY_D20_ITEM_BONUS_MAX,
+  FANTASY_D20_ITEM_BONUS_MIN,
+  SHEET_ABILITY_MODIFIER_MAX,
+  SHEET_ABILITY_MODIFIER_MIN,
+  SHEET_ABILITY_SCORE_MAX,
+  SHEET_ABILITY_SCORE_MIN,
+  SHEET_ROW_TAGS_MAX,
+  SPELL_SLOTS_MAX,
+} from './sheetLimits';
 
 /**
  * An item bonus, or an item penalty. Held to the range any real or homebrew
@@ -38,8 +47,8 @@ const proficiencyRankSchema = z.enum(['untrained', 'trained', 'expert', 'master'
  * Ability score
  */
 const abilityScoreSchema = z.object({
-  score: z.number().int().min(1).max(30),
-  modifier: z.number().int().min(-5).max(10),
+  score: z.number().int().min(SHEET_ABILITY_SCORE_MIN).max(SHEET_ABILITY_SCORE_MAX),
+  modifier: z.number().int().min(SHEET_ABILITY_MODIFIER_MIN).max(SHEET_ABILITY_MODIFIER_MAX),
 });
 
 /**

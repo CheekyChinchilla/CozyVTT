@@ -2,7 +2,7 @@
 # Stage 1: build TypeScript and generate Prisma client
 FROM node:26-alpine AS builder
 
-RUN apk add --no-cache bash postgresql16-client openssl
+RUN apk add --no-cache bash postgresql17-client openssl
 
 WORKDIR /app
 
@@ -17,14 +17,15 @@ RUN npm run build
 # Stage 2: production image — only compiled output + production deps
 FROM node:26-alpine AS production
 
-# postgresql16-client, not postgresql-client: the unpinned name follows whatever
-# PostgreSQL this Alpine release ships (18 at the time of writing), and a dump
-# written by a client newer than the database opens with settings the database
-# rejects, so backups could not be restored. 16 is the closest major to the
-# postgres:15 image in docker-compose.yml that this Alpine still packages; a
-# restore also tolerates dumps from newer clients. Keep the two in step when
-# the database image moves.
-RUN apk add --no-cache bash postgresql16-client openssl su-exec
+# postgresql17-client by its major, never postgresql-client: the unpinned name
+# follows whatever PostgreSQL the Alpine release under node:26-alpine ships as
+# its newest, and that image moves to each new Alpine release. 17 is the
+# closest major to the postgres:15 image in docker-compose.yml that the
+# current Alpine release and the two before it all package, so the image
+# builds on a freshly pulled base and on one pulled months ago. A 17 client
+# writes one setting a 15 server refuses (transaction_timeout); the restore
+# leaves that line out. Keep the two in step when the database image moves.
+RUN apk add --no-cache bash postgresql17-client openssl su-exec
 
 # Create non-root user
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup

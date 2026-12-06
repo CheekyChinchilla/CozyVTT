@@ -3,7 +3,6 @@
  * Comprehensive testing for multi-game system character management
  */
 
-import { GameSystem as PrismaGameSystem } from '@prisma/client';
 import { createPrismaClient } from '../../config/prismaClient';
 import { GameSystem } from '../../game-systems';
 import { validateCharacterData } from '../../validators/game-systems';
@@ -65,7 +64,7 @@ describe('Game Systems - E2E Tests', () => {
         data: {
           name: characterData.characterName,
           userId: testUserId,
-          gameSystem: PrismaGameSystem.FIFTH_EDITION,
+          gameSystem: GameSystem.FIFTH_EDITION,
           data: characterData,
         },
       });
@@ -117,7 +116,7 @@ describe('Game Systems - E2E Tests', () => {
         data: {
           name: 'Test 5E Campaign',
           ownerId: testUserId,
-          gameSystem: PrismaGameSystem.FIFTH_EDITION,
+          gameSystem: GameSystem.FIFTH_EDITION,
           vibeSettings: {},
         },
       });
@@ -179,7 +178,7 @@ describe('Game Systems - E2E Tests', () => {
         data: {
           name: characterData.characterName,
           userId: testUserId,
-          gameSystem: PrismaGameSystem.FANTASY_D20,
+          gameSystem: GameSystem.FANTASY_D20,
           data: characterData,
         },
       });
@@ -212,7 +211,7 @@ describe('Game Systems - E2E Tests', () => {
         data: {
           name: characterData.characterName,
           userId: testUserId,
-          gameSystem: PrismaGameSystem.HORROR_D100,
+          gameSystem: GameSystem.HORROR_D100,
           data: characterData,
         },
       });
@@ -267,7 +266,7 @@ describe('Game Systems - E2E Tests', () => {
         data: {
           name: '5E Campaign for Mismatch Test',
           ownerId: testUserId,
-          gameSystem: PrismaGameSystem.FIFTH_EDITION,
+          gameSystem: GameSystem.FIFTH_EDITION,
           vibeSettings: {},
         },
       });
@@ -278,7 +277,7 @@ describe('Game Systems - E2E Tests', () => {
         data: {
           name: 'Mismatched Character',
           userId: testUserId,
-          gameSystem: PrismaGameSystem.FANTASY_D20,
+          gameSystem: GameSystem.FANTASY_D20,
           data: {
             characterName: 'Test',
             class: 'Fighter',
@@ -352,7 +351,7 @@ describe('Game Systems - E2E Tests', () => {
         data: {
           name: 'Permissions Test Campaign',
           ownerId: gmId,
-          gameSystem: PrismaGameSystem.FIFTH_EDITION,
+          gameSystem: GameSystem.FIFTH_EDITION,
           vibeSettings: {},
         },
       });
@@ -363,7 +362,7 @@ describe('Game Systems - E2E Tests', () => {
         data: {
           name: 'Owned Character',
           userId: ownerId,
-          gameSystem: PrismaGameSystem.FIFTH_EDITION,
+          gameSystem: GameSystem.FIFTH_EDITION,
           campaignId: campaign.id,
           data: {
             characterName: 'Test',
@@ -471,7 +470,7 @@ describe('Game Systems - E2E Tests', () => {
       const fifthEditionCharacters = await prisma.character.findMany({
         where: {
           userId: testUserId,
-          gameSystem: PrismaGameSystem.FIFTH_EDITION,
+          gameSystem: GameSystem.FIFTH_EDITION,
         },
       });
 
