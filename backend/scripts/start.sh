@@ -150,7 +150,7 @@ else
   if [ "$DEPLOY_OUTPUT" != /dev/null ]; then rm -f "$DEPLOY_OUTPUT"; fi
   echo "❌ Error: Migration failed"
   if [ -n "$FAILED_MIGRATION" ]; then
-    echo "   The migration that failed is $FAILED_MIGRATION. Recover that one: the command below lists only the migrations after it, which have not run yet."
+    echo "   The migration that failed is $FAILED_MIGRATION. Recover that one: the command below lists the migrations still to run, and does not always name the one that failed."
   fi
   echo "   The first failure above names the cause. To list the migrations while the backend restarts, run on the host:"
   echo "   docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate status"

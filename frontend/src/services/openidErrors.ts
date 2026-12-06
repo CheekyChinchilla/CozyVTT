@@ -13,7 +13,7 @@ const SENTENCES = new Map(Object.entries({
   no_email: 'Your sign-in provider did not give a verified email address, which a new account here needs.',
   no_group: 'Your account at the sign-in provider is not in a group that may sign in here.',
   no_permissions: 'Your sign-in provider did not say what you may do here. Ask an administrator.',
-  not_confirmed: 'Your sign-in provider did not confirm it was you. Ask an administrator for a password if this keeps happening.',
+  not_confirmed: 'Your sign-in provider did not confirm it was you. Sign out at the provider and try again, or ask an administrator if this keeps happening.',
   off: 'Signing in through a provider is not set up on this server.',
   pending: 'Your account is waiting for an administrator to approve it.',
   provider: 'Your sign-in provider could not be used. Try again, or ask an administrator to check the server log.',

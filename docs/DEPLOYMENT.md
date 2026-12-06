@@ -496,7 +496,9 @@ Then `docker compose up -d --build`. Skip these two commands and the next `git p
 
 If you update often and would rather never deal with the above, Docker Compose can read a **second, personal file** that sits on top of the shipped one. Name it `docker-compose.override.yml` and put it next to `docker-compose.yml`; `docker compose up -d` picks it up automatically, and CozyVTT's `.gitignore` already excludes it, so `git pull` will never touch it.
 
-Copy the ready-made example to get started:
+**If you use the bundled nginx, do not copy the example file below.** It is for running your own reverse proxy: it switches the bundled nginx off, which on a default install takes your site offline. Make an empty `docker-compose.override.yml` instead and put only your own changes in it, each under its service, as [Database Backups](#database-backups) shows for a backup folder.
+
+If you run your own reverse proxy, copy the ready-made example to get started:
 
 ```bash
 cp docker-compose.override.example.yml docker-compose.override.yml
@@ -1688,7 +1690,7 @@ Use `docker compose up -d`, which reads `.env` again; `docker compose restart` k
 docker compose logs backend | grep -B2 -A8 "Database error"
 ```
 
-Every failed start also says which migration failed, on a line such as `The migration that failed is 20261113200959_add_installed_game_systems.` under `Migration failed`; that is the name to use below. (The `migrate status` command the log suggests lists only the migrations that have not run yet, not the one that failed.) The search should show the migration's name, a line starting `Database error code:` and, under `Database error:`, the database's own message, such as `could not extend file` or `No space left on device` for a full disk. If the command prints nothing, either the migration was cut short by a stop or a power cut and there is no cause to remove, or the backend has restarted so often that the first failure is no longer in the log.
+Every failed start also says which migration failed, on a line such as `The migration that failed is 20261113200959_add_installed_game_systems.` under `Migration failed`; that is the name to use below. (The `migrate status` command the log suggests lists the migrations still to run, and does not always name the one that failed.) The search should show the migration's name, a line starting `Database error code:` and, under `Database error:`, the database's own message, such as `could not extend file` or `No space left on device` for a full disk. If the command prints nothing, either the migration was cut short by a stop or a power cut and there is no cause to remove, or the backend has restarted so often that the first failure is no longer in the log.
 
 Each migration runs as a single step that is undone as a whole when any part of it fails, so your data is as it was before that migration. 1.8.0 has three, run one after the other: `20261113200959_add_installed_game_systems`, which gives the game systems a table of their own, then `20261117065317_add_api_keys`, which adds the API keys, then `20261203190000_add_openid_sign_in`, which adds the settings for signing in through an identity provider. Each is undone on its own: if the second fails, the first stays done, and the log names the second. The database keeps a note of the migration that did not finish, though, and while the note is there every start stops at it with `Migration failed`. Do not reset or delete anything. If the message names a cause, remove it first, or the migration fails the same way again (see the causes below). Then clear the note, naming the migration the log names, and start again, which runs the migration from its beginning:
 
