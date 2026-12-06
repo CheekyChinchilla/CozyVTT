@@ -310,9 +310,9 @@ describe('the game systems named in the guides', () => {
   // A system that was in the code but not in the lists a game system is
   // chosen from was called shipped, planned and on the roadmap, and the
   // number of systems counted it. Every system the code has can be chosen.
-  it('are counted in GAME_SYSTEMS.md as the ones that can be chosen', () => {
+  it('are counted in GAME_SYSTEMS.md as the built-in ones that can be chosen', () => {
     expect(selectable).toEqual([...SUPPORTED_GAME_SYSTEMS]);
-    expect(read('docs/GAME_SYSTEMS.md')).toContain(`CozyVTT currently ships ${words[selectable.length]} systems you can choose`);
+    expect(read('docs/GAME_SYSTEMS.md')).toContain(`CozyVTT ships ${words[selectable.length]} built-in systems`);
   });
 });
 

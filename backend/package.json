@@ -1,6 +1,6 @@
 {
   "name": "cozyvtt-backend",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "CozyVTT Backend - Self-hosted Virtual Tabletop",
   "main": "dist/server.js",
   "scripts": {
@@ -41,12 +41,12 @@
     "helmet": "^8.3.0",
     "jose": "^6.2.19",
     "multer": "^2.5.0",
-    "nodemailer": "^10.6.0",
+    "nodemailer": "^10.6.3",
     "otplib": "^13.6.0",
     "pg": "^8.23.1",
     "prisma": "7.10.1",
     "qrcode": "^1.5.4",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "socket.io": "^4.8.4",
     "winston": "^3.19.0",
     "yauzl": "3.4.0",
