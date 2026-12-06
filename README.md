@@ -262,7 +262,7 @@ Pictures also have fixed limits: at most 16,384 pixels on each side, and for an 
 | [Deployment](docs/DEPLOYMENT.md) | Production deployment guide |
 | [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md) | Single sign-on with an OpenID Connect provider |
 | [Contributing](docs/CONTRIBUTING.md) | How to contribute to CozyVTT |
-| [Game Systems](docs/GAME_SYSTEMS.md) | How to add new game system support |
+| [Game Systems](docs/GAME_SYSTEMS.md) | How to build a game system into CozyVTT's code |
 | [Game System Packages](docs/GAME_SYSTEM_PACKAGES.md) | How to write a game system package for an administrator to install |
 | [API Reference](docs/API_REFERENCE.md) | REST API, personal API keys and WebSocket event reference |
 | [API changes](docs/api-changes/README.md) | What changed for programs driving CozyVTT, release by release |

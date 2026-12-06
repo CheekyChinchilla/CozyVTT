@@ -3,9 +3,11 @@
 
 # CozyVTT — Adding a Game System
 
-This guide explains how to add a new tabletop game system to CozyVTT end to end. It names the files, the functions you extend and the reference systems to copy from, as the code ships them.
+This guide explains how to build a new tabletop game system into CozyVTT's code, end to end. It names the files, the functions you extend and the reference systems to copy from, as the code ships them.
 
-CozyVTT currently ships three systems you can choose: **5E**, **Fantasy d20** and **Horror d100**. There is no plugin loader and no config file. A game system is four things in the code: its rules, its entry in the server's registry, its entry in the browser's registry, and its sheet. Everything else that needs to know something about a system asks one of those. The entry types are exhaustive, so each build fails until a new system has given every answer, and a test fails when a file outside the system's own names it. What neither of them catches (the tests that hold a list of systems, the documents and the credits) is in the [Full checklist](#full-checklist).
+**To add a game system without changing any code, write a package instead.** A package is one data file an administrator installs from the **Game Systems** tab; [Game System Packages](GAME_SYSTEM_PACKAGES.md) describes it. This guide is for a system that ships with CozyVTT itself.
+
+CozyVTT ships three built-in systems: **5E**, **Fantasy d20** and **Horror d100**. A built-in game system is four things in the code: its rules, its entry in the server's registry, its entry in the browser's registry, and its sheet. Everything else that needs to know something about a system asks one of those. The entry types are exhaustive, so each build fails until a new system has given every answer, and a test fails when a file outside the system's own names it. What neither of them catches (the tests that hold a list of systems, the documents and the credits) is in the [Full checklist](#full-checklist).
 
 ---
 
