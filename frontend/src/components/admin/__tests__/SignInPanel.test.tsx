@@ -102,3 +102,71 @@ it('names a refused password as the panel labels it', async () => {
   fireEvent.click(save());
   expect(await screen.findByRole('alert')).toHaveTextContent('Current password: must be 1024 characters or fewer');
 });
+
+it('says beside Autopopulate what it filled in, and opens Endpoints to show it', async () => {
+  api.discoverSignInProvider.mockResolvedValue({
+    issuerUrl: 'https://id.example.com',
+    tokenIssuer: 'https://id.example.com/realms/cozy',
+    authorizationEndpoint: 'https://id.example.com/auth',
+    tokenEndpoint: 'https://id.example.com/token',
+  });
+  render(<SignInPanel />);
+  const endpoints = (await screen.findByText('Endpoints')).closest('details');
+  if (!endpoints) throw new Error('Endpoints is not a details element');
+  expect(endpoints.open).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Autopopulate' }));
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Filled in from your provider: Token issuer, Authorization endpoint, Token endpoint. Check them, then save to keep them.'
+  );
+  expect(endpoints.open).toBe(true);
+  expect(screen.getByLabelText('Token issuer')).toHaveValue('https://id.example.com/realms/cozy');
+});
+
+it('says so when the provider gives nothing new', async () => {
+  api.discoverSignInProvider.mockResolvedValue({ issuerUrl: 'https://id.example.com' });
+  render(<SignInPanel />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Autopopulate' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Your provider gave nothing that is not already filled in.');
+});
+
+it('shows a failed Autopopulate beside the button', async () => {
+  api.discoverSignInProvider.mockRejectedValue({ response: { status: 400, data: { message: 'The provider could not be reached.' } } });
+  render(<SignInPanel />);
+  const button = await screen.findByRole('button', { name: 'Autopopulate' });
+  fireEvent.click(button);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('The provider could not be reached.');
+  // Right after the button, not at the foot of the form by Save.
+  expect(button.nextElementSibling).toBe(alert);
+});
+
+it('leaves Endpoints closed when only the issuer URL was corrected, and drops the message once saved', async () => {
+  api.discoverSignInProvider.mockResolvedValue({ issuerUrl: 'https://id.example.com/realms/cozy' });
+  render(<SignInPanel />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Autopopulate' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Filled in from your provider: Issuer URL. Check them, then save to keep them.');
+  expect(screen.getByText('Endpoints').closest('details')?.open).toBe(false);
+  fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } });
+  fireEvent.click(save());
+  expect(await screen.findByText('Sign-in settings saved.')).toBeInTheDocument();
+  expect(screen.queryByText(/Filled in from your provider/)).not.toBeInTheDocument();
+});
+
+it('says that naming the groups list brings up the two group boxes', async () => {
+  render(<SignInPanel />);
+  fireEvent.click(await screen.findByText('Use groups from your provider (optional)'));
+  expect(screen.queryByLabelText("Administrators' group")).not.toBeInTheDocument();
+  expect(
+    screen.getByText(/Once you type it, two more boxes appear below it: Administrators' group and Users' group\. Only people in one of those two groups can then sign in\./)
+  ).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Name of the groups list'), { target: { value: 'groups' } });
+  expect(screen.getByLabelText("Administrators' group")).toBeInTheDocument();
+  expect(screen.getByLabelText("Users' group")).toBeInTheDocument();
+});
+
+it('says that a browser that signed out shows the CozyVTT page until someone signs in again', async () => {
+  render(<SignInPanel />);
+  expect(
+    await screen.findByText(/After Sign Out, that browser shows the CozyVTT page until someone signs in again, so signing out does not sign the same person straight back in\./)
+  ).toBeInTheDocument();
+});
