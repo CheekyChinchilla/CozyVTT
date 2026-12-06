@@ -83,9 +83,9 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 
 - **`d%` rolls a d100 in the dice roller.** See [The Dice Roller](docs/PLAYER_GUIDE.md#the-dice-roller).
 
-- **A script or another tool can use CozyVTT as you with a personal API key.** Keys are off until an administrator turns on **Allow API Keys** in **Settings**, and then work for administrators and the accounts given **API Keys** in **Users**. Those make keys under **Security** in **Profile**, each limited to the areas chosen and asking for the password. See [API keys](docs/USER_GUIDE.md#api-keys).
+- **A script or another tool can use CozyVTT as you with a personal API key.** ([#109](https://github.com/CheekyChinchilla/CozyVTT/issues/109), [#111](https://github.com/CheekyChinchilla/CozyVTT/pull/111)) Keys are off until an administrator turns on **Allow API Keys** in **Settings**, and then work for administrators and the accounts given **API Keys** in **Users**. Those make keys under **Security** in **Profile**, each limited to the areas chosen and asking for the password. See [API keys](docs/USER_GUIDE.md#api-keys). Contributed by [hunter-read](https://github.com/hunter-read).
 
-- **People can sign in through your own identity provider.** Set up an OpenID Connect provider under **Sign-in** in **Settings**, beside passwords or instead of them. It can decide who is an administrator. See [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md).
+- **People can sign in through your own identity provider.** ([#110](https://github.com/CheekyChinchilla/CozyVTT/issues/110), [#119](https://github.com/CheekyChinchilla/CozyVTT/pull/119)) Set up an OpenID Connect provider under **Sign-in** in **Settings**, beside passwords or instead of them. It can decide who is an administrator. See [Signing In Through an Identity Provider](docs/OPENID_CONNECT.md). Contributed by [hunter-read](https://github.com/hunter-read).
 
 ### Changed
 
