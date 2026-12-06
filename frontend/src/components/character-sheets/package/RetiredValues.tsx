@@ -219,7 +219,7 @@ export const RetiredValues: React.FC<RetiredValuesProps> = ({ anchorId, sheet, d
       <ConfirmDialog
         isOpen={asking !== null}
         title="Discard this value"
-        message={`What was kept of ${asking?.label ?? ''} leaves Values no longer on the sheet and cannot be brought back. Nothing on the sheet itself changes.`}
+        message={`The value kept for ${asking?.label ?? ''} is deleted and cannot be brought back. Nothing on the sheet itself changes.`}
         confirmLabel="Discard"
         isLoading={discarding}
         onConfirm={() => { void discard(); }}
