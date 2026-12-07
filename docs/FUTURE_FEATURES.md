@@ -28,8 +28,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **Opening and saving a 5E or Horror d100 sheet can change its colour.** A sheet whose stored colour is a preset name the editor's list does not have is saved with the first preset's name, though nobody picked it. The editor should save the name back as it was until another colour is chosen, as the Fantasy d20 editor does (`FifthEditionCharacterEditor.tsx`, `HorrorD100CharacterEditor.tsx`).
 
-- **A character a player makes on a game system package starts with its GM-only number fields empty.** A starting sheet carries the defaults of the GM-only number fields, the server drops them from a player's new character, and the GM then sees those parts empty where the package gave a default. The server should fill the defaults of GM-only parts when a character is made (`game-systems/packageEntry.ts`).
-
 ### Creatures
 
 - **A Horror d100 creature has no SIZ or EDU.** It keeps its characteristics in the stat block's six score slots, POW in Wisdom's and CHA in Charisma's, and its percentile skills sit in the same list as 5E's skill bonuses. The work is the backlog entry **Horror d100 creature stat blocks**, under [Polish / tech debt](#polish--tech-debt).

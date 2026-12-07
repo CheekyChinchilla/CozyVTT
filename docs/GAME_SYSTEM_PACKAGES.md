@@ -519,7 +519,7 @@ A preset is a starting sheet a new character can begin from. `presets` is a list
 | `description` | | A line about it. Up to 1,000 characters. |
 | `data` | required | An object with the values the sheet starts with; see below. `{}` gives no values. |
 
-A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset's `data`, so a preset only has to hold what differs. A package with no preset named `blank` still has a blank starting sheet: one that holds the defaults and nothing else, so every resource on it starts as its `starts` says, full or empty.
+A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset's `data`, so a preset only has to hold what differs. A package with no preset named `blank` still has a blank starting sheet: one that holds the defaults and nothing else, so every resource on it starts as its `starts` says, full or empty. A `number` field marked `gmOnly` starts at its `default` on every new character, whoever makes it and from whatever starting sheet or template, and again when the character joins another campaign, since the last GM's value is cleared then; only the GM is sent it.
 
 ### What a preset's `data` holds
 

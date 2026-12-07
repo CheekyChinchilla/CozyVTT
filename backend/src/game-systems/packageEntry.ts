@@ -8,6 +8,8 @@
  *   initiative             table.initiative: a roll, a field's number, or none
  *   the sheet's schema     built from the package (packageSchema.ts)
  *   starting sheets        the presets, each begun from the fields' defaults
+ *   GM-only defaults       the defaults of the number fields marked gmOnly,
+ *                          which a new character carries (utils/gmNotes.ts)
  *
  *   its creatures         the creatures block, a small sheet of its own
  *                         (utils/rules/packageCreatures.ts), and the schema
@@ -76,15 +78,15 @@ function rulesOf(definition: SystemPackage, parts: readonly SheetPart[], sheet: 
   };
 }
 
+/** Each number field's default, in the order the package writes them: what a new sheet starts with before a preset says otherwise. */
+function numberDefaults(parts: readonly SheetPart[]): { id: string; value: number; gmOnly: boolean }[] {
+  return parts.flatMap((part) => (part.type === 'number' && part.default !== undefined ? [{ id: part.id, value: part.default, gmOnly: part.gmOnly === true }] : []));
+}
+
 function templatesOf(definition: SystemPackage, parts: readonly SheetPart[]): PackageStarterTemplates {
-  // TODO(packages): the defaults include those of GM-only number fields, so
-  // every starting sheet carries them; a player's create then drops them and
-  // the GM sees those parts empty. Right: leave GM-only parts out of a
-  // starting sheet sent to anyone but a GM, or have the server fill the
-  // defaults of GM-only parts when a character is created.
-  // What a new sheet starts with before a preset says otherwise.
-  const defaults: [string, number][] = [];
-  for (const part of parts) if (part.type === 'number' && part.default !== undefined) defaults.push([part.id, part.default]);
+  // Those of GM-only fields too: a create by anyone but the GM drops them,
+  // and the server writes them back (utils/gmNotes.ts, sheetWithGmDefaults).
+  const defaults = numberDefaults(parts).map(({ id, value }): [string, number] => [id, value]);
 
   const made = (key: string, name: string, description: string, data: Record<string, unknown>): PackageStarterTemplate =>
     frozen({ key, name, description, gameSystem: definition.id, data: Object.fromEntries([...defaults, ...Object.entries(structuredClone(data))]) });
@@ -150,6 +152,7 @@ export function packageEntry(definition: SystemPackage): PackageEntryResult {
         rules: rulesOf(definition, parts, built.sheet, creatures?.sheet ?? null),
         sheetSchema: buildSheetSchema(definition),
         templates: templatesOf(definition, parts),
+        gmOnlyDefaults: frozen(numberDefaults(parts).filter(({ gmOnly }) => gmOnly).map(({ id, value }): [string, number] => [id, value])),
         sheetConversion: null,
         oldFields: null,
       },

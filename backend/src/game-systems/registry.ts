@@ -189,6 +189,8 @@ export interface PackageSystemEntry extends EntryAnswers {
   /** Its creatures; null for a package without a `creatures` block, whose creatures are no system's. */
   readonly creatures: PackageCreatureEntry | null;
   readonly templates: PackageStarterTemplates;
+  /** Each number field only the GM reads that has a default, with it, in the order the package writes them. */
+  readonly gmOnlyDefaults: readonly (readonly [string, number])[];
   readonly sheetConversion: null;
   readonly oldFields: null;
 }
