@@ -193,7 +193,7 @@ If the file is of another game system, the preview says "This file is a differen
 
 1. Click **Restore version 1.0.0**. The server works out what putting that version back would change, as for an update, and installs nothing: you see the parts it adds, takes away and changes, the parts that take more again (a choice, a column, a row or a range of numbers the earlier version had), how many characters and character templates have values brought back from **Values no longer on the sheet** (or moved there), and whether the server would refuse it, with the same rules as an update: going back to a version where a part the GM alone reads now was open moves its values there too, as the GM's.
 2. Read the notice above **Restore**: a restore changes what characters and creatures hold, and it cannot be undone except by restoring a backup. **Open Backups** goes to the Backups tab to make one.
-3. Click **Restore**. You should see "Game system restored", and the row's version goes back to 1.0.0.
+3. Click **Restore**. You should see "Game system restored" and "Version 1.0.0 is installed now.", and the row's version goes back to 1.0.0.
 
 A restore is an update back to that version: values that left the sheets in the update come back into their fields where they are still empty. Values the update wrote into creatures' notes do not: a creature's parts come back empty, its notes keep the values, and a GM copies back the ones they want. The restore's preview says so. The version you restored from becomes the one the row offers, so pressing **Restore version** again goes forward again. Only the version the last update replaced is kept, so you can go back one step at a time.
 

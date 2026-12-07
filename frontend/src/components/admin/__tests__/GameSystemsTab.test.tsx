@@ -971,14 +971,19 @@ describe('restoring the version an update replaced', () => {
     expect(changes).toHaveTextContent('Installed: version 1.0.0. Restoring: version 0.9.0.');
     expect(changes).toHaveTextContent('Motto is added, as a one-line text.');
     expect(changes).toHaveTextContent('On 2 characters, values come back from Values no longer on the sheet.');
+    expect(within(panel).getByText(/^Restoring puts back version 0\.9\.0,/)).toBeInTheDocument();
     expect(adminService.restoreGameSystem).not.toHaveBeenCalled();
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Restore' }));
     expect(adminService.restoreGameSystem).toHaveBeenCalledWith(EXAMPLE_ID);
     const status = await within(panel).findByRole('status');
     expect(status).toHaveTextContent('Game system restored');
+    expect(status).toHaveTextContent('Version 0.9.0 is installed now.');
     expect(status).toHaveTextContent('On 2 characters, values come back from Values no longer on the sheet.');
     await waitFor(() => expect(adminService.listGameSystems).toHaveBeenCalledTimes(2));
+    // What restoring would do belongs to the preview: after it, the versions
+    // have swapped and the sentence no longer holds.
+    expect(within(panel).queryByText(/Restoring puts back/)).toBeNull();
   });
 
   it('lists what the restore gives back: a choice, a row, a column and a wider range', async () => {
