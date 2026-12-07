@@ -98,6 +98,20 @@ export interface PackagePartChanged extends PackagePartRef {
   changes: StoredShapeChange[];
 }
 
+/** One way a part takes more than it did, so a value kept under Values no longer on the sheet may fit it again. */
+export type StoredShapeWidening =
+  | { kind: 'bounds'; column?: PackageNamed; min?: number; max?: number; integer: boolean }
+  | { kind: 'optionsAdded'; options: PackageNamed[]; column?: PackageNamed }
+  | { kind: 'columnsAdded'; columns: PackageNamed[] }
+  | { kind: 'rowsAdded'; rows: PackageNamed[] }
+  | { kind: 'checkableAdded' }
+  | { kind: 'belowZero' }
+  | { kind: 'nameFieldLeft' };
+
+export interface PackagePartWidened extends PackagePartRef {
+  widenings: StoredShapeWidening[];
+}
+
 export interface CreaturePartsReport {
   added: PackagePartRef[];
   removed: PackagePartRemoved[];
@@ -108,6 +122,7 @@ export interface PackageChangeReport {
   added: PackagePartRef[];
   removed: PackagePartRemoved[];
   changed: PackagePartChanged[];
+  widened: PackagePartWidened[];
   gmOnlyChanged: { id: string; label: string; section: string | null; gmOnly: boolean }[];
   creatures: CreaturePartsReport;
 }

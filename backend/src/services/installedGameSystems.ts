@@ -399,7 +399,7 @@ export interface InstalledComparison {
 }
 
 const NO_CHANGES = (): PackageChangeReport => ({
-  added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] },
+  added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] },
 });
 
 /**

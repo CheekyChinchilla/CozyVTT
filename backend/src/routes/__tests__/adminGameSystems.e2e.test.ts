@@ -429,6 +429,7 @@ describe('POST /api/admin/game-systems/preview', () => {
         added: [{ id: 'oaths', type: 'list', label: 'Oaths', section: null }],
         removed: [{ id: 'motto', type: 'text', label: 'Motto', section: 'Identity', stored: true }],
         changed: [],
+        widened: [],
         gmOnlyChanged: [],
         creatures: { added: [], removed: [], changed: [] },
       },
@@ -590,7 +591,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
     expect(res.body).toEqual({
       message: 'Game system updated',
       system: expect.objectContaining({ id, version: '1.1.0', name: 'Brine and Bellows, second printing' }),
-      changes: { added: [{ id: 'oaths', type: 'list', label: 'Oaths', section: null }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
+      changes: { added: [{ id: 'oaths', type: 'list', label: 'Oaths', section: null }], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
       characters: 0,
       characterTemplates: 0,
       creatures: null,
@@ -624,7 +625,17 @@ describe('PUT /api/admin/game-systems/:id', () => {
     }));
 
     expect(res.status).toBe(200);
-    expect(res.body.changes).toEqual({ added: [{ id: 'berth', type: 'text', label: 'Berth', section: 'Identity' }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } });
+    expect(res.body.changes).toEqual({
+      added: [{ id: 'berth', type: 'text', label: 'Berth', section: 'Identity' }],
+      removed: [],
+      changed: [],
+      widened: [
+        { id: 'calling', type: 'select', label: 'Calling', section: 'Identity', widenings: [{ kind: 'optionsAdded', options: [{ id: 'cooper', label: 'Cooper' }] }] },
+        { id: 'luck', type: 'number', label: 'Luck', section: 'Wear', widenings: [{ kind: 'bounds', min: 0, max: 200, integer: true }] },
+      ],
+      gmOnlyChanged: [],
+      creatures: { added: [], removed: [], changed: [] },
+    });
     expect(res.body).toMatchObject({ characters: 1, characterTemplates: 1 });
     expect((await stored(id))?.previousDefinition).toEqual(before?.definition);
     expect((await prisma.character.findUnique({ where: { id: character.id } }))?.data).toEqual(sheet);
@@ -661,7 +672,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
       expect(res.body).toEqual({
         message: 'Game system updated',
         system: expect.objectContaining({ id, version: '1.1.0' }),
-        changes: { added: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] }, ...changes },
+        changes: { added: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] }, ...changes },
         characters: 1,
         characterTemplates: 0,
         creatures: null,
@@ -763,7 +774,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
       expect(res.body).toEqual({
         message: 'Game system updated',
         system: expect.objectContaining({ id, version: '1.1.0' }),
-        changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: narrowedReport },
+        changes: { added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: narrowedReport },
         characters: 0,
         characterTemplates: 0,
         creatures: 1,

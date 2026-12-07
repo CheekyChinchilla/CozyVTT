@@ -51,6 +51,7 @@ describe('the example update, Examples/game_system_package_update.json', () => {
         { id: 'trades', type: 'table', label: 'Trades', section: null, changes: [{ kind: 'rowsRemoved', rows: [{ id: 'swim', label: 'Swim' }] }] },
         { id: 'tools', type: 'table', label: 'Tools', section: null, changes: [{ kind: 'columnsRemoved', columns: [{ id: 'edge', label: 'Edge' }] }] },
       ],
+      widened: [{ id: 'trades', type: 'table', label: 'Trades', section: null, widenings: [{ kind: 'rowsAdded', rows: [{ id: 'sail', label: 'Sail' }] }] }],
       gmOnlyChanged: [{ id: 'gm_notes', label: "GM's notes", section: null, gmOnly: false }],
       creatures: {
         added: [],
@@ -60,7 +61,7 @@ describe('the example update, Examples/game_system_package_update.json', () => {
     });
   });
 
-  it('adds a row to the fixed table and a condition, which the report leaves out as it changes nothing stored', () => {
+  it('adds a row to the fixed table, named under widened, and a condition, which the report leaves out as it changes nothing stored', () => {
     const rows = (definition: SystemPackage): string[] =>
       definition.sheet.sections.flatMap((section) => (section.type === 'table' && section.id === 'trades' ? (section.fixedRows ?? []).map((row) => row.id) : []));
     expect(rows(installed)).toContain('swim');

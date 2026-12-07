@@ -474,12 +474,12 @@ describe('the signed-in user, which the server sends and the client reads', () =
   });
 });
 
-/** An interface's fields, one per line, with comments and spacing removed. */
+/** An interface's fields, one per line, with comments and spacing removed; what it extends comes first. */
 function interfaceFields(source: string, name: string): string[] {
-  const m = new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`).exec(source);
+  const m = new RegExp(`export interface ${name} (extends [\\w, ]+ )?\\{([\\s\\S]*?)\\n\\}`).exec(source);
   if (!m) throw new Error(`no interface ${name}; update this test with the declaration`);
-  return m[1]
-    .replace(/\/\*[\s\S]*?\*\//g, '')
+  return [m[1] ?? '', m[2]
+    .replace(/\/\*[\s\S]*?\*\//g, '')].join('\n')
     .split('\n')
     .map((line) => line.replace(/\/\/.*$/, '').replace(/\s+/g, ' ').trim())
     .filter(Boolean);
@@ -1584,7 +1584,7 @@ describe('what the administrator\'s game system routes answer, as the server wri
   const changes = read('backend/src/game-systems/packageChanges.ts');
   const service = read('backend/src/services/installedGameSystems.ts');
 
-  it.each(['PackageNamed', 'PackagePartRef', 'PackageChangeReport'])('%s has the same fields on both sides', (name) => {
+  it.each(['PackageNamed', 'PackagePartRef', 'PackagePartWidened', 'PackageChangeReport'])('%s has the same fields on both sides', (name) => {
     expect(interfaceFields(client, name)).toEqual(interfaceFields(changes, name));
   });
 
@@ -1605,10 +1605,10 @@ describe('what the administrator\'s game system routes answer, as the server wri
     expect(interfaceFields(client, name)).toEqual(interfaceFields(name === 'RemovalCounts' ? removal : service, name));
   });
 
-  it('has the same kinds of change to a part, each with the same fields', () => {
+  it.each(['StoredShapeChange', 'StoredShapeWidening'])('has the same kinds of %s, each with the same fields', (name) => {
     const members = (source: string) => {
-      const m = /export type StoredShapeChange =([\s\S]*?\});\n/.exec(source);
-      if (!m) throw new Error('no StoredShapeChange; update this test with the declaration');
+      const m = new RegExp(`export type ${name} =([\\s\\S]*?\\});\\n`).exec(source);
+      if (!m) throw new Error(`no ${name}; update this test with the declaration`);
       return m[1].replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
     };
     expect(members(client)).toEqual(members(changes));
