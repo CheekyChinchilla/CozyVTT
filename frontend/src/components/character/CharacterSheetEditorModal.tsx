@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { useScrollLock } from '@/hooks/useScrollLock';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { useToast } from '@/contexts/ToastContext';
 import { api } from '@/services/api';
@@ -183,6 +184,8 @@ export default function CharacterSheetEditorModal({
   // Escape does what Cancel does. While a question is up, Escape is its to
   // answer, so this one stands aside.
   const modalRef = useFocusTrap(true, confirmClose || staleSave.asking ? undefined : handleCancel);
+  // The page under the window keeps still while it is open.
+  useScrollLock(true);
 
   // The editor of the character's game system. An installed package's is
   // drawn once its definition is held; until then, and when it cannot be

@@ -18,6 +18,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useIsPresent } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { useScrollLock } from '@/hooks/useScrollLock';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useMotionExit } from '@/utils/motion';
 import { cn } from '@/utils/cn';
@@ -58,6 +59,8 @@ export default function SlideOver({
 }: SlideOverProps) {
   const titleId = useId();
   const compact = useCompactLayout();
+  // The page under the panel keeps still while it is open.
+  useScrollLock(open);
 
   // Portal to <body>: ancestors with transform/filter/backdrop-filter create
   // containing blocks that would trap position:fixed children. `propagate`
