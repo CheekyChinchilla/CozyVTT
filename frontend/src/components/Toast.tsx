@@ -80,7 +80,7 @@ export default function Toast({
           // as ToastContainer's notifications are. At most 448 px wide, and
           // 16 px inside both edges of a screen too narrow for that, such as
           // a phone's.
-          className="fixed top-4 right-4 z-9998 max-w-[min(28rem,calc(100vw-2rem))]"
+          className="fixed top-4 right-[calc(1rem_+_var(--scroll-lock-gap,0px))] z-9998 max-w-[min(28rem,calc(100vw-2rem))]"
         >
           <div
             role="alert"

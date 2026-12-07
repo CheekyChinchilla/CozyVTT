@@ -101,7 +101,7 @@ export default function ToastContainer() {
     // card's own 384 px would reach the left edge.
     <div
       aria-label="Notifications"
-      className="fixed top-4 right-4 z-9998 max-w-[calc(100vw-2rem)] flex flex-col gap-2 pointer-events-none"
+      className="fixed top-4 right-[calc(1rem_+_var(--scroll-lock-gap,0px))] z-9998 max-w-[calc(100vw-2rem)] flex flex-col gap-2 pointer-events-none"
     >
       <AnimatePresence mode="sync">
         {toasts.map((toast) => (
