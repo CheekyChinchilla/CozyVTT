@@ -39,9 +39,9 @@
     "express-session": "^1.19.0",
     "file-type": "^22.3.0",
     "helmet": "^8.3.0",
-    "jose": "^6.2.19",
+    "jose": "^6.3.0",
     "multer": "^2.5.0",
-    "nodemailer": "^10.6.3",
+    "nodemailer": "^10.6.4",
     "otplib": "^13.6.0",
     "pg": "^8.23.1",
     "prisma": "7.10.1",
@@ -74,7 +74,7 @@
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
     "typescript": "~6.0.3",
-    "typescript-eslint": "8.74.0"
+    "typescript-eslint": "8.75.0"
   },
   "overrides": {
     "@istanbuljs/load-nyc-config": {
