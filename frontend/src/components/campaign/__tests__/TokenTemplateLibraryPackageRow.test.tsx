@@ -69,3 +69,26 @@ it('still shows a 5E creature\'s AC and speed', async () => {
   await expand('Goblin');
   expect(screen.getByText(/AC 15/)).toBeTruthy();
 });
+
+it("names a package creature's hit points by the package's word, on its row and in its form", async () => {
+  holdListedSystems([exampleRow()]);
+  holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
+  campaign.gameSystem = EXAMPLE_ID;
+  api.listTokenTemplates.mockResolvedValue({ templates: [crab], total: 1, limit: 100, offset: 0 });
+  await expand('Harbour Crab');
+  expect(screen.getByText('Stamina: 7/7')).toBeTruthy();
+
+  await userEvent.click(screen.getByTitle('Edit template'));
+  expect(screen.getByLabelText('Max Stamina')).toBeTruthy();
+  expect(screen.getByLabelText('Show Stamina Bar')).toBeTruthy();
+});
+
+it("says HP for a 5E creature's hit points, on its row and in its form", async () => {
+  campaign.gameSystem = 'FIFTH_EDITION';
+  await expand('Goblin');
+  expect(screen.getByText('HP: 7/7')).toBeTruthy();
+
+  await userEvent.click(screen.getByTitle('Edit template'));
+  expect(screen.getByLabelText('Max HP')).toBeTruthy();
+  expect(screen.getByLabelText('Show HP Bar')).toBeTruthy();
+});

@@ -135,7 +135,9 @@ it("follows an installed package's hit points once its definition is held", () =
   holdListedSystems([exampleRow()]);
   holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, packageWith(true));
   open();
-  expect(tempHpBox()).toBeInTheDocument();
+  // Named by the package's word for a creature's hit points.
+  expect(screen.getByText('Temp Stamina:')).toBeInTheDocument();
+  expect(screen.getByRole('spinbutton', { name: 'Temp Stamina (temporary Stamina)' })).toBeInTheDocument();
 });
 
 it("has no box for a package whose hit points have no temporary points, once the definition comes", () => {
@@ -146,6 +148,7 @@ it("has no box for a package whose hit points have no temporary points, once the
   expect(tempHpBox()).toBeInTheDocument();
   act(() => { holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, packageWith(false)); });
   expect(tempHpBox()).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Temp /)).not.toBeInTheDocument();
 });
 
 it("calls a package creature's hit points by the package's own word", () => {
