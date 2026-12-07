@@ -41,10 +41,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 - **A polygon being clicked out in Mapmaker, or a curve not yet bent, is lost on a reload or on leaving the map.** Nothing asks first, and the draft does not keep them. They should count as paint not saved, as a selection you moved does (`paint/usePaintSurface.ts`).
 - **A screen can show the walls from before a door was opened, or a wall added, at the moment Mapmaker's Save adds room walls.** The Save sends the map's whole list of walls to every page once it is stored, so a door opened or closed, or a wall added from another device, in between can reach a page first and then be undone there by the older list until the page is reloaded. The stored walls are right. It needs the list sent while the walls are still held for the Save, or a version a page can compare to refuse an older list (`routes/maps.ts`, the walls batch route).
 
-### Atmosphere
-
-- **A screen reader cannot tell what the Loop track switch is.** In the Atmosphere panel it is read as an unnamed button, with nothing saying it is a switch or whether it is on. It should be the switch the rest of the app uses, named **Loop track** (`campaign/AtmospherePanel.tsx`).
-
 ---
 
 ## Backlog

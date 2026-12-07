@@ -12,7 +12,7 @@
  * from the server and updates CampaignContext for all clients.
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useId } from 'react';
 import {
   Cloud,
   Music,
@@ -30,6 +30,7 @@ import {
   StopCircle,
 } from 'lucide-react';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
+import Switch from '@/components/ui/Switch';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
@@ -86,6 +87,7 @@ export default function AtmospherePanel({ isOpen, onClose }: AtmospherePanelProp
   // Local volume + loop (mirrors server state; UI-only until user commits)
   const [volume, setVolume] = useState(activeAtmosphereAudio?.volume ?? 0.5);
   const [loop, setLoop] = useState(activeAtmosphereAudio?.loop !== false);
+  const loopLabelId = useId();
   const [isMuted, setIsMuted] = useState(false);
   const [prevVolume, setPrevVolume] = useState(0.5);
 
@@ -356,22 +358,10 @@ export default function AtmospherePanel({ isOpen, onClose }: AtmospherePanelProp
                 </span>
               </div>
 
-              {/* Loop toggle */}
-              {/* TODO(ui): this toggle tells assistive technology neither that it is a switch nor whether it is on, and has no name; it should be the shared Switch from components/ui, named by "Loop track". */}
+              {/* Loop toggle, named by its label */}
               <div className="flex items-center justify-between">
-                <span className="text-xs text-stone-gray">Loop track</span>
-                <button
-                  onClick={handleLoopToggle}
-                  className={`relative w-10 h-5 rounded-full transition-colors ${
-                    loop ? 'bg-moss-green' : 'bg-stone-gray/30'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
-                      loop ? 'translate-x-5' : 'translate-x-0.5'
-                    }`}
-                  />
-                </button>
+                <span id={loopLabelId} className="text-xs text-stone-gray">Loop track</span>
+                <Switch checked={loop} onChange={handleLoopToggle} labelledBy={loopLabelId} />
               </div>
             </div>
           )}

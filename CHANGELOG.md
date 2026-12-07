@@ -45,7 +45,7 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 ### Fixed
 
-- **The switches in the Admin Panel's Settings tab are all one size.** **Allow API Keys** was narrower than the two above it when its description wrapped. The switches in **Campaign Settings** and **Import Campaign** keep their size the same way, and a screen reader now reads each one's name.
+- **Every switch keeps one size, and a screen reader reads its name and state.** **Allow API Keys** in the Admin Panel narrowed when its description wrapped, and the Atmosphere panel's **Loop track** was read as an unnamed button.
 
 - **The API key buttons in Profile and the Admin Panel are big enough for a finger.** **Edit**, **Regenerate** and **Revoke** in Profile, **Copy** beside a new key, and **Revoke** in **API keys on this instance** are 44 pixels across on a touch screen; they were 28 or smaller. See [API keys](docs/USER_GUIDE.md#api-keys).
 
