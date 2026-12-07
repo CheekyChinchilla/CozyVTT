@@ -46,6 +46,15 @@ describe('ApiKeysPanel', () => {
     expect(within(list).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Revoke Sheet sync']);
   });
 
+  // It was 28 px on a phone, where Profile's Revoke is 44.
+  it('makes Revoke 44 px on a touch screen, with the icon centred', async () => {
+    render(<ApiKeysPanel />);
+    const list = await screen.findByRole('list', { name: 'Every API key' });
+    const classes = within(list).getByRole('button', { name: 'Revoke Sheet sync' }).className.split(/\s+/);
+    expect(classes).toContain('touch-target');
+    expect(classes).toEqual(expect.arrayContaining(['inline-flex', 'items-center', 'justify-center']));
+  });
+
   it('revokes a key after asking', async () => {
     render(<ApiKeysPanel />);
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke Sheet sync' }));
