@@ -10,6 +10,24 @@ Game systems and the game master's role are called by their current names throug
 
 ---
 
+## [1.7.1] - 2026-12-07
+
+### Upgrading from 1.7.0
+
+1.7.1 is 1.7.0 with a backend image that builds on the current base image. Nothing else differs: there is no database change and no new setting, and nothing existing is changed or removed. It is the version to check out when going back to 1.7 from a later release; that release's **Upgrading** notes give the steps.
+
+```bash
+git fetch --tags origin
+git checkout v1.7.1
+docker compose up -d --build
+```
+
+The backend and frontend containers are rebuilt and recreated. `docker compose ps` should show the backend as `healthy` within a minute or two.
+
+### Fixed
+
+- **The backend image builds on the current base image.** It installs the PostgreSQL 17 client, which every recent release of the base image packages. Backups made by 1.7.0 restore as before.
+
 ## [1.7.0] - 2026-11-12
 
 ### Upgrading from 1.6.0
