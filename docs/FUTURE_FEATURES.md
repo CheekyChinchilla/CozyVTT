@@ -54,8 +54,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **The page behind an open window scrolls.** The wheel over the dimmed area beside a window moves the page underneath. The page should stay put while any window is open (`ui/Modal.tsx`).
 
-- **Suspected: in Firefox on Windows, a long window that scrolls as a whole does not scroll.** Seen on the New API key window, which now scrolls only its form; not reproduced in Firefox, Chromium or WebKit on Linux.
-
 ### Maps
 
 - **Every wall, window and door on the map reaches every player, fog of war or not,** so a player who reads what their browser was sent can learn the layout of rooms their screen still covers. Their browser needs the walls to work out what their characters can see, so changing it is a design question: which walls a player is sent under fog, and what their line of sight does at the edge of what they were sent (`filterMapData` in `utils/spirit-layer.ts`). The GM guide's fog section already says the walls are sent. Since 1.5.4 a player cannot open or close a door wholly under fog.

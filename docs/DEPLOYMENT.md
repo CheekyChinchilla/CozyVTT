@@ -1755,18 +1755,18 @@ If the log says `CozyVTT needs PostgreSQL 13 or newer`, the backend stopped befo
 
 One message means starting again will not help: `Rows name a game system CozyVTT does not know`, followed by a count for each kind of row. 1.8.0's first migration looks for it before it changes anything, so your data is as it was. A campaign, character, template or creature holds a game system that is none of CozyVTT's own, which only an edit made to the database by hand can put there. Open an issue with the message.
 
-To have a working instance meanwhile, go back to 1.7.0. No backup needs restoring, because nothing was changed, but the note of the unfinished migration has to be cleared first, while the newer version's files are still in place. Checking out 1.7.0 with the note still there leaves the backend restarting as before, since 1.7.0 stops at the same note. From the CozyVTT folder:
+To have a working instance meanwhile, go back to 1.7.0, by checking out `v1.7.1`: 1.7.1 is 1.7.0 with a backend image that builds on the current base image. No backup needs restoring, because nothing was changed, but the note of the unfinished migration has to be cleared first, while the newer version's files are still in place. Checking out 1.7.0 with the note still there leaves the backend restarting as before, since 1.7.0 stops at the same note. From the CozyVTT folder:
 
 ```bash
 docker compose run --rm -u appuser --entrypoint ./node_modules/.bin/prisma backend migrate resolve --rolled-back 20261113200959_add_installed_game_systems
-git checkout v1.7.0
+git checkout v1.7.1
 docker compose up -d --build
 ```
 
 1. The first line clears the note. It should say the migration is marked as rolled back.
-2. `git checkout v1.7.0` puts the older version's files in place, and the last line builds and starts it. `docker compose ps` should show the backend as `healthy` within a minute or two, and everything is as it was before the upgrade.
+2. `git checkout v1.7.1` puts the older version's files in place, and the last line builds and starts it. `docker compose ps` should show the backend as `healthy` within a minute or two, and everything is as it was before the upgrade.
 
-Without Docker, run `npx prisma migrate resolve --rolled-back 20261113200959_add_installed_game_systems` from the `backend` folder, then `git checkout v1.7.0`, then the commands under [Without Docker](#without-docker) from `cd backend` on. To upgrade again later, run `git checkout main` before `git pull origin main`; the migration stops with the same message until the rows it counts are corrected.
+Without Docker, run `npx prisma migrate resolve --rolled-back 20261113200959_add_installed_game_systems` from the `backend` folder, then `git checkout v1.7.1`, then the commands under [Without Docker](#without-docker) from `cd backend` on. To upgrade again later, run `git checkout main` before `git pull origin main`; the migration stops with the same message until the rows it counts are corrected.
 
 ### A container stops with "Permission denied", "Operation not permitted" or "Read-only file system"
 
@@ -1867,18 +1867,18 @@ Database migrations run automatically via `prisma migrate deploy` on every start
 
 A release's **Upgrading** notes say how to go back from it. Where the release changed the database, the older version cannot read it, and going back means restoring the backup you took before the upgrade. That is so for 1.7.0: 1.6.0 and older know neither the new names of the game systems and the GM's role nor the rebuilt Horror d100 sheet. It is so for 1.8.0 too, which keeps the game systems in a table of their own that 1.7.0 does not know. For that change 1.8.0 also has a second way back, which keeps what you did since the upgrade, described [below](#putting-the-game-systems-back-as-170-keeps-them-without-a-restore-optional). Everything done since the upgrade goes with the restore.
 
-From the CozyVTT folder, with your own backup's name in the second line and the version you came from in the third (here 1.7.0, going back from 1.8.0):
+From the CozyVTT folder, with your own backup's name in the second line and the version you came from in the third (here 1.7.0, going back from 1.8.0). The tag for 1.7.0 is `v1.7.1`, which is 1.7.0 with a backend image that builds on the current base image:
 
 ```bash
 docker compose stop backend
 ./backend/scripts/restore.sh ./backups/cozyvtt_20260101_030000.sql.gz
-git checkout v1.7.0
+git checkout v1.7.1
 docker compose up -d --build
 ```
 
 1. The first line stops the backend, so the newer version cannot bring the restored database up to date again. The database keeps running, which the restore needs.
 2. The restore asks you to type `yes` and prints `Restore complete`. Leave out the restart it suggests: the last line starts the backend. The restore ends every sign-in, so everyone signs in again afterwards.
-3. `git checkout v1.7.0` puts the older version's files in place, and the last line builds and starts it. `docker compose ps` should show the backend as `healthy` within a minute or two.
+3. `git checkout v1.7.1` puts the older version's files in place, and the last line builds and starts it. `docker compose ps` should show the backend as `healthy` within a minute or two.
 
 A backup from the Admin Panel is a `.zip` holding the database and the uploaded files. Take the database out of it for the restore script, put the uploaded files back, and delete the working copy, which holds every credential. These lines go in place of the second line above:
 
@@ -1889,7 +1889,7 @@ sudo unzip -o backend/backups/backup-2026-01-01T03-00-00.zip 'uploads/*' -d back
 rm restore-me.sql.gz
 ```
 
-Without Docker, the order is the same: stop the backend the way you run it (`pm2 stop cozyvtt-backend`), restore the backup with `DATABASE_URL` set, as [Via the included scripts](#via-the-included-scripts) shows, run `git checkout v1.7.0`, then run the commands under [Without Docker](#without-docker) from `cd backend` on, which install, build and start the older version.
+Without Docker, the order is the same: stop the backend the way you run it (`pm2 stop cozyvtt-backend`), restore the backup with `DATABASE_URL` set, as [Via the included scripts](#via-the-included-scripts) shows, run `git checkout v1.7.1`, then run the commands under [Without Docker](#without-docker) from `cd backend` on, which install, build and start the older version.
 
 Afterwards, have everyone reload their CozyVTT tabs: a page still open from the newer version sends requests the older one refuses. To upgrade again later, run `git checkout main` before `git pull origin main`.
 
@@ -1906,13 +1906,13 @@ From the CozyVTT folder, still on 1.8.0:
 ```bash
 docker compose stop backend
 docker compose exec -T database psql -U cozyvtt -d cozyvtt -v ON_ERROR_STOP=1 < backend/prisma/reverse/add_installed_game_systems.sql
-git checkout v1.7.0
+git checkout v1.7.1
 docker compose up -d --build
 ```
 
 1. The first line stops the backend, so nothing writes to the database while it changes. The database keeps running.
 2. The second line runs the script inside the database container. `-U` and `-d` are the database's user and name: put your own in place of `cozyvtt` if you set `DATABASE_USER` or `DATABASE_NAME` in `.env`. Its last line of output should be `COMMIT`. If it prints `ERROR:` instead, nothing was changed: read the reason, and do not go on to the third line.
-3. The last two lines put 1.7.0's files in place and start it. `docker compose ps` should show the backend as `healthy` within a minute or two.
+3. The last two lines put 1.7.0's files in place, from the tag `v1.7.1`, and start it. `docker compose ps` should show the backend as `healthy` within a minute or two.
 
 The script works as a single step that is undone as a whole if any part of it fails. Take a backup first all the same (`./backend/scripts/backup.sh`, before the first line). To upgrade again later, run `git checkout main` before `git pull origin main`; the upgrade then runs the first migration again, and leaves the API keys table and the sign-in settings, which are still there, as they are.
 
@@ -1927,7 +1927,7 @@ Accounts that have a password as well sign in with it as before. **If you sign i
 
 ### One-off data migration (only if upgrading from before 1.3.0)
 
-**None of 1.4.0, 1.5.0, 1.5.1, 1.5.2, 1.5.3, 1.5.4, 1.6.0, 1.7.0 and 1.8.0 needs a manual step here**: their database migrations run automatically, and 1.5.1, 1.5.2 and 1.5.4 have none. Two of them change existing data: 1.5.3 clears the author of any custom creature whose account had already been deleted, and keeps the creature; 1.7.0 gives the stored game systems and the GM's role their new names, and on its first start converts every Horror d100 character and character template to the sheet rebuilt on the open rules, keeping the old values in each sheet, before it lets anyone in. The backend log says how many it converted, and names any sheet that kept values it could not place or could not be converted (`docker compose logs backend | grep -i "Horror d100"`); a sheet it could not convert is still shown converted, and the next start tries it again. (1.5.0 has four things to know after the upgrade, all in the changelog's upgrade note: backups now live in `backend/backups/`, MFA backup codes must be regenerated, a production instance refuses to start while `DATABASE_PASSWORD` is still the placeholder, and an install without Docker needs the database role to own the database before a backup can be restored.) This section applies only if you have characters created on a version **before 1.3.0** and never ran it.
+**None of 1.4.0, 1.5.0, 1.5.1, 1.5.2, 1.5.3, 1.5.4, 1.6.0, 1.7.0, 1.7.1 and 1.8.0 needs a manual step here**: their database migrations run automatically, and 1.5.1, 1.5.2, 1.5.4 and 1.7.1 have none. Two of them change existing data: 1.5.3 clears the author of any custom creature whose account had already been deleted, and keeps the creature; 1.7.0 gives the stored game systems and the GM's role their new names, and on its first start converts every Horror d100 character and character template to the sheet rebuilt on the open rules, keeping the old values in each sheet, before it lets anyone in. The backend log says how many it converted, and names any sheet that kept values it could not place or could not be converted (`docker compose logs backend | grep -i "Horror d100"`); a sheet it could not convert is still shown converted, and the next start tries it again. (1.5.0 has four things to know after the upgrade, all in the changelog's upgrade note: backups now live in `backend/backups/`, MFA backup codes must be regenerated, a production instance refuses to start while `DATABASE_PASSWORD` is still the placeholder, and an install without Docker needs the database role to own the database before a backup can be restored.) This section applies only if you have characters created on a version **before 1.3.0** and never ran it.
 
 Characters made from the built-in templates of those versions keep some of their content in fields the sheet no longer reads: a Fantasy d20 character's strikes and class features, and a 5E character's languages, personality traits, ideals, bonds, flaws and allies. Saving a character moves its own content to the right place. Until a character is saved or moved, though, a Fantasy d20 sheet shows no strikes or class features. Run this once to move every character at once:
 
