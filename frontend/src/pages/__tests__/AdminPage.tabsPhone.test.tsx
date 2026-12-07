@@ -27,6 +27,7 @@ const adminService = vi.hoisted(() => ({
   getActivity: vi.fn(),
   getUsers: vi.fn(),
   getConfig: vi.fn(),
+  listBackups: vi.fn(),
 }));
 vi.mock('@/services/admin.service', () => ({ adminService }));
 vi.mock('@/services/api', () => ({
@@ -41,6 +42,7 @@ beforeEach(() => {
   adminService.getActivity.mockImplementation(pending);
   adminService.getUsers.mockImplementation(pending);
   adminService.getConfig.mockImplementation(pending);
+  adminService.listBackups.mockImplementation(pending);
 });
 
 const classes = (el: Element) => el.className.split(/\s+/);
@@ -182,4 +184,22 @@ it('is one stop for Tab, and opens another tab on an arrow, Home or End', () => 
   expect(all[all.length - 1]).toHaveAttribute('aria-selected', 'true');
   fireEvent.keyDown(all[all.length - 1], { key: 'Home' });
   expect(all[0]).toHaveFocus();
+});
+
+// On a Pixel 10, 360 px wide, Users' heading and its row of Invite User,
+// Create User and Refresh never wrapped: the page was 433 px wide and
+// scrolled sideways, and every window centred in that width ran off the
+// right edge. The heading's row and the row of buttons wrap now; Backups'
+// row, a heading and two buttons, is laid out the same way.
+it.each([
+  ['Users', 'Create User'],
+  ['Backups', 'Create Backup'],
+])('wraps the row of buttons on the %s tab, so it never widens the page', (tabName, buttonName) => {
+  renderPage();
+  fireEvent.click(screen.getByRole('tab', { name: new RegExp(tabName) }));
+  const buttons = screen.getByRole('button', { name: buttonName }).parentElement as HTMLElement;
+  expect(classes(buttons)).toContain('flex-wrap');
+  const row = buttons.parentElement as HTMLElement;
+  expect(classes(row)).toEqual(expect.arrayContaining(['flex-wrap', 'justify-between']));
+  expect(row.querySelector('h2')).not.toBeNull();
 });
