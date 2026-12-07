@@ -145,6 +145,23 @@ export async function getSignInConfig(): Promise<SignInConfig> {
   return configOf(await storedRow());
 }
 
+/**
+ * What someone who may not change their own email address is told. Profile
+ * shows it in place of Change Email (frontend ChangeEmailForm.tsx), and
+ * keepInStep.test.ts holds the two copies to one sentence.
+ */
+export const OWN_EMAIL_HELD_BY_PROVIDER = 'Your email address identifies you to the sign-in provider. Ask an administrator to change it.';
+
+/**
+ * Whether someone may change their own email address. While accounts are
+ * linked to the provider by email, an address decides who signs in to what,
+ * so only an administrator moves one. PUT /api/users/:id refuses by this, and
+ * the signed-in user's own account says it as `emailChangeAllowed`.
+ */
+export function ownEmailChangeAllowed(isAdmin: boolean, signIn: SignInConfig): boolean {
+  return isAdmin || !(signIn.openidReady && signIn.settings.matchBy === 'email');
+}
+
 /** A change to the stored settings: the fields to set, and the secret as typed (null removes it). */
 export type SignInChanges = Partial<SignInSettings> & { clientSecret?: string | null };
 

@@ -4,7 +4,9 @@
 // Embedded in ProfilePage > Profile Information, under the address.
 // The server asks for the current password, refuses an address another
 // account has, tells the old address when it can send email, and caps the
-// attempts an hour; its refusals are shown as they come.
+// attempts an hour; its refusals are shown as they come. Where the server
+// says the person may not change their own address, the sentence it refuses
+// with is shown in place of the button.
 // ============================================
 
 import { useEffect, useId, useRef, useState } from 'react';
@@ -23,7 +25,16 @@ interface ChangeEmailFormProps {
   sendsEmail: boolean | undefined;
   /** Called once the address has changed, to read the account again. */
   onChanged: () => Promise<void> | void;
+  /** False where the server refuses this person a change of their own address. */
+  allowed: boolean;
 }
+
+/**
+ * The server's answer to someone who may not change their own address
+ * (OWN_EMAIL_HELD_BY_PROVIDER in backend services/signInSettings.ts);
+ * keepInStep.test.ts holds the two copies to one sentence.
+ */
+const OWN_EMAIL_HELD_BY_PROVIDER = 'Your email address identifies you to the sign-in provider. Ask an administrator to change it.';
 
 /** What the form says about the notice to the old address. */
 function noticeText(sendsEmail: boolean | undefined, currentEmail: string): string {
@@ -32,7 +43,7 @@ function noticeText(sendsEmail: boolean | undefined, currentEmail: string): stri
   return 'If this server sends email, a notice that the address changed goes to your current address.';
 }
 
-export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onChanged }: ChangeEmailFormProps) {
+export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onChanged, allowed }: ChangeEmailFormProps) {
   const [open, setOpen] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -159,7 +170,9 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
         {success && <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" />}
         {success}
       </p>
-      {open ? formElement : (
+      {!allowed ? (
+        <p className="text-xs text-warm-gray max-w-sm">{OWN_EMAIL_HELD_BY_PROVIDER}</p>
+      ) : open ? formElement : (
         <Button
           ref={openButtonRef}
           type="button"

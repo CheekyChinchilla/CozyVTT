@@ -245,6 +245,11 @@ authentication to the provider** is on (see [Two-factor authentication
 required for administrators](#two-factor-authentication-required-for-administrators)).
 `hasPassword` is `false` for an account only the provider signs in, and
 `providerConnected` says whether the provider signs the account in.
+`emailChangeAllowed` says whether the person may change their own email
+address: `false` while the provider is set up with **Link existing accounts by
+email** on and they are not an admin, when `PUT /api/users/{id}` refuses the
+change with `403` (see [`PUT /api/users/:id`](#put-apiusersid)). It is left out when the
+server cannot read its sign-in settings.
 
 With no sign-in it answers `401` with the message `Not authenticated`, adding
 `code: "MFA_PENDING"` while a sign-in in this browser is waiting for its
@@ -269,6 +274,7 @@ and ended, as on every route that needs a sign-in.
     "adminMfaDeadline": null,
     "hasPassword": true,
     "providerConnected": false,
+    "emailChangeAllowed": true,
     "createdAt": "2025-01-15T12:00:00.000Z"
   }
 }
@@ -1753,7 +1759,9 @@ with the provider](#confirming-with-the-provider)). While the OpenID Connect
 provider is set up with **Link existing accounts by email** on, only an admin
 can change an address: anyone else changing their own gets `403` "Your email
 address identifies you to the sign-in provider. Ask an administrator to change
-it.", before the limit below counts it.
+it.", before the limit below counts it. The signed-in user's
+`emailChangeAllowed` says beforehand whether this applies (see
+[`GET /api/auth/me`](#get-apiauthme)).
 A wrong one counts against 10 wrong passwords per 15 minutes for the account,
 shared with `POST /api/auth/change-password` and `DELETE /api/auth/account`,
 then `429` "Too many wrong passwords, please try again later". An address

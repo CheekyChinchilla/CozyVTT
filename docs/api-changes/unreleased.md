@@ -1,0 +1,5 @@
+# API changes in the next release
+
+What a program driving CozyVTT may notice in the next release. The HTTP routes and live-table events are not a versioned public API, but programs do drive them, with a signed-in account or a personal API key. These are the changes such a program may notice; the changelog's entries explain each one for everyone else.
+
+- *Accounts.* The `user` of `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/mfa/verify-login` and `POST /api/setup/init` carries a new field, `emailChangeAllowed` (boolean): whether the signed-in person may change their own email address. It is `false` while the OpenID Connect provider is set up and turned on with accounts linked by email (`matchBy` `email`) and the account is not an administrator, exactly when `PUT /api/users/:id` answers `403` "Your email address identifies you to the sign-in provider. Ask an administrator to change it." to a change of their own address; that refusal is unchanged. It is left out when the server cannot read its sign-in settings. No other user object carries it.

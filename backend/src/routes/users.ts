@@ -8,7 +8,7 @@ import { Prisma, type User } from '@prisma/client';
 import { toJson } from '../utils/prisma-json';
 import { sanitizeUser, hashPassword, answeredBusy } from '../services/auth';
 import { confirmIdentity } from '../services/confirmIdentity';
-import { getSignInConfig } from '../services/signInSettings';
+import { getSignInConfig, ownEmailChangeAllowed, OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
 import { validateEmail, sanitizeInput } from '../utils/validation';
 import { isSmtpConfigured, sendPasswordResetEmail, sendEmailChangedNotice } from '../services/email';
 import { destroyUserLoginSessions } from '../services/sessionStore';
@@ -210,11 +210,10 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
         if (id === requestingUserId) {
           // While accounts are linked to the provider by email, an address
           // decides who signs in to what, so only an administrator moves one.
-          const signIn = await getSignInConfig();
-          if (!isAdmin && signIn.openidReady && signIn.settings.matchBy === 'email') {
+          if (!ownEmailChangeAllowed(isAdmin, await getSignInConfig())) {
             return res.status(403).json({
               error: 'Forbidden',
-              message: 'Your email address identifies you to the sign-in provider. Ask an administrator to change it.',
+              message: OWN_EMAIL_HELD_BY_PROVIDER,
             });
           }
           // Every attempt counts, whatever its answer, so a known password

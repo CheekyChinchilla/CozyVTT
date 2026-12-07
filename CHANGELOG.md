@@ -23,6 +23,10 @@ There is no database change, no new required setting and no manual step. The bac
 
 To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No backup needs restoring. To upgrade again later, run `git checkout main` before `git pull origin main`.
 
+### Changed
+
+- **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
+
 ### Fixed
 
 - **The switches in the Admin Panel's Settings tab are all one size.** **Allow API Keys** was narrower than the two above it when its description wrapped. The switches in **Campaign Settings** and **Import Campaign** keep their size the same way, and a screen reader now reads each one's name.
@@ -34,6 +38,8 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 - **The page behind an open window stays still.** Scrolling over the dimmed area beside a window, or beside a character sheet, moved the page underneath. The page now keeps its place until the last open window closes.
 
 - **The old Exhausted condition can be cleared in the 5E editor.** A sheet saved before exhaustion had levels can hold it, and the editor had no box for it. On such a sheet the Combat tab now shows an **Exhausted** box under **Conditions** to untick. See [Rolling Your Own Initiative](docs/PLAYER_GUIDE.md#rolling-your-own-initiative).
+
+- **Profile says when only an administrator can change your email address.** While accounts are linked to an identity provider by email, **Change Email** opened its form and refused the change only once it was filled in. The page now shows the reason in place of the button. See [Changing Your Email Address](docs/USER_GUIDE.md#changing-your-email-address).
 
 - **The steps for going back to 1.7 check out `v1.7.1`.** 1.7.1 is 1.7.0 with a backend image that builds on the current base image, and it is the version to go back to from 1.8. See [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from).
 
