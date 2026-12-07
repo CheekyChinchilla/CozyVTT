@@ -33,6 +33,8 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **The page behind an open window stays still.** Scrolling over the dimmed area beside a window, or beside a character sheet, moved the page underneath. The page now keeps its place until the last open window closes.
 
+- **The old Exhausted condition can be cleared in the 5E editor.** A sheet saved before exhaustion had levels can hold it, and the editor had no box for it. On such a sheet the Combat tab now shows an **Exhausted** box under **Conditions** to untick. See [Rolling Your Own Initiative](docs/PLAYER_GUIDE.md#rolling-your-own-initiative).
+
 - **The steps for going back to 1.7 check out `v1.7.1`.** 1.7.1 is 1.7.0 with a backend image that builds on the current base image, and it is the version to go back to from 1.8. See [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from).
 
 ## [1.8.0] - 2026-12-06

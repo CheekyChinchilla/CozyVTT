@@ -24,8 +24,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 ### Character sheets
 
-- **The 5E editor gives no box to clear the old Exhausted condition.** A sheet saved before 1.3.0, when exhaustion had no levels, can still hold Exhausted among its conditions. The sheet shows it, and it cancels advantage on initiative, but the editor lists every condition but that one, since it tracks exhaustion by level. It needs the editor to read the old condition into the exhaustion level, at least 1, when the sheet opens, and drop it from the conditions (`FifthEditionCharacterEditor.tsx`).
-
 - **The Horror d100 Skills tab is long to edit on a phone.** Each skill takes two lines there (its name, then its base, value, notes and remove buttons), so a character with a few specialties scrolls through about eight screens, under a header and tab strip that fill the first. It needs a denser phone layout: one line a skill, or categories that fold (`horror-d100/components/SkillsList.tsx`).
 
 - **Opening and saving a 5E or Horror d100 sheet can change its colour.** A sheet whose stored colour is a preset name the editor's list does not have is saved with the first preset's name, though nobody picked it. The editor should save the name back as it was until another colour is chosen, as the Fantasy d20 editor does (`FifthEditionCharacterEditor.tsx`, `HorrorD100CharacterEditor.tsx`).
