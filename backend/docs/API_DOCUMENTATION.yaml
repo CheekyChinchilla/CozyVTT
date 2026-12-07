@@ -4587,8 +4587,10 @@ paths:
       description: |
         Accept the invitation and join the campaign as a `PLAYER`. Optionally
         assigns one or more of the accepting user's characters to the campaign
-        in the same transaction. A Horror d100 character brought in loses
-        its GM's Notes (see `Character.data`).
+        in the same transaction. A character brought in loses a Horror d100
+        sheet's GM's Notes and every part a package marks for the GM only,
+        and each such `number` part that has a `default` in the package is
+        stored at that default (see `Character.data`).
 
         Validation, in this order:
         - `characterIds`, when sent, must be a list of at most 50 non-empty ids.
@@ -6152,7 +6154,12 @@ paths:
           `name` is written into the field the package names as its name
           field, and the caller's display name into `playerName`. Parts the
           package marks for the GM only are stored only when the caller is
-          the GM of the campaign the character is created in. A `retired`
+          the GM of the campaign the character is created in; each `number`
+          part marked for the GM only that has a `default` in the package
+          and that the stored sheet does not hold is stored at that default,
+          whoever creates the character. The response's `character` is the
+          character as the caller reads it, with those parts only for the
+          GM of its campaign. A `retired`
           key in `data` is never stored: only the server writes a sheet's
           record of values no longer on the sheet (see `Character.data`).
         - For a typed game system, `name` is written into the sheet's own name
@@ -6753,7 +6760,9 @@ paths:
           the request answers 400 and nothing changes. If the character was
           assigned to another campaign, it is removed from the caller's
           membership there first. A character coming from another campaign,
-          or from none, loses a Horror d100 sheet's GM's Notes (see
+          or from none, loses a Horror d100 sheet's GM's Notes and every part
+          a package marks for the GM only, and each such `number` part that
+          has a `default` in the package is stored at that default (see
           `Character.data`).
         - Assigning broadcasts `roster.updated` to the new campaign, with
           `action` set to `character.assigned` and `characterId`, `userId`
@@ -6918,8 +6927,11 @@ paths:
       description: |
         Creates a copy of the character for the same owner, with the same
         `gameSystem`, a disabled package's included, sheet (less a Horror
-        d100 sheet's GM's Notes and every part a package marks for the GM only)
-        and `tokenImageUrl`. The copy is unassigned
+        d100 sheet's GM's Notes and every part a package marks for the GM only,
+        each such `number` part that has a `default` in the package stored
+        at that default) and `tokenImageUrl`. The response's `character`
+        is the copy as its owner reads it: in no campaign it has no GM, so
+        every part only the GM reads, those defaults included, is left out. The copy is unassigned
         (`campaignId: null`), its name is the original's followed by a space
         and `(Copy)`, the original cut short first so the whole is at most 200
         characters, written into the sheet's own name field too
@@ -16492,8 +16504,14 @@ components:
             or copied loses them. A character of an installed game system
             package holds one key for each stored part of the package's
             sheet, and every part the package marks for the GM only is kept
-            from everyone else in the same ways; the GM is sent those parts
-            as stored. It may also hold `retired`, which only the server
+            from everyone else in the same ways, except that each `number`
+            part marked for the GM only that has a `default` in the package
+            is not left empty: a character created, copied, assigned to a
+            campaign it was not in or brought in by accepting an invitation
+            is stored with that part at its default wherever the sheet does
+            not hold it, so the default takes the place of what was left
+            out or cleared, and a value the GM sends when creating the
+            character is kept. The GM is sent those parts as stored. It may also hold `retired`, which only the server
             writes, when an administrator updates or restores the package:
             `{ <part id>: { label, value, version, retiredAt, gmOnly?, type?,
             options?, columns?, rows?, earlier? } }`, each value the new
