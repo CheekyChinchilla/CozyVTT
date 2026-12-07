@@ -31,6 +31,7 @@ interface Account {
   platformRole: 'USER';
   mfaEnabled: boolean;
   avatarUrl: null;
+  emailChangeAllowed?: boolean;
 }
 
 const OLD = 'sam@example.test';
@@ -223,6 +224,29 @@ describe('Change Email on the Profile page', () => {
     renderPage();
     await userEvent.click(screen.getByRole('button', { name: 'Change Email' }));
     expect(screen.getByText('If this server sends email, a notice that the address changed goes to your current address.')).toBeInTheDocument();
+  });
+
+  // While accounts are linked to the identity provider by email, only an
+  // administrator changes an address. The form was offered anyway, and the
+  // server's refusal came only after it was filled in and confirmed.
+  it('says why in place of the button when the server says the address may not be changed', () => {
+    account = { ...account, emailChangeAllowed: false };
+    serve(() => ({}));
+    renderPage();
+
+    expect(screen.getByText('Your email address identifies you to the sign-in provider. Ask an administrator to change it.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change Email' })).not.toBeInTheDocument();
+    expect(screen.getByText(OLD)).toBeInTheDocument();
+  });
+
+  it('offers the form when the server says the address may be changed', async () => {
+    account = { ...account, emailChangeAllowed: true };
+    serve(() => ({}));
+    renderPage();
+
+    expect(screen.queryByText(/identifies you to the sign-in provider/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Change Email' }));
+    expect(screen.getByLabelText('New Email Address')).toBeInTheDocument();
   });
 
   it('closes on Cancel without sending anything, and gives the focus back', async () => {

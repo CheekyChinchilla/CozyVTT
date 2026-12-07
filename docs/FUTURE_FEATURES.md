@@ -40,8 +40,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 ### Accounts and sign-in
 
-- **Change Email shows its form to someone who may not change their address.** While accounts are linked to the identity provider by email, only an administrator changes an address, and the form answers so after it is filled in and confirmed. It should say so in place of the form (`profile/ChangeEmailForm.tsx`).
-
 - **A confirmation the identity provider did not give leaves no line in the log.** The person is told "Your sign-in provider did not confirm it was you", but the backend's log says nothing, so an administrator asked about it has nothing to read (`routes/openid.ts`).
 
 ### Maps

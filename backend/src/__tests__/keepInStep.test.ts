@@ -26,6 +26,11 @@
  * The password rule's special characters, checked in the browser as you type
  * and decided on the server. The email address check, likewise.
  *
+ * What someone who may not change their own email address is told: the
+ * server refuses with it and Profile shows it in place of Change Email. And
+ * the fields the server adds to the signed-in user, which the frontend's
+ * User declares.
+ *
  * The combat state. The server sends it and the client reads it, and each
  * package declares it; the first field added to it after the split already
  * disagreed (required on one side, optional on the other). The fields are
@@ -218,6 +223,7 @@ import fs from 'fs';
 import path from 'path';
 import { RESTORE_TRAILER } from '../utils/pgRestore';
 import { sessionSecretProblem } from '../config/sessionSecret';
+import { OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
 import { SOCKET_CEILINGS, SOCKET_EVENTS_PER_SECOND, type CeilingWindow } from '../websocket/shared';
 import { MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER } from '../websocket/outgoingQueue';
 import { REVEALS_PER_SECOND } from '../websocket/handlers/exploration';
@@ -440,6 +446,31 @@ describe('the email address check', () => {
   it('is the same in the browser and on the server', () => {
     expect(body('frontend/src/utils/validation.ts', 'isValidEmail')).toBe(body('backend/src/utils/validation.ts', 'validateEmail'));
     expect(limit('frontend/src/utils/validation.ts')).toBe(limit('backend/src/utils/validation.ts'));
+  });
+});
+
+describe('what someone who may not change their own email address is told', () => {
+  // Profile shows it in place of Change Email, and the server refuses the
+  // change with it.
+  it('is one sentence on the Profile page and in the server\'s refusal', () => {
+    const shown = /const OWN_EMAIL_HELD_BY_PROVIDER = '([^']*)';/.exec(read('frontend/src/components/profile/ChangeEmailForm.tsx'))?.[1];
+    expect(shown).toBe(OWN_EMAIL_HELD_BY_PROVIDER);
+  });
+});
+
+describe('the signed-in user, which the server sends and the client reads', () => {
+  // clientUser adds fields to the sanitised account; the frontend's User
+  // declares what the pages may read of it.
+  it('declares on the frontend every field clientUser adds', () => {
+    const fn = /export async function clientUser\([\s\S]*?\n\}\n/.exec(read('backend/src/routes/auth.ts'))?.[0] ?? '';
+    const returned = /return \{([\s\S]*?)\n {2}\};/.exec(fn)?.[1] ?? '';
+    const named = [...returned.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]);
+    const spread = [...fn.matchAll(/let \w+: \{ (\w+):/g)].map((m) => m[1]);
+    const added = [...named, ...spread];
+    const declared = interfaceFields(read('frontend/src/types/index.ts'), 'User').map((line) => line.split(/\??:/)[0]);
+
+    expect(added).toEqual(expect.arrayContaining(['apiKeysAllowed', 'emailChangeAllowed', 'adminMfaDeadline']));
+    expect(added.filter((field) => !declared.includes(field))).toEqual([]);
   });
 });
 

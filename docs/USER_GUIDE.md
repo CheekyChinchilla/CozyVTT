@@ -1068,6 +1068,8 @@ Your email address is how you sign in, and where a password reset link is sent.
 
 If it worked, the page says "Email changed to" and the new address, and shows the new address in **Profile Information**. Sign in with the new address from now on.
 
+If your administrator has set up an identity provider that links accounts by email address, only an administrator can change an address, so in place of **Change Email** the page says "Your email address identifies you to the sign-in provider. Ask an administrator to change it."
+
 When the address changes:
 
 - Any password reset or invitation link already sent to your account stops working.
@@ -1082,7 +1084,7 @@ If it is refused, the form says why and keeps what you typed:
 | "Current password is incorrect" | The password was wrong. It counts towards the ten wrong passwords in fifteen minutes described under [Logging In](#logging-in) |
 | "Too many wrong passwords, please try again later" | Ten wrong passwords in fifteen minutes, counted together with changing your password and deleting your account. Try again fifteen minutes after the first of the ten |
 | "Email already in use" | Another account on this instance has that address |
-| "Your email address identifies you to the sign-in provider. Ask an administrator to change it." | Your administrator has set up an identity provider that links accounts by email address, so only an administrator can change an address. Nothing was changed, and the try does not count towards the five below |
+| "Your email address identifies you to the sign-in provider. Ask an administrator to change it." | Your administrator turned on linking accounts by email address while your page was open, so only an administrator can change an address. Nothing was changed, and the try does not count towards the five below. Once the page is reloaded it says this in place of **Change Email** |
 | "Confirm it is you by signing in again, then try again." | Your account has no password, and the sign-in again at the provider was missing or more than five minutes ago. Click **Sign in again to confirm it is you**, then try again |
 | "You have tried to change your email address 5 times in the last hour, the most this server allows. Please try again later." | Every try that reaches this check counts, with the right password or a wrong one, and whether or not the address was taken. The two refusals at the top of this table are made by the page, and a try refused with "Too many wrong passwords" is turned away before the check; none of those count. You can try again an hour after the first of the five. The limit stops someone using your sign-in to find out which addresses have accounts |
 | "The server is busy, try again in a moment." | Too many passwords were being checked on the server at once. Try again shortly; the try still counts towards the five |

@@ -3,7 +3,7 @@ import { Router, Request, Response } from 'express';
 import qrcode from 'qrcode';
 import { registerUser, authenticateUser, sanitizeUser, hashPassword, verifyPassword, RegistrationError, answeredBusy } from '../services/auth';
 import { confirmIdentity } from '../services/confirmIdentity';
-import { getSignInConfig } from '../services/signInSettings';
+import { getSignInConfig, ownEmailChangeAllowed } from '../services/signInSettings';
 import { rememberMeMaxAge } from '../config/sessionDurations';
 import { validatePasswordStrength } from '../utils/validation';
 import { isSmtpConfigured, sendPasswordResetEmail } from '../services/email';
@@ -91,6 +91,17 @@ export async function clientUser(user: Parameters<typeof sanitizeUser>[0]) {
     logger.warn('Could not read the administrator two-factor deadline; answering without it', { err: error, userId: user.id });
     deadline = {};
   }
+  // Whether this person may change their own email address, by the rule
+  // PUT /api/users/:id refuses by; the session's role is the account's, since
+  // a role change ends its sessions. Left out when the sign-in settings cannot
+  // be read, and Profile then offers the form, which the server still guards.
+  let emailChange: { emailChangeAllowed: boolean } | Record<string, never>;
+  try {
+    emailChange = { emailChangeAllowed: ownEmailChangeAllowed(user.platformRole === 'ADMIN', await getSignInConfig()) };
+  } catch (error) {
+    logger.warn('Could not read the sign-in settings; answering without whether the email may be changed', { err: error, userId: user.id });
+    emailChange = {};
+  }
   return {
     ...sanitizeUser(user),
     ...deadline,
@@ -102,6 +113,7 @@ export async function clientUser(user: Parameters<typeof sanitizeUser>[0]) {
     // them, and the account is an administrator or has been given them. The
     // pages show the API key settings only when it may.
     apiKeysAllowed: accountMayHoldKeys(user) && (await apiKeysEnabledOnInstance()),
+    ...emailChange,
   };
 }
 

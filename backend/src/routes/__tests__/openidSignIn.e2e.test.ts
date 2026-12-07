@@ -490,6 +490,70 @@ describe('an account that already exists', () => {
   });
 });
 
+// Profile shows the server's sentence in place of Change Email where the
+// server would refuse the change, so the signed-in person's own account says
+// whether they may change their address, by the rule the refusal uses.
+describe('whether someone may change their own email address', () => {
+  const HELD = 'Your email address identifies you to the sign-in provider. Ask an administrator to change it.';
+
+  async function signedIn(email: string) {
+    const person = await account(email);
+    const agent = browser();
+    const login = await agent.post('/api/auth/login').send({ email, password: PASSWORD });
+    expect(login.status).toBe(200);
+    return { person, agent, login };
+  }
+
+  it('is no while accounts are linked by email, on sign-in and on every page load, as the change is refused', async () => {
+    await set({ matchBy: 'email' });
+    const { person, agent, login } = await signedIn('bittern@test.invalid');
+
+    expect(login.body.user.emailChangeAllowed).toBe(false);
+    expect((await agent.get('/api/auth/me')).body.user.emailChangeAllowed).toBe(false);
+    const change = await agent.put(`/api/users/${person.id}`).send({ email: 'egret@test.invalid', currentPassword: PASSWORD });
+    expect([change.status, change.body.message]).toEqual([403, HELD]);
+  });
+
+  it('is yes for an administrator while accounts are linked by email', async () => {
+    await set({ matchBy: 'email' });
+
+    expect((await admin.get('/api/auth/me')).body.user.emailChangeAllowed).toBe(true);
+  });
+
+  it('is yes while accounts are not linked by email', async () => {
+    await set({ matchBy: 'none' });
+    const { agent } = await signedIn('stilt@test.invalid');
+
+    expect((await agent.get('/api/auth/me')).body.user.emailChangeAllowed).toBe(true);
+  });
+
+  it('is yes with the provider off, whatever the linking says', async () => {
+    await set({ matchBy: 'email', openidEnabled: false });
+    const { person, agent } = await signedIn('curlew@test.invalid');
+
+    expect((await agent.get('/api/auth/me')).body.user.emailChangeAllowed).toBe(true);
+    const change = await agent.put(`/api/users/${person.id}`).send({ email: 'whimbrel@test.invalid', currentPassword: PASSWORD });
+    expect(change.status).toBe(200);
+  });
+
+  it('is never told to someone signed out, nor sent with another account', async () => {
+    await set({ matchBy: 'email' });
+    const { person } = await signedIn('dunlin@test.invalid');
+    const visitor = browser();
+    for (const path of ['/api/config', '/api/auth/openid', '/api/auth/registration-status', '/api/auth/appearance', '/api/setup/status']) {
+      const res = await visitor.get(path);
+      expect([path, res.status]).toEqual([path, 200]);
+      expect([path, JSON.stringify(res.body)]).not.toEqual([path, expect.stringContaining('emailChangeAllowed')]);
+    }
+    expect((await visitor.get('/api/auth/me')).body).not.toHaveProperty('user');
+
+    expect((await admin.get(`/api/users/${person.id}`)).body.user).not.toHaveProperty('emailChangeAllowed');
+    const listed = (await admin.get('/api/users')).body.users as Record<string, unknown>[];
+    expect(listed.length).toBeGreaterThan(1);
+    for (const user of listed) expect(user).not.toHaveProperty('emailChangeAllowed');
+  });
+});
+
 describe('roles and permissions', () => {
   it('come from groups named exactly, at every sign-in', async () => {
     await set({ groupsClaim: 'groups', adminGroup: 'Cozy-Admin' });
