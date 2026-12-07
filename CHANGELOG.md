@@ -67,6 +67,8 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **The Admin Panel's Users tab fits a phone's screen.** Its **Invite User**, **Create User** and **Refresh** buttons made the page wider than a phone, so it scrolled sideways and the **Create User** window ran off the right edge. They now wrap below the heading, as the **Backups** tab's and the Character Templates page's buttons do.
 
+- **After a restore, the Game systems tab names the version installed.** Above "Game system restored" it still said which version restoring would put back, the one just installed, beside a button now offering the other. Now that sentence shows only with the preview, and the result names the version, such as "Version 1.0.0 is installed now." See [Game systems (admins)](docs/USER_GUIDE.md#game-systems-admins).
+
 ## [1.8.0] - 2026-12-06
 
 ### Upgrading from 1.7.0

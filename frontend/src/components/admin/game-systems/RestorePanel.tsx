@@ -5,7 +5,9 @@
  * it. A restore is an update back to that version, held to the same rules,
  * so the preview is shown as an update's is (ChangesFromInstalled) and a
  * refusal as the server sent it. Afterwards the version it replaced is the
- * one a restore puts back, so a second restore goes forward again.
+ * one a restore puts back, so a second restore goes forward again: the
+ * sentence about what restoring does is shown with the preview only, and the
+ * result names the version installed now.
  */
 
 import { useEffect, useState } from 'react';
@@ -38,7 +40,7 @@ export function RestorePanel({ system, name, version, onChanged, onOpenBackups }
   const [preview, setPreview] = useState<Preview>({ kind: 'loading' });
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<GameSystemRefusal | null>(null);
-  const [result, setResult] = useState<{ message: string; changes: PackageChangeReport | null; moved: RetiredValueCounts | null; creatureValues: CreatureValueCounts | null } | null>(null);
+  const [result, setResult] = useState<{ message: string; installed: string; changes: PackageChangeReport | null; moved: RetiredValueCounts | null; creatureValues: CreatureValueCounts | null } | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -56,7 +58,7 @@ export function RestorePanel({ system, name, version, onChanged, onOpenBackups }
     try {
       const answer = await adminService.restoreGameSystem(system.id);
       setResult({
-        message: answer.message, changes: readChangeReport(answer.changes), moved: readRetiredValues(answer.retiredValues), creatureValues: readCreatureValues(answer.creatureValues),
+        message: answer.message, installed: answer.system.version ?? putBack, changes: readChangeReport(answer.changes), moved: readRetiredValues(answer.retiredValues), creatureValues: readCreatureValues(answer.creatureValues),
       });
       onChanged(system.id);
     } catch (err) {
@@ -69,9 +71,11 @@ export function RestorePanel({ system, name, version, onChanged, onOpenBackups }
 
   return (
     <section aria-label={`Restore ${name}`} className="space-y-3 text-xs">
-      <p className="text-stone-gray wrap-anywhere">
-        {`Restoring puts back version ${putBack}, the version the last update replaced. It is an update to that version: the characters and templates on ${name} are brought to it, and the version installed now becomes the one a restore puts back.`}
-      </p>
+      {result === null && (
+        <p className="text-stone-gray wrap-anywhere">
+          {`Restoring puts back version ${putBack}, the version the last update replaced. It is an update to that version: the characters and templates on ${name} are brought to it, and the version installed now becomes the one a restore puts back.`}
+        </p>
+      )}
       {/* Always on the page, so a screen reader hears the reading start and finish and the answer arrive. */}
       <div role="status" className="space-y-3 empty:hidden">
         {preview.kind === 'loading' && (
@@ -84,6 +88,7 @@ export function RestorePanel({ system, name, version, onChanged, onOpenBackups }
         {result && (
           <div className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-3 space-y-2 text-stone-gray">
             <p className="text-brand-ink">{result.message}</p>
+            <p className="wrap-anywhere">{`Version ${result.installed} is installed now.`}</p>
             {result.changes !== null && <ChangeReport report={result.changes} />}
             {result.moved !== null && movedSentences(result.moved).map((line) => <p key={line}>{line}</p>)}
             {result.creatureValues !== null && creatureMovedSentences(result.creatureValues).map((line) => <p key={line}>{line}</p>)}
