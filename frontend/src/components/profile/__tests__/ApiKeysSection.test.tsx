@@ -193,6 +193,17 @@ describe('ApiKeysSection', () => {
     }
   });
 
+  // They were 28 px on a phone, where the rest of the page keeps to 44.
+  it('makes Edit, Regenerate and Revoke on a key\'s row 44 px on a touch screen, with the icon centred', async () => {
+    render(<ApiKeysSection />);
+    const list = await screen.findByRole('list', { name: 'Your API keys' });
+    for (const name of ['Edit Party dashboard', 'Regenerate Party dashboard', 'Revoke Party dashboard']) {
+      const classes = within(list).getByRole('button', { name }).className.split(/\s+/);
+      expect(classes).toContain('touch-target');
+      expect(classes).toEqual(expect.arrayContaining(['inline-flex', 'items-center', 'justify-center']));
+    }
+  });
+
   it('keeps Cancel and Create key in view, and scrolls only the form between them', async () => {
     render(<ApiKeysSection />);
     fireEvent.click(await screen.findByRole('button', { name: 'New key' }));
