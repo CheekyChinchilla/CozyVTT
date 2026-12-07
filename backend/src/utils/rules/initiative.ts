@@ -184,6 +184,12 @@ export function fifthEditionBackfilledInitiativeBonus(data: unknown): number | n
 }
 
 /**
+ * The Exhausted condition a 5E sheet saved before exhaustion had levels
+ * (before 1.3.0) can still hold, in lower case; matched in any case.
+ */
+export const FIFTH_EDITION_OLD_EXHAUSTED = 'exhausted';
+
+/**
  * Conditions a 5E sheet can record that give disadvantage on every ability
  * check, and so on initiative, which is a Dexterity check. Named in lower case,
  * as the sheet's condition boxes write them, and matched in any case.
@@ -197,7 +203,7 @@ export function fifthEditionBackfilledInitiativeBonus(data: unknown): number | n
  * source of the fear is in sight, which a sheet cannot tell, so it is left to
  * the GM, who can set anyone's initiative by hand.
  */
-export const FIFTH_EDITION_CHECK_DISADVANTAGE_CONDITIONS: readonly string[] = ['poisoned', 'exhausted'];
+export const FIFTH_EDITION_CHECK_DISADVANTAGE_CONDITIONS: readonly string[] = ['poisoned', FIFTH_EDITION_OLD_EXHAUSTED];
 
 /**
  * Whether a 5E character rolls initiative with advantage:

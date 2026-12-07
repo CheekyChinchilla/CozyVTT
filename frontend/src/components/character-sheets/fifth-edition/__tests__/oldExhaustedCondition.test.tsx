@@ -66,6 +66,36 @@ describe('the old Exhausted condition in the 5E editor', () => {
     expect((await saved(onSave)).conditions).toEqual(['exhausted']);
   });
 
+  it('is put back as the sheet stored it, in its letters and its place, when ticked again', async () => {
+    const onSave = openEditor({ conditions: ['Exhausted', 'poisoned'] });
+    const box = screen.getByRole('checkbox', { name: 'Exhausted' });
+
+    fireEvent.click(box);
+    fireEvent.click(box);
+
+    expect((await saved(onSave)).conditions).toEqual(['Exhausted', 'poisoned']);
+  });
+
+  it('leaves no unsaved work once ticked again', async () => {
+    const onDirtyChange = vi.fn();
+    render(
+      <FifthEditionCharacterEditor
+        character={fifthEditionCharacter({ conditions: ['Exhausted', 'poisoned'] })}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+        onDirtyChange={onDirtyChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole('tab', { name: /Combat/ }));
+    const box = screen.getByRole('checkbox', { name: 'Exhausted' });
+
+    fireEvent.click(box);
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
+    fireEvent.click(box);
+
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+  });
+
   it('says what the box is and where exhaustion is set now', () => {
     openEditor({ conditions: ['exhausted'] });
 
