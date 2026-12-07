@@ -30,8 +30,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **Opening and saving a 5E or Horror d100 sheet can change its colour.** A sheet whose stored colour is a preset name the editor's list does not have is saved with the first preset's name, though nobody picked it. The editor should save the name back as it was until another colour is chosen, as the Fantasy d20 editor does (`FifthEditionCharacterEditor.tsx`, `HorrorD100CharacterEditor.tsx`).
 
-- **A ticked and an unticked entry in a Flexible list read the same to a screen reader.** The tick is a picture with no words. It should say which it is, as hidden text beside the picture or as a read-only checkbox (`flexible/components/sections/ListDisplay.tsx`).
-
 - **A character a player makes on a game system package starts with its GM-only number fields empty.** A starting sheet carries the defaults of the GM-only number fields, the server drops them from a player's new character, and the GM then sees those parts empty where the package gave a default. The server should fill the defaults of GM-only parts when a character is made (`game-systems/packageEntry.ts`).
 
 ### Creatures

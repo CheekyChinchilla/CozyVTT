@@ -29,6 +29,8 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **The buttons beside each API key in Profile are big enough for a finger.** **Edit**, **Regenerate** and **Revoke** are 44 pixels across on a touch screen, as the rest of the page is; they were 28. See [API keys](docs/USER_GUIDE.md#api-keys).
 
+- **A screen reader says whether an entry in a list on a Flexible sheet is ticked.** Each tick is read as a checkbox with the entry's words, ticked or not; it was a picture with no words. Lists on sheets from a game system package read the same way.
+
 - **The steps for going back to 1.7 check out `v1.7.1`.** 1.7.1 is 1.7.0 with a backend image that builds on the current base image, and it is the version to go back to from 1.8. See [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from).
 
 ## [1.8.0] - 2026-12-06
