@@ -213,6 +213,23 @@ describe('the Campaign Settings panel as a dialog', () => {
   });
 });
 
+// A switch beside a description long enough to wrap was squeezed narrower
+// than the others, and the cooldown switch had no name.
+describe('the switches', () => {
+  it('keep their size and are named by their labels', () => {
+    current = campaign();
+    render(<CampaignSettingsModal isOpen onDeleted={() => undefined} onClose={() => undefined} />);
+    const general = [
+      screen.getByRole('switch', { name: 'Players may draw' }),
+      screen.getByRole('switch', { name: 'Include audio assets' }),
+    ];
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    const chat = screen.getByRole('switch', { name: 'Enable message cooldown' });
+
+    for (const toggle of [...general, chat]) expect(toggle).toHaveClass('shrink-0');
+  });
+});
+
 // Players may draw on the map unless the GM turns it off here; it takes
 // effect at once, for a table in play.
 describe('Players may draw', () => {

@@ -86,6 +86,7 @@ import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Button from '@/components/ui/Button';
+import Switch from '@/components/ui/Switch';
 import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers } from '@/utils/errors';
 import Modal from '@/components/ui/Modal';
 import { ScrollChevrons, scrollFade, useScrollMore } from '@/components/ui/ScrollCue';
@@ -2140,80 +2141,29 @@ export default function AdminPage() {
                   </p>
                 </div>
 
-                {/* Allow Registration */}
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p id="settings-allow-registration" className="text-sm font-medium text-stone-gray">Allow Public Registration</p>
-                    <p className="text-xs text-warm-gray mt-0.5">
-                      When enabled, anyone can create an account via the registration page.
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setSettingsForm(f => ({ ...f, allowRegistration: !f.allowRegistration }))}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                      settingsForm.allowRegistration ? 'bg-moss-green' : 'bg-warm-gray/40'
-                    }`}
-                    role="switch"
-                    aria-labelledby="settings-allow-registration"
-                    aria-checked={settingsForm.allowRegistration}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                        settingsForm.allowRegistration ? 'translate-x-6' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
+                <SettingSwitch
+                  id="settings-allow-registration"
+                  label="Allow Public Registration"
+                  description="When enabled, anyone can create an account via the registration page."
+                  checked={settingsForm.allowRegistration}
+                  onChange={allowRegistration => setSettingsForm(f => ({ ...f, allowRegistration }))}
+                />
 
-                {/* Require Admin Approval */}
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p id="settings-require-approval" className="text-sm font-medium text-stone-gray">Require Admin Approval</p>
-                    <p className="text-xs text-warm-gray mt-0.5">
-                      New accounts must be approved by an admin before they can log in.
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setSettingsForm(f => ({ ...f, requireAdminApproval: !f.requireAdminApproval }))}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                      settingsForm.requireAdminApproval ? 'bg-moss-green' : 'bg-warm-gray/40'
-                    }`}
-                    role="switch"
-                    aria-labelledby="settings-require-approval"
-                    aria-checked={settingsForm.requireAdminApproval}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                        settingsForm.requireAdminApproval ? 'translate-x-6' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
+                <SettingSwitch
+                  id="settings-require-approval"
+                  label="Require Admin Approval"
+                  description="New accounts must be approved by an admin before they can log in."
+                  checked={settingsForm.requireAdminApproval}
+                  onChange={requireAdminApproval => setSettingsForm(f => ({ ...f, requireAdminApproval }))}
+                />
 
-                {/* Personal API keys */}
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-stone-gray">Allow API Keys</p>
-                    <p className="text-xs text-warm-gray mt-0.5">
-                      Admins, and users you give them to, can make keys for scripts and other tools. Off, as it starts, every key stops working.
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setSettingsForm(f => ({ ...f, apiKeysEnabled: !f.apiKeysEnabled }))}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                      settingsForm.apiKeysEnabled ? 'bg-moss-green' : 'bg-warm-gray/40'
-                    }`}
-                    role="switch"
-                    aria-checked={settingsForm.apiKeysEnabled}
-                    aria-label="Allow API keys"
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                        settingsForm.apiKeysEnabled ? 'translate-x-6' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
+                <SettingSwitch
+                  id="settings-allow-api-keys"
+                  label="Allow API Keys"
+                  description="Admins, and users you give them to, can make keys for scripts and other tools. Off, as it starts, every key stops working."
+                  checked={settingsForm.apiKeysEnabled}
+                  onChange={apiKeysEnabled => setSettingsForm(f => ({ ...f, apiKeysEnabled }))}
+                />
 
                 <div className="pt-2 border-t border-warm-gray/20 flex items-center gap-3">
                   {settingsError && (
@@ -3228,6 +3178,25 @@ function GuideLink({ section, children }: { section: string; children: React.Rea
       {children}
       <span className="sr-only"> (opens in a new tab)</span>
     </a>
+  );
+}
+
+/** A setting on the Settings tab: its name and description, and its switch. */
+function SettingSwitch({ id, label, description, checked, onChange }: {
+  id: string;
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <p id={id} className="text-sm font-medium text-stone-gray">{label}</p>
+        <p className="text-xs text-warm-gray mt-0.5">{description}</p>
+      </div>
+      <Switch checked={checked} onChange={onChange} labelledBy={id} />
+    </div>
   );
 }
 

@@ -6,3 +6,4 @@ export { default as FloatingLayer, type FloatingLayerProps } from './FloatingLay
 export { Input, Textarea, Select, type InputProps } from './Input';
 export { default as Field, type FieldProps, type FieldControlProps } from './Field';
 export { default as Tooltip, type TooltipProps } from './Tooltip';
+export { default as Switch, type SwitchProps } from './Switch';
