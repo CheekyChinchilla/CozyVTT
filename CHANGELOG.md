@@ -14,7 +14,7 @@ Game systems and the game master's role are called by their current names throug
 
 ### Upgrading from 1.7.0
 
-1.7.1 is 1.7.0 with a backend image that builds on the current base image. Nothing else differs: there is no database change and no new setting, and nothing existing is changed or removed. It is the version to check out when going back to 1.7 from a later release; that release's **Upgrading** notes give the steps.
+1.7.1 is 1.7.0 with a backend image that builds on the current base image. Nothing else differs: there is no database change and no new setting, and nothing existing is changed or removed. It is the version to check out when going back to 1.7 from a later release: follow that release's steps for going back, with `v1.7.1` wherever they name `v1.7.0`.
 
 ```bash
 git fetch --tags origin
