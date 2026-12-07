@@ -1267,9 +1267,12 @@ export default function AdminPage() {
         {/* ===== USERS TAB ===== */}
         {activeTab === 'users' && (
           <div role="tabpanel" id="tabpanel-users" aria-labelledby="tab-users">
-            <div className="flex items-center justify-between mb-6">
+            {/* On a phone the buttons wrap below the heading, and onto a
+                second row if they must, so the page is never wider than the
+                screen. */}
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
               <h2 className="text-xl font-semibold text-brand-ink">User Management</h2>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {/* Only offered when email can actually be delivered — the
                     invitation link is the sole way into an invited account */}
                 {serverConfig?.smtp.configured && (
@@ -2449,9 +2452,10 @@ export default function AdminPage() {
         {/* ===== BACKUPS TAB ===== */}
         {activeTab === 'backups' && (
           <div role="tabpanel" id="tabpanel-backups" aria-labelledby="tab-backups" className="max-w-3xl space-y-6">
-            <div className="flex items-center justify-between">
+            {/* Wraps on a phone as Users' row does. */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl font-semibold text-brand-ink">Instance Backups</h2>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   onClick={handleCreateBackup}
                   disabled={creatingBackup}

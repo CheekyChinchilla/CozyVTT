@@ -7,7 +7,7 @@
  * the last one closes; the scrollbar's width is kept as padding so nothing
  * moves sideways, and the page's own inline styles come back as they were.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import Modal from '@/components/ui/Modal';
 import SlideOver, { SlideOverTitle } from '@/components/ui/SlideOver';
@@ -17,12 +17,25 @@ import toastSource from '@/components/Toast.tsx?raw';
 
 const root = document.documentElement;
 
-/** Gives the page a scrollbar `width` pixels wide, as a computer's browser draws one. */
-function scrollbarOf(width: number) {
+/**
+ * Makes the root `width` pixels narrower than the window, as a computer's
+ * browser does with a scrollbar beside the page, and gives a box that
+ * scrolls on this device a scrollbar `drawn` pixels wide: 0 where scrollbars
+ * float over the page, as on a phone.
+ */
+function scrollbarOf(width: number, drawn = width) {
   Object.defineProperty(root, 'clientWidth', { configurable: true, value: window.innerWidth - width });
+  const scrolls = (el: Element) => el instanceof HTMLElement && el.style.overflow === 'scroll';
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    return scrolls(this) ? 100 : 0;
+  });
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+    return scrolls(this) ? 100 - drawn : 0;
+  });
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   Reflect.deleteProperty(root, 'clientWidth');
   root.style.overflow = '';
   root.style.paddingRight = '';
@@ -104,6 +117,26 @@ describe('the page under a window', () => {
 
     expect(root.style.paddingRight).toBe('');
     expect(root.style.getPropertyValue('--scroll-lock-gap')).toBe('');
+  });
+
+  // A Pixel 10 showed Admin Panel > Users 433 px wide on its 360 px screen.
+  // The window then reports 433 against the root's 360, and the 73 between
+  // them was taken for a scrollbar and added as padding, though a phone's
+  // scrollbar takes no room.
+  it('adds no padding where the page is wider than the screen and the scrollbar takes no room', () => {
+    scrollbarOf(73, 0);
+    render(<Windows modal panel={false} />);
+
+    expect(root.style.overflow).toBe('hidden');
+    expect(root.style.paddingRight).toBe('');
+    expect(root.style.getPropertyValue('--scroll-lock-gap')).toBe('');
+  });
+
+  it('adds no more padding than a scrollbar is wide', () => {
+    scrollbarOf(73, 15);
+    render(<Windows modal panel={false} />);
+
+    expect(root.style.paddingRight).toBe('15px');
   });
 
   // Padding on the root does not reach what is fixed to the screen's right

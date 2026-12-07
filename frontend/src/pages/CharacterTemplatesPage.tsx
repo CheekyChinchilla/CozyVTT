@@ -116,7 +116,9 @@ export default function CharacterTemplatesPage() {
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
       <div className="bg-moss-green/10 border-b border-moss-green/20">
         <div className="max-w-7xl mx-auto px-6 py-6">
-          <div className="flex items-center justify-between">
+          {/* Wraps so the buttons drop below the heading on a phone too
+              narrow for both. */}
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <Button
                 onClick={() => navigate('/dashboard')}
