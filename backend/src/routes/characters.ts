@@ -22,7 +22,7 @@ import { CreateCharacterSchema, UpdateCharacterSchema } from '../validators/char
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { broadcastToCampaign, emitCharacterUpdated } from '../websocket/utils';
 import {
-  characterForReader, clearGmNotes, hasGmNotes, isGmOf, sheetKeepingGmNotes, sheetUnavailable, sheetWithoutGmNotes,
+  characterForReader, clearGmNotes, hasGmNotes, isGmOf, sheetKeepingGmNotes, sheetUnavailable, sheetWithGmDefaults, sheetWithoutGmNotes,
 } from '../utils/gmNotes';
 import { resendInitiative } from '../websocket/handlers/initiative';
 import logger from '../utils/logger';
@@ -340,8 +340,10 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
-    // Anyone else's GM's Notes are not stored.
+    // Anyone else's GM's Notes are not stored. A package's GM-only numbers
+    // start at its defaults, whoever makes the character and from whatever.
     if (!isGm) sheetData = sheetWithoutGmNotes(finalGameSystem ?? null, sheetData);
+    sheetData = sheetWithGmDefaults(entry, sheetData);
     if (retired !== null && typeof sheetData === 'object' && sheetData !== null) sheetData = { ...sheetData, [PACKAGE_RETIRED_KEY]: retired };
 
     // Both halves in one transaction. Written separately, a failure between
@@ -1420,7 +1422,7 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
     // A Horror d100 sheet still in the shape before 1.7.0 is copied converted.
     const name = copyName(originalCharacter.name);
     const readSheet = systemEntry(originalCharacter.gameSystem).sheetConversion?.asRead(originalCharacter.data) ?? originalCharacter.data;
-    const sheet = sheetWithoutGmNotes(originalCharacter.gameSystem, readSheet);
+    const sheet = sheetWithGmDefaults(originalCharacter.gameSystem, sheetWithoutGmNotes(originalCharacter.gameSystem, readSheet));
     const stored = readJsonObject(sheet);
     const copiedSheet = originalCharacter.gameSystem && stored
       ? applyIdentityToSheet(originalCharacter.gameSystem, stored, name, '')
@@ -1445,7 +1447,8 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
 
     return res.status(201).json({
       message: 'Character copied successfully',
-      character: copiedCharacter,
+      // In no campaign, nobody is its GM: a package's GM-only defaults stay stored.
+      character: characterForReader(copiedCharacter, false, copiedEntry),
     });
   } catch (error) {
     if (error instanceof CharacterLimitReached) {

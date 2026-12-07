@@ -11,7 +11,8 @@
  * and a character entering a different campaign has them all cleared
  * (`clearGmNotes`): they were the last campaign's GM's, and a player who
  * moved their character into a campaign they run would otherwise be its GM
- * and read them.
+ * and read them. A package's GM-only number fields then hold the package's
+ * defaults, as they do on a new character (`sheetWithGmDefaults`).
  *
  * A row may name an installed system the registry does not hold
  * (`systemIsHeld`): a package that is not loaded. Which of its keys are the
@@ -86,6 +87,24 @@ export function sheetWithoutGmNotes<T>(system: SheetSystem, data: T): T {
   const entry = entryOf(system);
   const without = withoutKeys(entry.rules.gmOnlyFields, data);
   return entry.kind === 'package' ? sheetWithoutGmOnlyRetired(without) : without;
+}
+
+/**
+ * A new sheet of a package with each of its number fields only the GM reads
+ * that the sheet does not hold set to the package's default, as a starting
+ * sheet carries it; any other sheet as it is, the same value. A character
+ * starts so however it is made, and enters a campaign so once the last
+ * campaign's GM's values are cleared: a create by anyone but the GM, a copy
+ * and a move take every GM-only key out first, so the default replaces what
+ * they sent or held. The defaults are the package's, which every reader of
+ * the package is sent; the value is the GM's to change from then on.
+ */
+export function sheetWithGmDefaults<T>(system: SheetSystem, data: T): T {
+  const entry = entryOf(system);
+  if (entry.kind !== 'package' || !isPlainObject(data)) return data;
+  const missing = entry.gmOnlyDefaults.filter(([key]) => !holds(data, key));
+  if (missing.length === 0) return data;
+  return sheetOf([...Object.entries(data), ...missing.map(([key, value]): [string, unknown] => [key, value])]) as T;
 }
 
 /**
@@ -167,7 +186,8 @@ export async function clearGmNotes(tx: Prisma.TransactionClient, characterId: st
   const entry = systemEntry(character.gameSystem);
   // A Horror d100 sheet still in the shape before 1.7.0 is written converted,
   // as every write of a sheet stores it.
-  const without = sheetWithoutGmNotes(entry, entry.sheetConversion?.asRead(character.data) ?? character.data);
+  // The new campaign's GM finds the package's defaults, as on a new character.
+  const without = sheetWithGmDefaults(entry, sheetWithoutGmNotes(entry, entry.sheetConversion?.asRead(character.data) ?? character.data));
   if (without === character.data) return;
   await tx.character.update({ where: { id: characterId }, data: { data: toJson(without) } });
 }

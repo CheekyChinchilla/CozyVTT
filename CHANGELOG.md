@@ -47,6 +47,8 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **A Horror d100 creature's skill can't be added twice in different capitals.** Adding "spot" to a creature that had "Spot" made a second skill, and a second roll. Now the skill is not added again, whatever its capitals or the spaces around it.
 
+- **A new character on an installed game system starts with the GM's number fields at their defaults.** A character a player made, or one made from a template, left those fields empty for the GM. Now they start at the game system's value, and again when a character joins another campaign. See [An installed game system's parts for the GM](docs/GM_GUIDE.md#an-installed-game-systems-parts-for-the-gm).
+
 ## [1.8.0] - 2026-12-06
 
 ### Upgrading from 1.7.0
