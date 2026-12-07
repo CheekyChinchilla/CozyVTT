@@ -31,7 +31,7 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **The page behind an open window stays still.** Scrolling beside a window or a character sheet no longer moves the page underneath.
 
-- **The buttons beside each API key in Profile are bigger on a touch screen.** **Edit**, **Regenerate** and **Revoke** are 44 pixels across.
+- **The API key buttons in Profile and the Admin Panel are bigger on a touch screen.** They are 44 pixels across, as the rest of the page is.
 
 - **A 5E sheet saved before exhaustion had levels may show an Exhausted box.** It is under **Conditions** on the Combat tab of the editor, for you to untick.
 
@@ -47,7 +47,7 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **The switches in the Admin Panel's Settings tab are all one size.** **Allow API Keys** was narrower than the two above it when its description wrapped. The switches in **Campaign Settings** and **Import Campaign** keep their size the same way, and a screen reader now reads each one's name.
 
-- **The buttons beside each API key in Profile are big enough for a finger.** **Edit**, **Regenerate** and **Revoke** are 44 pixels across on a touch screen, as the rest of the page is; they were 28. See [API keys](docs/USER_GUIDE.md#api-keys).
+- **The API key buttons in Profile and the Admin Panel are big enough for a finger.** **Edit**, **Regenerate** and **Revoke** in Profile, **Copy** beside a new key, and **Revoke** in **API keys on this instance** are 44 pixels across on a touch screen; they were 28 or smaller. See [API keys](docs/USER_GUIDE.md#api-keys).
 
 - **A screen reader says whether an entry in a list on a Flexible sheet is ticked.** Each tick is read as a checkbox with the entry's words, ticked or not; it was a picture with no words. Lists on sheets from a game system package read the same way.
 

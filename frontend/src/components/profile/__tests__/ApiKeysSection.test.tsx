@@ -112,6 +112,8 @@ describe('ApiKeysSection', () => {
 
     const reveal = await screen.findByRole('dialog', { name: 'Your API key' });
     expect(within(reveal).getByLabelText('API key')).toHaveValue('cozy_new0000secret');
+    // 44 px on a touch screen, as the rest of the page is.
+    expect(within(reveal).getByRole('button', { name: 'Copy' }).className.split(/\s+/)).toContain('touch-target');
     fireEvent.click(within(reveal).getByRole('button', { name: 'Copy' }));
     expect(await within(reveal).findByText('Copied!')).toBeInTheDocument();
     expect(copyText).toHaveBeenCalledWith('cozy_new0000secret');

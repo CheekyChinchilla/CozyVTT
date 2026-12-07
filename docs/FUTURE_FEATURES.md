@@ -34,10 +34,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **A Horror d100 creature's skills show with a sign.** A stat block prints them as "Spot +45", the way 5E prints a bonus, where a percentage reads "Spot 45%" (`npc-stat-blocks/statBlockProficiency.ts`).
 
-### Accounts and sign-in
-
-- **Revoke in the Admin Panel's list of API keys is small for a finger.** In **API keys on this instance**, on the **Settings** tab, it is 28 pixels across on a phone, where Profile's **Revoke** is 44 on a touch screen (`admin/ApiKeysPanel.tsx`).
-
 ### Maps
 
 - **Every wall, window and door on the map reaches every player, fog of war or not,** so a player who reads what their browser was sent can learn the layout of rooms their screen still covers. Their browser needs the walls to work out what their characters can see, so changing it is a design question: which walls a player is sent under fog, and what their line of sight does at the edge of what they were sent (`filterMapData` in `utils/spirit-layer.ts`). The GM guide's fog section already says the walls are sent. Since 1.5.4 a player cannot open or close a door wholly under fog.
