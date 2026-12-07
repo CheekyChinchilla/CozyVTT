@@ -43,6 +43,8 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **The steps for going back to 1.7 check out `v1.7.1`.** 1.7.1 is 1.7.0 with a backend image that builds on the current base image, and it is the version to go back to from 1.8. See [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from).
 
+- **When the identity provider does not confirm it was someone, the backend log says why.** Someone told "Your sign-in provider did not confirm it was you" left no line in the log; now one names their account and which check failed. See [When a sign-in fails](docs/OPENID_CONNECT.md#when-a-sign-in-fails).
+
 ## [1.8.0] - 2026-12-06
 
 ### Upgrading from 1.7.0

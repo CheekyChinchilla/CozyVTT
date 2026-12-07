@@ -178,16 +178,28 @@ router.post('/connect', requireAuth, hashingPerAddress, passwordCheckLimiter, as
 /** Whether `auth_time`, when the provider last took the person's credentials, is before this sign-in was started. */
 const signedInEarlier = (authTime: number, flow: Flow): boolean => authTime * 1000 < flow.startedAt - CLOCK_TOLERANCE_MS;
 
+/** Which check a confirmation failed, as the log names it. */
+type NotConfirmed = 'other_session' | 'no_auth_time' | 'signed_in_earlier' | 'other_provider_account';
+
+/**
+ * Logs a confirmation the provider did not give. The account's id, the path
+ * and the check alone: never a token, a claim, an address or the provider's id.
+ */
+function logNotConfirmed(userId: string, path: 'confirming' | 'connecting', reason: NotConfirmed): void {
+  logger.info('Refused a confirmation through the OpenID Connect provider', { userId, path, reason });
+}
+
 /**
  * Whether the person who signed in again is the one who asked, and really did
- * sign in.
+ * sign in: null when they did, or the check that failed.
  */
-async function confirms(req: Request, flow: Flow, identity: ProviderIdentity): Promise<boolean> {
-  if (req.session.userId !== flow.confirming) return false;
+async function notConfirmed(req: Request, confirming: string, flow: Flow, identity: ProviderIdentity): Promise<NotConfirmed | null> {
+  if (req.session.userId !== confirming) return 'other_session';
   const authTime = identity.claims.auth_time;
-  if (typeof authTime !== 'number' || signedInEarlier(authTime, flow)) return false;
-  const user = await prisma.user.findUnique({ where: { id: flow.confirming }, select: { oidcIssuer: true, oidcSubject: true } });
-  return user?.oidcIssuer === identity.issuer && user.oidcSubject === identity.subject;
+  if (typeof authTime !== 'number') return 'no_auth_time';
+  if (signedInEarlier(authTime, flow)) return 'signed_in_earlier';
+  const user = await prisma.user.findUnique({ where: { id: confirming }, select: { oidcIssuer: true, oidcSubject: true } });
+  return user?.oidcIssuer === identity.issuer && user.oidcSubject === identity.subject ? null : 'other_provider_account';
 }
 
 /**
@@ -213,7 +225,11 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
     const identity = await identityFor(config, code, flow);
 
     if (flow.confirming !== undefined) {
-      if (!(await confirms(req, flow, identity))) return failed('not_confirmed');
+      const reason = await notConfirmed(req, flow.confirming, flow, identity);
+      if (reason) {
+        logNotConfirmed(flow.confirming, 'confirming', reason);
+        return failed('not_confirmed');
+      }
       req.session.identityConfirmedAt = Date.now();
       await saveSession(req);
       return res.redirect(flow.next);
@@ -226,7 +242,10 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
       // that leaves `auth_time` out is taken at its word: the password has
       // already shown whose account this is.
       const authTime = identity.claims.auth_time;
-      if (typeof authTime === 'number' && signedInEarlier(authTime, flow)) return failed('not_confirmed');
+      if (typeof authTime === 'number' && signedInEarlier(authTime, flow)) {
+        logNotConfirmed(flow.connecting, 'connecting', 'signed_in_earlier');
+        return failed('not_confirmed');
+      }
       await connectAccount(flow.connecting, identity);
       return res.redirect(flow.next);
     }

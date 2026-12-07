@@ -797,6 +797,72 @@ describe('confirming a change without a password', () => {
   });
 });
 
+describe('a confirmation the provider did not give', () => {
+  const now = () => Math.floor(Date.now() / 1000);
+  const LINE = 'Refused a confirmation through the OpenID Connect provider';
+  let info: jest.SpyInstance;
+  /** What each refused confirmation logged. */
+  const refusals = () => info.mock.calls.filter(([message]) => message === LINE).map(([, meta]) => meta);
+  const idOf = async (agent: Agent) => (await agent.get('/api/auth/me')).body.user.id as string;
+
+  beforeEach(() => {
+    const logger = (require('../../utils/logger') as typeof import('../../utils/logger')).default;
+    info = jest.spyOn(logger, 'info');
+  });
+  afterEach(() => info.mockRestore());
+
+  it('logs once which check failed and whose account it was, and nothing else', async () => {
+    const { agent } = await signIn({ sub: 'turnstone', email: 'turnstone@test.invalid', email_verified: true });
+    const id = await idOf(agent);
+    const cases: [Person, string][] = [
+      [{ sub: 'turnstone', auth_time: now() - 600 }, 'signed_in_earlier'],
+      [{ sub: 'turnstone' }, 'no_auth_time'],
+      [{ sub: 'osprey', auth_time: now() }, 'other_provider_account'],
+    ];
+    for (const [person, reason] of cases) {
+      info.mockClear();
+      const { to } = await signIn(person, agent, '/api/auth/openid/confirm?next=/profile');
+      expect(to).toBe('/profile?openid_error=not_confirmed');
+      expect(refusals()).toEqual([{ userId: id, path: 'confirming', reason }]);
+    }
+
+    // The browser is signed in to another account by the time the provider sends it back.
+    await account('sanderling@test.invalid');
+    provider.next = { person: { sub: 'turnstone', auth_time: now() } };
+    const start = await agent.get('/api/auth/openid/confirm?next=/profile');
+    await agent.post('/api/auth/logout');
+    await agent.post('/api/auth/login').send({ email: 'sanderling@test.invalid', password: PASSWORD });
+    info.mockClear();
+    const end = await agent.get('/api/auth/openid/callback').query(flowAt(start.headers.location));
+    expect(end.headers.location).toBe('/profile?openid_error=not_confirmed');
+    expect(refusals()).toEqual([{ userId: id, path: 'confirming', reason: 'other_session' }]);
+  });
+
+  it('logs an earlier sign-in at the provider while connecting an account', async () => {
+    await account('lapwing@test.invalid');
+    const agent = browser();
+    await agent.post('/api/auth/login').send({ email: 'lapwing@test.invalid', password: PASSWORD });
+    const id = await idOf(agent);
+    const connect = async (as: Person) => {
+      const start = await agent.post('/api/auth/openid/connect').send({ currentPassword: PASSWORD });
+      provider.next = { person: as };
+      info.mockClear();
+      return (await agent.get('/api/auth/openid/callback').query(flowAt(start.body.url))).headers.location;
+    };
+    expect(await connect({ sub: 'lapwing', auth_time: now() - 600 })).toBe('/profile?openid_error=not_confirmed');
+    expect(refusals()).toEqual([{ userId: id, path: 'connecting', reason: 'signed_in_earlier' }]);
+    expect(await connect({ sub: 'lapwing', auth_time: now() })).toBe('/profile');
+    expect(refusals()).toEqual([]);
+  });
+
+  it('logs nothing when the provider confirms', async () => {
+    const { agent } = await signIn({ sub: 'godwit', email: 'godwit@test.invalid', email_verified: true });
+    info.mockClear();
+    expect((await signIn({ sub: 'godwit', auth_time: now() }, agent, '/api/auth/openid/confirm?next=/profile')).to).toBe('/profile');
+    expect(refusals()).toEqual([]);
+  });
+});
+
 describe('turning password sign-in off', () => {
   it('needs a provider known to work, and then keeps it as it is', async () => {
     const off = { passwordSignIn: false, currentPassword: PASSWORD };
