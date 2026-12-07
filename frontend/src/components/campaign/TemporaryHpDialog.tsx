@@ -17,15 +17,21 @@ import { ShieldPlus } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 import { grantTemporaryHitPoints, MAX_TEMPORARY_HIT_POINTS } from '@/utils/rules/hitPoints';
 import { hitPointRules } from '@/game-systems/hitPointRules';
-import { characterHitPointWords } from '@/game-systems/hitPointWords';
+import type { HitPointWords } from '@/game-systems/hitPointWords';
 
 interface TemporaryHpDialogProps {
   /** Who gets them, as this viewer may name them. */
   name: string;
   /** The temporary hit points they have now. */
   current: number;
-  /** The game system whose rule decides a second grant, and whose word for hit points the dialog uses. */
+  /** The game system whose rule decides a second grant. */
   system: string | null | undefined;
+  /**
+   * What the hit points are called: the words of the menu that opened it
+   * (tokenHitPointWords for a token, characterHitPointWords for a
+   * character), so the window says what the menu said.
+   */
+  words: HitPointWords;
   /** Give them `temporary` temporary hit points in place of any they have. */
   onTake: (temporary: number) => void;
   onClose: () => void;
@@ -39,15 +45,15 @@ function grantedAmount(text: string): number | null {
   return amount >= 1 && amount <= MAX_TEMPORARY_HIT_POINTS ? amount : null;
 }
 
-export default function TemporaryHpDialog({ name, current, system, onTake, onClose }: TemporaryHpDialogProps) {
+export default function TemporaryHpDialog({ name, current, system, words: openedWith, onTake, onClose }: TemporaryHpDialogProps) {
   const [text, setText] = useState('');
   const [choice, setChoice] = useState<{ keep: number; take: number } | null>(null);
   const [noRule, setNoRule] = useState(false);
   const inputId = useId();
   const questionId = useId();
   const granted = grantedAmount(text);
-  // The word it opened with: the page holds the package's definition whenever it offers a grant.
-  const [words] = useState(() => characterHitPointWords(system));
+  // The word it opened with, though the package is updated while it is open.
+  const [words] = useState(openedWith);
 
   const take = (temporary: number) => {
     onTake(temporary);

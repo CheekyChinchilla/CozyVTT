@@ -151,6 +151,15 @@ describe('Temporary HP...', () => {
       .toEqual(['Temporary Vigor...', 'Rotate Left', 'Rotate Right']);
   });
 
+  it('cuts a long word for hit points to 24 characters, and gives the whole name as its tooltip', () => {
+    const word = 'Resolve '.repeat(25).trim();
+    const pc = token({ characterId: 'char-1', type: TokenType.PLAYER });
+    const item = tokenMenuItems(pc, context({ role: CampaignRole.PLAYER, mayGrantTemporaryHp: true, mayRotate: false, hpLabel: word }))[0];
+    expect(item).toMatchObject({ id: 'temporary-hp', label: 'Temporary Resolve Resolve Resolve…...', title: `Temporary ${word}...` });
+    const short = tokenMenuItems(pc, context({ role: CampaignRole.PLAYER, mayGrantTemporaryHp: true, mayRotate: false, hpLabel: 'Vigor' }))[0];
+    expect(short).not.toHaveProperty('title');
+  });
+
   it('grants them to the token the menu is open on', () => {
     const ctx = context({ mayGrantTemporaryHp: true });
     const wolf = token();

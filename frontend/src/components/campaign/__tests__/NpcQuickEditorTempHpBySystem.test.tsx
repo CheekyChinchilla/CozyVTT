@@ -164,10 +164,10 @@ it("calls a package creature's hit points by the package's own word", () => {
   expect(screen.getByRole('textbox', { name: 'Stamina to change, Ghoul' })).toHaveAttribute('placeholder', 'Stamina');
 });
 
-it('says HP for a creature with no stat block in a package campaign', () => {
+it("calls a creature with no stat block in a package campaign by the package creatures' word, as a player's page does", () => {
   campaign.gameSystem = EXAMPLE_ID;
   holdListedSystems([exampleRow()]);
   holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, packageWith(false));
   open();
-  expect(screen.getByText('Show HP bar to players')).toBeInTheDocument();
+  expect(screen.getByText('Show Stamina bar to players')).toBeInTheDocument();
 });

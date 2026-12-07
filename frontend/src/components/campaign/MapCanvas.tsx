@@ -5340,6 +5340,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             name={tokenDisplayName(token)}
             current={target.kind === 'character' ? target.current : target.hp.temp}
             system={target.system}
+            words={tokenHitPointWords(token, campaign?.gameSystem)}
             onTake={(temporary) => { void takeTemporaryHp(target, temporary); }}
             onClose={() => setTemporaryHpTokenId(null)}
           />
