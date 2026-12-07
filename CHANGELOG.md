@@ -10,6 +10,23 @@ Game systems and the game master's role are called by their current names throug
 
 ---
 
+## [Unreleased]
+
+### Upgrading from 1.8.0
+
+```bash
+git pull origin main
+docker compose up -d --build
+```
+
+There is no database change, no new required setting and no manual step. The backend and frontend containers are rebuilt and recreated, because both have changed; the database and the proxy keep running. Nothing existing is changed or removed.
+
+To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No backup needs restoring. To upgrade again later, run `git checkout main` before `git pull origin main`.
+
+### Fixed
+
+- **The steps for going back to 1.7 check out `v1.7.1`.** 1.7.1 is 1.7.0 with a backend image that builds on the current base image, and it is the version to go back to from 1.8. See [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from).
+
 ## [1.8.0] - 2026-12-06
 
 ### Upgrading from 1.7.0
@@ -166,6 +183,24 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 - **A security advisory against the library behind the live connections is cleared, in the backend and the frontend.** The update changes nothing in how the app behaves.
 
 - **A security advisory against a library the backend's database migration tool uses is cleared.** The update changes nothing in how the app behaves.
+
+## [1.7.1] - 2026-12-07
+
+### Upgrading from 1.7.0
+
+1.7.1 is 1.7.0 with a backend image that builds on the current base image. Nothing else differs: there is no database change and no new setting, and nothing existing is changed or removed. It is the version to check out when going back to 1.7 from a later release: follow that release's steps for going back, with `v1.7.1` wherever they name `v1.7.0`.
+
+```bash
+git fetch --tags origin
+git checkout v1.7.1
+docker compose up -d --build
+```
+
+The backend and frontend containers are rebuilt and recreated. `docker compose ps` should show the backend as `healthy` within a minute or two.
+
+### Fixed
+
+- **The backend image builds on the current base image.** It installs the PostgreSQL 17 client, which every recent release of the base image packages. Backups made by 1.7.0 restore as before.
 
 ## [1.7.0] - 2026-11-12
 
