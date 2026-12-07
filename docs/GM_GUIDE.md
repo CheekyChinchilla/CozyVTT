@@ -461,7 +461,7 @@ If a change cannot be saved, for example while the connection is down, a message
 
 ### Granting Temporary Hit Points
 
-Right-click a token (on a touch screen, press and hold it), or a character in the **Campaign Roster**, and choose **Temporary HP...**. Type how many, from 1 to 99,999, and press **Grant**.
+Right-click a token (on a touch screen, press and hold it), or a character in the **Campaign Roster**, and choose **Temporary HP...**. Type how many, from 1 to 99,999, and press **Grant**. In a game system your administrator installed, the item and the window use that game system's word for hit points (see [An installed game system's parts for the GM](#an-installed-game-systems-parts-for-the-gm)).
 
 Temporary hit points don't add together, in 5E or in Fantasy d20. When the creature already has some, the window offers **Keep N**, which leaves the ones it has, and **Take M**, which swaps them for the new ones. The rules let the creature decide, and whoever grants them chooses for it: you choose for the table's creatures, and for a player's character, so ask the player. With none, the new ones are given at once.
 
@@ -1007,6 +1007,8 @@ The notes stay with your campaign. If the character is moved into another campai
 ### An installed game system's parts for the GM
 
 A game system your administrator installed can keep sections or fields of a character's sheet for the GM alone. You see them on every character in your campaign; its player and the rest of the table never do. As with GM's Notes, what you write there stays with your campaign: moving the character into another campaign, bringing it into one when its owner accepts an invitation, or copying it, leaves it behind. A number field kept for you starts at the value the game system gives it, on a new character whoever made it, and again when a character joins another campaign.
+
+At the table, its hit points go by the game system's own word. A character's are named as its sheet names them, and a creature's as its stat block does, on the roster's buttons and number box, the token's card, the initiative order, **Edit Token** and the token's menu: a game system that calls them Vigor offers **Temporary Vigor...**. Where it gives no word, they are HP, as in the game systems CozyVTT ships.
 
 ### Values no longer on the sheet
 

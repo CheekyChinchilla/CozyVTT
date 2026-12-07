@@ -19,6 +19,7 @@ import { waitForDialogFocus } from '@/test/dialogFocus';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const campaign = vi.hoisted(() => ({ gameSystem: 'HORROR_D100' as string | null }));
 const updateToken = vi.hoisted(() => vi.fn());
@@ -38,6 +39,8 @@ vi.mock('framer-motion', () => {
 });
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: null }) }));
+// A package's stat block offers its rolls, which read who is signed in.
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'gm' } }) }));
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: campaign.gameSystem }, currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 } }),
 }));
@@ -143,4 +146,28 @@ it("has no box for a package whose hit points have no temporary points, once the
   expect(tempHpBox()).toBeInTheDocument();
   act(() => { holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, packageWith(false)); });
   expect(tempHpBox()).not.toBeInTheDocument();
+});
+
+it("calls a package creature's hit points by the package's own word", () => {
+  campaign.gameSystem = EXAMPLE_ID;
+  holdListedSystems([exampleRow()]);
+  holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, packageWith(false));
+  // A package's stat block asks for its definition, through React Query.
+  const token: Token = { ...ghoul, statBlock: { gameSystem: EXAMPLE_ID, values: {} } as Token['statBlock'] };
+  useGameStore.getState().setTokens([token]);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <NpcQuickEditor token={token} campaignId="campaign-1" mapId="map-1" onClose={() => {}} onTokenUpdate={() => {}} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText('Show Stamina bar to players')).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Stamina to change, Ghoul' })).toHaveAttribute('placeholder', 'Stamina');
+});
+
+it('says HP for a creature with no stat block in a package campaign', () => {
+  campaign.gameSystem = EXAMPLE_ID;
+  holdListedSystems([exampleRow()]);
+  holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, packageWith(false));
+  open();
+  expect(screen.getByText('Show HP bar to players')).toBeInTheDocument();
 });

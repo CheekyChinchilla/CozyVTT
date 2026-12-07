@@ -12,6 +12,7 @@ import { CampaignRole, TokenLayer, TokenType, type Token } from '@/types';
 import type { MenuAction, MenuItem } from '@/components/ui/menu';
 import { gmTokenControls } from '@/utils/gmTokenMenu';
 import { ROTATION_STEP } from '@/utils/tokenRotation';
+import { HIT_POINT_WORDS } from '@/game-systems/hitPointWords';
 
 /** What the menu's items do, each given the token the menu is open on. */
 export interface TokenMenuActions {
@@ -54,6 +55,11 @@ export interface TokenMenuView {
    */
   mayGrantTemporaryHp: boolean;
   /**
+   * What the token's hit points are called where room is short: "HP", or an
+   * installed game system's own word (tokenHitPointWords). Left out, "HP".
+   */
+  hpLabel?: string;
+  /**
    * The viewer may turn the token, by the move rule: the GM any token at any
    * time, a player a token they control while the session is live.
    */
@@ -84,13 +90,14 @@ function command(
 export function tokenMenuItems(token: Token, ctx: TokenMenuContext): MenuItem[] {
   const act = ctx.actions;
   const items: MenuItem[] = [];
+  const temporaryHp = `Temporary ${ctx.hpLabel ?? HIT_POINT_WORDS.short}...`;
 
   // The character's sheet and rolls, by the same rules as the initiative
   // tracker's menu.
   if (token.characterId) {
     if (ctx.mayViewSheet) items.push(command('view-sheet', 'View Character Sheet', () => act.viewSheet(token)));
     if (ctx.mayRoll) items.push(command('roll', 'Roll...', () => act.rollCharacter(token)));
-    if (ctx.mayGrantTemporaryHp) items.push(command('temporary-hp', 'Temporary HP...', () => act.grantTemporaryHp(token)));
+    if (ctx.mayGrantTemporaryHp) items.push(command('temporary-hp', temporaryHp, () => act.grantTemporaryHp(token)));
   }
 
   // The menu stays open so presses add up.
@@ -118,7 +125,7 @@ export function tokenMenuItems(token: Token, ctx: TokenMenuContext): MenuItem[] 
   }
   // A creature's own hit points, which only the GM changes.
   if (!token.characterId && ctx.mayGrantTemporaryHp) {
-    items.push(command('temporary-hp', 'Temporary HP...', () => act.grantTemporaryHp(token)));
+    items.push(command('temporary-hp', temporaryHp, () => act.grantTemporaryHp(token)));
   }
 
   // Every token type. The editor shows a player token its name, image,

@@ -34,6 +34,7 @@ import { useTableRoll } from '@/hooks/useTableRoll';
 import { tokenPublicName } from '@/utils/tokenDisplayName';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
 import { creatureTemporaryHpShown } from '@/utils/temporaryHp';
+import { creatureHitPointWords } from '@/game-systems/hitPointWords';
 import api from '@/services/api';
 import { useGameStore } from '@/stores/gameStore';
 import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset, GameSystemChangedBroadcast } from '@/types';
@@ -227,6 +228,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   // below); otherwise the table's.
   const [statBlockDraft, setStatBlockDraft] = useState<{ value: NpcStatBlock | null } | null>(null);
   const statBlock = statBlockDraft ? statBlockDraft.value : ((current.statBlock as NpcStatBlock | null | undefined) ?? null);
+  // What the creature's hit points are called: an installed package's own word, by its stat block.
+  const hpWords = creatureHitPointWords(campaignSystem, statBlock);
   // The stat block as the table holds it, for the first edit of a run to start from.
   const tableStatBlock = useRef<NpcStatBlock | null>(null);
   tableStatBlock.current = (current.statBlock as NpcStatBlock | null | undefined) ?? null;
@@ -891,8 +894,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         {/* ── HP Section (NPC only) ── */}
         {isNpc && (
           <section>
-            <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
-              Hit Points
+            <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2 wrap-anywhere">
+              {hpWords.title}
             </h3>
             {hp && hp.max > 0 ? (
               <>
@@ -944,7 +947,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 </div>
 
                 {/* A typed amount, applied as the buttons' change is */}
-                <HpAmountBox label={token.name} onApply={(delta) => { void adjustHp(delta); }} className="mb-2" />
+                <HpAmountBox label={token.name} words={hpWords} onApply={(delta) => { void adjustHp(delta); }} className="mb-2" />
 
                 {/* Temp HP, where the creature's stat block keeps temporary hit points */}
                 {(heldTemporaryHp || creatureTemporaryHpShown(campaign?.gameSystem, statBlock, hp)) && (
@@ -969,12 +972,12 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     onChange={toggleShowHpBar}
                     className="rounded-sm"
                   />
-                  <span className="text-xs text-stone-gray">Show HP bar to players</span>
+                  <span className="text-xs text-stone-gray wrap-anywhere">Show {hpWords.short} bar to players</span>
                 </label>
               </>
             ) : (
               <div className="glass-panel p-3">
-                <p className="text-sm text-stone-gray/70 italic mb-2">No HP tracking</p>
+                <p className="text-sm text-stone-gray/70 italic mb-2 wrap-anywhere">No {hpWords.short} tracking</p>
                 {enableHpPrompt ? (
                   <div className="flex gap-2 items-center">
                     <input
@@ -982,7 +985,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                       min={1}
                       value={newHpMax}
                       onChange={(e) => setNewHpMax(e.target.value)}
-                      placeholder="Max HP"
+                      placeholder={`Max ${hpWords.short}`}
                       className="input-cozy input-cozy-number text-sm w-24"
                     />
                     <Button
@@ -1003,7 +1006,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     onClick={() => setEnableHpPrompt(true)}
                     variant="secondary" className="text-xs"
                   >
-                    Enable HP tracking
+                    Enable {hpWords.short} tracking
                   </Button>
                 )}
               </div>

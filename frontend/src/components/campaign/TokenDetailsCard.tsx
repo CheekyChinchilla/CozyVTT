@@ -17,6 +17,7 @@ import type { Position, Token } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
 import { useTokenInitiative } from '@/stores/gameStore';
 import { tokenDisplayName } from '@/utils/tokenDisplayName';
+import { HIT_POINT_WORDS } from '@/game-systems/hitPointWords';
 import { placeholderColor } from './map/layers/drawTokens';
 
 interface TokenDetailsCardProps {
@@ -29,6 +30,8 @@ interface TokenDetailsCardProps {
    * HP bar is on. Null shows no row.
    */
   hp: CharacterHpInfo | null;
+  /** What the hit points row is labelled: "HP", or an installed game system's own word (tokenHitPointWords). */
+  hpLabel?: string;
   /** The token's picture, when it has one this viewer is sent. */
   imageSrc?: string;
   /** Whether this viewer may move the token; if not, the card says so. */
@@ -61,7 +64,7 @@ const DOCKED_BOX = 'relative glass-panel px-4 py-3 bg-parchment/95 backdrop-blur
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline gap-2">
-      <span className="w-19 shrink-0 text-[11px] uppercase tracking-wide text-warm-gray">
+      <span className="w-19 shrink-0 truncate text-[11px] uppercase tracking-wide text-warm-gray" title={label}>
         {label}
       </span>
       <span className="min-w-0 text-sm text-brand-ink">{children}</span>
@@ -69,7 +72,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export default function TokenDetailsCard({ token, square, hp, imageSrc, mayMove, onClose, docked = false, above }: TokenDetailsCardProps) {
+export default function TokenDetailsCard({ token, square, hp, hpLabel = HIT_POINT_WORDS.short, imageSrc, mayMove, onClose, docked = false, above }: TokenDetailsCardProps) {
   // `undefined` means "not in the turn order": the row is left out rather
   // than shown blank. `null` means it is, but nothing has rolled.
   const initiative = useTokenInitiative(token.id);
@@ -113,7 +116,7 @@ export default function TokenDetailsCard({ token, square, hp, imageSrc, mayMove,
 
             <div className="space-y-1">
               {hp && (
-                <Row label="HP">
+                <Row label={hpLabel}>
                   <span className="font-mono">
                     {hp.current}/{hp.max}
                     {hp.temp > 0 && <span className="text-info-ink"> +{hp.temp}</span>}

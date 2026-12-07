@@ -9,10 +9,13 @@
 
 import { useState } from 'react';
 import Button from '@/components/ui/Button';
+import { HIT_POINT_WORDS, type HitPointWords } from '@/game-systems/hitPointWords';
 
 interface HpAmountBoxProps {
   /** Whose hit points these are, as the box is named for a screen reader. */
   label: string;
+  /** What the hit points are called (game-systems/hitPointWords): "HP", or an installed game system's own word. */
+  words?: HitPointWords;
   /** Called with a negative delta for Damage and a positive one for Heal, the same as a button's. */
   onApply: (delta: number) => void;
   className?: string;
@@ -21,7 +24,7 @@ interface HpAmountBoxProps {
 /** The longest amount typed: six digits, one more than the server allows, so it is the server that refuses a number too big. */
 const MAX_DIGITS = 6;
 
-export default function HpAmountBox({ label, onApply, className = '' }: HpAmountBoxProps) {
+export default function HpAmountBox({ label, words = HIT_POINT_WORDS, onApply, className = '' }: HpAmountBoxProps) {
   const [typed, setTyped] = useState('');
   const amount = /^\d+$/.test(typed) ? Number.parseInt(typed, 10) : 0;
 
@@ -40,8 +43,8 @@ export default function HpAmountBox({ label, onApply, className = '' }: HpAmount
         maxLength={MAX_DIGITS}
         value={typed}
         onChange={(e) => setTyped(e.target.value.trim())}
-        placeholder="HP"
-        aria-label={`Hit points to change, ${label}`}
+        placeholder={words.short}
+        aria-label={`${words.text.charAt(0).toUpperCase()}${words.text.slice(1)} to change, ${label}`}
         className="input-cozy touch-target w-16 shrink-0 px-2 py-1 text-center text-xs"
       />
       <Button type="button" variant="danger" size="sm" disabled={amount < 1} onClick={() => apply(-1)} className="text-xs">

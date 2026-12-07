@@ -21,9 +21,10 @@ function open(current: number, system: string | null = 'FIFTH_EDITION') {
   return { onTake, onClose };
 }
 
-const box = () => screen.getByLabelText('Temporary hit points for Corvel');
-const grant = (value: string) => {
-  fireEvent.change(box(), { target: { value } });
+/** The box, named by the system's word for hit points. */
+const box = (word = 'hit points') => screen.getByLabelText(`Temporary ${word} for Corvel`);
+const grant = (value: string, word?: string) => {
+  fireEvent.change(box(word), { target: { value } });
   fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
 };
 
@@ -97,13 +98,25 @@ describe('on a touch screen and from the keyboard', () => {
 describe("on an installed package's character", () => {
   afterEach(() => clearInstalledSystems());
 
+  it("says an installed game system's own word for hit points once the page holds its definition", () => {
+    const definition = examplePackage();
+    definition.sheet.sections[3] = { id: 'stamina', type: 'resource', title: 'Vigor', max: 12, temporary: true };
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    open(4, EXAMPLE_ID);
+    expect(screen.getByRole('heading', { name: 'Temporary Vigor' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Temporary Vigor for Corvel'), { target: { value: '6' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
+    expect(screen.getByText(/Corvel already has 4 temporary Vigor\. These don't add together/)).toBeInTheDocument();
+  });
+
   it('offers Keep N and Take M where its hit points have temporary points', () => {
     const definition = examplePackage();
     definition.sheet.sections[3] = { id: 'stamina', type: 'resource', title: 'Stamina', temporary: true };
     holdListedSystems([exampleRow()]);
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
     const { onTake } = open(10, EXAMPLE_ID);
-    grant('12');
+    grant('12', 'Stamina');
     expect(screen.getByRole('button', { name: 'Keep 10' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Take 12' }));
     expect(onTake).toHaveBeenCalledWith(12);
@@ -118,7 +131,8 @@ describe("on an installed package's character", () => {
     // An update names a new checksum, which drops the definition held for the old one.
     const updated = 'b'.repeat(64);
     holdListedSystems([exampleRow({ checksum: updated })]);
-    grant('5');
+    // The dialog keeps the word it opened with.
+    grant('5', 'Stamina');
     expect(screen.getByRole('alert')).toHaveTextContent('This game system was just updated. Try again in a moment.');
     expect(onTake).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();

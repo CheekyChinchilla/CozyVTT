@@ -21,6 +21,7 @@ import { showRowWhileDraggedByGrip } from '@/utils/rowDrag';
 import { api } from '@/services/api';
 import { UNSUPPORTED_SYSTEM_LABEL } from '@/constants/game-systems';
 import { isKnownSystem, systemEntry } from '@/game-systems/registry';
+import { characterHitPointWords } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { canRollAsCharacter, canEditCharacter, canRemoveCharacterFromCampaign } from '@/services/permissions';
@@ -280,9 +281,10 @@ export default function CampaignRoster() {
         },
       });
     }
-    if (temporaryHpOf(menu.characterId, viewer, membership)) {
+    const temporaryHp = temporaryHpOf(menu.characterId, viewer, membership);
+    if (temporaryHp) {
       items.push({
-        kind: 'command', id: 'temporary-hp', icon: ShieldPlus, label: 'Temporary HP...',
+        kind: 'command', id: 'temporary-hp', icon: ShieldPlus, label: `Temporary ${characterHitPointWords(temporaryHp.system).short}...`,
         run: () => {
           setTemporaryHpFor(menu.characterId);
           handleCloseContextMenu();
@@ -613,6 +615,7 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
               const hp = characterHpCache[character.id] ?? character.hp;
               const canAdjust = isGM || (canAdjustOwn && character.userId === currentUserId);
               if (!hp || hp.max === 0) return null;
+              const hpLabel = characterHitPointWords(character.gameSystem).short;
               const pct = Math.max(0, Math.min(1, hp.current / hp.max));
               // The tiers and colours of the map's HP bars.
               const barColor = hueColour(HP_HUES[hpTier(pct)]);
@@ -642,12 +645,12 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                         <button
                           onClick={() => onHpDelta(character.id, -5)}
                           className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-black/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
-                          title="−5 HP"
+                          title={`−5 ${hpLabel}`}
                         >−5</button>
                         <button
                           onClick={() => onHpDelta(character.id, -1)}
                           className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-black/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
-                          title="−1 HP"
+                          title={`−1 ${hpLabel}`}
                         ><Minus className="w-3 h-3" /></button>
                       </div>
                       <span className="flex-1 text-center text-xs font-semibold text-stone-gray">
@@ -658,19 +661,19 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                         <button
                           onClick={() => onHpDelta(character.id, 1)}
                           className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-black/10 hover:bg-success/10 hover:text-success-ink transition-colors"
-                          title="+1 HP"
+                          title={`+1 ${hpLabel}`}
                         ><Plus className="w-3 h-3" /></button>
                         <button
                           onClick={() => onHpDelta(character.id, 5)}
                           className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-black/10 hover:bg-success/10 hover:text-success-ink transition-colors"
-                          title="+5 HP"
+                          title={`+5 ${hpLabel}`}
                         >+5</button>
                       </div>
                     </div>
                   )}
                   {/* A typed amount, sent as the buttons' change is */}
                   {canAdjust && (
-                    <HpAmountBox label={character.name} onApply={(delta) => onHpDelta(character.id, delta)} className="justify-end" />
+                    <HpAmountBox label={character.name} words={characterHitPointWords(character.gameSystem)} onApply={(delta) => onHpDelta(character.id, delta)} className="justify-end" />
                   )}
                   {/* Read-only HP display for spectators/others who can't adjust */}
                   {!canAdjust && (

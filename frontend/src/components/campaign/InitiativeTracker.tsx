@@ -54,6 +54,7 @@ import CharacterSheetViewerModal from '@/components/character/CharacterSheetView
 
 import type { Character, CombatantEntry, Token } from '@/types';
 import { TokenType } from '@/types';
+import { tokenHitPointWords } from '@/game-systems/hitPointWords';
 import { tokenDisplayName, tokenPublicName, characterRollPublicName } from '@/utils/tokenDisplayName';
 import { controlsToken } from '@/utils/tokenOwnership';
 import { campaignHasCharacter, canRollTokenCharacter } from '@/utils/tokenCharacter';
@@ -155,6 +156,8 @@ type MoveControl = 'grip' | 'up' | 'down';
 
 interface CombatantRowProps {
   entry: CombatantEntry;
+  /** What its hit points are called: "HP", or an installed game system's own word (tokenHitPointWords). */
+  hpLabel: string;
   isActive: boolean;
   /** This token is being pointed at — from this list, or from the map. */
   isPeeked: boolean;
@@ -246,7 +249,7 @@ function menuPoint(e: React.MouseEvent): { x: number; y: number; byKeyboard: boo
 }
 
 function CombatantRow({
-  entry, isActive, isPeeked, isGM, coarsePointer, canRoll, isDragOver, reorderHintId,
+  entry, hpLabel, isActive, isPeeked, isGM, coarsePointer, canRoll, isDragOver, reorderHintId,
   onSetInitiative, onRoll, onRemove,
   onDragStart, onDragOver, onDrop, onDragEnd, onMove, isFirst, isLast,
   hasMenu, hasSheet, onOpenMenu, onOpenSheet,
@@ -434,8 +437,9 @@ function CombatantRow({
           </div>
         )}
         {entry.hp && (
-          <div className="text-xs text-stone-gray">
-            HP {entry.hp.current}/{entry.hp.max}
+          <div className="flex min-w-0 gap-1 text-xs text-stone-gray">
+            <span className="truncate" title={hpLabel}>{hpLabel}</span>
+            <span className="shrink-0">{entry.hp.current}/{entry.hp.max}</span>
           </div>
         )}
       </div>
@@ -586,6 +590,9 @@ export default function InitiativeTracker() {
 
   const tokenOf = (tokenId: string): Token | undefined => tokens.find((t) => t.id === tokenId);
   const combatantOf = (tokenId: string): CombatantEntry | undefined => combatState.combatants.find((c) => c.tokenId === tokenId);
+  // A combatant on another map has no token here: its character's word, or a creature's with no stat block.
+  const hpLabelOf = (entry: CombatantEntry): string =>
+    tokenHitPointWords(tokenOf(entry.tokenId) ?? { characterId: entry.characterId, statBlock: null }, campaign?.gameSystem).short;
   const offersSheet = (entry: CombatantEntry | undefined): boolean => !!entry && campaignHasCharacter(campaign, entry.characterId);
   const offersCharacterRolls = (token: Token | undefined): boolean => !!token && canRollTokenCharacter(user, campaign, token);
   // As on the map: a creature's rolls are the GM's, and a token bound to a
@@ -886,6 +893,7 @@ export default function InitiativeTracker() {
                     isFirst={index === 0}
                     isLast={index === combatState.combatants.length - 1}
                     entry={entry}
+                    hpLabel={hpLabelOf(entry)}
                     isActive={combatState.active && entry.tokenId === combatState.currentTokenId}
                     isPeeked={entry.tokenId === peekTokenId}
                     isGM={isGM}
