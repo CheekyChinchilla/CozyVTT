@@ -393,7 +393,9 @@ src/
 │   ├── queries/       React Query hooks wrapping the REST services (useCampaignsQuery, useCharactersQuery, useAssetsQuery,
 │   │                  useGameSystemsQuery, useGameSystemDefinitionQuery, useAdminGameSystemsQuery, …)
 │   ├── useInstalledSystem.ts  A sheet's system entry, with an installed package's definition fetched
-│   └── useCampaignSystem.ts   The campaign page's game system, its package's definition fetched and held for the table
+│   ├── useCampaignSystem.ts   The campaign page's game system, its package's definition fetched and held for the table
+│   └── useScrollLock.ts  Keeps the page still while any window is open: one counted lock that Modal, SlideOver and
+│                      the character sheet's viewer and editor hold, the scrollbar's width kept as padding
 ├── types/             TypeScript type definitions mirroring backend types
 ├── utils/             Client-side helpers (validation, formatting); utils/rules/ mirrors the
 │                      backend's game-system rules files byte for byte

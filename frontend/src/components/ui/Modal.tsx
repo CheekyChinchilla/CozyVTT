@@ -13,6 +13,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useMotionExit } from '@/utils/motion';
 import { X, type LucideIcon } from 'lucide-react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { useScrollLock } from '@/hooks/useScrollLock';
 import { cn } from '@/utils/cn';
 
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -73,6 +74,8 @@ export default function Modal({
   };
 
   const modalRef = useFocusTrap(open, handleClose);
+  // The page under the window keeps still while it is open.
+  useScrollLock(open);
   // The backdrop shares the dialog's layer, so a window opened from a side
   // panel (z-50, see SlideOver) dims the panel too; it comes later in the
   // page, so it is drawn over it.

@@ -31,6 +31,8 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **A screen reader says whether an entry in a list on a Flexible sheet is ticked.** Each tick is read as a checkbox with the entry's words, ticked or not; it was a picture with no words. Lists on sheets from a game system package read the same way.
 
+- **The page behind an open window stays still.** Scrolling over the dimmed area beside a window, or beside a character sheet, moved the page underneath. The page now keeps its place until the last open window closes.
+
 - **The steps for going back to 1.7 check out `v1.7.1`.** 1.7.1 is 1.7.0 with a backend image that builds on the current base image, and it is the version to go back to from 1.8. See [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from).
 
 ## [1.8.0] - 2026-12-06
