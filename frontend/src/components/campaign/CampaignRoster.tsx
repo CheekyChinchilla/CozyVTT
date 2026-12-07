@@ -21,7 +21,7 @@ import { showRowWhileDraggedByGrip } from '@/utils/rowDrag';
 import { api } from '@/services/api';
 import { UNSUPPORTED_SYSTEM_LABEL } from '@/constants/game-systems';
 import { isKnownSystem, systemEntry } from '@/game-systems/registry';
-import { characterHitPointWords } from '@/game-systems/hitPointWords';
+import { characterHitPointWords, shownWord } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { canRollAsCharacter, canEditCharacter, canRemoveCharacterFromCampaign } from '@/services/permissions';
@@ -283,8 +283,11 @@ export default function CampaignRoster() {
     }
     const temporaryHp = temporaryHpOf(menu.characterId, viewer, membership);
     if (temporaryHp) {
+      const word = characterHitPointWords(temporaryHp.system).short;
+      const shown = shownWord(word);
       items.push({
-        kind: 'command', id: 'temporary-hp', icon: ShieldPlus, label: `Temporary ${characterHitPointWords(temporaryHp.system).short}...`,
+        kind: 'command', id: 'temporary-hp', icon: ShieldPlus, label: `Temporary ${shown}...`,
+        ...(shown !== word ? { title: `Temporary ${word}...` } : {}),
         run: () => {
           setTemporaryHpFor(menu.characterId);
           handleCloseContextMenu();
@@ -486,6 +489,7 @@ export default function CampaignRoster() {
             name={name}
             current={target.current}
             system={target.system}
+            words={characterHitPointWords(target.system)}
             onTake={(temporary) => socket?.emitCharacterTemporaryHp({ characterId: target.characterId, temporary })}
             onClose={() => setTemporaryHpFor(null)}
           />
@@ -615,7 +619,7 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
               const hp = characterHpCache[character.id] ?? character.hp;
               const canAdjust = isGM || (canAdjustOwn && character.userId === currentUserId);
               if (!hp || hp.max === 0) return null;
-              const hpLabel = characterHitPointWords(character.gameSystem).short;
+              const hpLabel = shownWord(characterHitPointWords(character.gameSystem).short);
               const pct = Math.max(0, Math.min(1, hp.current / hp.max));
               // The tiers and colours of the map's HP bars.
               const barColor = hueColour(HP_HUES[hpTier(pct)]);

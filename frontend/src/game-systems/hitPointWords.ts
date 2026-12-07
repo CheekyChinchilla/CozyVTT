@@ -5,14 +5,18 @@
  * its sheet and stat block do: for a character the label of the resource
  * `table.hitPoints` names, the hit points packageHitPoints reads, and for a
  * creature its stat block's `creatures.hitPoints.label`, where the package
- * gives one and the page holds its definition. A package that gives none
- * is answered as a system CozyVTT ships.
+ * gives one and the page holds its definition. A creature the page holds no
+ * stat block for, as a player's page holds none, is called by its
+ * campaign's package's label: every member's page holds that definition
+ * (useCampaignSystem), so the word tells a player nothing the definition
+ * does not. A package that gives none is answered as a system CozyVTT ships.
  */
 
 import type { NpcStatBlock, SystemId, Token } from '@/types';
 import type { PackageField, PackageSection } from '@/utils/rules/packageDefinition';
 import { systemEntry } from './registry';
-import { statBlockReading } from './statBlockSystem';
+import { installedEntry } from './installedSystems';
+import { holdsCreatures, statBlockReading } from './statBlockSystem';
 
 /** A part of a package's sheet: a field of a group, or a section that is not one. */
 type SheetPart = PackageField | Exclude<PackageSection, { type: 'group' }>;
@@ -45,11 +49,19 @@ export function characterHitPointWords(system: SystemId | null | undefined): Hit
   return ownWord('label' in resource ? resource.label : resource.title);
 }
 
-/** A creature's hit points, by the system its stat block is read as in a campaign on `campaignSystem`. */
+/**
+ * A creature's hit points, by the system its stat block is read as in a
+ * campaign on `campaignSystem`, and by the campaign's package where the
+ * page holds no stat block.
+ */
 export function creatureHitPointWords(
   campaignSystem: SystemId | null | undefined,
   statBlock: Pick<NpcStatBlock, 'gameSystem' | 'values'> | null | undefined,
 ): HitPointWords {
+  if (statBlock == null) {
+    const campaignPackage = installedEntry(campaignSystem);
+    return holdsCreatures(campaignPackage) ? ownWord(campaignPackage.definition.creatures.hitPoints?.label) : HIT_POINT_WORDS;
+  }
   const reading = statBlockReading(campaignSystem, statBlock);
   return reading.kind === 'package' ? ownWord(reading.entry.definition.creatures.hitPoints?.label) : HIT_POINT_WORDS;
 }
@@ -60,4 +72,17 @@ export function tokenHitPointWords(
   campaignSystem: SystemId | null | undefined,
 ): HitPointWords {
   return token.characterId ? characterHitPointWords(campaignSystem) : creatureHitPointWords(campaignSystem, token.statBlock);
+}
+
+/** The most characters of a word for hit points a menu item or a button's title shows: a package's label can run to 200. */
+const SHOWN_WORD_LENGTH = 24;
+
+/**
+ * `word` where a menu item or a button's title shows it: whole up to
+ * SHOWN_WORD_LENGTH characters, and cut there otherwise, at a whole
+ * character, with "…" in what is cut.
+ */
+export function shownWord(word: string): string {
+  const characters = Array.from(word);
+  return characters.length <= SHOWN_WORD_LENGTH ? word : `${characters.slice(0, SHOWN_WORD_LENGTH - 1).join('')}…`;
 }

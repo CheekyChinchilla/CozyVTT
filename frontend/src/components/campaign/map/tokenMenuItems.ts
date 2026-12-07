@@ -12,7 +12,7 @@ import { CampaignRole, TokenLayer, TokenType, type Token } from '@/types';
 import type { MenuAction, MenuItem } from '@/components/ui/menu';
 import { gmTokenControls } from '@/utils/gmTokenMenu';
 import { ROTATION_STEP } from '@/utils/tokenRotation';
-import { HIT_POINT_WORDS } from '@/game-systems/hitPointWords';
+import { HIT_POINT_WORDS, shownWord } from '@/game-systems/hitPointWords';
 
 /** What the menu's items do, each given the token the menu is open on. */
 export interface TokenMenuActions {
@@ -90,14 +90,18 @@ function command(
 export function tokenMenuItems(token: Token, ctx: TokenMenuContext): MenuItem[] {
   const act = ctx.actions;
   const items: MenuItem[] = [];
-  const temporaryHp = `Temporary ${ctx.hpLabel ?? HIT_POINT_WORDS.short}...`;
+  const word = ctx.hpLabel ?? HIT_POINT_WORDS.short;
+  const shown = shownWord(word);
+  const temporaryHp = `Temporary ${shown}...`;
+  // A long word is cut, and the whole name is the tooltip.
+  const temporaryHpExtra = shown !== word ? { title: `Temporary ${word}...` } : {};
 
   // The character's sheet and rolls, by the same rules as the initiative
   // tracker's menu.
   if (token.characterId) {
     if (ctx.mayViewSheet) items.push(command('view-sheet', 'View Character Sheet', () => act.viewSheet(token)));
     if (ctx.mayRoll) items.push(command('roll', 'Roll...', () => act.rollCharacter(token)));
-    if (ctx.mayGrantTemporaryHp) items.push(command('temporary-hp', temporaryHp, () => act.grantTemporaryHp(token)));
+    if (ctx.mayGrantTemporaryHp) items.push(command('temporary-hp', temporaryHp, () => act.grantTemporaryHp(token), temporaryHpExtra));
   }
 
   // The menu stays open so presses add up.
@@ -125,7 +129,7 @@ export function tokenMenuItems(token: Token, ctx: TokenMenuContext): MenuItem[] 
   }
   // A creature's own hit points, which only the GM changes.
   if (!token.characterId && ctx.mayGrantTemporaryHp) {
-    items.push(command('temporary-hp', temporaryHp, () => act.grantTemporaryHp(token)));
+    items.push(command('temporary-hp', temporaryHp, () => act.grantTemporaryHp(token), temporaryHpExtra));
   }
 
   // Every token type. The editor shows a player token its name, image,

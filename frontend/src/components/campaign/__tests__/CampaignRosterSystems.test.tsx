@@ -72,3 +72,21 @@ it("names a package character's hit point buttons by the package's own word, and
   expect(screen.getByRole('textbox', { name: 'Vigor to change, Tamsin Reed' })).toHaveAttribute('placeholder', 'Vigor');
   expect(screen.getByRole('textbox', { name: 'Hit points to change, Oren Vale' })).toHaveAttribute('placeholder', 'HP');
 });
+
+it("cuts a long word for hit points to 24 characters in the buttons' tooltips", async () => {
+  const word = 'Resolve '.repeat(25).trim();
+  const definition = examplePackage();
+  definition.sheet.sections[3] = { id: 'stamina', type: 'resource', title: word, max: 12 };
+  holdListedSystems([exampleRow()]);
+  holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+  getCampaignCharacters.mockResolvedValue({
+    roster: [{
+      userId: 'p1', userName: 'Ash', userAvatar: null, role: CampaignRole.PLAYER, joinedAt: '2026-10-01T00:00:00.000Z',
+      characters: [{ id: 'own', name: 'Tamsin Reed', tokenImageUrl: null, gameSystem: EXAMPLE_ID, userId: 'p1', hp: { current: 9, max: 12, temp: 0 } }],
+    } satisfies RosterMember],
+  });
+  render(<CampaignRoster />);
+
+  await screen.findByText('Tamsin Reed');
+  for (const step of ['−5', '−1', '+1', '+5']) expect(screen.getByTitle(`${step} Resolve Resolve Resolve…`)).toBeTruthy();
+});
