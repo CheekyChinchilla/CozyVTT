@@ -14,6 +14,16 @@ function show(onApply = vi.fn()) {
   return onApply;
 }
 
+it("says an installed game system's own word for hit points where it is given one", () => {
+  render(<HpAmountBox label="Wren" words={{ short: 'Vigor', title: 'Vigor', text: 'Vigor' }} onApply={vi.fn()} />);
+  expect(screen.getByRole('textbox', { name: 'Vigor to change, Wren' })).toHaveAttribute('placeholder', 'Vigor');
+});
+
+it('says HP in the box where it is given no word', () => {
+  show();
+  expect(box()).toHaveAttribute('placeholder', 'HP');
+});
+
 it('applies what is typed as damage, negative, and empties the box', () => {
   const onApply = show();
   fireEvent.change(box(), { target: { value: '23' } });

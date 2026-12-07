@@ -166,6 +166,7 @@ import { MAP_LIBRARY_TOOL } from './SessionToolbar';
 import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
 import { systemEntry } from '@/game-systems/registry';
+import { tokenHitPointWords } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { MAP_REFRESHED, placedDrawnOn, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
 
@@ -3401,6 +3402,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     mayViewSheet: campaignHasTokenCharacter(campaign, token.characterId),
     mayRoll: canRollForToken(token),
     mayGrantTemporaryHp: temporaryHpOf(token) !== null,
+    hpLabel: tokenHitPointWords(token, campaign?.gameSystem).short,
     mayRotate: canRotateToken(token),
     mapId: currentMap?.id ?? null,
     maps: campaign?.maps ?? [],
@@ -4336,6 +4338,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           token={hoverToken}
           square={hoverCoords}
           hp={visibleTokenHp(hoverToken, characterHpCache, isGM && !previewing)}
+          hpLabel={tokenHitPointWords(hoverToken, campaign?.gameSystem).short}
           imageSrc={cachedTokenImage(hoverToken, tokenImages)?.src}
           mayMove={canMoveToken(hoverToken)}
           docked={docked}
@@ -4351,6 +4354,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           token={selectionDetails}
           square={selectionDetails.position}
           hp={visibleTokenHp(selectionDetails, characterHpCache, isGM && !previewing)}
+          hpLabel={tokenHitPointWords(selectionDetails, campaign?.gameSystem).short}
           imageSrc={cachedTokenImage(selectionDetails, tokenImages)?.src}
           mayMove={canMoveToken(selectionDetails)}
           onClose={() => setSelectionDetailsClosedFor(selectionDetails.id)}
@@ -5211,7 +5215,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             contextMenu.token,
             user?.id,
             campaign?.memberships,
-            visibleTokenHp(contextMenu.token, characterHpCache, isGM && !previewing)
+            visibleTokenHp(contextMenu.token, characterHpCache, isGM && !previewing),
+            tokenHitPointWords(contextMenu.token, campaign?.gameSystem).short,
           )}
           leading={<TokenSheetPicture token={contextMenu.token} imageSrc={cachedTokenImage(contextMenu.token, tokenImages)?.src} />}
           items={tokenMenuItems(contextMenu.token, { ...tokenMenuView(contextMenu.token), actions: tokenMenuActions })}

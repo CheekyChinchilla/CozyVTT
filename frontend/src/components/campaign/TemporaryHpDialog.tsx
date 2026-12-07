@@ -17,13 +17,14 @@ import { ShieldPlus } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 import { grantTemporaryHitPoints, MAX_TEMPORARY_HIT_POINTS } from '@/utils/rules/hitPoints';
 import { hitPointRules } from '@/game-systems/hitPointRules';
+import { characterHitPointWords } from '@/game-systems/hitPointWords';
 
 interface TemporaryHpDialogProps {
   /** Who gets them, as this viewer may name them. */
   name: string;
   /** The temporary hit points they have now. */
   current: number;
-  /** The game system whose rule decides a second grant. */
+  /** The game system whose rule decides a second grant, and whose word for hit points the dialog uses. */
   system: string | null | undefined;
   /** Give them `temporary` temporary hit points in place of any they have. */
   onTake: (temporary: number) => void;
@@ -45,6 +46,8 @@ export default function TemporaryHpDialog({ name, current, system, onTake, onClo
   const inputId = useId();
   const questionId = useId();
   const granted = grantedAmount(text);
+  // The word it opened with: the page holds the package's definition whenever it offers a grant.
+  const [words] = useState(() => characterHitPointWords(system));
 
   const take = (temporary: number) => {
     onTake(temporary);
@@ -62,11 +65,11 @@ export default function TemporaryHpDialog({ name, current, system, onTake, onClo
   };
 
   return (
-    <Modal open onClose={onClose} title="Temporary Hit Points" icon={ShieldPlus} size="sm">
+    <Modal open onClose={onClose} title={`Temporary ${words.title}`} icon={ShieldPlus} size="sm">
       {choice ? (
         <div className="space-y-4">
           <p id={questionId} className="text-sm text-stone-gray">
-            {name} already has {choice.keep} temporary hit points. Temporary hit points don't add together: keep the{' '}
+            {name} already has {choice.keep} temporary {words.text}. These don't add together: keep the{' '}
             {choice.keep} they have, or take the {choice.take} new ones.
           </p>
           <div className="flex items-center justify-end gap-3">
@@ -82,7 +85,7 @@ export default function TemporaryHpDialog({ name, current, system, onTake, onClo
         <form onSubmit={submit} className="space-y-4">
           <div>
             <label htmlFor={inputId} className="block text-xs font-medium text-stone-gray mb-1.5">
-              Temporary hit points for {name}
+              Temporary {words.text} for {name}
             </label>
             <input
               id={inputId}

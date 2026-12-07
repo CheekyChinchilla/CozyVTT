@@ -488,7 +488,7 @@ The optional `table` key tells CozyVTT what the game table needs to know about a
 
 | Key | What it holds |
 |---|---|
-| `hitPoints` | The id of the `resource` that is the character's hit points, whatever your game calls them. |
+| `hitPoints` | The id of the `resource` that is the character's hit points, whatever your game calls them. The table names them by the resource's label: on the roster's buttons, the token's card, the initiative order and **Temporary HP...**, which becomes **Temporary** and the label. Without `hitPoints` they are HP there. |
 | `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field, which settles a character's turn only when it is a whole number; `{ "kind": "none" }` when the package gives no initiative rule, and the tracker rolls a plain d20. In the roll, each placeholder's number is rounded down, and a placeholder with no number on a character's sheet makes the character roll a plain d20. |
 | `conditions` | The game's conditions: a list of up to 100 objects, each with a `name` (up to 60 characters) and an `abbreviation` (up to 4 characters). No two names are the same, whatever their letter case, spaces at either end or kind of apostrophe (' or ’). At the table, the GM's token editor offers the names in a campaign of your game, and a token's badge shows the abbreviation, so keep it short enough to read at a glance. A condition is only a name: CozyVTT applies no rule for it, and the GM can still type any condition the list leaves out, which shows by its first two letters. |
 
@@ -576,7 +576,7 @@ The optional `creatures` key describes the creatures of your game: what a creatu
 | Key | | What it holds |
 |---|---|---|
 | `sections` | required | The creature's sections, 1 to 20 of them, shown in the order the file lists them. Each is a `group` or a `table`, written as on the sheet. |
-| `hitPoints` | | An object with `label`, what your game calls a creature's hit points (up to 200 characters), and `max`: a whole number from 1 to 99,999, or `{ "formula": "..." }` over the creature's parts. Without `label` they are called hit points; without `max` the GM types the maximum. |
+| `hitPoints` | | An object with `label`, what your game calls a creature's hit points (up to 200 characters), and `max`: a whole number from 1 to 99,999, or `{ "formula": "..." }` over the creature's parts. Without `label` they are called hit points, and HP at the table; with it, the token's card, **Edit Token** and the initiative order use it too. Without `max` the GM types the maximum. |
 | `initiative` | | How a creature's turn order is settled, written as `table.initiative` is (see [What the table needs](#what-the-table-needs-table)), over the creature's parts. |
 | `texts` | | The lists of names and descriptions your creatures use, up to 5: each an object with `list`, one of `traits`, `actions`, `bonusActions`, `reactions` or `legendaryActions`, and `title`, the heading the list is shown under (up to 200 characters). Each list is named once. Left out, a creature uses none of them. |
 

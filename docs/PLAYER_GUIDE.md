@@ -444,7 +444,7 @@ When a spell or a feature gives your character temporary hit points, right-click
 
 Temporary hit points don't add together. If your character already has some, the window asks which to keep: **Keep 10** leaves the ones you have, **Take 12** swaps them for the new ones. Damage takes them first, healing never brings them back, and everyone at the table sees them on your roster card and your token's bar.
 
-It's offered in 5E and Fantasy d20, on your own character, while your sheet has hit points. A Horror d100 sheet keeps no temporary hit points (its rules give a character none), so it isn't there. A character of a game system your administrator installed has it where that game system gives its hit points temporary points. If the game system is updated while the window is open, it says "This game system was just updated. Try again in a moment."; press **Grant** again a moment later. You can't give them to another player's character, or to a creature you control; ask your GM.
+It's offered in 5E and Fantasy d20, on your own character, while your sheet has hit points. A Horror d100 sheet keeps no temporary hit points (its rules give a character none), so it isn't there. A character of a game system your administrator installed has it where that game system gives its hit points temporary points, named by that game system's word for them, such as **Temporary Vigor...**. If the game system is updated while the window is open, it says "This game system was just updated. Try again in a moment."; press **Grant** again a moment later. You can't give them to another player's character, or to a creature you control; ask your GM.
 
 ### Why parts of the map are dark
 

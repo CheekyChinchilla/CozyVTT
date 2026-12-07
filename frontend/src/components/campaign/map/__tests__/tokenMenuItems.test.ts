@@ -145,6 +145,12 @@ describe('Temporary HP...', () => {
     expect(labels(tokenMenuItems(token(), context({ role: CampaignRole.PLAYER, mayGrantTemporaryHp: true, mayRotate: false })))).toEqual([]);
   });
 
+  it("is named by an installed game system's own word for hit points where the map gives one", () => {
+    const pc = token({ characterId: 'char-1', type: TokenType.PLAYER });
+    expect(labels(tokenMenuItems(pc, context({ role: CampaignRole.PLAYER, mayGrantTemporaryHp: true, hpLabel: 'Vigor' }))))
+      .toEqual(['Temporary Vigor...', 'Rotate Left', 'Rotate Right']);
+  });
+
   it('grants them to the token the menu is open on', () => {
     const ctx = context({ mayGrantTemporaryHp: true });
     const wolf = token();
