@@ -166,7 +166,7 @@ import { MAP_LIBRARY_TOOL } from './SessionToolbar';
 import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
 import { systemEntry } from '@/game-systems/registry';
-import { tokenHitPointWords } from '@/game-systems/hitPointWords';
+import { tokenHitPointWords, type HitPointWords } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { MAP_REFRESHED, placedDrawnOn, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
 
@@ -3375,7 +3375,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
    * Give temporary hit points from Temporary HP...: a character's on its
    * sheet, over the socket, and a creature's to its token.
    */
-  const takeTemporaryHp = async (target: TemporaryHpTarget, temporary: number) => {
+  const takeTemporaryHp = async (target: TemporaryHpTarget, temporary: number, words: HitPointWords) => {
     if (target.kind === 'character') {
       socket?.emitCharacterTemporaryHp({ characterId: target.characterId, temporary });
       return;
@@ -3386,7 +3386,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       await api.updateToken(campaign.id, currentMap.id, target.tokenId, { hp });
       useGameStore.getState().patchToken(target.tokenId, { hp }, currentMap.id);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Could not give the token temporary hit points', 'error');
+      showToast(apiErrorMessage(err) || `Could not give the token temporary ${words.text}`, 'error');
     }
   };
 
@@ -5316,6 +5316,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
       <RemoveTokenDialog
         token={removingToken}
+        hitPoints={removingToken ? tokenHitPointWords(removingToken, campaign?.gameSystem).text : undefined}
         onCancel={() => setRemovingToken(null)}
         onConfirm={async () => {
           const token = removingToken;
@@ -5335,13 +5336,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         const token = tokens.find((t) => t.id === temporaryHpTokenId);
         const target = token ? temporaryHpOf(token) : null;
         if (!token || !target) return null;
+        const words = tokenHitPointWords(token, campaign?.gameSystem);
         return (
           <TemporaryHpDialog
             name={tokenDisplayName(token)}
             current={target.kind === 'character' ? target.current : target.hp.temp}
             system={target.system}
-            words={tokenHitPointWords(token, campaign?.gameSystem)}
-            onTake={(temporary) => { void takeTemporaryHp(target, temporary); }}
+            words={words}
+            onTake={(temporary) => { void takeTemporaryHp(target, temporary, words); }}
             onClose={() => setTemporaryHpTokenId(null)}
           />
         );

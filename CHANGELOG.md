@@ -25,7 +25,7 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 #### What you will notice
 
-- **The table calls hit points by an installed game system's own word.** Where it gives one, such as Vigor, the roster, the token's card and menu, the initiative order and **Temporary Vigor...** use it in place of HP.
+- **The table calls hit points by an installed game system's own word.** Where it gives one, such as Vigor, every place at the table that said HP uses it, **Temporary Vigor...** among them.
 
 - **Profile may show a sentence in place of Change Email.** While accounts are linked to an identity provider by email, it says that only an administrator can change your address.
 
@@ -41,7 +41,7 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **A restore's preview lists everything the restore gives back.** The preview of **Restore version** and a number, such as **Restore version 1.0.0**, missed a choice, column, table row or wider range of numbers the earlier version had, into which kept values return. **Update**'s preview lists them too. See [Game systems (admins)](docs/USER_GUIDE.md#game-systems-admins).
 
-- **The table calls an installed game system's hit points by its own word.** The roster's buttons, the token's card and menu, the initiative order, **Edit Token** and the temporary hit points window said HP for every game system. See [An installed game system's parts for the GM](docs/GM_GUIDE.md#an-installed-game-systems-parts-for-the-gm).
+- **The table calls an installed game system's hit points by its own word.** The roster, tokens, the initiative order and the GM's token tools, templates included, said HP for every game system. See [An installed game system's parts for the GM](docs/GM_GUIDE.md#an-installed-game-systems-parts-for-the-gm).
 
 ### Fixed
 

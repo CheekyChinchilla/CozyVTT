@@ -952,11 +952,11 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 {/* Temp HP, where the creature's stat block keeps temporary hit points */}
                 {(heldTemporaryHp || creatureTemporaryHpShown(campaign?.gameSystem, statBlock, hp)) && (
                   <div className="flex items-center gap-2 mb-2">
-                    <span className="text-xs text-stone-gray w-16 shrink-0">Temp HP:</span>
+                    <span className="text-xs text-stone-gray w-16 shrink-0 wrap-anywhere">Temp {hpWords.short}:</span>
                     <input
                       type="number"
                       min={0}
-                      aria-label="Temp HP (temporary hit points)"
+                      aria-label={`Temp ${hpWords.short} (temporary ${hpWords.text})`}
                       value={hp.temp}
                       onChange={(e) => setTempHp(parseInt(e.target.value, 10) || 0)}
                       className="input-cozy input-cozy-number w-20 text-sm text-center"
@@ -1344,6 +1344,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     </SlideOver>
     <RemoveTokenDialog
       token={confirmingRemove ? token : null}
+      hitPoints={hpWords.text}
       isLoading={isRemoving}
       onConfirm={handleRemove}
       onCancel={() => setConfirmingRemove(false)}
