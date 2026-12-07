@@ -34,12 +34,22 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **A Horror d100 creature's skills show with a sign.** A stat block prints them as "Spot +45", the way 5E prints a bonus, where a percentage reads "Spot 45%" (`npc-stat-blocks/statBlockProficiency.ts`).
 
+### Accounts and sign-in
+
+- **Someone who has just registered can be offered Change Email where the server refuses it.** The answer to a registration that signs the person in leaves out whether they may change their email address and whether they may make API keys, which signing in sends. Until the page reloads, **Profile** shows **Change Email** while accounts are linked to the identity provider by email, though the server refuses the change, and an account that may make API keys finds no **API Keys** section. Registering should answer as signing in does (`routes/auth.ts`).
+
+- **Revoke in the Admin Panel's list of API keys is small for a finger.** In **API keys on this instance**, on the **Settings** tab, it is 28 pixels across on a phone, where Profile's **Revoke** is 44 on a touch screen (`admin/ApiKeysPanel.tsx`).
+
 ### Maps
 
 - **Every wall, window and door on the map reaches every player, fog of war or not,** so a player who reads what their browser was sent can learn the layout of rooms their screen still covers. Their browser needs the walls to work out what their characters can see, so changing it is a design question: which walls a player is sent under fog, and what their line of sight does at the edge of what they were sent (`filterMapData` in `utils/spirit-layer.ts`). The GM guide's fog section already says the walls are sent. Since 1.5.4 a player cannot open or close a door wholly under fog.
 - **A token dropped past the edge of a map the GM has just made smaller stays where it was dropped on screen.** The server refuses the drop, but the mover's screen, and the screens that watched the drag, keep the token where it was carried until it moves again or the page is reloaded. Other refused drops are put back; this one should be too, judged from the map as the server read it (`handlers/tokens.ts`).
 - **A polygon being clicked out in Mapmaker, or a curve not yet bent, is lost on a reload or on leaving the map.** Nothing asks first, and the draft does not keep them. They should count as paint not saved, as a selection you moved does (`paint/usePaintSurface.ts`).
 - **A screen can show the walls from before a door was opened, or a wall added, at the moment Mapmaker's Save adds room walls.** The Save sends the map's whole list of walls to every page once it is stored, so a door opened or closed, or a wall added from another device, in between can reach a page first and then be undone there by the older list until the page is reloaded. The stored walls are right. It needs the list sent while the walls are still held for the Save, or a version a page can compare to refuse an older list (`routes/maps.ts`, the walls batch route).
+
+### Atmosphere
+
+- **A screen reader cannot tell what the Loop track switch is.** In the Atmosphere panel it is read as an unnamed button, with nothing saying it is a switch or whether it is on. It should be the switch the rest of the app uses, named **Loop track** (`campaign/AtmospherePanel.tsx`).
 
 ---
 

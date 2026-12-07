@@ -311,6 +311,13 @@ router.post('/register', hashingPerAddress, accountCreationLimiter, async (req: 
       req.session.platformRole = user.platformRole;
       await recordSignIn(req, user.id);
 
+      // TODO(accounts): this answer and the first user's below send
+      // sanitizeUser(user), where sign-in sends clientUser(user), so the
+      // page of someone who has just registered lacks emailChangeAllowed and
+      // apiKeysAllowed until it reloads: Profile offers Change Email where
+      // the server refuses the change, and no way to make an API key where
+      // one is allowed. Right: answer with clientUser(user), as sign-in
+      // does, with the API documentation, API reference and API notes.
       return res.status(201).json({
         message: 'User registered successfully',
         user: sanitizeUser(user),
