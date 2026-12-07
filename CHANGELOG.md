@@ -69,6 +69,8 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **After a restore, the Game systems tab names the version installed.** Above "Game system restored" it still said which version restoring would put back, the one just installed, beside a button now offering the other. Now that sentence shows only with the preview, and the result names the version, such as "Version 1.0.0 is installed now." See [Game systems (admins)](docs/USER_GUIDE.md#game-systems-admins).
 
+- **The roster shows a character's name beside an installed game system's badge.** A longer badge cut the name to its first letter. The name now keeps its room and the badge moves below it when both don't fit; a name or badge that is still cut shows in full when you point at it.
+
 ## [1.8.0] - 2026-12-06
 
 ### Upgrading from 1.7.0

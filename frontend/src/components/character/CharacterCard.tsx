@@ -7,6 +7,7 @@ import { memo, useState } from 'react';
 import type { CharacterSummary, Campaign } from '@/types';
 import { User, Calendar, Link2, MoreVertical, Edit, Copy, Trash2, FileDown, Link as LinkIcon } from 'lucide-react';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
+import { titleWhenCut } from '@/utils/titleWhenCut';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMotionExit } from '@/utils/motion';
 
@@ -203,7 +204,7 @@ function CharacterCardInner({
 
           <div className="flex-1 min-w-0 pr-8">
             {/* Character Name */}
-            <h3 className="text-xl font-semibold text-brand-ink mb-1 truncate
+            <h3 onMouseEnter={titleWhenCut} className="text-xl font-semibold text-brand-ink mb-1 truncate
                          group-hover:text-spirit-ink transition-colors">
               {character.name}
             </h3>

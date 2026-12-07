@@ -84,9 +84,9 @@ describe('the roster\'s chip', () => {
   it('draws each system by its short name in its tint, without the border', async () => {
     await show(['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100']);
     expect([0, 1, 2].map((i) => [chipOf(`Hero ${i}`)?.textContent, chipOf(`Hero ${i}`)?.className])).toEqual([
-      ['5E', 'text-xs px-1.5 py-0.5 rounded font-medium bg-danger/10 text-danger-ink'],
-      ['ORC d20', 'text-xs px-1.5 py-0.5 rounded font-medium bg-info/10 text-info-ink'],
-      ['d100', 'text-xs px-1.5 py-0.5 rounded font-medium bg-success/10 text-success-ink'],
+      ['5E', 'text-xs px-1.5 py-0.5 rounded font-medium min-w-0 max-w-full truncate bg-danger/10 text-danger-ink'],
+      ['ORC d20', 'text-xs px-1.5 py-0.5 rounded font-medium min-w-0 max-w-full truncate bg-info/10 text-info-ink'],
+      ['d100', 'text-xs px-1.5 py-0.5 rounded font-medium min-w-0 max-w-full truncate bg-success/10 text-success-ink'],
     ]);
   });
 
@@ -94,7 +94,7 @@ describe('the roster\'s chip', () => {
     await show(['SOMETHING_ELSE', 'constructor']);
     for (const name of ['Hero 0', 'Hero 1']) {
       expect(chipOf(name)?.textContent).toBe('Unsupported system');
-      expect(chipOf(name)?.className).toBe('text-xs px-1.5 py-0.5 rounded font-medium bg-ink/10 text-ink');
+      expect(chipOf(name)?.className).toBe('text-xs px-1.5 py-0.5 rounded font-medium min-w-0 max-w-full truncate bg-ink/10 text-ink');
     }
   });
 

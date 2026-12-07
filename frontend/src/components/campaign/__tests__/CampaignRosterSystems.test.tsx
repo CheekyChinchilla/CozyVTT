@@ -5,7 +5,7 @@
  */
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { CampaignRole, GameSystem, type RosterMember } from '@/types';
 import { GAME_SYSTEM_SHORT_LABELS } from '@/constants/game-systems';
 import { useGameStore } from '@/stores/gameStore';
@@ -89,4 +89,45 @@ it("cuts a long word for hit points to 24 characters in the buttons' tooltips", 
 
   await screen.findByText('Tamsin Reed');
   for (const step of ['−5', '−1', '+1', '+5']) expect(screen.getByTitle(`${step} Resolve Resolve Resolve…`)).toBeTruthy();
+});
+
+// Beside an installed system's longer badge, such as Lantern Quay, the name
+// was cut to its first letter: the name took only what the badge left. The
+// name now keeps its room and the badge drops below it where both do not
+// fit, and either one cut shows its whole text as a title.
+it('gives the name priority over the system badge, and titles what is cut', async () => {
+  holdListedSystems([exampleRow()]);
+  getCampaignCharacters.mockResolvedValue({
+    roster: [{
+      userId: 'p1', userName: 'Ash', userAvatar: null, role: CampaignRole.PLAYER, joinedAt: '2026-10-01T00:00:00.000Z',
+      characters: [{ id: 'own', name: 'Corin Vale of the Lantern Quay', tokenImageUrl: null, gameSystem: EXAMPLE_ID, userId: 'p1', hp: null }],
+    } satisfies RosterMember],
+  });
+  render(<CampaignRoster />);
+
+  const name = await screen.findByText('Corin Vale of the Lantern Quay');
+  const row = name.parentElement as HTMLElement;
+  const badge = row.lastElementChild as HTMLElement;
+  expect(badge).not.toBe(name);
+  const classes = (el: Element) => el.className.split(/\s+/);
+  expect(classes(row)).toContain('flex-wrap');
+  // flex-1 sized the name from nothing, so the badge took the row first.
+  expect(classes(name)).not.toContain('flex-1');
+  expect(classes(name)).toEqual(expect.arrayContaining(['grow', 'min-w-0', 'max-w-full', 'truncate']));
+  expect(classes(badge)).toEqual(expect.arrayContaining(['min-w-0', 'max-w-full', 'truncate']));
+
+  const cut = (el: HTMLElement, isCut: boolean) => {
+    Object.defineProperty(el, 'clientWidth', { configurable: true, value: 100 });
+    Object.defineProperty(el, 'scrollWidth', { configurable: true, value: isCut ? 180 : 100 });
+  };
+  cut(name, true);
+  fireEvent.mouseEnter(name);
+  expect(name).toHaveAttribute('title', 'Corin Vale of the Lantern Quay');
+  cut(name, false);
+  fireEvent.mouseEnter(name);
+  expect(name).not.toHaveAttribute('title');
+
+  cut(badge, true);
+  fireEvent.mouseEnter(badge);
+  expect(badge).toHaveAttribute('title', badge.textContent ?? '');
 });

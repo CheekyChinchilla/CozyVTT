@@ -38,3 +38,24 @@ describe('the character card menu', () => {
     expect(screen.getByText('Copy/Duplicate')).toBeInTheDocument();
   });
 });
+
+// A name too long for the card was cut with nothing to show the rest.
+describe('the character card name', () => {
+  it('shows the whole name as a title while it is cut, and none while it fits', () => {
+    render(
+      <CharacterCard
+        character={character} campaign={null} onView={noop} onEdit={noop}
+        onCopy={noop} onDelete={noop} onAssign={noop} onExport={noop}
+      />
+    );
+    const name = screen.getByRole('heading', { name: 'Aria' });
+    Object.defineProperty(name, 'clientWidth', { configurable: true, value: 100 });
+    Object.defineProperty(name, 'scrollWidth', { configurable: true, value: 180 });
+    fireEvent.mouseEnter(name);
+    expect(name).toHaveAttribute('title', 'Aria');
+
+    Object.defineProperty(name, 'scrollWidth', { configurable: true, value: 100 });
+    fireEvent.mouseEnter(name);
+    expect(name).not.toHaveAttribute('title');
+  });
+});
