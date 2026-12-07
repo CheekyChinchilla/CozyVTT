@@ -69,14 +69,28 @@ describe('the Settings tab', () => {
     adminService.getSettings.mockResolvedValue(older);
     await openSettings();
 
-    expect(screen.getByRole('switch', { name: 'Allow API keys' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('switch', { name: 'Allow API Keys' })).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('names the registration switches by their labels', async () => {
+  it('names every switch by its label', async () => {
     await openSettings();
 
     expect(screen.getByRole('switch', { name: 'Allow Public Registration' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('switch', { name: 'Require Admin Approval' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('switch', { name: 'Allow API Keys' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  // Allow API Keys has the longest description, which wraps first, and its
+  // switch was squeezed narrower than the other two.
+  it('keeps the three switches one size, whatever their descriptions do', async () => {
+    await openSettings();
+
+    const switches = screen.getAllByRole('switch');
+    expect(switches).toHaveLength(3);
+    for (const toggle of switches) {
+      expect(toggle).toHaveClass('shrink-0');
+      expect(toggle.parentElement).toHaveClass('gap-4');
+    }
   });
 
   it('has no Timezone setting', async () => {

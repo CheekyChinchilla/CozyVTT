@@ -357,6 +357,7 @@ export default function AtmospherePanel({ isOpen, onClose }: AtmospherePanelProp
               </div>
 
               {/* Loop toggle */}
+              {/* TODO(ui): this toggle tells assistive technology neither that it is a switch nor whether it is on, and has no name; it should be the shared Switch from components/ui, named by "Loop track". */}
               <div className="flex items-center justify-between">
                 <span className="text-xs text-stone-gray">Loop track</span>
                 <button
