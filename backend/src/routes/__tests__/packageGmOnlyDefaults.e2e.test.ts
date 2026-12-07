@@ -150,6 +150,27 @@ describe('a new character of the package', () => {
     expectKeptFromPlayer(playerSent);
   });
 
+  it('brought into a campaign by accepting an invitation carries the default in place of the last GM\'s value', async () => {
+    const invited = await signedIn('Invited Player');
+    const made = await invited.agent.post('/api/characters').send({ name: 'Ilse Varn', data: { name: 'Ilse Varn' }, gameSystem: SYSTEM });
+    expect(made.status).toBe(201);
+    const id = made.body.character.id as string;
+    // What the GM of a campaign it was in before wrote, left in no campaign.
+    await prisma.character.update({ where: { id }, data: { data: toJson({ ...(await storedSheet(id)), [FIELD]: 12 }) } });
+    const invitation = await prisma.campaignInvitation.create({ data: { campaignId, userId: invited.id } });
+
+    const accepted = await invited.agent.post(`/api/invitations/${invitation.id}/accept`).send({ characterIds: [id] });
+
+    expect(accepted.status).toBe(200);
+    expectKeptFromPlayer(accepted.body);
+    expect((await storedSheet(id))[FIELD]).toBe(DEFAULT);
+    const asGm = await gm.agent.get(`/api/characters/${id}`);
+    expect((asGm.body.character.data as Sheet)[FIELD]).toBe(DEFAULT);
+    const asOwner = await invited.agent.get(`/api/characters/${id}`);
+    expect(asOwner.status).toBe(200);
+    expectKeptFromPlayer(asOwner.body);
+  });
+
   it('made as a copy carries the default in place of the GM\'s value', async () => {
     const original = await gm.agent.post('/api/characters').send({ name: 'Ilse Varn', data: { name: 'Ilse Varn', [FIELD]: 12 }, campaignId });
     await prisma.character.update({ where: { id: original.body.character.id }, data: { userId: player.id } });

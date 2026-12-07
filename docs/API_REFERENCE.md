@@ -934,6 +934,8 @@ For a character with a game system, `name` is written into the sheet's `characte
 
 `gameSystem` may also be the id of an installed game system package. The sheet is then one object keyed by the ids of the package's fields and sections, checked against the package: a key the package's sheet does not store is dropped, and `name` is written into the field the package names as its name field. An enabled package can be named anywhere. A disabled one only by a character created in a campaign already on it (give `campaignId`); otherwise the answer is `400` with "CozyVTT does not support that game system." If an administrator replaces the package while the character is being saved, the answer is `409` with `code: "GAME_SYSTEM_CHANGED"` and nothing is saved; send the request again.
 
+Parts the package marks for the GM only are stored only when you are the GM of the campaign the character is created in. Each `number` part marked for the GM only that has a `default` in the package, and that the stored sheet does not hold, is stored at that default, whoever creates the character. The answer's `character` is the character as you read it, so it holds those parts only when you are the GM of its campaign.
+
 A `tokenImageUrl` naming an existing asset must name one uploaded as a token picture (type `TOKEN`), whatever folder the address gives, or the request answers `400` with `The token image must be a token picture from the asset library.` `PUT` checks a new one the same way, and accepts the address already stored, sent back unchanged.
 
 ---
@@ -989,6 +991,14 @@ Assign a character to a campaign.
 ```json
 { "campaignId": "8d3f6b2a-1c4e-4f7a-b9d2-3e5a7c9f1b04" }
 ```
+
+A character coming from another campaign, or from none, loses a Horror d100 sheet's GM's Notes and every part a package marks for the GM only: they were the last campaign's GM's. Each `number` part marked for the GM only that has a `default` in the package is then stored at that default. The answer's `character` holds those parts only when you are the GM of the campaign.
+
+---
+
+### `POST /api/characters/:id/copy`
+
+Copy one of your own characters. The copy is in no campaign, and its sheet is the original's without a Horror d100 sheet's GM's Notes or any part a package marks for the GM only; each such `number` part that has a `default` in the package is stored at that default. The answer, `201` with `{ "message": "Character copied successfully", "character": … }`, is the copy as you read it: in no campaign it has no GM, so those parts are left out.
 
 ---
 
@@ -1638,6 +1648,8 @@ Accept a campaign invitation and optionally assign characters.
 ```json
 { "characterIds": ["c4a1e8f2-7b3d-4e9a-8c6f-1d2b5a7e9f30", "e9b2d4f6-0a1c-4b3e-9d5f-7a8c2e4b6d18"] }
 ```
+
+Each character brought in loses a Horror d100 sheet's GM's Notes and every part a package marks for the GM only, and each such `number` part that has a `default` in the package is stored at that default, as `POST /api/characters/:id/assign` does.
 
 ---
 
