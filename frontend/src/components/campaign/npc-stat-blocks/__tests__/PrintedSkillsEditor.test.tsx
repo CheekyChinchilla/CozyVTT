@@ -32,3 +32,22 @@ it('adds a skill the creature does not have, trimmed', async () => {
   await userEvent.type(screen.getByRole('textbox', { name: 'New skill' }), '  Hum Softly {Enter}');
   expect(onChange).toHaveBeenCalledWith({ ...creature, skills: { 'Peer Through Fog': 40, 'Hum Softly': 0 } });
 });
+
+// The refusal said nothing: the box kept its text and Add did nothing. Now a
+// line beside the box names the skill as it is listed, read out as it appears.
+it('says a skill typed in other capitals is already listed, and keeps Add off', async () => {
+  render(<PrintedSkillsEditor statBlock={creature} onChange={vi.fn()} gameSystem="HORROR_D100" />);
+  const box = screen.getByRole('textbox', { name: 'New skill' });
+  await userEvent.type(box, ' peer THROUGH fog ');
+
+  const message = screen.getByRole('alert');
+  expect(message).toHaveTextContent('Peer Through Fog is already listed.');
+  expect(box).toHaveAttribute('aria-invalid', 'true');
+  expect(box).toHaveAccessibleDescription('Peer Through Fog is already listed.');
+  expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+
+  await userEvent.type(box, 's');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(box).not.toHaveAttribute('aria-invalid');
+  expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
+});

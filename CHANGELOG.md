@@ -61,7 +61,7 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **When the identity provider does not confirm it was someone, the backend log says why.** Someone told "Your sign-in provider did not confirm it was you" left no line in the log; now one names their account and which check failed. See [When a sign-in fails](docs/OPENID_CONNECT.md#when-a-sign-in-fails).
 
-- **A Horror d100 creature's skill can't be added twice in different capitals.** Adding "spot" to a creature that had "Spot" made a second skill, and a second roll. Now the skill is not added again, whatever its capitals or the spaces around it.
+- **A Horror d100 creature's skill can't be added twice in different capitals.** Adding "spot" to a creature that had "Spot" made a second skill, and a second roll. Now the skill is not added again, whatever its capitals or the spaces around it, and a line under the box says it is already listed.
 
 - **New characters on an installed game system start with the GM's number fields at their defaults.** A player's character, or one from a template, left them empty. They start so again when the character joins another campaign. See [An installed game system's parts for the GM](docs/GM_GUIDE.md#an-installed-game-systems-parts-for-the-gm).
 
