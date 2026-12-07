@@ -592,7 +592,7 @@ The first time you open the Creature Library on a new server, it may be empty. A
 **Only an administrator can run the import**, because every campaign on the server shares what it adds. If you are a GM but not an administrator, the empty library says so instead of offering the button: ask your server's administrator to open the Creature Library in any campaign of theirs and import the creatures, and they appear in yours too.
 
 - The button names the system it imports because it always seeds **5E** content, whatever system your campaign uses. It stays available in any campaign — a 5E stat block is a reasonable starting point for homebrew — but you'll be importing 5E monsters
-- Seeding takes a few seconds — a progress indicator shows while it runs. If Open5e cannot be reached, or takes more than 15 seconds over a page, the import stops, says why, and adds nothing; try again later
+- Seeding takes a few seconds, and a progress indicator shows while it runs. If the source of the SRD creatures cannot be reached, or takes more than 15 seconds over a page, the import stops, says why, and adds nothing; try again later
 - SRD creatures are **global** (shared across all campaigns on the instance) and **read-only**
 - You can duplicate any SRD creature to create an editable custom version
 - The button is offered only while no SRD creatures have been imported, so it disappears once they are in. An import that runs again adds no creature twice, and on a library seeded before CozyVTT 1.1.1 it fills in each SRD creature's hit points; custom creatures are never modified
