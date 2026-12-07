@@ -76,6 +76,8 @@ it('answers that the account is pending, and refuses to sign it in', async () =>
   const res = await request(app).post('/api/auth/register').send({ email, password: TEST_PASSWORD, displayName: 'Pending' });
   expect(res.status).toBe(201);
   expect(res.body.pendingApproval).toBe(true);
+  // Nothing about the account, which is not signed in.
+  expect(res.body).toEqual({ message: 'Registration submitted. Your account is pending admin approval.', pendingApproval: true });
 
   const row = await prisma.user.findUnique({ where: { email } });
   expect(row?.isApproved).toBe(false);

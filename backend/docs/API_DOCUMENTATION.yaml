@@ -673,7 +673,8 @@ paths:
         registration disabled. If the instance requires admin approval (the
         default), the account is created unapproved and no session is started
         (201 with `pendingApproval: true` and no `user`); otherwise the account
-        is approved and signed in on a fresh session. The email is lowercased
+        is approved and signed in on a fresh session, and `user` is the
+        account as `POST /api/auth/login` answers it. The email is lowercased
         before it is stored; one holding `<` or `>` is refused with 400
         `Invalid email format`. Should no account
         exist at all (setup normally creates the first), the account becomes
@@ -16079,7 +16080,8 @@ components:
             Whether the account may make and use API keys now: the instance
             allows them, and it is an administrator or has `apiKeysEnabled`.
             On the `user` of /api/auth/login, /api/auth/mfa/verify-login,
-            /api/setup/init and /api/auth/me.
+            /api/setup/init, /api/auth/me and /api/auth/register when it
+            signs the person in.
         emailChangeAllowed:
           type: boolean
           description: >-
@@ -16101,8 +16103,9 @@ components:
             for everyone else, and for an administrator only the OpenID Connect
             provider can sign in while `skipTwoFactor` is on (see the
             administrator two-factor policy in the introduction). Present on the `user` of /api/auth/login,
-            /api/auth/mfa/verify-login, /api/setup/init and /api/auth/me, unless
-            the deadline could not be read, when it is left out.
+            /api/auth/mfa/verify-login, /api/setup/init, /api/auth/me and
+            /api/auth/register when it signs the person in, unless the
+            deadline could not be read, when it is left out.
         mfaBackupCodesRemaining:
           type: integer
           minimum: 0
@@ -16110,8 +16113,8 @@ components:
           description: >-
             How many MFA backup codes the account has left; null with MFA off.
             Only the count is sent, never the codes. Present on the `user` of
-            /api/auth/login, /api/auth/mfa/verify-login, /api/setup/init and
-            /api/auth/me.
+            /api/auth/login, /api/auth/mfa/verify-login, /api/setup/init,
+            /api/auth/me and /api/auth/register when it signs the person in.
         isApproved:
           type: boolean
           description: False while the account waits for an admin's approval.
