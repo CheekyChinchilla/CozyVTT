@@ -89,6 +89,7 @@ export default function ApiKeysPanel() {
                   {formatDate(key.createdAt)}
                 </p>
               </div>
+              {/* TODO(ui): 28 px on a phone; it should be 44 on a touch screen, with `touch-target inline-flex items-center justify-center`, as Revoke in Profile's API Keys is. */}
               <button
                 type="button"
                 onClick={() => setRevoking(key)}
