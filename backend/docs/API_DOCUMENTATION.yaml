@@ -18102,7 +18102,7 @@ components:
         that is a table, a list, a long text or a resource; each has an id
         of its own on a sheet. Null when the installed package cannot be
         read.
-      required: [added, removed, changed, gmOnlyChanged, creatures]
+      required: [added, removed, changed, widened, gmOnlyChanged, creatures]
       properties:
         added:
           type: array
@@ -18222,6 +18222,72 @@ components:
                       items:
                         type: string
                         enum: [maximum, temporary]
+        widened:
+          type: array
+          description: >-
+            Parts of both, of the same type, that take more under the file
+            than they did, with the file's label. Nothing stored changes, but
+            a value the sheet's `retired` record keeps for the part comes
+            back where it fits again and its place is empty, on an update as
+            on a restore. A range made both wider and narrower is named once,
+            under `changed`. A creature's parts have no such list: a value
+            written into a creature's notes never comes back.
+          items:
+            type: object
+            required: [id, type, label, section, widenings]
+            properties:
+              id:
+                type: string
+              type:
+                $ref: '#/components/schemas/GameSystemPackagePartType'
+              label:
+                type: string
+              section:
+                type: string
+                nullable: true
+              widenings:
+                type: array
+                items:
+                  type: object
+                  required: [kind]
+                  description: >-
+                    `bounds`: a number with wider bounds, or one that now
+                    takes fractions, and no narrower bounds; `min`, `max`
+                    and `integer` as in `changed`. `optionsAdded`: choices a
+                    select did not have (`options`, each `{ id, label }` as
+                    the file labels it). `columnsAdded`: columns a table now
+                    stores, added or made from a label column (`columns`).
+                    `rowsAdded`: fixed rows added to a table (`rows`,
+                    labelled as in `rowsRemoved`). `checkableAdded`: a list
+                    whose entries can now be ticked. `belowZero`: a
+                    resource whose current value may now go below 0.
+                    `nameFieldLeft`: a text that no longer holds the
+                    character's name. `bounds` and `optionsAdded` carry
+                    `column` when they are about a table's column.
+                  properties:
+                    kind:
+                      type: string
+                      enum: [bounds, optionsAdded, columnsAdded, rowsAdded, checkableAdded, belowZero, nameFieldLeft]
+                    column:
+                      $ref: '#/components/schemas/GameSystemPackageNamed'
+                    min:
+                      type: number
+                    max:
+                      type: number
+                    integer:
+                      type: boolean
+                    options:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/GameSystemPackageNamed'
+                    columns:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/GameSystemPackageNamed'
+                    rows:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/GameSystemPackageNamed'
         gmOnlyChanged:
           type: array
           description: >-
@@ -18466,6 +18532,7 @@ components:
                   section: Burdens
                   stored: true
               changed: []
+              widened: []
               gmOnlyChanged: []
               creatures:
                 added: []

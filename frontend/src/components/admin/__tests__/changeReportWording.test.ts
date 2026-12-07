@@ -5,8 +5,9 @@
  * creatures hold, and nothing of the package format's own vocabulary.
  */
 import { describe, it, expect } from 'vitest';
-import { describeChange, describeReport } from '../game-systems/ChangeReport';
-import type { PackageChangeReport, StoredShapeChange } from '@/types/adminGameSystems';
+import { describeChange, describeReport, describeWidening } from '../game-systems/ChangeReport';
+import { readChangeReport } from '../game-systems/answers';
+import type { PackageChangeReport, StoredShapeChange, StoredShapeWidening } from '@/types/adminGameSystems';
 
 const named = (id: string, label: string) => ({ id, label });
 const MOVES = 'moves to Values no longer on the sheet';
@@ -75,8 +76,45 @@ describe('a change to a part, in words', () => {
   });
 });
 
+const BACK = 'values kept in Values no longer on the sheet that fit come back';
+
+describe('a part that takes more than it did, in words', () => {
+  it.each<[string, StoredShapeWidening, string]>([
+    ['a range made wider', { kind: 'bounds', min: 1, max: 99, integer: true }, `Grit now takes whole numbers from 1 to 99; ${BACK}.`],
+    ['a column\'s range made wider', { kind: 'bounds', column: named('value', 'Value'), min: 0, max: 99, integer: true }, `The column Value of Grit now takes whole numbers from 0 to 99; ${BACK}.`],
+    ['a choice given back', { kind: 'optionsAdded', options: [named('chandler', 'Chandler')] }, `The choice Chandler is added to Grit; ${BACK}.`],
+    ['two choices of a column given back', { kind: 'optionsAdded', options: [named('a', 'Sound'), named('b', 'Fine')], column: named('condition', 'Condition') }, `The choices Sound and Fine are added to the column Condition of Grit; ${BACK}.`],
+    ['a column that holds values again', { kind: 'columnsAdded', columns: [named('edge', 'Edge')] }, `The column Edge now holds values in Grit; ${BACK}.`],
+    ['a row given back', { kind: 'rowsAdded', rows: [named('swim', 'Swim')] }, `The row Swim is added to Grit; ${BACK}.`],
+    ['ticks given back', { kind: 'checkableAdded' }, `The entries of Grit can now be ticked; ${BACK}.`],
+    ['a text that no longer holds the name', { kind: 'nameFieldLeft' }, `Grit no longer holds the character's name; ${BACK}.`],
+    ['a counter that may go below zero', { kind: 'belowZero' }, 'Grit can now go below 0.'],
+  ])('%s', (_name, widening, line) => {
+    expect(describeWidening(widening, 'Grit')).toBe(line);
+  });
+});
+
 const report = (patch: Partial<PackageChangeReport>): PackageChangeReport => ({
-  added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] }, ...patch,
+  added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] }, ...patch,
+});
+
+describe('a report as the server sends it', () => {
+  it('reads what takes more, and leaves out a kind it does not know', () => {
+    const read = readChangeReport({
+      added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] },
+      widened: [{ id: 'calling', type: 'select', label: 'Calling', section: 'Identity', widenings: [
+        { kind: 'optionsAdded', options: [{ id: 'chandler', label: 'Chandler' }] },
+        { kind: 'somethingNew' },
+      ] }],
+    });
+    expect(read?.widened).toEqual([
+      { id: 'calling', type: 'select', label: 'Calling', section: 'Identity', widenings: [{ kind: 'optionsAdded', options: [named('chandler', 'Chandler')] }] },
+    ]);
+  });
+
+  it('reads an answer that names nothing as taking more as widening nothing', () => {
+    expect(readChangeReport({ added: [], removed: [], changed: [], gmOnlyChanged: [] })?.widened).toEqual([]);
+  });
 });
 
 describe('a whole report, in words', () => {
@@ -100,6 +138,19 @@ describe('a whole report, in words', () => {
       "GM's notes is now shown to players. What the GM wrote there moves to the GM's Values no longer on the sheet; the field starts empty.",
       'Debts is now for the GM alone; players no longer see it.',
       'Long id is added, as a one-line text.',
+    ]);
+  });
+
+  it('puts what takes more after what changes, and before what is added', () => {
+    const lines = describeReport(report({
+      added: [{ id: 'berth', type: 'text', label: 'Berth', section: 'Identity' }],
+      changed: [{ id: 'luck', type: 'number', label: 'Luck', section: 'Wear', changes: [{ kind: 'bounds', min: 0, max: 20, integer: true }] }],
+      widened: [{ id: 'trades', type: 'table', label: 'Trades', section: null, widenings: [{ kind: 'rowsAdded', rows: [named('swim', 'Swim')] }] }],
+    })).sheets;
+    expect(lines).toEqual([
+      'Luck now takes whole numbers from 0 to 20; values outside that or with a fraction move to Values no longer on the sheet.',
+      `The row Swim is added to Trades; ${BACK}.`,
+      'Berth is added, as a one-line text.',
     ]);
   });
 

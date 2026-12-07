@@ -13,7 +13,11 @@ import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { sheetSchemaOf, buildCreatureValuesSchema } from '../packageSchema';
 import {
   changesStoredCreatures, changesStoredSheets, packageChanges, type PackageChangeReport, type PackageNamed, type StoredShapeChange,
+  type StoredShapeWidening,
 } from '../packageChanges';
+import { retireForDefinition } from '../retiredValues';
+import { PACKAGE_RETIRED_KEY } from '../../utils/rules/packageRetired';
+import { SHEET_NAME_MAX } from '../../validators/game-systems/sheetLimits';
 
 type Json = { [key: string]: JsonValue };
 
@@ -104,7 +108,7 @@ const changesOf = (report: PackageChangeReport, id: string): StoredShapeChange[]
 describe('an update that changes nothing a sheet stores', () => {
   it('reports nothing for the same package', () => {
     const report = packageChanges(before, packageWith());
-    expect(report).toEqual({ added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } });
+    expect(report).toEqual({ added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } });
     expect(changesStoredSheets(report)).toBe(false);
     expect(changesStoredCreatures(report)).toBe(false);
   });
@@ -637,5 +641,141 @@ describe('the parts of a creature', () => {
     const report = packageChanges(before, packageWith((pkg) => remove(pkg, 'motto')));
     expect(changesStoredSheets(report)).toBe(true);
     expect(changesStoredCreatures(report)).toBe(false);
+  });
+});
+
+describe('a part that takes more than it did', () => {
+  /**
+   * The sheet `sheet` is stored under `wide`, an update to `narrow` moves a
+   * value of it to the record of values no longer on the sheet, and going
+   * back to `wide` (a restore, or a later update) brings it back. The report
+   * of going back names the part as taking more, and every value that comes
+   * back comes back to a part the report names: the preview lists what the
+   * restore does.
+   */
+  interface Case {
+    name: string;
+    narrow: (pkg: Json) => void;
+    wide?: (pkg: Json) => void;
+    sheet: Record<string, unknown>;
+    id: string;
+    widening: StoredShapeWidening;
+  }
+
+  const cases: Case[] = [
+    {
+      name: 'a number whose range widens',
+      narrow: (pkg) => { part(pkg, 'grit').max = 50; },
+      sheet: { grit: 65 }, id: 'grit',
+      widening: { kind: 'bounds', min: 1, max: 99, integer: true },
+    },
+    {
+      name: 'a number that takes fractions again',
+      narrow: (pkg) => { delete part(pkg, 'nerve').integer; },
+      sheet: { nerve: 55.5 }, id: 'nerve',
+      widening: { kind: 'bounds', min: 1, max: 99, integer: false },
+    },
+    {
+      name: 'a choice given back',
+      narrow: (pkg) => { (part(pkg, 'calling').options as Json[]).splice(1, 1); },
+      sheet: { calling: 'chandler' }, id: 'calling',
+      widening: { kind: 'optionsAdded', options: [named('chandler', 'Chandler')] },
+    },
+    {
+      name: 'a column given back',
+      narrow: (pkg) => { (part(pkg, 'tools').columns as Json[]).shift(); },
+      sheet: { tools: [{ id: 'row-a', tool: 'Sounding line', edge: 2 }] }, id: 'tools',
+      widening: { kind: 'columnsAdded', columns: [named('tool', 'Tool')] },
+    },
+    {
+      name: 'a choice of a column given back',
+      narrow: (pkg) => { (column(pkg, 'tools', 'condition').options as Json[]).splice(1, 1); },
+      sheet: { tools: [{ id: 'row-a', tool: 'Sounding line', condition: 'sound' }] }, id: 'tools',
+      widening: { kind: 'optionsAdded', options: [named('sound', 'Sound')], column: named('condition', 'Condition') },
+    },
+    {
+      name: 'a column whose range widens',
+      narrow: (pkg) => { column(pkg, 'trades', 'value').max = 20; },
+      sheet: { trades: { caulk: { value: 30 } } }, id: 'trades',
+      widening: { kind: 'bounds', column: named('value', 'Value'), min: 0, max: 99, integer: true },
+    },
+    {
+      name: 'a row given back',
+      narrow: (pkg) => { (part(pkg, 'trades').fixedRows as Json[]).pop(); },
+      sheet: { trades: { swim: { value: 99 } } }, id: 'trades',
+      widening: { kind: 'rowsAdded', rows: [named('swim', 'Swim')] },
+    },
+    {
+      name: 'ticks given back',
+      narrow: (pkg) => { delete part(pkg, 'cargo').checkable; },
+      sheet: { cargo: [{ id: 'item-a', text: 'Tar', checked: true }] }, id: 'cargo',
+      widening: { kind: 'checkableAdded' },
+    },
+    {
+      name: 'a text that no longer holds the name',
+      narrow: (pkg) => { (pkg.sheet as Json).nameField = 'motto'; },
+      sheet: { name: 'Maren Tolk', motto: 'm'.repeat(SHEET_NAME_MAX + 1) }, id: 'motto',
+      widening: { kind: 'nameFieldLeft' },
+    },
+  ];
+
+  const AT = '2026-12-07T12:00:00.000Z';
+
+  /** What a report names, by id: every part it has a line for. */
+  const namedIn = (report: PackageChangeReport): Set<string> => new Set([
+    ...report.added, ...report.changed, ...report.widened, ...report.gmOnlyChanged,
+  ].map((entry) => entry.id));
+
+  it.each(cases)('$name: the value comes back, and the report names the part as taking more', ({ narrow, wide, sheet, id, widening }) => {
+    const widePackage = packageWith(wide);
+    const narrowPackage = packageWith((pkg) => { wide?.(pkg); narrow(pkg); });
+
+    const update = retireForDefinition({ sheet, before: widePackage, after: narrowPackage, version: '1.0.0', retiredAt: AT });
+    if (update.kind !== 'changed') throw new Error(`the update kept the sheet: ${update.kind}`);
+    expect(update.moved).toBe(true);
+
+    const restore = retireForDefinition({ sheet: update.sheet, before: narrowPackage, after: widePackage, version: '1.1.0', retiredAt: AT });
+    if (restore.kind !== 'changed') throw new Error(`the restore kept the sheet: ${restore.kind}`);
+    expect(restore.back).toBe(true);
+    const cameBack = Object.keys(restore.sheet).filter((key) => key !== PACKAGE_RETIRED_KEY && !isDeepStrictEqual(restore.sheet[key], update.sheet[key]));
+    expect(cameBack).toContain(id);
+
+    const report = packageChanges(narrowPackage, widePackage);
+    expect(report.widened.find((entry) => entry.id === id)?.widenings).toEqual([widening]);
+    expect(cameBack.filter((key) => !namedIn(report).has(key))).toEqual([]);
+    // Nothing stored changes on the way back, so no sheet is held back for it.
+    expect(report.changed.filter((entry) => entry.id === id)).toEqual([]);
+  });
+
+  it('names nothing as taking more where nothing does', () => {
+    expect(packageChanges(before, before).widened).toEqual([]);
+    const relabelled = packageWith((pkg) => {
+      part(pkg, 'grit').label = 'Sinew';
+      (part(pkg, 'calling').options as Json[])[0].label = 'Builder of ships';
+    });
+    expect(packageChanges(before, relabelled).widened).toEqual([]);
+  });
+
+  it('names a range made both wider and narrower once, among the changes', () => {
+    const shifted = packageWith((pkg) => Object.assign(part(pkg, 'grit'), { min: 10, max: 200 }));
+    const report = packageChanges(before, shifted);
+    expect(changesOf(report, 'grit')).toEqual([{ kind: 'bounds', min: 10, max: 200, integer: true }]);
+    expect(report.widened).toEqual([]);
+  });
+
+  it('names a resource that may go below zero again', () => {
+    const below = packageWith((pkg) => { part(pkg, 'stamina').belowZero = true; });
+    expect(packageChanges(before, below).widened).toEqual([
+      { id: 'stamina', type: 'resource', label: 'Stamina', section: null, widenings: [{ kind: 'belowZero' }] },
+    ]);
+  });
+
+  it('gives a creature no line for a part that takes more: its values never come back from its notes', () => {
+    const report = packageChanges(before, packageWith((pkg) => {
+      for (const group of ((pkg.creatures as Json).sections as Json[])) {
+        for (const field of (group.fields as Json[] | undefined) ?? []) if (field.id === 'grit') field.max = 200;
+      }
+    }));
+    expect(report.creatures).not.toHaveProperty('widened');
   });
 });

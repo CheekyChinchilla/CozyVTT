@@ -12,8 +12,16 @@
  * starts storing a maximum or temporary points.
  *
  * What changes nothing stored is left out: labels, titles, the order of
- * anything, formulas, rolls, lookups, conditions, starting sheets, defaults,
- * a bound made wider, and an option, column, row, field or section added.
+ * anything, formulas, rolls, lookups, conditions, starting sheets and
+ * defaults. A part that takes more than it did (a bound made wider, an
+ * option, a stored column or a fixed row added, ticks, a current value
+ * below zero, a text that is no longer the name) is named apart, under
+ * `widened`: nothing stored changes, but a value the sheet's record of
+ * values no longer on the sheet keeps may fit again, and an update or a
+ * restore then brings it back (retiredValues.ts, valueBack).
+ * packageChanges.test.ts holds the two to each other: a value that comes
+ * back comes back to a part the report names. A creature's values never come
+ * back from its notes, so a creature's parts have no `widened`.
  *
  * The parts of a creature (the package's `creatures` block, whose values a
  * stat block keeps) are compared the same way, apart from the sheet's,
@@ -86,6 +94,27 @@ export interface PackagePartChanged extends PackagePartRef {
   changes: StoredShapeChange[];
 }
 
+/** One way a part takes more than it did. `column` is there when it is a column of a table that does. */
+export type StoredShapeWidening =
+  /** A number whose lowest value is lower, whose highest is higher, or which now takes fractions, and no narrower: what it now takes. */
+  | { kind: 'bounds'; column?: PackageNamed; min?: number; max?: number; integer: boolean }
+  /** Choices a select did not have, as the new package labels them. */
+  | { kind: 'optionsAdded'; options: PackageNamed[]; column?: PackageNamed }
+  /** Columns a table now stores: added, or a label made one that holds values. */
+  | { kind: 'columnsAdded'; columns: PackageNamed[] }
+  /** Rows the package now fixes in a table, each by the label columns' texts. */
+  | { kind: 'rowsAdded'; rows: PackageNamed[] }
+  /** A list whose entries can now be ticked. */
+  | { kind: 'checkableAdded' }
+  /** A resource whose current value may now go below zero. */
+  | { kind: 'belowZero' }
+  /** A text that no longer holds the character's name, so it may be empty or longer. */
+  | { kind: 'nameFieldLeft' };
+
+export interface PackagePartWidened extends PackagePartRef {
+  widenings: StoredShapeWidening[];
+}
+
 /** The parts of a creature added, taken away and changed, each list as the sheet's is. A creature has no part only the GM reads. */
 export interface CreaturePartsReport {
   added: PackagePartRef[];
@@ -100,6 +129,8 @@ export interface PackageChangeReport {
   removed: PackagePartRemoved[];
   /** Parts of both whose stored shape differs, in the old package's order, with the old type. */
   changed: PackagePartChanged[];
+  /** Parts of both of the same type that take more than they did, in the old package's order. */
+  widened: PackagePartWidened[];
   /** Parts of both that only the GM reads now (`true`), or that everyone now reads (`false`). Nothing stored changes; the second shows players what a GM wrote. */
   gmOnlyChanged: { id: string; label: string; section: string | null; gmOnly: boolean }[];
   /** The same for the parts of a creature, whose values a stat block keeps. */
@@ -139,11 +170,21 @@ function narrowed(before: Bounded, after: Bounded): boolean {
   return to.min > from.min || to.max < from.max || (to.integer && !from.integer);
 }
 
+/** Whether the new bounds take a number the old refused, and refuse none the old took. */
+function widened(before: Bounded, after: Bounded): boolean {
+  const from = packageNumberBounds(before);
+  const to = packageNumberBounds(after);
+  return !narrowed(before, after) && (to.min < from.min || to.max > from.max || (!to.integer && from.integer));
+}
+
 /** The choices `after` no longer has, as `before` labelled them. */
 function optionsGone(before: readonly PackageOption[], after: readonly PackageOption[]): PackageNamed[] {
   const kept = new Set(after.map((option) => option.id));
   return before.filter((option) => !kept.has(option.id)).map(({ id, label }) => ({ id, label }));
 }
+
+/** The choices `after` has and `before` did not, as `after` labels them. */
+const optionsNew = (before: readonly PackageOption[], after: readonly PackageOption[]): PackageNamed[] => optionsGone(after, before);
 
 /** What a number part takes now: the bounds the package gives, and whether it is whole. */
 function boundsOf(after: Bounded): { min?: number; max?: number; integer: boolean } {
@@ -204,6 +245,61 @@ function tableChanges(before: PackageTableSection, after: PackageTableSection): 
   return changes;
 }
 
+/** How a table of the same rows takes more than it did: columns it now stores, cells that take more, fixed rows added. */
+function tableWidenings(before: PackageTableSection, after: PackageTableSection): StoredShapeWidening[] {
+  if (rowsOf(before) !== rowsOf(after)) return [];
+  const widenings: StoredShapeWidening[] = [];
+  const was = storedColumns(before);
+  const added: PackageNamed[] = [];
+  const cells: StoredShapeWidening[] = [];
+  for (const [id, is] of storedColumns(after)) {
+    const old = was.get(id);
+    if (old === undefined) added.push({ id, label: is.label });
+    else if (old.type === 'number' && is.type === 'number') {
+      if (widened(old, is)) cells.push({ kind: 'bounds', column: { id, label: is.label }, ...boundsOf(is) });
+    } else if (old.type === 'select' && is.type === 'select') {
+      const options = optionsNew(old.options, is.options);
+      if (options.length > 0) cells.push({ kind: 'optionsAdded', options, column: { id, label: is.label } });
+    }
+  }
+  if (added.length > 0) widenings.push({ kind: 'columnsAdded', columns: added });
+  widenings.push(...cells);
+
+  if (rowsOf(after) === 'fixed') {
+    const had = new Set((before.fixedRows ?? []).map((row) => row.id));
+    const rows = new Map<string, PackageNamed>();
+    for (const row of after.fixedRows ?? []) if (!had.has(row.id) && !rows.has(row.id)) rows.set(row.id, rowName(after, row));
+    if (rows.size > 0) widenings.push({ kind: 'rowsAdded', rows: [...rows.values()] });
+  }
+  return widenings;
+}
+
+/** How a part of the same type in both packages takes more than it did. `leavesName` for a text that held the name and no longer does. */
+function shapeWidenings(before: SheetPart, after: SheetPart, leavesName: boolean): StoredShapeWidening[] {
+  if (before.type !== after.type) return [];
+  switch (before.type) {
+    case 'text':
+      return leavesName ? [{ kind: 'nameFieldLeft' }] : [];
+    case 'number':
+      return after.type === 'number' && widened(before, after) ? [{ kind: 'bounds', ...boundsOf(after) }] : [];
+    case 'select': {
+      const options = after.type === 'select' ? optionsNew(before.options, after.options) : [];
+      return options.length > 0 ? [{ kind: 'optionsAdded', options }] : [];
+    }
+    case 'resource':
+      // A maximum or temporary points it now stores are named among its changes (resourceParts).
+      return after.type === 'resource' && before.belowZero !== true && after.belowZero === true ? [{ kind: 'belowZero' }] : [];
+    case 'list':
+      return after.type === 'list' && before.checkable !== true && after.checkable === true ? [{ kind: 'checkableAdded' }] : [];
+    case 'table':
+      return after.type === 'table' ? tableWidenings(before, after) : [];
+    case 'longtext':
+    case 'boolean':
+    case 'computed':
+      return [];
+  }
+}
+
 /** How the stored shape of a part differs between two packages that both have it. */
 function shapeChanges(before: SheetPart, after: SheetPart, becomesName: boolean): StoredShapeChange[] {
   if (before.type !== after.type) return [{ kind: 'type', from: before.type, to: after.type }];
@@ -241,7 +337,7 @@ function shapeChanges(before: SheetPart, after: SheetPart, becomesName: boolean)
 
 /** What replacing `before` with `after` changes for the sheets, and the creatures, `before` stored. Both are packages the reader accepted. */
 export function packageChanges(before: SystemPackage, after: SystemPackage): PackageChangeReport {
-  const { gmOnlyChanged: _none, ...creatures } = sheetChanges(creaturesOf(before), creaturesOf(after));
+  const { gmOnlyChanged: _none, widened: _neverBack, ...creatures } = sheetChanges(creaturesOf(before), creaturesOf(after));
   return { ...sheetChanges(before, after), creatures };
 }
 
@@ -254,7 +350,7 @@ function creaturesOf(definition: SystemPackage): SystemPackage {
 function sheetChanges(before: SystemPackage, after: SystemPackage): Omit<PackageChangeReport, 'creatures'> {
   const was = partsOf(before);
   const is = partsOf(after);
-  const report: Omit<PackageChangeReport, 'creatures'> = { added: [], removed: [], changed: [], gmOnlyChanged: [] };
+  const report: Omit<PackageChangeReport, 'creatures'> = { added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [] };
 
   for (const [id, placed] of is) if (!was.has(id)) report.added.push(refOf(placed));
 
@@ -267,6 +363,9 @@ function sheetChanges(before: SystemPackage, after: SystemPackage): Omit<Package
     const becomesName = after.sheet.nameField === id && before.sheet.nameField !== id;
     const changes = shapeChanges(old.part, next.part, becomesName);
     if (changes.length > 0) report.changed.push({ ...refOf(next), type: old.part.type, changes });
+    const leavesName = before.sheet.nameField === id && after.sheet.nameField !== id;
+    const widenings = shapeWidenings(old.part, next.part, leavesName);
+    if (widenings.length > 0) report.widened.push({ ...refOf(next), widenings });
     if ((old.part.gmOnly === true) !== (next.part.gmOnly === true)) {
       const { label, section } = refOf(next);
       report.gmOnlyChanged.push({ id, label, section, gmOnly: next.part.gmOnly === true });

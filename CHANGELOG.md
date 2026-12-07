@@ -27,6 +27,8 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
 
+- **The preview before Restore version lists what the restore gives back.** A choice, a column, a row of a table or a wider range of numbers the earlier version had got no line, though values kept under **Values no longer on the sheet** come back into them. The preview before **Update** lists them too. See [Game systems (admins)](docs/USER_GUIDE.md#game-systems-admins).
+
 ### Fixed
 
 - **The switches in the Admin Panel's Settings tab are all one size.** **Allow API Keys** was narrower than the two above it when its description wrapped. The switches in **Campaign Settings** and **Import Campaign** keep their size the same way, and a screen reader now reads each one's name.

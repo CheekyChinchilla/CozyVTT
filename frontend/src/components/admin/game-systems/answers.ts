@@ -12,7 +12,8 @@
 import { apiErrorMessage } from '@/utils/errors';
 import type {
   CreaturePartsReport, CreatureValueCounts, CreatureValueMoves, OverLimitSheet, PackageChangeReport, PackageIssue, PackageNamed, PackagePartChanged,
-  PackagePartRef, PackagePartRemoved, RemovalCounts, RetiredValueCounts, SheetValueMoves, StoredShapeChange, HeavyAccount,
+  PackagePartRef, PackagePartRemoved, PackagePartWidened, RemovalCounts, RetiredValueCounts, SheetValueMoves, StoredShapeChange, StoredShapeWidening,
+  HeavyAccount,
 } from '@/types/adminGameSystems';
 
 /** The most issues a refusal lists (the server's PACKAGE_ISSUES_LISTED). */
@@ -125,6 +126,45 @@ function shapeChange(value: unknown): StoredShapeChange | null {
   }
 }
 
+/** Every way a part takes more. A kind added to StoredShapeWidening fails to compile until it is listed here and read below. */
+const WIDENING_KINDS: Record<StoredShapeWidening['kind'], true> = {
+  bounds: true, optionsAdded: true, columnsAdded: true, rowsAdded: true, checkableAdded: true, belowZero: true, nameFieldLeft: true,
+};
+
+const isWideningKind = (kind: string): kind is StoredShapeWidening['kind'] =>
+  Object.prototype.hasOwnProperty.call(WIDENING_KINDS, kind);
+
+function widening(value: unknown): StoredShapeWidening | null {
+  if (!isRecord(value) || !isText(value.kind) || !isWideningKind(value.kind)) return null;
+  const kind = value.kind;
+  const column = named(value.column);
+  const inColumn = column === null ? {} : { column };
+  switch (kind) {
+    case 'checkableAdded':
+    case 'belowZero':
+    case 'nameFieldLeft':
+      return { kind };
+    case 'bounds':
+      return {
+        kind: 'bounds',
+        ...inColumn,
+        ...(typeof value.min === 'number' ? { min: value.min } : {}),
+        ...(typeof value.max === 'number' ? { max: value.max } : {}),
+        integer: value.integer !== false,
+      };
+    case 'optionsAdded':
+      return { kind: 'optionsAdded', options: nameds(value.options), ...inColumn };
+    case 'columnsAdded':
+      return { kind: 'columnsAdded', columns: nameds(value.columns) };
+    case 'rowsAdded':
+      return { kind: 'rowsAdded', rows: nameds(value.rows) };
+    default: {
+      const unread: never = kind;
+      return unread;
+    }
+  }
+}
+
 const list = (entries: unknown): unknown[] => (Array.isArray(entries) ? entries : []);
 
 /** The parts added, taken away and changed, as sent; a list not shaped as one is empty. */
@@ -150,8 +190,15 @@ export function readChangeReport(value: unknown): PackageChangeReport | null {
       ? [{ id: entry.id, label: isText(entry.label) ? entry.label : entry.id, section: isText(entry.section) ? entry.section : null, gmOnly: entry.gmOnly }]
       : []
   );
+  // An answer from a server that names none reads as widening nothing.
+  const widened = list(value.widened).flatMap((entry): PackagePartWidened[] => {
+    const ref = partRef(entry);
+    if (!ref || !isRecord(entry)) return [];
+    return [{ ...ref, widenings: list(entry.widenings).flatMap((each) => widening(each) ?? []) }];
+  });
   const creatures = readParts(isRecord(value.creatures) ? value.creatures : {});
-  return { ...readParts(value), gmOnlyChanged, creatures };
+  const { added, removed, changed } = readParts(value);
+  return { added, removed, changed, widened, gmOnlyChanged, creatures };
 }
 
 /** The creature counts an answer carries, or null where it carries none: the server counts them only for an update that changes what a creature stores. */
