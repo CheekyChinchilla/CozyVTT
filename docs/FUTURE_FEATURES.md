@@ -36,8 +36,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 ### Accounts and sign-in
 
-- **Someone who has just registered can be offered Change Email where the server refuses it.** The answer to a registration that signs the person in leaves out whether they may change their email address and whether they may make API keys, which signing in sends. Until the page reloads, **Profile** shows **Change Email** while accounts are linked to the identity provider by email, though the server refuses the change, and an account that may make API keys finds no **API Keys** section. Registering should answer as signing in does (`routes/auth.ts`).
-
 - **Revoke in the Admin Panel's list of API keys is small for a finger.** In **API keys on this instance**, on the **Settings** tab, it is 28 pixels across on a phone, where Profile's **Revoke** is 44 on a touch screen (`admin/ApiKeysPanel.tsx`).
 
 ### Maps

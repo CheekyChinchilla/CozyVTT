@@ -552,6 +552,30 @@ describe('whether someone may change their own email address', () => {
     expect(listed.length).toBeGreaterThan(1);
     for (const user of listed) expect(user).not.toHaveProperty('emailChangeAllowed');
   });
+
+  describe('on registering, which signs the person in', () => {
+    beforeEach(() => db.systemSettings.updateMany({ data: { allowRegistration: true, requireAdminApproval: false } }));
+    afterEach(() => db.systemSettings.updateMany({ data: { allowRegistration: false } }));
+
+    const register = (email: string) =>
+      browser().post('/api/auth/register').send({ email, password: PASSWORD, displayName: email.split('@')[0] });
+
+    it('is no while accounts are linked by email, as on sign-in, with no API keys for an account not given them', async () => {
+      await set({ matchBy: 'email' });
+      const res = await register('registrant-linked@test.invalid');
+
+      expect(res.status).toBe(201);
+      expect(res.body.user).toMatchObject({ emailChangeAllowed: false, apiKeysAllowed: false, hasPassword: true, providerConnected: false });
+    });
+
+    it('is yes with the provider off', async () => {
+      await set({ matchBy: 'email', openidEnabled: false });
+      const res = await register('registrant-off@test.invalid');
+
+      expect(res.status).toBe(201);
+      expect(res.body.user).toMatchObject({ emailChangeAllowed: true, apiKeysAllowed: false });
+    });
+  });
 });
 
 describe('roles and permissions', () => {

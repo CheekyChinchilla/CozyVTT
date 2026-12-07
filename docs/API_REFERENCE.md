@@ -222,6 +222,8 @@ Create a new user account. Only available when `allowRegistration` is enabled in
 }
 ```
 
+`user` is the account as `POST /api/auth/login` answers it, with `emailChangeAllowed` and `apiKeysAllowed` among its fields. The pending-approval answer carries no `user`, and no session is started.
+
 **Response (pending approval):**
 ```json
 {
