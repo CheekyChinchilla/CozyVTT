@@ -58,6 +58,7 @@ import {
 import {
   fifthEditionInitiativeModifier,
   fifthEditionBackfilledInitiativeBonus,
+  FIFTH_EDITION_OLD_EXHAUSTED,
 } from '@/utils/rules/initiative';
 import { readProficiencyGroups, flattenProficiencyGroups } from '@/utils/proficiencies';
 import {
@@ -168,8 +169,7 @@ const abilityScoreStored = (score: number | undefined): boolean =>
  * hold. The rules read it in any letters (initiative.ts), so it is matched so
  * here too.
  */
-const OLD_EXHAUSTED = 'exhausted';
-const isOldExhausted = (condition: string): boolean => condition.toLowerCase() === OLD_EXHAUSTED;
+const isOldExhausted = (condition: string): boolean => condition.toLowerCase() === FIFTH_EDITION_OLD_EXHAUSTED;
 
 /**
  * Calculate ability modifier from ability score
@@ -591,10 +591,17 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
     };
   });
 
-  // Whether the sheet held the old Exhausted condition when it opened. Its box
-  // is offered only then, and stays while the editor is open, so unticking it
-  // by mistake can be undone; a sheet saved without it is not offered it again.
-  const [heldOldExhausted] = useState(() => (formData.conditions ?? []).some(isOldExhausted));
+  // The old Exhausted condition as the sheet held it when it opened, in its
+  // letters and its place, or null. Its box is offered only then, and stays
+  // while the editor is open, so unticking it by mistake can be undone and
+  // ticking it again puts back what was stored; a sheet saved without it is
+  // not offered it again.
+  const [openedOldExhausted] = useState(() => {
+    const conditions: string[] = formData.conditions ?? [];
+    const at = conditions.findIndex(isOldExhausted);
+    return at === -1 ? null : { stored: conditions[at], at };
+  });
+  const heldOldExhausted = openedOldExhausted !== null;
 
   // Report unsaved work up to whoever is hosting this sheet, so leaving with
   // pending edits can be caught. One effect over the whole form rather than a
@@ -2177,8 +2184,12 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   const currentConditions = formData.conditions || [];
                   updateField(
                     'conditions',
-                    e.target.checked
-                      ? [...currentConditions, OLD_EXHAUSTED]
+                    e.target.checked && openedOldExhausted
+                      ? [
+                          ...currentConditions.slice(0, openedOldExhausted.at),
+                          openedOldExhausted.stored,
+                          ...currentConditions.slice(openedOldExhausted.at),
+                        ]
                       : currentConditions.filter((c: string) => !isOldExhausted(c)),
                   );
                 }}
