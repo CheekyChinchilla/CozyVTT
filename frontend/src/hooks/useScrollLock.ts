@@ -7,24 +7,29 @@
 // closes or is taken off the page. While locked, the root element does not
 // scroll, and the width of the scrollbar it hid is added to its right
 // padding so the page does not move sideways; a phone's scrollbar takes no
-// room, so there it adds none. The root's own inline overflow and padding
-// are put back as they were.
+// room, so there it adds none. Padding does not reach what is fixed to the
+// screen, so the width is also set as --scroll-lock-gap, which everything
+// fixed to the right edge adds to its offset (the notifications). The
+// root's own inline overflow, padding and gap are put back as they were.
 // ============================================
 
 import { useEffect } from 'react';
 
 let holders = 0;
-let before: { overflow: string; paddingRight: string } | null = null;
+const GAP = '--scroll-lock-gap';
+
+let before: { overflow: string; paddingRight: string; gap: string } | null = null;
 
 /** Locks the page's scroll; the function returned lets go of this hold, once. */
 export function lockPageScroll(): () => void {
   const root = document.documentElement;
   if (holders === 0) {
     const scrollbar = window.innerWidth - root.clientWidth;
-    before = { overflow: root.style.overflow, paddingRight: root.style.paddingRight };
+    before = { overflow: root.style.overflow, paddingRight: root.style.paddingRight, gap: root.style.getPropertyValue(GAP) };
     if (scrollbar > 0) {
       const padding = parseFloat(getComputedStyle(root).paddingRight) || 0;
       root.style.paddingRight = `${padding + scrollbar}px`;
+      root.style.setProperty(GAP, `${scrollbar}px`);
     }
     root.style.overflow = 'hidden';
   }
@@ -38,6 +43,8 @@ export function lockPageScroll(): () => void {
     if (holders === 0 && before) {
       root.style.overflow = before.overflow;
       root.style.paddingRight = before.paddingRight;
+      if (before.gap === '') root.style.removeProperty(GAP);
+      else root.style.setProperty(GAP, before.gap);
       before = null;
     }
   };

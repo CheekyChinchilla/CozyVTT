@@ -12,6 +12,8 @@ import { render } from '@testing-library/react';
 import Modal from '@/components/ui/Modal';
 import SlideOver, { SlideOverTitle } from '@/components/ui/SlideOver';
 import { lockPageScroll, useScrollLock } from '../useScrollLock';
+import toastContainerSource from '@/components/common/ToastContainer.tsx?raw';
+import toastSource from '@/components/Toast.tsx?raw';
 
 const root = document.documentElement;
 
@@ -101,6 +103,22 @@ describe('the page under a window', () => {
     render(<Windows modal panel={false} />);
 
     expect(root.style.paddingRight).toBe('');
+    expect(root.style.getPropertyValue('--scroll-lock-gap')).toBe('');
+  });
+
+  // Padding on the root does not reach what is fixed to the screen's right
+  // edge, such as a notification, which moved by the scrollbar's width.
+  it('gives what is fixed to the right edge the scrollbar\'s width, and takes it back', () => {
+    scrollbarOf(15);
+    const { rerender } = render(<Windows modal panel={false} />);
+    expect(root.style.getPropertyValue('--scroll-lock-gap')).toBe('15px');
+
+    rerender(<Windows modal={false} panel={false} />);
+    expect(root.style.getPropertyValue('--scroll-lock-gap')).toBe('');
+  });
+
+  it('is added to the right offset of every notification', () => {
+    for (const file of [toastContainerSource, toastSource]) expect(file).toContain('right-[calc(1rem_+_var(--scroll-lock-gap,0px))]');
   });
 });
 

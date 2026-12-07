@@ -54,7 +54,7 @@ describe('Toast', () => {
     const positioned = screen.getByRole('alert').parentElement!;
     expect(positioned.className).toContain('fixed');
     expect(positioned.className).toContain('top-4');
-    expect(positioned.className).toContain('right-4');
+    expect(positioned.className).toContain('right-[calc(1rem_+_var(--scroll-lock-gap,0px))]');
   });
 
   it('wraps a long message instead of truncating it', () => {
