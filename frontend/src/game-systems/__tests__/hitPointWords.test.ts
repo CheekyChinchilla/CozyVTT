@@ -6,7 +6,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { characterHitPointWords, creatureHitPointWords, HIT_POINT_WORDS, shownWord, tokenHitPointWords } from '../hitPointWords';
+import { characterHitPointWords, creatureHitPointWords, HIT_POINT_WORDS, shownWord, temporaryItem, tokenHitPointWords } from '../hitPointWords';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '../installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
@@ -101,5 +101,17 @@ describe('a word where room is short', () => {
   it('is cut at 24 characters, at a whole character, with an ellipsis in what is cut', () => {
     expect(shownWord('x'.repeat(200))).toBe(`${'x'.repeat(23)}…`);
     expect(shownWord('🛡'.repeat(30))).toBe(`${'🛡'.repeat(23)}…`);
+  });
+});
+
+describe('the Temporary item of a menu', () => {
+  it('ends in three dots, as an item that opens a window does', () => {
+    expect(temporaryItem('HP')).toEqual({ label: 'Temporary HP...' });
+    expect(temporaryItem('Vigor')).toEqual({ label: 'Temporary Vigor...' });
+  });
+
+  it('ends at the cut of a long word, with the whole name as its title', () => {
+    const long = 'x'.repeat(40);
+    expect(temporaryItem(long)).toEqual({ label: `Temporary ${'x'.repeat(23)}…`, title: `Temporary ${long}...` });
   });
 });

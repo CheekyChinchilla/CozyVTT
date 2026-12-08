@@ -155,7 +155,7 @@ describe('Temporary HP...', () => {
     const word = 'Resolve '.repeat(25).trim();
     const pc = token({ characterId: 'char-1', type: TokenType.PLAYER });
     const item = tokenMenuItems(pc, context({ role: CampaignRole.PLAYER, mayGrantTemporaryHp: true, mayRotate: false, hpLabel: word }))[0];
-    expect(item).toMatchObject({ id: 'temporary-hp', label: 'Temporary Resolve Resolve Resolve…...', title: `Temporary ${word}...` });
+    expect(item).toMatchObject({ id: 'temporary-hp', label: 'Temporary Resolve Resolve Resolve…', title: `Temporary ${word}...` });
     const short = tokenMenuItems(pc, context({ role: CampaignRole.PLAYER, mayGrantTemporaryHp: true, mayRotate: false, hpLabel: 'Vigor' }))[0];
     expect(short).not.toHaveProperty('title');
   });

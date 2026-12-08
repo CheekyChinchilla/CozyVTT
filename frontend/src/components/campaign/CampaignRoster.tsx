@@ -21,7 +21,7 @@ import { showRowWhileDraggedByGrip } from '@/utils/rowDrag';
 import { api } from '@/services/api';
 import { UNSUPPORTED_SYSTEM_LABEL } from '@/constants/game-systems';
 import { isKnownSystem, systemEntry } from '@/game-systems/registry';
-import { characterHitPointWords, shownWord } from '@/game-systems/hitPointWords';
+import { characterHitPointWords, shownWord, temporaryItem } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { canRollAsCharacter, canEditCharacter, canRemoveCharacterFromCampaign } from '@/services/permissions';
@@ -284,11 +284,9 @@ export default function CampaignRoster() {
     }
     const temporaryHp = temporaryHpOf(menu.characterId, viewer, membership);
     if (temporaryHp) {
-      const word = characterHitPointWords(temporaryHp.system).short;
-      const shown = shownWord(word);
       items.push({
-        kind: 'command', id: 'temporary-hp', icon: ShieldPlus, label: `Temporary ${shown}...`,
-        ...(shown !== word ? { title: `Temporary ${word}...` } : {}),
+        kind: 'command', id: 'temporary-hp', icon: ShieldPlus,
+        ...temporaryItem(characterHitPointWords(temporaryHp.system).short),
         run: () => {
           setTemporaryHpFor(menu.characterId);
           handleCloseContextMenu();
