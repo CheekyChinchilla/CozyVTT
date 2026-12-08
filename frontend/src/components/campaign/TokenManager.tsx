@@ -62,10 +62,10 @@ interface TokenManagerProps {
 
 export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
   const { campaign, viewedMap } = useCampaign();
-  // A creature placed here has no stat block: its hit points are called as the
+  // A creature's hit points are called as the
   // campaign's package calls a creature's, once the page holds its definition.
   useInstalledSystems();
-  const hpWords = creatureHitPointWords(campaign?.gameSystem, null);
+  const hpWords = creatureHitPointWords(campaign?.gameSystem);
   // Manager lists tokens by name/flags — no need to re-render on moves.
   const tokens = useTokenListIgnoringMovement();
 

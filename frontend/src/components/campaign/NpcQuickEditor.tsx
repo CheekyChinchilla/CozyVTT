@@ -229,8 +229,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   // below); otherwise the table's.
   const [statBlockDraft, setStatBlockDraft] = useState<{ value: NpcStatBlock | null } | null>(null);
   const statBlock = statBlockDraft ? statBlockDraft.value : ((current.statBlock as NpcStatBlock | null | undefined) ?? null);
-  // What the creature's hit points are called: an installed package's own word, by its stat block.
-  const hpWords = creatureHitPointWords(campaignSystem, statBlock);
+  // What the creature's hit points are called: the campaign's package's own word for a creature's.
+  const hpWords = creatureHitPointWords(campaignSystem);
   // The stat block as the table holds it, for the first edit of a run to start from.
   const tableStatBlock = useRef<NpcStatBlock | null>(null);
   tableStatBlock.current = (current.statBlock as NpcStatBlock | null | undefined) ?? null;

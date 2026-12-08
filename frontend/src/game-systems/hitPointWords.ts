@@ -2,21 +2,21 @@
  * What the table calls hit points. A system CozyVTT ships, and no system,
  * say "HP" where room is short, "Hit Points" in a heading and "hit points"
  * in a sentence. An installed package says its own word in all three, as
- * its sheet and stat block do: for a character the label of the resource
+ * its sheet does: for a character the label of the resource
  * `table.hitPoints` names, the hit points packageHitPoints reads, and for a
- * creature its stat block's `creatures.hitPoints.label`, where the package
- * gives one and the page holds its definition. A creature the page holds no
- * stat block for, as a player's page holds none, is called by its
- * campaign's package's label: every member's page holds that definition
- * (useCampaignSystem), so the word tells a player nothing the definition
- * does not. A package that gives none is answered as a system CozyVTT ships.
+ * creature the label the campaign's package gives a creature's
+ * (`creatures.hitPoints.label`). A creature's word is its campaign's
+ * whatever its stat block, so the GM's page, which holds the stat block, and
+ * a player's, which is sent none, say the same word: every member's page
+ * holds the campaign's definition (useCampaignSystem). A package that gives
+ * no word is answered as a system CozyVTT ships.
  */
 
-import type { NpcStatBlock, SystemId, Token } from '@/types';
+import type { SystemId, Token } from '@/types';
 import type { PackageField, PackageSection } from '@/utils/rules/packageDefinition';
 import { systemEntry } from './registry';
 import { installedEntry } from './installedSystems';
-import { holdsCreatures, statBlockReading } from './statBlockSystem';
+import { holdsCreatures } from './statBlockSystem';
 
 /** A part of a package's sheet: a field of a group, or a section that is not one. */
 type SheetPart = PackageField | Exclude<PackageSection, { type: 'group' }>;
@@ -49,29 +49,15 @@ export function characterHitPointWords(system: SystemId | null | undefined): Hit
   return ownWord('label' in resource ? resource.label : resource.title);
 }
 
-/**
- * A creature's hit points, by the system its stat block is read as in a
- * campaign on `campaignSystem`, and by the campaign's package where the
- * page holds no stat block.
- */
-export function creatureHitPointWords(
-  campaignSystem: SystemId | null | undefined,
-  statBlock: Pick<NpcStatBlock, 'gameSystem' | 'values'> | null | undefined,
-): HitPointWords {
-  if (statBlock == null) {
-    const campaignPackage = installedEntry(campaignSystem);
-    return holdsCreatures(campaignPackage) ? ownWord(campaignPackage.definition.creatures.hitPoints?.label) : HIT_POINT_WORDS;
-  }
-  const reading = statBlockReading(campaignSystem, statBlock);
-  return reading.kind === 'package' ? ownWord(reading.entry.definition.creatures.hitPoints?.label) : HIT_POINT_WORDS;
+/** A creature's hit points on the table of a campaign on `campaignSystem`. */
+export function creatureHitPointWords(campaignSystem: SystemId | null | undefined): HitPointWords {
+  const campaignPackage = installedEntry(campaignSystem);
+  return holdsCreatures(campaignPackage) ? ownWord(campaignPackage.definition.creatures.hitPoints?.label) : HIT_POINT_WORDS;
 }
 
-/** A token's hit points: its character's, or its creature's own. */
-export function tokenHitPointWords(
-  token: Pick<Token, 'characterId'> & { statBlock?: Pick<NpcStatBlock, 'gameSystem' | 'values'> | null },
-  campaignSystem: SystemId | null | undefined,
-): HitPointWords {
-  return token.characterId ? characterHitPointWords(campaignSystem) : creatureHitPointWords(campaignSystem, token.statBlock);
+/** A token's hit points: its character's, or a creature's on its campaign's table. */
+export function tokenHitPointWords(token: Pick<Token, 'characterId'>, campaignSystem: SystemId | null | undefined): HitPointWords {
+  return token.characterId ? characterHitPointWords(campaignSystem) : creatureHitPointWords(campaignSystem);
 }
 
 /** The most characters of a word for hit points a menu item or a button's title shows: a package's label can run to 200. */

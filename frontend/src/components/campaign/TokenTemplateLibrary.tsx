@@ -46,7 +46,7 @@ import { BackToList, useLibraryFormStep } from './libraryFormStep';
 import { autoPlacement } from './map/viewCentre';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { systemEntry } from '@/game-systems/registry';
-import { creatureHitPointWords, tokenHitPointWords } from '@/game-systems/hitPointWords';
+import { creatureHitPointWords } from '@/game-systems/hitPointWords';
 
 // ============================================
 // Props
@@ -549,7 +549,7 @@ function TemplateRow({
           )}
           {template.hp && (
             <div className="text-[10px] text-stone-gray/60 wrap-anywhere">
-              {tokenHitPointWords({ characterId: null, statBlock: template.statBlock as NpcStatBlock | null }, campaign?.gameSystem).short}: {template.hp.current}/{template.hp.max}{template.hp.temp > 0 && ` (+${template.hp.temp} temp)`}
+              {creatureHitPointWords(campaign?.gameSystem).short}: {template.hp.current}/{template.hp.max}{template.hp.temp > 0 && ` (+${template.hp.temp} temp)`}
             </div>
           )}
         </div>
@@ -663,8 +663,8 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
   const [statBlock, setStatBlock] = useState<NpcStatBlock | null>(
     (editingTemplate?.statBlock as NpcStatBlock | null) ?? null
   );
-  // What the template's hit points are called, by the stat block it will be placed with.
-  const hpWords = creatureHitPointWords(campaign?.gameSystem, type === 'npc' ? statBlock : null);
+  // What the template's hit points are called on this campaign's table.
+  const hpWords = creatureHitPointWords(campaign?.gameSystem);
   // The stat block as the form took it, and the definition of its package it was drawn with, which a save names
   // (statBlockReload.tsx); once the form has read the stat block again, the version the list then names.
   const [openedBlock, setOpenedBlock] = useState<NpcStatBlock | null>((editingTemplate?.statBlock as NpcStatBlock | null) ?? null);
