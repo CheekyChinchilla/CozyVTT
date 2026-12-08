@@ -42,9 +42,13 @@ it('is kept where every tab of the browser reads it', () => {
 });
 
 it('is remembered at Sign Out and stays while nobody is signed in', async () => {
+  rememberSignedOut();
   getCurrentUser.mockResolvedValueOnce(USER);
   const first = open();
-  fireEvent.click(await screen.findByRole('button', { name: 'Sign Out' }));
+  const signOut = await screen.findByRole('button', { name: 'Sign Out' });
+  // Being signed in clears it a moment after the page shows. Sign Out comes after that.
+  await waitFor(() => expect(hasSignedOut()).toBe(false));
+  fireEvent.click(signOut);
   await screen.findByText('Signed out');
   expect(hasSignedOut()).toBe(true);
   first.unmount();
