@@ -1964,7 +1964,7 @@ Each published image carries a signed record of the commit and the build that pr
 gh attestation verify oci://ghcr.io/cheekychinchilla/cozyvtt-backend:1.8.1 --owner CheekyChinchilla
 ```
 
-It should end with a line saying the verification succeeded. The same works for `cozyvtt-frontend`.
+It should print `Verification succeeded!`, then the repository and the workflow that built the image, which should be `CheekyChinchilla/CozyVTT` and `.github/workflows/release.yml`. The same works for `cozyvtt-frontend`.
 
 ### Going back to the version you came from
 
