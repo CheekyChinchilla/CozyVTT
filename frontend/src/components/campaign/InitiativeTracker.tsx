@@ -590,9 +590,9 @@ export default function InitiativeTracker() {
 
   const tokenOf = (tokenId: string): Token | undefined => tokens.find((t) => t.id === tokenId);
   const combatantOf = (tokenId: string): CombatantEntry | undefined => combatState.combatants.find((c) => c.tokenId === tokenId);
-  // A combatant on another map has no token here: its character's word, or a creature's with no stat block.
+  // A combatant on another map has no token here: its character's word, or a creature's.
   const hpLabelOf = (entry: CombatantEntry): string =>
-    tokenHitPointWords(tokenOf(entry.tokenId) ?? { characterId: entry.characterId, statBlock: null }, campaign?.gameSystem).short;
+    tokenHitPointWords(tokenOf(entry.tokenId) ?? { characterId: entry.characterId }, campaign?.gameSystem).short;
   const offersSheet = (entry: CombatantEntry | undefined): boolean => !!entry && campaignHasCharacter(campaign, entry.characterId);
   const offersCharacterRolls = (token: Token | undefined): boolean => !!token && canRollTokenCharacter(user, campaign, token);
   // As on the map: a creature's rolls are the GM's, and a token bound to a

@@ -2,7 +2,8 @@
  * What the table calls hit points: "HP" for a system CozyVTT ships and for
  * none, and an installed package's own word once the page holds its
  * definition, for a character the resource its table names and for a
- * creature its stat block's label.
+ * creature the campaign's package's label for a creature's, the same for
+ * the GM and for a player, whatever the creature's stat block.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -27,25 +28,22 @@ function hold(definition: SystemPackage = ownWords()): void {
   expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
 }
 
-const creature = { gameSystem: EXAMPLE_ID, values: {} };
-
 afterEach(() => clearInstalledSystems());
 
 describe('hit point words', () => {
   it.each(['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100', null, undefined, 'SOMETHING_ELSE'])('are HP, Hit Points and hit points for %s', (system) => {
     expect(HIT_POINT_WORDS).toEqual({ short: 'HP', title: 'Hit Points', text: 'hit points' });
     expect(characterHitPointWords(system)).toEqual(HIT_POINT_WORDS);
-    expect(creatureHitPointWords(system, null)).toEqual(HIT_POINT_WORDS);
-    expect(creatureHitPointWords(system, undefined)).toEqual(HIT_POINT_WORDS);
+    expect(creatureHitPointWords(system)).toEqual(HIT_POINT_WORDS);
     expect(tokenHitPointWords({ characterId: null }, system)).toEqual(HIT_POINT_WORDS);
   });
 
-  it("are a package's own once its definition is held: its sheet's for a character, its stat block's for a creature", () => {
+  it("are a package's own once its definition is held: its sheet's for a character, its creatures' for a creature", () => {
     holdListedSystems([exampleRow()]);
     expect(characterHitPointWords(EXAMPLE_ID)).toEqual(HIT_POINT_WORDS);
     hold();
     expect(characterHitPointWords(EXAMPLE_ID)).toEqual(VIGOR);
-    expect(creatureHitPointWords(EXAMPLE_ID, creature)).toEqual(HEART);
+    expect(creatureHitPointWords(EXAMPLE_ID)).toEqual(HEART);
   });
 
   it('read a resource field in a group by its label', () => {
@@ -62,33 +60,29 @@ describe('hit point words', () => {
     delete definition.creatures!.hitPoints!.label;
     hold(definition);
     expect(characterHitPointWords(EXAMPLE_ID)).toEqual(HIT_POINT_WORDS);
-    expect(creatureHitPointWords(EXAMPLE_ID, creature)).toEqual(HIT_POINT_WORDS);
-    expect(creatureHitPointWords(EXAMPLE_ID, undefined)).toEqual(HIT_POINT_WORDS);
+    expect(creatureHitPointWords(EXAMPLE_ID)).toEqual(HIT_POINT_WORDS);
   });
 
-  it("are a creature's by the system its stat block is read as: a built-in one's, or an unlabelled one's, says HP", () => {
+  it("are the campaign's for every creature on its table, the GM's page and a player's alike, whatever its stat block", () => {
     hold();
-    expect(creatureHitPointWords(EXAMPLE_ID, { gameSystem: 'FIFTH_EDITION' })).toEqual(HIT_POINT_WORDS);
-    expect(creatureHitPointWords(EXAMPLE_ID, { values: {} })).toEqual(HIT_POINT_WORDS);
-  });
-
-  it("are the campaign package's creatures' word for a creature whose stat block the page is not sent, as a player's is not", () => {
-    hold();
-    expect(creatureHitPointWords(EXAMPLE_ID, undefined)).toEqual(HEART);
-    expect(creatureHitPointWords(EXAMPLE_ID, null)).toEqual(HEART);
+    // A player's page is sent no stat block; the GM's holds it.
     expect(tokenHitPointWords({ characterId: null }, EXAMPLE_ID)).toEqual(HEART);
+    for (const statBlock of [{ gameSystem: EXAMPLE_ID, values: {} }, { gameSystem: 'FIFTH_EDITION' }, { values: {} }, null]) {
+      const token = { characterId: null, statBlock };
+      expect(tokenHitPointWords(token, EXAMPLE_ID)).toEqual(HEART);
+      expect(tokenHitPointWords(token, 'FIFTH_EDITION')).toEqual(HIT_POINT_WORDS);
+    }
   });
 
   it("are HP for such a creature while the page does not hold the campaign package's definition", () => {
     holdListedSystems([exampleRow()]);
-    expect(creatureHitPointWords(EXAMPLE_ID, undefined)).toEqual(HIT_POINT_WORDS);
+    expect(creatureHitPointWords(EXAMPLE_ID)).toEqual(HIT_POINT_WORDS);
   });
 
-  it("are a token's character's, or its creature's own", () => {
+  it("are a token's character's, or the campaign's creatures'", () => {
     hold();
-    expect(tokenHitPointWords({ characterId: 'character-1', statBlock: null }, EXAMPLE_ID)).toEqual(VIGOR);
-    expect(tokenHitPointWords({ characterId: null, statBlock: creature }, EXAMPLE_ID)).toEqual(HEART);
-    expect(tokenHitPointWords({ characterId: null, statBlock: creature }, 'FIFTH_EDITION')).toEqual(HEART);
+    expect(tokenHitPointWords({ characterId: 'character-1' }, EXAMPLE_ID)).toEqual(VIGOR);
+    expect(tokenHitPointWords({ characterId: null }, EXAMPLE_ID)).toEqual(HEART);
   });
 });
 
