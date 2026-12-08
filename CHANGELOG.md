@@ -42,6 +42,7 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 - **A restore's preview lists everything the restore gives back.** The preview of **Restore version** and a number, such as **Restore version 1.0.0**, missed a choice, column, table row or wider range of numbers the earlier version had, into which kept values return. **Update**'s preview lists them too. See [Game systems (admins)](docs/USER_GUIDE.md#game-systems-admins).
 
 - **The table calls an installed game system's hit points by its own word.** The roster, tokens, the initiative order and the GM's token tools, templates included, said HP for every game system. See [An installed game system's parts for the GM](docs/GM_GUIDE.md#an-installed-game-systems-parts-for-the-gm).
+- **Eight of the libraries the backend and the app are built on are updated to recent releases within the versions they already used.** Nothing looks or works differently.
 
 ### Fixed
 
