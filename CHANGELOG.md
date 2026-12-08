@@ -21,9 +21,18 @@ docker compose up -d --build
 
 There is no database change, no new required setting and no manual step. The backend and frontend containers are rebuilt and recreated, because both have changed; the database and the proxy keep running. Nothing existing is changed or removed.
 
-These commands build the images on your server, as before. Using the published images is optional: see **Added** below.
+These commands build the images on your server, as before. Using the published images is optional: see **Added** below. There is one new optional setting, `COZYVTT_IMAGE_TAG`, which only matters with the published images; leave it out and nothing changes.
 
-If you have edited `docker-compose.yml` yourself, `git pull` may stop at it, because this release changes the two `image:` lines. [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml) has the steps.
+This release changes the two `image:` lines of `docker-compose.yml`. If you have edited that file yourself, `git pull` stops and names it. Set your changes aside, update, and put them back:
+
+```bash
+git stash
+git pull origin main
+git stash pop
+docker compose up -d --build
+```
+
+If `git stash pop` reports a conflict, [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml) explains how to settle it. An install that keeps its changes in `docker-compose.override.yml` and has left `docker-compose.yml` alone needs none of this.
 
 To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No backup needs restoring. To upgrade again later, run `git checkout main` before `git pull origin main`.
 
@@ -74,7 +83,7 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **A Horror d100 creature's skill can't be added twice in different capitals.** Adding "spot" to a creature that had "Spot" made a second skill, and a second roll. Now the skill is not added again, whatever its capitals or the spaces around it, and a line under the box says it is already listed.
 
-- **The GM's condition box says when a token already has what you typed.** Typing a condition the token carries and pressing Enter emptied the box and added nothing, without a word. Now a line under the box says, for example, "Hexed is already on this token."
+- **The GM's condition box says when a token already has what you typed.** Typing a condition the token carries and pressing Enter emptied the box, added nothing and gave no reason. Now a line under the box says, for example, "Hexed is already on this token."
 
 - **New characters on an installed game system start with the GM's number fields at their defaults.** A player's character, or one from a template, left them empty. They start so again when the character joins another campaign. See [An installed game system's parts for the GM](docs/GM_GUIDE.md#an-installed-game-systems-parts-for-the-gm).
 
