@@ -86,3 +86,13 @@ export function shownWord(word: string): string {
   const characters = Array.from(word);
   return characters.length <= SHOWN_WORD_LENGTH ? word : `${characters.slice(0, SHOWN_WORD_LENGTH - 1).join('')}…`;
 }
+
+/**
+ * The menu item that opens the temporary points window for `word`: it ends
+ * in three dots, as an item that opens a window does. A long word is cut,
+ * the cut ends the label, and the whole name is the item's title.
+ */
+export function temporaryItem(word: string): { label: string; title?: string } {
+  const shown = shownWord(word);
+  return shown === word ? { label: `Temporary ${word}...` } : { label: `Temporary ${shown}`, title: `Temporary ${word}...` };
+}
