@@ -45,8 +45,9 @@ runs:
       run: python3 scripts/nginx-check.py
     # Throwaway secrets, a port of its own, and a setup token the smoke
     # tests know; every other setting keeps its default.
-    # `--pull never`: the images just built, never a published one of the
-    # same name.
+    # The database and the proxy are pulled by name first; then `--pull never`
+    # starts the backend and frontend just built, never a published image of
+    # the same name.
     - name: Start the production stack
       shell: bash
       env:
@@ -60,6 +61,7 @@ runs:
           echo "HTTPS_PORT=8443"
           echo "CORS_ORIGIN=http://localhost:8080"
         } > .env
+        docker compose pull database nginx
         docker compose up -d --pull never --wait --wait-timeout 180
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
