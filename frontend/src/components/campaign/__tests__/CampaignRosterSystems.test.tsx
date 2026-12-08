@@ -110,11 +110,11 @@ it('gives the name priority over the system badge, and titles what is cut', asyn
   const badge = row.lastElementChild as HTMLElement;
   expect(badge).not.toBe(name);
   const classes = (el: Element) => el.className.split(/\s+/);
-  expect(classes(row)).toContain('flex-wrap');
-  // flex-1 sized the name from nothing, so the badge took the row first.
-  expect(classes(name)).not.toContain('flex-1');
-  expect(classes(name)).toEqual(expect.arrayContaining(['grow', 'min-w-0', 'max-w-full', 'truncate']));
-  expect(classes(badge)).toEqual(expect.arrayContaining(['min-w-0', 'max-w-full', 'truncate']));
+  // One line: the name takes what the badge leaves, and a long badge is
+  // held to under half the row, so every card in a roster is one height.
+  expect(classes(row)).not.toContain('flex-wrap');
+  expect(classes(name)).toEqual(expect.arrayContaining(['flex-1', 'min-w-0', 'truncate']));
+  expect(classes(badge)).toEqual(expect.arrayContaining(['min-w-0', 'max-w-[45%]', 'pointer-coarse:max-w-full', 'truncate']));
 
   const cut = (el: HTMLElement, isCut: boolean) => {
     Object.defineProperty(el, 'clientWidth', { configurable: true, value: 100 });

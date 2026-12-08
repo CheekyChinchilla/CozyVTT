@@ -787,17 +787,17 @@ function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: Ch
         </div>
       )}
 
-      {/* Character name and game system badge, side by side where both
-          fit; the name is sized by its text, so where they do not the badge
-          drops below it, and either one wider than the row is cut, with its
-          whole text as a title. On a touch screen, where the grip and the
-          bigger targets take the room, the badge always goes under the name. */}
-      <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 pointer-coarse:flex-col pointer-coarse:items-start pointer-coarse:gap-0.5">
-        <p onMouseEnter={titleWhenCut} className="text-xs font-medium text-stone-gray grow min-w-0 max-w-full truncate">
+      {/* Character name and game system badge, side by side on one line:
+          the name takes what the badge leaves and is cut where it is longer,
+          and a long badge is held to under half the row and cut too, each
+          with its whole text as a title. On a touch screen, where the grip
+          and the bigger targets take the room, the badge goes under the name. */}
+      <div className="flex-1 min-w-0 flex items-center gap-2 pointer-coarse:flex-col pointer-coarse:items-start pointer-coarse:gap-0.5">
+        <p onMouseEnter={titleWhenCut} className="text-xs font-medium text-stone-gray flex-1 min-w-0 max-w-full truncate">
           {character.name}
         </p>
         {character.gameSystem && (
-          <span onMouseEnter={titleWhenCut} className={`text-xs px-1.5 py-0.5 rounded font-medium min-w-0 max-w-full truncate ${systemTint}`}>
+          <span onMouseEnter={titleWhenCut} className={`text-xs px-1.5 py-0.5 rounded font-medium min-w-0 max-w-[45%] pointer-coarse:max-w-full truncate ${systemTint}`}>
             {systemLabel}
           </span>
         )}
