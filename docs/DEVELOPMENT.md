@@ -78,7 +78,7 @@ cozyvtt/
 │   ├── e2e/               Playwright smoke tests against a running instance
 │   └── public/            Static assets
 │
-├── .github/               The CI workflow, Dependabot's settings and the issue templates
+├── .github/               The CI and release workflows, the build and smoke steps they share, Dependabot's settings and the issue templates
 ├── assets/                The logo the README shows
 ├── docs/                  User and developer documentation
 ├── Examples/              Example character sheets for each game system, and an example game system package with a newer version and a character, as JSON
@@ -936,7 +936,9 @@ also does what self-hosters run and a developer usually does not:
 - **Builds both production images** with `docker compose build`, after
   reading `docker-compose.yml` with the example settings, then starts the
   stack and runs the browser smoke tests against it (see Browser smoke tests
-  above).
+  above). These steps live in `.github/actions/build-and-smoke/action.yml`,
+  which the release workflow runs too, so the images a release publishes are
+  tried exactly as a change is.
 - **Checks the bundled nginx's configuration** with
   `python3 scripts/nginx-check.py`: it renders `nginx/nginx.conf` with the
   image's own entrypoint, the environment and mounts `docker-compose.yml`
@@ -987,6 +989,48 @@ A pull request into `main` cannot merge until the Frontend, Backend, Docs,
 Dependency advisories, and Production images, nginx and smoke tests jobs pass
 (a ruleset in the repository's settings). Pushes to `dev` are not blocked: CI
 reports there.
+
+### Publishing the images
+
+`.github/workflows/release.yml` publishes the backend and frontend images to
+the GitHub Container Registry (`ghcr.io/cheekychinchilla/cozyvtt-backend` and
+`cozyvtt-frontend`, `linux/amd64`). Only the maintainer publishes. The
+workflow starts on one thing, a pushed tag shaped like a version, and a
+ruleset lets only the repository's administrator create one; it has no
+branch, pull request, schedule or manual trigger, so no push to `dev` or
+`main`, no pull request and no fork publishes anything.
+
+What a tag publishes is decided by `scripts/release-guard.py` before anything
+is built:
+
+| Tag | Where its commit must be | What is published |
+|---|---|---|
+| A release, `v1.8.1` | On `main` | `1.8.1`; `1.8` when it is the newest 1.8 release; `latest` when it is the newest release of all |
+| A release candidate, `v1.8.1-rc.1` | On `main` or `dev` | `1.8.1-rc.1` alone |
+| Anything else | | Nothing: the run fails |
+
+The tag's version must be the one in `backend/package.json` at that commit,
+and a candidate of a version already released is refused. So `latest` is
+only ever a release on `main`, and a fix to an older line never takes it.
+The guard's rules, and the workflow's own locks (its trigger, its
+permissions, the repository and environment it runs in, its pinned actions),
+are held by `scripts/tests/test_release_guard.py`, part of the documentation
+checks above, so a refusal is proved without pushing a bad tag.
+
+The publish job then waits in the `release` environment for the
+maintainer's approval, stops if the registry already has the version (a
+version is never pushed twice), runs the shared build and smoke steps with
+the images named for the version, pushes those same images, and attaches a
+signed record of the build to each (`actions/attest`). It signs in with the
+run's own `GITHUB_TOKEN`; the repository stores no registry credential.
+
+`docker-compose.yml` names both images at the version in
+`backend/package.json` (`versionParity.test.ts` holds them together), behind
+`COZYVTT_IMAGE_TAG`. A build on your machine is given that same name, so
+between releases a local image on `dev` carries the last release's tag: it
+is your build, not the published one, and its `org.opencontainers.image.revision`
+label is empty where a published image names its commit. CI never pulls
+these images; it builds them and starts the stack with `--pull never`.
 
 ### Before a release: rehearse the upgrade
 

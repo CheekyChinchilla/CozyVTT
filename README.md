@@ -174,6 +174,8 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
+To skip the build on a 64-bit Intel or AMD server, run `docker compose pull` and then `docker compose up -d` in place of the last line: from 1.8.1 each release's images are published ready built. See [Running the published images](docs/DEPLOYMENT.md#running-the-published-images).
+
 Navigate to `http://localhost` and complete the setup wizard. It asks for the setup token the backend printed when it started: `docker compose logs backend | grep "setup token"` shows it.
 
 ### Local Development

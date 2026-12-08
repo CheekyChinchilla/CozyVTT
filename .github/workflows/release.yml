@@ -1,0 +1,163 @@
+# Publishing the images.
+#
+# When the maintainer pushes a version tag, this builds the backend and
+# frontend images, tries them as CI does (the nginx check and the browser
+# smoke tests, on the running stack), and pushes those very images to the
+# GitHub Container Registry:
+#
+#   ghcr.io/cheekychinchilla/cozyvtt-backend
+#   ghcr.io/cheekychinchilla/cozyvtt-frontend
+#
+# Only the maintainer publishes, and `latest` is only ever a release on main.
+# That rests on locks that do not depend on one another:
+#
+#   - Nothing starts this but a pushed tag shaped like a version. There is no
+#     branch, pull request, schedule or manual trigger, so a push to dev or
+#     main publishes nothing, and neither does a pull request or a fork's.
+#   - A repository ruleset lets only the repository's administrator create,
+#     move or delete a `v*` tag.
+#   - Every job runs in CheekyChinchilla/CozyVTT alone. A copy of this file
+#     in a fork does nothing there.
+#   - scripts/release-guard.py decides, before anything is built, what the
+#     tag may publish: a release (vX.Y.Z) must be on main and agree with the
+#     version in backend/package.json, and takes `latest` only when it is the
+#     highest release; a release candidate (vX.Y.Z-rc.N) publishes its own
+#     tag and nothing else. Any other tag is refused. Its tests
+#     (scripts/tests/test_release_guard.py) hold each rule.
+#   - The publish job runs in the `release` environment, which waits for the
+#     maintainer's approval and accepts `v*` tags only.
+#   - It signs in with the token GitHub gives this run. No stored secret
+#     exists to steal, and the packages accept writes from this repository's
+#     workflows alone.
+#
+# A version already published is never pushed again: the job stops if the
+# registry has the tag. linux/amd64 only. Each image carries a signed record
+# of the commit and workflow run that built it (build provenance).
+#
+# Every action is pinned to a commit, as in ci.yml, and the build and smoke
+# steps are the ones CI runs (.github/actions/build-and-smoke).
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+# Read the code, nothing more. The publish job asks for what it needs.
+permissions:
+  contents: read
+
+# One publish at a time, and never cancelled part way through a push.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: May this tag publish?
+    if: github.repository == 'CheekyChinchilla/CozyVTT'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.decide.outputs.version }}
+      image_tags: ${{ steps.decide.outputs.image_tags }}
+      latest: ${{ steps.decide.outputs.latest }}
+    steps:
+      # The whole history and every tag: the guard asks whether the tagged
+      # commit is on main or dev, and which releases exist.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch main, dev and the tags
+        run: git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/dev:refs/remotes/origin/dev' && git fetch --tags --force origin
+      - name: Decide what the tag publishes
+        id: decide
+        run: python3 scripts/release-guard.py --tag "$GITHUB_REF_NAME"
+
+  publish:
+    name: Build, smoke test and publish the images
+    needs: guard
+    if: github.repository == 'CheekyChinchilla/CozyVTT'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # Waits here for the maintainer's approval.
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      # The three the build record needs: a signing certificate for this run,
+      # the record itself, and its entry beside the package.
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      REGISTRY: ghcr.io
+      VERSION: ${{ needs.guard.outputs.version }}
+      IMAGE_TAGS: ${{ needs.guard.outputs.image_tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Sign in to the registry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GITHUB_TOKEN" | docker login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin
+      # Before the build, so a tag pushed twice costs nothing and changes
+      # nothing. `latest` and the line's tag (1.8) are meant to move; the
+      # version's own tag never does.
+      - name: Stop if this version is already published
+        run: |
+          for name in backend frontend; do
+            image="$REGISTRY/cheekychinchilla/cozyvtt-$name:$VERSION"
+            if docker manifest inspect "$image" > /dev/null 2>&1; then
+              echo "::error::$image is already published. A version is never pushed twice."
+              exit 1
+            fi
+          done
+      - uses: ./.github/actions/build-and-smoke
+        with:
+          image-tag: ${{ needs.guard.outputs.version }}
+          revision: ${{ github.sha }}
+      - name: Check the images are the ones just built
+        run: |
+          for name in backend frontend; do
+            image="$REGISTRY/cheekychinchilla/cozyvtt-$name:$VERSION"
+            revision="$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')"
+            if [ "$revision" != "$GITHUB_SHA" ]; then
+              echo "::error::$image is labelled with commit '$revision', not $GITHUB_SHA."
+              exit 1
+            fi
+          done
+      - name: Push the images
+        id: push
+        run: |
+          for name in backend frontend; do
+            image="$REGISTRY/cheekychinchilla/cozyvtt-$name"
+            for tag in $IMAGE_TAGS; do
+              if [ "$tag" != "$VERSION" ]; then docker tag "$image:$VERSION" "$image:$tag"; fi
+              docker push "$image:$tag"
+            done
+            digest="$(docker image inspect "$image:$VERSION" --format '{{ range .RepoDigests }}{{ println . }}{{ end }}' | grep "^$image@" | head -n 1 | cut -d@ -f2)"
+            if [ -z "$digest" ]; then
+              echo "::error::No digest for $image:$VERSION after the push."
+              exit 1
+            fi
+            echo "${name}_digest=$digest" >> "$GITHUB_OUTPUT"
+            echo "Published $image@$digest as: $IMAGE_TAGS" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Record where the backend image was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-backend
+          subject-digest: ${{ steps.push.outputs.backend_digest }}
+          push-to-registry: true
+      - name: Record where the frontend image was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-frontend
+          subject-digest: ${{ steps.push.outputs.frontend_digest }}
+          push-to-registry: true
+      - name: Sign out of the registry
+        if: always()
+        run: docker logout "$REGISTRY"
