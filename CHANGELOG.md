@@ -63,6 +63,8 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 - **A Horror d100 creature's skill can't be added twice in different capitals.** Adding "spot" to a creature that had "Spot" made a second skill, and a second roll. Now the skill is not added again, whatever its capitals or the spaces around it, and a line under the box says it is already listed.
 
+- **The GM's condition box says when a token already has what you typed.** Typing a condition the token carries and pressing Enter emptied the box and added nothing, without a word. Now a line under the box says, for example, "Hexed is already on this token."
+
 - **New characters on an installed game system start with the GM's number fields at their defaults.** A player's character, or one from a template, left them empty. They start so again when the character joins another campaign. See [An installed game system's parts for the GM](docs/GM_GUIDE.md#an-installed-game-systems-parts-for-the-gm).
 
 - **The Admin Panel's Users tab fits a phone's screen.** Its **Invite User**, **Create User** and **Refresh** buttons made the page wider than a phone, so it scrolled sideways and the **Create User** window ran off the right edge. They now wrap below the heading, as the **Backups** tab's and the Character Templates page's buttons do.
