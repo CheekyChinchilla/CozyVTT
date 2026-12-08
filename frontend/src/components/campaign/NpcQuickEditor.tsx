@@ -208,6 +208,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const offeredEffects = effectsOffered(campaign?.gameSystem);
   const effectsHeadingId = useId();
   const conditionsFullId = useId();
+  const conditionCarriedId = useId();
   // Hidden and obscured are shown from the table alone, never ahead of it: a
   // button saying "hidden" while every player still saw the token was worse
   // than one that waits for the save.
@@ -587,16 +588,16 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
   // A typed condition is added once: one the lists offer, a condition or an
   // effect, takes the list's spelling, and one the token already has (in any
-  // spelling) adds nothing.
+  // spelling) is not offered, and a line under the box says so.
   const typedCondition = customCondition.trim();
-  const canAddCondition = typedCondition !== '' && !conditionsFull;
+  const carriedAs = typedCondition === '' ? undefined : conditions.find((c) => conditionKey(c) === conditionKey(typedCondition));
+  const canAddCondition = typedCondition !== '' && !conditionsFull && carriedAs === undefined;
   const addCustomCondition = useCallback(() => {
     if (!canAddCondition) return;
     const same = (c: string) => conditionKey(c) === conditionKey(typedCondition);
     setCustomCondition('');
-    if (conditions.some(same)) return;
     void toggleCondition(offeredConditions.find(same) ?? offeredEffects.find(same) ?? typedCondition);
-  }, [canAddCondition, typedCondition, conditions, offeredConditions, offeredEffects, toggleCondition]);
+  }, [canAddCondition, typedCondition, offeredConditions, offeredEffects, toggleCondition]);
 
   // ── Name save on blur ──
   const handleNameBlur = useCallback(async () => {
@@ -1228,6 +1229,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               maxLength={TOKEN_LIMITS.maxConditionLength}
               placeholder={offeredConditions.length > 0 ? 'Another condition' : 'A condition, such as Frightened 2'}
               aria-label="Add a condition"
+              aria-invalid={carriedAs !== undefined || undefined}
+              aria-describedby={carriedAs !== undefined ? conditionCarriedId : undefined}
               className="input-cozy flex-1 min-w-0 text-xs"
             />
             <button
@@ -1240,6 +1243,11 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               <Plus className="w-3.5 h-3.5" />
             </button>
           </form>
+          {carriedAs !== undefined && (
+            <p id={conditionCarriedId} role="alert" className="mt-1 text-[11px] font-medium text-danger-ink wrap-anywhere">
+              {`${carriedAs} is already on this token.`}
+            </p>
+          )}
         </section>
 
         {/* ── GM Notes ── */}
