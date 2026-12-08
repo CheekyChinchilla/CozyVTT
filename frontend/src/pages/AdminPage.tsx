@@ -1393,7 +1393,7 @@ export default function AdminPage() {
                                       disabled={isSelf || isRoleChanging}
                                       aria-label={`Change role of ${u.displayName} (currently ${u.platformRole})`}
                                       title={isSelf ? 'Cannot change your own role' : 'Change role (asks to confirm)'}
-                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                                      className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                         u.platformRole === PlatformRole.ADMIN
                                           ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/30'
                                           : 'bg-warm-gray/20 text-warm-gray hover:bg-warm-gray/30'
@@ -1410,7 +1410,7 @@ export default function AdminPage() {
                                         title="Can upload and delete global assets"
                                         aria-label={`Global Assets, ${u.displayName}`}
                                         aria-pressed={!!u.globalAssetManager}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                                        className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.globalAssetManager
                                             ? 'bg-warm-amber/15 text-accent-ink hover:bg-warm-amber/30'
                                             : 'bg-warm-gray/10 text-warm-gray/60 hover:bg-warm-gray/20'
@@ -1431,7 +1431,7 @@ export default function AdminPage() {
                                         title="Can edit and delete anyone's character template"
                                         aria-label={`Templates, ${u.displayName}`}
                                         aria-pressed={!!u.templateEditor}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                                        className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.templateEditor
                                             ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/30'
                                             : 'bg-warm-gray/10 text-warm-gray/60 hover:bg-warm-gray/20'
@@ -1452,7 +1452,7 @@ export default function AdminPage() {
                                         title="Can make API keys for scripts and other tools"
                                         aria-label={`API Keys, ${u.displayName}`}
                                         aria-pressed={!!u.apiKeysEnabled}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                                        className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.apiKeysEnabled
                                             ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/30'
                                             : 'bg-warm-gray/10 text-warm-gray/60 hover:bg-warm-gray/20'
@@ -1494,7 +1494,7 @@ export default function AdminPage() {
                                         onClick={() => handleResendInvite(u.id)}
                                         disabled={resendingInviteId === u.id}
                                         title="Email a fresh invitation link (invalidates any previous one)"
-                                        className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-moss-green/30 text-brand-ink hover:bg-moss-green/5 transition-colors disabled:opacity-50"
+                                        className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-moss-green/30 text-brand-ink hover:bg-moss-green/5 transition-colors disabled:opacity-50"
                                       >
                                         {resendingInviteId === u.id
                                           ? <Loader2 className="w-3 h-3 animate-spin" />
@@ -1507,7 +1507,7 @@ export default function AdminPage() {
                                       <button
                                         onClick={() => setLockToClear(u)}
                                         title="Let this account sign in again at once (asks to confirm)"
-                                        className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors whitespace-nowrap"
+                                        className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors whitespace-nowrap"
                                       >
                                         <LockOpen className="w-3 h-3" />
                                         Clear lock
@@ -1519,7 +1519,7 @@ export default function AdminPage() {
                                         onClick={() => handleApproveUser(u.id)}
                                         disabled={isApproving}
                                         title="Approve this account"
-                                        className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-success/30 text-success-ink hover:bg-success/10 transition-colors disabled:opacity-50"
+                                        className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-success/30 text-success-ink hover:bg-success/10 transition-colors disabled:opacity-50"
                                       >
                                         {isApproving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
                                         Approve
@@ -1541,7 +1541,7 @@ export default function AdminPage() {
                                         }}
                                         disabled={isSelf}
                                         title={isSelf ? 'Cannot reset your own MFA here' : 'Reset MFA'}
-                                        className={`text-xs py-1 px-2 flex items-center gap-1 rounded border transition-colors ${
+                                        className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${
                                           isSelf
                                             ? 'opacity-40 cursor-not-allowed border-warm-gray/20 text-warm-gray'
                                             : 'border-warning/30 text-warning-ink hover:bg-warning/10'
@@ -1566,7 +1566,7 @@ export default function AdminPage() {
                                       }}
                                       disabled={isSelf}
                                       title={isSelf ? 'Cannot reset your own password here' : 'Reset password'}
-                                      variant="secondary" className={`text-xs py-1 px-2 flex items-center gap-1 ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}`}
+                                      variant="secondary" className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}`}
                                     >
                                       <RefreshCw className="w-3 h-3" />
                                       Pwd
@@ -1582,7 +1582,7 @@ export default function AdminPage() {
                                       }}
                                       disabled={isSelf || loadingDeleteWarning === u.id}
                                       title={isSelf ? 'Cannot delete your own account' : 'Delete user'}
-                                      className={`text-xs py-1 px-2 flex items-center gap-1 rounded border transition-colors ${
+                                      className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${
                                         isSelf
                                           ? 'opacity-40 cursor-not-allowed border-warm-gray/20 text-warm-gray'
                                           : 'border-danger/30 text-danger-ink hover:bg-danger/10'
