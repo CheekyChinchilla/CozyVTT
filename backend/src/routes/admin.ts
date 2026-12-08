@@ -1606,7 +1606,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     }
 
     return res.json({
-      message: `Restore complete. ${restoredUndo} Your session is no longer valid — please refresh and log in again.`,
+      message: `Restore complete. ${restoredUndo} Your session has ended. Refresh the page and sign in again.`,
       safetyBackup,
       apiKeys: API_KEYS_AFTER_RESTORE,
     });

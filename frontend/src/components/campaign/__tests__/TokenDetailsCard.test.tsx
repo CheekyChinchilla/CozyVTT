@@ -22,6 +22,15 @@ describe('TokenDetailsCard', () => {
     expect(screen.queryByRole('button', { name: 'Close details' })).toBeNull();
   });
 
+  it("labels the hit points HP, or by an installed game system's own word where it is given one", () => {
+    const hp = { current: 7, max: 12, temp: 0 };
+    const { rerender } = render(<TokenDetailsCard token={wolf} square={wolf.position} hp={hp} mayMove />);
+    expect(screen.getByText('HP')).toBeInTheDocument();
+    rerender(<TokenDetailsCard token={wolf} square={wolf.position} hp={hp} hpLabel="Vigor" mayMove />);
+    expect(screen.getByText('Vigor')).toHaveAttribute('title', 'Vigor');
+    expect(screen.queryByText('HP')).toBeNull();
+  });
+
   it('closes on its close button', () => {
     const onClose = vi.fn();
     render(<TokenDetailsCard token={wolf} square={wolf.position} hp={null} mayMove onClose={onClose} />);

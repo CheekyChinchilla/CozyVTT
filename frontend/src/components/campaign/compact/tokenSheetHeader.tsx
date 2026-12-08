@@ -7,24 +7,27 @@ import type { CampaignMembership, Token } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
 import { placeholderColor } from '@/components/campaign/map/layers/drawTokens';
+import { HIT_POINT_WORDS } from '@/game-systems/hitPointWords';
 
 type Member = Pick<CampaignMembership, 'userId' | 'role'> & { user?: { displayName?: string } };
 
 /**
  * "Yours" or "Alice's" for a token a player moves, and its hit points as
  * `hp` gives them (the map passes what `visibleTokenHp` lets this viewer
- * see), joined by a dot; nothing when there is neither.
+ * see) and called `hpLabel` ("HP", or an installed game system's own word,
+ * tokenHitPointWords), joined by a dot; nothing when there is neither.
  */
 export function tokenSheetLine(
   token: Pick<Token, 'controlledBy'>,
   viewerId: string | undefined,
   memberships: readonly Member[] | undefined,
-  hp: CharacterHpInfo | null
+  hp: CharacterHpInfo | null,
+  hpLabel: string = HIT_POINT_WORDS.short,
 ): string | undefined {
   const parts: string[] = [];
   const standing = tokenControllerStanding(token.controlledBy, memberships);
   if (standing.kind === 'player') parts.push(token.controlledBy === viewerId ? 'Yours' : `${standing.name}'s`);
-  if (hp) parts.push(`${hp.current} / ${hp.max} HP${hp.temp > 0 ? ` +${hp.temp}` : ''}`);
+  if (hp) parts.push(`${hp.current} / ${hp.max} ${hpLabel}${hp.temp > 0 ? ` +${hp.temp}` : ''}`);
   return parts.length > 0 ? parts.join(' · ') : undefined;
 }
 

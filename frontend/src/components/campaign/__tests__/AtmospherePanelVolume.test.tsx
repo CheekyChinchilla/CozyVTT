@@ -86,3 +86,17 @@ describe('the ambient audio controls', () => {
     }
   });
 });
+
+// It was a bare button: no name, and nothing saying it was a switch or whether it was on.
+describe('the Loop track switch', () => {
+  it('is a switch named Loop track that says whether it is on, and turning it off tells the table', () => {
+    render(<AtmospherePanel isOpen onClose={() => {}} />);
+    const loop = screen.getByRole('switch', { name: 'Loop track' });
+    expect(loop).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(loop);
+
+    expect(loop).toHaveAttribute('aria-checked', 'false');
+    expect(emitAtmosphereAudioSet).toHaveBeenCalledWith({ assetId: 'rain', volume: 0.5, loop: false });
+  });
+});

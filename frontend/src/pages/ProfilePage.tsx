@@ -820,6 +820,7 @@ export default function ProfilePage() {
                     currentEmail={user.email}
                     sendsEmail={serverConfig?.smtp?.configured}
                     onChanged={refreshUser}
+                    allowed={user.emailChangeAllowed !== false}
                   />
                 )}
               </div>

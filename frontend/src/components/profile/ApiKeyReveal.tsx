@@ -64,7 +64,7 @@ export default function ApiKeyReveal({ secret, name, replaced = false, onDone }:
             <button
               type="button"
               onClick={copy}
-              className="flex items-center gap-1 text-xs text-brand-ink hover:text-brand-ink/80"
+              className="touch-target flex items-center justify-center gap-1 text-xs text-brand-ink hover:text-brand-ink/80"
             >
               {copyState === 'copied' ? <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
               {copyState === 'copied' ? 'Copied!' : 'Copy'}

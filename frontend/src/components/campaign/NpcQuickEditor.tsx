@@ -34,6 +34,7 @@ import { useTableRoll } from '@/hooks/useTableRoll';
 import { tokenPublicName } from '@/utils/tokenDisplayName';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
 import { creatureTemporaryHpShown } from '@/utils/temporaryHp';
+import { creatureHitPointWords } from '@/game-systems/hitPointWords';
 import api from '@/services/api';
 import { useGameStore } from '@/stores/gameStore';
 import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset, GameSystemChangedBroadcast } from '@/types';
@@ -207,6 +208,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const offeredEffects = effectsOffered(campaign?.gameSystem);
   const effectsHeadingId = useId();
   const conditionsFullId = useId();
+  const conditionCarriedId = useId();
   // Hidden and obscured are shown from the table alone, never ahead of it: a
   // button saying "hidden" while every player still saw the token was worse
   // than one that waits for the save.
@@ -227,6 +229,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   // below); otherwise the table's.
   const [statBlockDraft, setStatBlockDraft] = useState<{ value: NpcStatBlock | null } | null>(null);
   const statBlock = statBlockDraft ? statBlockDraft.value : ((current.statBlock as NpcStatBlock | null | undefined) ?? null);
+  // What the creature's hit points are called: the campaign's package's own word for a creature's.
+  const hpWords = creatureHitPointWords(campaignSystem);
   // The stat block as the table holds it, for the first edit of a run to start from.
   const tableStatBlock = useRef<NpcStatBlock | null>(null);
   tableStatBlock.current = (current.statBlock as NpcStatBlock | null | undefined) ?? null;
@@ -584,16 +588,16 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
   // A typed condition is added once: one the lists offer, a condition or an
   // effect, takes the list's spelling, and one the token already has (in any
-  // spelling) adds nothing.
+  // spelling) is not offered, and a line under the box says so.
   const typedCondition = customCondition.trim();
-  const canAddCondition = typedCondition !== '' && !conditionsFull;
+  const carriedAs = typedCondition === '' ? undefined : conditions.find((c) => conditionKey(c) === conditionKey(typedCondition));
+  const canAddCondition = typedCondition !== '' && !conditionsFull && carriedAs === undefined;
   const addCustomCondition = useCallback(() => {
     if (!canAddCondition) return;
     const same = (c: string) => conditionKey(c) === conditionKey(typedCondition);
     setCustomCondition('');
-    if (conditions.some(same)) return;
     void toggleCondition(offeredConditions.find(same) ?? offeredEffects.find(same) ?? typedCondition);
-  }, [canAddCondition, typedCondition, conditions, offeredConditions, offeredEffects, toggleCondition]);
+  }, [canAddCondition, typedCondition, offeredConditions, offeredEffects, toggleCondition]);
 
   // ── Name save on blur ──
   const handleNameBlur = useCallback(async () => {
@@ -891,8 +895,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         {/* ── HP Section (NPC only) ── */}
         {isNpc && (
           <section>
-            <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
-              Hit Points
+            <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2 wrap-anywhere">
+              {hpWords.title}
             </h3>
             {hp && hp.max > 0 ? (
               <>
@@ -944,16 +948,16 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 </div>
 
                 {/* A typed amount, applied as the buttons' change is */}
-                <HpAmountBox label={token.name} onApply={(delta) => { void adjustHp(delta); }} className="mb-2" />
+                <HpAmountBox label={token.name} words={hpWords} onApply={(delta) => { void adjustHp(delta); }} className="mb-2" />
 
                 {/* Temp HP, where the creature's stat block keeps temporary hit points */}
                 {(heldTemporaryHp || creatureTemporaryHpShown(campaign?.gameSystem, statBlock, hp)) && (
                   <div className="flex items-center gap-2 mb-2">
-                    <span className="text-xs text-stone-gray w-16 shrink-0">Temp HP:</span>
+                    <span className="text-xs text-stone-gray w-16 shrink-0 wrap-anywhere">Temp {hpWords.short}:</span>
                     <input
                       type="number"
                       min={0}
-                      aria-label="Temp HP (temporary hit points)"
+                      aria-label={`Temp ${hpWords.short} (temporary ${hpWords.text})`}
                       value={hp.temp}
                       onChange={(e) => setTempHp(parseInt(e.target.value, 10) || 0)}
                       className="input-cozy input-cozy-number w-20 text-sm text-center"
@@ -969,12 +973,12 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     onChange={toggleShowHpBar}
                     className="rounded-sm"
                   />
-                  <span className="text-xs text-stone-gray">Show HP bar to players</span>
+                  <span className="text-xs text-stone-gray wrap-anywhere">Show {hpWords.short} bar to players</span>
                 </label>
               </>
             ) : (
               <div className="glass-panel p-3">
-                <p className="text-sm text-stone-gray/70 italic mb-2">No HP tracking</p>
+                <p className="text-sm text-stone-gray/70 italic mb-2 wrap-anywhere">No {hpWords.short} tracking</p>
                 {enableHpPrompt ? (
                   <div className="flex gap-2 items-center">
                     <input
@@ -982,7 +986,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                       min={1}
                       value={newHpMax}
                       onChange={(e) => setNewHpMax(e.target.value)}
-                      placeholder="Max HP"
+                      placeholder={`Max ${hpWords.short}`}
                       className="input-cozy input-cozy-number text-sm w-24"
                     />
                     <Button
@@ -1003,7 +1007,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     onClick={() => setEnableHpPrompt(true)}
                     variant="secondary" className="text-xs"
                   >
-                    Enable HP tracking
+                    Enable {hpWords.short} tracking
                   </Button>
                 )}
               </div>
@@ -1225,6 +1229,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               maxLength={TOKEN_LIMITS.maxConditionLength}
               placeholder={offeredConditions.length > 0 ? 'Another condition' : 'A condition, such as Frightened 2'}
               aria-label="Add a condition"
+              aria-invalid={carriedAs !== undefined || undefined}
+              aria-describedby={carriedAs !== undefined ? conditionCarriedId : undefined}
               className="input-cozy flex-1 min-w-0 text-xs"
             />
             <button
@@ -1237,6 +1243,11 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               <Plus className="w-3.5 h-3.5" />
             </button>
           </form>
+          {carriedAs !== undefined && (
+            <p id={conditionCarriedId} role="alert" className="mt-1 text-[11px] font-medium text-danger-ink wrap-anywhere">
+              {`${carriedAs} is already on this token.`}
+            </p>
+          )}
         </section>
 
         {/* ── GM Notes ── */}
@@ -1341,6 +1352,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     </SlideOver>
     <RemoveTokenDialog
       token={confirmingRemove ? token : null}
+      hitPoints={hpWords.text}
       isLoading={isRemoving}
       onConfirm={handleRemove}
       onCancel={() => setConfirmingRemove(false)}

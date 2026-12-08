@@ -55,3 +55,13 @@ describe('Escape in a character sheet', () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+describe('the page under a character sheet', () => {
+  it('keeps still while the sheet is open', () => {
+    const { unmount } = render(<CharacterSheetViewerModal character={character} campaignId="camp-1" membership={membership} onClose={() => undefined} />);
+    expect(document.documentElement.style.overflow).toBe('hidden');
+
+    unmount();
+    expect(document.documentElement.style.overflow).toBe('');
+  });
+});

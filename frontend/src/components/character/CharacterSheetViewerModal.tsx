@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Shield, User as UserIcon } from 'lucide-react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { useScrollLock } from '@/hooks/useScrollLock';
 import { useAuth } from '@/contexts/AuthContext';
 import { useOptionalWebSocket } from '@/contexts/WebSocketContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
@@ -213,6 +214,8 @@ export default function CharacterSheetViewerModal({
   // Every open dialog hears Escape, so with the editor open over the sheet
   // the sheet leaves it to the editor.
   const modalRef = useFocusTrap(true, showEditor ? undefined : onClose);
+  // The page under the window keeps still while it is open.
+  useScrollLock(true);
 
   // Handle click-to-roll: rolls at the table, and says so when refused.
   // Named so the panel heads the entry with the character whose sheet this

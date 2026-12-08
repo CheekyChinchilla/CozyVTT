@@ -490,6 +490,94 @@ describe('an account that already exists', () => {
   });
 });
 
+// Profile shows the server's sentence in place of Change Email where the
+// server would refuse the change, so the signed-in person's own account says
+// whether they may change their address, by the rule the refusal uses.
+describe('whether someone may change their own email address', () => {
+  const HELD = 'Your email address identifies you to the sign-in provider. Ask an administrator to change it.';
+
+  async function signedIn(email: string) {
+    const person = await account(email);
+    const agent = browser();
+    const login = await agent.post('/api/auth/login').send({ email, password: PASSWORD });
+    expect(login.status).toBe(200);
+    return { person, agent, login };
+  }
+
+  it('is no while accounts are linked by email, on sign-in and on every page load, as the change is refused', async () => {
+    await set({ matchBy: 'email' });
+    const { person, agent, login } = await signedIn('bittern@test.invalid');
+
+    expect(login.body.user.emailChangeAllowed).toBe(false);
+    expect((await agent.get('/api/auth/me')).body.user.emailChangeAllowed).toBe(false);
+    const change = await agent.put(`/api/users/${person.id}`).send({ email: 'egret@test.invalid', currentPassword: PASSWORD });
+    expect([change.status, change.body.message]).toEqual([403, HELD]);
+  });
+
+  it('is yes for an administrator while accounts are linked by email', async () => {
+    await set({ matchBy: 'email' });
+
+    expect((await admin.get('/api/auth/me')).body.user.emailChangeAllowed).toBe(true);
+  });
+
+  it('is yes while accounts are not linked by email', async () => {
+    await set({ matchBy: 'none' });
+    const { agent } = await signedIn('stilt@test.invalid');
+
+    expect((await agent.get('/api/auth/me')).body.user.emailChangeAllowed).toBe(true);
+  });
+
+  it('is yes with the provider off, whatever the linking says', async () => {
+    await set({ matchBy: 'email', openidEnabled: false });
+    const { person, agent } = await signedIn('curlew@test.invalid');
+
+    expect((await agent.get('/api/auth/me')).body.user.emailChangeAllowed).toBe(true);
+    const change = await agent.put(`/api/users/${person.id}`).send({ email: 'whimbrel@test.invalid', currentPassword: PASSWORD });
+    expect(change.status).toBe(200);
+  });
+
+  it('is never told to someone signed out, nor sent with another account', async () => {
+    await set({ matchBy: 'email' });
+    const { person } = await signedIn('dunlin@test.invalid');
+    const visitor = browser();
+    for (const path of ['/api/config', '/api/auth/openid', '/api/auth/registration-status', '/api/auth/appearance', '/api/setup/status']) {
+      const res = await visitor.get(path);
+      expect([path, res.status]).toEqual([path, 200]);
+      expect([path, JSON.stringify(res.body)]).not.toEqual([path, expect.stringContaining('emailChangeAllowed')]);
+    }
+    expect((await visitor.get('/api/auth/me')).body).not.toHaveProperty('user');
+
+    expect((await admin.get(`/api/users/${person.id}`)).body.user).not.toHaveProperty('emailChangeAllowed');
+    const listed = (await admin.get('/api/users')).body.users as Record<string, unknown>[];
+    expect(listed.length).toBeGreaterThan(1);
+    for (const user of listed) expect(user).not.toHaveProperty('emailChangeAllowed');
+  });
+
+  describe('on registering, which signs the person in', () => {
+    beforeEach(() => db.systemSettings.updateMany({ data: { allowRegistration: true, requireAdminApproval: false } }));
+    afterEach(() => db.systemSettings.updateMany({ data: { allowRegistration: false } }));
+
+    const register = (email: string) =>
+      browser().post('/api/auth/register').send({ email, password: PASSWORD, displayName: email.split('@')[0] });
+
+    it('is no while accounts are linked by email, as on sign-in, with no API keys for an account not given them', async () => {
+      await set({ matchBy: 'email' });
+      const res = await register('registrant-linked@test.invalid');
+
+      expect(res.status).toBe(201);
+      expect(res.body.user).toMatchObject({ emailChangeAllowed: false, apiKeysAllowed: false, hasPassword: true, providerConnected: false });
+    });
+
+    it('is yes with the provider off', async () => {
+      await set({ matchBy: 'email', openidEnabled: false });
+      const res = await register('registrant-off@test.invalid');
+
+      expect(res.status).toBe(201);
+      expect(res.body.user).toMatchObject({ emailChangeAllowed: true, apiKeysAllowed: false });
+    });
+  });
+});
+
 describe('roles and permissions', () => {
   it('come from groups named exactly, at every sign-in', async () => {
     await set({ groupsClaim: 'groups', adminGroup: 'Cozy-Admin' });
@@ -730,6 +818,72 @@ describe('confirming a change without a password', () => {
       expect((await setup(agent)).status).toBe(401);
     }
     expect((await browser().get('/api/auth/openid/confirm')).status).toBe(401);
+  });
+});
+
+describe('a confirmation the provider did not give', () => {
+  const now = () => Math.floor(Date.now() / 1000);
+  const LINE = 'Refused a confirmation through the OpenID Connect provider';
+  let info: jest.SpyInstance;
+  /** What each refused confirmation logged. */
+  const refusals = () => info.mock.calls.filter(([message]) => message === LINE).map(([, meta]) => meta);
+  const idOf = async (agent: Agent) => (await agent.get('/api/auth/me')).body.user.id as string;
+
+  beforeEach(() => {
+    const logger = (require('../../utils/logger') as typeof import('../../utils/logger')).default;
+    info = jest.spyOn(logger, 'info');
+  });
+  afterEach(() => info.mockRestore());
+
+  it('logs once which check failed and whose account it was, and nothing else', async () => {
+    const { agent } = await signIn({ sub: 'turnstone', email: 'turnstone@test.invalid', email_verified: true });
+    const id = await idOf(agent);
+    const cases: [Person, string][] = [
+      [{ sub: 'turnstone', auth_time: now() - 600 }, 'signed_in_earlier'],
+      [{ sub: 'turnstone' }, 'no_auth_time'],
+      [{ sub: 'osprey', auth_time: now() }, 'other_provider_account'],
+    ];
+    for (const [person, reason] of cases) {
+      info.mockClear();
+      const { to } = await signIn(person, agent, '/api/auth/openid/confirm?next=/profile');
+      expect(to).toBe('/profile?openid_error=not_confirmed');
+      expect(refusals()).toEqual([{ userId: id, path: 'confirming', reason }]);
+    }
+
+    // The browser is signed in to another account by the time the provider sends it back.
+    await account('sanderling@test.invalid');
+    provider.next = { person: { sub: 'turnstone', auth_time: now() } };
+    const start = await agent.get('/api/auth/openid/confirm?next=/profile');
+    await agent.post('/api/auth/logout');
+    await agent.post('/api/auth/login').send({ email: 'sanderling@test.invalid', password: PASSWORD });
+    info.mockClear();
+    const end = await agent.get('/api/auth/openid/callback').query(flowAt(start.headers.location));
+    expect(end.headers.location).toBe('/profile?openid_error=not_confirmed');
+    expect(refusals()).toEqual([{ userId: id, path: 'confirming', reason: 'other_session' }]);
+  });
+
+  it('logs an earlier sign-in at the provider while connecting an account', async () => {
+    await account('lapwing@test.invalid');
+    const agent = browser();
+    await agent.post('/api/auth/login').send({ email: 'lapwing@test.invalid', password: PASSWORD });
+    const id = await idOf(agent);
+    const connect = async (as: Person) => {
+      const start = await agent.post('/api/auth/openid/connect').send({ currentPassword: PASSWORD });
+      provider.next = { person: as };
+      info.mockClear();
+      return (await agent.get('/api/auth/openid/callback').query(flowAt(start.body.url))).headers.location;
+    };
+    expect(await connect({ sub: 'lapwing', auth_time: now() - 600 })).toBe('/profile?openid_error=not_confirmed');
+    expect(refusals()).toEqual([{ userId: id, path: 'connecting', reason: 'signed_in_earlier' }]);
+    expect(await connect({ sub: 'lapwing', auth_time: now() })).toBe('/profile');
+    expect(refusals()).toEqual([]);
+  });
+
+  it('logs nothing when the provider confirms', async () => {
+    const { agent } = await signIn({ sub: 'godwit', email: 'godwit@test.invalid', email_verified: true });
+    info.mockClear();
+    expect((await signIn({ sub: 'godwit', auth_time: now() }, agent, '/api/auth/openid/confirm?next=/profile')).to).toBe('/profile');
+    expect(refusals()).toEqual([]);
   });
 });
 

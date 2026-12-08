@@ -89,10 +89,11 @@ export default function ApiKeysPanel() {
                   {formatDate(key.createdAt)}
                 </p>
               </div>
+              {/* 44 px on a touch screen, as Revoke in Profile's API Keys is. */}
               <button
                 type="button"
                 onClick={() => setRevoking(key)}
-                className="p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors"
+                className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors"
                 aria-label={`Revoke ${key.name}`}
                 title="Revoke"
               >

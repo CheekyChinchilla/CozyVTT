@@ -26,6 +26,11 @@
  * The password rule's special characters, checked in the browser as you type
  * and decided on the server. The email address check, likewise.
  *
+ * What someone who may not change their own email address is told: the
+ * server refuses with it and Profile shows it in place of Change Email. And
+ * the fields the server adds to the signed-in user, which the frontend's
+ * User declares.
+ *
  * The combat state. The server sends it and the client reads it, and each
  * package declares it; the first field added to it after the split already
  * disagreed (required on one side, optional on the other). The fields are
@@ -218,6 +223,7 @@ import fs from 'fs';
 import path from 'path';
 import { RESTORE_TRAILER } from '../utils/pgRestore';
 import { sessionSecretProblem } from '../config/sessionSecret';
+import { OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
 import { SOCKET_CEILINGS, SOCKET_EVENTS_PER_SECOND, type CeilingWindow } from '../websocket/shared';
 import { MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER } from '../websocket/outgoingQueue';
 import { REVEALS_PER_SECOND } from '../websocket/handlers/exploration';
@@ -443,12 +449,37 @@ describe('the email address check', () => {
   });
 });
 
-/** An interface's fields, one per line, with comments and spacing removed. */
+describe('what someone who may not change their own email address is told', () => {
+  // Profile shows it in place of Change Email, and the server refuses the
+  // change with it.
+  it('is one sentence on the Profile page and in the server\'s refusal', () => {
+    const shown = /const OWN_EMAIL_HELD_BY_PROVIDER = '([^']*)';/.exec(read('frontend/src/components/profile/ChangeEmailForm.tsx'))?.[1];
+    expect(shown).toBe(OWN_EMAIL_HELD_BY_PROVIDER);
+  });
+});
+
+describe('the signed-in user, which the server sends and the client reads', () => {
+  // clientUser adds fields to the sanitised account; the frontend's User
+  // declares what the pages may read of it.
+  it('declares on the frontend every field clientUser adds', () => {
+    const fn = /export async function clientUser\([\s\S]*?\n\}\n/.exec(read('backend/src/routes/auth.ts'))?.[0] ?? '';
+    const returned = /return \{([\s\S]*?)\n {2}\};/.exec(fn)?.[1] ?? '';
+    const named = [...returned.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]);
+    const spread = [...fn.matchAll(/let \w+: \{ (\w+):/g)].map((m) => m[1]);
+    const added = [...named, ...spread];
+    const declared = interfaceFields(read('frontend/src/types/index.ts'), 'User').map((line) => line.split(/\??:/)[0]);
+
+    expect(added).toEqual(expect.arrayContaining(['apiKeysAllowed', 'emailChangeAllowed', 'adminMfaDeadline']));
+    expect(added.filter((field) => !declared.includes(field))).toEqual([]);
+  });
+});
+
+/** An interface's fields, one per line, with comments and spacing removed; what it extends comes first. */
 function interfaceFields(source: string, name: string): string[] {
-  const m = new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`).exec(source);
+  const m = new RegExp(`export interface ${name} (extends [\\w, ]+ )?\\{([\\s\\S]*?)\\n\\}`).exec(source);
   if (!m) throw new Error(`no interface ${name}; update this test with the declaration`);
-  return m[1]
-    .replace(/\/\*[\s\S]*?\*\//g, '')
+  return [m[1] ?? '', m[2]
+    .replace(/\/\*[\s\S]*?\*\//g, '')].join('\n')
     .split('\n')
     .map((line) => line.replace(/\/\/.*$/, '').replace(/\s+/g, ' ').trim())
     .filter(Boolean);
@@ -1049,6 +1080,10 @@ describe('the Node.js major', () => {
       (rel): [string, string[]] => [rel, found(rel, instructions(rel).join('\n'), /^FROM\s+node:(\S+)/gm)]
     ),
     ['.github/workflows/ci.yml', found('.github/workflows/ci.yml', ci, /^\s*node-version:\s*['"]?([^'"\s]+)/gm)],
+    [
+      '.github/actions/build-and-smoke/action.yml',
+      found('.github/actions/build-and-smoke/action.yml', read('.github/actions/build-and-smoke/action.yml'), /^\s*node-version:\s*['"]?([^'"\s]+)/gm),
+    ],
     ['backend/package.json engines', [majorOf(pkg('backend/package.json').engines?.node ?? 'missing')]],
     ['frontend/package.json engines', [majorOf(pkg('frontend/package.json').engines?.node ?? 'missing')]],
     ...['backend', 'frontend'].flatMap((dir): [string, string[]][] => [
@@ -1553,7 +1588,7 @@ describe('what the administrator\'s game system routes answer, as the server wri
   const changes = read('backend/src/game-systems/packageChanges.ts');
   const service = read('backend/src/services/installedGameSystems.ts');
 
-  it.each(['PackageNamed', 'PackagePartRef', 'PackageChangeReport'])('%s has the same fields on both sides', (name) => {
+  it.each(['PackageNamed', 'PackagePartRef', 'PackagePartWidened', 'PackageChangeReport'])('%s has the same fields on both sides', (name) => {
     expect(interfaceFields(client, name)).toEqual(interfaceFields(changes, name));
   });
 
@@ -1574,10 +1609,10 @@ describe('what the administrator\'s game system routes answer, as the server wri
     expect(interfaceFields(client, name)).toEqual(interfaceFields(name === 'RemovalCounts' ? removal : service, name));
   });
 
-  it('has the same kinds of change to a part, each with the same fields', () => {
+  it.each(['StoredShapeChange', 'StoredShapeWidening'])('has the same kinds of %s, each with the same fields', (name) => {
     const members = (source: string) => {
-      const m = /export type StoredShapeChange =([\s\S]*?\});\n/.exec(source);
-      if (!m) throw new Error('no StoredShapeChange; update this test with the declaration');
+      const m = new RegExp(`export type ${name} =([\\s\\S]*?\\});\\n`).exec(source);
+      if (!m) throw new Error(`no ${name}; update this test with the declaration`);
       return m[1].replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
     };
     expect(members(client)).toEqual(members(changes));

@@ -1,5 +1,6 @@
 # CozyVTT Production Docker Compose
-# Usage: docker compose up -d --build
+# Usage, building the images on this machine:   docker compose up -d --build
+# Usage, with the images CozyVTT publishes:     docker compose pull && docker compose up -d
 # Requires: .env file with all required variables set (see .env.example)
 #
 # For development (hot-reload, exposed ports), use:
@@ -78,7 +79,11 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile.prod
-    image: cozyvtt-backend:latest
+    # The published image of this release, and the name a build on this machine
+    # is given. `docker compose up -d --build` builds it here, as it always has;
+    # `docker compose pull` fetches the published one (linux/amd64). Set
+    # COZYVTT_IMAGE_TAG in .env to run another published version.
+    image: ghcr.io/cheekychinchilla/cozyvtt-backend:${COZYVTT_IMAGE_TAG:-1.8.1}
     container_name: cozyvtt-backend
     logging: *logging
     restart: unless-stopped
@@ -202,7 +207,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile.prod
-    image: cozyvtt-frontend:latest
+    # As the backend's: the published image, or the name a local build is given.
+    image: ghcr.io/cheekychinchilla/cozyvtt-frontend:${COZYVTT_IMAGE_TAG:-1.8.1}
     container_name: cozyvtt-frontend
     logging: *logging
     restart: unless-stopped

@@ -123,6 +123,16 @@ describe('CampaignImportDialog done screen', () => {
     expect(navigate).toHaveBeenCalledWith('/campaigns/c1');
   });
 
+  it('names the Import tokens switch by its label, and keeps it from shrinking', async () => {
+    previewCampaignImport.mockResolvedValue(preview);
+    render(<CampaignImportDialog isOpen onClose={() => undefined} />);
+    chooseArchive();
+
+    const toggle = await screen.findByRole('switch', { name: 'Import tokens' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(toggle).toHaveClass('shrink-0');
+  });
+
   it('counts the maps that were made, not the ones the archive held', async () => {
     await importArchive({ warnings: [], skipped: [] });
 

@@ -59,6 +59,19 @@ RUN mkdir -p /app/uploads /app/logs /app/backups && chown -R appuser:appgroup /a
 # answer in the home folder, which is read-only in docker-compose.yml.
 ENV CHECKPOINT_DISABLE=1
 
+# What the image says about itself, read by the registry: the repository it
+# comes from, its licence, and for a published image its version and the
+# commit it was built from (the release workflow passes those two; a build on
+# your own machine leaves them empty). Last, so they never undo a cached layer.
+ARG COZYVTT_VERSION=""
+ARG COZYVTT_REVISION=""
+LABEL org.opencontainers.image.title="CozyVTT backend" \
+      org.opencontainers.image.description="The CozyVTT server: its API and live table. Run with the frontend image, as docker-compose.yml in the repository does." \
+      org.opencontainers.image.source="https://github.com/CheekyChinchilla/CozyVTT" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.version="${COZYVTT_VERSION}" \
+      org.opencontainers.image.revision="${COZYVTT_REVISION}"
+
 # Run as root so start.sh can fix bind-mount permissions, then drops to appuser
 EXPOSE 4000
 

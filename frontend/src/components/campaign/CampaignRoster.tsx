@@ -21,6 +21,7 @@ import { showRowWhileDraggedByGrip } from '@/utils/rowDrag';
 import { api } from '@/services/api';
 import { UNSUPPORTED_SYSTEM_LABEL } from '@/constants/game-systems';
 import { isKnownSystem, systemEntry } from '@/game-systems/registry';
+import { characterHitPointWords, shownWord, temporaryItem } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { canRollAsCharacter, canEditCharacter, canRemoveCharacterFromCampaign } from '@/services/permissions';
@@ -40,6 +41,7 @@ import type { Character, RosterMember, User, CampaignMembership } from '@/types'
 import type { FlatMenuItem } from '@/components/ui/menu';
 import { CampaignRole, TokenLayer } from '@/types';
 import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
+import { titleWhenCut } from '@/utils/titleWhenCut';
 import { autoPlacement } from './map/viewCentre';
 
 /** A character's menu, open at a point. */
@@ -280,9 +282,11 @@ export default function CampaignRoster() {
         },
       });
     }
-    if (temporaryHpOf(menu.characterId, viewer, membership)) {
+    const temporaryHp = temporaryHpOf(menu.characterId, viewer, membership);
+    if (temporaryHp) {
       items.push({
-        kind: 'command', id: 'temporary-hp', icon: ShieldPlus, label: 'Temporary HP...',
+        kind: 'command', id: 'temporary-hp', icon: ShieldPlus,
+        ...temporaryItem(characterHitPointWords(temporaryHp.system).short),
         run: () => {
           setTemporaryHpFor(menu.characterId);
           handleCloseContextMenu();
@@ -484,6 +488,7 @@ export default function CampaignRoster() {
             name={name}
             current={target.current}
             system={target.system}
+            words={characterHitPointWords(target.system)}
             onTake={(temporary) => socket?.emitCharacterTemporaryHp({ characterId: target.characterId, temporary })}
             onClose={() => setTemporaryHpFor(null)}
           />
@@ -613,6 +618,7 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
               const hp = characterHpCache[character.id] ?? character.hp;
               const canAdjust = isGM || (canAdjustOwn && character.userId === currentUserId);
               if (!hp || hp.max === 0) return null;
+              const hpLabel = shownWord(characterHitPointWords(character.gameSystem).short);
               const pct = Math.max(0, Math.min(1, hp.current / hp.max));
               // The tiers and colours of the map's HP bars.
               const barColor = hueColour(HP_HUES[hpTier(pct)]);
@@ -642,12 +648,12 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                         <button
                           onClick={() => onHpDelta(character.id, -5)}
                           className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-black/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
-                          title="−5 HP"
+                          title={`−5 ${hpLabel}`}
                         >−5</button>
                         <button
                           onClick={() => onHpDelta(character.id, -1)}
                           className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-black/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
-                          title="−1 HP"
+                          title={`−1 ${hpLabel}`}
                         ><Minus className="w-3 h-3" /></button>
                       </div>
                       <span className="flex-1 text-center text-xs font-semibold text-stone-gray">
@@ -658,19 +664,19 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                         <button
                           onClick={() => onHpDelta(character.id, 1)}
                           className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-black/10 hover:bg-success/10 hover:text-success-ink transition-colors"
-                          title="+1 HP"
+                          title={`+1 ${hpLabel}`}
                         ><Plus className="w-3 h-3" /></button>
                         <button
                           onClick={() => onHpDelta(character.id, 5)}
                           className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-black/10 hover:bg-success/10 hover:text-success-ink transition-colors"
-                          title="+5 HP"
+                          title={`+5 ${hpLabel}`}
                         >+5</button>
                       </div>
                     </div>
                   )}
                   {/* A typed amount, sent as the buttons' change is */}
                   {canAdjust && (
-                    <HpAmountBox label={character.name} onApply={(delta) => onHpDelta(character.id, delta)} className="justify-end" />
+                    <HpAmountBox label={character.name} words={characterHitPointWords(character.gameSystem)} onApply={(delta) => onHpDelta(character.id, delta)} className="justify-end" />
                   )}
                   {/* Read-only HP display for spectators/others who can't adjust */}
                   {!canAdjust && (
@@ -779,15 +785,17 @@ function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: Ch
         </div>
       )}
 
-      {/* Character name and game system badge, side by side; on a touch
-          screen, where the grip and the bigger targets take the room, the
-          badge goes under the name. */}
+      {/* Character name and game system badge, side by side on one line:
+          the name takes what the badge leaves and is cut where it is longer,
+          and a long badge is held to under half the row and cut too, each
+          with its whole text as a title. On a touch screen, where the grip
+          and the bigger targets take the room, the badge goes under the name. */}
       <div className="flex-1 min-w-0 flex items-center gap-2 pointer-coarse:flex-col pointer-coarse:items-start pointer-coarse:gap-0.5">
-        <p className="text-xs font-medium text-stone-gray flex-1 max-w-full truncate">
+        <p onMouseEnter={titleWhenCut} className="text-xs font-medium text-stone-gray flex-1 min-w-0 max-w-full truncate">
           {character.name}
         </p>
         {character.gameSystem && (
-          <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${systemTint}`}>
+          <span onMouseEnter={titleWhenCut} className={`text-xs px-1.5 py-0.5 rounded font-medium min-w-0 max-w-[45%] pointer-coarse:max-w-full truncate ${systemTint}`}>
             {systemLabel}
           </span>
         )}

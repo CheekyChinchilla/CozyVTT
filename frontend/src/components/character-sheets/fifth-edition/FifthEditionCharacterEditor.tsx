@@ -58,6 +58,7 @@ import {
 import {
   fifthEditionInitiativeModifier,
   fifthEditionBackfilledInitiativeBonus,
+  FIFTH_EDITION_OLD_EXHAUSTED,
 } from '@/utils/rules/initiative';
 import { readProficiencyGroups, flattenProficiencyGroups } from '@/utils/proficiencies';
 import {
@@ -162,6 +163,13 @@ const ABILITY_SCORE_BOUNDS = `Ability score must be between ${SHEET_ABILITY_SCOR
 /** Whether a sheet stores this ability score. */
 const abilityScoreStored = (score: number | undefined): boolean =>
   score !== undefined && score >= SHEET_ABILITY_SCORE_MIN && score <= SHEET_ABILITY_SCORE_MAX;
+
+/**
+ * The condition a sheet saved before exhaustion had levels (before 1.3.0) may
+ * hold. The rules read it in any letters (initiative.ts), so it is matched so
+ * here too.
+ */
+const isOldExhausted = (condition: string): boolean => condition.toLowerCase() === FIFTH_EDITION_OLD_EXHAUSTED;
 
 /**
  * Calculate ability modifier from ability score
@@ -582,6 +590,18 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
       alliesAndOrganizations: own.alliesAndOrganizations || { name: '', description: '' },
     };
   });
+
+  // The old Exhausted condition as the sheet held it when it opened, in its
+  // letters and its place, or null. Its box is offered only then, and stays
+  // while the editor is open, so unticking it by mistake can be undone and
+  // ticking it again puts back what was stored; a sheet saved without it is
+  // not offered it again.
+  const [openedOldExhausted] = useState(() => {
+    const conditions: string[] = formData.conditions ?? [];
+    const at = conditions.findIndex(isOldExhausted);
+    return at === -1 ? null : { stored: conditions[at], at };
+  });
+  const heldOldExhausted = openedOldExhausted !== null;
 
   // Report unsaved work up to whoever is hosting this sheet, so leaving with
   // pending edits can be caught. One effect over the whole form rather than a
@@ -1843,12 +1863,10 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
   // properly, in its six levels, just below. A tick box beside the level picker
   // would be the same fact recorded twice and free to disagree with itself. The
   // token editor keeps it in its list, since a token has no level to track.
-  //
-  // TODO(sheets): a sheet saved before exhaustion had levels (before 1.3.0) can
-  // still hold 'exhausted' in its conditions. The read-only sheet shows it and
-  // this list gives no box to clear it. Read it into exhaustionLevel (at least
-  // 1) when the sheet opens and drop it from the conditions.
+  // A sheet saved before exhaustion had levels can still hold the condition;
+  // it gets a box of its own below (heldOldExhausted).
   const conditions = FIFTH_EDITION_CONDITIONS.filter((c) => c !== 'Exhausted');
+  const holdsOldExhausted = (formData.conditions ?? []).some(isOldExhausted);
 
   // Render Combat tab
   const renderCombatTab = () => (
@@ -2156,7 +2174,36 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               <span className="text-sm text-ink-secondary">{condition}</span>
             </label>
           ))}
+          {heldOldExhausted && (
+            <label className="flex items-center space-x-2 cursor-pointer hover:bg-ink/10 p-1 rounded-sm">
+              <input
+                type="checkbox"
+                aria-describedby="fifth-edition-old-exhausted-note"
+                checked={holdsOldExhausted}
+                onChange={(e) => {
+                  const currentConditions = formData.conditions || [];
+                  updateField(
+                    'conditions',
+                    e.target.checked && openedOldExhausted
+                      ? [
+                          ...currentConditions.slice(0, openedOldExhausted.at),
+                          openedOldExhausted.stored,
+                          ...currentConditions.slice(openedOldExhausted.at),
+                        ]
+                      : currentConditions.filter((c: string) => !isOldExhausted(c)),
+                  );
+                }}
+                className="w-4 h-4 accent-accent border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+              />
+              <span className="text-sm text-ink-secondary">Exhausted</span>
+            </label>
+          )}
         </div>
+        {heldOldExhausted && (
+          <p id="fifth-edition-old-exhausted-note" className="mt-2 text-xs text-ink-muted">
+            Saved before exhaustion had levels on this sheet. Untick it, and choose a level under Exhaustion if one applies.
+          </p>
+        )}
       </div>
 
       {/* Exhaustion.

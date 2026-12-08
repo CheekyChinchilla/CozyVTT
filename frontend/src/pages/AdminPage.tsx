@@ -86,6 +86,7 @@ import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Button from '@/components/ui/Button';
+import Switch from '@/components/ui/Switch';
 import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers } from '@/utils/errors';
 import Modal from '@/components/ui/Modal';
 import { ScrollChevrons, scrollFade, useScrollMore } from '@/components/ui/ScrollCue';
@@ -1266,9 +1267,12 @@ export default function AdminPage() {
         {/* ===== USERS TAB ===== */}
         {activeTab === 'users' && (
           <div role="tabpanel" id="tabpanel-users" aria-labelledby="tab-users">
-            <div className="flex items-center justify-between mb-6">
+            {/* On a phone the buttons wrap below the heading, and onto a
+                second row if they must, so the page is never wider than the
+                screen. */}
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
               <h2 className="text-xl font-semibold text-brand-ink">User Management</h2>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {/* Only offered when email can actually be delivered — the
                     invitation link is the sole way into an invited account */}
                 {serverConfig?.smtp.configured && (
@@ -1383,13 +1387,14 @@ export default function AdminPage() {
                                 <td className="px-4 py-3 text-warm-gray">{u.email}</td>
                                 {/* Role */}
                                 <td className="px-4 py-3">
-                                  <div className="flex items-center gap-2 flex-wrap">
+                                  {/* On a touch screen the badges are 44 pixels tall and keep one line: the table scrolls sideways. */}
+                                  <div className="flex items-center gap-2 flex-wrap pointer-coarse:flex-nowrap pointer-coarse:whitespace-nowrap">
                                     <button
                                       onClick={() => !isSelf && !isRoleChanging && setRoleChangeTarget(u)}
                                       disabled={isSelf || isRoleChanging}
                                       aria-label={`Change role of ${u.displayName} (currently ${u.platformRole})`}
                                       title={isSelf ? 'Cannot change your own role' : 'Change role (asks to confirm)'}
-                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                                      className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                         u.platformRole === PlatformRole.ADMIN
                                           ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/30'
                                           : 'bg-warm-gray/20 text-warm-gray hover:bg-warm-gray/30'
@@ -1406,7 +1411,7 @@ export default function AdminPage() {
                                         title="Can upload and delete global assets"
                                         aria-label={`Global Assets, ${u.displayName}`}
                                         aria-pressed={!!u.globalAssetManager}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                                        className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.globalAssetManager
                                             ? 'bg-warm-amber/15 text-accent-ink hover:bg-warm-amber/30'
                                             : 'bg-warm-gray/10 text-warm-gray/60 hover:bg-warm-gray/20'
@@ -1427,7 +1432,7 @@ export default function AdminPage() {
                                         title="Can edit and delete anyone's character template"
                                         aria-label={`Templates, ${u.displayName}`}
                                         aria-pressed={!!u.templateEditor}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                                        className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.templateEditor
                                             ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/30'
                                             : 'bg-warm-gray/10 text-warm-gray/60 hover:bg-warm-gray/20'
@@ -1448,7 +1453,7 @@ export default function AdminPage() {
                                         title="Can make API keys for scripts and other tools"
                                         aria-label={`API Keys, ${u.displayName}`}
                                         aria-pressed={!!u.apiKeysEnabled}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                                        className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.apiKeysEnabled
                                             ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/30'
                                             : 'bg-warm-gray/10 text-warm-gray/60 hover:bg-warm-gray/20'
@@ -1490,7 +1495,7 @@ export default function AdminPage() {
                                         onClick={() => handleResendInvite(u.id)}
                                         disabled={resendingInviteId === u.id}
                                         title="Email a fresh invitation link (invalidates any previous one)"
-                                        className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-moss-green/30 text-brand-ink hover:bg-moss-green/5 transition-colors disabled:opacity-50"
+                                        className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-moss-green/30 text-brand-ink hover:bg-moss-green/5 transition-colors disabled:opacity-50"
                                       >
                                         {resendingInviteId === u.id
                                           ? <Loader2 className="w-3 h-3 animate-spin" />
@@ -1503,7 +1508,7 @@ export default function AdminPage() {
                                       <button
                                         onClick={() => setLockToClear(u)}
                                         title="Let this account sign in again at once (asks to confirm)"
-                                        className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors whitespace-nowrap"
+                                        className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors whitespace-nowrap"
                                       >
                                         <LockOpen className="w-3 h-3" />
                                         Clear lock
@@ -1515,7 +1520,7 @@ export default function AdminPage() {
                                         onClick={() => handleApproveUser(u.id)}
                                         disabled={isApproving}
                                         title="Approve this account"
-                                        className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-success/30 text-success-ink hover:bg-success/10 transition-colors disabled:opacity-50"
+                                        className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-success/30 text-success-ink hover:bg-success/10 transition-colors disabled:opacity-50"
                                       >
                                         {isApproving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
                                         Approve
@@ -1537,7 +1542,7 @@ export default function AdminPage() {
                                         }}
                                         disabled={isSelf}
                                         title={isSelf ? 'Cannot reset your own MFA here' : 'Reset MFA'}
-                                        className={`text-xs py-1 px-2 flex items-center gap-1 rounded border transition-colors ${
+                                        className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${
                                           isSelf
                                             ? 'opacity-40 cursor-not-allowed border-warm-gray/20 text-warm-gray'
                                             : 'border-warning/30 text-warning-ink hover:bg-warning/10'
@@ -1562,7 +1567,7 @@ export default function AdminPage() {
                                       }}
                                       disabled={isSelf}
                                       title={isSelf ? 'Cannot reset your own password here' : 'Reset password'}
-                                      variant="secondary" className={`text-xs py-1 px-2 flex items-center gap-1 ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}`}
+                                      variant="secondary" className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}`}
                                     >
                                       <RefreshCw className="w-3 h-3" />
                                       Pwd
@@ -1578,7 +1583,7 @@ export default function AdminPage() {
                                       }}
                                       disabled={isSelf || loadingDeleteWarning === u.id}
                                       title={isSelf ? 'Cannot delete your own account' : 'Delete user'}
-                                      className={`text-xs py-1 px-2 flex items-center gap-1 rounded border transition-colors ${
+                                      className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${
                                         isSelf
                                           ? 'opacity-40 cursor-not-allowed border-warm-gray/20 text-warm-gray'
                                           : 'border-danger/30 text-danger-ink hover:bg-danger/10'
@@ -2140,80 +2145,29 @@ export default function AdminPage() {
                   </p>
                 </div>
 
-                {/* Allow Registration */}
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p id="settings-allow-registration" className="text-sm font-medium text-stone-gray">Allow Public Registration</p>
-                    <p className="text-xs text-warm-gray mt-0.5">
-                      When enabled, anyone can create an account via the registration page.
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setSettingsForm(f => ({ ...f, allowRegistration: !f.allowRegistration }))}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                      settingsForm.allowRegistration ? 'bg-moss-green' : 'bg-warm-gray/40'
-                    }`}
-                    role="switch"
-                    aria-labelledby="settings-allow-registration"
-                    aria-checked={settingsForm.allowRegistration}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                        settingsForm.allowRegistration ? 'translate-x-6' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
+                <SettingSwitch
+                  id="settings-allow-registration"
+                  label="Allow Public Registration"
+                  description="When enabled, anyone can create an account via the registration page."
+                  checked={settingsForm.allowRegistration}
+                  onChange={allowRegistration => setSettingsForm(f => ({ ...f, allowRegistration }))}
+                />
 
-                {/* Require Admin Approval */}
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p id="settings-require-approval" className="text-sm font-medium text-stone-gray">Require Admin Approval</p>
-                    <p className="text-xs text-warm-gray mt-0.5">
-                      New accounts must be approved by an admin before they can log in.
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setSettingsForm(f => ({ ...f, requireAdminApproval: !f.requireAdminApproval }))}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                      settingsForm.requireAdminApproval ? 'bg-moss-green' : 'bg-warm-gray/40'
-                    }`}
-                    role="switch"
-                    aria-labelledby="settings-require-approval"
-                    aria-checked={settingsForm.requireAdminApproval}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                        settingsForm.requireAdminApproval ? 'translate-x-6' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
+                <SettingSwitch
+                  id="settings-require-approval"
+                  label="Require Admin Approval"
+                  description="New accounts must be approved by an admin before they can log in."
+                  checked={settingsForm.requireAdminApproval}
+                  onChange={requireAdminApproval => setSettingsForm(f => ({ ...f, requireAdminApproval }))}
+                />
 
-                {/* Personal API keys */}
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-stone-gray">Allow API Keys</p>
-                    <p className="text-xs text-warm-gray mt-0.5">
-                      Admins, and users you give them to, can make keys for scripts and other tools. Off, as it starts, every key stops working.
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setSettingsForm(f => ({ ...f, apiKeysEnabled: !f.apiKeysEnabled }))}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                      settingsForm.apiKeysEnabled ? 'bg-moss-green' : 'bg-warm-gray/40'
-                    }`}
-                    role="switch"
-                    aria-checked={settingsForm.apiKeysEnabled}
-                    aria-label="Allow API keys"
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                        settingsForm.apiKeysEnabled ? 'translate-x-6' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
+                <SettingSwitch
+                  id="settings-allow-api-keys"
+                  label="Allow API Keys"
+                  description="Admins, and users you give them to, can make keys for scripts and other tools. Off, as it starts, every key stops working."
+                  checked={settingsForm.apiKeysEnabled}
+                  onChange={apiKeysEnabled => setSettingsForm(f => ({ ...f, apiKeysEnabled }))}
+                />
 
                 <div className="pt-2 border-t border-warm-gray/20 flex items-center gap-3">
                   {settingsError && (
@@ -2499,9 +2453,10 @@ export default function AdminPage() {
         {/* ===== BACKUPS TAB ===== */}
         {activeTab === 'backups' && (
           <div role="tabpanel" id="tabpanel-backups" aria-labelledby="tab-backups" className="max-w-3xl space-y-6">
-            <div className="flex items-center justify-between">
+            {/* Wraps on a phone as Users' row does. */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl font-semibold text-brand-ink">Instance Backups</h2>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   onClick={handleCreateBackup}
                   disabled={creatingBackup}
@@ -3228,6 +3183,25 @@ function GuideLink({ section, children }: { section: string; children: React.Rea
       {children}
       <span className="sr-only"> (opens in a new tab)</span>
     </a>
+  );
+}
+
+/** A setting on the Settings tab: its name and description, and its switch. */
+function SettingSwitch({ id, label, description, checked, onChange }: {
+  id: string;
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <p id={id} className="text-sm font-medium text-stone-gray">{label}</p>
+        <p className="text-xs text-warm-gray mt-0.5">{description}</p>
+      </div>
+      <Switch checked={checked} onChange={onChange} labelledBy={id} />
+    </div>
   );
 }
 

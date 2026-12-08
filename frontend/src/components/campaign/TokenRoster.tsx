@@ -28,6 +28,7 @@ import { TokenType } from '@/types';
 import { tokenCopyRequest, clampTokenPosition, copyController } from '@/utils/tokenCopy';
 import { apiErrorMessage } from '@/utils/errors';
 import RemoveTokenDialog from './RemoveTokenDialog';
+import { tokenHitPointWords } from '@/game-systems/hitPointWords';
 import { MAP_REFRESHED, placedDrawnOn, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
 
 // ============================================
@@ -240,6 +241,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
 
       <RemoveTokenDialog
         token={confirmingRemove ? token : null}
+        hitPoints={tokenHitPointWords(token, campaign?.gameSystem).text}
         onConfirm={handleDelete}
         onCancel={() => setConfirmingRemove(false)}
       />

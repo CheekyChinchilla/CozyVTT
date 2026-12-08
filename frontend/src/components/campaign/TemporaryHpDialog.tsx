@@ -17,6 +17,7 @@ import { ShieldPlus } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 import { grantTemporaryHitPoints, MAX_TEMPORARY_HIT_POINTS } from '@/utils/rules/hitPoints';
 import { hitPointRules } from '@/game-systems/hitPointRules';
+import type { HitPointWords } from '@/game-systems/hitPointWords';
 
 interface TemporaryHpDialogProps {
   /** Who gets them, as this viewer may name them. */
@@ -25,6 +26,12 @@ interface TemporaryHpDialogProps {
   current: number;
   /** The game system whose rule decides a second grant. */
   system: string | null | undefined;
+  /**
+   * What the hit points are called: the words of the menu that opened it
+   * (tokenHitPointWords for a token, characterHitPointWords for a
+   * character), so the window says what the menu said.
+   */
+  words: HitPointWords;
   /** Give them `temporary` temporary hit points in place of any they have. */
   onTake: (temporary: number) => void;
   onClose: () => void;
@@ -38,13 +45,15 @@ function grantedAmount(text: string): number | null {
   return amount >= 1 && amount <= MAX_TEMPORARY_HIT_POINTS ? amount : null;
 }
 
-export default function TemporaryHpDialog({ name, current, system, onTake, onClose }: TemporaryHpDialogProps) {
+export default function TemporaryHpDialog({ name, current, system, words: openedWith, onTake, onClose }: TemporaryHpDialogProps) {
   const [text, setText] = useState('');
   const [choice, setChoice] = useState<{ keep: number; take: number } | null>(null);
   const [noRule, setNoRule] = useState(false);
   const inputId = useId();
   const questionId = useId();
   const granted = grantedAmount(text);
+  // The word it opened with, though the package is updated while it is open.
+  const [words] = useState(openedWith);
 
   const take = (temporary: number) => {
     onTake(temporary);
@@ -62,11 +71,11 @@ export default function TemporaryHpDialog({ name, current, system, onTake, onClo
   };
 
   return (
-    <Modal open onClose={onClose} title="Temporary Hit Points" icon={ShieldPlus} size="sm">
+    <Modal open onClose={onClose} title={`Temporary ${words.title}`} icon={ShieldPlus} size="sm">
       {choice ? (
         <div className="space-y-4">
           <p id={questionId} className="text-sm text-stone-gray">
-            {name} already has {choice.keep} temporary hit points. Temporary hit points don't add together: keep the{' '}
+            {name} already has {choice.keep} temporary {words.text}. These don't add together: keep the{' '}
             {choice.keep} they have, or take the {choice.take} new ones.
           </p>
           <div className="flex items-center justify-end gap-3">
@@ -82,7 +91,7 @@ export default function TemporaryHpDialog({ name, current, system, onTake, onClo
         <form onSubmit={submit} className="space-y-4">
           <div>
             <label htmlFor={inputId} className="block text-xs font-medium text-stone-gray mb-1.5">
-              Temporary hit points for {name}
+              Temporary {words.text} for {name}
             </label>
             <input
               id={inputId}

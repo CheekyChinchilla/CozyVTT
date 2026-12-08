@@ -34,6 +34,8 @@ import { setTokenFlag } from '@/utils/tokenFlags';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
 import { assetNameFrom } from '@/utils/assetName';
 import { autoPlacement } from './map/viewCentre';
+import { creatureHitPointWords, tokenHitPointWords } from '@/game-systems/hitPointWords';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 
 // ============================================
 // Constants
@@ -60,6 +62,10 @@ interface TokenManagerProps {
 
 export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
   const { campaign, viewedMap } = useCampaign();
+  // A creature's hit points are called as the
+  // campaign's package calls a creature's, once the page holds its definition.
+  useInstalledSystems();
+  const hpWords = creatureHitPointWords(campaign?.gameSystem);
   // Manager lists tokens by name/flags — no need to re-render on moves.
   const tokens = useTokenListIgnoringMovement();
 
@@ -580,10 +586,10 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                 </div>
               </div>
 
-              {/* HP Max */}
+              {/* Hit points' maximum */}
               <div className="mb-3">
-                <label className="text-xs text-stone-gray font-medium block mb-1">
-                  HP Max <span className="font-normal opacity-60">(0 = no HP bar)</span>
+                <label className="text-xs text-stone-gray font-medium block mb-1 wrap-anywhere">
+                  {hpWords.short} Max <span className="font-normal opacity-60">(0 = no {hpWords.short} bar)</span>
                 </label>
                 <input
                   type="number"
@@ -600,7 +606,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                       onChange={(e) => setShowHpBar(e.target.checked)}
                       className="rounded-sm"
                     />
-                    <span className="text-xs text-stone-gray">Show HP bar to players</span>
+                    <span className="text-xs text-stone-gray wrap-anywhere">Show {hpWords.short} bar to players</span>
                   </label>
                 )}
               </div>
@@ -983,6 +989,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
     </SlideOver>
     <RemoveTokenDialog
       token={tokenToRemove}
+      hitPoints={tokenToRemove ? tokenHitPointWords(tokenToRemove, campaign?.gameSystem).text : undefined}
       onConfirm={() => tokenToRemove && handleDelete(tokenToRemove)}
       onCancel={() => setTokenToRemove(null)}
     />

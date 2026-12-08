@@ -10,6 +10,92 @@ Game systems and the game master's role are called by their current names throug
 
 ---
 
+## [1.8.1] - 2026-12-08
+
+### Upgrading from 1.8.0
+
+```bash
+git pull origin main
+docker compose up -d --build
+```
+
+There is no database change, no new required setting and no manual step. The backend and frontend containers are rebuilt and recreated, because both have changed; the database and the proxy keep running. Nothing existing is changed or removed.
+
+These commands build the images on your server, as before. Using the published images is optional: see **Added** below. There is one new optional setting, `COZYVTT_IMAGE_TAG`, which only matters with the published images; leave it out and nothing changes.
+
+This release changes the two `image:` lines of `docker-compose.yml`. If you have edited that file yourself, `git pull` stops and names it. Set your changes aside, update, and put them back:
+
+```bash
+git stash
+git pull origin main
+git stash pop
+docker compose up -d --build
+```
+
+If `git stash pop` reports a conflict, [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml) explains how to settle it. An install that keeps its changes in `docker-compose.override.yml` and has left `docker-compose.yml` alone needs none of this.
+
+To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No backup needs restoring. To upgrade again later, run `git checkout main` before `git pull origin main`.
+
+#### What you will notice
+
+- **Docker lists the two images under new names.** `docker images` shows `ghcr.io/cheekychinchilla/cozyvtt-backend` and `cozyvtt-frontend`, each tagged with the version, whether you built them or pulled them. The images under the old names, `cozyvtt-backend:latest` and `cozyvtt-frontend:latest`, are no longer used; `docker image rm cozyvtt-backend:latest cozyvtt-frontend:latest` frees their space.
+
+- **The table calls hit points by an installed game system's own word.** Where it gives one, such as Vigor, every place at the table that said HP uses it, **Temporary Vigor...** among them.
+
+- **Profile may show a sentence in place of Change Email.** While accounts are linked to an identity provider by email, it says that only an administrator can change your address.
+
+- **The page behind an open window stays still.** Scrolling beside a window or a character sheet no longer moves the page underneath.
+
+- **The API key buttons in Profile and the Admin Panel are bigger on a touch screen.** They are 44 pixels across, as the rest of the page is.
+
+- **A 5E sheet saved before exhaustion had levels may show an Exhausted box.** It is under **Conditions** on the Combat tab of the editor, for you to untick.
+
+### Added
+
+- **Published images, so a server can skip the build.** ([#124](https://github.com/CheekyChinchilla/CozyVTT/issues/124)) Each release's backend and frontend images are published at `ghcr.io/cheekychinchilla`, for 64-bit Intel and AMD servers. `docker compose pull` and `docker compose up -d` run them in place of building; `docker compose up -d --build` builds as before, and is still the way on ARM. You still need the cloned folder and `git pull`. See [Running the published images](docs/DEPLOYMENT.md#running-the-published-images).
+
+### Changed
+
+- **Changes for scripts and integrations.** See [API changes in 1.8.1](docs/api-changes/1.8.1.md).
+
+- **A restore's preview lists everything the restore gives back.** The preview of **Restore version** and a number, such as **Restore version 1.0.0**, missed a choice, column, table row or wider range of numbers the earlier version had, into which kept values return. **Update**'s preview lists them too. See [Game systems (admins)](docs/USER_GUIDE.md#game-systems-admins).
+
+- **The table calls an installed game system's hit points by its own word.** The roster, tokens, the initiative order and the GM's token tools, templates included, said HP for every game system. See [An installed game system's parts for the GM](docs/GM_GUIDE.md#an-installed-game-systems-parts-for-the-gm).
+
+- **Eight of the libraries the backend and the app are built on are updated to recent releases within the versions they already used.** Nothing looks or works differently.
+
+### Fixed
+
+- **Every switch keeps one size, and a screen reader reads its name and state.** **Allow API Keys** in the Admin Panel narrowed when its description wrapped, and the Atmosphere panel's **Loop track** was read as an unnamed button.
+
+- **The API key buttons in Profile and the Admin Panel are big enough for a finger.** **Edit**, **Regenerate** and **Revoke** in Profile, **Copy** beside a new key, and **Revoke** in **API keys on this instance** are 44 pixels across on a touch screen; they were 28 or smaller. See [API keys](docs/USER_GUIDE.md#api-keys).
+
+- **A screen reader says whether an entry in a list on a Flexible sheet is ticked.** Each tick is read as a checkbox with the entry's words, ticked or not; it was a picture with no words. Lists on sheets from a game system package read the same way.
+
+- **The page behind an open window stays still.** Scrolling over the dimmed area beside a window, or beside a character sheet, moved the page underneath. The page now keeps its place until the last open window closes.
+
+- **The old Exhausted condition can be cleared in the 5E editor.** A sheet saved before exhaustion had levels can hold it, and the editor had no box for it. On such a sheet the Combat tab now shows an **Exhausted** box under **Conditions** to untick. See [Rolling Your Own Initiative](docs/PLAYER_GUIDE.md#rolling-your-own-initiative).
+
+- **Profile says when only an administrator can change your email address.** While accounts are linked to an identity provider by email, **Change Email** opened its form and refused the change only once it was filled in. The page now shows the reason in place of the button. See [Changing Your Email Address](docs/USER_GUIDE.md#changing-your-email-address).
+
+- **The steps for going back to 1.7 check out `v1.7.1`.** 1.7.1 is 1.7.0 with a backend image that builds on the current base image, and it is the version to go back to from 1.8. See [Going back to the version you came from](docs/DEPLOYMENT.md#going-back-to-the-version-you-came-from).
+
+- **When the identity provider does not confirm it was someone, the backend log says why.** Someone told "Your sign-in provider did not confirm it was you" left no line in the log; now one names their account and which check failed. See [When a sign-in fails](docs/OPENID_CONNECT.md#when-a-sign-in-fails).
+
+- **A Horror d100 creature's skill can't be added twice in different capitals.** Adding "spot" to a creature that had "Spot" made a second skill, and a second roll. Now the skill is not added again, whatever its capitals or the spaces around it, and a line under the box says it is already listed.
+
+- **The GM's condition box says when a token already has what you typed.** Typing a condition the token carries and pressing Enter emptied the box, added nothing and gave no reason. Now a line under the box says, for example, "Hexed is already on this token."
+
+- **New characters on an installed game system start with the GM's number fields at their defaults.** A player's character, or one from a template, left them empty. They start so again when the character joins another campaign. See [An installed game system's parts for the GM](docs/GM_GUIDE.md#an-installed-game-systems-parts-for-the-gm).
+
+- **The Admin Panel's Users tab fits a phone's screen.** Its **Invite User**, **Create User** and **Refresh** buttons made the page wider than a phone, so it scrolled sideways and the **Create User** window ran off the right edge. They now wrap below the heading, as the **Backups** tab's and the Character Templates page's buttons do.
+
+- **The buttons in a row of the Users tab are big enough for a finger.** The role, **Global Assets**, **Templates** and **API Keys** badges and the row's action buttons are 44 pixels across on a touch screen; the badges were about 20 tall.
+
+- **After a restore, the Game systems tab names the version installed.** Above "Game system restored" it still said which version restoring would put back, the one just installed, beside a button now offering the other. Now that sentence shows only with the preview, and the result names the version, such as "Version 1.0.0 is installed now." See [Game systems (admins)](docs/USER_GUIDE.md#game-systems-admins).
+
+- **The roster shows a character's name beside an installed game system's badge.** A longer badge cut the name to its first letter. The name now keeps its room and a long badge is cut short; a name or badge that is cut shows in full when you point at it.
+
 ## [1.8.0] - 2026-12-06
 
 ### Upgrading from 1.7.0
@@ -166,6 +252,24 @@ An install without Docker upgrades with the commands in [Without Docker](docs/DE
 - **A security advisory against the library behind the live connections is cleared, in the backend and the frontend.** The update changes nothing in how the app behaves.
 
 - **A security advisory against a library the backend's database migration tool uses is cleared.** The update changes nothing in how the app behaves.
+
+## [1.7.1] - 2026-12-07
+
+### Upgrading from 1.7.0
+
+1.7.1 is 1.7.0 with a backend image that builds on the current base image. Nothing else differs: there is no database change and no new setting, and nothing existing is changed or removed. It is the version to check out when going back to 1.7 from a later release: follow that release's steps for going back, with `v1.7.1` wherever they name `v1.7.0`.
+
+```bash
+git fetch --tags origin
+git checkout v1.7.1
+docker compose up -d --build
+```
+
+The backend and frontend containers are rebuilt and recreated. `docker compose ps` should show the backend as `healthy` within a minute or two.
+
+### Fixed
+
+- **The backend image builds on the current base image.** It installs the PostgreSQL 17 client, which every recent release of the base image packages. Backups made by 1.7.0 restore as before.
 
 ## [1.7.0] - 2026-11-12
 

@@ -429,6 +429,7 @@ describe('POST /api/admin/game-systems/preview', () => {
         added: [{ id: 'oaths', type: 'list', label: 'Oaths', section: null }],
         removed: [{ id: 'motto', type: 'text', label: 'Motto', section: 'Identity', stored: true }],
         changed: [],
+        widened: [],
         gmOnlyChanged: [],
         creatures: { added: [], removed: [], changed: [] },
       },
@@ -590,7 +591,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
     expect(res.body).toEqual({
       message: 'Game system updated',
       system: expect.objectContaining({ id, version: '1.1.0', name: 'Brine and Bellows, second printing' }),
-      changes: { added: [{ id: 'oaths', type: 'list', label: 'Oaths', section: null }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
+      changes: { added: [{ id: 'oaths', type: 'list', label: 'Oaths', section: null }], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } },
       characters: 0,
       characterTemplates: 0,
       creatures: null,
@@ -624,7 +625,17 @@ describe('PUT /api/admin/game-systems/:id', () => {
     }));
 
     expect(res.status).toBe(200);
-    expect(res.body.changes).toEqual({ added: [{ id: 'berth', type: 'text', label: 'Berth', section: 'Identity' }], removed: [], changed: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } });
+    expect(res.body.changes).toEqual({
+      added: [{ id: 'berth', type: 'text', label: 'Berth', section: 'Identity' }],
+      removed: [],
+      changed: [],
+      widened: [
+        { id: 'calling', type: 'select', label: 'Calling', section: 'Identity', widenings: [{ kind: 'optionsAdded', options: [{ id: 'cooper', label: 'Cooper' }] }] },
+        { id: 'luck', type: 'number', label: 'Luck', section: 'Wear', widenings: [{ kind: 'bounds', min: 0, max: 200, integer: true }] },
+      ],
+      gmOnlyChanged: [],
+      creatures: { added: [], removed: [], changed: [] },
+    });
     expect(res.body).toMatchObject({ characters: 1, characterTemplates: 1 });
     expect((await stored(id))?.previousDefinition).toEqual(before?.definition);
     expect((await prisma.character.findUnique({ where: { id: character.id } }))?.data).toEqual(sheet);
@@ -661,7 +672,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
       expect(res.body).toEqual({
         message: 'Game system updated',
         system: expect.objectContaining({ id, version: '1.1.0' }),
-        changes: { added: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] }, ...changes },
+        changes: { added: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] }, ...changes },
         characters: 1,
         characterTemplates: 0,
         creatures: null,
@@ -763,7 +774,7 @@ describe('PUT /api/admin/game-systems/:id', () => {
       expect(res.body).toEqual({
         message: 'Game system updated',
         system: expect.objectContaining({ id, version: '1.1.0' }),
-        changes: { added: [], removed: [], changed: [], gmOnlyChanged: [], creatures: narrowedReport },
+        changes: { added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: narrowedReport },
         characters: 0,
         characterTemplates: 0,
         creatures: 1,
@@ -1246,30 +1257,44 @@ describe('what stands in front of the routes', () => {
       const login = await request(server).post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD });
       const cookie = String((login.headers['set-cookie'] as unknown as string[])[0]).split(';')[0];
       const preview = () => request(server).post(`${ROOT}/preview`).set('Cookie', cookie).attach('file', fileOf(newId()), 'package.json');
-      /** Asks until the answer is `status`, for two seconds at most. */
-      const until = async (status: number): Promise<request.Response> => {
+      /** Asks until the answer is `status`, for ten seconds at most. */
+      const until = async (status: number, between: () => Promise<void> = async () => {}): Promise<request.Response> => {
         for (let tries = 0; ; tries++) {
           const res = await preview();
-          if (res.status === status || tries >= 40) return res;
+          if (res.status === status || tries >= 200) return res;
+          await between();
           await new Promise((resolve) => { setTimeout(resolve, 50); });
         }
       };
+      /** Opens an upload that says it is long and sends only its beginning. `answered` turns true once the server answers it. */
+      const stall = async (): Promise<{ upload: net.Socket; answered: boolean }> => {
+        const upload = net.connect(port, '127.0.0.1');
+        socket = upload;
+        const state = { upload, answered: false };
+        upload.on('data', () => { state.answered = true; });
+        await new Promise<void>((resolve) => { upload.once('connect', resolve); });
+        upload.write([
+          `POST ${ROOT}/preview HTTP/1.1`, 'Host: 127.0.0.1', `Cookie: ${cookie}`, 'Content-Type: multipart/form-data; boundary=cut', 'Content-Length: 100000', '',
+          '--cut', 'Content-Disposition: form-data; name="file"; filename="package.json"', 'Content-Type: application/json', '', '{',
+        ].join('\r\n'));
+        return state;
+      };
 
-      const stalled = net.connect(port, '127.0.0.1');
-      socket = stalled;
-      await new Promise<void>((resolve) => { stalled.once('connect', resolve); });
-      stalled.write([
-        `POST ${ROOT}/preview HTTP/1.1`, 'Host: 127.0.0.1', `Cookie: ${cookie}`, 'Content-Type: multipart/form-data; boundary=cut', 'Content-Length: 100000', '',
-        '--cut', 'Content-Disposition: form-data; name="file"; filename="package.json"', 'Content-Type: application/json', '', '{',
-      ].join('\r\n'));
-
-      const second = await until(429);
+      // The stalled upload and the first question after it reach the server together, and either can
+      // be the one being read. Where the question was, the upload has been answered 429 and holds
+      // nothing, so another is opened.
+      let stalled = await stall();
+      const second = await until(429, async () => {
+        if (!stalled.answered) return;
+        stalled.upload.destroy();
+        stalled = await stall();
+      });
       expect(second.status).toBe(429);
       expect(second.body).toEqual({ error: 'Too Many Requests', message: 'Another game system package of yours is still being read. Try again when it has finished.' });
       // Another administrator is not held back by it.
       expect((await send(admin, 'post', `${ROOT}/preview`, fileOf(newId()))).status).toBe(200);
 
-      stalled.destroy();
+      stalled.upload.destroy();
       // The first has ended, so the next is read.
       expect((await until(200)).status).toBe(200);
     } finally {

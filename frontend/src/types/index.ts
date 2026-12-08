@@ -319,6 +319,13 @@ export interface User {
    */
   apiKeysAllowed?: boolean;
   /**
+   * Whether this person may change their own email address: false while
+   * accounts are linked to the sign-in provider by email and they are not an
+   * administrator. Sent with the signed-in user only, and left out when the
+   * server could not read its sign-in settings.
+   */
+  emailChangeAllowed?: boolean;
+  /**
    * False when the sign-in provider alone signs this account in. Sent with the
    * signed-in user, and with each user of the Admin Panel's list.
    */

@@ -221,12 +221,13 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                   <span>Created {formatDate(key.createdAt)}</span>
                 </p>
               </div>
+              {/* 44 px on a touch screen, as the level choices in the editor are; a mouse keeps them small. */}
               <div className="flex items-center gap-1">
                 {canMake && (
                   <button
                     type="button"
                     onClick={() => openEditor({ mode: 'edit', key })}
-                    className="p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors"
+                    className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors"
                     aria-label={`Edit ${key.name}`}
                     title="Edit"
                   >
@@ -238,7 +239,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                     type="button"
                     onClick={() => setConfirming({ action: 'regenerate', key })}
                     disabled={key.expired}
-                    className="p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                    className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
                     aria-label={`Regenerate ${key.name}`}
                     title={key.expired ? 'Expired: give it a new expiry first' : 'Regenerate'}
                   >
@@ -248,7 +249,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                 <button
                   type="button"
                   onClick={() => setConfirming({ action: 'revoke', key })}
-                  className="p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors"
+                  className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors"
                   aria-label={`Revoke ${key.name}`}
                   title="Revoke"
                 >

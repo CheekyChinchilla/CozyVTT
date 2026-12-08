@@ -285,7 +285,8 @@ describe('POST /api/admin/backups/restore', () => {
     const res = await restore(admin, zip);
 
     expect(res.status).toBe(200);
-    expect(res.body.message).toMatch(/log in again/);
+    expect(res.body.message).toMatch(/^Restore complete\. .* Your session has ended\. Refresh the page and sign in again\.$/);
+    expect(res.body.message).not.toMatch(/[–—]/);
 
     expect(calls.map((c) => c.cmd)).toEqual(['pg_dump', 'psql', MIGRATE]);
     const [, psql, migrate] = calls;

@@ -10,11 +10,17 @@
  * The lines for the parts of a creature say the same, for creatures: what
  * does not fit is written into their notes.
  *
+ * A part that takes more than it did (a choice, a column or a row given,
+ * a range made wider) gets a line on the sheets alone: a value kept under
+ * Values no longer on the sheet that fits it again comes back. A creature's
+ * values never come back from its notes, so the server names none for it.
+ *
  * Every label is the package's own text, shown as text.
  */
 
 import type {
-  CreaturePartsReport, PackageChangeReport, PackageNamed, PackagePartChanged, PackagePartRef, PackagePartType, StoredShapeChange,
+  CreaturePartsReport, PackageChangeReport, PackageNamed, PackagePartChanged, PackagePartRef, PackagePartType, PackagePartWidened,
+  StoredShapeChange, StoredShapeWidening,
 } from '@/types/adminGameSystems';
 import { joinAnd } from './wording';
 
@@ -153,25 +159,73 @@ export function describeChange(change: StoredShapeChange, name: string, target: 
   }
 }
 
+/** What a line for a part that takes more ends with: values kept for it come back. */
+const COME_BACK = 'values kept in Values no longer on the sheet that fit come back';
+
+/** The line for one way a part takes more than it did. `name` is the part as the lines show it. */
+export function describeWidening(widening: StoredShapeWidening, name: string): string {
+  const columnOf = (column: PackageNamed) => `the column ${column.label} of ${name}`;
+  const startingWith = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+  const counted = (labels: string[], singular: string, plural: string) => `${labels.length === 1 ? singular : plural} ${joinAnd(labels)}`;
+  switch (widening.kind) {
+    case 'bounds': {
+      const subject = widening.column === undefined ? name : columnOf(widening.column);
+      return `${startingWith(subject)} now takes ${numbersTaken(widening)}; ${COME_BACK}.`;
+    }
+    case 'optionsAdded': {
+      const labels = widening.options.map((option) => option.label);
+      const into = widening.column === undefined ? name : columnOf(widening.column);
+      return `${counted(labels, 'The choice', 'The choices')} ${labels.length === 1 ? 'is' : 'are'} added to ${into}; ${COME_BACK}.`;
+    }
+    case 'columnsAdded': {
+      const labels = widening.columns.map((column) => column.label);
+      return `${counted(labels, 'The column', 'The columns')} now ${labels.length === 1 ? 'holds' : 'hold'} values in ${name}; ${COME_BACK}.`;
+    }
+    case 'rowsAdded': {
+      const labels = widening.rows.map((row) => row.label);
+      return `${counted(labels, 'The row', 'The rows')} ${labels.length === 1 ? 'is' : 'are'} added to ${name}; ${COME_BACK}.`;
+    }
+    case 'checkableAdded':
+      return `The entries of ${name} can now be ticked; ${COME_BACK}.`;
+    case 'nameFieldLeft':
+      return `${name} no longer holds the character's name; ${COME_BACK}.`;
+    case 'belowZero':
+      // A current value that left for being below zero stays where it is: the counter holds 0 in its place.
+      return `${name} can now go below 0.`;
+    default: {
+      // A kind added to StoredShapeWidening fails to compile here until it is described.
+      const undescribed: never = widening;
+      return undescribed;
+    }
+  }
+}
+
 const partsCount = (parts: CreaturePartsReport) => parts.added.length + parts.removed.length + parts.changed.length;
 
 /** Whether the report names nothing. */
 export function reportsNothing(report: PackageChangeReport): boolean {
-  return partsCount(report) + report.gmOnlyChanged.length + partsCount(report.creatures) === 0;
+  return partsCount(report) + report.widened.length + report.gmOnlyChanged.length + partsCount(report.creatures) === 0;
 }
 
 type GmOnlyChanged = PackageChangeReport['gmOnlyChanged'];
 
 /** Each part's name as the lines show it: its label, and the group it is in where another part named has the same label. */
-function nameFor(parts: CreaturePartsReport, gmOnly: GmOnlyChanged): (part: { label: string; section: string | null }) => string {
+function nameFor(parts: CreaturePartsReport, widened: PackagePartWidened[], gmOnly: GmOnlyChanged): (part: { label: string; section: string | null }) => string {
   const seen = new Map<string, number>();
-  for (const { label } of [...parts.added, ...parts.removed, ...parts.changed, ...gmOnly]) seen.set(label, (seen.get(label) ?? 0) + 1);
+  const others = [...parts.added, ...parts.removed, ...parts.changed, ...gmOnly];
+  // A part that takes more and is named already counts once.
+  const listed = new Set(others.map((part) => part.id));
+  for (const { label } of [...others, ...widened.filter((part) => !listed.has(part.id))]) seen.set(label, (seen.get(label) ?? 0) + 1);
   return ({ label, section }) => ((seen.get(label) ?? 0) > 1 && section !== null ? `${label} (in ${section})` : label);
 }
 
-/** The lines for the parts of a sheet or of a creature: what is taken away or changed first, as that is where values move; then what is added. */
-function describeParts(parts: CreaturePartsReport, gmOnly: GmOnlyChanged, target: Target): string[] {
-  const name = nameFor(parts, gmOnly);
+/**
+ * The lines for the parts of a sheet or of a creature: what is taken away or
+ * changed first, as that is where values move; then what takes more, where
+ * values come back; then what is added.
+ */
+function describeParts(parts: CreaturePartsReport, widened: PackagePartWidened[], gmOnly: GmOnlyChanged, target: Target): string[] {
+  const name = nameFor(parts, widened, gmOnly);
   const removed = parts.removed.map((part) => (part.stored
     ? `${name(part)} is removed; what ${target.holders} hold there ${target.goes}.`
     : `${name(part)} is removed. It was worked out, so nothing is stored for it.`));
@@ -179,15 +233,16 @@ function describeParts(parts: CreaturePartsReport, gmOnly: GmOnlyChanged, target
   const flipped = gmOnly.map((part) => (part.gmOnly
     ? `${name(part)} is now for the GM alone; players no longer see it.`
     : `${name(part)} is now shown to players. What the GM wrote there moves to the GM's Values no longer on the sheet; the field starts empty.`));
+  const wider = widened.flatMap((part) => part.widenings.map((each) => describeWidening(each, name(part))));
   const added = parts.added.map((part: PackagePartRef) => `${name(part)} is added, as ${TYPE_WORDS[part.type]}.`);
-  return [...removed, ...changed, ...flipped, ...added];
+  return [...removed, ...changed, ...flipped, ...wider, ...added];
 }
 
 /** The lines for the sheets, and for the creatures. */
 export function describeReport(report: PackageChangeReport): { sheets: string[]; creatures: string[] } {
   return {
-    sheets: describeParts(report, report.gmOnlyChanged, SHEETS),
-    creatures: describeParts(report.creatures, [], CREATURES),
+    sheets: describeParts(report, report.widened, report.gmOnlyChanged, SHEETS),
+    creatures: describeParts(report.creatures, [], [], CREATURES),
   };
 }
 

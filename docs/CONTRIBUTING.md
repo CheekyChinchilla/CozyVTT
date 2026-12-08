@@ -33,6 +33,8 @@ If you're a developer who wants to help build the official version of CozyVTT, I
 
 Since CozyVTT is licensed under the **AGPLv3**, you are always free — and encouraged — to fork the repository, experiment with your own ideas, and host your own modified versions for your friends and community.
 
+The images at `ghcr.io/cheekychinchilla` are published from this repository alone, by its maintainer, when a release is tagged. A fork builds its own images, with `docker compose up -d --build`, and publishes them under its own name if it publishes any.
+
 ---
 
 ## Development Standards

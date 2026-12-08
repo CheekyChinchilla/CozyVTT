@@ -112,6 +112,8 @@ describe('ApiKeysSection', () => {
 
     const reveal = await screen.findByRole('dialog', { name: 'Your API key' });
     expect(within(reveal).getByLabelText('API key')).toHaveValue('cozy_new0000secret');
+    // 44 px on a touch screen, as the rest of the page is.
+    expect(within(reveal).getByRole('button', { name: 'Copy' }).className.split(/\s+/)).toContain('touch-target');
     fireEvent.click(within(reveal).getByRole('button', { name: 'Copy' }));
     expect(await within(reveal).findByText('Copied!')).toBeInTheDocument();
     expect(copyText).toHaveBeenCalledWith('cozy_new0000secret');
@@ -190,6 +192,17 @@ describe('ApiKeysSection', () => {
       // touch-target is 44 by 44 where the pointer is coarse, and nothing with a mouse (index.css).
       expect(classes).toContain('touch-target');
       expect(classes).toContain('py-1');
+    }
+  });
+
+  // They were 28 px on a phone, where the rest of the page keeps to 44.
+  it('makes Edit, Regenerate and Revoke on a key\'s row 44 px on a touch screen, with the icon centred', async () => {
+    render(<ApiKeysSection />);
+    const list = await screen.findByRole('list', { name: 'Your API keys' });
+    for (const name of ['Edit Party dashboard', 'Regenerate Party dashboard', 'Revoke Party dashboard']) {
+      const classes = within(list).getByRole('button', { name }).className.split(/\s+/);
+      expect(classes).toContain('touch-target');
+      expect(classes).toEqual(expect.arrayContaining(['inline-flex', 'items-center', 'justify-center']));
     }
   });
 

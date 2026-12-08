@@ -488,7 +488,7 @@ The optional `table` key tells CozyVTT what the game table needs to know about a
 
 | Key | What it holds |
 |---|---|
-| `hitPoints` | The id of the `resource` that is the character's hit points, whatever your game calls them. |
+| `hitPoints` | The id of the `resource` that is the character's hit points, whatever your game calls them. The table names them by the resource's label: on the roster's buttons, the token's card, the initiative order and **Temporary HP...**, which becomes **Temporary** and the label. Without `hitPoints` they are HP there. |
 | `initiative` | How turn order is settled: `{ "kind": "roll", "expression": "1d10 + {knack_tens}" }` for a roll, written as the `dice` of a [roll](#rolls); `{ "kind": "field", "field": "speed" }` for the value of a `number` or `computed` field, which settles a character's turn only when it is a whole number; `{ "kind": "none" }` when the package gives no initiative rule, and the tracker rolls a plain d20. In the roll, each placeholder's number is rounded down, and a placeholder with no number on a character's sheet makes the character roll a plain d20. |
 | `conditions` | The game's conditions: a list of up to 100 objects, each with a `name` (up to 60 characters) and an `abbreviation` (up to 4 characters). No two names are the same, whatever their letter case, spaces at either end or kind of apostrophe (' or ’). At the table, the GM's token editor offers the names in a campaign of your game, and a token's badge shows the abbreviation, so keep it short enough to read at a glance. A condition is only a name: CozyVTT applies no rule for it, and the GM can still type any condition the list leaves out, which shows by its first two letters. |
 
@@ -519,7 +519,7 @@ A preset is a starting sheet a new character can begin from. `presets` is a list
 | `description` | | A line about it. Up to 1,000 characters. |
 | `data` | required | An object with the values the sheet starts with; see below. `{}` gives no values. |
 
-A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset's `data`, so a preset only has to hold what differs. A package with no preset named `blank` still has a blank starting sheet: one that holds the defaults and nothing else, so every resource on it starts as its `starts` says, full or empty.
+A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset's `data`, so a preset only has to hold what differs. A package with no preset named `blank` still has a blank starting sheet: one that holds the defaults and nothing else, so every resource on it starts as its `starts` says, full or empty. A `number` field marked `gmOnly` starts at its `default` on every new character, whoever makes it and from whatever starting sheet or template, and again when the character joins another campaign, since the last GM's value is cleared then; only the GM is sent it.
 
 ### What a preset's `data` holds
 
@@ -576,7 +576,7 @@ The optional `creatures` key describes the creatures of your game: what a creatu
 | Key | | What it holds |
 |---|---|---|
 | `sections` | required | The creature's sections, 1 to 20 of them, shown in the order the file lists them. Each is a `group` or a `table`, written as on the sheet. |
-| `hitPoints` | | An object with `label`, what your game calls a creature's hit points (up to 200 characters), and `max`: a whole number from 1 to 99,999, or `{ "formula": "..." }` over the creature's parts. Without `label` they are called hit points; without `max` the GM types the maximum. |
+| `hitPoints` | | An object with `label`, what your game calls a creature's hit points (up to 200 characters), and `max`: a whole number from 1 to 99,999, or `{ "formula": "..." }` over the creature's parts. Without `label` they are called hit points, and HP at the table; with it, the token's card, **Edit Token**, the initiative order, the **Token Manager** and **Token Templates** use it too, for every creature on the table of a campaign that uses your game system. Without `max` the GM types the maximum. |
 | `initiative` | | How a creature's turn order is settled, written as `table.initiative` is (see [What the table needs](#what-the-table-needs-table)), over the creature's parts. |
 | `texts` | | The lists of names and descriptions your creatures use, up to 5: each an object with `list`, one of `traits`, `actions`, `bonusActions`, `reactions` or `legendaryActions`, and `title`, the heading the list is shown under (up to 200 characters). Each list is named once. Left out, a creature uses none of them. |
 
@@ -933,7 +933,7 @@ The `Examples/` folder of the CozyVTT download holds three files for Brine & Bel
 
 1. In the Admin Panel's **Game Systems** tab, import the first file (see [Game systems](USER_GUIDE.md#game-systems-admins)). Brine & Bellows joins the list.
 2. On the **Characters** page, click **Import** and choose the character file. The character appears on Brine & Bellows.
-3. Back in the **Game Systems** tab, click **Update** on Brine & Bellows, choose the 1.1.0 file and click **Preview**. The preview lists what moves: Luck is taken away, Motto becomes a long text, a Calling and a Knack the character holds no longer fit, the Swim row and the Edge column are taken away, the GM's notes open to everyone, and Home harbour is added. Creatures lose Nerve and take a lower Grit. The file also adds the Sail row to Trades and the Fouled condition; the preview leaves those out, since they change nothing a sheet stores.
+3. Back in the **Game Systems** tab, click **Update** on Brine & Bellows, choose the 1.1.0 file and click **Preview**. The preview lists what moves: Luck is taken away, Motto becomes a long text, a Calling and a Knack the character holds no longer fit, the Swim row and the Edge column are taken away, the GM's notes open to everyone, and Home harbour is added. It also lists the Sail row added to Trades, since a value kept for that row in Values no longer on the sheet would come back. Creatures lose Nerve and take a lower Grit. The file also adds the Fouled condition; the preview leaves that out, since it changes nothing a sheet stores.
 4. Make a backup first, as the preview asks, then click **Update**. The values the character holds in the parts that went appear under **Values no longer on the sheet**.
 
 To go back to where you started, click **Restore version 1.0.0** on the package's row, or remove the package.

@@ -11,19 +11,21 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TemporaryHpDialog from '../TemporaryHpDialog';
+import { characterHitPointWords, HIT_POINT_WORDS, type HitPointWords } from '@/game-systems/hitPointWords';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 
-function open(current: number, system: string | null = 'FIFTH_EDITION') {
+function open(current: number, system: string | null = 'FIFTH_EDITION', words: HitPointWords = characterHitPointWords(system)) {
   const onTake = vi.fn();
   const onClose = vi.fn();
-  render(<TemporaryHpDialog name="Corvel" current={current} system={system} onTake={onTake} onClose={onClose} />);
+  render(<TemporaryHpDialog name="Corvel" current={current} system={system} words={words} onTake={onTake} onClose={onClose} />);
   return { onTake, onClose };
 }
 
-const box = () => screen.getByLabelText('Temporary hit points for Corvel');
-const grant = (value: string) => {
-  fireEvent.change(box(), { target: { value } });
+/** The box, named by the system's word for hit points. */
+const box = (word = 'hit points') => screen.getByLabelText(`Temporary ${word} for Corvel`);
+const grant = (value: string, word?: string) => {
+  fireEvent.change(box(word), { target: { value } });
   fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
 };
 
@@ -97,13 +99,25 @@ describe('on a touch screen and from the keyboard', () => {
 describe("on an installed package's character", () => {
   afterEach(() => clearInstalledSystems());
 
+  it("says an installed game system's own word for hit points once the page holds its definition", () => {
+    const definition = examplePackage();
+    definition.sheet.sections[3] = { id: 'stamina', type: 'resource', title: 'Vigor', max: 12, temporary: true };
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    open(4, EXAMPLE_ID);
+    expect(screen.getByRole('heading', { name: 'Temporary Vigor' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Temporary Vigor for Corvel'), { target: { value: '6' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
+    expect(screen.getByText(/Corvel already has 4 temporary Vigor\. These don't add together/)).toBeInTheDocument();
+  });
+
   it('offers Keep N and Take M where its hit points have temporary points', () => {
     const definition = examplePackage();
     definition.sheet.sections[3] = { id: 'stamina', type: 'resource', title: 'Stamina', temporary: true };
     holdListedSystems([exampleRow()]);
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
     const { onTake } = open(10, EXAMPLE_ID);
-    grant('12');
+    grant('12', 'Stamina');
     expect(screen.getByRole('button', { name: 'Keep 10' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Take 12' }));
     expect(onTake).toHaveBeenCalledWith(12);
@@ -118,7 +132,8 @@ describe("on an installed package's character", () => {
     // An update names a new checksum, which drops the definition held for the old one.
     const updated = 'b'.repeat(64);
     holdListedSystems([exampleRow({ checksum: updated })]);
-    grant('5');
+    // The dialog keeps the word it opened with.
+    grant('5', 'Stamina');
     expect(screen.getByRole('alert')).toHaveTextContent('This game system was just updated. Try again in a moment.');
     expect(onTake).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
@@ -126,5 +141,28 @@ describe("on an installed package's character", () => {
     holdDefinition(EXAMPLE_ID, updated, definition);
     fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
     expect(onTake).toHaveBeenCalledWith(5);
+  });
+});
+
+describe("on a package's creature", () => {
+  afterEach(() => clearInstalledSystems());
+
+  it('says the word it is given, which is the menu that opened it, though the campaign\'s characters say another', () => {
+    const definition = examplePackage();
+    definition.sheet.sections[3] = { id: 'stamina', type: 'resource', title: 'Vigor', max: 12, temporary: true };
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    open(0, EXAMPLE_ID, { short: 'Heart', title: 'Heart', text: 'Heart' });
+    expect(screen.getByRole('heading', { name: 'Temporary Heart' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Temporary Heart for Corvel')).toBeInTheDocument();
+  });
+
+  it("says HP's words for a creature whose hit points are a built-in system's in a package's campaign", () => {
+    const definition = examplePackage();
+    definition.sheet.sections[3] = { id: 'stamina', type: 'resource', title: 'Vigor', max: 12, temporary: true };
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    open(0, EXAMPLE_ID, HIT_POINT_WORDS);
+    expect(screen.getByRole('heading', { name: 'Temporary Hit Points' })).toBeInTheDocument();
   });
 });

@@ -5,6 +5,8 @@
  *
  * Each permission badge in a row is named for its account and says whether
  * it is on, so a screen reader tells one row's badge from another's.
+ *
+ * Every button in a row is big enough for a finger on a touch screen.
  */
 import { it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
@@ -64,4 +66,22 @@ it('names each permission badge for its account, and says whether it is on', asy
   expect(await screen.findByRole('button', { name: 'Global Assets, Sam Invited' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: 'Templates, Sam Invited' })).toHaveAttribute('aria-pressed', 'false');
   expect(screen.getByRole('button', { name: 'API Keys, Sam Invited' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('makes every button in a row big enough for a finger', async () => {
+  adminService.getUsers.mockResolvedValue([
+    { ...never('u-2', 'Sam Invited', true), mfaEnabled: true, signInLockedUntil: '2026-01-02T00:00:00.000Z' },
+  ]);
+  render(
+    <MemoryRouter>
+      <AdminPage />
+    </MemoryRouter>
+  );
+  await userEvent.click(screen.getByRole('tab', { name: 'Users' }));
+  const row = (await screen.findByText('Sam Invited')).closest('tr')!;
+  const buttons = within(row).getAllByRole('button');
+  expect(buttons).toHaveLength(10);
+  for (const button of buttons) expect(button, button.textContent ?? '').toHaveClass('touch-target');
+  // Four badges at that size, one under another, would make a row five times as tall: they keep one line.
+  expect(within(row).getByRole('button', { name: 'Global Assets, Sam Invited' }).parentElement).toHaveClass('pointer-coarse:flex-nowrap');
 });

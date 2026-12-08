@@ -130,6 +130,26 @@ it('takes the listed spelling of a listed condition, and adds nothing twice', as
   expect(updateToken).not.toHaveBeenCalled();
 });
 
+it('says a typed condition is already on the token, in the spelling it carries, and offers no Add', async () => {
+  campaign.gameSystem = 'FIFTH_EDITION';
+  open({ ...cultist, conditions: ['Prone', 'Hexed'] });
+  await waitForDialogFocus();
+  const box = screen.getByRole('textbox', { name: 'Add a condition' });
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await userEvent.type(box, ' hexed ');
+  expect(screen.getByRole('alert')).toHaveTextContent('Hexed is already on this token.');
+  expect(box).toHaveAccessibleDescription('Hexed is already on this token.');
+  expect(box).toBeInvalid();
+  expect(screen.getByRole('button', { name: 'Add condition' })).toBeDisabled();
+  await userEvent.type(box, '{Enter}');
+  expect(updateToken).not.toHaveBeenCalled();
+  expect(box).toHaveValue(' hexed ');
+
+  await userEvent.type(box, '2');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Add condition' })).toBeEnabled();
+});
+
 const fullNote = `A token carries at most ${TOKEN_LIMITS.maxConditions} conditions and effects. Take one off to add another.`;
 
 it('stops adding at the most conditions a token may carry, and says why', () => {
@@ -242,6 +262,7 @@ it('adds nothing when the token carries a typed effect already, in other capital
   await userEvent.type(box, 'hasted{Enter}');
   expect(updateToken).not.toHaveBeenCalled();
 
+  await userEvent.clear(box);
   await userEvent.type(box, 'Hunter\u2019s Mark{Enter}');
   await waitFor(() => expect(sentConditions()).toEqual(['HASTED', "Hunter's Mark"]));
 });

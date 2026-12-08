@@ -222,6 +222,8 @@ Create a new user account. Only available when `allowRegistration` is enabled in
 }
 ```
 
+`user` is the account as `POST /api/auth/login` answers it, with `emailChangeAllowed` and `apiKeysAllowed` among its fields. The pending-approval answer carries no `user`, and no session is started.
+
 **Response (pending approval):**
 ```json
 {
@@ -245,6 +247,11 @@ authentication to the provider** is on (see [Two-factor authentication
 required for administrators](#two-factor-authentication-required-for-administrators)).
 `hasPassword` is `false` for an account only the provider signs in, and
 `providerConnected` says whether the provider signs the account in.
+`emailChangeAllowed` says whether the person may change their own email
+address: `false` while the provider is set up with **Link existing accounts by
+email** on and they are not an admin, when `PUT /api/users/{id}` refuses the
+change with `403` (see [`PUT /api/users/:id`](#put-apiusersid)). It is left out when the
+server cannot read its sign-in settings.
 
 With no sign-in it answers `401` with the message `Not authenticated`, adding
 `code: "MFA_PENDING"` while a sign-in in this browser is waiting for its
@@ -269,6 +276,7 @@ and ended, as on every route that needs a sign-in.
     "adminMfaDeadline": null,
     "hasPassword": true,
     "providerConnected": false,
+    "emailChangeAllowed": true,
     "createdAt": "2025-01-15T12:00:00.000Z"
   }
 }
@@ -842,7 +850,7 @@ Upload a `.cozyvtt` archive and return its manifest preview without creating any
   "preview": {
     "formatVersion": 1,
     "exportedAt": "2026-04-18T12:00:00.000Z",
-    "exportedFrom": "CozyVTT v1.8.0",
+    "exportedFrom": "CozyVTT v1.8.1",
     "campaignName": "The Hollow Crown",
     "gameSystem": "FIFTH_EDITION",
     "mapCount": 5,
@@ -928,6 +936,8 @@ For a character with a game system, `name` is written into the sheet's `characte
 
 `gameSystem` may also be the id of an installed game system package. The sheet is then one object keyed by the ids of the package's fields and sections, checked against the package: a key the package's sheet does not store is dropped, and `name` is written into the field the package names as its name field. An enabled package can be named anywhere. A disabled one only by a character created in a campaign already on it (give `campaignId`); otherwise the answer is `400` with "CozyVTT does not support that game system." If an administrator replaces the package while the character is being saved, the answer is `409` with `code: "GAME_SYSTEM_CHANGED"` and nothing is saved; send the request again.
 
+Parts the package marks for the GM only are stored only when you are the GM of the campaign the character is created in. Each `number` part marked for the GM only that has a `default` in the package, and that the stored sheet does not hold, is stored at that default, whoever creates the character. The answer's `character` is the character as you read it, so it holds those parts only when you are the GM of its campaign.
+
 A `tokenImageUrl` naming an existing asset must name one uploaded as a token picture (type `TOKEN`), whatever folder the address gives, or the request answers `400` with `The token image must be a token picture from the asset library.` `PUT` checks a new one the same way, and accepts the address already stored, sent back unchanged.
 
 ---
@@ -983,6 +993,14 @@ Assign a character to a campaign.
 ```json
 { "campaignId": "8d3f6b2a-1c4e-4f7a-b9d2-3e5a7c9f1b04" }
 ```
+
+A character coming from another campaign, or from none, loses a Horror d100 sheet's GM's Notes and every part a package marks for the GM only: they were the last campaign's GM's. Each `number` part marked for the GM only that has a `default` in the package is then stored at that default. The answer's `character` holds those parts only when you are the GM of the campaign.
+
+---
+
+### `POST /api/characters/:id/copy`
+
+Copy one of your own characters. The copy is in no campaign, and its sheet is the original's without a Horror d100 sheet's GM's Notes or any part a package marks for the GM only; each such `number` part that has a `default` in the package is stored at that default. The answer, `201` with `{ "message": "Character copied successfully", "character": … }`, is the copy as you read it: in no campaign it has no GM, so those parts are left out.
 
 ---
 
@@ -1633,6 +1651,8 @@ Accept a campaign invitation and optionally assign characters.
 { "characterIds": ["c4a1e8f2-7b3d-4e9a-8c6f-1d2b5a7e9f30", "e9b2d4f6-0a1c-4b3e-9d5f-7a8c2e4b6d18"] }
 ```
 
+Each character brought in loses a Horror d100 sheet's GM's Notes and every part a package marks for the GM only, and each such `number` part that has a `default` in the package is stored at that default, as `POST /api/characters/:id/assign` does.
+
 ---
 
 ### `POST /api/invitations/:id/decline`
@@ -1753,7 +1773,9 @@ with the provider](#confirming-with-the-provider)). While the OpenID Connect
 provider is set up with **Link existing accounts by email** on, only an admin
 can change an address: anyone else changing their own gets `403` "Your email
 address identifies you to the sign-in provider. Ask an administrator to change
-it.", before the limit below counts it.
+it.", before the limit below counts it. The signed-in user's
+`emailChangeAllowed` says beforehand whether this applies (see
+[`GET /api/auth/me`](#get-apiauthme)).
 A wrong one counts against 10 wrong passwords per 15 minutes for the account,
 shared with `POST /api/auth/change-password` and `DELETE /api/auth/account`,
 then `429` "Too many wrong passwords, please try again later". An address
@@ -1984,7 +2006,7 @@ A system CozyVTT ships has `builtIn: true` and no name, version or checksum. It 
 
 **Import.** `201` with the row. `409` when a package of that id is installed ("A game system with this id is already installed. Update it instead.").
 
-**Update.** The file's id must be the one in the address (`400` otherwise; `404` when nothing of that id is installed). The update brings every character and character template on the system to the new version in its transaction: a value the new version has no place for moves into the sheet's `retired` record (`data.retired`, read-only, which [the discard route](#delete-apicharactersidretiredpartid) empties) and its field is left empty. The answer carries `changes`: the parts of the sheet `added`, `removed`, and `changed` (stored differently: another type, narrower number bounds, choices, columns or fixed rows taken away, and the like), and `retiredValues`, how many characters and templates had values moved and brought back. A part only the GM read that the new version opens starts empty, each character's value of it moved to `retired` as the GM's. Every creature template, token template and token whose stat block is labelled with the system keeps the `values` the new version takes and has the rest written into its notes, counted in `creatureValues`. It is refused with `409`, with the same report and nothing changed, only when a sheet's `retired` record would pass 1 MB. The definition an update replaces is kept, and `previousVersion` names it. The OpenAPI document lists every kind of change and answer.
+**Update.** The file's id must be the one in the address (`400` otherwise; `404` when nothing of that id is installed). The update brings every character and character template on the system to the new version in its transaction: a value the new version has no place for moves into the sheet's `retired` record (`data.retired`, read-only, which [the discard route](#delete-apicharactersidretiredpartid) empties) and its field is left empty. The answer carries `changes`: the parts of the sheet `added`, `removed`, `changed` (stored differently: another type, narrower number bounds, choices, columns or fixed rows taken away, and the like) and `widened` (taking more: wider number bounds, choices, stored columns or fixed rows added, and the like, where a value `retired` keeps comes back if it fits), and `retiredValues`, how many characters and templates had values moved and brought back. A part only the GM read that the new version opens starts empty, each character's value of it moved to `retired` as the GM's. Every creature template, token template and token whose stat block is labelled with the system keeps the `values` the new version takes and has the rest written into its notes, counted in `creatureValues`. It is refused with `409`, with the same report and nothing changed, only when a sheet's `retired` record would pass 1 MB. The definition an update replaces is kept, and `previousVersion` names it. The OpenAPI document lists every kind of change and answer.
 
 **Restore.** `POST .../restore` takes no body and installs the kept definition through the same steps, rules and answers as an update, with "Game system restored"; the definition it replaces becomes the kept one, so a second restore goes forward again. `409` when the package was never updated, or its kept definition cannot be read.
 

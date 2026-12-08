@@ -24,37 +24,15 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 ### Character sheets
 
-- **The 5E editor gives no box to clear the old Exhausted condition.** A sheet saved before 1.3.0, when exhaustion had no levels, can still hold Exhausted among its conditions. The sheet shows it, and it cancels advantage on initiative, but the editor lists every condition but that one, since it tracks exhaustion by level. It needs the editor to read the old condition into the exhaustion level, at least 1, when the sheet opens, and drop it from the conditions (`FifthEditionCharacterEditor.tsx`).
-
 - **The Horror d100 Skills tab is long to edit on a phone.** Each skill takes two lines there (its name, then its base, value, notes and remove buttons), so a character with a few specialties scrolls through about eight screens, under a header and tab strip that fill the first. It needs a denser phone layout: one line a skill, or categories that fold (`horror-d100/components/SkillsList.tsx`).
 
 - **Opening and saving a 5E or Horror d100 sheet can change its colour.** A sheet whose stored colour is a preset name the editor's list does not have is saved with the first preset's name, though nobody picked it. The editor should save the name back as it was until another colour is chosen, as the Fantasy d20 editor does (`FifthEditionCharacterEditor.tsx`, `HorrorD100CharacterEditor.tsx`).
-
-- **A ticked and an unticked entry in a Flexible list read the same to a screen reader.** The tick is a picture with no words. It should say which it is, as hidden text beside the picture or as a read-only checkbox (`flexible/components/sections/ListDisplay.tsx`).
-
-- **A character a player makes on a game system package starts with its GM-only number fields empty.** A starting sheet carries the defaults of the GM-only number fields, the server drops them from a player's new character, and the GM then sees those parts empty where the package gave a default. The server should fill the defaults of GM-only parts when a character is made (`game-systems/packageEntry.ts`).
 
 ### Creatures
 
 - **A Horror d100 creature has no SIZ or EDU.** It keeps its characteristics in the stat block's six score slots, POW in Wisdom's and CHA in Charisma's, and its percentile skills sit in the same list as 5E's skill bonuses. The work is the backlog entry **Horror d100 creature stat blocks**, under [Polish / tech debt](#polish--tech-debt).
 
 - **A Horror d100 creature's skills show with a sign.** A stat block prints them as "Spot +45", the way 5E prints a bonus, where a percentage reads "Spot 45%" (`npc-stat-blocks/statBlockProficiency.ts`).
-
-- **Two creature skills can differ only by capital letters.** Adding "spot" to a stat block that has "Spot" makes a second skill, and a second roll. The check for a skill already there should ignore case (`npc-stat-blocks/PrintedSkillsEditor.tsx`).
-
-### Accounts and sign-in
-
-- **The buttons on an API key's row are small for a finger.** **Edit**, **Regenerate** and **Revoke** in **Profile** are 28 pixels across on a phone, where the rest of the page keeps to 44 (`profile/ApiKeysSection.tsx`).
-
-- **Change Email shows its form to someone who may not change their address.** While accounts are linked to the identity provider by email, only an administrator changes an address, and the form answers so after it is filled in and confirmed. It should say so in place of the form (`profile/ChangeEmailForm.tsx`).
-
-- **A confirmation the identity provider did not give leaves no line in the log.** The person is told "Your sign-in provider did not confirm it was you", but the backend's log says nothing, so an administrator asked about it has nothing to read (`routes/openid.ts`).
-
-### Windows
-
-- **The page behind an open window scrolls.** The wheel over the dimmed area beside a window moves the page underneath. The page should stay put while any window is open (`ui/Modal.tsx`).
-
-- **Suspected: in Firefox on Windows, a long window that scrolls as a whole does not scroll.** Seen on the New API key window, which now scrolls only its form; not reproduced in Firefox, Chromium or WebKit on Linux.
 
 ### Maps
 
@@ -107,8 +85,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 - **A JSON Schema file for package authors' editors.** An editor given one completes keys and marks a wrong key or a missing comma as the author types. Needs: the schema written from the package format, a test holding it to the reader, and `$schema` accepted and ignored in a package file.
 - **Move a campaign or a Flexible character onto a package.** A campaign's game system never changes, and a Flexible character cannot become a package's, so a group that started on Flexible while their administrator wrote a package types everything again. Needs: each Flexible section matched to the package's parts, what does not fit kept under **Values no longer on the sheet**, and a rule for the campaign's creatures.
 - **Tell pages outside a campaign of a package update at once.** A campaign's pages read the game system again when it is updated or removed. The Characters page, a sheet editor opened outside a campaign and other administrators' Game Systems tab learn of it only when a save is refused or the page is loaded again. Needs: an event to each signed-in page holding the package.
-- **A package's own word for hit points at the table.** A package can call its hit points something else, such as Vigor, and its sheet says so. The token's card, **Edit Token**, the temporary points window, the initiative tracker and the roster's buttons say "HP" or "Hit Points" for every system. Needs: the label read from the package wherever a token's or a character's hit points are named, for a character from the resource its sheet uses and for a creature from its stat block.
-- **Everything a restore brings back, in its preview.** The preview before **Restore version**, as before an update, lists the parts whose stored values change. A row or a choice the earlier version gives back, a column that holds values again and limits that widen get no line, though values kept under **Values no longer on the sheet** go back into them. Needs: the server's change report naming rows, choices and columns added and limits widened, and a line for each in the preview.
 - **Dice commands in chat.** `/roll 2d6+3` or `/r d20` typed in the chat is sent as text. Read as a roll, it would go to the dice log without a trip to the dice roller. Needs: the chat box handing a command to the dice roller, with the secret roll's rules.
 - **A player's own volume for ambient audio.** The GM's music plays at the GM's volume, and a player can only mute the browser tab. A slider for each listener, kept in their browser, would let them turn it down.
 
@@ -142,6 +118,9 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 - **Hex and gridless maps.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Every map is a square grid, and a token always lands on its squares. Each person can hide the grid lines with **Toggle Grid**, which helps on a picture printed with hexes or with no grid, but tokens still snap. The smallest step, a switch on a map to place its tokens anywhere, needs a setting stored on the map (a migration) and more besides: the server checks a token's position as whole squares, and what a token covers, the fog of war, moving a token with the keyboard and measuring all count in squares. A hex grid needs its own coordinates, drawing, distances and spell areas.
 
 ### Polish / tech debt
+
+- **Published images for ARM servers.** The published backend and frontend images are built for `linux/amd64` only, so a Raspberry Pi or another ARM server builds from source, as every install did before 1.8.1. An `arm64` image needs a second build in CI and in the release workflow on an ARM runner, with the same browser smoke tests run there; each architecture pushed and the two joined under one tag, so `docker compose pull` picks the right one; and someone with a Raspberry Pi to try a release candidate, since a hosted runner says nothing about a small board's memory and storage. 64-bit ARM only. Planned with the install with no `git clone`, below.
+- **An install with no `git clone`.** The published images replace the build, but the proxy still reads `nginx/nginx.conf`, `nginx/locations.conf` and `nginx/trusted-proxies.envsh` from the cloned folder, and `docker-compose.yml` there names the version to run. Installing from a compose file and a `.env` alone needs the proxy's settings in a published image too (a third image, or folded into the frontend's), and a decision on how such an install learns of a release's changes to the compose file. The backup and restore scripts, run today from the cloned folder, need a home as well. Its compose file would name a version, or a line such as `1.9`, through `COZYVTT_IMAGE_TAG`; `latest` would be a choice someone makes, never the default, because it upgrades across a database change with no backup taken and no notes read.
 
 - **Player fog as a cached raster.** A player's fog is drawn on the overlay
   layer (so walls, doors and glows sit under it), one filled rectangle per

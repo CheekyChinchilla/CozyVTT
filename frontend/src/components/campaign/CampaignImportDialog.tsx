@@ -19,6 +19,7 @@ import {
 import api from '@/services/api';
 import type { CampaignImportPreview, CampaignImportResult, CampaignImportSkipped } from '@/types';
 import Button from '@/components/ui/Button';
+import Switch from '@/components/ui/Switch';
 import Modal from '@/components/ui/Modal';
 import { apiErrorMessage, apiErrorStatus, errorMessage as thrownMessage } from '@/utils/errors';
 import { readArchiveManifest, readArchivePackageVersion } from '@/utils/archiveManifest';
@@ -272,26 +273,12 @@ export default function CampaignImportDialog({
                 />
               </div>
 
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-4">
                 <div>
-                  <p className="text-sm font-semibold text-stone-gray">Import tokens</p>
+                  <p id="import-tokens" className="text-sm font-semibold text-stone-gray">Import tokens</p>
                   <p className="text-xs text-warm-gray">Include tokens placed on maps</p>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={importTokens}
-                  onClick={() => setImportTokens((v) => !v)}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-hidden focus:ring-2 focus:ring-moss-green/50 ${
-                    importTokens ? 'bg-moss-green' : 'bg-warm-gray/30'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                      importTokens ? 'translate-x-6' : 'translate-x-1'
-                    }`}
-                  />
-                </button>
+                <Switch checked={importTokens} onChange={setImportTokens} labelledBy="import-tokens" />
               </div>
             </div>
 

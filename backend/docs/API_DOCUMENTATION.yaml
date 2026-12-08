@@ -322,7 +322,7 @@ info:
     Real-time campaign features (token movement, dice, chat, initiative, etc.) use Socket.io.
     The event reference is `backend/docs/WEBSOCKET_DOCUMENTATION.md`.
 
-  version: 1.8.0
+  version: 1.8.1
   contact:
     name: CozyVTT
     url: https://cozyvtt.com
@@ -673,7 +673,8 @@ paths:
         registration disabled. If the instance requires admin approval (the
         default), the account is created unapproved and no session is started
         (201 with `pendingApproval: true` and no `user`); otherwise the account
-        is approved and signed in on a fresh session. The email is lowercased
+        is approved and signed in on a fresh session, and `user` is the
+        account as `POST /api/auth/login` answers it. The email is lowercased
         before it is stored; one holding `<` or `>` is refused with 400
         `Invalid email format`. Should no account
         exist at all (setup normally creates the first), the account becomes
@@ -2201,7 +2202,7 @@ paths:
       description: |
         Update user profile (own profile or admin). Every field is optional; only those sent are changed, and every check runs before anything is written. Admin can change platformRole, which ends every login session and live WebSocket connection the target has, because the role is carried in the session; an admin changing their own role is signed out too. Setting the role it already has signs no one out. An admin's change to another account is written to the admins' activity log with each changed field in the line's `changes`: `{ from, to }` for the email address, display name, avatar address and the two permission flags, and `{ changed: true }` for the bio, whose text is not stored (lines from earlier versions kept it). A role change is written to the admins' activity log as a WARNING, and a promotion to `ADMIN` gives the account 7 days to set up MFA (see the administrator two-factor policy in the introduction). The globalAssetManager and templateEditor flags are read from the database at the point of use, so changing those takes effect on the next request and does not sign anyone out.
 
-        Changing your own email needs `currentPassword` (400 without it, 401 when wrong), checked before the new address is looked up; an admin changing someone else's does not. An account with no password signs in again at the OpenID Connect provider first instead (`GET /api/auth/openid/confirm`; until then 401 with `code: CONFIRM_WITH_PROVIDER`). While the provider is set up and **Link existing accounts by email** is on (`matchBy: email`), only an administrator may change an address: someone else changing their own is refused with 403 before the cap below or the password is checked. Changing your own email is also capped at 5 attempts an hour per account, from every sign-in and address: every request that would change your own address counts, with the right password or a wrong one, with none, to an address in use or a free one, and one that makes the change. A display name, avatar or bio change, or an email that matches the current one apart from letter case, does not count and is not held. Past the cap such a request answers 429 before the password is checked, and the refusal is not counted, so the cap opens an hour after the oldest counted attempt. An admin changing someone else's address is not capped. A wrong password counts against the shared allowance of 10 wrong passwords per 15 minutes for the account (see `POST /api/auth/change-password`); past it a request carrying `currentPassword` answers 429, while one without a password is not held to it. When the email changes, the user's unused password-reset and invitation links are voided, and the old address is emailed a notice if SMTP is configured (a failed send does not fail the change).
+        Changing your own email needs `currentPassword` (400 without it, 401 when wrong), checked before the new address is looked up; an admin changing someone else's does not. An account with no password signs in again at the OpenID Connect provider first instead (`GET /api/auth/openid/confirm`; until then 401 with `code: CONFIRM_WITH_PROVIDER`). While the provider is set up and **Link existing accounts by email** is on (`matchBy: email`), only an administrator may change an address: someone else changing their own is refused with 403 before the cap below or the password is checked. The signed-in user's `emailChangeAllowed` (`GET /api/auth/me`) says beforehand whether this applies. Changing your own email is also capped at 5 attempts an hour per account, from every sign-in and address: every request that would change your own address counts, with the right password or a wrong one, with none, to an address in use or a free one, and one that makes the change. A display name, avatar or bio change, or an email that matches the current one apart from letter case, does not count and is not held. Past the cap such a request answers 429 before the password is checked, and the refusal is not counted, so the cap opens an hour after the oldest counted attempt. An admin changing someone else's address is not capped. A wrong password counts against the shared allowance of 10 wrong passwords per 15 minutes for the account (see `POST /api/auth/change-password`); past it a request carrying `currentPassword` answers 429, while one without a password is not held to it. When the email changes, the user's unused password-reset and invitation links are voided, and the old address is emailed a notice if SMTP is configured (a failed send does not fail the change).
       operationId: updateUser
       security:
         - cookieAuth: []
@@ -4587,8 +4588,10 @@ paths:
       description: |
         Accept the invitation and join the campaign as a `PLAYER`. Optionally
         assigns one or more of the accepting user's characters to the campaign
-        in the same transaction. A Horror d100 character brought in loses
-        its GM's Notes (see `Character.data`).
+        in the same transaction. A character brought in loses a Horror d100
+        sheet's GM's Notes and every part a package marks for the GM only,
+        and each such `number` part that has a `default` in the package is
+        stored at that default (see `Character.data`).
 
         Validation, in this order:
         - `characterIds`, when sent, must be a list of at most 50 non-empty ids.
@@ -6152,7 +6155,12 @@ paths:
           `name` is written into the field the package names as its name
           field, and the caller's display name into `playerName`. Parts the
           package marks for the GM only are stored only when the caller is
-          the GM of the campaign the character is created in. A `retired`
+          the GM of the campaign the character is created in; each `number`
+          part marked for the GM only that has a `default` in the package
+          and that the stored sheet does not hold is stored at that default,
+          whoever creates the character. The response's `character` is the
+          character as the caller reads it, with those parts only for the
+          GM of its campaign. A `retired`
           key in `data` is never stored: only the server writes a sheet's
           record of values no longer on the sheet (see `Character.data`).
         - For a typed game system, `name` is written into the sheet's own name
@@ -6753,7 +6761,9 @@ paths:
           the request answers 400 and nothing changes. If the character was
           assigned to another campaign, it is removed from the caller's
           membership there first. A character coming from another campaign,
-          or from none, loses a Horror d100 sheet's GM's Notes (see
+          or from none, loses a Horror d100 sheet's GM's Notes and every part
+          a package marks for the GM only, and each such `number` part that
+          has a `default` in the package is stored at that default (see
           `Character.data`).
         - Assigning broadcasts `roster.updated` to the new campaign, with
           `action` set to `character.assigned` and `characterId`, `userId`
@@ -6918,8 +6928,11 @@ paths:
       description: |
         Creates a copy of the character for the same owner, with the same
         `gameSystem`, a disabled package's included, sheet (less a Horror
-        d100 sheet's GM's Notes and every part a package marks for the GM only)
-        and `tokenImageUrl`. The copy is unassigned
+        d100 sheet's GM's Notes and every part a package marks for the GM only,
+        each such `number` part that has a `default` in the package stored
+        at that default) and `tokenImageUrl`. The response's `character`
+        is the copy as its owner reads it: in no campaign it has no GM, so
+        every part only the GM reads, those defaults included, is left out. The copy is unassigned
         (`campaignId: null`), its name is the original's followed by a space
         and `(Copy)`, the original cut short first so the whole is at most 200
         characters, written into the sheet's own name field too
@@ -16067,7 +16080,17 @@ components:
             Whether the account may make and use API keys now: the instance
             allows them, and it is an administrator or has `apiKeysEnabled`.
             On the `user` of /api/auth/login, /api/auth/mfa/verify-login,
-            /api/setup/init and /api/auth/me.
+            /api/setup/init, /api/auth/me and /api/auth/register when it
+            signs the person in.
+        emailChangeAllowed:
+          type: boolean
+          description: >-
+            Whether the person may change their own email address with
+            `PUT /api/users/{id}`: false while the OpenID Connect provider is
+            set up and turned on with accounts linked by email (`matchBy`
+            `email`) and the account is not an administrator, when that
+            request answers 403. Sent where `apiKeysAllowed` is, and left out
+            when the server could not read its sign-in settings.
         mustChangePassword:
           type: boolean
           description: Set when an admin created the account or reset its password; see Forced password changes.
@@ -16080,8 +16103,9 @@ components:
             for everyone else, and for an administrator only the OpenID Connect
             provider can sign in while `skipTwoFactor` is on (see the
             administrator two-factor policy in the introduction). Present on the `user` of /api/auth/login,
-            /api/auth/mfa/verify-login, /api/setup/init and /api/auth/me, unless
-            the deadline could not be read, when it is left out.
+            /api/auth/mfa/verify-login, /api/setup/init, /api/auth/me and
+            /api/auth/register when it signs the person in, unless the
+            deadline could not be read, when it is left out.
         mfaBackupCodesRemaining:
           type: integer
           minimum: 0
@@ -16089,8 +16113,8 @@ components:
           description: >-
             How many MFA backup codes the account has left; null with MFA off.
             Only the count is sent, never the codes. Present on the `user` of
-            /api/auth/login, /api/auth/mfa/verify-login, /api/setup/init and
-            /api/auth/me.
+            /api/auth/login, /api/auth/mfa/verify-login, /api/setup/init,
+            /api/auth/me and /api/auth/register when it signs the person in.
         isApproved:
           type: boolean
           description: False while the account waits for an admin's approval.
@@ -16483,8 +16507,14 @@ components:
             or copied loses them. A character of an installed game system
             package holds one key for each stored part of the package's
             sheet, and every part the package marks for the GM only is kept
-            from everyone else in the same ways; the GM is sent those parts
-            as stored. It may also hold `retired`, which only the server
+            from everyone else in the same ways, except that each `number`
+            part marked for the GM only that has a `default` in the package
+            is not left empty: a character created, copied, assigned to a
+            campaign it was not in or brought in by accepting an invitation
+            is stored with that part at its default wherever the sheet does
+            not hold it, so the default takes the place of what was left
+            out or cleared, and a value the GM sends when creating the
+            character is kept. The GM is sent those parts as stored. It may also hold `retired`, which only the server
             writes, when an administrator updates or restores the package:
             `{ <part id>: { label, value, version, retiredAt, gmOnly?, type?,
             options?, columns?, rows?, earlier? } }`, each value the new
@@ -18093,7 +18123,7 @@ components:
         that is a table, a list, a long text or a resource; each has an id
         of its own on a sheet. Null when the installed package cannot be
         read.
-      required: [added, removed, changed, gmOnlyChanged, creatures]
+      required: [added, removed, changed, widened, gmOnlyChanged, creatures]
       properties:
         added:
           type: array
@@ -18213,6 +18243,72 @@ components:
                       items:
                         type: string
                         enum: [maximum, temporary]
+        widened:
+          type: array
+          description: >-
+            Parts of both, of the same type, that take more under the file
+            than they did, with the file's label. Nothing stored changes, but
+            a value the sheet's `retired` record keeps for the part comes
+            back where it fits again and its place is empty, on an update as
+            on a restore. A range made both wider and narrower is named once,
+            under `changed`. A creature's parts have no such list: a value
+            written into a creature's notes never comes back.
+          items:
+            type: object
+            required: [id, type, label, section, widenings]
+            properties:
+              id:
+                type: string
+              type:
+                $ref: '#/components/schemas/GameSystemPackagePartType'
+              label:
+                type: string
+              section:
+                type: string
+                nullable: true
+              widenings:
+                type: array
+                items:
+                  type: object
+                  required: [kind]
+                  description: >-
+                    `bounds`: a number with wider bounds, or one that now
+                    takes fractions, and no narrower bounds; `min`, `max`
+                    and `integer` as in `changed`. `optionsAdded`: choices a
+                    select did not have (`options`, each `{ id, label }` as
+                    the file labels it). `columnsAdded`: columns a table now
+                    stores, added or made from a label column (`columns`).
+                    `rowsAdded`: fixed rows added to a table (`rows`,
+                    labelled as in `rowsRemoved`). `checkableAdded`: a list
+                    whose entries can now be ticked. `belowZero`: a
+                    resource whose current value may now go below 0.
+                    `nameFieldLeft`: a text that no longer holds the
+                    character's name. `bounds` and `optionsAdded` carry
+                    `column` when they are about a table's column.
+                  properties:
+                    kind:
+                      type: string
+                      enum: [bounds, optionsAdded, columnsAdded, rowsAdded, checkableAdded, belowZero, nameFieldLeft]
+                    column:
+                      $ref: '#/components/schemas/GameSystemPackageNamed'
+                    min:
+                      type: number
+                    max:
+                      type: number
+                    integer:
+                      type: boolean
+                    options:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/GameSystemPackageNamed'
+                    columns:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/GameSystemPackageNamed'
+                    rows:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/GameSystemPackageNamed'
         gmOnlyChanged:
           type: array
           description: >-
@@ -18457,6 +18553,7 @@ components:
                   section: Burdens
                   stored: true
               changed: []
+              widened: []
               gmOnlyChanged: []
               creatures:
                 added: []

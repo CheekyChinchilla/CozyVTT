@@ -6,7 +6,7 @@
  */
 
 import { X } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { NpcStatBlock } from '@/types';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from '@/constants/statBlockLimits';
 
@@ -19,6 +19,7 @@ interface PrintedSkillsEditorProps {
 
 export default function PrintedSkillsEditor({ statBlock, onChange, gameSystem }: PrintedSkillsEditorProps) {
   const [newSkill, setNewSkill] = useState('');
+  const listedId = useId();
   const { minSkill, maxSkill } = statBlockNumberBounds(gameSystem);
   const clampSkill = (value: number) => Math.max(minSkill, Math.min(maxSkill, value));
 
@@ -27,12 +28,14 @@ export default function PrintedSkillsEditor({ statBlock, onChange, gameSystem }:
   const full = names.length >= STAT_BLOCK_LIMITS.maxBonusEntries;
   const setSkills = (next: Record<string, number>) => onChange({ ...statBlock, skills: next });
 
+  const typed = newSkill.trim();
+  // A skill already there by another spelling of its capitals would be a
+  // second skill, and a second roll. The line under the box names it as it is listed.
+  const listedAs = typed === '' ? undefined : names.find((existing) => existing.trim().toLowerCase() === typed.toLowerCase());
+
   const add = () => {
-    const name = newSkill.trim();
-    // TODO(sheets): this duplicate check is case-sensitive, so "Spot" and "spot" become two skills, and two rolls;
-    // it should compare names ignoring case.
-    if (!name || full || Object.prototype.hasOwnProperty.call(skills, name)) return;
-    setSkills({ ...skills, [name]: 0 });
+    if (!typed || full || listedAs !== undefined) return;
+    setSkills({ ...skills, [typed]: 0 });
     setNewSkill('');
   };
 
@@ -77,6 +80,8 @@ export default function PrintedSkillsEditor({ statBlock, onChange, gameSystem }:
           value={newSkill}
           maxLength={STAT_BLOCK_LIMITS.maxBonusKeyLength}
           disabled={full}
+          aria-invalid={listedAs !== undefined || undefined}
+          aria-describedby={listedAs !== undefined ? listedId : undefined}
           placeholder="Add a skill…"
           onChange={(e) => setNewSkill(e.target.value)}
           onKeyDown={(e) => {
@@ -90,12 +95,17 @@ export default function PrintedSkillsEditor({ statBlock, onChange, gameSystem }:
         <button
           type="button"
           onClick={add}
-          disabled={full || !newSkill.trim()}
+          disabled={full || !typed || listedAs !== undefined}
           className="rounded-sm px-2 py-1 text-[11px] text-brand-ink hover:bg-brand/10 disabled:opacity-50"
         >
           Add
         </button>
       </div>
+      {listedAs !== undefined && (
+        <p id={listedId} role="alert" className="text-[10px] font-medium text-danger-ink wrap-anywhere">
+          {`${listedAs} is already listed.`}
+        </p>
+      )}
       {full && <p className="text-[9px] text-ink-muted">A creature can have at most {STAT_BLOCK_LIMITS.maxBonusEntries} skills.</p>}
     </div>
   );
