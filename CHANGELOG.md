@@ -52,7 +52,7 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 
 ### Added
 
-- **Published images, so a server can skip the build.** Each release's backend and frontend images are published at `ghcr.io/cheekychinchilla`, for 64-bit Intel and AMD servers. `docker compose pull` and `docker compose up -d` run them in place of building; `docker compose up -d --build` builds as before, and is still the way on ARM. You still need the cloned folder and `git pull`. See [Running the published images](docs/DEPLOYMENT.md#running-the-published-images).
+- **Published images, so a server can skip the build.** ([#124](https://github.com/CheekyChinchilla/CozyVTT/issues/124)) Each release's backend and frontend images are published at `ghcr.io/cheekychinchilla`, for 64-bit Intel and AMD servers. `docker compose pull` and `docker compose up -d` run them in place of building; `docker compose up -d --build` builds as before, and is still the way on ARM. You still need the cloned folder and `git pull`. See [Running the published images](docs/DEPLOYMENT.md#running-the-published-images).
 
 ### Changed
 
