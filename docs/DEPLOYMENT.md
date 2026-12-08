@@ -1910,6 +1910,8 @@ docker compose logs backend | grep -i migrat
 
 Read the release's **Upgrading** notes and take a backup first, as for any update.
 
+If `docker compose pull` answers `pull access denied for cozyvtt-backend`, the folder is at a version older than 1.8.1, whose `docker-compose.yml` names images that only a build on your server makes. Run `git pull origin main` first, then pull again.
+
 Leave out `--build` here. With it, Docker builds the images on your server and uses those, whatever was pulled. That does no harm, and it is how you switch back.
 
 #### Switching an existing install to the published images
