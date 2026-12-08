@@ -1387,7 +1387,8 @@ export default function AdminPage() {
                                 <td className="px-4 py-3 text-warm-gray">{u.email}</td>
                                 {/* Role */}
                                 <td className="px-4 py-3">
-                                  <div className="flex items-center gap-2 flex-wrap">
+                                  {/* On a touch screen the badges are 44 pixels tall and keep one line: the table scrolls sideways. */}
+                                  <div className="flex items-center gap-2 flex-wrap pointer-coarse:flex-nowrap pointer-coarse:whitespace-nowrap">
                                     <button
                                       onClick={() => !isSelf && !isRoleChanging && setRoleChangeTarget(u)}
                                       disabled={isSelf || isRoleChanging}

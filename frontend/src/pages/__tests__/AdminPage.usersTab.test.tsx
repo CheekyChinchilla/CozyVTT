@@ -82,4 +82,6 @@ it('makes every button in a row big enough for a finger', async () => {
   const buttons = within(row).getAllByRole('button');
   expect(buttons).toHaveLength(10);
   for (const button of buttons) expect(button, button.textContent ?? '').toHaveClass('touch-target');
+  // Four badges at that size, one under another, would make a row five times as tall: they keep one line.
+  expect(within(row).getByRole('button', { name: 'Global Assets, Sam Invited' }).parentElement).toHaveClass('pointer-coarse:flex-nowrap');
 });
