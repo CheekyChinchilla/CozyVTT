@@ -1080,6 +1080,10 @@ describe('the Node.js major', () => {
       (rel): [string, string[]] => [rel, found(rel, instructions(rel).join('\n'), /^FROM\s+node:(\S+)/gm)]
     ),
     ['.github/workflows/ci.yml', found('.github/workflows/ci.yml', ci, /^\s*node-version:\s*['"]?([^'"\s]+)/gm)],
+    [
+      '.github/actions/build-and-smoke/action.yml',
+      found('.github/actions/build-and-smoke/action.yml', read('.github/actions/build-and-smoke/action.yml'), /^\s*node-version:\s*['"]?([^'"\s]+)/gm),
+    ],
     ['backend/package.json engines', [majorOf(pkg('backend/package.json').engines?.node ?? 'missing')]],
     ['frontend/package.json engines', [majorOf(pkg('frontend/package.json').engines?.node ?? 'missing')]],
     ...['backend', 'frontend'].flatMap((dir): [string, string[]][] => [

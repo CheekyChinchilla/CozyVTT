@@ -6,7 +6,8 @@
  * that is what a user sees on an exported campaign when npm did not set the
  * variable (which is the case in the production `dist/server.js`), the
  * `exportedFrom` example in the API reference, and the deployment guide's note
- * on which releases need a manual data migration. These drifted apart in the
+ * on which releases need a manual data migration, and the tag of the published
+ * images docker-compose.yml runs where none is chosen. These drifted apart in the
  * past with every other check still green, because no check looked. This one
  * does: it fails the moment any of them disagrees with the backend's
  * package.json, so the next release cannot half-bump.
@@ -63,6 +64,17 @@ describe('the version is the same everywhere it is written', () => {
     const reference = readText('docs/API_REFERENCE.md');
     const match = reference.match(/"exportedFrom": "CozyVTT v(\d+\.\d+\.\d+)"/);
     expect(match?.[1]).toBe(backendVersion);
+  });
+
+  it('is the tag of both published images docker-compose.yml names, behind the one setting', () => {
+    // `docker compose pull` on a release fetches that release's images; a tag
+    // left behind would fetch the one before. COZYVTT_IMAGE_TAG is the one
+    // setting that chooses another, the same for both images.
+    const images = [...readText('docker-compose.yml').matchAll(/^\s+image:\s*(ghcr\.io\/\S+)$/gm)].map((m) => m[1]);
+    expect(images).toEqual([
+      `ghcr.io/cheekychinchilla/cozyvtt-backend:\${COZYVTT_IMAGE_TAG:-${backendVersion}}`,
+      `ghcr.io/cheekychinchilla/cozyvtt-frontend:\${COZYVTT_IMAGE_TAG:-${backendVersion}}`,
+    ]);
   });
 
   it("is named in the deployment guide's note on manual data migrations", () => {

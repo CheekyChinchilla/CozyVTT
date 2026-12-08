@@ -35,7 +35,7 @@ This guide covers deploying CozyVTT to a **production server** using Docker Comp
 - At least 1 GB RAM; 2 GB recommended for comfortable operation
 - PostgreSQL 13 or newer, only if you use a database server of your own instead of the one the Docker setup runs (which is 15). On an older one the backend does not start, and its log says `CozyVTT needs PostgreSQL 13 or newer`; without Docker, see [Install PostgreSQL 15](#2-install-postgresql-15)
 
-Once it is built, CozyVTT needs no internet access to run, and visitors' browsers contact no site but yours: the pages, pictures and fonts all come from your own server. Building the images downloads software, and the Creature Library's **Import 5E SRD** button fetches the creatures from Open5e (api.open5e.com) when an administrator presses it; email is sent only through the SMTP server you configure.
+Once it is built, CozyVTT needs no internet access to run, and visitors' browsers contact no site but yours: the pages, pictures and fonts all come from your own server. Building the images, or pulling the published ones, downloads software, and the Creature Library's **Import 5E SRD** button fetches the creatures from Open5e (api.open5e.com) when an administrator presses it; email is sent only through the SMTP server you configure.
 
 ---
 
@@ -108,6 +108,15 @@ This starts four containers on an isolated internal network:
 Every container runs with Docker's `no-new-privileges` option, so no program in it can gain privileges, and with only the few Linux capabilities (the separate powers root normally holds) that its start-up needs, such as giving a folder to the right owner or switching to an unprivileged user. The frontend container's files are read-only: it only serves the built app, and nginx keeps its scratch files in memory. So are the proxy's (`cozyvtt-nginx`): it writes its settings, rendered from `nginx/nginx.conf` as it starts, to memory, and keeps large uploads and downloads as they pass on a volume of its own, `nginx_temp`, which Compose creates on the first start and which needs no backup. The backend's files are read-only as well, apart from `backend/uploads`, `backend/backups` and `backend/logs` and its `/tmp`, where a backup or a restore keeps its working copy of the database: a volume of its own, `backend_tmp`, created on the first start like `nginx_temp`, with nothing in it to back up. The backend starts as root only long enough to give its mounted folders the right owner, then runs as an unprivileged user, `appuser`. Commands you run inside the backend container take `-u appuser`, as every one in this guide does: root in that container cannot write the backend's files.
 
 Database migrations run automatically when the backend starts.
+
+**Optional: skip the build.** From 1.8.1, each release's backend and frontend images are also published, ready built, for ordinary 64-bit Intel and AMD servers. To use them, run these two commands in place of the one above:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+You should see `Pulled` for four images, then the same four containers start. Everything else in this guide is the same either way. [Running the published images](#running-the-published-images) explains what they are, how to update with them, and how to switch an existing install over or back.
 
 ### 4. Complete the setup wizard
 
@@ -1184,6 +1193,8 @@ The instance's name is not an environment setting: set it in the setup wizard or
 
 `VITE_ALLOWED_HOSTS` in `.env.example` is for the development stack only ([DEVELOPMENT.md](DEVELOPMENT.md)); the production stack does not read it.
 
+`COZYVTT_IMAGE_TAG` is read by Docker Compose, not by the backend: it chooses which published images to run, and is left unset on most installs. See [Running another published version](#running-another-published-version-advanced).
+
 ---
 
 ## File Storage
@@ -1862,6 +1873,96 @@ docker compose logs backend | grep -i migrat
 Database migrations run automatically via `prisma migrate deploy` on every startup. Downtime is typically under 30 seconds while containers restart; a release that changes many rows or writes large tables again, as 1.7.0 and 1.8.0 do, takes longer on a large instance. If the log says `Migration failed`, see [The backend keeps restarting, and its log says `Migration failed`](#the-backend-keeps-restarting-and-its-log-says-migration-failed).
 
 > **Back up before you upgrade.** See [Database Backups](#database-backups): one command, `./backend/scripts/backup.sh`, and back up `backend/uploads/` alongside it.
+
+### Running the published images
+
+This part is optional. Building on your own server, as the commands above do, keeps working exactly as before, and nothing here is needed for it.
+
+From 1.8.1, every release is also published as two ready-built images, so a server can download them and skip the build, which is the slow part of an install or an update and the part that needs the most memory:
+
+| Image | What it is |
+|---|---|
+| `ghcr.io/cheekychinchilla/cozyvtt-backend` | The backend container |
+| `ghcr.io/cheekychinchilla/cozyvtt-frontend` | The frontend container |
+
+`ghcr.io` is the GitHub Container Registry, where GitHub stores images; pulling from it needs no account. The database and the proxy have always been pulled ready built (`postgres` and `nginx`), and still are.
+
+**What you still need.** The CozyVTT folder from `git clone`, and `git pull` at each update. `docker-compose.yml` there names the version of the images to run, and the proxy reads its settings from the `nginx` folder beside it. The images replace the build, not the folder.
+
+**Which servers.** The images are built for `linux/amd64`: 64-bit Intel and AMD processors, which is most rented servers and most PCs. On an ARM machine, such as a Raspberry Pi or a Mac with Apple silicon, `docker compose pull` answers `no matching manifest for linux/arm64`. Build there instead, with `docker compose up -d --build`; it works as it always has.
+
+**Which version you get.** `docker-compose.yml` names the images of the release your folder is at, such as `1.8.1`, so the images always match the files beside them. Each published version keeps its own tag for good: `1.8.1` is never replaced by a different build. Two more tags move with each release, `1.8` (the newest 1.8 release) and `latest` (the newest release of all). `latest` is only ever a finished release; nothing in between is published under it. CozyVTT does not run `latest` by itself, and running it is not recommended: a newer image beside an older folder can leave the proxy with settings that do not match.
+
+#### Updating with the published images
+
+```bash
+git pull origin main
+docker compose pull
+docker compose up -d
+
+# Confirm migrations ran
+docker compose logs backend | grep -i migrat
+```
+
+1. `git pull origin main` brings the new release's files, among them the `docker-compose.yml` that names its images.
+2. `docker compose pull` downloads them. You should see `Pulled` beside each image.
+3. `docker compose up -d` recreates the containers whose image changed. `docker compose ps` should show the backend as `healthy` within a minute or two.
+
+Read the release's **Upgrading** notes and take a backup first, as for any update.
+
+Leave out `--build` here. With it, Docker builds the images on your server and uses those, whatever was pulled. That does no harm, and it is how you switch back.
+
+#### Switching an existing install to the published images
+
+Nothing is moved or converted. Your database, uploads, backups and settings stay where they are; only where the two images come from changes.
+
+1. Update to 1.8.1 or newer the way you always have (`git pull origin main`, then `docker compose up -d --build`), and check the site works.
+2. Run:
+
+   ```bash
+   docker compose pull
+   docker compose up -d
+   ```
+
+   The backend and frontend containers are recreated from the pulled images, as at any update.
+3. To check which you are running, ask the image for the commit it was built from:
+
+   ```bash
+   docker image inspect "$(docker inspect cozyvtt-backend --format '{{.Image}}')" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}'
+   ```
+
+   A published image prints a long string of letters and digits. An image built on your server prints an empty line.
+
+The images your server built under the old names are no longer used. To free the disk space they hold: `docker image rm cozyvtt-backend:latest cozyvtt-frontend:latest`. If Docker answers that there is no such image, there was nothing to remove.
+
+#### Switching back to building
+
+```bash
+docker compose up -d --build
+```
+
+This builds both images from your folder and recreates the two containers from them. Nothing else changes, and you can switch again at any update.
+
+#### Running another published version (advanced)
+
+Most installs never need this. `COZYVTT_IMAGE_TAG` in `.env` chooses a published version other than the one `docker-compose.yml` names. Its use is trying a release candidate, a build published for testing before a release, such as `1.8.1-rc.1`:
+
+```bash
+# in .env
+COZYVTT_IMAGE_TAG=1.8.1-rc.1
+```
+
+Then `docker compose pull` and `docker compose up -d`. Take a backup first: a candidate may change the database, and an older version cannot read a newer database. Remove the line to return to the version your folder names. While the line is there, `git pull` no longer changes which images run, so do not leave it behind.
+
+#### Checking where an image came from (optional)
+
+Each published image carries a signed record of the commit and the build that produced it. With the [GitHub command-line tool](https://cli.github.com/) installed and signed in:
+
+```bash
+gh attestation verify oci://ghcr.io/cheekychinchilla/cozyvtt-backend:1.8.1 --owner CheekyChinchilla
+```
+
+It should end with a line saying the verification succeeded. The same works for `cozyvtt-frontend`.
 
 ### Going back to the version you came from
 

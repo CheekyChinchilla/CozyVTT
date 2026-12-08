@@ -121,6 +121,9 @@ updates:
   # docker-compose.yml. A PostgreSQL major version cannot be taken by pulling
   # a new image: the data folder has to be dumped and restored, so that is a
   # release of its own.
+  # CozyVTT's own two images are named there too, at the version of the
+  # release; a release moves that tag (a backend test holds it to the
+  # version), so Dependabot leaves them alone.
   - package-ecosystem: docker-compose
     directory: /
     target-branch: dev
@@ -133,3 +136,5 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: nginx
         update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "ghcr.io/cheekychinchilla/cozyvtt-backend"
+      - dependency-name: "ghcr.io/cheekychinchilla/cozyvtt-frontend"

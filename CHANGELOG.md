@@ -21,9 +21,15 @@ docker compose up -d --build
 
 There is no database change, no new required setting and no manual step. The backend and frontend containers are rebuilt and recreated, because both have changed; the database and the proxy keep running. Nothing existing is changed or removed.
 
+These commands build the images on your server, as before. Using the published images is optional: see **Added** below.
+
+If you have edited `docker-compose.yml` yourself, `git pull` may stop at it, because this release changes the two `image:` lines. [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml) has the steps.
+
 To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No backup needs restoring. To upgrade again later, run `git checkout main` before `git pull origin main`.
 
 #### What you will notice
+
+- **Docker lists the two images under new names.** `docker images` shows `ghcr.io/cheekychinchilla/cozyvtt-backend` and `cozyvtt-frontend`, each tagged with the version, whether you built them or pulled them. The images under the old names, `cozyvtt-backend:latest` and `cozyvtt-frontend:latest`, are no longer used; `docker image rm cozyvtt-backend:latest cozyvtt-frontend:latest` frees their space.
 
 - **The table calls hit points by an installed game system's own word.** Where it gives one, such as Vigor, every place at the table that said HP uses it, **Temporary Vigor...** among them.
 
@@ -34,6 +40,10 @@ To go back, run `git checkout v1.8.0` and `docker compose up -d --build`. No bac
 - **The API key buttons in Profile and the Admin Panel are bigger on a touch screen.** They are 44 pixels across, as the rest of the page is.
 
 - **A 5E sheet saved before exhaustion had levels may show an Exhausted box.** It is under **Conditions** on the Combat tab of the editor, for you to untick.
+
+### Added
+
+- **Published images, so a server can skip the build.** Each release's backend and frontend images are published at `ghcr.io/cheekychinchilla`, for 64-bit Intel and AMD servers. `docker compose pull` and `docker compose up -d` run them in place of building; `docker compose up -d --build` builds as before, and is still the way on ARM. You still need the cloned folder and `git pull`. See [Running the published images](docs/DEPLOYMENT.md#running-the-published-images).
 
 ### Changed
 
