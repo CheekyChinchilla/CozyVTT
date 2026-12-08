@@ -1,0 +1,96 @@
+# The production images, built and tried as a self-hoster runs them.
+#
+# Builds the backend and frontend images docker-compose.yml names, checks
+# the nginx configuration, starts the whole stack and walks through it in a
+# browser. CI (.github/workflows/ci.yml) runs it on every push and pull
+# request; the release workflow (.github/workflows/release.yml) runs it on
+# the images it is about to publish, and pushes those very images if it
+# passes. The steps are written once, here, so the two cannot drift apart.
+#
+# The caller checks the repository out first. The images are left in the
+# runner's Docker under the names docker-compose.yml gives them; the stack is
+# stopped and its volumes removed at the end, pass or fail.
+name: Build and smoke test the production images
+description: Build the images docker-compose.yml names, check nginx, start the stack and run the browser smoke tests.
+
+inputs:
+  image-tag:
+    description: >-
+      The tag the built images are given and labelled with, in place of the
+      one docker-compose.yml names. The release workflow passes the version
+      it publishes; CI leaves it empty.
+    required: false
+    default: ''
+  revision:
+    description: The commit a published image is labelled with. Left empty for a build that is not published.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Read docker-compose.yml with the example settings
+      shell: bash
+      run: cp .env.example .env && docker compose config -q
+    - name: Build the images
+      shell: bash
+      env:
+        COZYVTT_IMAGE_TAG: ${{ inputs.image-tag }}
+        COZYVTT_VERSION: ${{ inputs.image-tag }}
+        COZYVTT_REVISION: ${{ inputs.revision }}
+      run: docker compose build --pull --build-arg "COZYVTT_VERSION=$COZYVTT_VERSION" --build-arg "COZYVTT_REVISION=$COZYVTT_REVISION"
+    - shell: bash
+      run: pip install pyyaml
+    - shell: bash
+      run: python3 scripts/nginx-check.py
+    # Throwaway secrets, a port of its own, and a setup token the smoke
+    # tests know; every other setting keeps its default.
+    # `--pull never`: the images just built, never a published one of the
+    # same name.
+    - name: Start the production stack
+      shell: bash
+      env:
+        COZYVTT_IMAGE_TAG: ${{ inputs.image-tag }}
+      run: |
+        {
+          echo "DATABASE_PASSWORD=$(openssl rand -hex 16)"
+          echo "SESSION_SECRET=$(openssl rand -hex 32)"
+          echo "SETUP_TOKEN=ci-smoke-setup-token-0123456789"
+          echo "HTTP_PORT=8080"
+          echo "HTTPS_PORT=8443"
+          echo "CORS_ORIGIN=http://localhost:8080"
+        } > .env
+        docker compose up -d --pull never --wait --wait-timeout 180
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 26
+        cache: npm
+        cache-dependency-path: frontend/package-lock.json
+    - name: Install the smoke tests and their browsers
+      shell: bash
+      working-directory: frontend
+      run: npm ci && npx playwright install --with-deps chromium webkit
+    - name: Smoke tests in a browser
+      shell: bash
+      working-directory: frontend
+      env:
+        E2E_BASE_URL: http://localhost:8080
+        E2E_SETUP_TOKEN: ci-smoke-setup-token-0123456789
+        E2E_PRODUCTION: '1'
+      run: npx playwright test
+    - name: The stack's logs, when something failed
+      if: failure()
+      shell: bash
+      run: docker compose logs --no-color --tail 200
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: failure()
+      with:
+        name: playwright-report
+        path: frontend/playwright-report/
+        retention-days: 7
+    - name: Stop the stack
+      if: always()
+      shell: bash
+      env:
+        COZYVTT_IMAGE_TAG: ${{ inputs.image-tag }}
+      run: docker compose down -v
