@@ -29,6 +29,7 @@ import { REPLACING_LOCK_WAIT_MS } from '../../services/installedGameSystems';
 import { splitCreatureValues, valuesMovedLine } from '../../game-systems/creatureValues';
 import * as creatureValues from '../../game-systems/creatureValues';
 import * as walkPace from '../../services/walkPace';
+import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import { writesWaitingForPackage } from '../../services/statBlockInCampaign';
@@ -279,27 +280,20 @@ it('waits only so long for a map whose tokens another write holds, then says to 
 it('ends as one something being saved holds back where a write holding a map waits for the package, nothing changed', async () => {
   const at = await scene();
   const before = await storedOf(at);
-  let mapTaken: () => void = () => {};
-  const isTaken = new Promise<void>((resolve) => { mapTaken = resolve; });
+  let mapTaken: (session: number) => void = () => {};
+  const isTaken = new Promise<number>((resolve) => { mapTaken = resolve; });
   let goOn: () => void = () => {};
   const toGoOn = new Promise<void>((resolve) => { goOn = resolve; });
   // A write that takes the map first, then the package's row: the order no write of this server takes, which the database ends as a deadlock.
   const other = prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${at.mapId}))`;
-    mapTaken();
+    mapTaken(await sessionOf(tx));
     await toGoOn;
     await tx.$queryRaw`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${at.id} FOR SHARE`;
   }, { timeout: 30_000 }).then(() => 'done', () => 'ended');
-  await isTaken;
+  const holder = await isTaken;
   const update = send('put', `${ROOT}/${at.id}`, fileOf(at.id, '2.0.0', (creatures) => { creatureField(creatures, 'nerve').max = 200; })).then((res) => res);
-  for (let tries = 0; ; tries += 1) {
-    const [{ waiting }] = await prisma.$queryRaw<{ waiting: bigint }[]>`
-      SELECT count(*) AS waiting FROM pg_stat_activity
-      WHERE datname = current_database() AND wait_event_type IN ('Lock', 'Advisory') AND query LIKE '%pg_advisory_xact_lock%'`;
-    if (waiting > 0n) break;
-    if (tries > 200) throw new Error('The update never waited for the map');
-    await new Promise((resolve) => { setTimeout(resolve, 25); });
-  }
+  await untilBlockedBy(prisma, holder, 'The update');
   goOn();
   const [res] = await Promise.all([update, other]);
   expect({ status: res.status, body: res.body }).toEqual({

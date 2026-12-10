@@ -20,6 +20,7 @@ import { createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { GAME_SYSTEM_CHANGED } from '../../services/gameSystemAccess';
+import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(30_000);
@@ -33,24 +34,12 @@ let playerId: string;
 let campaignId: string;
 let gmCookie: string;
 
-/** Until a query on the Character table waits for a lock in this database, and a moment has passed. */
-async function untilWaiting(): Promise<void> {
-  const started = Date.now();
-  for (let tries = 0; tries < 200; tries++) {
-    const waiting = await prisma.$queryRaw<{ count: bigint }[]>`
-      SELECT COUNT(*)::bigint AS count FROM pg_stat_activity
-      WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%"Character"%'`;
-    if (Number(waiting[0]?.count ?? 0) > 0 && Date.now() - started > 300) return;
-    await new Promise((resolve) => { setTimeout(resolve, 50); });
-  }
-}
-
 /** Holds the row's lock, has `send` sent, waits until it waits for the lock, then converts the row as a removal does. */
 async function raced(characterId: string, send: () => void): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
     send();
-    await untilWaiting();
+    await untilBlockedBy(prisma, await sessionOf(tx), 'The change');
     await tx.character.update({ where: { id: characterId }, data: { gameSystem: null, data: toJson(CONVERTED) } });
   }, { timeout: 20_000 });
 }
