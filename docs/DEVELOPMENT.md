@@ -939,7 +939,11 @@ also does what self-hosters run and a developer usually does not:
   `docker-compose.yml` and a `.env`, and runs the browser smoke tests against it (see Browser smoke tests
   above). These steps live in `.github/actions/build-and-smoke/action.yml`,
   which the release workflow runs too, so the images a release publishes are
-  tried exactly as a change is.
+  tried exactly as a change is. Two jobs run them: one on a 64-bit Intel or
+  AMD machine and one on a 64-bit ARM machine (`Production images, nginx and
+  smoke tests (arm64)`, on `ubuntu-24.04-arm`), where the images are built
+  for that processor; `scripts/tests/test_ci_arm_job.py` holds the two to
+  the same steps.
 - **Checks the bundled nginx's configuration** with
   `python3 scripts/nginx-check.py`: it starts the proxy image as built,
   under the name Compose gives it, with the environment and mounts
