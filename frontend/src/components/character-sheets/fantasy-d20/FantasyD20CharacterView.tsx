@@ -8,7 +8,7 @@
  * Implements the 5-tier proficiency system, bulk inventory, and Fantasy d20 mechanics.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import {
   Heart,
   Shield,
@@ -52,7 +52,7 @@ import { isHexColor } from '@/utils/styleAllowlists';
 import { COLOR_PRESETS } from './colorPresets';
 import { readFantasyD20SpellSlots } from './spellcastingEntries';
 import { headerInk } from '@/utils/themeColor';
-import { rollTarget, useSheetRolls } from '../useSheetRolls';
+import { ROLL_FOCUS_RING, rollControl, rollTarget, useSheetRolls } from '../useSheetRolls';
 import type { RollMode } from '@/utils/rollModes';
 
 interface FantasyD20CharacterViewProps {
@@ -92,6 +92,8 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
   const [isCustomColor, setIsCustomColor] = useState(false);
   const [customColorHex, setCustomColorHex] = useState('');
   const { roll: handleRoll, rollTest, rootProps: rollRoot, menu: rollMenu } = useSheetRolls(onRoll, character.gameSystem, rollMode);
+  // The senses written under Perception, which its roll is described by.
+  const sensesId = useId();
 
   // Load saved color preference from character data
   useEffect(() => {
@@ -215,9 +217,9 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
           return (
             <div
               key={ability}
-              className={`flex flex-col items-center rounded-lg p-1 transition-colors group ${onRoll ? 'cursor-pointer hover:bg-ink/10 select-none [-webkit-touch-callout:none]' : ''}`}
+              className={`flex flex-col items-center rounded-lg p-1 transition-colors group ${onRoll ? `cursor-pointer hover:bg-ink/10 select-none [-webkit-touch-callout:none] ${ROLL_FOCUS_RING}` : ''}`}
               onClick={onRoll ? () => rollTest(expr, purpose) : undefined}
-              {...(onRoll ? rollTarget(expr, purpose, character.gameSystem) : undefined)}
+              {...(onRoll ? { ...rollTarget(expr, purpose, character.gameSystem), ...rollControl(`Roll ${purpose}, ${formatModifier(abilityData.modifier)}`) } : undefined)}
             >
               <div className="text-xs font-semibold text-ink-secondary uppercase tracking-wide mb-1">
                 {ability.slice(0, 3)}
@@ -265,9 +267,9 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
           return (
             <div
               key={save}
-              className={`bg-paper border border-ink/10 rounded-lg p-3 flex items-center justify-between group ${onRoll ? 'cursor-pointer hover:bg-accent/10 hover:border-accent/30 select-none [-webkit-touch-callout:none]' : ''}`}
+              className={`bg-paper border border-ink/10 rounded-lg p-3 flex items-center justify-between group ${onRoll ? `cursor-pointer hover:bg-accent/10 hover:border-accent/30 select-none [-webkit-touch-callout:none] ${ROLL_FOCUS_RING}` : ''}`}
               onClick={onRoll ? () => rollTest(expr, purpose) : undefined}
-              {...(onRoll ? rollTarget(expr, purpose, character.gameSystem) : undefined)}
+              {...(onRoll ? { ...rollTarget(expr, purpose, character.gameSystem), ...rollControl(`Roll ${purpose}, ${formatModifier(saveBonus)}`) } : undefined)}
             >
               <div className="flex items-center space-x-2">
                 <ProficiencyIndicator rank={saveData.proficiencyRank as ProficiencyRank} />
@@ -301,11 +303,13 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
         {(() => {
           const perceptionBonus = fantasyD20PerceptionTotal(data);
           const expr = perceptionBonus >= 0 ? `1d20+${perceptionBonus}` : `1d20${perceptionBonus}`;
+          const hasSenses = !!perception.senses && perception.senses.length > 0;
           return (
             <div
-              className={`bg-paper border border-ink/10 rounded-lg p-4 flex items-center justify-between group ${onRoll ? 'cursor-pointer hover:bg-accent/10 hover:border-accent/30 select-none [-webkit-touch-callout:none]' : ''}`}
+              className={`bg-paper border border-ink/10 rounded-lg p-4 flex items-center justify-between group ${onRoll ? `cursor-pointer hover:bg-accent/10 hover:border-accent/30 select-none [-webkit-touch-callout:none] ${ROLL_FOCUS_RING}` : ''}`}
               onClick={onRoll ? () => rollTest(expr, 'Perception') : undefined}
-              {...(onRoll ? rollTarget(expr, 'Perception', character.gameSystem) : undefined)}
+              {...(onRoll ? { ...rollTarget(expr, 'Perception', character.gameSystem), ...rollControl(`Roll Perception, ${formatModifier(perceptionBonus)}`) } : undefined)}
+              aria-describedby={onRoll && hasSenses ? sensesId : undefined}
             >
               <div className="flex items-center space-x-3">
                 <ProficiencyIndicator rank={perception.proficiencyRank as ProficiencyRank} size="lg" />
@@ -314,8 +318,8 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
                     Perception
                     {onRoll && <Dices className="w-3 h-3 text-accent-ink opacity-0 group-hover:opacity-60 [@media(hover:none)]:opacity-60 transition-opacity" />}
                   </div>
-                  {perception.senses && perception.senses.length > 0 && (
-                    <div className="text-xs text-ink-muted mt-1">
+                  {hasSenses && (
+                    <div id={sensesId} className="text-xs text-ink-muted mt-1">
                       {perception.senses.join(', ')}
                     </div>
                   )}
@@ -504,9 +508,9 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
             return (
               <div
                 key={skillName}
-                className={`bg-paper border border-ink/10 rounded-sm p-2 flex items-center justify-between group ${onRoll ? 'cursor-pointer hover:bg-accent/10 hover:border-accent/30 select-none [-webkit-touch-callout:none]' : ''}`}
+                className={`bg-paper border border-ink/10 rounded-sm p-2 flex items-center justify-between group ${onRoll ? `cursor-pointer hover:bg-accent/10 hover:border-accent/30 select-none [-webkit-touch-callout:none] ${ROLL_FOCUS_RING}` : ''}`}
                 onClick={onRoll ? () => rollTest(expr, purpose) : undefined}
-                {...(onRoll ? rollTarget(expr, purpose, character.gameSystem) : undefined)}
+                {...(onRoll ? { ...rollTarget(expr, purpose, character.gameSystem), ...rollControl(`Roll ${purpose}, ${formatModifier(skillBonus)}`) } : undefined)}
               >
                 <div className="flex items-center space-x-2">
                   <ProficiencyIndicator rank={skillData.proficiencyRank as ProficiencyRank} size="sm" />
@@ -536,9 +540,9 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
                 return (
                   <div
                     key={index}
-                    className={`bg-warning/10 border border-warning/30 rounded-sm p-2 flex items-center justify-between group ${onRoll ? 'cursor-pointer hover:bg-accent/10 hover:border-accent/30 select-none [-webkit-touch-callout:none]' : ''}`}
+                    className={`bg-warning/10 border border-warning/30 rounded-sm p-2 flex items-center justify-between group ${onRoll ? `cursor-pointer hover:bg-accent/10 hover:border-accent/30 select-none [-webkit-touch-callout:none] ${ROLL_FOCUS_RING}` : ''}`}
                     onClick={onRoll ? () => rollTest(expr, purpose) : undefined}
-                    {...(onRoll ? rollTarget(expr, purpose, character.gameSystem) : undefined)}
+                    {...(onRoll ? { ...rollTarget(expr, purpose, character.gameSystem), ...rollControl(`Roll ${purpose}, ${formatModifier(loreBonus)}`) } : undefined)}
                   >
                     <div className="flex items-center space-x-2">
                       <ProficiencyIndicator rank={lore.proficiencyRank as ProficiencyRank} size="sm" />

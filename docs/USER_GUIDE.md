@@ -608,7 +608,7 @@ For when the vibes turn from cozy to eldritch. The sheet follows the open d100 r
 - **Possessions.** Wealth (a level such as Average or Affluent, cash, assets and notes), possessions, one to a line, and contacts.
 - **Story.** Notes with titles of your own: **Add Note** adds one, and each can be renamed, moved up or down, and removed. Below them are distinctive features and spells, one to a line, and appearance.
 
-The read-only sheet shows the same things, and at the table a click on a characteristic, a skill or a weapon rolls it.
+The read-only sheet shows the same things, and at the table a click on a characteristic, a skill or a weapon rolls it. From the keyboard, press **Tab** until it is outlined and press **Enter** or **Space** (see [Rolling from your sheet](PLAYER_GUIDE.md#rolling-from-your-sheet)).
 
 **GM's Notes**, on the Story tab, are for the GM alone: only the GM of the character's campaign can see or change them, so the character's player and the rest of the table never see them. They stay with the campaign: moving the character into another campaign, bringing it into one when you accept an invitation, or copying it, leaves them behind.
 
@@ -841,6 +841,8 @@ If the person leaves the campaign, the **To** list keeps them and says they are 
 The **Dice Roller** has its own **Dice** tab beside Chat. Each roll in its list takes two lines: who rolled it, what for and when, then the expression and the dice, with the total large beside them. Click one of the seven dice under the list (**d20** first, then d4 to d100) to roll it, or type a custom expression and press **Enter** or **Roll**. **Adv**, **Dis**, **4d6kh3**, your saved rolls, **Saved** and **Secret Roll** sit in the row under the expression; **More** opens the **Character** and **Purpose** boxes.
 
 *GIF pending — Rolling dice and seeing the result in the Dice panel.*
+
+**Rolling from a character sheet.** On the campaign page your own character's sheet rolls at the table: click an ability, a saving throw, a skill, an attack or a weapon's damage. With the keyboard, press **Tab** until the stat is outlined and press **Enter** or **Space**; **Shift+F10** or the menu key opens its Advantage and Disadvantage menu. See [Rolling from your sheet](PLAYER_GUIDE.md#rolling-from-your-sheet).
 
 **Saving a roll you use often.** Press **Saved**, in the row under the expression
 (on a phone, under **More**), to keep a

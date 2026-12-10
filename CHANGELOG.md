@@ -28,6 +28,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **A Horror d100 creature's stat block shows its skills as percentages.** It reads "Spot 45%" where it read "Spot +45". 5E and Fantasy d20 skills keep their sign.
 
+- **A character sheet rolls from the keyboard.** Each stat that rolls is reached with **Tab** and rolls on **Enter** or **Space**, in the sheet's **Roll mode**; **Shift+F10** or the menu key opens its Advantage and Disadvantage menu. A stat rolled on a click or a tap only. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
+
 ## [1.8.1] - 2026-12-08
 
 ### Upgrading from 1.8.0

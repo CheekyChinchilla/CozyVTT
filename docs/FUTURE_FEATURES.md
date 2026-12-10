@@ -354,13 +354,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
   Needs: a state a half-done change can be read in, and every reader of a
   sheet waiting for it or reading either version.
 
-- **Roll from a character sheet with the keyboard.** A sheet's rollable
-  stats roll on a click or a tap, but none of them takes the keyboard's focus,
-  so a keyboard user cannot roll from a sheet at all, and **Roll mode** only
-  sets how the next click rolls. Each rollable row wants to be a control that
-  **Enter** rolls, with its roll menu on the keyboard too, in every system's
-  view.
-
 ---
 
 ## Won't Do
