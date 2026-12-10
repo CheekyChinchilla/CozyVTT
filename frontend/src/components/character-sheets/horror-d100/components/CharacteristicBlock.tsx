@@ -12,7 +12,7 @@
 import React from 'react';
 import NumberField from '../../../ui/NumberField';
 import { Dices } from 'lucide-react';
-import { sheetRoll } from '../../useSheetRolls';
+import { ROLL_FOCUS_RING, rollControl, sheetRoll } from '../../useSheetRolls';
 import { HORROR_D100_VALUE_MAX } from '@/constants/sheetLimits';
 import { horrorD100CharacteristicRoll } from '@/utils/rules/horrorD100';
 import { horrorD100CharacteristicRollText } from '@/utils/horrorD100RollText';
@@ -58,14 +58,15 @@ export const CharacteristicBlock: React.FC<CharacteristicBlockProps> = ({
 }) => {
   const chance = roll !== undefined && typeof value === 'number' ? horrorD100CharacteristicRoll(value) : null;
   const isClickable = !!onRoll && !editable && chance !== null;
-  const purpose = roll !== undefined && chance !== null ? horrorD100CharacteristicRollText(roll, label, chance).purpose : '';
+  const rollText = roll !== undefined && chance !== null ? horrorD100CharacteristicRollText(roll, label, chance) : null;
+  const purpose = rollText?.purpose ?? '';
 
   return (
     <div
-      className={`flex flex-col items-center space-y-1 rounded-lg p-1 transition-colors group ${isClickable ? 'cursor-pointer hover:bg-ink/5 select-none' : ''}`}
+      className={`flex flex-col items-center space-y-1 rounded-lg p-1 transition-colors group ${isClickable ? `cursor-pointer hover:bg-ink/5 select-none ${ROLL_FOCUS_RING}` : ''}`}
       onClick={isClickable ? () => onRoll!('1d100', purpose) : undefined}
       title={isClickable ? `Click to roll ${roll} (target: ${chance}%)` : undefined}
-      {...(isClickable ? sheetRoll : undefined)}
+      {...(isClickable ? { ...sheetRoll, ...rollControl(`Roll ${rollText?.label ?? label}`) } : undefined)}
     >
       {/* Label */}
       <div className="flex items-center gap-1 text-xs font-semibold text-ink-secondary uppercase tracking-wider">

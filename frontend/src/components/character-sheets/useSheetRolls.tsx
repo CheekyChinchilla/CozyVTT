@@ -15,9 +15,13 @@
  * lifts are handled as they are on the map. Elsewhere on the sheet the
  * browser keeps its own long-press and right-click. The sheet holds no roll
  * state of its own; this holds the open menu.
+ * - From the keyboard every roll is a control in the tab order (`rollControl`):
+ *   Enter or Space clicks it, so a key rolls exactly as a click does, and
+ *   Shift+F10 or the menu key on a test opens its roll menu under it. The
+ *   menu gives the focus back to the control as it closes.
  */
 
-import { useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { useLongPress } from '@/hooks/useLongPress';
 import { applyRollMode, getModeLabels, type RollMode } from '@/utils/rollModes';
 import { SheetRollPopup, type RollPoint } from './SheetRollPopup';
@@ -70,6 +74,42 @@ export function notARoll(problem: string) {
   return { 'data-not-a-roll': '', title: problem };
 }
 
+/**
+ * The classes that show which control that rolls has the keyboard's focus:
+ * the ring the sheet's other controls show, in the theme's brand colour.
+ */
+export const ROLL_FOCUS_RING = 'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
+
+/**
+ * Enter or Space on a control that rolls clicks it, so the key reaches the
+ * same click handler a pointer does and rolls once. A key held down rolls
+ * once, and Space does not scroll the page. A key pressed on something
+ * inside the control is left to that.
+ */
+function clickOnKey(event: KeyboardEvent<HTMLElement>) {
+  if (event.target !== event.currentTarget) return;
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  event.currentTarget.click();
+}
+
+/**
+ * The attributes that make an element of a sheet that rolls a control the
+ * keyboard can use, where it cannot be a `<button>` (it holds block content
+ * a button may not, or a table's cell): it is in the tab order, named
+ * `name` (what it rolls, "Roll Stealth Check, +5"), and rolls on Enter or
+ * Space. The key clicks it, so the click handler that rolls may be its own
+ * or an ancestor's: a card whose attack and damage roll apart puts this on
+ * its attack and its damage, each the click reaches the card from, and no
+ * control that rolls is put inside another. The element adds
+ * ROLL_FOCUS_RING to its classes.
+ */
+export function rollControl(name: string) {
+  return { role: 'button', tabIndex: 0, 'aria-label': name, onKeyDown: clickOnKey } as const;
+}
+
 interface OpenMenu { at: RollPoint; expression: string; purpose: string }
 
 /** For the sheet's root element. */
@@ -79,7 +119,11 @@ export interface SheetRollRootProps {
   onPointerUp?: (event: PointerEvent<Element>) => void;
   onPointerCancel?: (event: PointerEvent<Element>) => void;
   onContextMenu?: (event: MouseEvent<Element>) => void;
+  onKeyDown?: (event: KeyboardEvent<Element>) => void;
 }
+
+/** The keys that open an element's menu: the menu key, and Shift+F10 where a keyboard has none. */
+const isMenuKey = (event: KeyboardEvent<Element>) => event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
 
 export interface SheetRolls {
   /** Rolls as written: a damage roll, a hit die. Closes the menu. A secret roll goes to the GM alone. */
@@ -98,9 +142,17 @@ export function useSheetRolls(
   rollMode: RollMode = 'normal'
 ): SheetRolls {
   const [open, setOpen] = useState<OpenMenu | null>(null);
+  // The test the open menu is for, which a menu key's own contextmenu,
+  // following the key, finds already open.
+  const openOn = useRef<Element | null>(null);
+
+  const close = () => {
+    openOn.current = null;
+    setOpen(null);
+  };
 
   const roll = (expression: string, purpose: string, secret?: boolean) => {
-    setOpen(null);
+    close();
     return secret === true ? onRoll?.(expression, purpose, true) : onRoll?.(expression, purpose);
   };
 
@@ -113,6 +165,7 @@ export function useSheetRolls(
     if (!(target instanceof HTMLElement)) return;
     const { roll: expression, rollPurpose: purpose } = target.dataset;
     if (expression === undefined || purpose === undefined) return;
+    openOn.current = target;
     setOpen({ at, expression, purpose });
   };
 
@@ -130,7 +183,18 @@ export function useSheetRolls(
       // the menu once, whichever of the two comes first.
       if (press.takeContextMenu(event)) return;
       event.preventDefault();
+      if (openOn.current === target) return;
       openFor(target, { clientX: event.clientX, clientY: event.clientY });
+    },
+    // The menu key on the focused control of a test opens its menu under
+    // the control, where the key gives no point of its own.
+    onKeyDown: (event) => {
+      if (!isMenuKey(event) || !(event.target instanceof Element)) return;
+      const target = event.target.closest(ROLL_TARGET);
+      if (!target) return;
+      event.preventDefault();
+      const box = event.target.getBoundingClientRect();
+      openFor(target, { clientX: box.left, clientY: box.bottom });
     },
   } : {};
 
@@ -141,7 +205,7 @@ export function useSheetRolls(
       purpose={open.purpose}
       gameSystem={gameSystem}
       onRoll={(expression, purpose) => { void roll(expression, purpose); }}
-      onClose={() => setOpen(null)}
+      onClose={close}
     />
   ) : null;
 

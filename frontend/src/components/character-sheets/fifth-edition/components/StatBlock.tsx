@@ -2,16 +2,17 @@
  * StatBlock Component
  *
  * Displays a single ability score with its modifier in a 5E-themed format.
- * When onRoll and rollAs are provided the block becomes interactive: a click
- * rolls, and the sheet's root opens the roll menu for a right-click or a
- * press and hold, from the attributes rollAs puts on it.
+ * When onRoll and rollAs are provided the block becomes interactive: a click,
+ * or Enter or Space once the keyboard has it, rolls, and the sheet's root
+ * opens the roll menu for a right-click, a press and hold or the menu key,
+ * from the attributes rollAs puts on it.
  */
 
 import React from 'react';
 import { Dices } from 'lucide-react';
 import { shouldUseWhiteText } from '@/utils/themeColor';
 import { COLOR_PRESETS } from '../colorPresets';
-import type { RollTargetProps } from '../../useSheetRolls';
+import { ROLL_FOCUS_RING, rollControl, type RollTargetProps } from '../../useSheetRolls';
 
 interface StatBlockProps {
   label: string;
@@ -64,14 +65,15 @@ export const StatBlock: React.FC<StatBlockProps> = ({
     : 'text-white';
 
   const isClickable = !!onRoll;
+  const rollName = `Roll ${rollAs?.['data-roll-purpose'] ?? label}, ${formatModifier(modifier)}`;
 
   return (
     <div
       className={`flex flex-col items-center space-y-1 rounded-lg p-1 transition-colors group ${
-        isClickable ? 'cursor-pointer hover:bg-ink/10 select-none [-webkit-touch-callout:none]' : ''
+        isClickable ? `cursor-pointer hover:bg-ink/10 select-none [-webkit-touch-callout:none] ${ROLL_FOCUS_RING}` : ''
       }`}
       onClick={isClickable ? onRoll : undefined}
-      {...(isClickable ? rollAs : undefined)}
+      {...(isClickable ? { ...rollAs, ...rollControl(rollName) } : undefined)}
     >
       {/* Stat Label */}
       <div className="text-xs font-semibold text-ink-secondary uppercase tracking-wide">

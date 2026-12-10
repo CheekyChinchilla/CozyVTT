@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { Circle, CheckCircle2, CircleDot, Dices } from 'lucide-react';
-import { rollTarget } from '../../useSheetRolls';
+import { ROLL_FOCUS_RING, rollControl, rollTarget } from '../../useSheetRolls';
 
 interface Skill {
   proficient: boolean;
@@ -99,10 +99,10 @@ const SkillRow: React.FC<{
   return (
     <div
       className={`flex items-center justify-between py-1 px-2 rounded group ${
-        isClickable ? 'cursor-pointer hover:bg-accent/10 select-none [-webkit-touch-callout:none]' : 'hover:bg-ink/5'
+        isClickable ? `cursor-pointer hover:bg-accent/10 select-none [-webkit-touch-callout:none] ${ROLL_FOCUS_RING}` : 'hover:bg-ink/5'
       }`}
       onClick={isClickable ? () => onRoll(expression, purpose) : undefined}
-      {...(isClickable ? rollTarget(expression, purpose, 'FIFTH_EDITION') : undefined)}
+      {...(isClickable ? { ...rollTarget(expression, purpose, 'FIFTH_EDITION'), ...rollControl(`Roll ${purpose}, ${formatBonus(skill.bonus)}`) } : undefined)}
     >
       <div className="flex items-center space-x-2">
         {getProficiencyIcon()}

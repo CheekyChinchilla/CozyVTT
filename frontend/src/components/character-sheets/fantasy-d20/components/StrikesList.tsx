@@ -13,7 +13,7 @@ import { Sword, Target, Zap, Dices } from 'lucide-react';
 import ProficiencyIndicator, { ProficiencyRank } from './ProficiencyIndicator';
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { damagePurpose, strikePurpose } from '@/utils/rollPurposes';
-import { notARoll, rollTarget, sheetRoll } from '../../useSheetRolls';
+import { notARoll, ROLL_FOCUS_RING, rollControl, rollTarget, sheetRoll } from '../../useSheetRolls';
 
 /**
  * A strike, as the schema actually declares it.
@@ -124,8 +124,13 @@ export const StrikesList: React.FC<StrikesListProps> = ({ strikes, onRollStrike,
 
             {/* Strike Stats */}
             <div className="grid grid-cols-2 gap-4 mb-2">
-              {/* Attack Bonus or Saving Throw */}
-              <div>
+              {/* Attack Bonus or Saving Throw. The attack is the strike's
+                  control for the keyboard, whose click reaches the card,
+                  which rolls the strike. */}
+              <div
+                className={isClickable ? `rounded-sm ${ROLL_FOCUS_RING}` : undefined}
+                {...(isClickable ? rollControl(`Roll ${attackPurpose}, ${formatBonus(strike.attackBonus)}`) : undefined)}
+              >
                 <div className="text-xs font-semibold text-ink-secondary uppercase tracking-wide mb-1">
                   {strike.savingThrow ? 'Saving Throw' : 'Attack'}
                 </div>
@@ -140,11 +145,11 @@ export const StrikesList: React.FC<StrikesListProps> = ({ strikes, onRollStrike,
 
               {/* Damage — click separately */}
               <div
-                className={rollsDamage ? 'cursor-pointer hover:text-danger-ink' : damageProblem ? 'cursor-default' : ''}
+                className={rollsDamage ? `cursor-pointer hover:text-danger-ink rounded-sm ${ROLL_FOCUS_RING}` : damageProblem ? 'cursor-default' : ''}
                 onClick={onRollDamage && damageRoll !== '' ? (e) => { e.stopPropagation(); onRollDamage(damageRoll, damagePurpose(strike.name)); } : undefined}
                 title={rollsDamage ? `Click to roll damage: ${damageRoll}` : undefined}
                 {...(damageProblem ? notARoll(damageProblem) : undefined)}
-                {...(rollsDamage ? sheetRoll : undefined)}
+                {...(rollsDamage ? { ...sheetRoll, ...rollControl(`Roll ${damagePurpose(strike.name)}, ${damageRoll}`) } : undefined)}
               >
                 <div className="text-xs font-semibold text-ink-secondary uppercase tracking-wide mb-1">
                   Damage
