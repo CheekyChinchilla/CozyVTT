@@ -2572,8 +2572,9 @@ export default function AdminPage() {
                     <p className="text-xs text-warm-gray">
                       The database and files have been restored. The database as it was before is saved as{' '}
                       <span className="font-mono">{restoreResult.safetyBackup}</span> in the backup list, in case this was
-                      the wrong file. Your current session is no longer valid.
+                      the wrong file.
                     </p>
+                    <p className="text-xs text-warm-gray">Your session has ended. Sign in again.</p>
                     <p className="text-xs text-warm-gray">{restoreResult.apiKeys}</p>
                     {/* A full page load: this session went with the old database. */}
                     <a

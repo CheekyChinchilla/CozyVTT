@@ -2050,3 +2050,14 @@ describe('an action pinned in more than one workflow file', () => {
     expect(listed.sort()).toEqual([...new Set(needed)].sort());
   });
 });
+
+// The two projects cannot import each other, and an administrator reads one
+// or the other after a restore.
+describe('what a finished restore says of the session', () => {
+  const SENTENCE = 'Your session has ended.';
+
+  it('is one sentence in the API reply and on the Admin Panel', () => {
+    const said = ['backend/src/routes/admin.ts', 'frontend/src/pages/AdminPage.tsx'].filter((rel) => read(rel).includes(SENTENCE));
+    expect(said).toEqual(['backend/src/routes/admin.ts', 'frontend/src/pages/AdminPage.tsx']);
+  });
+});
