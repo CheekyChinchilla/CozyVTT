@@ -42,7 +42,7 @@ Once it is built, CozyVTT needs no internet access to run, and visitors' browser
 
 ## Quick Install with the Published Images
 
-The short way, for a server that will run CozyVTT as released. It needs two files and no copy of the repository: Docker downloads the ready-built images. To change CozyVTT's source, or to run on an ARM machine such as a Raspberry Pi (the images are for 64-bit Intel and AMD processors), use [Docker Compose Deployment](#docker-compose-deployment) below, which builds on your server. Both installs run the same thing. The rest of this guide is written for a folder from `git clone`; where this install differs, this section says how.
+The short way, for a server that will run CozyVTT as released. It needs two files and no copy of the repository: Docker downloads the ready-built images, which are made for 64-bit Intel and AMD processors and for 64-bit ARM ones, such as a Raspberry Pi 4 or 5 running a 64-bit system ([Which servers](#running-the-published-images) has the detail). To change CozyVTT's source, use [Docker Compose Deployment](#docker-compose-deployment) below, which builds on your server. Both installs run the same thing. The rest of this guide is written for a folder from `git clone`; where this install differs, this section says how.
 
 **This is for a new CozyVTT.** A server that already runs one keeps its folder and its way of updating: to move it to the published images, see [Switching an existing install to the published images](#switching-an-existing-install-to-the-published-images). Do not run these steps on such a server in a second folder. Docker names the stack and its database after the folder, whatever the letters' case, so a folder called `cozyvtt` beside a clone called `CozyVTT` is the same stack to Docker: the steps below would restart your running CozyVTT with an empty uploads folder and a database password that no longer fits.
 
@@ -142,7 +142,7 @@ Either way, take a backup before `docker compose pull`. A program that watches t
 
 ## Docker Compose Deployment
 
-This is the path that builds CozyVTT on your server from a copy of the repository: the one to use on an ARM machine, or to change the source. `docker-compose.yml` is the production stack: PostgreSQL, the compiled backend, the React frontend served by Nginx, and an Nginx reverse proxy that handles all public traffic.
+This is the path that builds CozyVTT on your server from a copy of the repository: the one to use to change the source, or on a machine the published images are not made for. `docker-compose.yml` is the production stack: PostgreSQL, the compiled backend, the React frontend served by Nginx, and an Nginx reverse proxy that handles all public traffic.
 
 ### 1. Clone the repository
 
@@ -210,7 +210,7 @@ Every container runs with Docker's `no-new-privileges` option, so no program in 
 
 Database migrations run automatically when the backend starts.
 
-**Optional: skip the build.** From 1.8.1, each release's images are also published, ready built, for ordinary 64-bit Intel and AMD servers. To use them, run these two commands in place of the one above:
+**Optional: skip the build.** Each release's images are also published, ready built, for 64-bit Intel and AMD servers (from 1.8.1) and for 64-bit ARM ones (from 1.8.2). To use them, run these two commands in place of the one above:
 
 ```bash
 docker compose pull
@@ -2029,7 +2029,7 @@ A release's images are published some minutes after its files reach `main`, once
 unable to prepare context: path "/home/you/cozyvtt/backend" not found
 ```
 
-Docker builds an image only when it cannot find the one `docker-compose.yml` names, and an install with no copy of the repository has nothing to build from. The usual cause is `COZYVTT_IMAGE_TAG` in `.env` naming a version that was never published (a typing mistake, or a version from before all three images were published). Correct or remove the line, then `docker compose pull` and `docker compose up -d`. It also happens straight after a release, as above.
+Docker builds an image only when it cannot find the one `docker-compose.yml` names, and an install with no copy of the repository has nothing to build from. The usual cause is `COZYVTT_IMAGE_TAG` in `.env` naming a version that was never published (a typing mistake, or a version from before all three images were published). On an ARM server it is also what asking for 1.8.1 does, and what a 32-bit system does at any version: the images are for 64-bit processors, ARM ones from 1.8.2 ([Which servers](#running-the-published-images)). Correct or remove the line, then `docker compose pull` and `docker compose up -d`. It also happens straight after a release, as above.
 
 ### `git pull` refuses to update because of local changes
 
@@ -2086,7 +2086,16 @@ From 1.8.1, every release is also published as ready-built images, so a server c
 
 **With the CozyVTT folder or without it.** An install made with `git clone` keeps its folder and runs `git pull` at each update: `docker-compose.yml` there names the version of the images to run. An install with no copy of the repository needs only that file and a `.env`: see [Quick Install with the Published Images](#quick-install-with-the-published-images). Either way the proxy reads your own settings and certificates from `nginx/conf.d` and `nginx/certs` in the folder.
 
-**Which servers.** The images are built for `linux/amd64`: 64-bit Intel and AMD processors, which is most rented servers and most PCs. On an ARM machine, such as a Raspberry Pi or a Mac with Apple silicon, `docker compose pull` answers `no matching manifest for linux/arm64`. Build there instead, with `docker compose up -d --build`; it works as it always has.
+**Which servers.** From 1.8.2 each image is made for two kinds of processor, and `docker compose pull` takes the one that fits your server with nothing to set:
+
+| Processor | Docker's name for it | Examples |
+|---|---|---|
+| 64-bit Intel and AMD | `linux/amd64` | Most rented servers and most PCs |
+| 64-bit ARM | `linux/arm64` | A Raspberry Pi 4 or 5 running a 64-bit system, an ARM cloud server, a Mac with Apple silicon |
+
+What is proved for ARM: at every release the ARM images are built on GitHub's ARM machines, started as a whole stack and put through the same browser tests as the Intel and AMD ones. What is not tried: a small board's memory and storage, and a system whose kernel uses 16K memory pages, which a Raspberry Pi 5 does by default. If the published images misbehave on such a board, build on it instead, with `docker compose up -d --build` in a folder from `git clone`; that stays fully supported, and a report of what happened is welcome.
+
+A 32-bit ARM system (an older Raspberry Pi, or a 64-bit one running a 32-bit system) has no published images, and `docker compose pull` answers `no matching manifest` there. Building from source on 32-bit ARM has not been tried and is not supported. The same message appears on any ARM server asked for 1.8.1, whose images were made for Intel and AMD alone.
 
 **Which version you get.** `docker-compose.yml` names the images of the release your folder is at, such as `1.8.1`, so the images always match the files beside them. Each published version keeps its own tag for good: `1.8.1` is never replaced by a different build. Two more tags move with each release, `1.8` (the newest 1.8 release) and `latest` (the newest release of all). `latest` is only ever a finished release; nothing in between is published under it. CozyVTT does not run `latest` by itself, and running it is not recommended: a newer image beside an older folder can be started with settings and folders it no longer expects, since `docker-compose.yml` in the folder is the older release's.
 

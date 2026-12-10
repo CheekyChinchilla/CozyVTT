@@ -119,8 +119,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 ### Polish / tech debt
 
-- **Published images for ARM servers.** The published backend, frontend and proxy images are built for `linux/amd64` only, so a Raspberry Pi or another ARM server builds from source, as every install did before 1.8.1. An `arm64` image needs a second build in CI and in the release workflow on an ARM runner, with the same browser smoke tests run there; each architecture pushed and the two joined under one tag, so `docker compose pull` picks the right one; and someone with a Raspberry Pi to try a release candidate, since a hosted runner says nothing about a small board's memory and storage. 64-bit ARM only.
-
 - **Player fog as a cached raster.** A player's fog is drawn on the overlay
   layer (so walls, doors and glows sit under it), one filled rectangle per
   unrevealed cell, and the overlay repaints on every mouse move. On a very

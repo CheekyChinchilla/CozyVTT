@@ -43,7 +43,9 @@ To go back, run `git checkout v1.8.1` and then `docker compose up -d --build`, o
 
 ### Added
 
-- **CozyVTT installs from two files, with no copy of the repository.** A new server needs only `docker-compose.yml` and `.env`: Docker downloads the published images, the proxy's among them. The install from `git clone` works as before, and is the one for an ARM machine or for changing the source. See [Quick Install with the Published Images](docs/DEPLOYMENT.md#quick-install-with-the-published-images).
+- **CozyVTT installs from two files, with no copy of the repository.** A new server needs only `docker-compose.yml` and `.env`: Docker downloads the published images, the proxy's among them. The install from `git clone` works as before, and is the one for changing the source. See [Quick Install with the Published Images](docs/DEPLOYMENT.md#quick-install-with-the-published-images).
+
+- **The published images run on 64-bit ARM servers.** ([#124](https://github.com/CheekyChinchilla/CozyVTT/issues/124)) `docker compose pull` now finds images for a Raspberry Pi 4 or 5 with a 64-bit system and for ARM cloud servers, beside those for Intel and AMD. They pass the same browser tests on GitHub's ARM machines; a small board's memory and storage are not tried. See [Running the published images](docs/DEPLOYMENT.md#running-the-published-images).
 
 - **A character sheet rolls from the keyboard.** Each stat that rolls is reached with **Tab** and rolls on **Enter** or **Space**, in the sheet's **Roll mode**. On an ability, a save, a skill or an attack of a 5E or Fantasy d20 sheet, **Shift+F10** or the menu key opens the roll menu a right-click opens. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
 
