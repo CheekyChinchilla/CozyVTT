@@ -12,13 +12,17 @@ Game systems and the game master's role are called by their current names throug
 
 ## [Unreleased]
 
+### Added
+
+- **A character sheet rolls from the keyboard.** Each stat that rolls is reached with **Tab** and rolls on **Enter** or **Space**, in the sheet's **Roll mode**. On an ability, a save, a skill or an attack of a 5E or Fantasy d20 sheet, **Shift+F10** or the menu key opens the roll menu a right-click opens. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
+
 ### Changed
+
+- **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
 
 - **After a restore, the Admin Panel says the session has ended, as the API's reply does.** It reads "Your session has ended. Sign in again." above **Go to Login**.
 
 - **Two libraries the app's tests run on, @testing-library/jest-dom and jsdom, are updated to their current major versions.** Nothing looks or works differently.
-
-- **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
 
 ### Fixed
 
@@ -27,8 +31,6 @@ Game systems and the game master's role are called by their current names throug
 - **Opening and saving a 5E or Horror d100 sheet leaves its header colour alone.** A sheet stored with a colour name the editor's list does not have was saved with the first colour's name, though nobody had picked it. The stored name is now saved back until another colour is chosen, as the Fantasy d20 editor already did.
 
 - **A Horror d100 creature's stat block shows its skills as percentages.** It reads "Spot 45%" where it read "Spot +45". 5E and Fantasy d20 skills keep their sign.
-
-- **A character sheet rolls from the keyboard.** Each stat that rolls is reached with **Tab** and rolls on **Enter** or **Space**, in the sheet's **Roll mode**; **Shift+F10** or the menu key opens its Advantage and Disadvantage menu. A stat rolled on a click or a tap only. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
 
 ## [1.8.1] - 2026-12-08
 

@@ -97,6 +97,21 @@ describe('the stats of a 5E sheet, from the keyboard', () => {
     await waitFor(() => expect(onSpendHitDie).toHaveBeenCalledWith(0));
   });
 
+  // The row stays where the keyboard left it, saying it has nothing to
+  // spend, so the focus is not dropped to the top of the page.
+  it('keep the focus on a hit die row once its last die is spent', async () => {
+    const user = userEvent.setup();
+    const onRoll = sheet({ onSpendHitDie: vi.fn() }, { hitDice: [{ class: 'Fighter', die: 'd10', maximum: 1, remaining: 0 }] });
+    await user.click(screen.getByRole('tab', { name: 'Combat' }));
+    const spent = screen.getByRole('button', { name: /Hit Die .*none left/ });
+    expect(spent).toHaveAttribute('aria-disabled', 'true');
+    expect(spent).toHaveAttribute('tabindex', '0');
+    spent.focus();
+    await user.keyboard('{Enter}');
+    await user.click(spent);
+    expect(onRoll).not.toHaveBeenCalled();
+  });
+
   it('are not offered where the sheet cannot roll', () => {
     render(<FifthEditionCharacterView character={fifthEditionCharacter()} />);
     expect(screen.queryByRole('button', { name: /^Roll / })).toBeNull();
@@ -201,6 +216,24 @@ describe('an attack on a 5E sheet, from the keyboard', () => {
 
     expect(screen.queryByRole('menu')).toBeNull();
     expect(attack).toHaveFocus();
+  });
+
+  // Damage is no d20 test: neither the menu key nor a right-click on it
+  // opens the attack's menu, which would roll the attack.
+  it('opens no menu from the attack\'s damage, by the menu key or a right-click', async () => {
+    const { user } = await combat();
+    for (const name of ['Roll Spear Damage, 1d6+2', 'Roll Spear Damage (Two-handed), 1d8+2']) {
+      const damage = screen.getByRole('button', { name });
+      damage.focus();
+      await user.keyboard('{Shift>}{F10}{/Shift}');
+      expect(screen.queryByRole('menu')).toBeNull();
+      fireEvent.keyDown(damage, { key: 'ContextMenu' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      fireEvent.contextMenu(damage);
+      expect(screen.queryByRole('menu')).toBeNull();
+    }
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Roll Spear Attack, +4' }));
+    expect(screen.getByRole('menu', { name: 'Spear Attack' })).toBeInTheDocument();
   });
 
   it('puts no control that rolls inside another', async () => {

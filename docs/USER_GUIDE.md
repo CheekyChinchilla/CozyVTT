@@ -842,7 +842,7 @@ The **Dice Roller** has its own **Dice** tab beside Chat. Each roll in its list 
 
 *GIF pending — Rolling dice and seeing the result in the Dice panel.*
 
-**Rolling from a character sheet.** On the campaign page your own character's sheet rolls at the table: click an ability, a saving throw, a skill, an attack or a weapon's damage. With the keyboard, press **Tab** until the stat is outlined and press **Enter** or **Space**; **Shift+F10** or the menu key opens its Advantage and Disadvantage menu. See [Rolling from your sheet](PLAYER_GUIDE.md#rolling-from-your-sheet).
+**Rolling from a character sheet.** On the campaign page your own character's sheet rolls at the table: click an ability, a saving throw, a skill, an attack or a weapon's damage. With the keyboard, press **Tab** until the stat is outlined and press **Enter** or **Space**; on an ability, a save, a skill or an attack of a 5E or Fantasy d20 sheet, **Shift+F10** or the menu key opens the roll menu a right-click opens. See [Rolling from your sheet](PLAYER_GUIDE.md#rolling-from-your-sheet).
 
 **Saving a roll you use often.** Press **Saved**, in the row under the expression
 (on a phone, under **More**), to keep a

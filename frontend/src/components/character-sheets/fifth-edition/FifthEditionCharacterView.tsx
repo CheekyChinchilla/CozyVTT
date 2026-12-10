@@ -385,17 +385,22 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
               const die = hitDieExpression(hd, con);
               const max = hitDiceMaximum(hd);
               const spendable = !!onRoll && canSpendHitDie(hd, con);
+              // A pool this sheet could spend from, with nothing left: the
+              // row keeps its place in the tab order and says so, so the
+              // focus stays on it once its last die is spent.
+              const spent = !!onRoll && !spendable && die !== null;
               const expr = die === null ? '' : spendRoll(die, con);
               const purpose = `Spend a Hit Die${hd.class ? ` (${hd.class})` : ''}`;
               return (
                 <div
                   key={idx}
                   className={`px-4 py-2 bg-paper border border-ink/20 rounded-lg group ${
-                    spendable ? `cursor-pointer hover:bg-accent/10 select-none ${ROLL_FOCUS_RING}` : ''
+                    spendable ? `cursor-pointer hover:bg-accent/10 select-none ${ROLL_FOCUS_RING}` : spent ? ROLL_FOCUS_RING : ''
                   }`}
                   onClick={spendable ? () => spendHitDie(expr, purpose, idx) : undefined}
                   title={spendable ? `Spend one hit die: roll ${expr}` : undefined}
                   {...(spendable ? { ...sheetRoll, ...rollControl(`${purpose}: roll ${expr}`) } : undefined)}
+                  {...(spent ? { role: 'button', tabIndex: 0, 'aria-disabled': true, 'aria-label': `${purpose}: none left` } : undefined)}
                 >
                   <div className="text-xs text-ink-muted capitalize">{hd.class}</div>
                   <div className="font-semibold text-ink flex items-center gap-1">
