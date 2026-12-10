@@ -1907,7 +1907,7 @@ docker compose logs backend | grep -i migrat
 1. `git pull origin main` brings the new release's files, among them the `docker-compose.yml` that names its images.
 2. `docker compose pull` downloads them. You should see `Pulled` beside each image.
 3. `docker compose up -d` recreates the containers whose image changed. `docker compose ps` should show the backend as `healthy` within a minute or two.
-   A container can keep running after `Pulled` appeared beside its image. One tag covers builds for several kinds of processor, and a pull downloads the new list even when only another processor's build changed. The build for your server is then the same as before, so there is nothing to recreate.
+   A container can keep running after `Pulled` appeared beside its image, and that is not a fault. The usual reason: one tag covers builds for several kinds of processor, and a pull downloads the new list even when only another processor's build changed. The build for your server is then the same as before, so there is nothing to recreate.
 
 Read the release's **Upgrading** notes and take a backup first, as for any update.
 
