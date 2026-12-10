@@ -21,7 +21,7 @@
  *   menu gives the focus back to the control as it closes.
  */
 
-import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { useLongPress } from '@/hooks/useLongPress';
 import { applyRollMode, getModeLabels, type RollMode } from '@/utils/rollModes';
 import { SheetRollPopup, type RollPoint } from './SheetRollPopup';
@@ -57,6 +57,18 @@ export function rollTarget(expression: string, purpose: string, gameSystem: stri
  * pulses it as it does a test (hooks/useRollFeedback.ts).
  */
 export const sheetRoll = { 'data-sheet-roll': '' } as const;
+
+/**
+ * The test whose roll menu an element opens: the nearest one around it. A
+ * roll of its own inside that test (an attack's damage) opens none, since
+ * the menu would roll the test.
+ */
+function menuTargetOf(element: Element): Element | null {
+  const target = element.closest(ROLL_TARGET);
+  if (!target) return null;
+  const own = element.closest('[data-sheet-roll]');
+  return own && own !== target && target.contains(own) ? null : target;
+}
 
 /** What `rollTarget` gives a row. */
 export type RollTargetProps = ReturnType<typeof rollTarget>;
@@ -171,13 +183,22 @@ export function useSheetRolls(
 
   const press = useLongPress((at, on) => openFor(on, at), { within: ROLL_TARGET });
 
+  // A sheet that can no longer roll drops its menu, and with it the test
+  // the menu was open for.
+  useEffect(() => {
+    if (!onRoll) openOn.current = null;
+  }, [onRoll]);
+
   const rootProps: SheetRollRootProps = onRoll ? {
-    onPointerDown: press.onPointerDown,
+    onPointerDown: (event) => {
+      if (event.target instanceof Element && menuTargetOf(event.target) === null) return;
+      press.onPointerDown(event);
+    },
     onPointerMove: press.onPointerMove,
     onPointerUp: press.onPointerUp,
     onPointerCancel: press.onPointerCancel,
     onContextMenu: (event) => {
-      const target = event.target instanceof Element ? event.target.closest(ROLL_TARGET) : null;
+      const target = event.target instanceof Element ? menuTargetOf(event.target) : null;
       if (!target) return;
       // Android's own long-press of a finger the press is timing: it opens
       // the menu once, whichever of the two comes first.
@@ -190,7 +211,7 @@ export function useSheetRolls(
     // the control, where the key gives no point of its own.
     onKeyDown: (event) => {
       if (!isMenuKey(event) || !(event.target instanceof Element)) return;
-      const target = event.target.closest(ROLL_TARGET);
+      const target = menuTargetOf(event.target);
       if (!target) return;
       event.preventDefault();
       const box = event.target.getBoundingClientRect();

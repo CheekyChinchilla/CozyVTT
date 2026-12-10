@@ -12,6 +12,7 @@
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { readTokens } from '../../utils/prisma-json';
 
 jest.setTimeout(20000);
@@ -134,9 +135,11 @@ describe('a drop past the edge of a map made smaller during the drag', () => {
     [gm, player].forEach((s) => s.disconnect());
   });
 
-  // The token may have been moved while it was carried, by whatever made
-  // the map smaller. Where it is put back is read under the lock.
-  it('puts the token back where the map holds it at the drop, not where it was picked up', async () => {
+  // The map is made smaller, and the token moved, after the drop was sent
+  // and before it is judged: the handler has read the map as it was and
+  // waits for the map's lock, which this test holds. Where the token is
+  // put back is the place read under the lock.
+  it('puts the token back where the map holds it once the drop has the lock, not where it was when the drop arrived', async () => {
     const player = await server.connectAndAuth(playerCookie, campaignId);
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const framed = waitForEvent<Moved>(gm, 'token.moved');
@@ -144,10 +147,14 @@ describe('a drop past the edge of a map made smaller during the drag', () => {
     player.emit('token.move', { tokenId: OWN, mapId, x: 14, y: 4 });
     await framed;
 
-    await prisma.map.update({ where: { id: mapId }, data: { width: 10, tokens: [token(OWN, playerId, { x: 3, y: 2 }), token(NPC, null)] } });
     const toMover = waitForEvent<Moved>(player, 'token.moved');
     const toGm = waitForEvent<Moved>(gm, 'token.moved');
-    player.emit('token.move.end', { tokenId: OWN, mapId, x: 15, y: 4 });
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
+      player.emit('token.move.end', { tokenId: OWN, mapId, x: 15, y: 4 });
+      await untilBlockedBy(prisma, await sessionOf(tx), 'The drop');
+      await tx.map.update({ where: { id: mapId }, data: { width: 10, tokens: [token(OWN, playerId, { x: 3, y: 2 }), token(NPC, null)] } });
+    }, { timeout: 15_000 });
 
     expect(await toMover).toMatchObject({ x: 3, y: 2, movedBy: null });
     expect(await toGm).toMatchObject({ x: 3, y: 2, movedBy: null });

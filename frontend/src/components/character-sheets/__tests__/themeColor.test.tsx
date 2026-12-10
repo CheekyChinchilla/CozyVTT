@@ -139,6 +139,12 @@ describe.each(EDITORS)('$system colour stored under a name its list does not hav
     expect(await save(onSave)).toBe('#336699');
   });
 
+  // A value the server would refuse (stored before colours were checked)
+  // is not kept: sent back, it would have the whole save refused.
+  it('is not kept when the server would refuse it, and the first preset is saved', async () => {
+    expect(await save(open(entry, { themeColor: '9 lives; url(x)' }))).toBe(PRESETS[entry.system][0].name);
+  });
+
   it('counts as no change on opening', () => {
     const onDirtyChange = vi.fn();
     const { Editor, character } = entry;
