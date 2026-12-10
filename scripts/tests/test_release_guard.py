@@ -115,6 +115,12 @@ class NotAVersionTag(unittest.TestCase):
                             self.assertIsNone(rg.parse(tag)[1])
 
 
+# The two kinds of machine a release is built for, and the runner of each.
+ARCHITECTURES = {'amd64': 'ubuntu-24.04', 'arm64': 'ubuntu-24.04-arm'}
+IMAGES = ['backend', 'frontend', 'proxy']
+REPOSITORY_ONLY = "if: github.repository == 'CheekyChinchilla/CozyVTT'"
+
+
 class TheWorkflow(unittest.TestCase):
     """The workflow's own locks, read from the file: a change that loosens one fails here."""
 
@@ -122,6 +128,20 @@ class TheWorkflow(unittest.TestCase):
         with io.open(os.path.join(ROOT, '.github', 'workflows', 'release.yml'), encoding='utf-8') as f:
             self.text = f.read()
         self.code = '\n'.join(line for line in self.text.split('\n') if not line.lstrip().startswith('#'))
+        # Each job's own lines, by its name.
+        body = self.code[self.code.index('\njobs:\n') + len('\njobs:\n'):]
+        starts = [(found.start(), found.group(1)) for found in re.finditer(r'^  ([\w-]+):\n', body, re.M)]
+        self.jobs = {
+            name: body[at:(starts[i + 1][0] if i + 1 < len(starts) else len(body))]
+            for i, (at, name) in enumerate(starts)
+        }
+
+    def job(self, name):
+        self.assertIn(name, self.jobs)
+        return self.jobs[name]
+
+    def lines_with(self, wanted):
+        return [line.strip() for line in self.code.split('\n') if wanted in line]
 
     def test_only_a_pushed_version_tag_starts_it(self):
         triggers = self.code[self.code.index('\non:'):self.code.index('\npermissions:')]
@@ -135,13 +155,47 @@ class TheWorkflow(unittest.TestCase):
         top = self.code[self.code.index('\npermissions:'):self.code.index('\nconcurrency:')]
         self.assertEqual(top.strip(), 'permissions:\n  contents: read')
 
-    def test_the_publishing_job_runs_in_this_repository_and_the_release_environment_only(self):
-        self.assertEqual(self.code.count("if: github.repository == 'CheekyChinchilla/CozyVTT'"), self.code.count('runs-on:'))
+    def test_its_jobs_are_the_guard_the_build_and_the_publish(self):
+        self.assertEqual(list(self.jobs), ['guard', 'build', 'publish'])
+
+    def test_every_job_runs_in_this_repository_alone(self):
+        for name, job in self.jobs.items():
+            with self.subTest(job=name):
+                self.assertEqual(job.count(REPOSITORY_ONLY), 1)
+                self.assertEqual(job.count('runs-on:'), 1)
+                # The one condition a job carries. A step's own begins `if: always()`.
+                self.assertEqual(re.findall(r'^    if: .*$', job, re.M), ['    ' + REPOSITORY_ONLY])
+
+    def test_only_the_publish_job_may_write_and_it_waits_in_the_release_environment(self):
+        publish = self.job('publish')
         self.assertEqual(self.code.count('packages: write'), 1)
-        publish = self.code[self.code.index('\n  publish:'):]
-        self.assertIn('environment: release', publish)
         self.assertIn('packages: write', publish)
-        self.assertIn('needs: guard', publish)
+        self.assertEqual(self.code.count('environment:'), 1)
+        self.assertIn('\n    environment: release\n', publish)
+        self.assertRegex(publish, r'\n    needs: \[guard, build\]\n')
+        # What the publish job may write: the packages and the three of the build record.
+        self.assertEqual(
+            sorted(re.findall(r'^      ([\w-]+): write$', publish, re.M)),
+            ['artifact-metadata', 'attestations', 'id-token', 'packages'])
+        for name, job in self.jobs.items():
+            if name == 'publish':
+                continue
+            with self.subTest(job=name):
+                self.assertNotIn('write', job)
+                self.assertNotIn('environment', job)
+
+    def test_only_the_publish_job_signs_in_and_it_signs_out_whatever_happens(self):
+        publish = self.job('publish')
+        self.assertEqual(self.code.count('docker login'), 1)
+        self.assertIn('docker login', publish)
+        self.assertRegex(publish, r'if: always\(\)\n\s+run: docker logout "\$REGISTRY"')
+        for name, job in self.jobs.items():
+            if name == 'publish':
+                continue
+            with self.subTest(job=name):
+                self.assertNotIn('secrets.', job)
+                self.assertNotIn('GITHUB_TOKEN', job)
+                self.assertNotIn('docker login', job)
 
     def test_no_stored_secret_is_read(self):
         self.assertEqual(set(re.findall(r'secrets\.(\w+)', self.code)), {'GITHUB_TOKEN'})
@@ -153,28 +207,100 @@ class TheWorkflow(unittest.TestCase):
             with self.subTest(action=used):
                 self.assertRegex(used, r'^[\w.-]+/[\w./-]+@[0-9a-f]{40}$')
 
+    def test_each_job_uses_the_actions_it_is_known_to_and_no_other(self):
+        # A new action is named to the maintainer, and then here.
+        known = {
+            'guard': {'actions/checkout'},
+            'build': {'actions/checkout', './.github/actions/build-and-smoke', 'actions/upload-artifact'},
+            'publish': {'actions/download-artifact', 'actions/attest'},
+        }
+        for name, job in self.jobs.items():
+            with self.subTest(job=name):
+                self.assertEqual({used.split('@')[0] for used in re.findall(r'uses:\s*(\S+)', job)}, known[name])
+
+    def test_the_guard_decides_before_anything_is_built(self):
+        self.assertIn('python3 scripts/release-guard.py --tag "$GITHUB_REF_NAME"', self.job('guard'))
+        self.assertEqual(self.code.count('scripts/release-guard.py'), 1)
+        self.assertIn('\n    needs: guard\n', self.job('build'))
+
+    def test_a_release_is_built_for_both_architectures_or_not_at_all(self):
+        build = self.job('build')
+        matrix = build[build.index('matrix:'):build.index('runs-on:')]
+        self.assertEqual(dict(re.findall(r'- arch: (\w+)\n\s+runner: ([\w.-]+)\n', matrix)), ARCHITECTURES)
+        self.assertEqual(matrix.count('- arch:'), len(ARCHITECTURES))
+        self.assertIn('\n    runs-on: ${{ matrix.runner }}\n', build)
+        # Neither may fail quietly, and nothing leaves a step out for one of them.
+        self.assertNotIn('continue-on-error', self.code)
+        self.assertNotIn('exclude', build)
+        self.assertEqual(re.findall(r'if: .*matrix.*', build), [])
+
+    def test_the_images_are_built_in_the_build_job_and_only_there(self):
+        self.assertEqual(self.code.count('./.github/actions/build-and-smoke'), 1)
+        self.assertIn('./.github/actions/build-and-smoke', self.job('build'))
+        for name in ('guard', 'publish'):
+            with self.subTest(job=name):
+                self.assertEqual(re.findall(r'docker build\b|buildx build|compose build|--build', self.job(name)), [])
+
+    def test_every_push_and_the_join_are_in_the_publish_job_and_nowhere_else(self):
+        publish = self.job('publish')
+        for name, job in self.jobs.items():
+            if name == 'publish':
+                continue
+            with self.subTest(job=name):
+                self.assertNotIn('docker push', job)
+                self.assertNotIn('imagetools create', job)
+                self.assertNotIn('docker manifest push', job)
+        # An architecture's image goes up under its own tag and no other.
+        pushes = self.lines_with('docker push')
+        self.assertEqual(pushes, ['docker push "$image:$VERSION-$arch"'])
+        self.assertIn('for arch in amd64 arm64; do', publish)
+        # Every tag people pull is made by the join, from both architectures.
+        joins = self.lines_with('imagetools create')
+        self.assertEqual(joins, ['docker buildx imagetools create --tag "$image:$tag" "$image:$VERSION-amd64" "$image:$VERSION-arm64"'])
+        self.assertIn('for tag in $IMAGE_TAGS; do', publish)
+        self.assertNotIn('docker tag', publish.replace('docker tag "$loaded" "$image:$VERSION-$arch"', ''))
+        self.assertLess(publish.index('docker push'), publish.index('imagetools create'))
+
+    def test_a_version_already_published_stops_the_run_before_the_build_and_before_the_first_push(self):
+        refusal = 'is already published. A version is never pushed twice.'
+        build, publish = self.job('build'), self.job('publish')
+        self.assertIn(refusal, build)
+        self.assertLess(build.index(refusal), build.index('./.github/actions/build-and-smoke'))
+        self.assertIn(refusal, publish)
+        self.assertLess(publish.index(refusal), publish.index('docker push'))
+        # An architecture's tag that holds a different image stops it too.
+        self.assertIn('holds a different image', publish)
+        self.assertLess(publish.index('holds a different image'), publish.index('docker push'))
+
+    def test_the_publish_job_checks_each_image_against_its_build_before_the_first_push(self):
+        publish = self.job('publish')
+        for check in ('org.opencontainers.image.revision', 'is not the image its build job made'):
+            with self.subTest(check=check):
+                self.assertIn(check, publish)
+                self.assertLess(publish.index(check), publish.index('docker login'))
+        self.assertLess(publish.index('docker login'), publish.index('docker push'))
+
     def test_every_image_the_compose_file_names_is_one_it_publishes(self):
         # A compose file naming an image nobody publishes would fail every
         # `docker compose pull` of that release.
         with io.open(os.path.join(ROOT, 'docker-compose.yml'), encoding='utf-8') as f:
             named = sorted(set(re.findall(r'^\s+image:\s*ghcr\.io/cheekychinchilla/cozyvtt-([a-z]+):', f.read(), re.M)))
-        self.assertEqual(named, ['backend', 'frontend', 'proxy'])
-        loops = re.findall(r'for name in ([a-z ]+); do', self.code)
-        # Refused if already published, checked against the commit, pushed.
-        self.assertEqual(len(loops), 3)
-        for loop in loops:
-            self.assertEqual(sorted(loop.split()), named)
-        # Each build record names an image and the digest pushed for that same image.
+        self.assertEqual(named, IMAGES)
+        for name in ('build', 'publish'):
+            loops = re.findall(r'for name in ([a-z ]+); do', self.job(name))
+            with self.subTest(job=name):
+                self.assertGreaterEqual(len(loops), 1)
+                for loop in loops:
+                    self.assertEqual(sorted(loop.split()), named)
+        # Each build record names an image and a digest pushed for that same
+        # image: the joined one, and each architecture's.
         recorded = re.findall(
-            r'subject-name: \$\{\{ env\.REGISTRY \}\}/cheekychinchilla/cozyvtt-([a-z]+)\n\s+subject-digest: \$\{\{ steps\.push\.outputs\.([a-z]+)_digest \}\}',
-            self.code)
-        self.assertEqual(sorted(recorded), [(name, name) for name in named])
-        self.assertEqual(self.code.count('subject-name:'), len(named))
-
-    def test_the_guard_decides_before_anything_is_built(self):
-        self.assertIn('python3 scripts/release-guard.py --tag "$GITHUB_REF_NAME"', self.code)
-        self.assertLess(self.code.index('scripts/release-guard.py'), self.code.index('./.github/actions/build-and-smoke'))
-
+            r'subject-name: \$\{\{ env\.REGISTRY \}\}/cheekychinchilla/cozyvtt-([a-z]+)\n\s+subject-digest: \$\{\{ steps\.\w+\.outputs\.(\w+)_digest \}\}',
+            self.job('publish'))
+        self.assertEqual(
+            sorted(recorded),
+            sorted((name, name + of) for name in named for of in ('', '_amd64', '_arm64')))
+        self.assertEqual(self.code.count('subject-name:'), 3 * len(named))
 
 if __name__ == '__main__':
     unittest.main()
