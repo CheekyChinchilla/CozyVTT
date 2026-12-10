@@ -163,7 +163,7 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 
 ### Docker (Recommended)
 
-The short way, for a new CozyVTT on a 64-bit Intel or AMD server: two files, and Docker downloads the ready-built images. (A server that already runs CozyVTT keeps its folder: see [Updating CozyVTT](docs/DEPLOYMENT.md#updating-cozyvtt).)
+The short way, for a new CozyVTT on a 64-bit Intel, AMD or ARM server (a Raspberry Pi 4 or 5 with a 64-bit system included): two files, and Docker downloads the ready-built images. (A server that already runs CozyVTT keeps its folder: see [Updating CozyVTT](docs/DEPLOYMENT.md#updating-cozyvtt).)
 
 ```bash
 mkdir cozyvtt && cd cozyvtt
@@ -180,7 +180,7 @@ docker compose up -d
 
 See [Quick Install with the Published Images](docs/DEPLOYMENT.md#quick-install-with-the-published-images) for each step and for updating.
 
-To build on your own server, which an ARM machine such as a Raspberry Pi needs, or to change the source:
+To build on your own server, or to change the source:
 
 ```bash
 git clone https://github.com/CheekyChinchilla/CozyVTT.git

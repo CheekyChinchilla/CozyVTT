@@ -81,7 +81,7 @@ services:
       dockerfile: Dockerfile.prod
     # The published image of this release, and the name a build on this machine
     # is given. `docker compose up -d --build` builds it here, as it always has;
-    # `docker compose pull` fetches the published one (linux/amd64). Set
+    # `docker compose pull` fetches the published one (linux/amd64 or linux/arm64). Set
     # COZYVTT_IMAGE_TAG in .env to run another published version.
     image: ghcr.io/cheekychinchilla/cozyvtt-backend:${COZYVTT_IMAGE_TAG:-1.8.1}
     container_name: cozyvtt-backend
