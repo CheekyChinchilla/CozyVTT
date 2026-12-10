@@ -108,6 +108,15 @@ function clickOnKey(event: KeyboardEvent<HTMLElement>) {
 }
 
 /**
+ * For a `<button>` that rolls: the browser clicks a button again on every
+ * repeat of a held Enter, which would roll each time. The repeats are
+ * refused, so a held key rolls once, as it does on a `rollControl`.
+ */
+export function oneRollForAHeldKey(event: KeyboardEvent<HTMLElement>) {
+  if (event.repeat && event.key === 'Enter') event.preventDefault();
+}
+
+/**
  * The attributes that make an element of a sheet that rolls a control the
  * keyboard can use, where it cannot be a `<button>` (it holds block content
  * a button may not, or a table's cell): it is in the tab order, named
