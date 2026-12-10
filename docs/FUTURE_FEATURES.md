@@ -26,8 +26,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **The Horror d100 Skills tab is long to edit on a phone.** Each skill takes two lines there (its name, then its base, value, notes and remove buttons), so a character with a few specialties scrolls through about eight screens, under a header and tab strip that fill the first. It needs a denser phone layout: one line a skill, or categories that fold (`horror-d100/components/SkillsList.tsx`).
 
-- **Opening and saving a 5E or Horror d100 sheet can change its colour.** A sheet whose stored colour is a preset name the editor's list does not have is saved with the first preset's name, though nobody picked it. The editor should save the name back as it was until another colour is chosen, as the Fantasy d20 editor does (`FifthEditionCharacterEditor.tsx`, `HorrorD100CharacterEditor.tsx`).
-
 ### Creatures
 
 - **A Horror d100 creature has no SIZ or EDU.** It keeps its characteristics in the stat block's six score slots, POW in Wisdom's and CHA in Charisma's, and its percentile skills sit in the same list as 5E's skill bonuses. The work is the backlog entry **Horror d100 creature stat blocks**, under [Polish / tech debt](#polish--tech-debt).
