@@ -109,7 +109,7 @@ Every container runs with Docker's `no-new-privileges` option, so no program in 
 
 Database migrations run automatically when the backend starts.
 
-**Optional: skip the build.** From 1.8.1, each release's backend and frontend images are also published, ready built, for ordinary 64-bit Intel and AMD servers. To use them, run these two commands in place of the one above:
+**Optional: skip the build.** From 1.8.1, each release's images are also published, ready built, for ordinary 64-bit Intel and AMD servers. To use them, run these two commands in place of the one above:
 
 ```bash
 docker compose pull
@@ -406,7 +406,6 @@ You want the phone's public address there. **If it starts with `172.`, `10.` or 
 
 - **A tunnel or proxy stands in front of nginx and is not listed** in `NGINX_TRUSTED_PROXIES`, or the range you listed does not hold the address shown. Add its line from the table above, or the range [your server uses](#the-range-for-a-proxy-on-the-same-server).
 - **Docker hands visitors to nginx from its own address** and there is no proxy in front: Docker Desktop and rootless Docker do this for every visitor, and a server reached over IPv6 does it for those visitors. Listing Docker's range would let them choose their address, so put a [Cloudflare Tunnel](#cloudflare-tunnel-recommended-for-public-instances) or your own proxy in front instead, set up as above.
-- **nginx never read the setting**, because `nginx/trusted-proxies.envsh` lost its permission to run (a ZIP download, or a copy through some Windows or NAS file systems, can do this): `docker compose logs nginx | grep "not executable"` then prints a line ending in `Ignoring /docker-entrypoint.d/19-cozyvtt-trusted-proxies.envsh, not executable`, and `chmod +x nginx/trusted-proxies.envsh` followed by `docker compose restart nginx` fixes it.
 
 If the address is one of Cloudflare's own (the ranges on [cloudflare.com/ips](https://www.cloudflare.com/ips/)), Cloudflare's proxy is in front of your server's public address: add those ranges as in the table.
 
@@ -480,7 +479,7 @@ error: Your local changes to the following files would be overwritten by merge:
 Please commit your changes or stash them before you merge.
 ```
 
-The same happens if you edited `nginx/nginx.conf`; the message then names that file instead. You no longer need to: HTTPS goes in a file of your own in `nginx/conf.d/` (see [SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt)), and a proxy's addresses go in `NGINX_TRUSTED_PROXIES` in `.env` (see [Visitor addresses and sign-in limits](#visitor-addresses-and-sign-in-limits)). If you made either change by editing `nginx/nginx.conf` in an older version, move it with the steps in the 1.5.2 upgrade notes in `CHANGELOG.md`, which put the shipped file back before any `git stash` steps below: 1.5.2 reworked it, so a `git stash pop` of your old edits conflicts with most of it.
+The same happens if you edited `nginx/nginx.conf` or `nginx/locations.conf`; the message then names that file instead, and [Your own proxy settings](#your-own-proxy-settings) says what an edited copy needs. You no longer need to edit them: HTTPS goes in a file of your own in `nginx/conf.d/` (see [SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt)), and a proxy's addresses go in `NGINX_TRUSTED_PROXIES` in `.env` (see [Visitor addresses and sign-in limits](#visitor-addresses-and-sign-in-limits)). If you made either change by editing `nginx/nginx.conf` in an older version, move it with the steps in the 1.5.2 upgrade notes in `CHANGELOG.md`, which put the shipped file back before any `git stash` steps below: 1.5.2 reworked it, so a `git stash pop` of your old edits conflicts with most of it.
 
 Set your changes aside, update, then put them back:
 
@@ -1085,6 +1084,33 @@ Either way, an account created by an admin **must set its own password on first 
 temporary password works for nothing else, so an admin never keeps usable access to someone's
 account. Invitation links are valid for **7 days**; use **Invite** on the Users tab to send a fresh
 one if it expires.
+
+### Your own proxy settings
+
+The bundled proxy (the `nginx` service) carries CozyVTT's settings inside its image. Three places take settings of your own. Use the first that does the job:
+
+1. **`.env`**, for the two settings most servers change: `NGINX_MAX_BODY_SIZE` ([Upload Size Limits](#upload-size-limits)) and `NGINX_TRUSTED_PROXIES` ([Visitor addresses and sign-in limits](#visitor-addresses-and-sign-in-limits)). Run `docker compose up -d` after changing one.
+
+2. **A file of your own in `nginx/conf.d/`**, for anything else nginx accepts, HTTPS among them ([SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt)). Every file there whose name ends in `.conf` is read after CozyVTT's own settings. git ignores the folder and an upgrade never changes it. Run `docker compose restart nginx` after changing one.
+
+3. **Your own copy of `nginx/nginx.conf` or `nginx/locations.conf`**, only for a change to CozyVTT's own rules that the first two cannot make. Those two files are inside the proxy image, so the copy in your folder is read only when an image is built from it. What you do depends on how you update:
+
+   - **You build on your server** (`docker compose up -d --build`): your edited file is built into the image each time, with nothing more to do.
+   - **You run the published images** (`docker compose pull`): the published proxy image holds CozyVTT's files, and your edited copy is not read. To have it read, mount it over the image's copy. Put this in `docker-compose.override.yml` (see [Updating after you've edited `docker-compose.yml`](#updating-after-youve-edited-docker-composeyml) for that file), with only the line for the file you changed:
+
+     ```yaml
+     services:
+       nginx:
+         volumes:
+           - ./nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+           - ./nginx/locations.conf:/etc/nginx/cozyvtt/locations.conf:ro
+     ```
+
+     Then `docker compose up -d`. After a later change to a mounted file, run `docker compose up -d --force-recreate nginx`.
+
+   Either way your copy no longer follows CozyVTT's releases: a fix to that file reaches you only when you take it into your copy, and `git pull` stops when a release changes the file you edited ([`git pull` refuses to update because of local changes](#git-pull-refuses-to-update-because-of-local-changes)). That is the reason to prefer the first two.
+
+To see the settings nginx is running with, your own included: `docker compose exec nginx nginx -T`.
 
 ### Upload Size Limits
 
@@ -1844,7 +1870,10 @@ The page loads and you can log in, but nothing updates in real time, and the Adm
 error: Your local changes to the following files would be overwritten by merge
 ```
 
-You edited a tracked file (usually `docker-compose.yml`). See [Updating after you've edited `docker-compose.yml`](#updating-after-youve-edited-docker-composeyml).
+You edited a tracked file, and the message names it.
+
+- **`docker-compose.yml`**: see [Updating after you've edited `docker-compose.yml`](#updating-after-youve-edited-docker-composeyml).
+- **`nginx/nginx.conf` or `nginx/locations.conf`**: set your change aside, update, and put it back, with the same `git stash`, `git pull origin main`, `git stash pop` steps as for `docker-compose.yml`. Then, if you build on your server, `docker compose up -d --build` builds your edited file into the proxy. If you run the published images, your edited file is no longer read unless you mount it: see [Your own proxy settings](#your-own-proxy-settings), which also says where a setting can live so that this does not happen again.
 
 ### Uploads fail on large files
 
@@ -1892,7 +1921,7 @@ From 1.8.1, every release is also published as ready-built images, so a server c
 
 **Which servers.** The images are built for `linux/amd64`: 64-bit Intel and AMD processors, which is most rented servers and most PCs. On an ARM machine, such as a Raspberry Pi or a Mac with Apple silicon, `docker compose pull` answers `no matching manifest for linux/arm64`. Build there instead, with `docker compose up -d --build`; it works as it always has.
 
-**Which version you get.** `docker-compose.yml` names the images of the release your folder is at, such as `1.8.1`, so the images always match the files beside them. Each published version keeps its own tag for good: `1.8.1` is never replaced by a different build. Two more tags move with each release, `1.8` (the newest 1.8 release) and `latest` (the newest release of all). `latest` is only ever a finished release; nothing in between is published under it. CozyVTT does not run `latest` by itself, and running it is not recommended: a newer image beside an older folder can leave the proxy with settings that do not match.
+**Which version you get.** `docker-compose.yml` names the images of the release your folder is at, such as `1.8.1`, so the images always match the files beside them. Each published version keeps its own tag for good: `1.8.1` is never replaced by a different build. Two more tags move with each release, `1.8` (the newest 1.8 release) and `latest` (the newest release of all). `latest` is only ever a finished release; nothing in between is published under it. CozyVTT does not run `latest` by itself, and running it is not recommended: a newer image beside an older folder can be started with settings and folders it no longer expects, since `docker-compose.yml` in the folder is the older release's.
 
 #### Updating with the published images
 
@@ -1928,7 +1957,7 @@ Nothing is moved or converted. Your database, uploads, backups and settings stay
    docker compose up -d
    ```
 
-   The backend and frontend containers are recreated from the pulled images, as at any update.
+   The backend, frontend and proxy containers are recreated from the pulled images, as at any update.
 3. To check which you are running, ask the image for the commit it was built from:
 
    ```bash

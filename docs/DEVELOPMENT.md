@@ -932,20 +932,26 @@ also does what self-hosters run and a developer usually does not:
   `SHADOW_DATABASE_URL`.
 - **Collects test coverage** in both projects and shows it in the job
   summary, per folder under `src/`. A report only: no threshold fails yet.
-- **Builds both production images** with `docker compose build`, after
-  reading `docker-compose.yml` with the example settings, then starts the
-  stack and runs the browser smoke tests against it (see Browser smoke tests
+- **Builds the three production images** with `docker compose build`, after
+  reading `docker-compose.yml` with the example settings and planting a file
+  in `nginx/certs` and in `nginx/conf.d`, which the proxy image must not
+  hold; then starts the stack from an empty folder holding only
+  `docker-compose.yml` and a `.env`, and runs the browser smoke tests against it (see Browser smoke tests
   above). These steps live in `.github/actions/build-and-smoke/action.yml`,
   which the release workflow runs too, so the images a release publishes are
   tried exactly as a change is.
 - **Checks the bundled nginx's configuration** with
-  `python3 scripts/nginx-check.py`: it renders `nginx/nginx.conf` with the
-  image's own entrypoint, the environment and mounts `docker-compose.yml`
-  gives the container and `nginx/trusted-proxies.envsh`, and has nginx check
-  it three ways: as shipped, with `NGINX_TRUSTED_PROXIES` set, and with the
+  `python3 scripts/nginx-check.py`: it starts the proxy image as built,
+  under the name Compose gives it, with the environment and mounts
+  `docker-compose.yml` gives the container, and has nginx check what it
+  rendered four ways: as shipped, with `NGINX_TRUSTED_PROXIES` set, with the
   HTTPS example from `docs/DEPLOYMENT.md` and a throwaway certificate whose
   key only the account running the check may read, as the guide's steps
-  leave a real one. The container gets the same capabilities,
+  leave a real one, and with copies of `nginx/nginx.conf` and
+  `nginx/locations.conf` mounted over the image's as
+  `docker-compose.override.example.yml` shows. Where this machine has no
+  proxy image it builds one first; `--build` builds it again, and an image
+  whose files are not the ones in `nginx/` is checked with a warning. The container gets the same capabilities,
   `no-new-privileges`, read-only filesystem and tmpfs folders as the
   service, so a capability the start needs and the file lacks fails here. It
   needs Docker, openssl and PyYAML, and runs locally too.

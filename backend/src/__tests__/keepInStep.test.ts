@@ -339,7 +339,16 @@ describe('the proxy image', () => {
   it('is what the compose file builds and runs as the proxy, with no file of the repository mounted over it', () => {
     const compose = read('docker-compose.yml');
     expect(nginxMountedFiles(compose)).toEqual([]);
-    const service = compose.slice(compose.indexOf('\n  nginx:\n'));
+    const service = compose.slice(compose.indexOf('\n  nginx:\n'), compose.indexOf('\nvolumes:'));
+    // Nor a folder over one of them, in the short form or the long one.
+    const targets = [
+      ...[...service.matchAll(/^ {6}- [^:\s]+:(\/[^:\s]+)/gm)].map((m) => m[1]),
+      ...[...service.matchAll(/^\s+target:\s*(\S+)/gm)].map((m) => m[1]),
+    ];
+    expect(targets.sort()).toEqual(['/etc/nginx/certs', '/etc/nginx/cozyvtt.d', '/var/cache/nginx']);
+    for (const { to } of Object.values(PLACED)) {
+      expect(targets.filter((target) => to === target || to.startsWith(`${target.replace(/\/$/, '')}/`))).toEqual([]);
+    }
     expect(service).toMatch(/\n {4}build: \.\/nginx\n/);
     expect(service).toMatch(/\n {4}image: ghcr\.io\/cheekychinchilla\/cozyvtt-proxy:/);
     expect(compose).not.toContain('NGINX_CONF_STAMP');

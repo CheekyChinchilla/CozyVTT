@@ -99,6 +99,57 @@ class Mounts(unittest.TestCase):
         self.assertEqual(service.image, 'ghcr.io/cheekychinchilla/cozyvtt-proxy:1.9.0-rc.1')
 
 
+class ProxyImage(unittest.TestCase):
+    def test_takes_the_name_compose_prints_for_the_proxy(self):
+        listed = 'postgres:15-alpine\nghcr.io/cheekychinchilla/cozyvtt-proxy:1.9.0-rc.1\nghcr.io/cheekychinchilla/cozyvtt-backend:1.9.0-rc.1\n'
+        self.assertEqual(nc.proxy_image(listed, 'fallback:1'), 'ghcr.io/cheekychinchilla/cozyvtt-proxy:1.9.0-rc.1')
+
+    def test_falls_back_when_compose_printed_none(self):
+        self.assertEqual(nc.proxy_image('', 'fallback:1'), 'fallback:1')
+
+
+class Copied(unittest.TestCase):
+    def test_reads_the_three_files_and_their_paths_from_the_dockerfile(self):
+        with open(os.path.join(nc.ROOT, 'nginx', 'Dockerfile'), encoding='utf-8') as f:
+            files = nc.copied(f.read())
+        self.assertEqual([name for name, _ in files], ['nginx.conf', 'locations.conf', 'trusted-proxies.envsh'])
+        for _, path in files:
+            self.assertTrue(path.startswith('/'))
+
+
+class OwnSettingsMounts(unittest.TestCase):
+    EXAMPLE = (
+        'services:\n  nginx:\n    profiles: ["disabled"]\n'
+        '# Keep a file you edited:\n'
+        '#   nginx:\n#     volumes:\n'
+        '#       - ./nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro\n'
+        '#       - ./nginx/locations.conf:/etc/nginx/cozyvtt/locations.conf:ro\n'
+        '#   database:\n#     ports:\n#       - "127.0.0.1:5432:5432"\n'
+    )
+
+    def test_reads_the_commented_mounts_of_nginx_files_from_the_override_example(self):
+        self.assertEqual(nc.own_settings_mounts(self.EXAMPLE), [
+            ('nginx/nginx.conf', '/etc/nginx/templates/default.conf.template'),
+            ('nginx/locations.conf', '/etc/nginx/cozyvtt/locations.conf'),
+        ])
+
+    def test_stops_when_the_example_has_none(self):
+        with self.assertRaises(SystemExit):
+            nc.own_settings_mounts('services:\n  nginx:\n    profiles: ["disabled"]\n')
+
+    def test_the_override_example_mounts_each_file_where_the_image_holds_it(self):
+        # A mount anywhere else would leave the image's copy in use, silently.
+        with open(nc.OVERRIDE_EXAMPLE, encoding='utf-8') as f:
+            example = nc.own_settings_mounts(f.read())
+        with open(os.path.join(nc.ROOT, 'nginx', 'Dockerfile'), encoding='utf-8') as f:
+            copied = dict(nc.copied(f.read()))
+        self.assertEqual(sorted(source for source, _ in example), ['nginx/locations.conf', 'nginx/nginx.conf'])
+        for source, target in example:
+            with self.subTest(file=source):
+                self.assertEqual(target, copied[os.path.basename(source)])
+                self.assertTrue(os.path.isfile(os.path.join(nc.ROOT, source)))
+
+
 class RunFlags(unittest.TestCase):
     def test_passes_on_what_limits_the_container(self):
         self.assertEqual(nc.run_flags({
