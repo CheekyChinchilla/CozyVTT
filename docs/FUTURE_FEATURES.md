@@ -150,9 +150,8 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **Move the remaining libraries to their current major versions.** Six
   libraries are a major version behind: TypeScript 7 in both projects,
-  Prisma 8 and argon2 0.45 in the backend, and in the frontend
-  framer-motion 15 and two test tools, jsdom 31 and
-  @testing-library/jest-dom 8. Every other library
+  Prisma 8, argon2 0.45 and helmet 9 in the backend, and in the frontend
+  framer-motion 15 and a test tool, jsdom 31. Every other library
   is on its current major version; the changelog of each release says which
   moved. Dependabot opens a pull request for each new major version, apart
   from those `.github/dependabot.yml` holds back.
@@ -161,9 +160,9 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
   to the `prisma-client` generator with it. **Defer** TypeScript 6.1 and 7
   until typescript-eslint supports them, and for 7 the backend's ts-jest too.
   **Defer** argon2 0.45 until its upstream bug in the order of its hashing
-  parameters is fixed. framer-motion 15, jsdom 31 and
-  @testing-library/jest-dom 8 were left where they were while 1.8.0 was
-  tested; take each on its own branch with the full gates.
+  parameters is fixed. framer-motion 15 and jsdom 31 were left where they
+  were while 1.8.0 was tested, and helmet 9 came out after 1.8.1; take each
+  on its own branch with the full gates.
 
 - **Small database changes to make with the next migration.** Each of these is
   a change to the database too small to be a release's only migration. The
