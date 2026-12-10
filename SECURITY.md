@@ -22,7 +22,7 @@ If you have no GitHub account, or the button is not there, use the contact form 
 
 ### What to include
 
-The version (`git describe --tags --always` in your CozyVTT folder), how it is installed, what you did, what happened and what you expected. Do not send your `.env`, a backup or a session cookie: describe the problem with a throwaway instance instead.
+The version (`git describe --tags --always` in your CozyVTT folder, or with no copy of the repository the tag `docker compose images` prints), how it is installed, what you did, what happened and what you expected. Do not send your `.env`, a backup or a session cookie: describe the problem with a throwaway instance instead.
 
 ## What is in scope
 

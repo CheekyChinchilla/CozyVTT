@@ -74,14 +74,20 @@ services:
 # memory"). A limit written here still takes precedence over it.
 #
 # Keep a proxy settings file you edited yourself. The proxy's settings are
-# inside its image, so a changed nginx/nginx.conf or nginx/locations.conf is
-# used only where the images are built on this server (`docker compose up -d
-# --build`). To use your copy with the published images too, mount it over
-# the image's. Mount only the file you changed:
+# inside its image, so a changed nginx/nginx.conf, nginx/locations.conf or
+# nginx/trusted-proxies.envsh is used only where the images are built on this
+# server (`docker compose up -d --build`). To use your copy with the published
+# images too, mount it over the image's. Mount only the file you changed, and
+# only a file that exists: Docker makes an empty folder in place of a missing
+# one, and the proxy then does not start.
 #   nginx:
 #     volumes:
 #       - ./nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro
 #       - ./nginx/locations.conf:/etc/nginx/cozyvtt/locations.conf:ro
+#       - ./nginx/trusted-proxies.envsh:/docker-entrypoint.d/19-cozyvtt-trusted-proxies.envsh:ro
+# This is for an install that uses the bundled Nginx. A file may name a service
+# once, so take out the `nginx:` lines near the top that switch it off and put
+# `volumes:` under one `nginx:`.
 # The cost: a mounted copy no longer follows CozyVTT's releases, so a fix to
 # that file reaches you only when you take it into your copy. Settings in
 # .env and files in nginx/conf.d/ have no such cost; use them where they do

@@ -47,6 +47,7 @@ import collections
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -121,6 +122,13 @@ def own_settings_mounts(example_text):
     if not found:
         raise SystemExit('docker-compose.override.example.yml has no commented mount of a file in nginx/')
     return found
+
+
+def own_line(rel, mark):
+    """What a copy of `rel` gains so that `mark` is printed when the copy is the one in use."""
+    if rel.endswith('.envsh'):
+        return f"\necho '{mark}' >&2\n"
+    return f'\n{mark}\n'
 
 
 def mounts(volumes, conf_d, certs):
@@ -238,14 +246,17 @@ def main(argv=()):
             os.chown(os.path.join(certs, 'server.key'), 1000, 1000)
 
         # A self-hoster's edited copies: the repository's files with a line
-        # of their own, mounted where the override example mounts them.
+        # of their own, mounted where the override example mounts them. A
+        # settings file's line is a comment nginx prints back; the script's
+        # prints itself, so it shows only if the entrypoint ran the copy. Each
+        # copy keeps its file's permissions, the script's to run among them.
         own, marks = [], []
         for number, (rel, target) in enumerate(own_settings_mounts(read(OVERRIDE_EXAMPLE))):
             mark = f'# nginx-check: a copy of {rel} with this line added ({number})'
             copy = os.path.join(tmp, f'own-{number}-{os.path.basename(rel)}')
             with io.open(copy, 'w', encoding='utf-8') as f:
-                f.write(read(os.path.join(ROOT, rel)) + f'\n{mark}\n')
-            os.chmod(copy, 0o644)
+                f.write(read(os.path.join(ROOT, rel)) + own_line(rel, mark))
+            shutil.copymode(os.path.join(ROOT, rel), copy)
             own.append((copy, target))
             marks.append(mark)
 

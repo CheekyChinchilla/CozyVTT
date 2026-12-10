@@ -9,6 +9,7 @@ the mounts, so a change to either file's shape fails here and not quietly.
 
 import importlib.util
 import os
+import re
 import unittest
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -124,6 +125,7 @@ class OwnSettingsMounts(unittest.TestCase):
         '#   nginx:\n#     volumes:\n'
         '#       - ./nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro\n'
         '#       - ./nginx/locations.conf:/etc/nginx/cozyvtt/locations.conf:ro\n'
+        '#       - ./nginx/trusted-proxies.envsh:/docker-entrypoint.d/19-cozyvtt-trusted-proxies.envsh:ro\n'
         '#   database:\n#     ports:\n#       - "127.0.0.1:5432:5432"\n'
     )
 
@@ -131,6 +133,7 @@ class OwnSettingsMounts(unittest.TestCase):
         self.assertEqual(nc.own_settings_mounts(self.EXAMPLE), [
             ('nginx/nginx.conf', '/etc/nginx/templates/default.conf.template'),
             ('nginx/locations.conf', '/etc/nginx/cozyvtt/locations.conf'),
+            ('nginx/trusted-proxies.envsh', '/docker-entrypoint.d/19-cozyvtt-trusted-proxies.envsh'),
         ])
 
     def test_stops_when_the_example_has_none(self):
@@ -138,16 +141,29 @@ class OwnSettingsMounts(unittest.TestCase):
             nc.own_settings_mounts('services:\n  nginx:\n    profiles: ["disabled"]\n')
 
     def test_the_override_example_mounts_each_file_where_the_image_holds_it(self):
-        # A mount anywhere else would leave the image's copy in use, silently.
+        # A mount anywhere else would leave the image's copy in use with no sign of it.
         with open(nc.OVERRIDE_EXAMPLE, encoding='utf-8') as f:
             example = nc.own_settings_mounts(f.read())
         with open(os.path.join(nc.ROOT, 'nginx', 'Dockerfile'), encoding='utf-8') as f:
             copied = dict(nc.copied(f.read()))
-        self.assertEqual(sorted(source for source, _ in example), ['nginx/locations.conf', 'nginx/nginx.conf'])
+        # Every file the image holds can be replaced, and no other.
+        self.assertEqual(sorted(source for source, _ in example), sorted('nginx/' + name for name in copied))
         for source, target in example:
             with self.subTest(file=source):
                 self.assertEqual(target, copied[os.path.basename(source)])
                 self.assertTrue(os.path.isfile(os.path.join(nc.ROOT, source)))
+
+    def test_the_guide_gives_the_mounts_the_override_example_gives(self):
+        # Two copies of one fact: the guide's block is what people paste.
+        with open(nc.OVERRIDE_EXAMPLE, encoding='utf-8') as f:
+            example = nc.own_settings_mounts(f.read())
+        with open(nc.GUIDE, encoding='utf-8') as f:
+            guide = re.findall(r'^\s+- \./(nginx/[\w.-]+\.(?:conf|envsh)):(/[^:\s]+):ro\s*$', f.read(), re.M)
+        self.assertEqual(guide, example)
+
+    def test_a_copy_of_the_script_says_so_when_it_runs_and_a_settings_file_carries_a_comment(self):
+        self.assertEqual(nc.own_line('nginx/nginx.conf', '# mine'), '\n# mine\n')
+        self.assertEqual(nc.own_line('nginx/trusted-proxies.envsh', '# mine'), "\necho '# mine' >&2\n")
 
 
 class RunFlags(unittest.TestCase):
