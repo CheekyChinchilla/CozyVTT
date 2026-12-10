@@ -164,10 +164,12 @@ class TheWorkflow(unittest.TestCase):
         self.assertEqual(len(loops), 3)
         for loop in loops:
             self.assertEqual(sorted(loop.split()), named)
-        recorded = sorted(re.findall(r'subject-name: \$\{\{ env\.REGISTRY \}\}/cheekychinchilla/cozyvtt-([a-z]+)', self.code))
-        self.assertEqual(recorded, named)
-        for name in named:
-            self.assertIn('subject-digest: ${{ steps.push.outputs.%s_digest }}' % name, self.code)
+        # Each build record names an image and the digest pushed for that same image.
+        recorded = re.findall(
+            r'subject-name: \$\{\{ env\.REGISTRY \}\}/cheekychinchilla/cozyvtt-([a-z]+)\n\s+subject-digest: \$\{\{ steps\.push\.outputs\.([a-z]+)_digest \}\}',
+            self.code)
+        self.assertEqual(sorted(recorded), [(name, name) for name in named])
+        self.assertEqual(self.code.count('subject-name:'), len(named))
 
     def test_the_guard_decides_before_anything_is_built(self):
         self.assertIn('python3 scripts/release-guard.py --tag "$GITHUB_REF_NAME"', self.code)

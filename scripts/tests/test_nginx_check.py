@@ -9,7 +9,6 @@ the mounts, so a change to either file's shape fails here and not quietly.
 
 import importlib.util
 import os
-import re
 import unittest
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -100,6 +99,24 @@ class Mounts(unittest.TestCase):
         self.assertEqual(service.image, 'ghcr.io/cheekychinchilla/cozyvtt-proxy:1.9.0-rc.1')
 
 
+class ProxyImage(unittest.TestCase):
+    def test_takes_the_name_compose_prints_for_the_proxy(self):
+        listed = 'postgres:15-alpine\nghcr.io/cheekychinchilla/cozyvtt-proxy:1.9.0-rc.1\nghcr.io/cheekychinchilla/cozyvtt-backend:1.9.0-rc.1\n'
+        self.assertEqual(nc.proxy_image(listed, 'fallback:1'), 'ghcr.io/cheekychinchilla/cozyvtt-proxy:1.9.0-rc.1')
+
+    def test_falls_back_when_compose_printed_none(self):
+        self.assertEqual(nc.proxy_image('', 'fallback:1'), 'fallback:1')
+
+
+class Copied(unittest.TestCase):
+    def test_reads_the_three_files_and_their_paths_from_the_dockerfile(self):
+        with open(os.path.join(nc.ROOT, 'nginx', 'Dockerfile'), encoding='utf-8') as f:
+            files = nc.copied(f.read())
+        self.assertEqual([name for name, _ in files], ['nginx.conf', 'locations.conf', 'trusted-proxies.envsh'])
+        for _, path in files:
+            self.assertTrue(path.startswith('/'))
+
+
 class OwnSettingsMounts(unittest.TestCase):
     EXAMPLE = (
         'services:\n  nginx:\n    profiles: ["disabled"]\n'
@@ -125,7 +142,7 @@ class OwnSettingsMounts(unittest.TestCase):
         with open(nc.OVERRIDE_EXAMPLE, encoding='utf-8') as f:
             example = nc.own_settings_mounts(f.read())
         with open(os.path.join(nc.ROOT, 'nginx', 'Dockerfile'), encoding='utf-8') as f:
-            copied = dict(re.findall(r'^COPY (?:--chmod=\d+ )?(\S+) (\S+)$', f.read(), re.M))
+            copied = dict(nc.copied(f.read()))
         self.assertEqual(sorted(source for source, _ in example), ['nginx/locations.conf', 'nginx/nginx.conf'])
         for source, target in example:
             with self.subTest(file=source):
