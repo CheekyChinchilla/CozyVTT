@@ -154,6 +154,10 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   const [themeColor, setThemeColor] = useState(COLOR_PRESETS[0]);
   const [isCustomColor, setIsCustomColor] = useState(false);
   const [customColorHex, setCustomColorHex] = useState('');
+  // A saved preset name the list no longer has. It is drawn as the first
+  // preset and saved back as it was, until another colour is picked, so
+  // opening and saving a sheet leaves it alone.
+  const [unlistedColor, setUnlistedColor] = useState<string | null>(null);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { data: serverConfig } = useServerConfigQuery();
@@ -214,7 +218,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
     themeColor: theme,
     tokenImage: picture ? `${picture.name}:${picture.size}:${picture.lastModified}` : null,
   });
-  const themeChoice = isCustomColor ? customColorHex : themeColor.name;
+  const themeChoice = isCustomColor ? customColorHex : (unlistedColor ?? themeColor.name);
   const sheetSnapshot = snapshotOf(formData, themeChoice, tokenImageFile);
   if (cleanSnapshotRef.current === null) {
     cleanSnapshotRef.current = sheetSnapshot;
@@ -315,11 +319,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
       // a characteristic are held within what a sheet stores here, once.
       const updatedData = {
         ...sheetToSave,
-        // TODO(sheets): a stored preset name the list does not have is saved as
-        // the first preset's name, so opening and saving the sheet changes it.
-        // Save it back as it was until another colour is picked, as the
-        // Fantasy d20 editor does.
-        themeColor: isCustomColor ? (toStoredHexColor(customColorHex) ?? '') : themeColor.name,
+        themeColor: isCustomColor ? (toStoredHexColor(customColorHex) ?? '') : (unlistedColor ?? themeColor.name),
       };
 
       // Upload token image if a new one was selected
@@ -360,6 +360,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
         if (hex) {
           setCustomColorHex(hex);
           setIsCustomColor(true);
+        } else {
+          setUnlistedColor(formData.themeColor);
         }
       }
     }
@@ -369,6 +371,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   const handleCustomColorChange = (hex: string) => {
     setCustomColorHex(hex);
     setIsCustomColor(true);
+    setUnlistedColor(null);
     setErrors((prev) => ({ ...prev, themeColor: '' }));
   };
 
@@ -376,6 +379,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   const handlePresetColorSelect = (color: typeof COLOR_PRESETS[0]) => {
     setThemeColor(color);
     setIsCustomColor(false);
+    setUnlistedColor(null);
     setShowColorPicker(false);
   };
 
