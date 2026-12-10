@@ -14,7 +14,7 @@ Game systems and the game master's role are called by their current names throug
 
 ### Changed
 
-- **A library the app's tests are written with, @testing-library/jest-dom, is updated to its current major version.** Nothing looks or works differently.
+- **Two libraries the app's tests run on, @testing-library/jest-dom and jsdom, are updated to their current major versions.** Nothing looks or works differently.
 
 ## [1.8.1] - 2026-12-08
 
