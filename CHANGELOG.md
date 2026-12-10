@@ -20,6 +20,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
 
+- **The proxy runs from an image of its own.** The nginx in front of CozyVTT was nginx's own image reading three files from the `nginx` folder. Those settings are now inside a third image, `ghcr.io/cheekychinchilla/cozyvtt-proxy`, built by `docker compose up -d --build` and published with each release beside the backend's and the frontend's. Your certificates in `nginx/certs` and your own settings in `nginx/conf.d` are read from the folder as before and are never part of an image. The service is still called `nginx` and its container `cozyvtt-nginx`. See [Running the published images](docs/DEPLOYMENT.md#running-the-published-images).
+
 - **After a restore, the Admin Panel says the session has ended, as the API's reply does.** It reads "Your session has ended. Sign in again." above **Go to Login**.
 
 - **Two libraries the app's tests run on, @testing-library/jest-dom and jsdom, are updated to their current major versions.** Nothing looks or works differently.

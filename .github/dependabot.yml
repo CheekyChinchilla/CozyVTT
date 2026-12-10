@@ -95,7 +95,7 @@ updates:
 
   # Base images. Node and nginx move to a new major or stable line by hand:
   # Node only to an even-numbered (long-term support) release, and nginx only
-  # to an even minor (its stable lines), changed in docker-compose.yml and
+  # to an even minor (its stable lines), changed in nginx/Dockerfile and
   # frontend/Dockerfile.prod together, which a backend test holds in step.
   - package-ecosystem: docker
     directory: /backend
@@ -121,10 +121,22 @@ updates:
       - dependency-name: nginx
         update-types: [version-update:semver-major, version-update:semver-minor]
 
+  # The proxy image's base, nginx on the frontend's line.
+  - package-ecosystem: docker
+    directory: /nginx
+    target-branch: dev
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: nginx
+        update-types: [version-update:semver-major, version-update:semver-minor]
+
   # docker-compose.yml. A PostgreSQL major version cannot be taken by pulling
   # a new image: the data folder has to be dumped and restored, so that is a
   # release of its own.
-  # CozyVTT's own two images are named there too, at the version of the
+  # CozyVTT's own three images are named there too, at the version of the
   # release; a release moves that tag (a backend test holds it to the
   # version), so Dependabot leaves them alone.
   - package-ecosystem: docker-compose
@@ -141,3 +153,4 @@ updates:
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "ghcr.io/cheekychinchilla/cozyvtt-backend"
       - dependency-name: "ghcr.io/cheekychinchilla/cozyvtt-frontend"
+      - dependency-name: "ghcr.io/cheekychinchilla/cozyvtt-proxy"

@@ -1,0 +1,10 @@
+# ============================================================================
+# CozyVTT proxy: .dockerignore
+# The image is built from this folder alone, so this file decides what the
+# build sees. Everything is left out, and the three files the image holds are
+# let back in: nothing in certs/ or conf.d/ is ever sent to the builder.
+# ============================================================================
+*
+!nginx.conf
+!locations.conf
+!trusted-proxies.envsh

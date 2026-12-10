@@ -181,7 +181,7 @@ jobs:
           exit $status
 
   # What a self-hoster's `docker compose up -d --build` runs: the compose file
-  # read, both production images built, and the bundled nginx's configuration
+  # read, the three production images built, and the bundled nginx's configuration
   # rendered as its container renders it and checked by nginx, the HTTPS
   # example from docs/DEPLOYMENT.md included. Then the stack is started and a
   # browser walks through it (frontend/e2e): the setup wizard, signing in and
