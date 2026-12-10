@@ -4,7 +4,7 @@ Does the bundled nginx start with the configuration CozyVTT ships?
 nginx refuses to start on a mistake in its configuration, and the site is down
 until someone reads its log. This renders the configuration the way the nginx
 container does when it starts, then asks nginx to check it (`nginx -T`, which
-also prints what it read), three times:
+also prints what it read), four times:
 
   as shipped      the proxy image's nginx/nginx.conf rendered by its own
                   entrypoint, with its nginx/trusted-proxies.envsh, the
@@ -16,7 +16,12 @@ also prints what it read), three times:
   with HTTPS      the nginx/conf.d/https.conf example from docs/DEPLOYMENT.md in
                   nginx/conf.d/, with a throwaway self-signed certificate whose
                   key is readable by the account running this check alone, as
-                  the guide's `cp` and `chown` steps leave a real one.
+                  the guide's `cp` and `chown` steps leave a real one;
+  with your own   a copy of nginx/nginx.conf and of nginx/locations.conf, each
+  copies          with a line added, mounted over the image's as the example in
+                  docker-compose.override.example.yml mounts them: the added
+                  lines must be in what nginx read, so a self-hoster's edited
+                  file is the one in use.
 
 The image, environment, mounts and the settings that limit what the container
 may do (its capabilities, no-new-privileges, a read-only filesystem and its
@@ -32,7 +37,7 @@ as it does for Compose). When this machine has none it is built first, with
 checked as it was built: pass --build to build it again first.
 
 Needs Docker, openssl and PyYAML (pip install pyyaml). Run from the repository
-root; exits non-zero when nginx refuses any of the three:
+root; exits non-zero when nginx refuses any of the four:
 
     python3 scripts/nginx-check.py [--build]
 """
@@ -49,6 +54,7 @@ import textwrap
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMPOSE = os.path.join(ROOT, 'docker-compose.yml')
 GUIDE = os.path.join(ROOT, 'docs', 'DEPLOYMENT.md')
+OVERRIDE_EXAMPLE = os.path.join(ROOT, 'docker-compose.override.example.yml')
 
 # Documentation addresses (RFC 5737 and RFC 3849), a list written the ways
 # .env allows: separated by a comma and by spaces.
@@ -108,6 +114,14 @@ def https_example(guide_text):
     raise SystemExit('docs/DEPLOYMENT.md has no ```nginx block starting "# nginx/conf.d/https.conf"')
 
 
+def own_settings_mounts(example_text):
+    """The mounts of a file in nginx/ that docker-compose.override.example.yml gives, commented out, as (file, path in the container)."""
+    found = re.findall(r'^#\s+- \./(nginx/[\w.-]+):(/[^:\s]+)(?::ro)?\s*$', example_text, re.M)
+    if not found:
+        raise SystemExit('docker-compose.override.example.yml has no commented mount of a file in nginx/')
+    return found
+
+
 def mounts(volumes, conf_d, certs):
     """docker run -v arguments for the service's mounts, its own folders swapped for the given ones and its named volumes for throwaway ones."""
     out = []
@@ -132,12 +146,15 @@ def mounts(volumes, conf_d, certs):
     return out
 
 
-def nginx_t(service, environment, conf_d, certs):
-    """nginx -T in a throwaway container, as (passed, everything it printed)."""
+def nginx_t(service, environment, conf_d, certs, own=()):
+    """nginx -T in a throwaway container, with each of `own` (file on this machine, path in the container) mounted too, as (passed, everything it printed)."""
     args = ['docker', 'run', '--rm', '--network', 'none'] + service.flags
     for key, value in environment.items():
         args += ['-e', f'{key}={value}']
-    args += mounts(service.volumes, conf_d, certs) + [service.image, 'nginx', '-T']
+    args += mounts(service.volumes, conf_d, certs)
+    for source, target in own:
+        args += ['-v', f'{source}:{target}:ro']
+    args += [service.image, 'nginx', '-T']
     run = subprocess.run(args, capture_output=True, text=True)
     printed = run.stdout + run.stderr
     return run.returncode == 0 and 'test is successful' in run.stderr, printed
@@ -188,13 +205,26 @@ def main(argv=()):
         if os.geteuid() == 0:
             os.chown(os.path.join(certs, 'server.key'), 1000, 1000)
 
+        # A self-hoster's edited copies: the repository's files with a line
+        # of their own, mounted where the override example mounts them.
+        own, marks = [], []
+        for number, (rel, target) in enumerate(own_settings_mounts(read(OVERRIDE_EXAMPLE))):
+            mark = f'# nginx-check: a copy of {rel} with this line added ({number})'
+            copy = os.path.join(tmp, f'own-{number}-{os.path.basename(rel)}')
+            with io.open(copy, 'w', encoding='utf-8') as f:
+                f.write(read(os.path.join(ROOT, rel)) + f'\n{mark}\n')
+            os.chmod(copy, 0o644)
+            own.append((copy, target))
+            marks.append(mark)
+
         runs = (
-            ('as shipped', environment, empty, empty, ()),
-            ('with proxies', {**environment, 'NGINX_TRUSTED_PROXIES': TRUSTED_PROXIES}, empty, empty, RENDERED),
-            ('with HTTPS', environment, conf_d, certs, ('listen 443 ssl;', 'include /etc/nginx/cozyvtt/locations.conf;')),
+            ('as shipped', environment, empty, empty, (), ()),
+            ('with proxies', {**environment, 'NGINX_TRUSTED_PROXIES': TRUSTED_PROXIES}, empty, empty, RENDERED, ()),
+            ('with HTTPS', environment, conf_d, certs, ('listen 443 ssl;', 'include /etc/nginx/cozyvtt/locations.conf;'), ()),
+            ('with your own copies', environment, empty, empty, tuple(marks), tuple(own)),
         )
-        for label, env, conf, cert, expected in runs:
-            passed, printed = nginx_t(service, env, conf, cert)
+        for label, env, conf, cert, expected, extra in runs:
+            passed, printed = nginx_t(service, env, conf, cert, extra)
             missing = [line for line in expected if line not in printed]
             if passed and not missing:
                 print(f'{image} {label}: nginx accepts the configuration')

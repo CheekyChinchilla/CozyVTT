@@ -480,7 +480,7 @@ error: Your local changes to the following files would be overwritten by merge:
 Please commit your changes or stash them before you merge.
 ```
 
-The same happens if you edited `nginx/nginx.conf`; the message then names that file instead. You no longer need to: HTTPS goes in a file of your own in `nginx/conf.d/` (see [SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt)), and a proxy's addresses go in `NGINX_TRUSTED_PROXIES` in `.env` (see [Visitor addresses and sign-in limits](#visitor-addresses-and-sign-in-limits)). If you made either change by editing `nginx/nginx.conf` in an older version, move it with the steps in the 1.5.2 upgrade notes in `CHANGELOG.md`, which put the shipped file back before any `git stash` steps below: 1.5.2 reworked it, so a `git stash pop` of your old edits conflicts with most of it.
+The same happens if you edited `nginx/nginx.conf` or `nginx/locations.conf`; the message then names that file instead, and [Your own proxy settings](#your-own-proxy-settings) says what an edited copy needs. You no longer need to edit them: HTTPS goes in a file of your own in `nginx/conf.d/` (see [SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt)), and a proxy's addresses go in `NGINX_TRUSTED_PROXIES` in `.env` (see [Visitor addresses and sign-in limits](#visitor-addresses-and-sign-in-limits)). If you made either change by editing `nginx/nginx.conf` in an older version, move it with the steps in the 1.5.2 upgrade notes in `CHANGELOG.md`, which put the shipped file back before any `git stash` steps below: 1.5.2 reworked it, so a `git stash pop` of your old edits conflicts with most of it.
 
 Set your changes aside, update, then put them back:
 
@@ -1085,6 +1085,33 @@ Either way, an account created by an admin **must set its own password on first 
 temporary password works for nothing else, so an admin never keeps usable access to someone's
 account. Invitation links are valid for **7 days**; use **Invite** on the Users tab to send a fresh
 one if it expires.
+
+### Your own proxy settings
+
+The bundled proxy (the `nginx` service) carries CozyVTT's settings inside its image. Three places take settings of your own. Use the first that does the job:
+
+1. **`.env`**, for the two settings most servers change: `NGINX_MAX_BODY_SIZE` ([Upload Size Limits](#upload-size-limits)) and `NGINX_TRUSTED_PROXIES` ([Visitor addresses and sign-in limits](#visitor-addresses-and-sign-in-limits)). Run `docker compose up -d` after changing one.
+
+2. **A file of your own in `nginx/conf.d/`**, for anything else nginx accepts, HTTPS among them ([SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt)). Every file there whose name ends in `.conf` is read after CozyVTT's own settings. git ignores the folder and an upgrade never changes it. Run `docker compose restart nginx` after changing one.
+
+3. **Your own copy of `nginx/nginx.conf` or `nginx/locations.conf`**, only for a change to CozyVTT's own rules that the first two cannot make. Those two files are inside the proxy image, so the copy in your folder is read only when an image is built from it. What you do depends on how you update:
+
+   - **You build on your server** (`docker compose up -d --build`): your edited file is built into the image each time, with nothing more to do.
+   - **You run the published images** (`docker compose pull`): the published proxy image holds CozyVTT's files, and your edited copy is not read. To have it read, mount it over the image's copy. Put this in `docker-compose.override.yml` (see [Updating after you've edited `docker-compose.yml`](#updating-after-youve-edited-docker-composeyml) for that file), with only the line for the file you changed:
+
+     ```yaml
+     services:
+       nginx:
+         volumes:
+           - ./nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+           - ./nginx/locations.conf:/etc/nginx/cozyvtt/locations.conf:ro
+     ```
+
+     Then `docker compose up -d`. After a later change to a mounted file, run `docker compose up -d --force-recreate nginx`.
+
+   Either way your copy no longer follows CozyVTT's releases: a fix to that file reaches you only when you take it into your copy, and `git pull` stops when a release changes the file you edited ([`git pull` refuses to update because of local changes](#git-pull-refuses-to-update-because-of-local-changes)). That is the reason to prefer the first two.
+
+To see the settings nginx is running with, your own included: `docker compose exec nginx nginx -T`.
 
 ### Upload Size Limits
 
@@ -1844,7 +1871,10 @@ The page loads and you can log in, but nothing updates in real time, and the Adm
 error: Your local changes to the following files would be overwritten by merge
 ```
 
-You edited a tracked file (usually `docker-compose.yml`). See [Updating after you've edited `docker-compose.yml`](#updating-after-youve-edited-docker-composeyml).
+You edited a tracked file, and the message names it.
+
+- **`docker-compose.yml`**: see [Updating after you've edited `docker-compose.yml`](#updating-after-youve-edited-docker-composeyml).
+- **`nginx/nginx.conf` or `nginx/locations.conf`**: set your change aside, update, and put it back, with the same `git stash`, `git pull origin main`, `git stash pop` steps as for `docker-compose.yml`. Then, if you build on your server, `docker compose up -d --build` builds your edited file into the proxy. If you run the published images, your edited file is no longer read unless you mount it: see [Your own proxy settings](#your-own-proxy-settings), which also says where a setting can live so that this does not happen again.
 
 ### Uploads fail on large files
 

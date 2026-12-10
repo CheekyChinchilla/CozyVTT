@@ -12,6 +12,22 @@ Game systems and the game master's role are called by their current names throug
 
 ## [Unreleased]
 
+### Upgrading from 1.8.1
+
+```bash
+git pull origin main
+docker compose up -d --build
+```
+
+Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
+
+There is nothing else to do unless you have edited `nginx/nginx.conf` or `nginx/locations.conf` yourself. `git status` lists them as `modified` if you have, and `git pull` stops and names the file. The proxy's settings are now inside its image, so what happens to your edit depends on how you update:
+
+- **You build on your server.** Set your change aside, update and put it back (`git stash`, `git pull origin main`, `git stash pop`), then `docker compose up -d --build`. Your edited file is built into the proxy, as before.
+- **You run the published images.** After the same three `git` steps, your edited file is no longer read: the published proxy image holds CozyVTT's own files. Mount your copy over the image's with the lines in [Your own proxy settings](docs/DEPLOYMENT.md#your-own-proxy-settings), or move the setting to `.env` or to a file in `nginx/conf.d/`, which that section also covers and which follows releases.
+
+Certificates in `nginx/certs`, your files in `nginx/conf.d` and the proxy settings in `.env` work as they did.
+
 ### Added
 
 - **A character sheet rolls from the keyboard.** Each stat that rolls is reached with **Tab** and rolls on **Enter** or **Space**, in the sheet's **Roll mode**. On an ability, a save, a skill or an attack of a 5E or Fantasy d20 sheet, **Shift+F10** or the menu key opens the roll menu a right-click opens. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
@@ -20,7 +36,7 @@ Game systems and the game master's role are called by their current names throug
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
 
-- **The proxy runs from an image of its own.** The nginx in front of CozyVTT was nginx's own image reading three files from the `nginx` folder. Those settings are now inside a third image, `ghcr.io/cheekychinchilla/cozyvtt-proxy`, built by `docker compose up -d --build` and published with each release beside the backend's and the frontend's. Your certificates in `nginx/certs` and your own settings in `nginx/conf.d` are read from the folder as before and are never part of an image. The service is still called `nginx` and its container `cozyvtt-nginx`. See [Running the published images](docs/DEPLOYMENT.md#running-the-published-images).
+- **The proxy runs from an image of its own.** The nginx in front of CozyVTT was nginx's own image reading three files from the `nginx` folder. Those settings are now inside a third image, `ghcr.io/cheekychinchilla/cozyvtt-proxy`, built by `docker compose up -d --build` and published with each release beside the backend's and the frontend's. Your certificates in `nginx/certs` and your own settings in `nginx/conf.d` are read from the folder as before and are never part of an image. The service is still called `nginx` and its container `cozyvtt-nginx`. An edited `nginx/nginx.conf` or `nginx/locations.conf` needs a look: see **Upgrading** above. See [Running the published images](docs/DEPLOYMENT.md#running-the-published-images).
 
 - **After a restore, the Admin Panel says the session has ended, as the API's reply does.** It reads "Your session has ended. Sign in again." above **Go to Login**.
 
