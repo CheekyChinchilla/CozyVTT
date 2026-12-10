@@ -66,14 +66,15 @@ describe('the version is the same everywhere it is written', () => {
     expect(match?.[1]).toBe(backendVersion);
   });
 
-  it('is the tag of both published images docker-compose.yml names, behind the one setting', () => {
+  it('is the tag of the three published images docker-compose.yml names, behind the one setting', () => {
     // `docker compose pull` on a release fetches that release's images; a tag
     // left behind would fetch the one before. COZYVTT_IMAGE_TAG is the one
-    // setting that chooses another, the same for both images.
+    // setting that chooses another, the same for all three images.
     const images = [...readText('docker-compose.yml').matchAll(/^\s+image:\s*(ghcr\.io\/\S+)$/gm)].map((m) => m[1]);
     expect(images).toEqual([
       `ghcr.io/cheekychinchilla/cozyvtt-backend:\${COZYVTT_IMAGE_TAG:-${backendVersion}}`,
       `ghcr.io/cheekychinchilla/cozyvtt-frontend:\${COZYVTT_IMAGE_TAG:-${backendVersion}}`,
+      `ghcr.io/cheekychinchilla/cozyvtt-proxy:\${COZYVTT_IMAGE_TAG:-${backendVersion}}`,
     ]);
   });
 

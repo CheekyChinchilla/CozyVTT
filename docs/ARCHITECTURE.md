@@ -53,7 +53,7 @@ graph TB
 
 ### The bundled nginx
 
-The Docker production stack (`docker-compose.yml`) puts two nginx servers in front of the backend. The `nginx` service is the public entry: it sends `/api/`, `/socket.io/` and `/health` to the backend and everything else to the `frontend` container, whose own nginx serves the built SPA with the page's security headers (`frontend/nginx.conf`, `frontend/security-headers.conf`). The public one is made from the files in `nginx/`:
+The Docker production stack (`docker-compose.yml`) puts two nginx servers in front of the backend. The `nginx` service is the public entry: it sends `/api/`, `/socket.io/` and `/health` to the backend and everything else to the `frontend` container, whose own nginx serves the built SPA with the page's security headers (`frontend/nginx.conf`, `frontend/security-headers.conf`). The public one is CozyVTT's proxy image, nginx with the first three files of `nginx/` copied in (`nginx/Dockerfile`), beside two folders it reads from the server:
 
 | File | What it does |
 |---|---|
@@ -63,7 +63,7 @@ The Docker production stack (`docker-compose.yml`) puts two nginx servers in fro
 | `conf.d/` | The self-hoster's own files, HTTPS among them, mounted at `/etc/nginx/cozyvtt.d`; git ignores all but its README |
 | `certs/` | Their certificates; git ignores them |
 
-The first three are mounted one file each, and a single-file mount keeps the file it found when the container was made, so `NGINX_CONF_STAMP` on the service has to change with any of them; `backend/src/__tests__/keepInStep.test.ts` holds it to their hash.
+The first three are in the image, so a change to one is a changed image, and Compose recreates a container whose image changed: an upgrade serves the new settings with no step of its own. The image is built from those three files alone (`nginx/.dockerignore` admits nothing else), so nothing in `conf.d/` or `certs/` reaches a builder or an image; `backend/src/__tests__/keepInStep.test.ts` holds the Dockerfile and that list to each other and the compose file to mounting no file over them, and CI plants a file in each folder and fails if the image holds it.
 
 ### The containers
 

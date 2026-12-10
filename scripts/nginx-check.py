@@ -6,10 +6,10 @@ until someone reads its log. This renders the configuration the way the nginx
 container does when it starts, then asks nginx to check it (`nginx -T`, which
 also prints what it read), three times:
 
-  as shipped      nginx/nginx.conf rendered by the image's own entrypoint, with
-                  nginx/trusted-proxies.envsh, the environment docker-compose.yml
-                  gives the container, and nginx/locations.conf where the
-                  template includes it;
+  as shipped      the proxy image's nginx/nginx.conf rendered by its own
+                  entrypoint, with its nginx/trusted-proxies.envsh, the
+                  environment docker-compose.yml gives the container, and its
+                  nginx/locations.conf where the template includes it;
   with proxies    the same, with NGINX_TRUSTED_PROXIES naming an address, a
                   range and an IPv6 range, so the lines the script renders for
                   them are checked as well, and must appear;
@@ -25,10 +25,16 @@ follows it and nginx starts as it does there; each value takes its default, as
 on an instance whose .env leaves it out. The repository's own nginx/conf.d/ and
 nginx/certs/ are never mounted: a developer's own HTTPS file stays out of it.
 
+The image is the proxy image as this machine holds it, under the name the
+compose file gives it (COZYVTT_IMAGE_TAG in the environment chooses the tag,
+as it does for Compose). When this machine has none it is built first, with
+`docker compose build nginx`. An image built before nginx/ last changed is
+checked as it was built: pass --build to build it again first.
+
 Needs Docker, openssl and PyYAML (pip install pyyaml). Run from the repository
 root; exits non-zero when nginx refuses any of the three:
 
-    python3 scripts/nginx-check.py
+    python3 scripts/nginx-check.py [--build]
 """
 
 import collections
@@ -56,9 +62,10 @@ def read(path):
         return f.read()
 
 
-def interpolate(value):
-    """A compose value with each `${NAME:-default}` or `${NAME}` given its default, as with no .env."""
-    return re.sub(r'\$\{(\w+)(?::?-([^}]*))?\}', lambda m: m.group(2) or '', str(value))
+def interpolate(value, settings=None):
+    """A compose value with each `${NAME:-default}` or `${NAME}` given its default, as with no .env, or what `settings` holds for the name."""
+    settings = settings or {}
+    return re.sub(r'\$\{(\w+)(?::?-([^}]*))?\}', lambda m: settings.get(m.group(1)) or m.group(2) or '', str(value))
 
 
 Service = collections.namedtuple('Service', 'image environment volumes flags')
@@ -80,14 +87,15 @@ def run_flags(service):
     return flags
 
 
-def nginx_service(compose_text):
-    """The nginx service's image, environment, mounts and run flags from docker-compose.yml."""
+def nginx_service(compose_text, image_tag=''):
+    """The nginx service's image (at `image_tag` when one is given), environment, mounts and run flags from docker-compose.yml."""
     import yaml  # here, so the pure helpers above load without PyYAML
     service = yaml.safe_load(compose_text)['services']['nginx']
     environment = service.get('environment') or {}
     if isinstance(environment, list):
         environment = dict(item.split('=', 1) for item in environment)
-    return Service(service['image'], {key: interpolate(value) for key, value in environment.items()},
+    image = interpolate(service['image'], {'COZYVTT_IMAGE_TAG': image_tag})
+    return Service(image, {key: interpolate(value) for key, value in environment.items()},
                    service.get('volumes') or [], run_flags(service))
 
 
@@ -135,9 +143,29 @@ def nginx_t(service, environment, conf_d, certs):
     return run.returncode == 0 and 'test is successful' in run.stderr, printed
 
 
-def main():
-    service = nginx_service(read(COMPOSE))
+def held(image):
+    """Whether this machine's Docker holds the image."""
+    return subprocess.run(['docker', 'image', 'inspect', image], capture_output=True).returncode == 0
+
+
+def ready(image, build):
+    """The proxy image, built first when this machine has none or `build` asks; False when it cannot be had."""
+    if build or not held(image):
+        print(f'{image}: building it (docker compose build nginx)')
+        built = subprocess.run(['docker', 'compose', 'build', 'nginx'], cwd=ROOT, capture_output=True, text=True)
+        if built.returncode != 0:
+            print(textwrap.indent((built.stdout + built.stderr).strip()[-4000:], '    '))
+    if held(image):
+        return True
+    print(f'{image}: this machine has no such image and building it failed, so there is nothing to check')
+    return False
+
+
+def main(argv=()):
+    service = nginx_service(read(COMPOSE), os.environ.get('COZYVTT_IMAGE_TAG', ''))
     image, environment = service.image, service.environment
+    if not ready(image, '--build' in argv):
+        return 1
     failed = False
     with tempfile.TemporaryDirectory() as tmp:
         empty, conf_d, certs = (os.path.join(tmp, name) for name in ('empty', 'conf.d', 'certs'))
@@ -178,4 +206,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

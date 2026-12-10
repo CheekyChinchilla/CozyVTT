@@ -1,8 +1,10 @@
 # The production images, built and tried as a self-hoster runs them.
 #
-# Builds the backend and frontend images docker-compose.yml names, checks
-# the nginx configuration, starts the whole stack and walks through it in a
-# browser. CI (.github/workflows/ci.yml) runs it on every push and pull
+# Builds the backend, frontend and proxy images docker-compose.yml names,
+# checks the nginx configuration, starts the whole stack and walks through it
+# in a browser. The stack is started from an empty folder that holds only
+# docker-compose.yml and a .env, as an install with no copy of the repository
+# is, so every run proves the compose file stands alone. CI (.github/workflows/ci.yml) runs it on every push and pull
 # request; the release workflow (.github/workflows/release.yml) runs it on
 # the images it is about to publish, and pushes those very images if it
 # passes. The steps are written once, here, so the two cannot drift apart.
@@ -32,6 +34,15 @@ runs:
     - name: Read docker-compose.yml with the example settings
       shell: bash
       run: cp .env.example .env && docker compose config -q
+    # nginx/certs and nginx/conf.d are a self-hoster's own: a certificate's
+    # key, settings of their own. A file is planted in each before the build,
+    # and the proxy image must hold neither.
+    - name: Plant a file in each of the proxy's two private folders
+      shell: bash
+      run: |
+        mkdir -p nginx/certs nginx/conf.d
+        echo "not a key" > nginx/certs/ci-canary.key
+        echo "# not a setting" > nginx/conf.d/ci-canary.conf
     - name: Build the images
       shell: bash
       env:
@@ -39,20 +50,37 @@ runs:
         COZYVTT_VERSION: ${{ inputs.image-tag }}
         COZYVTT_REVISION: ${{ inputs.revision }}
       run: docker compose build --pull --build-arg "COZYVTT_VERSION=$COZYVTT_VERSION" --build-arg "COZYVTT_REVISION=$COZYVTT_REVISION"
-    - shell: bash
-      run: pip install pyyaml
-    - shell: bash
-      run: python3 scripts/nginx-check.py
-    # Throwaway secrets, a port of its own, and a setup token the smoke
-    # tests know; every other setting keeps its default.
-    # The database and the proxy are pulled by name first; then `--pull never`
-    # starts the backend and frontend just built, never a published image of
-    # the same name.
-    - name: Start the production stack
+    - name: The proxy image holds neither planted file
       shell: bash
       env:
         COZYVTT_IMAGE_TAG: ${{ inputs.image-tag }}
       run: |
+        image="$(docker compose config --images | grep '/cozyvtt-proxy:')"
+        found="$(docker run --rm --network none --entrypoint find "$image" / -xdev -name 'ci-canary*')"
+        rm nginx/certs/ci-canary.key nginx/conf.d/ci-canary.conf
+        if [ -n "$found" ]; then
+          echo "::error::$image holds a file from nginx/certs or nginx/conf.d: $found"
+          exit 1
+        fi
+    - shell: bash
+      run: pip install pyyaml
+    - shell: bash
+      env:
+        COZYVTT_IMAGE_TAG: ${{ inputs.image-tag }}
+      run: python3 scripts/nginx-check.py
+    # Throwaway secrets, a port of its own, and a setup token the smoke
+    # tests know; every other setting keeps its default.
+    # The folder holds docker-compose.yml and .env and nothing else. The
+    # database is pulled by name first; then `--pull never` starts the three
+    # images just built, never a published image of the same name.
+    - name: Start the production stack from an empty folder
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        COZYVTT_IMAGE_TAG: ${{ inputs.image-tag }}
+      run: |
+        mkdir cozyvtt-stack && cd cozyvtt-stack
+        cp "$GITHUB_WORKSPACE/docker-compose.yml" .
         {
           echo "DATABASE_PASSWORD=$(openssl rand -hex 16)"
           echo "SESSION_SECRET=$(openssl rand -hex 32)"
@@ -61,7 +89,7 @@ runs:
           echo "HTTPS_PORT=8443"
           echo "CORS_ORIGIN=http://localhost:8080"
         } > .env
-        docker compose pull database nginx
+        docker compose pull database
         docker compose up -d --pull never --wait --wait-timeout 180
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
@@ -83,7 +111,8 @@ runs:
     - name: The stack's logs, when something failed
       if: failure()
       shell: bash
-      run: docker compose logs --no-color --tail 200
+      working-directory: ${{ runner.temp }}
+      run: cd cozyvtt-stack && docker compose logs --no-color --tail 200
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
@@ -93,6 +122,7 @@ runs:
     - name: Stop the stack
       if: always()
       shell: bash
+      working-directory: ${{ runner.temp }}
       env:
         COZYVTT_IMAGE_TAG: ${{ inputs.image-tag }}
-      run: docker compose down -v
+      run: if [ -d cozyvtt-stack ]; then cd cozyvtt-stack && docker compose down -v; fi

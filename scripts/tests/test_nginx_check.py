@@ -24,6 +24,10 @@ class Interpolate(unittest.TestCase):
         self.assertEqual(nc.interpolate('${UNSET}'), '')
         self.assertEqual(nc.interpolate('NGINX_MAX_BODY_SIZE|NGINX_REAL_IP_FROM'), 'NGINX_MAX_BODY_SIZE|NGINX_REAL_IP_FROM')
 
+    def test_takes_a_setting_it_is_given_over_the_default(self):
+        self.assertEqual(nc.interpolate('proxy:${COZYVTT_IMAGE_TAG:-1.8.1}', {'COZYVTT_IMAGE_TAG': '1.9.0-rc.1'}), 'proxy:1.9.0-rc.1')
+        self.assertEqual(nc.interpolate('proxy:${COZYVTT_IMAGE_TAG:-1.8.1}', {'COZYVTT_IMAGE_TAG': ''}), 'proxy:1.8.1')
+
 
 class HttpsExample(unittest.TestCase):
     def test_takes_the_example_out_of_its_list_item_as_a_self_hoster_copies_it(self):
@@ -70,10 +74,13 @@ class Mounts(unittest.TestCase):
                 service = nc.nginx_service(f.read())
             except ImportError:
                 self.skipTest('PyYAML is not installed')
-        self.assertTrue(service.image.startswith('nginx:'))
+        # The proxy image, at the tag the compose file names where none is chosen.
+        self.assertRegex(service.image, r'^ghcr\.io/cheekychinchilla/cozyvtt-proxy:\d+\.\d+\.\d+$')
         self.assertEqual(service.environment['NGINX_MAX_BODY_SIZE'], '55M')
         self.assertIn('NGINX_ENVSUBST_FILTER', service.environment)
-        self.assertTrue(any(v.startswith('./nginx/trusted-proxies.envsh:/docker-entrypoint.d/') for v in service.volumes))
+        # Only the self-hoster's two folders and the scratch volume: the
+        # settings are in the image, and no file of the repository hides them.
+        self.assertEqual(sorted(v.split(':')[0] for v in service.volumes), ['./nginx/certs', './nginx/conf.d', 'nginx_temp'])
         # nginx -T runs with the capabilities the container has, no more.
         flags = service.flags
         self.assertIn(['--cap-drop', 'ALL'], [flags[i:i + 2] for i in range(len(flags))])
@@ -82,6 +89,14 @@ class Mounts(unittest.TestCase):
         self.assertIn('--read-only', flags)
         self.assertIn(['--tmpfs', '/etc/nginx/conf.d'], [flags[i:i + 2] for i in range(len(flags))])
         self.assertIn('nginx_temp:/var/cache/nginx', service.volumes)
+
+    def test_reads_the_image_at_a_chosen_tag(self):
+        with open(nc.COMPOSE, encoding='utf-8') as f:
+            try:
+                service = nc.nginx_service(f.read(), '1.9.0-rc.1')
+            except ImportError:
+                self.skipTest('PyYAML is not installed')
+        self.assertEqual(service.image, 'ghcr.io/cheekychinchilla/cozyvtt-proxy:1.9.0-rc.1')
 
 
 class RunFlags(unittest.TestCase):

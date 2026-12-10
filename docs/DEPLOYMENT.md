@@ -1878,16 +1878,17 @@ Database migrations run automatically via `prisma migrate deploy` on every start
 
 This part is optional. Building on your own server, as the commands above do, keeps working exactly as before, and nothing here is needed for it.
 
-From 1.8.1, every release is also published as two ready-built images, so a server can download them and skip the build, which is the slow part of an install or an update and the part that needs the most memory:
+From 1.8.1, every release is also published as ready-built images, so a server can download them and skip the build, which is the slow part of an install or an update and the part that needs the most memory:
 
 | Image | What it is |
 |---|---|
 | `ghcr.io/cheekychinchilla/cozyvtt-backend` | The backend container |
 | `ghcr.io/cheekychinchilla/cozyvtt-frontend` | The frontend container |
+| `ghcr.io/cheekychinchilla/cozyvtt-proxy` | The proxy in front of the two: nginx with CozyVTT's settings inside. |
 
-`ghcr.io` is the GitHub Container Registry, where GitHub stores images; pulling from it needs no account. The database and the proxy have always been pulled ready built (`postgres` and `nginx`), and still are.
+`ghcr.io` is the GitHub Container Registry, where GitHub stores images; pulling from it needs no account. The database has always been pulled ready built (`postgres`), and still is.
 
-**What you still need.** The CozyVTT folder from `git clone`, and `git pull` at each update. `docker-compose.yml` there names the version of the images to run, and the proxy reads its settings from the `nginx` folder beside it. The images replace the build, not the folder.
+**What you still need.** The CozyVTT folder from `git clone`, and `git pull` at each update. `docker-compose.yml` there names the version of the images to run, and the proxy reads your own settings and certificates from `nginx/conf.d` and `nginx/certs` beside it. The images replace the build, not the folder.
 
 **Which servers.** The images are built for `linux/amd64`: 64-bit Intel and AMD processors, which is most rented servers and most PCs. On an ARM machine, such as a Raspberry Pi or a Mac with Apple silicon, `docker compose pull` answers `no matching manifest for linux/arm64`. Build there instead, with `docker compose up -d --build`; it works as it always has.
 
@@ -1917,7 +1918,7 @@ Leave out `--build` here. With it, Docker builds the images on your server and u
 
 #### Switching an existing install to the published images
 
-Nothing is moved or converted. Your database, uploads, backups and settings stay where they are; only where the two images come from changes.
+Nothing is moved or converted. Your database, uploads, backups and settings stay where they are; only where the images come from changes.
 
 1. Update to 1.8.1 or newer the way you always have (`git pull origin main`, then `docker compose up -d --build`), and check the site works.
 2. Run:
@@ -1944,7 +1945,7 @@ The images your server built under the old names are no longer used. To free the
 docker compose up -d --build
 ```
 
-This builds both images from your folder and recreates the two containers from them. Nothing else changes, and you can switch again at any update.
+This builds the images from your folder and recreates their containers from them. Nothing else changes, and you can switch again at any update.
 
 #### Running another published version (advanced)
 
@@ -1965,7 +1966,7 @@ Each published image carries a signed record of the commit and the build that pr
 gh attestation verify oci://ghcr.io/cheekychinchilla/cozyvtt-backend:1.8.1 --owner CheekyChinchilla
 ```
 
-It should print `Verification succeeded!`, then the repository and the workflow that built the image, which should be `CheekyChinchilla/CozyVTT` and `.github/workflows/release.yml`. The same works for `cozyvtt-frontend`.
+It should print `Verification succeeded!`, then the repository and the workflow that built the image, which should be `CheekyChinchilla/CozyVTT` and `.github/workflows/release.yml`. The same works for `cozyvtt-frontend` and `cozyvtt-proxy`.
 
 ### Going back to the version you came from
 

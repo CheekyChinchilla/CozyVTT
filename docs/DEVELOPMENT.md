@@ -722,11 +722,10 @@ Some of those deserve a note:
   to know something about a system asks `systemEntry`
   ([GAME_SYSTEMS.md](GAME_SYSTEMS.md#how-a-game-system-is-wired)).
 - **Facts written in more than one place are tested, not trusted.** `backend/src/__tests__/keepInStep.test.ts`
-  fails when a file the nginx service mounts on its own (`nginx/nginx.conf`,
-  `nginx/locations.conf`, `nginx/trusted-proxies.envsh`, read from the
-  service's volumes) changes without `NGINX_CONF_STAMP` in
-  `docker-compose.yml` being set to the value it prints (their hash, which
-  is what makes an upgrade recreate the web server), and when the PostgreSQL
+  fails when the proxy image's Dockerfile and its allow-list
+  (`nginx/Dockerfile`, `nginx/.dockerignore`) disagree about the three files
+  the image holds or where nginx reads them, when `docker-compose.yml` mounts
+  a file of the repository over one of them, and when the PostgreSQL
   client the backend image installs is older than the server image the compose
   files and CI pin, when any line in either Dockerfile that installs it names the
   unpinned `postgresql-client`, or when the stage that runs (the last one) does
@@ -995,9 +994,10 @@ reports there.
 
 ### Publishing the images
 
-`.github/workflows/release.yml` publishes the backend and frontend images to
-the GitHub Container Registry (`ghcr.io/cheekychinchilla/cozyvtt-backend` and
-`cozyvtt-frontend`, `linux/amd64`). Only the maintainer publishes. The
+`.github/workflows/release.yml` publishes the backend, frontend and proxy
+images to the GitHub Container Registry
+(`ghcr.io/cheekychinchilla/cozyvtt-backend`, `cozyvtt-frontend` and
+`cozyvtt-proxy`, `linux/amd64`). Only the maintainer publishes. The
 workflow starts on one thing, a pushed tag shaped like a version, and a
 ruleset lets only the repository's administrator create one; it has no
 branch, pull request, schedule or manual trigger, so no push to `dev` or
@@ -1027,7 +1027,7 @@ the images named for the version, pushes those same images, and attaches a
 signed record of the build to each (`actions/attest`). It signs in with the
 run's own `GITHUB_TOKEN`; the repository stores no registry credential.
 
-`docker-compose.yml` names both images at the version in
+`docker-compose.yml` names the three images at the version in
 `backend/package.json` (`versionParity.test.ts` holds them together), behind
 `COZYVTT_IMAGE_TAG`. A build on your machine is given that same name, so
 between releases a local image on `dev` carries the last release's tag: it
