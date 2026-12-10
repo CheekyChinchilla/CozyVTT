@@ -288,7 +288,7 @@ A value can also start with an address, which publishes the port on that address
 
 ## Using an External Reverse Proxy
 
-If you already run a reverse proxy (Traefik, Caddy, another Nginx, or a Cloudflare Tunnel), you don't need the bundled `nginx` service.
+If you already run a reverse proxy (Traefik, Caddy, another Nginx, or a Cloudflare Tunnel), you don't need the bundled `nginx` service. Switched off as Option A shows, it costs nothing: its image is neither downloaded nor built.
 
 ### First, the one thing that trips everyone up
 

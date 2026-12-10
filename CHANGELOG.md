@@ -26,7 +26,7 @@ There is nothing else to do unless you have edited `nginx/nginx.conf` or `nginx/
 - **You build on your server.** Set your change aside, update and put it back (`git stash`, `git pull origin main`, `git stash pop`), then `docker compose up -d --build`. Your edited file is built into the proxy, as before.
 - **You run the published images.** After the same three `git` steps, your edited file is no longer read: the published proxy image holds CozyVTT's own files. Mount your copy over the image's with the lines in [Your own proxy settings](docs/DEPLOYMENT.md#your-own-proxy-settings), or move the setting to `.env` or to a file in `nginx/conf.d/`, which that section also covers and which follows releases.
 
-Certificates in `nginx/certs`, your files in `nginx/conf.d` and the proxy settings in `.env` work as they did.
+Certificates in `nginx/certs`, your files in `nginx/conf.d` and the proxy settings in `.env` work as they did. An install that runs without the bundled proxy, behind a proxy or tunnel of its own, is not affected: with the `nginx` service switched off its image is neither downloaded nor built.
 
 ### Added
 
