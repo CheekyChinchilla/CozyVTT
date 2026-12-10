@@ -30,6 +30,8 @@ Certificates in `nginx/certs`, your files in `nginx/conf.d` and the proxy settin
 
 ### Added
 
+- **CozyVTT installs from two files, with no copy of the repository.** Make a folder, fetch `docker-compose.yml` and `.env.example`, fill in `.env`, then `docker compose pull` and `docker compose up -d`: Docker downloads the published images, the proxy's among them, and makes the folders CozyVTT keeps its files in. Updating is fetching the new `docker-compose.yml` and pulling again. The install from `git clone` works as before, and is the one for an ARM machine or for changing the source. See [Quick Install with the Published Images](docs/DEPLOYMENT.md#quick-install-with-the-published-images).
+
 - **A character sheet rolls from the keyboard.** Each stat that rolls is reached with **Tab** and rolls on **Enter** or **Space**, in the sheet's **Roll mode**. On an ability, a save, a skill or an attack of a 5E or Fantasy d20 sheet, **Shift+F10** or the menu key opens the roll menu a right-click opens. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
 
 ### Changed

@@ -9,21 +9,22 @@ This guide covers deploying CozyVTT to a **production server** using Docker Comp
 ## Table of Contents
 
 1. [Requirements](#requirements)
-2. [Docker Compose Deployment](#docker-compose-deployment)
-3. [Port Configuration](#port-configuration)
-4. [Using an External Reverse Proxy](#using-an-external-reverse-proxy)
-5. [SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt)
-6. [Manual Deployment](#manual-deployment)
-7. [Environment Configuration](#environment-configuration)
-8. [File Storage](#file-storage)
-9. [Per-User Permissions](#per-user-permissions)
-10. [Database Backups](#database-backups)
-11. [Monitoring and Logs](#monitoring-and-logs)
-12. [Troubleshooting](#troubleshooting)
-13. [Updating CozyVTT](#updating-cozyvtt)
-14. [Hardening Checklist](#hardening-checklist)
-15. [Cloudflare Tunnel (Recommended for Public Instances)](#cloudflare-tunnel-recommended-for-public-instances)
-16. [The API Documentation](#the-api-documentation)
+2. [Quick Install with the Published Images](#quick-install-with-the-published-images)
+3. [Docker Compose Deployment](#docker-compose-deployment)
+4. [Port Configuration](#port-configuration)
+5. [Using an External Reverse Proxy](#using-an-external-reverse-proxy)
+6. [SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt)
+7. [Manual Deployment](#manual-deployment)
+8. [Environment Configuration](#environment-configuration)
+9. [File Storage](#file-storage)
+10. [Per-User Permissions](#per-user-permissions)
+11. [Database Backups](#database-backups)
+12. [Monitoring and Logs](#monitoring-and-logs)
+13. [Troubleshooting](#troubleshooting)
+14. [Updating CozyVTT](#updating-cozyvtt)
+15. [Hardening Checklist](#hardening-checklist)
+16. [Cloudflare Tunnel (Recommended for Public Instances)](#cloudflare-tunnel-recommended-for-public-instances)
+17. [The API Documentation](#the-api-documentation)
 
 ---
 
@@ -39,9 +40,94 @@ Once it is built, CozyVTT needs no internet access to run, and visitors' browser
 
 ---
 
+## Quick Install with the Published Images
+
+The short way, for a server that will run CozyVTT as released. It needs two files and no copy of the repository: Docker downloads the ready-built images. To change CozyVTT's source, or to run on an ARM machine such as a Raspberry Pi (the images are for 64-bit Intel and AMD processors), use [Docker Compose Deployment](#docker-compose-deployment) below, which builds on your server. Both installs run the same thing, and the rest of this guide applies to both.
+
+### 1. Make a folder and fetch the two files
+
+```bash
+mkdir cozyvtt && cd cozyvtt
+curl -fsSLO https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/docker-compose.yml
+curl -fsSL -o .env https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/.env.example
+chmod 600 .env
+```
+
+`docker-compose.yml` says which containers run and names the version of the images; `.env` holds your settings. Both come from the `main` branch, which only ever holds a finished release, so these are the newest release's files. `chmod 600` keeps `.env`, which will hold your passwords, readable by your account alone. Nothing here is run: both are text files you can read first.
+
+### 2. Fill in `.env`
+
+Set at least `DATABASE_PASSWORD`, `SESSION_SECRET` and `CORS_ORIGIN`, exactly as [Configure environment](#2-configure-environment) describes. The stack refuses to start while the first two are still the placeholders.
+
+### 3. Download the images and start
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+You should see `Pulled` beside four images, then four containers start; `docker compose ps` shows the backend as `healthy` within a minute or two. Then go on with [Complete the setup wizard](#4-complete-the-setup-wizard) and [Verify the stack](#5-verify-the-stack).
+
+### What is in the folder afterwards
+
+Docker makes the folders CozyVTT keeps its files in, beside your two files:
+
+| Folder | What it holds | Whose it is |
+|---|---|---|
+| `backend/uploads` | Maps, tokens, avatars, documents and music people upload | The backend's own account inside its container; it takes the folder when it first starts |
+| `backend/backups` | Backups made in the Admin Panel | The same |
+| `backend/logs` | The backend's log files | The same |
+| `nginx/certs` | Your TLS certificate and key, if you set up HTTPS | `root`, so put files there with `sudo` |
+| `nginx/conf.d` | Your own proxy settings, such as HTTPS | `root`, likewise |
+
+The database is in a Docker volume, not in the folder. A backup of the instance is the database and `backend/uploads` together: see [Database Backups](#database-backups).
+
+### Updating this install
+
+1. Read the new release's **Upgrading** notes at the top of the [changelog](https://github.com/CheekyChinchilla/CozyVTT/blob/main/CHANGELOG.md). If you are more than one release behind, read each release's notes in between.
+2. Take a backup: **Admin Panel → Backups → Create Backup**, and download it.
+3. Fetch the new release's `docker-compose.yml`, keeping the old one in case you go back, then pull and start:
+
+   ```bash
+   cp docker-compose.yml docker-compose.yml.previous
+   curl -fsSLO https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/docker-compose.yml
+   docker compose pull
+   docker compose up -d
+   ```
+
+Your `.env` is left alone. A release that adds a setting gives it a safe default, and its Upgrading notes name it. If the images are not there yet, see [`docker compose pull` says an image does not exist, just after a release](#docker-compose-pull-says-an-image-does-not-exist-just-after-a-release).
+
+Do not edit `docker-compose.yml` in this folder: the next update replaces it. Changes of your own go in a file named `docker-compose.override.yml` beside it, which Docker reads as well and an update never touches; [the example](https://github.com/CheekyChinchilla/CozyVTT/blob/main/docker-compose.override.example.yml) shows what it can hold.
+
+### Staying on a line of releases, or on `latest`
+
+`docker-compose.yml` names one exact version, such as `1.8.2`, and that is the recommended way to run: you move to a new version when you fetch its file, after reading its notes. Two other choices exist, set with `COZYVTT_IMAGE_TAG` in `.env`:
+
+- **A line, such as `COZYVTT_IMAGE_TAG=1.8`.** `docker compose pull` then brings the newest 1.8 release each time, with no file to fetch. The cost: an update arrives without its notes having been read, and a change the release made to `docker-compose.yml` is missed until you fetch that file. Fetch it whenever the Upgrading notes say the file changed, and at every new line.
+- **`COZYVTT_IMAGE_TAG=latest`.** The newest release of all, lines included, with the same cost and more of it, since a new line is where larger changes land. CozyVTT never runs `latest` unless you write that line yourself.
+
+Either way, take a backup before `docker compose pull`. A program that watches the registry and updates containers by itself has the same cost and cannot take the backup first: a release that changes the database cannot be undone without one.
+
+### HTTPS, backups and the scripts on this install
+
+- **HTTPS** is set up as on any install, with a file of your own in `nginx/conf.d` and a certificate in `nginx/certs`: [SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt). Docker made those two folders as `root`, so write to them with `sudo`.
+- **Backups** are made, downloaded and restored in the **Admin Panel**, which needs nothing from the repository.
+- **The command-line backup scripts** (`backup.sh` and `restore.sh`, described under [Database Backups](#database-backups)) are part of the repository. They are optional here. To use them, fetch them into the folder and run them from it, as `./backup.sh` where the guide writes `./backend/scripts/backup.sh`:
+
+  ```bash
+  curl -fsSLO https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/backend/scripts/backup.sh
+  curl -fsSLO https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/backend/scripts/restore.sh
+  chmod +x backup.sh restore.sh
+  ```
+
+  Read a script before you run it, and fetch them again after an update.
+- **Where an image came from** can be checked as [Checking where an image came from](#checking-where-an-image-came-from-optional) shows.
+
+---
+
 ## Docker Compose Deployment
 
-This is the recommended path. `docker-compose.yml` is the production stack: PostgreSQL, the compiled backend, the React frontend served by Nginx, and an Nginx reverse proxy that handles all public traffic.
+This is the path that builds CozyVTT on your server from a copy of the repository: the one to use on an ARM machine, or to change the source. `docker-compose.yml` is the production stack: PostgreSQL, the compiled backend, the React frontend served by Nginx, and an Nginx reverse proxy that handles all public traffic.
 
 ### 1. Clone the repository
 
@@ -1864,6 +1950,23 @@ It ends by printing `Container cozyvtt-nginx  Started`, and the site answers nor
 
 The page loads and you can log in, but nothing updates in real time, and the Admin Panel's **Status** card shows **WS** as **Down** (see [Health Check Endpoint](#health-check-endpoint)). Your proxy is routing `/api` but not `/socket.io`. Add the `/socket.io/...` → backend route, and make sure your proxy allows WebSocket upgrades.
 
+### `docker compose pull` says an image does not exist, just after a release
+
+```
+failed to resolve reference "ghcr.io/cheekychinchilla/cozyvtt-backend:1.8.2": ... not found
+WARNING: Some service image(s) must be built from source
+```
+
+A release's images are published some minutes after its files reach `main`, once they have been built and tested. If you fetched the new `docker-compose.yml` in between, the version it names is not there yet. Wait a quarter of an hour and run `docker compose pull` again. Your running stack is not touched until `docker compose up -d`.
+
+### `docker compose up -d` tries to build and fails, in a folder with no source
+
+```
+unable to prepare context: path "/home/you/cozyvtt/backend" not found
+```
+
+Docker builds an image only when it cannot find the one `docker-compose.yml` names, and an install with no copy of the repository has nothing to build from. The usual cause is `COZYVTT_IMAGE_TAG` in `.env` naming a version that was never published (a typing mistake, or a version from before all three images were published). Correct or remove the line, then `docker compose pull` and `docker compose up -d`. It also happens straight after a release, as above.
+
 ### `git pull` refuses to update because of local changes
 
 ```
@@ -1917,7 +2020,7 @@ From 1.8.1, every release is also published as ready-built images, so a server c
 
 `ghcr.io` is the GitHub Container Registry, where GitHub stores images; pulling from it needs no account. The database has always been pulled ready built (`postgres`), and still is.
 
-**What you still need.** The CozyVTT folder from `git clone`, and `git pull` at each update. `docker-compose.yml` there names the version of the images to run, and the proxy reads your own settings and certificates from `nginx/conf.d` and `nginx/certs` beside it. The images replace the build, not the folder.
+**With the CozyVTT folder or without it.** An install made with `git clone` keeps its folder and runs `git pull` at each update: `docker-compose.yml` there names the version of the images to run. An install with no copy of the repository needs only that file and a `.env`: see [Quick Install with the Published Images](#quick-install-with-the-published-images). Either way the proxy reads your own settings and certificates from `nginx/conf.d` and `nginx/certs` in the folder.
 
 **Which servers.** The images are built for `linux/amd64`: 64-bit Intel and AMD processors, which is most rented servers and most PCs. On an ARM machine, such as a Raspberry Pi or a Mac with Apple silicon, `docker compose pull` answers `no matching manifest for linux/arm64`. Build there instead, with `docker compose up -d --build`; it works as it always has.
 
@@ -1978,11 +2081,11 @@ This builds the images from your folder and recreates their containers from them
 
 #### Running another published version (advanced)
 
-Most installs never need this. `COZYVTT_IMAGE_TAG` in `.env` chooses a published version other than the one `docker-compose.yml` names. Its use is trying a release candidate, a build published for testing before a release, such as `1.8.1-rc.1`:
+Most installs never need this. `COZYVTT_IMAGE_TAG` in `.env` chooses a published version other than the one `docker-compose.yml` names. Its use is trying a release candidate, a build published for testing before a release, such as `1.8.2-rc.1`:
 
 ```bash
 # in .env
-COZYVTT_IMAGE_TAG=1.8.1-rc.1
+COZYVTT_IMAGE_TAG=1.8.2-rc.1
 ```
 
 Then `docker compose pull` and `docker compose up -d`. Take a backup first: a candidate may change the database, and an older version cannot read a newer database. Remove the line to return to the version your folder names. While the line is there, `git pull` no longer changes which images run, so do not leave it behind.
