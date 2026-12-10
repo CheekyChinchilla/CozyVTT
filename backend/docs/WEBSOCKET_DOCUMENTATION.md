@@ -759,6 +759,8 @@ socket.on('token.moved', (data) => {
 - User must have permission
 - A drop whose footprint (the token's `size`) would hang off the far edge is moved back until it fits, as the client does before sending; the stored position and every `token.moved` carry the corrected `x` and `y`
 
+**A refused drop:** a drop refused for control, for the spirit layer, for a paused session or for a position off the map is answered with `error`, and then with a `token.moved` giving the token's stored `x` and `y`, with `movedBy` null since nobody moved it. It goes to the sender, whose screen has drawn the drop, and to every connection the drag's frames reached. On a lit map a connection that cannot see where the token stands is sent `token:disappeared`, and one that can but had lost it is sent `token:appeared` first. A map the GM made smaller during a drag is how a drop the client checked ends up off the map; the position sent back is the one the map holds at that moment.
+
 **Database Update:**
 - Updates `Map.tokens` JSON array
 - Persists final position

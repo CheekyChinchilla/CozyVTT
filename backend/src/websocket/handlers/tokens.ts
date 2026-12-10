@@ -561,9 +561,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
        * token.move.end), and the GM may since have hidden the token and moved
        * it somewhere secret. On a lit map a frame may have taken the token
        * from a screen, or given it one that cannot see where it stands; each
-       * is put back in step.
+       * is put back in step. A drop refused under the map's lock passes the
+       * map, its tokens and the token as read there.
        */
-      const putBack = async () => {
+      const putBack = async (at: { map: Parameters<typeof frameRecipient>[1]; tokens: Token[]; token: Token } = { map, tokens: tokensArray, token }) => {
         const audience = sawTheDrag ? await sawTheDrag : null;
         const told = stillInCampaign(await campaignSockets(io, campaignId), campaignId)
           .filter((s) => s.id === socket.id || audience?.recipients.has(s.id));
@@ -572,12 +573,12 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           .filter((a) => a.role !== 'GM' && a.userId)
           .map((a) => a.userId as string);
         const spiritVisibility = await getSpiritVisibilityBatch(campaignId, playerIds);
-        const back = { tokenId, mapId, x: token.position.x, y: token.position.y, movedBy: null };
+        const back = { tokenId, mapId, x: at.token.position.x, y: at.token.position.y, movedBy: null };
         for (const s of told) {
-          const recipient = frameRecipient(s as unknown as AuthenticatedSocket, map, tokensArray, tokenId, spiritVisibility);
+          const recipient = frameRecipient(s as unknown as AuthenticatedSocket, at.map, at.tokens, tokenId, spiritVisibility);
           const holds = s.id === socket.id || audience === null || audience.holding.has(s.id);
-          if (recipient && recipient.sees(token)) {
-            if (!holds) s.emit('token:appeared', { token: recipient.shown(token), mapId });
+          if (recipient && recipient.sees(at.token)) {
+            if (!holds) s.emit('token:appeared', { token: recipient.shown(at.token), mapId });
             s.emit('token.moved', back);
           } else if (holds && s.id !== socket.id && recipient) {
             s.emit('token:disappeared', { tokenId, mapId });
@@ -628,20 +629,24 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
             campaign: { select: { currentMapId: true } },
           },
         });
-        if (dropX < 0 || dropX >= fresh.width || dropY < 0 || dropY >= fresh.height) return { refused: 'Token position out of bounds' };
         const tokens = readTokens(fresh.tokens);
         const index = tokens.findIndex((t) => t.id === tokenId);
-        if (index === -1) return { refused: 'Token not found' };
+        if (dropX < 0 || dropX >= fresh.width || dropY < 0 || dropY >= fresh.height) {
+          return { refused: 'Token position out of bounds', held: index === -1 ? null : { map: { ...map, ...fresh }, tokens, token: tokens[index] } };
+        }
+        if (index === -1) return { refused: 'Token not found', held: null };
         const position = clampTokenPosition({ x: dropX, y: dropY }, tokens[index].size ?? { width: 1, height: 1 }, fresh);
         tokens[index] = { ...tokens[index], position };
         await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
         return { written: tokens[index], stored: { ...fresh, tokens } };
       });
       if ('refused' in dropped) {
-        // TODO(play): a drop refused here for its bounds (the GM shrank the map during the drag) is put back
-        // on no screen, so the mover and those the frames reached keep the token where it was carried. Put it
-        // back as the refusals above do, judged from the map as read under the lock.
+        // A drop past the edge (the GM made the map smaller during the drag)
+        // is put back as the refusals above are, by the map as it was read
+        // under the lock. A token deleted meanwhile has gone from every
+        // screen already.
         socket.emit('error', { message: dropped.refused });
+        if (dropped.held) await putBack(dropped.held);
         return;
       }
       const { written, stored } = dropped;
