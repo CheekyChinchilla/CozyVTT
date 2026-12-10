@@ -1,13 +1,29 @@
 # Publishing the images.
 #
 # When the maintainer pushes a version tag, this builds the backend, frontend
-# and proxy images, tries them as CI does (the nginx check and the browser
-# smoke tests, on the running stack), and pushes those very images to the
-# GitHub Container Registry:
+# and proxy images for linux/amd64 and linux/arm64, each on a machine of its
+# own kind, tries them as CI does (the nginx check and the browser smoke
+# tests, on the running stack), and pushes those very images to the GitHub
+# Container Registry:
 #
 #   ghcr.io/cheekychinchilla/cozyvtt-backend
 #   ghcr.io/cheekychinchilla/cozyvtt-frontend
 #   ghcr.io/cheekychinchilla/cozyvtt-proxy
+#
+# Three jobs:
+#
+#   guard    decides what the tag may publish.
+#   build    once for each architecture. Builds and tries the images, then
+#            hands them on as files. It may only read: it never signs in to
+#            the registry and holds no permission to publish.
+#   publish  the one job that can publish. It waits for the maintainer, loads
+#            the files, checks each image is the one its build job made, and
+#            only then signs in. Each architecture's image goes up under a tag
+#            of its own (1.8.2-amd64, 1.8.2-arm64), and every tag people pull
+#            (1.8.2, 1.8, latest) is made by joining the two.
+#
+# Nothing reaches the registry until both architectures have built and passed
+# and the maintainer has approved. A release is both architectures or none.
 #
 # Only the maintainer publishes, and `latest` is only ever a release on main.
 # That rests on locks that do not depend on one another:
@@ -31,12 +47,17 @@
 #     exists to steal, and the packages accept writes from this repository's
 #     workflows alone.
 #
-# A version already published is never pushed again: the job stops if the
-# registry has the tag. linux/amd64 only. Each image carries a signed record
-# of the commit and workflow run that built it (build provenance).
+# A version already published is never pushed again: the run stops if the
+# registry has the tag. If the publish job fails part way, running that job
+# again finishes with the same images; an architecture's tag that holds any
+# other image stops it. Each image, joined and per architecture, carries a
+# signed record of the commit and workflow run that built it (build
+# provenance).
 #
 # Every action is pinned to a commit, as in ci.yml, and the build and smoke
-# steps are the ones CI runs (.github/actions/build-and-smoke).
+# steps are the ones CI runs (.github/actions/build-and-smoke). The same
+# tests hold this file's shape: which job may do what, and which actions each
+# uses.
 name: Release
 
 on:
@@ -52,6 +73,11 @@ permissions:
 concurrency:
   group: release
   cancel-in-progress: false
+
+# bash with pipefail, so a failed command in front of a pipe fails its step.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   guard:
@@ -76,12 +102,83 @@ jobs:
         id: decide
         run: python3 scripts/release-guard.py --tag "$GITHUB_REF_NAME"
 
-  publish:
-    name: Build, smoke test and publish the images
+  build:
+    name: Build and smoke test the images (${{ matrix.arch }})
     needs: guard
     if: github.repository == 'CheekyChinchilla/CozyVTT'
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      REGISTRY: ghcr.io
+      VERSION: ${{ needs.guard.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      # The image alone under each tag. The build records are made by the
+      # publish job, for the images as they are in the registry.
+      BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Before the build, so a tag pushed twice costs little. Asked without
+      # signing in, which the public packages allow; the publish job asks
+      # again, signed in, before it pushes anything.
+      - name: Stop if this version is already published
+        run: |
+          for name in backend frontend proxy; do
+            image="$REGISTRY/cheekychinchilla/cozyvtt-$name:$VERSION"
+            if docker buildx imagetools inspect "$image" > /dev/null 2>&1; then
+              echo "::error::$image is already published. A version is never pushed twice."
+              exit 1
+            fi
+          done
+      - uses: ./.github/actions/build-and-smoke
+        with:
+          image-tag: ${{ needs.guard.outputs.version }}
+          revision: ${{ github.sha }}
+      # Each image is checked against the commit and this machine's kind,
+      # named for its architecture, and saved with its id beside it.
+      - name: Save the images that passed
+        run: |
+          mkdir images
+          for name in backend frontend proxy; do
+            image="$REGISTRY/cheekychinchilla/cozyvtt-$name"
+            revision="$(docker image inspect "$image:$VERSION" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')"
+            if [ "$revision" != "$GITHUB_SHA" ]; then
+              echo "::error::$image:$VERSION is labelled with commit '$revision', not $GITHUB_SHA."
+              exit 1
+            fi
+            built_for="$(docker image inspect "$image:$VERSION" --format '{{ .Architecture }}')"
+            if [ "$built_for" != "$ARCH" ]; then
+              echo "::error::$image:$VERSION is built for '$built_for', not $ARCH."
+              exit 1
+            fi
+            docker tag "$image:$VERSION" "$image:$VERSION-$ARCH"
+            docker save "$image:$VERSION-$ARCH" | zstd -T0 -q -o "images/$name.tar.zst"
+            docker image inspect "$image:$VERSION-$ARCH" --format '{{ .Id }}' > "images/$name.id"
+            echo "$name ($ARCH): $(cat "images/$name.id"), $(du -h "images/$name.tar.zst" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+          done
+      # Kept one day: the publish job takes them within the run.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images-${{ matrix.arch }}
+          path: images/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    name: Publish the images
+    needs: [guard, build]
+    if: github.repository == 'CheekyChinchilla/CozyVTT'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     # Waits here for the maintainer's approval.
     environment: release
     permissions:
@@ -97,73 +194,163 @@ jobs:
       VERSION: ${{ needs.guard.outputs.version }}
       IMAGE_TAGS: ${{ needs.guard.outputs.image_tags }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Both architectures' files, each in a folder named for its artifact:
+      # images/images-amd64 and images/images-arm64.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
+          pattern: images-*
+          path: images
+      # Before signing in: every image must be the one its build job saved,
+      # built from this commit, for the architecture its tag names.
+      - name: Load the images and check each against its build
+        run: |
+          for arch in amd64 arm64; do
+            for name in backend frontend proxy; do
+              image="$REGISTRY/cheekychinchilla/cozyvtt-$name:$VERSION-$arch"
+              zstd -dc "images/images-$arch/$name.tar.zst" | docker load
+              built="$(cat "images/images-$arch/$name.id")"
+              loaded="$(docker image inspect "$image" --format '{{ .Id }}')"
+              if [ -z "$built" ] || [ "$loaded" != "$built" ]; then
+                echo "::error::$image is not the image its build job made: loaded '$loaded', built '$built'."
+                exit 1
+              fi
+              revision="$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')"
+              if [ "$revision" != "$GITHUB_SHA" ]; then
+                echo "::error::$image is labelled with commit '$revision', not $GITHUB_SHA."
+                exit 1
+              fi
+              built_for="$(docker image inspect "$image" --format '{{ .Architecture }}')"
+              if [ "$built_for" != "$arch" ]; then
+                echo "::error::$image is built for '$built_for', not $arch."
+                exit 1
+              fi
+            done
+          done
       - name: Sign in to the registry
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$GITHUB_TOKEN" | docker login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin
-      # Before the build, so a tag pushed twice costs nothing and changes
-      # nothing. `latest` and the line's tag (1.8) are meant to move; the
-      # version's own tag never does.
+      # `latest` and the line's tag (1.8) are meant to move; the version's own
+      # tag never does. An architecture's tag exists only when an earlier try
+      # of this job stopped part way: the same image there is left to finish,
+      # and any other image stops the run. The image is the same when the
+      # registry's copy has this image's id as its own digest or as the
+      # digest of its configuration, whichever of the two Docker's image
+      # store gives as the id.
       - name: Stop if this version is already published
         run: |
           for name in backend frontend proxy; do
-            image="$REGISTRY/cheekychinchilla/cozyvtt-$name:$VERSION"
-            if docker manifest inspect "$image" > /dev/null 2>&1; then
-              echo "::error::$image is already published. A version is never pushed twice."
+            image="$REGISTRY/cheekychinchilla/cozyvtt-$name"
+            if docker buildx imagetools inspect "$image:$VERSION" > /dev/null 2>&1; then
+              echo "::error::$image:$VERSION is already published. A version is never pushed twice."
               exit 1
             fi
+            for arch in amd64 arm64; do
+              if ! its_digest="$(docker buildx imagetools inspect "$image:$VERSION-$arch" --format '{{ json .Manifest.Digest }}' 2> /dev/null | tr -d '"')"; then
+                continue
+              fi
+              mine="$(docker image inspect "$image:$VERSION-$arch" --format '{{ .Id }}')"
+              its_configuration="$(docker buildx imagetools inspect "$image:$VERSION-$arch" --raw | jq -r '.config.digest // empty')"
+              if [ "$mine" != "$its_digest" ] && [ "$mine" != "$its_configuration" ]; then
+                echo "::error::$image:$VERSION-$arch holds a different image ($its_digest) from the one built in this run ($mine)."
+                exit 1
+              fi
+            done
           done
-      - uses: ./.github/actions/build-and-smoke
-        with:
-          image-tag: ${{ needs.guard.outputs.version }}
-          revision: ${{ github.sha }}
-      - name: Check the images are the ones just built
-        run: |
-          for name in backend frontend proxy; do
-            image="$REGISTRY/cheekychinchilla/cozyvtt-$name:$VERSION"
-            revision="$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')"
-            if [ "$revision" != "$GITHUB_SHA" ]; then
-              echo "::error::$image is labelled with commit '$revision', not $GITHUB_SHA."
-              exit 1
-            fi
-          done
-      - name: Push the images
+      - name: Push each architecture's images
         id: push
         run: |
           for name in backend frontend proxy; do
             image="$REGISTRY/cheekychinchilla/cozyvtt-$name"
-            for tag in $IMAGE_TAGS; do
-              if [ "$tag" != "$VERSION" ]; then docker tag "$image:$VERSION" "$image:$tag"; fi
-              docker push "$image:$tag"
+            for arch in amd64 arm64; do
+              docker push "$image:$VERSION-$arch"
+              digest="$(docker buildx imagetools inspect "$image:$VERSION-$arch" --format '{{ json .Manifest.Digest }}' | tr -d '"')"
+              if [ -z "$digest" ]; then
+                echo "::error::No digest for $image:$VERSION-$arch after the push."
+                exit 1
+              fi
+              echo "${name}_${arch}_digest=$digest" >> "$GITHUB_OUTPUT"
             done
-            digest="$(docker image inspect "$image:$VERSION" --format '{{ range .RepoDigests }}{{ println . }}{{ end }}' | grep "^$image@" | head -n 1 | cut -d@ -f2)"
+          done
+      # Every tag people pull is made here, from both architectures, and
+      # then read back: it must list exactly the two images just pushed.
+      - name: Join the two architectures under each tag
+        id: join
+        env:
+          PUSHED: ${{ toJSON(steps.push.outputs) }}
+        run: |
+          for name in backend frontend proxy; do
+            image="$REGISTRY/cheekychinchilla/cozyvtt-$name"
+            wanted="$(printf '%s' "$PUSHED" | jq -r --arg name "$name" '[.[$name + "_amd64_digest"], .[$name + "_arm64_digest"]] | sort | join(" ")')"
+            for tag in $IMAGE_TAGS; do
+              docker buildx imagetools create --tag "$image:$tag" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
+              joined="$(docker buildx imagetools inspect "$image:$tag" --raw | jq -r '[.manifests[].digest] | sort | join(" ")')"
+              if [ "$joined" != "$wanted" ]; then
+                echo "::error::$image:$tag lists '$joined', not the two images pushed in this run ('$wanted')."
+                exit 1
+              fi
+            done
+            digest="$(docker buildx imagetools inspect "$image:$VERSION" --format '{{ json .Manifest.Digest }}' | tr -d '"')"
             if [ -z "$digest" ]; then
-              echo "::error::No digest for $image:$VERSION after the push."
+              echo "::error::No digest for $image:$VERSION after the join."
               exit 1
             fi
             echo "${name}_digest=$digest" >> "$GITHUB_OUTPUT"
-            echo "Published $image@$digest as: $IMAGE_TAGS" >> "$GITHUB_STEP_SUMMARY"
+            echo "Published $image@$digest (linux/amd64 and linux/arm64) as: $IMAGE_TAGS" >> "$GITHUB_STEP_SUMMARY"
           done
       - name: Record where the backend image was built
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-backend
-          subject-digest: ${{ steps.push.outputs.backend_digest }}
+          subject-digest: ${{ steps.join.outputs.backend_digest }}
+          push-to-registry: true
+      - name: Record where the backend image for amd64 was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-backend
+          subject-digest: ${{ steps.push.outputs.backend_amd64_digest }}
+          push-to-registry: true
+      - name: Record where the backend image for arm64 was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-backend
+          subject-digest: ${{ steps.push.outputs.backend_arm64_digest }}
           push-to-registry: true
       - name: Record where the frontend image was built
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-frontend
-          subject-digest: ${{ steps.push.outputs.frontend_digest }}
+          subject-digest: ${{ steps.join.outputs.frontend_digest }}
+          push-to-registry: true
+      - name: Record where the frontend image for amd64 was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-frontend
+          subject-digest: ${{ steps.push.outputs.frontend_amd64_digest }}
+          push-to-registry: true
+      - name: Record where the frontend image for arm64 was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-frontend
+          subject-digest: ${{ steps.push.outputs.frontend_arm64_digest }}
           push-to-registry: true
       - name: Record where the proxy image was built
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-proxy
-          subject-digest: ${{ steps.push.outputs.proxy_digest }}
+          subject-digest: ${{ steps.join.outputs.proxy_digest }}
+          push-to-registry: true
+      - name: Record where the proxy image for amd64 was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-proxy
+          subject-digest: ${{ steps.push.outputs.proxy_amd64_digest }}
+          push-to-registry: true
+      - name: Record where the proxy image for arm64 was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-proxy
+          subject-digest: ${{ steps.push.outputs.proxy_arm64_digest }}
           push-to-registry: true
       - name: Sign out of the registry
         if: always()

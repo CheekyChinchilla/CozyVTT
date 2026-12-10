@@ -239,8 +239,7 @@ class TheWorkflow(unittest.TestCase):
         self.assertIn('./.github/actions/build-and-smoke', self.job('build'))
         for name in ('guard', 'publish'):
             with self.subTest(job=name):
-                for building in ('docker build', 'docker buildx build', 'compose build', '--build'):
-                    self.assertNotIn(building, self.job(name))
+                self.assertEqual(re.findall(r'docker build\b|buildx build|compose build|--build', self.job(name)), [])
 
     def test_every_push_and_the_join_are_in_the_publish_job_and_nowhere_else(self):
         publish = self.job('publish')
