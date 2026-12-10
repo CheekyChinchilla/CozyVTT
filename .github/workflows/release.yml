@@ -1,12 +1,13 @@
 # Publishing the images.
 #
-# When the maintainer pushes a version tag, this builds the backend and
-# frontend images, tries them as CI does (the nginx check and the browser
+# When the maintainer pushes a version tag, this builds the backend, frontend
+# and proxy images, tries them as CI does (the nginx check and the browser
 # smoke tests, on the running stack), and pushes those very images to the
 # GitHub Container Registry:
 #
 #   ghcr.io/cheekychinchilla/cozyvtt-backend
 #   ghcr.io/cheekychinchilla/cozyvtt-frontend
+#   ghcr.io/cheekychinchilla/cozyvtt-proxy
 #
 # Only the maintainer publishes, and `latest` is only ever a release on main.
 # That rests on locks that do not depend on one another:
@@ -108,7 +109,7 @@ jobs:
       # version's own tag never does.
       - name: Stop if this version is already published
         run: |
-          for name in backend frontend; do
+          for name in backend frontend proxy; do
             image="$REGISTRY/cheekychinchilla/cozyvtt-$name:$VERSION"
             if docker manifest inspect "$image" > /dev/null 2>&1; then
               echo "::error::$image is already published. A version is never pushed twice."
@@ -121,7 +122,7 @@ jobs:
           revision: ${{ github.sha }}
       - name: Check the images are the ones just built
         run: |
-          for name in backend frontend; do
+          for name in backend frontend proxy; do
             image="$REGISTRY/cheekychinchilla/cozyvtt-$name:$VERSION"
             revision="$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')"
             if [ "$revision" != "$GITHUB_SHA" ]; then
@@ -132,7 +133,7 @@ jobs:
       - name: Push the images
         id: push
         run: |
-          for name in backend frontend; do
+          for name in backend frontend proxy; do
             image="$REGISTRY/cheekychinchilla/cozyvtt-$name"
             for tag in $IMAGE_TAGS; do
               if [ "$tag" != "$VERSION" ]; then docker tag "$image:$VERSION" "$image:$tag"; fi
@@ -157,6 +158,12 @@ jobs:
         with:
           subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-frontend
           subject-digest: ${{ steps.push.outputs.frontend_digest }}
+          push-to-registry: true
+      - name: Record where the proxy image was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/cheekychinchilla/cozyvtt-proxy
+          subject-digest: ${{ steps.push.outputs.proxy_digest }}
           push-to-registry: true
       - name: Sign out of the registry
         if: always()

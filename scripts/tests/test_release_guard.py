@@ -153,6 +153,22 @@ class TheWorkflow(unittest.TestCase):
             with self.subTest(action=used):
                 self.assertRegex(used, r'^[\w.-]+/[\w./-]+@[0-9a-f]{40}$')
 
+    def test_every_image_the_compose_file_names_is_one_it_publishes(self):
+        # A compose file naming an image nobody publishes would fail every
+        # `docker compose pull` of that release.
+        with io.open(os.path.join(ROOT, 'docker-compose.yml'), encoding='utf-8') as f:
+            named = sorted(set(re.findall(r'^\s+image:\s*ghcr\.io/cheekychinchilla/cozyvtt-([a-z]+):', f.read(), re.M)))
+        self.assertEqual(named, ['backend', 'frontend', 'proxy'])
+        loops = re.findall(r'for name in ([a-z ]+); do', self.code)
+        # Refused if already published, checked against the commit, pushed.
+        self.assertEqual(len(loops), 3)
+        for loop in loops:
+            self.assertEqual(sorted(loop.split()), named)
+        recorded = sorted(re.findall(r'subject-name: \$\{\{ env\.REGISTRY \}\}/cheekychinchilla/cozyvtt-([a-z]+)', self.code))
+        self.assertEqual(recorded, named)
+        for name in named:
+            self.assertIn('subject-digest: ${{ steps.push.outputs.%s_digest }}' % name, self.code)
+
     def test_the_guard_decides_before_anything_is_built(self):
         self.assertIn('python3 scripts/release-guard.py --tag "$GITHUB_REF_NAME"', self.code)
         self.assertLess(self.code.index('scripts/release-guard.py'), self.code.index('./.github/actions/build-and-smoke'))
