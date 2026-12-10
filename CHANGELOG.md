@@ -18,7 +18,11 @@ Game systems and the game master's role are called by their current names throug
 
 - **Two libraries the app's tests run on, @testing-library/jest-dom and jsdom, are updated to their current major versions.** Nothing looks or works differently.
 
+- **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
+
 ### Fixed
+
+- **A token dropped past the edge of a map the GM has just made smaller goes back to where it is.** The server refused the drop, but the mover's screen and the screens that watched the drag kept the token where it was dropped until the map was reloaded. They are now told where the token is, as after any other refused drop.
 
 - **Opening and saving a 5E or Horror d100 sheet leaves its header colour alone.** A sheet stored with a colour name the editor's list does not have was saved with the first colour's name, though nobody had picked it. The stored name is now saved back until another colour is chosen, as the Fantasy d20 editor already did.
 
