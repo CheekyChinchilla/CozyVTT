@@ -68,6 +68,7 @@ import {
   customWeaponProperties,
   addCustomWeaponProperty,
 } from '@/utils/weaponProperties';
+import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
 import { toStoredHexColor, HEX_COLOUR_HINT, shouldUseWhiteText, headerInk } from '@/utils/themeColor';
 import {
   FIFTH_EDITION_ATTACK_DAMAGE_ROLLS_MAX,
@@ -689,7 +690,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
         if (hex) {
           setCustomColorHex(hex);
           setIsCustomColor(true);
-        } else {
+        } else if (THEME_COLOR_PATTERN.test(data.themeColor)) {
           setUnlistedColor(data.themeColor);
         }
       }

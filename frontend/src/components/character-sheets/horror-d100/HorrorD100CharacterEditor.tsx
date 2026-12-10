@@ -47,6 +47,7 @@ import { OriginalValues } from './components/OriginalValues';
 import NumberField from '../../ui/NumberField';
 import ListField, { parseLineList, formatLineList } from '../../ui/ListField';
 import { LIMIT_NOTE_CLASS } from './limitNoteClass';
+import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
 import { toStoredHexColor, HEX_COLOUR_HINT, headerInk } from '@/utils/themeColor';
 import {
   HORROR_D100_CHARACTERISTIC_ROLLS,
@@ -360,7 +361,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
         if (hex) {
           setCustomColorHex(hex);
           setIsCustomColor(true);
-        } else {
+        } else if (THEME_COLOR_PATTERN.test(formData.themeColor)) {
           setUnlistedColor(formData.themeColor);
         }
       }
