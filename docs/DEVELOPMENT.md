@@ -970,7 +970,10 @@ also does what self-hosters run and a developer usually does not:
 Every action the workflow uses is pinned to a commit, with its version in a
 comment, and `.github/dependabot.yml` asks for a weekly pull request into
 `dev` for each project's minor and patch updates (grouped), the actions and
-the Docker base images. Each major version of an npm package comes as a pull
+the Docker base images. For actions Dependabot reads `.github/workflows`
+only, so each folder under `.github/actions` is listed beside it, and a
+check in `keepInStep.test.ts` fails when a folder is missing or when one
+action is pinned at two commits. Each major version of an npm package comes as a pull
 request of its own, since it can change behaviour. The packages and versions
 that wait are named under `ignore`, each with a comment giving the reason and
 when to remove the entry: TypeScript 7 and TypeScript 6.1 (until

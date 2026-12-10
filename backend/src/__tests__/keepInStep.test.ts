@@ -2008,3 +2008,45 @@ describe('the password fields the U+0000 refusal leaves alone', () => {
   });
 });
 
+
+// Dependabot moves the pins it can see; a file it does not read would stay
+// behind, with one action at two commits.
+describe('an action pinned in more than one workflow file', () => {
+  const folder = (rel: string): string[] =>
+    fs.readdirSync(path.join(root, rel), { withFileTypes: true }).flatMap((entry) => {
+      const at = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) return folder(at);
+      return /\.ya?ml$/.test(entry.name) ? [at] : [];
+    });
+  const files = [...folder('.github/workflows'), ...folder('.github/actions')];
+
+  it('is at one commit and one version everywhere', () => {
+    const pins = new Map<string, Set<string>>();
+    for (const rel of files) {
+      for (const m of read(rel).matchAll(/uses:\s*([\w.-]+\/[\w./-]+)@(\S+)(?:\s+#\s*(\S+))?/g)) {
+        const at = pins.get(m[1]) ?? new Set<string>();
+        at.add(`${m[2]} ${m[3] ?? 'no version comment'}`);
+        pins.set(m[1], at);
+      }
+    }
+    expect(pins.size).toBeGreaterThan(0);
+    const disagree = [...pins].filter(([, at]) => at.size > 1).map(([action, at]) => `${action}: ${[...at].join(' | ')}`);
+    expect(disagree).toEqual([]);
+  });
+
+  it('is a full commit, with its version beside it', () => {
+    const loose = files.flatMap((rel) =>
+      [...read(rel).matchAll(/uses:\s*(\S+)(.*)$/gm)]
+        .filter((m) => !m[1].startsWith('./'))
+        .filter((m) => !/@[0-9a-f]{40}$/.test(m[1]) || !/^\s+#\s*v\d+\.\d+\.\d+$/.test(m[2]))
+        .map((m) => `${rel}: ${m[1]}${m[2]}`),
+    );
+    expect(loose).toEqual([]);
+  });
+
+  it('is in a folder Dependabot is told to read', () => {
+    const listed = [...read('.github/dependabot.yml').matchAll(/^\s*-\s*"?(\/\.github\/actions\/[\w-]+)"?\s*$/gm)].map((m) => m[1]);
+    const needed = files.filter((rel) => rel.startsWith('.github/actions/')).map((rel) => `/${path.dirname(rel)}`);
+    expect(listed.sort()).toEqual([...new Set(needed)].sort());
+  });
+});

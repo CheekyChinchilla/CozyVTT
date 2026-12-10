@@ -78,9 +78,12 @@ updates:
         update-types: [version-update:semver-major]
 
   # The actions CI runs, pinned to commit SHAs; Dependabot moves the SHA and
-  # its version comment together.
+  # its version comment together. "/" covers .github/workflows only, so each
+  # folder under .github/actions is named, which a backend test checks.
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/build-and-smoke
     target-branch: dev
     schedule:
       interval: weekly
