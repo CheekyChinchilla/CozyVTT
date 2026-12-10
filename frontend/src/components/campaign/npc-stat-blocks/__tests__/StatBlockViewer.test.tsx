@@ -60,3 +60,15 @@ it('prints negative saves and skills with a minus, and names them, in a Flexible
   expect(container.textContent).toContain('Sleight of Hand +3, Stealth -2');
   expect(container.textContent).not.toContain('+-');
 });
+
+it('prints a Horror d100 creature\'s skills as percentages, and the other systems\' with a sign', () => {
+  const statBlock: NpcStatBlock = { ...base, skills: { spot: 45, stealth: 60 } };
+  const { container: d100 } = render(<StatBlockViewer statBlock={statBlock} tokenName="Marsh Lurker" gameSystem={GameSystem.HORROR_D100} />);
+  expect(d100.textContent).toContain('Spot 45%, Stealth 60%');
+  expect(d100.textContent).not.toContain('+45');
+
+  const { container: fifth } = render(<StatBlockViewer statBlock={{ ...base, skills: { stealth: 6 } }} tokenName="Goblin" gameSystem={GameSystem.FIFTH_EDITION} />);
+  expect(fifth.textContent).toContain('Stealth +6');
+  const { container: d20 } = render(<StatBlockViewer statBlock={{ ...base, level: 1, skills: { stealth: 6 } }} tokenName="Ogre Brute" gameSystem={GameSystem.FANTASY_D20} />);
+  expect(d20.textContent).toContain('Stealth +6');
+});

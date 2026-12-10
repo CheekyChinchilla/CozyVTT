@@ -338,20 +338,22 @@ export function formatSaveList(saves: Record<string, number>): string {
     .join(', ');
 }
 
-// TODO(sheets): a Horror d100 stat block's skills are percentages but are shown with a sign, "Spot +45";
-// they should read "Spot 45%".
+/** How a stat block prints a skill's number: a bonus with its sign, or a chance out of a hundred. */
+export type SkillNumber = 'bonus' | 'percent';
+
 /**
  * Render a skill record the way a stat block prints it:
- * "Perception +4, Sleight of Hand +6".
+ * "Perception +4, Sleight of Hand +6", or "Spot 45%" where a skill is a
+ * percentage, as a Horror d100 creature's are.
  *
  * Resolves the display name through the skill table, so camelCase and Open5e's
  * snake_case keys both read properly instead of appearing as "SleightOfHand".
  */
-export function formatSkillList(skills: Record<string, number>): string {
+export function formatSkillList(skills: Record<string, number>, as: SkillNumber = 'bonus'): string {
   return Object.entries(skills)
-    .map(([key, bonus]) => {
+    .map(([key, value]) => {
       const label = findSkill(key)?.label ?? key.charAt(0).toUpperCase() + key.slice(1);
-      return `${label} ${formatModifier(bonus)}`;
+      return `${label} ${as === 'percent' ? `${value}%` : formatModifier(value)}`;
     })
     .join(', ');
 }
