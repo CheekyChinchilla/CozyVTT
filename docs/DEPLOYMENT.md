@@ -42,18 +42,23 @@ Once it is built, CozyVTT needs no internet access to run, and visitors' browser
 
 ## Quick Install with the Published Images
 
-The short way, for a server that will run CozyVTT as released. It needs two files and no copy of the repository: Docker downloads the ready-built images. To change CozyVTT's source, or to run on an ARM machine such as a Raspberry Pi (the images are for 64-bit Intel and AMD processors), use [Docker Compose Deployment](#docker-compose-deployment) below, which builds on your server. Both installs run the same thing, and the rest of this guide applies to both.
+The short way, for a server that will run CozyVTT as released. It needs two files and no copy of the repository: Docker downloads the ready-built images. To change CozyVTT's source, or to run on an ARM machine such as a Raspberry Pi (the images are for 64-bit Intel and AMD processors), use [Docker Compose Deployment](#docker-compose-deployment) below, which builds on your server. Both installs run the same thing. The rest of this guide is written for a folder from `git clone`; where this install differs, this section says how.
+
+**This is for a new CozyVTT.** A server that already runs one keeps its folder and its way of updating: to move it to the published images, see [Switching an existing install to the published images](#switching-an-existing-install-to-the-published-images). Do not run these steps on such a server in a second folder. Docker names the stack and its database after the folder, whatever the letters' case, so a folder called `cozyvtt` beside a clone called `CozyVTT` is the same stack to Docker: the steps below would restart your running CozyVTT with an empty uploads folder and a database password that no longer fits.
 
 ### 1. Make a folder and fetch the two files
 
 ```bash
 mkdir cozyvtt && cd cozyvtt
+mkdir -p nginx/certs nginx/conf.d
 curl -fsSLO https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/docker-compose.yml
-curl -fsSL -o .env https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/.env.example
+[ -e .env ] || curl -fsSL -o .env https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/.env.example
 chmod 600 .env
 ```
 
-`docker-compose.yml` says which containers run and names the version of the images; `.env` holds your settings. Both come from the `main` branch, which only ever holds a finished release, so these are the newest release's files. `chmod 600` keeps `.env`, which will hold your passwords, readable by your account alone. Nothing here is run: both are text files you can read first.
+`docker-compose.yml` says which containers run and names the version of the images; `.env` holds your settings. Both come from the `main` branch, which only ever holds a finished release, so these are the newest release's files. `chmod 600` keeps `.env`, which will hold your passwords, readable by your account alone. Nothing here is run: both are text files you can read first. The two `nginx` folders are for a certificate and proxy settings of your own, should you add them; made now, they belong to your account. The `[ -e .env ] ||` in front of the third line leaves a `.env` you have already filled in alone if you run the block again.
+
+**Keep the folder's name.** The database lives in a Docker volume named after the folder (`cozyvtt_postgres_data` here). Renamed or copied elsewhere, the folder starts with a new, empty database, and the old one is left behind where a Docker clean-up can delete it. Moving to another server is a backup and a restore: see [Database Backups](#database-backups).
 
 ### 2. Fill in `.env`
 
@@ -77,10 +82,10 @@ Docker makes the folders CozyVTT keeps its files in, beside your two files:
 | `backend/uploads` | Maps, tokens, avatars, documents and music people upload | The backend's own account inside its container; it takes the folder when it first starts |
 | `backend/backups` | Backups made in the Admin Panel | The same |
 | `backend/logs` | The backend's log files | The same |
-| `nginx/certs` | Your TLS certificate and key, if you set up HTTPS | `root`, so put files there with `sudo` |
-| `nginx/conf.d` | Your own proxy settings, such as HTTPS | `root`, likewise |
+| `nginx/certs` | Your TLS certificate and key, if you set up HTTPS | Yours: step 1 made it. Left out of step 1, Docker makes it as `root` and you need `sudo` to write there |
+| `nginx/conf.d` | Your own proxy settings, such as HTTPS | The same |
 
-The database is in a Docker volume, not in the folder. A backup of the instance is the database and `backend/uploads` together: see [Database Backups](#database-backups).
+The database is in a Docker volume, outside the folder. A backup of the instance is the database and `backend/uploads` together: see [Database Backups](#database-backups).
 
 ### Updating this install
 
@@ -95,22 +100,22 @@ The database is in a Docker volume, not in the folder. A backup of the instance 
    docker compose up -d
    ```
 
-Your `.env` is left alone. A release that adds a setting gives it a safe default, and its Upgrading notes name it. If the images are not there yet, see [`docker compose pull` says an image does not exist, just after a release](#docker-compose-pull-says-an-image-does-not-exist-just-after-a-release).
+Your `.env` is left alone. A release that adds a setting gives it a safe default, and its Upgrading notes name it; the release's [`.env.example`](https://github.com/CheekyChinchilla/CozyVTT/blob/main/.env.example) describes every setting, should you want to add one. If the images are not there yet, see [`docker compose pull` says an image does not exist, just after a release](#docker-compose-pull-says-an-image-does-not-exist-just-after-a-release).
 
-Do not edit `docker-compose.yml` in this folder: the next update replaces it. Changes of your own go in a file named `docker-compose.override.yml` beside it, which Docker reads as well and an update never touches; [the example](https://github.com/CheekyChinchilla/CozyVTT/blob/main/docker-compose.override.example.yml) shows what it can hold.
+Do not edit `docker-compose.yml` in this folder: the next update replaces it. Changes of your own go in a file named `docker-compose.override.yml` beside it, which Docker reads as well and an update never touches; [the example](https://github.com/CheekyChinchilla/CozyVTT/blob/main/docker-compose.override.example.yml) shows what it can hold. Do not copy that example whole unless you run a reverse proxy of your own: as it stands it switches the bundled proxy off, which takes a default install offline. For a proxy of your own, see [Using an External Reverse Proxy](#using-an-external-reverse-proxy), which says what this install does differently.
 
 ### Staying on a line of releases, or on `latest`
 
 `docker-compose.yml` names one exact version, such as `1.8.2`, and that is the recommended way to run: you move to a new version when you fetch its file, after reading its notes. Two other choices exist, set with `COZYVTT_IMAGE_TAG` in `.env`:
 
-- **A line, such as `COZYVTT_IMAGE_TAG=1.8`.** `docker compose pull` then brings the newest 1.8 release each time, with no file to fetch. The cost: an update arrives without its notes having been read, and a change the release made to `docker-compose.yml` is missed until you fetch that file. Fetch it whenever the Upgrading notes say the file changed, and at every new line.
+- **A line, such as `COZYVTT_IMAGE_TAG=1.8`.** `docker compose pull` then brings the newest 1.8 release each time, with no file to fetch. The cost: an update arrives without its notes having been read, and a change the release made to `docker-compose.yml` is missed until you fetch that file. Fetch it whenever the Upgrading notes say the file changed. At a new line (1.9 after 1.8), change the setting to the new line or remove it as well as fetching the file: `.env` wins over the file, so `COZYVTT_IMAGE_TAG=1.8` left in place keeps 1.8's images running under 1.9's `docker-compose.yml`, a pairing nobody has tried.
 - **`COZYVTT_IMAGE_TAG=latest`.** The newest release of all, lines included, with the same cost and more of it, since a new line is where larger changes land. CozyVTT never runs `latest` unless you write that line yourself.
 
 Either way, take a backup before `docker compose pull`. A program that watches the registry and updates containers by itself has the same cost and cannot take the backup first: a release that changes the database cannot be undone without one.
 
 ### HTTPS, backups and the scripts on this install
 
-- **HTTPS** is set up as on any install, with a file of your own in `nginx/conf.d` and a certificate in `nginx/certs`: [SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt). Docker made those two folders as `root`, so write to them with `sudo`.
+- **HTTPS** is set up as on any install, with a file of your own in `nginx/conf.d` and a certificate in `nginx/certs`: [SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt). Step 1 made those two folders as yours. If `mkdir` or an editor there answers `Permission denied`, Docker made them as `root` because step 1's second line was left out: `sudo chown -R "$(id -u):$(id -g)" nginx` gives them to you.
 - **Backups** are made, downloaded and restored in the **Admin Panel**, which needs nothing from the repository.
 - **The command-line backup scripts** (`backup.sh` and `restore.sh`, described under [Database Backups](#database-backups)) are part of the repository. They are optional here. To use them, fetch them into the folder and run them from it, as `./backup.sh` where the guide writes `./backend/scripts/backup.sh`:
 
@@ -121,6 +126,16 @@ Either way, take a backup before `docker compose pull`. A program that watches t
   ```
 
   Read a script before you run it, and fetch them again after an update.
+- **Going back to the version you came from** follows [Going back to the version you came from](#going-back-to-the-version-you-came-from), with two differences: the scripts are the ones fetched above (`./restore.sh`), and where that section writes `git checkout` and `docker compose up -d --build`, put the previous release's file back and start it:
+
+  ```bash
+  cp docker-compose.yml.previous docker-compose.yml
+  docker compose pull
+  docker compose up -d
+  ```
+
+  If `.env` has a `COZYVTT_IMAGE_TAG` line, it decides the version in place of the file: set it to the older version or remove it.
+- **A reverse proxy of your own** is set up in `docker-compose.override.yml`, never by editing `docker-compose.yml`: see the note at the top of [Using an External Reverse Proxy](#using-an-external-reverse-proxy).
 - **Where an image came from** can be checked as [Checking where an image came from](#checking-where-an-image-came-from-optional) shows.
 
 ---
@@ -288,7 +303,16 @@ A value can also start with an address, which publishes the port on that address
 
 ## Using an External Reverse Proxy
 
-If you already run a reverse proxy (Traefik, Caddy, another Nginx, or a Cloudflare Tunnel), you don't need the bundled `nginx` service. Switched off as Option A shows, it costs nothing: its image is neither downloaded nor built.
+If you already run a reverse proxy (Traefik, Caddy, another Nginx, or a Cloudflare Tunnel), you don't need the bundled `nginx` service. Switched off, it costs nothing: its image is neither downloaded nor built.
+
+There are two ways to make the changes below, and they end in the same stack:
+
+| Way | For | What an update does |
+|---|---|---|
+| Edit `docker-compose.yml`, as Options A and B are written | A folder from `git clone` | `git pull` stops until you set your edits aside: [Updating after you've edited `docker-compose.yml`](#updating-after-youve-edited-docker-composeyml) |
+| Put the same changes in `docker-compose.override.yml` | Any install, and the only way for an install with [no copy of the repository](#quick-install-with-the-published-images) | Nothing: an update never touches that file. [Optional: avoid the conflicts entirely](#optional-avoid-the-conflicts-entirely-advanced) has the file to paste |
+
+On an install with no copy of the repository, do not edit `docker-compose.yml`: the next update fetches a new one, which brings the bundled proxy back on ports 80 and 443 and closes the ports you opened, so your site stops answering or the bundled proxy collides with your own.
 
 ### First, the one thing that trips everyone up
 
@@ -565,7 +589,7 @@ error: Your local changes to the following files would be overwritten by merge:
 Please commit your changes or stash them before you merge.
 ```
 
-The same happens if you edited `nginx/nginx.conf` or `nginx/locations.conf`; the message then names that file instead, and [Your own proxy settings](#your-own-proxy-settings) says what an edited copy needs. You no longer need to edit them: HTTPS goes in a file of your own in `nginx/conf.d/` (see [SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt)), and a proxy's addresses go in `NGINX_TRUSTED_PROXIES` in `.env` (see [Visitor addresses and sign-in limits](#visitor-addresses-and-sign-in-limits)). If you made either change by editing `nginx/nginx.conf` in an older version, move it with the steps in the 1.5.2 upgrade notes in `CHANGELOG.md`, which put the shipped file back before any `git stash` steps below: 1.5.2 reworked it, so a `git stash pop` of your old edits conflicts with most of it.
+The same happens if you edited `nginx/nginx.conf`, `nginx/locations.conf` or `nginx/trusted-proxies.envsh`; the message then names that file instead, and [Your own proxy settings](#your-own-proxy-settings) says what an edited copy needs. You no longer need to edit them: HTTPS goes in a file of your own in `nginx/conf.d/` (see [SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt)), and a proxy's addresses go in `NGINX_TRUSTED_PROXIES` in `.env` (see [Visitor addresses and sign-in limits](#visitor-addresses-and-sign-in-limits)). If you made either change by editing `nginx/nginx.conf` in an older version, move it with the steps in the 1.5.2 upgrade notes in `CHANGELOG.md`, which put the shipped file back before any `git stash` steps below: 1.5.2 reworked it, so a `git stash pop` of your old edits conflicts with most of it.
 
 Set your changes aside, update, then put them back:
 
@@ -575,7 +599,7 @@ git pull           # get the update
 git stash pop      # re-apply your edits
 ```
 
-If `git stash pop` reports a conflict, the file will contain both versions marked with `<<<<<<<`, `=======` and `>>>>>>>` lines. The lines between `<<<<<<< Updated upstream` and `=======` are the new release's; those between `=======` and `>>>>>>> Stashed changes` are your edits. Open the file, keep the lines you want (usually both: the release's new lines and your own), and delete the three marker lines. Then tell Git you are done, and throw away the copy it kept of your edits (they are in the file now):
+If `git stash pop` reports a conflict, the file will contain both versions marked with `<<<<<<<`, `=======` and `>>>>>>>` lines. The lines between `<<<<<<< Updated upstream` and `=======` are the new release's; those between `=======` and `>>>>>>> Stashed changes` are your edits. Open the file, keep the lines you want (usually both: the release's new lines and your own), and delete the three marker lines. Where your edit was to remove a block the release changed, such as the `nginx` service, there is nothing between `=======` and `>>>>>>> Stashed changes`: delete the release's lines too, so the block stays removed. Then tell Git you are done, and throw away the copy it kept of your edits (they are in the file now):
 
 ```bash
 git reset          # mark the conflict as settled; your edits stay in the file
@@ -597,6 +621,8 @@ If you run your own reverse proxy, copy the ready-made example to get started:
 ```bash
 cp docker-compose.override.example.yml docker-compose.override.yml
 ```
+
+On an install with no copy of the repository there is no example to copy: make a file named `docker-compose.override.yml` beside `docker-compose.yml` and paste the block below into it, which is all the example sets.
 
 It contains only the settings you're changing — **not** a copy of the whole file:
 
@@ -628,6 +654,26 @@ docker compose up -d
 ```
 
 `down` is needed the first time because an nginx container that is already running keeps running until it is stopped — the profile only controls what *starts*.
+
+For Option B (your proxy runs in Docker), the override file carries the network in place of the ports. Use your proxy's network name where this says `proxy`:
+
+```yaml
+services:
+  nginx:
+    profiles: ["disabled"]
+  backend:
+    networks:
+      - proxy
+  frontend:
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
+```
+
+The two containers keep CozyVTT's own network as well: this file adds to the list.
 
 > One catch: this automatic pickup only happens when you run plain `docker compose` commands. If you pass `-f` yourself, list both files: `docker compose -f docker-compose.yml -f docker-compose.override.yml up -d`.
 
@@ -1179,7 +1225,7 @@ The bundled proxy (the `nginx` service) carries CozyVTT's settings inside its im
 
 2. **A file of your own in `nginx/conf.d/`**, for anything else nginx accepts, HTTPS among them ([SSL/TLS with Let's Encrypt](#ssltls-with-lets-encrypt)). Every file there whose name ends in `.conf` is read after CozyVTT's own settings. git ignores the folder and an upgrade never changes it. Run `docker compose restart nginx` after changing one.
 
-3. **Your own copy of `nginx/nginx.conf` or `nginx/locations.conf`**, only for a change to CozyVTT's own rules that the first two cannot make. Those two files are inside the proxy image, so the copy in your folder is read only when an image is built from it. What you do depends on how you update:
+3. **Your own copy of `nginx/nginx.conf`, `nginx/locations.conf` or `nginx/trusted-proxies.envsh`**, only for a change to CozyVTT's own rules that the first two cannot make. Those files are inside the proxy image, so the copy in your folder is read only when an image is built from it. What you do depends on how you update:
 
    - **You build on your server** (`docker compose up -d --build`): your edited file is built into the image each time, with nothing more to do.
    - **You run the published images** (`docker compose pull`): the published proxy image holds CozyVTT's files, and your edited copy is not read. To have it read, mount it over the image's copy. Put this in `docker-compose.override.yml` (see [Updating after you've edited `docker-compose.yml`](#updating-after-youve-edited-docker-composeyml) for that file), with only the line for the file you changed:
@@ -1190,9 +1236,20 @@ The bundled proxy (the `nginx` service) carries CozyVTT's settings inside its im
          volumes:
            - ./nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro
            - ./nginx/locations.conf:/etc/nginx/cozyvtt/locations.conf:ro
+           - ./nginx/trusted-proxies.envsh:/docker-entrypoint.d/19-cozyvtt-trusted-proxies.envsh:ro
      ```
 
      Then `docker compose up -d`. After a later change to a mounted file, run `docker compose up -d --force-recreate nginx`.
+
+     The file must be there before you start. On an install with no copy of the repository the folder has no `nginx/nginx.conf`, and Docker makes an empty folder of that name in its place, which nginx cannot read, so the proxy does not start. Fetch the release's file first and edit that, with the version you run in place of `v1.8.2`:
+
+     ```bash
+     curl -fsSL -o nginx/nginx.conf https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/v1.8.2/nginx/nginx.conf
+     ```
+
+     Such an install has no `git pull` to tell it that a release changed the file: compare your copy with the new release's at each update.
+
+   The third file, `nginx/trusted-proxies.envsh`, is a short script that turns `NGINX_TRUSTED_PROXIES` into nginx's lines. There is rarely a reason to change it. An edited copy behaves as the other two do: built in when you build, and with the published images read only if mounted, with the third line above. It must keep its permission to run (`chmod +x nginx/trusted-proxies.envsh`), or nginx skips it and treats every proxy as a stranger.
 
    Either way your copy no longer follows CozyVTT's releases: a fix to that file reaches you only when you take it into your copy, and `git pull` stops when a release changes the file you edited ([`git pull` refuses to update because of local changes](#git-pull-refuses-to-update-because-of-local-changes)). That is the reason to prefer the first two.
 
@@ -1938,13 +1995,20 @@ On a share that ignores owners, set the owner, or write permission for everyone,
 
 ### The site answers 502 after `docker compose up -d` recreated the backend
 
-The bundled nginx looks the backend and frontend up again within ten seconds of either being recreated, so this clears by itself. If it does not, your `nginx/nginx.conf` is an older or edited copy that still names `http://backend:4000` in its `proxy_pass` lines: when `docker compose up -d` recreates only the backend (after you change `.env`, for example), nginx keeps using the old container's address, and everything sent to the backend answers **502 Bad Gateway**. The pages load, but signing in fails, while `docker compose ps` shows the backend as `healthy`. Restart nginx so it finds the new one:
+The bundled nginx looks the backend and frontend up again within ten seconds of either being recreated, so this clears by itself. If it does not, the proxy is running an older or edited copy of `nginx/nginx.conf` that still names `http://backend:4000` in its `proxy_pass` lines: when `docker compose up -d` recreates only the backend (after you change `.env`, for example), nginx keeps using the old container's address, and everything sent to the backend answers **502 Bad Gateway**. The pages load, but signing in fails, while `docker compose ps` shows the backend as `healthy`. Restart nginx so it finds the new one:
 
 ```bash
 docker compose restart nginx
 ```
 
-It ends by printing `Container cozyvtt-nginx  Started`, and the site answers normally again. To stop it happening, put the shipped `nginx/nginx.conf` back and move your changes out of it, with the steps in the 1.5.2 upgrade notes in `CHANGELOG.md`: keep a copy of your changes, `git checkout nginx/nginx.conf`, pull, then put HTTPS in `nginx/conf.d/` and a proxy's addresses in `.env`. The `git stash` steps for `docker-compose.yml` do not suit this file: 1.5.2 reworked it, so a `git stash pop` of your old edits conflicts with most of it.
+It ends by printing `Container cozyvtt-nginx  Started`, and the site answers normally again. To stop it happening, find where the proxy gets that copy and put CozyVTT's own back:
+
+| Where the copy comes from | How to tell | What to do |
+|---|---|---|
+| A mount of your own copy over the image's | `docker-compose.override.yml` has a line naming `nginx/nginx.conf` | Remove the line and run `docker compose up -d`, or bring your copy up to date with the release's file |
+| An edited file built into the image on your server | `git status` lists `nginx/nginx.conf` as `modified`, and you update with `--build` | Keep a copy of your changes, `git checkout nginx/nginx.conf`, then `docker compose up -d --build` |
+
+Then put what your copy was for where it follows releases: HTTPS in `nginx/conf.d/` and a proxy's addresses in `.env`, as [Your own proxy settings](#your-own-proxy-settings) says. The published proxy image, with no mount, always holds the release's own file and does not have this problem.
 
 ### Live features don't work (dice, token movement, chat)
 
@@ -1976,7 +2040,7 @@ error: Your local changes to the following files would be overwritten by merge
 You edited a tracked file, and the message names it.
 
 - **`docker-compose.yml`**: see [Updating after you've edited `docker-compose.yml`](#updating-after-youve-edited-docker-composeyml).
-- **`nginx/nginx.conf` or `nginx/locations.conf`**: set your change aside, update, and put it back, with the same `git stash`, `git pull origin main`, `git stash pop` steps as for `docker-compose.yml`. Then, if you build on your server, `docker compose up -d --build` builds your edited file into the proxy. If you run the published images, your edited file is no longer read unless you mount it: see [Your own proxy settings](#your-own-proxy-settings), which also says where a setting can live so that this does not happen again.
+- **`nginx/nginx.conf`, `nginx/locations.conf` or `nginx/trusted-proxies.envsh`**: set your change aside, update, and put it back, with the same `git stash`, `git pull origin main`, `git stash pop` steps as for `docker-compose.yml`. Then, if you build on your server, `docker compose up -d --build` builds your edited file into the proxy. If you run the published images, your edited file is no longer read unless you mount it: see [Your own proxy settings](#your-own-proxy-settings), which also says where a setting can live so that this does not happen again.
 
 ### Uploads fail on large files
 

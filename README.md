@@ -163,12 +163,13 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 
 ### Docker (Recommended)
 
-The short way, on a 64-bit Intel or AMD server: two files, and Docker downloads the ready-built images.
+The short way, for a new CozyVTT on a 64-bit Intel or AMD server: two files, and Docker downloads the ready-built images. (A server that already runs CozyVTT keeps its folder: see [Updating CozyVTT](docs/DEPLOYMENT.md#updating-cozyvtt).)
 
 ```bash
 mkdir cozyvtt && cd cozyvtt
+mkdir -p nginx/certs nginx/conf.d
 curl -fsSLO https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/docker-compose.yml
-curl -fsSL -o .env https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/.env.example
+[ -e .env ] || curl -fsSL -o .env https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/.env.example
 chmod 600 .env
 
 # Set at least DATABASE_PASSWORD, SESSION_SECRET and CORS_ORIGIN in .env (see docs/DEPLOYMENT.md)

@@ -21,16 +21,29 @@ docker compose up -d --build
 
 Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
 
-There is nothing else to do unless you have edited `nginx/nginx.conf` or `nginx/locations.conf` yourself. `git status` lists them as `modified` if you have, and `git pull` stops and names the file. The proxy's settings are now inside its image, so what happens to your edit depends on how you update:
+There is no database change and no new setting, and nothing existing is removed. The backend, frontend and proxy containers are recreated; the proxy's now comes from an image of its own (see **Changed**). Certificates in `nginx/certs`, your files in `nginx/conf.d` and the proxy settings in `.env` work as they did.
 
-- **You build on your server.** Set your change aside, update and put it back (`git stash`, `git pull origin main`, `git stash pop`), then `docker compose up -d --build`. Your edited file is built into the proxy, as before.
-- **You run the published images.** After the same three `git` steps, your edited file is no longer read: the published proxy image holds CozyVTT's own files. Mount your copy over the image's with the lines in [Your own proxy settings](docs/DEPLOYMENT.md#your-own-proxy-settings), or move the setting to `.env` or to a file in `nginx/conf.d/`, which that section also covers and which follows releases.
+**This release changes `docker-compose.yml`, `nginx/nginx.conf`, `nginx/locations.conf` and `nginx/trusted-proxies.envsh`.** If you have never edited them, there is nothing else to do. If you have, `git status` lists the file as `modified`, and `git pull` stops and names it. Set your change aside, update, and put it back:
 
-Certificates in `nginx/certs`, your files in `nginx/conf.d` and the proxy settings in `.env` work as they did. An install that runs without the bundled proxy, behind a proxy or tunnel of its own, is not affected: with the `nginx` service switched off its image is neither downloaded nor built.
+```bash
+git stash
+git pull origin main
+git stash pop
+```
+
+Then, whichever applies:
+
+- **You edited `docker-compose.yml`**, to remove the `nginx` service for a proxy or tunnel of your own, for example. The release changed that service's block, so if you removed or changed it, `git stash pop` reports a conflict in `docker-compose.yml`. For a removed block, delete everything from the `<<<<<<< Updated upstream` line to the `>>>>>>> Stashed changes` line, both included, then run `git reset` and `git stash drop`: [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml) has the steps. Your proxy needs no change.
+- **You edited one of the three `nginx` files and build on your server.** `docker compose up -d --build` builds your edited file into the proxy, as before.
+- **You edited one of them and run the published images.** Your edited file is no longer read: the published proxy image holds CozyVTT's own files. Mount your copy over the image's with the lines in [Your own proxy settings](docs/DEPLOYMENT.md#your-own-proxy-settings), or move the setting to `.env` or to a file in `nginx/conf.d/`, which that section also covers and which follows releases.
+
+An install that switches the bundled proxy off in `docker-compose.override.yml` has nothing to do: the proxy's image is neither downloaded nor built.
+
+To go back, run `git checkout v1.8.1` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring.
 
 ### Added
 
-- **CozyVTT installs from two files, with no copy of the repository.** Make a folder, fetch `docker-compose.yml` and `.env.example`, fill in `.env`, then `docker compose pull` and `docker compose up -d`: Docker downloads the published images, the proxy's among them, and makes the folders CozyVTT keeps its files in. Updating is fetching the new `docker-compose.yml` and pulling again. The install from `git clone` works as before, and is the one for an ARM machine or for changing the source. See [Quick Install with the Published Images](docs/DEPLOYMENT.md#quick-install-with-the-published-images).
+- **CozyVTT installs from two files, with no copy of the repository.** A new server needs only `docker-compose.yml` and `.env`: Docker downloads the published images, the proxy's among them. The install from `git clone` works as before, and is the one for an ARM machine or for changing the source. See [Quick Install with the Published Images](docs/DEPLOYMENT.md#quick-install-with-the-published-images).
 
 - **A character sheet rolls from the keyboard.** Each stat that rolls is reached with **Tab** and rolls on **Enter** or **Space**, in the sheet's **Roll mode**. On an ability, a save, a skill or an attack of a 5E or Fantasy d20 sheet, **Shift+F10** or the menu key opens the roll menu a right-click opens. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
 
@@ -38,7 +51,7 @@ Certificates in `nginx/certs`, your files in `nginx/conf.d` and the proxy settin
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
 
-- **The proxy runs from an image of its own.** The nginx in front of CozyVTT was nginx's own image reading three files from the `nginx` folder. Those settings are now inside a third image, `ghcr.io/cheekychinchilla/cozyvtt-proxy`, built by `docker compose up -d --build` and published with each release beside the backend's and the frontend's. Your certificates in `nginx/certs` and your own settings in `nginx/conf.d` are read from the folder as before and are never part of an image. The service is still called `nginx` and its container `cozyvtt-nginx`. An edited `nginx/nginx.conf` or `nginx/locations.conf` needs a look: see **Upgrading** above. See [Running the published images](docs/DEPLOYMENT.md#running-the-published-images).
+- **The proxy runs from an image of its own.** CozyVTT's nginx settings are inside a third image, `ghcr.io/cheekychinchilla/cozyvtt-proxy`, built or published beside the other two. Certificates in `nginx/certs` and your settings in `nginx/conf.d` are still read from the folder. An edited `nginx/nginx.conf` or `nginx/locations.conf` needs a look: see **Upgrading** above and [Your own proxy settings](docs/DEPLOYMENT.md#your-own-proxy-settings).
 
 - **After a restore, the Admin Panel says the session has ended, as the API's reply does.** It reads "Your session has ended. Sign in again." above **Go to Login**.
 
