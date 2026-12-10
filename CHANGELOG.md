@@ -14,6 +14,8 @@ Game systems and the game master's role are called by their current names throug
 
 ### Changed
 
+- **After a restore, the Admin Panel says the session has ended, as the API's reply does.** It reads "Your session has ended. Sign in again." above **Go to Login**.
+
 - **Two libraries the app's tests run on, @testing-library/jest-dom and jsdom, are updated to their current major versions.** Nothing looks or works differently.
 
 ## [1.8.1] - 2026-12-08

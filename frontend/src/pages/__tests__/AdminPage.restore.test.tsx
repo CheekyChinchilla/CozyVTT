@@ -58,4 +58,5 @@ it('points Go to Login at the sign-in page', async () => {
   expect(login).toHaveAttribute('href', '/auth/login');
   // The backup's API keys came back with it; the page says to review them.
   expect(screen.getByText(/Review API keys on this instance in the Settings tab/)).toBeInTheDocument();
+  expect(screen.getByText('Your session has ended. Sign in again.')).toBeInTheDocument();
 });
