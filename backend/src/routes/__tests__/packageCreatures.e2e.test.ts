@@ -193,14 +193,17 @@ describe('the Creature Library\'s list in a package campaign', () => {
 
   it('filters by the campaign\'s own package: its creatures and those of no system, none of another', async () => {
     const campaignId = await campaignOn(OWN);
-    for (const [name, gameSystem] of [['Harbour eel', OWN], ['Drift moth', null], ['Grey wolf', 'FIFTH_EDITION']] as const) {
+    // Asked for by a word of their own: the library also lists creatures of
+    // no system that belong to no campaign, which another test file running
+    // beside this one may be holding.
+    for (const [name, gameSystem] of [['Skerry eel', OWN], ['Skerry moth', null], ['Skerry wolf', 'FIFTH_EDITION']] as const) {
       await prisma.creatureTemplate.create({
         data: { name, gameSystem, source: 'custom', statBlock: toJson(statBlockOf(gameSystem ?? 'FIFTH_EDITION')), campaignId, createdById: gmId },
       });
     }
-    const res = await listed(campaignId, OWN);
+    const res = await gm.get(`/api/campaigns/${campaignId}/creatures`).query({ gameSystem: OWN, search: 'Skerry' });
     expect(res.status).toBe(200);
-    expect((res.body.creatures as { name: string }[]).map((c) => c.name)).toEqual(['Drift moth', 'Harbour eel']);
+    expect((res.body.creatures as { name: string }[]).map((c) => c.name)).toEqual(['Skerry eel', 'Skerry moth']);
     expect(res.body.total).toBe(2);
   });
 
