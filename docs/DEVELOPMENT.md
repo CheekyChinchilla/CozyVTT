@@ -996,8 +996,9 @@ A pull request into `main` cannot merge until the Frontend, Backend, Docs,
 Dependency advisories, and Production images, nginx and smoke tests jobs pass
 (a ruleset in the repository's settings). Pushes to `dev` are not blocked: CI
 reports there. Two things follow from a pull request into `main` starting no
-run. Its branch must be `dev`, or be named `release/…` or `hotfix/…`, or no
-checks are reported and it cannot merge. And one of Dependabot's security pull
+run. Its branch must be this repository's `dev`, or be named `release/…` or
+`hotfix/…` here, or no checks are reported and it cannot merge: a fork's
+branch of any name runs in the fork and reports nothing here. And one of Dependabot's security pull
 requests, which targets `main` from a branch of its own, cannot merge as it
 is: make its change on a `hotfix/…` branch and close it.
 

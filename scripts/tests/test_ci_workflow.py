@@ -4,7 +4,7 @@ A commit is checked once. A push to dev, main, a release branch or a hotfix
 branch starts a run, and so does a pull request into dev. A pull request
 into main starts none: its branch's push already ran, and the checks main
 requires are that run's. A job that could be skipped would leave a required
-check unreported, so no job carries a condition.
+check unreported, so no job carries a condition or waits on another.
 
 Run with: python3 -m unittest discover -s scripts/tests
 """
@@ -48,6 +48,10 @@ class WhenItRuns(unittest.TestCase):
 
     def test_no_job_can_be_skipped(self):
         self.assertEqual(re.findall(r'^    if:.*', self.jobs, re.M), [])
+
+    def test_no_job_waits_on_another(self):
+        # A job whose needed job fails is skipped, and reports nothing.
+        self.assertEqual(re.findall(r'^    needs:.*', self.jobs, re.M), [])
 
     def test_the_checks_main_requires_are_all_reported(self):
         names = re.findall(r'^    name: (.+)', self.jobs, re.M)
