@@ -196,3 +196,32 @@ jobs:
       # Written once, in the action, and run again by the release workflow
       # on the images it publishes.
       - uses: ./.github/actions/build-and-smoke
+
+  # A probe, never merged: the same build and smoke tests on an ARM runner,
+  # then the backend image saved and uploaded to see its size, the time it
+  # takes and whether the upload is accepted.
+  images-arm:
+    name: Production images, nginx and smoke tests (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The machine, before
+        run: uname -m && nproc && free -h && df -h / && docker version --format '{{.Server.Version}}' && zstd --version
+      - uses: ./.github/actions/build-and-smoke
+      - name: Save the backend image
+        if: always()
+        run: |
+          image="$(docker compose config --images | grep cozyvtt-backend)"
+          docker image inspect "$image" --format '{{.Id}} {{.Architecture}} {{.Size}}'
+          time (docker save "$image" | zstd -T0 -3 -o "$RUNNER_TEMP/backend-arm64.tar.zst")
+          ls -l "$RUNNER_TEMP/backend-arm64.tar.zst"
+          df -h /
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: images-arm64-probe
+          path: ${{ runner.temp }}/backend-arm64.tar.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
