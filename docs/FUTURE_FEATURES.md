@@ -32,8 +32,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **A Horror d100 creature has no SIZ or EDU.** It keeps its characteristics in the stat block's six score slots, POW in Wisdom's and CHA in Charisma's, and its percentile skills sit in the same list as 5E's skill bonuses. The work is the backlog entry **Horror d100 creature stat blocks**, under [Polish / tech debt](#polish--tech-debt).
 
-- **A Horror d100 creature's skills show with a sign.** A stat block prints them as "Spot +45", the way 5E prints a bonus, where a percentage reads "Spot 45%" (`npc-stat-blocks/statBlockProficiency.ts`).
-
 ### Maps
 
 - **Every wall, window and door on the map reaches every player, fog of war or not,** so a player who reads what their browser was sent can learn the layout of rooms their screen still covers. Their browser needs the walls to work out what their characters can see, so changing it is a design question: which walls a player is sent under fog, and what their line of sight does at the edge of what they were sent (`filterMapData` in `utils/spirit-layer.ts`). The GM guide's fog section already says the walls are sent. Since 1.5.4 a player cannot open or close a door wholly under fog.

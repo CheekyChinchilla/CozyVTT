@@ -5,7 +5,7 @@
  */
 
 import type { NpcStatBlock } from '@/types';
-import { formatSaveList, formatSkillList } from './statBlockProficiency';
+import { formatSaveList, formatSkillList, type SkillNumber } from './statBlockProficiency';
 import { FANTASY_D20_SAVES, formatFantasyD20Saves } from './fantasyD20StatBlock';
 
 /**
@@ -24,7 +24,7 @@ const ACCENTS = {
 
 type AccentName = keyof typeof ACCENTS;
 
-export function StatBlockDetailLines({ statBlock, accentColor, fantasyD20 = false }: { statBlock: NpcStatBlock; accentColor: AccentName; fantasyD20?: boolean }) {
+export function StatBlockDetailLines({ statBlock, accentColor, fantasyD20 = false, skillsAs = 'bonus' }: { statBlock: NpcStatBlock; accentColor: AccentName; fantasyD20?: boolean; skillsAs?: SkillNumber }) {
   const accent = ACCENTS[accentColor].text;
   const lines: Array<{ label: string; value: string }> = [];
 
@@ -38,7 +38,7 @@ export function StatBlockDetailLines({ statBlock, accentColor, fantasyD20 = fals
     if (value) lines.push({ label: 'Saving Throws', value });
   }
   if (statBlock.skills && Object.keys(statBlock.skills).length > 0) {
-    lines.push({ label: 'Skills', value: formatSkillList(statBlock.skills) });
+    lines.push({ label: 'Skills', value: formatSkillList(statBlock.skills, skillsAs) });
   }
   if (statBlock.damageVulnerabilities) lines.push({ label: 'Vulnerabilities', value: statBlock.damageVulnerabilities });
   if (statBlock.damageResistances) lines.push({ label: 'Resistances', value: statBlock.damageResistances });
