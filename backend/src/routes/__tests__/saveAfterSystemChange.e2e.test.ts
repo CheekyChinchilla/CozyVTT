@@ -21,6 +21,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { withGmOnlyParts } from '../../__tests__/helpers/gmOnlyPackage';
 import { prisma as appPrisma } from '../../config/database';
+import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(60_000);
@@ -46,18 +47,6 @@ async function signedIn(displayName: string): Promise<{ id: string; agent: Agent
   return { id: user.id, agent };
 }
 
-/** Until a query on `table` waits for a lock in this database, and a moment has passed. */
-async function untilWaiting(table: string): Promise<void> {
-  const started = Date.now();
-  for (let tries = 0; tries < 200; tries++) {
-    const waiting = await prisma.$queryRaw<{ count: bigint }[]>`
-      SELECT COUNT(*)::bigint AS count FROM pg_stat_activity
-      WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE ${`%"${table}"%`}`;
-    if (Number(waiting[0]?.count ?? 0) > 0 && Date.now() - started > 300) return;
-    await new Promise((resolve) => { setTimeout(resolve, 50); });
-  }
-}
-
 /**
  * Holds the row's lock, sends `save`, waits until it is waiting for the
  * lock, then moves the row off the package with a Flexible sheet, as the
@@ -69,7 +58,7 @@ async function raced(table: 'Character' | 'CharacterTemplate', id: string, save:
     if (table === 'Character') await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
     else await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${id} FOR UPDATE`;
     saved = save();
-    await untilWaiting(table);
+    await untilBlockedBy(prisma, await sessionOf(tx), 'The save');
     if (table === 'Character') await tx.character.update({ where: { id }, data: { gameSystem: null, data: toJson(CONVERTED) } });
     else await tx.characterTemplate.update({ where: { id }, data: { gameSystem: null, data: toJson(CONVERTED) } });
   }, { timeout: 30_000 });

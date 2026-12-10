@@ -101,9 +101,17 @@ describe('session lifecycle', () => {
     // Held, `second` can only finish after `first` is let go.
     expect(secondFinished).toBe(false);
     expect(sessionStepsWaitingFor(campaignId)).toBe(1);
-    const [{ waiting }] = await prisma.$queryRaw<{ waiting: bigint }[]>`
-      SELECT count(*) AS waiting FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-      WHERE NOT l.granted AND a.datname = current_database()`;
+    // Other test files use this database at the same time, and one of
+    // theirs may be waiting on a lock at any one reading. A wait of
+    // `second`'s would last as long as `first` is held, so one reading
+    // with nothing waiting is enough.
+    let waiting = 1n;
+    for (let reading = 0; reading < 40 && waiting > 0n; reading += 1) {
+      if (reading > 0) await new Promise((resolve) => setTimeout(resolve, 25));
+      [{ waiting }] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+        SELECT count(*) AS waiting FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+        WHERE NOT l.granted AND a.datname = current_database()`;
+    }
     expect(waiting).toBe(0n);
     release();
     return Promise.all([firstDone, secondDone]);
