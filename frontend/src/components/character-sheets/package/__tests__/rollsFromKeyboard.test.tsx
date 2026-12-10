@@ -6,7 +6,7 @@
  * advantage.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Character, CharacterData } from '@/types';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
@@ -51,6 +51,16 @@ function sheet(rollMode: RollMode = 'normal') {
 }
 
 describe('the rolls of an installed game system\'s sheet, from the keyboard', () => {
+  // A button clicks itself on every repeat of a held Enter; the browser
+  // does that unless the repeated key is refused.
+  it('refuse the repeats of a held Enter, which would each roll, and no other key', () => {
+    sheet();
+    const grit = screen.getByRole('button', { name: 'Roll Grit' });
+    expect(fireEvent.keyDown(grit, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(grit, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(grit, { key: 'Tab', repeat: true })).toBe(true);
+  });
+
   it('are reached with Tab, each named for what it rolls', async () => {
     const user = userEvent.setup();
     sheet();

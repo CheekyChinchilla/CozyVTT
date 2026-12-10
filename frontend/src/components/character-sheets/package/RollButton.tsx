@@ -14,7 +14,7 @@
 
 import React from 'react';
 import { Dices } from 'lucide-react';
-import { sheetRoll } from '../useSheetRolls';
+import { oneRollForAHeldKey, sheetRoll } from '../useSheetRolls';
 import type { PackageSheetRoll } from './rolls';
 
 interface RollButtonProps {
@@ -29,6 +29,7 @@ export const RollButton: React.FC<RollButtonProps> = ({ roll, onRoll }) => (
     type="button"
     aria-label={`Roll ${roll.name}`}
     onClick={() => (roll.secret ? onRoll(roll.expression, roll.purpose, true) : onRoll(roll.expression, roll.purpose))}
+    onKeyDown={oneRollForAHeldKey}
     {...sheetRoll}
     className="touch-target inline-flex items-center justify-center shrink-0 p-1.5 rounded-md text-accent-ink hover:bg-accent/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand transition-colors select-none [-webkit-touch-callout:none]"
   >
