@@ -59,6 +59,9 @@ class WhenItRuns(unittest.TestCase):
             with self.subTest(check=required):
                 self.assertIn(required, names)
 
+    def test_fails_on_purpose_to_show_main_holds_the_pull_request(self):
+        self.fail('on purpose: this branch is never merged')
+
 
 if __name__ == '__main__':
     unittest.main()
