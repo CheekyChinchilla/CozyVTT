@@ -920,8 +920,12 @@ Some of those deserve a note:
   unnoticed; `python3 -m unittest discover -s scripts/tests` tests that, and
   tests `nginx-check.py` and `coverage-summary.py` too.
 
-`.github/workflows/ci.yml` runs the same commands on pushes to `dev` and `main`
-and on pull requests into them (a push to any other branch runs nothing). It
+`.github/workflows/ci.yml` runs the same commands once for each commit: on a
+push to `dev`, `main`, a `release/…` branch or a `hotfix/…` branch, and on a
+pull request into `dev` (a push to any other branch runs nothing). A pull
+request into `main` starts no run of its own. It comes from one of those
+branches, whose push has already run, and the checks `main` requires are read
+from that run. `scripts/tests/test_ci_workflow.py` holds the triggers. It
 also does what self-hosters run and a developer usually does not:
 
 - **Compares `schema.prisma` with the migrations** (`prisma migrate diff
@@ -991,7 +995,11 @@ turned on in the repository's settings, are opened against `main` whatever
 A pull request into `main` cannot merge until the Frontend, Backend, Docs,
 Dependency advisories, and Production images, nginx and smoke tests jobs pass
 (a ruleset in the repository's settings). Pushes to `dev` are not blocked: CI
-reports there.
+reports there. Two things follow from a pull request into `main` starting no
+run. Its branch must be `dev`, or be named `release/…` or `hotfix/…`, or no
+checks are reported and it cannot merge. And one of Dependabot's security pull
+requests, which targets `main` from a branch of its own, cannot merge as it
+is: make its change on a `hotfix/…` branch and close it.
 
 ### Publishing the images
 
@@ -1226,8 +1234,9 @@ There is no enforced code formatter (Prettier), but follow the existing style in
 - `test/<name>` — tests and CI only
 - `chore/<name>` — version bumps and other housekeeping
 - `release/<version>` — a release being tested, cut from `dev`
+- `hotfix/<version>` — a fix to a shipped release, cut from its tag
 
-CI runs on pushes to `dev` and `main` and on pull requests into them; a branch of your own runs nothing until it is pushed as a pull request.
+CI runs on a push to `dev`, `main`, a `release/…` branch or a `hotfix/…` branch, and on a pull request into `dev`; any other branch of your own runs nothing until it is opened as a pull request into `dev`.
 
 ### Commit Messages
 

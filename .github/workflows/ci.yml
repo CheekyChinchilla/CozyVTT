@@ -6,8 +6,8 @@
 # Every gate was someone remembering to run it locally, and a rule nobody runs
 # is not a rule.
 #
-# The same commands a developer runs, on every push and pull request touching
-# dev or main, plus what self-hosters run and a developer usually does not: the
+# The same commands a developer runs, plus what self-hosters run and a
+# developer usually does not: the
 # production images, the nginx configuration, a browser walking through the
 # running stack, the migrations against the schema, and an advisory check of
 # the dependencies. No deployment, no
@@ -20,11 +20,17 @@
 # should arrive as a change here, tried on its own.
 name: CI
 
+# A commit is checked once. A push to dev, main, a release branch or a hotfix
+# branch starts a run, and so does a pull request into dev. A pull request
+# into main starts none: it comes from one of those branches, whose push has
+# run already, and the checks main requires are read from that run. A job
+# with a condition could be skipped and leave a required check unreported,
+# so none has one. scripts/tests/test_ci_workflow.py holds all of this.
 on:
   push:
-    branches: [dev, main]
+    branches: [dev, main, 'release/**', 'hotfix/**']
   pull_request:
-    branches: [dev, main]
+    branches: [dev]
 
 # Read the code, nothing more: no job here writes to the repository.
 permissions:

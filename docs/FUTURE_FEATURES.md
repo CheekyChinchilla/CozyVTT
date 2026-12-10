@@ -282,7 +282,8 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
   alone when notes were added.
 
 - **CI holds back only pull requests into `main`.** `.github/workflows/ci.yml`
-  runs on every push to `dev` and `main` and on pull requests into them. A
+  runs once for each commit: on a push to `dev`, `main`, a `release/…` or a
+  `hotfix/…` branch, and on a pull request into `dev`. A
   ruleset in the repository's settings keeps a pull request into `main` from
   merging until the Frontend, Backend, Docs, Dependency advisories and
   production images jobs pass. A push to `dev` is not held: CI only reports
