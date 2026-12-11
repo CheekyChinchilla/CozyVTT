@@ -132,10 +132,12 @@ function images(rel: string): string[] {
 
 describe('the images', () => {
   it('pin nginx to one stable line, the same for the proxy and the frontend', () => {
-    const nginx = [...images('docker-compose.yml'), ...images('frontend/Dockerfile.prod')].filter((i) => /^nginx[:@]/.test(i));
+    const nginx = [...images('nginx/Dockerfile'), ...images('frontend/Dockerfile.prod')].filter((i) => /^nginx[:@]/.test(i));
     expect(nginx).toHaveLength(2);
     for (const image of nginx) expect(image).toMatch(/^nginx:1\.\d*[02468]-alpine$/);
     expect(new Set(nginx).size).toBe(1);
+    // The compose file runs the proxy from CozyVTT's image, never nginx's own.
+    expect(images('docker-compose.yml').filter((i) => /^nginx[:@]/.test(i))).toEqual([]);
   });
 
   it.each(['backend/Dockerfile.prod', 'backend/Dockerfile', 'frontend/Dockerfile.prod', 'frontend/Dockerfile'])(

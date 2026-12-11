@@ -11,7 +11,11 @@
  *   what iOS sends as the finger of a long-press lifts, and must not close
  *   the menu that long-press opened.
  * - Escape closes it, and the sheet under it stays open: it is a dialog of
- *   its own to the focus trap, which gives a key to the top one only.
+ *   its own to the focus trap, which gives a key to the top one only. The
+ *   trap puts the focus on its first item as it opens, and back on the
+ *   control it was opened from as it closes, however it closes.
+ * - The browser's own menu does not open over it: the contextmenu a menu
+ *   key sends once the focus is in it, or a right-click on it.
  * - It is drawn on the body (components/ui/FloatingLayer.tsx), as the map's,
  *   the roster's and the tracker's menus are, so no ancestor's transform can
  *   hold it and no panel divider can take a press on it.
@@ -99,6 +103,7 @@ export function SheetRollPopup({ at, expression, purpose, gameSystem, onRoll, on
         role="menu"
         aria-label={purpose}
         onKeyDown={moveFocus}
+        onContextMenu={(event) => event.preventDefault()}
         className="fixed z-60 min-w-45 max-w-[calc(100vw-1rem)] bg-paper border border-ink/10 rounded-lg shadow-xl overflow-hidden"
         style={{ left: place?.left ?? at.clientX, top: place?.top ?? at.clientY, visibility: place ? 'visible' : 'hidden' }}
       >

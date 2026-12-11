@@ -270,6 +270,9 @@ export const PRESET_THEMES: ThemeDefinition[] = [
     },
   },
   {
+    // TODO(ui): the brand colour, which draws the focus ring, has less than
+    // 3:1 contrast against a lighter row of this theme (2.3 to 2.6:1 on a
+    // character sheet's rows). It should be at least 3:1 on every surface.
     id: 'shadow-realm',
     name: 'Shadow Realm',
     description: 'Deep dark with crimson highlights for horror campaigns',

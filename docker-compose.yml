@@ -81,7 +81,7 @@ services:
       dockerfile: Dockerfile.prod
     # The published image of this release, and the name a build on this machine
     # is given. `docker compose up -d --build` builds it here, as it always has;
-    # `docker compose pull` fetches the published one (linux/amd64). Set
+    # `docker compose pull` fetches the published one (linux/amd64 or linux/arm64). Set
     # COZYVTT_IMAGE_TAG in .env to run another published version.
     image: ghcr.io/cheekychinchilla/cozyvtt-backend:${COZYVTT_IMAGE_TAG:-1.8.1}
     container_name: cozyvtt-backend
@@ -246,9 +246,13 @@ services:
           memory: 128M
 
   nginx:
-    # nginx's stable line, the same as the frontend image's (frontend/Dockerfile.prod).
-    # A test keeps the two in step; move both together.
-    image: nginx:1.30-alpine
+    # The proxy: nginx with CozyVTT's settings inside the image (nginx/nginx.conf,
+    # nginx/locations.conf and nginx/trusted-proxies.envsh, copied in by
+    # nginx/Dockerfile). A change to one of them is a changed image, and
+    # `docker compose up -d` recreates a container whose image changed.
+    build: ./nginx
+    # As the backend's: the published image, or the name a local build is given.
+    image: ghcr.io/cheekychinchilla/cozyvtt-proxy:${COZYVTT_IMAGE_TAG:-1.8.1}
     container_name: cozyvtt-nginx
     # The image stops nginx with SIGQUIT, which waits for every live game
     # connection to close; a connected player's never does, so a stop took
@@ -273,8 +277,8 @@ services:
       - SETGID
       - NET_BIND_SERVICE
       - DAC_READ_SEARCH
-    # Its files are read-only too. The entrypoint renders nginx/nginx.conf
-    # into /etc/nginx/conf.d as it starts, and nginx writes its pid file in
+    # Its files are read-only too. The entrypoint renders the image's template
+    # (nginx/nginx.conf) into /etc/nginx/conf.d as it starts, and nginx writes its pid file in
     # /run; those are held in memory. Uploads and downloads too large to
     # hold in memory as they pass (a 50 MB map, a backup) go to
     # /var/cache/nginx, kept on the nginx_temp volume: in memory they would
@@ -297,35 +301,20 @@ services:
       # commas. Empty, only this nginx's own loopback is believed. See
       # "Visitor addresses and sign-in limits" in docs/DEPLOYMENT.md.
       NGINX_TRUSTED_PROXIES: ${NGINX_TRUSTED_PROXIES:-}
-      # Filled in from NGINX_TRUSTED_PROXIES by nginx/trusted-proxies.envsh
-      # (mounted below); empty here so the template still renders where that
-      # script cannot run.
+      # Filled in from NGINX_TRUSTED_PROXIES by the image's
+      # nginx/trusted-proxies.envsh; empty here so the template still renders
+      # where that script cannot run.
       NGINX_REAL_IP_FROM: ""
       NGINX_TRUSTED_GEO: ""
       # Only substitute these variables: without the filter, envsubst would
       # also blank Nginx's own $host / $scheme / $remote_addr.
       NGINX_ENVSUBST_FILTER: "NGINX_MAX_BODY_SIZE|NGINX_REAL_IP_FROM|NGINX_TRUSTED_GEO"
-      # The hash of the files mounted below (nginx/nginx.conf,
-      # nginx/locations.conf and nginx/trusted-proxies.envsh): when one changes, set this to the value
-      # backend/src/__tests__/keepInStep.test.ts prints, which fails until it
-      # matches. The template is rendered when the container starts, and
-      # `docker compose up -d --build` leaves a running container alone unless
-      # its definition changed, so without a change here an upgrade keeps
-      # serving the previous config.
-      NGINX_CONF_STAMP: "d3fe8e6463a6"
     ports:
       # Change these if 80/443 are already in use on your host.
       # Example: HTTP_PORT=8080 in .env to access CozyVTT at http://yourserver:8080
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
     volumes:
-      # Mounted as a template: the nginx image renders it to
-      # /etc/nginx/conf.d/default.conf at start, filling in NGINX_MAX_BODY_SIZE.
-      - ./nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro
-      # The proxying rules, included by the HTTP server and by your HTTPS one.
-      - ./nginx/locations.conf:/etc/nginx/cozyvtt/locations.conf:ro
-      # Run by the image's entrypoint before it renders the template above.
-      - ./nginx/trusted-proxies.envsh:/docker-entrypoint.d/19-cozyvtt-trusted-proxies.envsh:ro
       - ./nginx/certs:/etc/nginx/certs:ro  # Place your SSL certs here
       # Your own nginx settings, such as HTTPS: every .conf file here is read.
       # git ignores this folder's contents, so `git pull` never stops at them.

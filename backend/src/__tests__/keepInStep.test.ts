@@ -2,17 +2,15 @@
  * Facts recorded in more than one place, with nothing keeping them in
  * step but a comment. A comment is not a check, so these are.
  *
- * The nginx stamp. `docker compose up -d --build` leaves a running container
- * alone unless its definition changed, and the nginx template is a mounted
- * file, not part of the definition. A change to it reaches an upgraded
- * instance only if something in the nginx service's definition changes too.
- * `NGINX_CONF_STAMP` is that something, and it has to change every time the
- * template does, so it is required to be the template's hash. The same holds
- * for every other single file the service mounts from the repository (the
- * script that renders the trusted proxies, among them): a mount of one file
- * keeps the file it found when the container was made, so an edited copy is
- * not seen until the container is made again. The stamp covers them all,
- * read from the service's own list of mounts.
+ * The proxy image. nginx/Dockerfile copies three files into the image
+ * docker-compose.yml runs as the proxy, and nginx/.dockerignore lets the
+ * build see those three and nothing else of the folder, where a self-hoster
+ * keeps a certificate's key and settings of their own. The two lists are
+ * held to each other, each file to the path nginx reads it from, and the
+ * compose file to mounting no single file of the repository over them: a
+ * mounted copy would hide the image's, and a changed file would no longer
+ * be a changed image, which is what makes Compose recreate the container
+ * on an upgrade.
  *
  * The database client. The backend image installs a pinned PostgreSQL client
  * major for pg_dump and psql, and the server image is pinned separately in
@@ -218,7 +216,6 @@
  * path; a file leaves that list when it stops, and never joins it.
  */
 
-import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { RESTORE_TRAILER } from '../utils/pgRestore';
@@ -274,7 +271,7 @@ const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 /**
  * The single files the nginx service mounts from the repository, in the
  * order its volumes list them. A mounted folder (certificates, local
- * settings) is left out: a folder mount sees its files change.
+ * settings) is left out: those are the self-hoster's own.
  */
 function nginxMountedFiles(compose: string): string[] {
   const start = compose.indexOf('\n  nginx:\n');
@@ -284,18 +281,7 @@ function nginxMountedFiles(compose: string): string[] {
   const service = end === -1 ? rest : rest.slice(0, end + 1);
   return [...service.matchAll(/^ {6}- \.\/([^:\s]+):/gm)]
     .map((m) => m[1])
-    .filter((rel) => fs.statSync(path.join(root, rel)).isFile());
-}
-
-/**
- * The stamp those files call for: the first twelve hex digits of the SHA-256
- * of each file's path and contents, with line endings normalised so a Windows
- * checkout agrees.
- */
-function nginxStampFor(files: string[]): string {
-  const hash = crypto.createHash('sha256');
-  for (const rel of files) hash.update(`${rel}\n${read(rel).replace(/\r\n/g, '\n')}\n`);
-  return hash.digest('hex').slice(0, 12);
+    .filter((rel) => fs.existsSync(path.join(root, rel)) && fs.statSync(path.join(root, rel)).isFile());
 }
 
 /**
@@ -321,24 +307,51 @@ function majors(rel: string, pattern: RegExp): number[] {
   return found;
 }
 
-describe('NGINX_CONF_STAMP in docker-compose.yml', () => {
-  const compose = read('docker-compose.yml');
-  const mounted = nginxMountedFiles(compose);
+describe('the proxy image', () => {
+  // Where nginx reads each of the three files; the entrypoint runs only the
+  // scripts in /docker-entrypoint.d that it may execute.
+  // A mode on a file whose folder COPY makes is given to that folder too,
+  // which would lose its search bit, so only the script carries one.
+  const PLACED: Record<string, { to: string; mode?: string }> = {
+    'nginx.conf': { to: '/etc/nginx/templates/default.conf.template' },
+    'locations.conf': { to: '/etc/nginx/cozyvtt/locations.conf' },
+    'trusted-proxies.envsh': { to: '/docker-entrypoint.d/19-cozyvtt-trusted-proxies.envsh', mode: '755' },
+  };
+  const dockerfile = instructions('nginx/Dockerfile');
+  const copies = dockerfile.filter((line) => /^\s*(COPY|ADD)\s/.test(line));
 
-  it('covers the template and the script that renders the trusted proxies', () => {
-    expect(mounted).toEqual(expect.arrayContaining(['nginx/nginx.conf', 'nginx/trusted-proxies.envsh']));
+  it('copies each of its three files to the path nginx reads it from, the script executable', () => {
+    expect(copies.map((line) => line.trim())).toEqual(
+      Object.entries(PLACED).map(([file, { to, mode }]) => `COPY ${mode ? `--chmod=${mode} ` : ''}${file} ${to}`),
+    );
   });
 
-  it('is the hash of every file the nginx service mounts, so a changed one recreates the container on upgrade', () => {
-    const expected = nginxStampFor(mounted);
-    const m = /NGINX_CONF_STAMP:\s*"([^"]*)"/.exec(compose);
-    if (!m) throw new Error('docker-compose.yml no longer sets NGINX_CONF_STAMP on the nginx service');
-    if (m[1] !== expected) {
-      throw new Error(
-        `${mounted.join(', ')} changed: set NGINX_CONF_STAMP in docker-compose.yml to "${expected}" (it is "${m[1]}")`
-      );
+  it('is built from those three files alone: the allow-list admits them and nothing else of the folder', () => {
+    const rules = read('nginx/.dockerignore').split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '' && !line.startsWith('#'));
+    expect(rules[0]).toBe('*');
+    expect(rules.slice(1).sort()).toEqual(Object.keys(PLACED).map((file) => `!${file}`).sort());
+  });
+
+  it('runs nothing while it is built, so it is the same on every kind of processor', () => {
+    expect(dockerfile.filter((line) => /^\s*RUN\s/.test(line))).toEqual([]);
+  });
+
+  it('is what the compose file builds and runs as the proxy, with no file of the repository mounted over it', () => {
+    const compose = read('docker-compose.yml');
+    expect(nginxMountedFiles(compose)).toEqual([]);
+    const service = compose.slice(compose.indexOf('\n  nginx:\n'), compose.indexOf('\nvolumes:'));
+    // Nor a folder over one of them, in the short form or the long one.
+    const targets = [
+      ...[...service.matchAll(/^ {6}- [^:\s]+:(\/[^:\s]+)/gm)].map((m) => m[1]),
+      ...[...service.matchAll(/^\s+target:\s*(\S+)/gm)].map((m) => m[1]),
+    ];
+    expect(targets.sort()).toEqual(['/etc/nginx/certs', '/etc/nginx/cozyvtt.d', '/var/cache/nginx']);
+    for (const { to } of Object.values(PLACED)) {
+      expect(targets.filter((target) => to === target || to.startsWith(`${target.replace(/\/$/, '')}/`))).toEqual([]);
     }
-    expect(m[1]).toBe(expected);
+    expect(service).toMatch(/\n {4}build: \.\/nginx\n/);
+    expect(service).toMatch(/\n {4}image: ghcr\.io\/cheekychinchilla\/cozyvtt-proxy:/);
+    expect(compose).not.toContain('NGINX_CONF_STAMP');
   });
 });
 

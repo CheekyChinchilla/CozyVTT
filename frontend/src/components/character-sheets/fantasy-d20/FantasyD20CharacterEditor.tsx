@@ -60,6 +60,7 @@ import {
   FANTASY_D20_ATTRIBUTE_NAMES,
 } from '@/utils/rules/fantasyD20';
 import { readFeatureEntries, readFeatureEntriesForEditing } from '@/utils/featureEntries';
+import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
 import { toStoredHexColor, HEX_COLOUR_HINT, headerInk } from '@/utils/themeColor';
 import {
   readFantasyD20SpellSlots,
@@ -595,7 +596,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
         if (hex) {
           setCustomColorHex(hex);
           setIsCustomColor(true);
-        } else {
+        } else if (THEME_COLOR_PATTERN.test(data.themeColor)) {
           setUnlistedColor(data.themeColor);
         }
       }

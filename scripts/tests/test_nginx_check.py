@@ -9,6 +9,7 @@ the mounts, so a change to either file's shape fails here and not quietly.
 
 import importlib.util
 import os
+import re
 import unittest
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,6 +24,10 @@ class Interpolate(unittest.TestCase):
         self.assertEqual(nc.interpolate('${NGINX_TRUSTED_PROXIES:-}'), '')
         self.assertEqual(nc.interpolate('${UNSET}'), '')
         self.assertEqual(nc.interpolate('NGINX_MAX_BODY_SIZE|NGINX_REAL_IP_FROM'), 'NGINX_MAX_BODY_SIZE|NGINX_REAL_IP_FROM')
+
+    def test_takes_a_setting_it_is_given_over_the_default(self):
+        self.assertEqual(nc.interpolate('proxy:${COZYVTT_IMAGE_TAG:-1.8.1}', {'COZYVTT_IMAGE_TAG': '1.9.0-rc.1'}), 'proxy:1.9.0-rc.1')
+        self.assertEqual(nc.interpolate('proxy:${COZYVTT_IMAGE_TAG:-1.8.1}', {'COZYVTT_IMAGE_TAG': ''}), 'proxy:1.8.1')
 
 
 class HttpsExample(unittest.TestCase):
@@ -70,10 +75,13 @@ class Mounts(unittest.TestCase):
                 service = nc.nginx_service(f.read())
             except ImportError:
                 self.skipTest('PyYAML is not installed')
-        self.assertTrue(service.image.startswith('nginx:'))
+        # The proxy image, at the tag the compose file names where none is chosen.
+        self.assertRegex(service.image, r'^ghcr\.io/cheekychinchilla/cozyvtt-proxy:\d+\.\d+\.\d+$')
         self.assertEqual(service.environment['NGINX_MAX_BODY_SIZE'], '55M')
         self.assertIn('NGINX_ENVSUBST_FILTER', service.environment)
-        self.assertTrue(any(v.startswith('./nginx/trusted-proxies.envsh:/docker-entrypoint.d/') for v in service.volumes))
+        # Only the self-hoster's two folders and the scratch volume: the
+        # settings are in the image, and no file of the repository hides them.
+        self.assertEqual(sorted(v.split(':')[0] for v in service.volumes), ['./nginx/certs', './nginx/conf.d', 'nginx_temp'])
         # nginx -T runs with the capabilities the container has, no more.
         flags = service.flags
         self.assertIn(['--cap-drop', 'ALL'], [flags[i:i + 2] for i in range(len(flags))])
@@ -82,6 +90,80 @@ class Mounts(unittest.TestCase):
         self.assertIn('--read-only', flags)
         self.assertIn(['--tmpfs', '/etc/nginx/conf.d'], [flags[i:i + 2] for i in range(len(flags))])
         self.assertIn('nginx_temp:/var/cache/nginx', service.volumes)
+
+    def test_reads_the_image_at_a_chosen_tag(self):
+        with open(nc.COMPOSE, encoding='utf-8') as f:
+            try:
+                service = nc.nginx_service(f.read(), '1.9.0-rc.1')
+            except ImportError:
+                self.skipTest('PyYAML is not installed')
+        self.assertEqual(service.image, 'ghcr.io/cheekychinchilla/cozyvtt-proxy:1.9.0-rc.1')
+
+
+class ProxyImage(unittest.TestCase):
+    def test_takes_the_name_compose_prints_for_the_proxy(self):
+        listed = 'postgres:15-alpine\nghcr.io/cheekychinchilla/cozyvtt-proxy:1.9.0-rc.1\nghcr.io/cheekychinchilla/cozyvtt-backend:1.9.0-rc.1\n'
+        self.assertEqual(nc.proxy_image(listed, 'fallback:1'), 'ghcr.io/cheekychinchilla/cozyvtt-proxy:1.9.0-rc.1')
+
+    def test_falls_back_when_compose_printed_none(self):
+        self.assertEqual(nc.proxy_image('', 'fallback:1'), 'fallback:1')
+
+
+class Copied(unittest.TestCase):
+    def test_reads_the_three_files_and_their_paths_from_the_dockerfile(self):
+        with open(os.path.join(nc.ROOT, 'nginx', 'Dockerfile'), encoding='utf-8') as f:
+            files = nc.copied(f.read())
+        self.assertEqual([name for name, _ in files], ['nginx.conf', 'locations.conf', 'trusted-proxies.envsh'])
+        for _, path in files:
+            self.assertTrue(path.startswith('/'))
+
+
+class OwnSettingsMounts(unittest.TestCase):
+    EXAMPLE = (
+        'services:\n  nginx:\n    profiles: ["disabled"]\n'
+        '# Keep a file you edited:\n'
+        '#   nginx:\n#     volumes:\n'
+        '#       - ./nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro\n'
+        '#       - ./nginx/locations.conf:/etc/nginx/cozyvtt/locations.conf:ro\n'
+        '#       - ./nginx/trusted-proxies.envsh:/docker-entrypoint.d/19-cozyvtt-trusted-proxies.envsh:ro\n'
+        '#   database:\n#     ports:\n#       - "127.0.0.1:5432:5432"\n'
+    )
+
+    def test_reads_the_commented_mounts_of_nginx_files_from_the_override_example(self):
+        self.assertEqual(nc.own_settings_mounts(self.EXAMPLE), [
+            ('nginx/nginx.conf', '/etc/nginx/templates/default.conf.template'),
+            ('nginx/locations.conf', '/etc/nginx/cozyvtt/locations.conf'),
+            ('nginx/trusted-proxies.envsh', '/docker-entrypoint.d/19-cozyvtt-trusted-proxies.envsh'),
+        ])
+
+    def test_stops_when_the_example_has_none(self):
+        with self.assertRaises(SystemExit):
+            nc.own_settings_mounts('services:\n  nginx:\n    profiles: ["disabled"]\n')
+
+    def test_the_override_example_mounts_each_file_where_the_image_holds_it(self):
+        # A mount anywhere else would leave the image's copy in use with no sign of it.
+        with open(nc.OVERRIDE_EXAMPLE, encoding='utf-8') as f:
+            example = nc.own_settings_mounts(f.read())
+        with open(os.path.join(nc.ROOT, 'nginx', 'Dockerfile'), encoding='utf-8') as f:
+            copied = dict(nc.copied(f.read()))
+        # Every file the image holds can be replaced, and no other.
+        self.assertEqual(sorted(source for source, _ in example), sorted('nginx/' + name for name in copied))
+        for source, target in example:
+            with self.subTest(file=source):
+                self.assertEqual(target, copied[os.path.basename(source)])
+                self.assertTrue(os.path.isfile(os.path.join(nc.ROOT, source)))
+
+    def test_the_guide_gives_the_mounts_the_override_example_gives(self):
+        # Two copies of one fact: the guide's block is what people paste.
+        with open(nc.OVERRIDE_EXAMPLE, encoding='utf-8') as f:
+            example = nc.own_settings_mounts(f.read())
+        with open(nc.GUIDE, encoding='utf-8') as f:
+            guide = re.findall(r'^\s+- \./(nginx/[\w.-]+\.(?:conf|envsh)):(/[^:\s]+):ro\s*$', f.read(), re.M)
+        self.assertEqual(guide, example)
+
+    def test_a_copy_of_the_script_says_so_when_it_runs_and_a_settings_file_carries_a_comment(self):
+        self.assertEqual(nc.own_line('nginx/nginx.conf', '# mine'), '\n# mine\n')
+        self.assertEqual(nc.own_line('nginx/trusted-proxies.envsh', '# mine'), "\necho '# mine' >&2\n")
 
 
 class RunFlags(unittest.TestCase):

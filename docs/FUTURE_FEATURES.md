@@ -26,12 +26,17 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **The Horror d100 Skills tab is long to edit on a phone.** Each skill takes two lines there (its name, then its base, value, notes and remove buttons), so a character with a few specialties scrolls through about eight screens, under a header and tab strip that fill the first. It needs a denser phone layout: one line a skill, or categories that fold (`horror-d100/components/SkillsList.tsx`).
 
+- **The roll pickers do not take the keyboard's focus when they open (suspected).** The windows that list a character's or a creature's rolls open without moving the focus into them on a computer, so a keyboard user reaches their buttons only by pressing **Tab** from wherever the focus was. Their rolls are buttons and **Esc** closes them. Each should take the focus as it opens and give it back as it closes (`CharacterRollPicker.tsx`, `NpcRollPicker.tsx`).
+
+- **The focus ring is faint in the Shadow Realm theme.** The ring that shows which control has the keyboard's focus is drawn in the theme's brand colour, which against a character sheet's rows in that theme has a contrast of 2.3 to 2.6:1, under the 3:1 a focus mark needs. Every other theme measured 3.85:1 or better. The theme's brand colour needs lightening, checked on each of its surfaces (`themes.ts`).
+
 ### Creatures
 
 - **A Horror d100 creature has no SIZ or EDU.** It keeps its characteristics in the stat block's six score slots, POW in Wisdom's and CHA in Charisma's, and its percentile skills sit in the same list as 5E's skill bonuses. The work is the backlog entry **Horror d100 creature stat blocks**, under [Polish / tech debt](#polish--tech-debt).
 
 ### Maps
 
+- **Making a map smaller leaves tokens past the new edge.** Edit Map's **Width** and **Height** keep a token that stood beyond the new size where it was, stored outside the map, and a token dropped there at the moment the change lands is kept too. A screen pulls a token it is carrying back inside, but nothing moves the others. The tokens past the edge should be moved inside when the size is saved, and every screen told (`routes/maps.ts`, the map update route).
 - **Every wall, window and door on the map reaches every player, fog of war or not,** so a player who reads what their browser was sent can learn the layout of rooms their screen still covers. Their browser needs the walls to work out what their characters can see, so changing it is a design question: which walls a player is sent under fog, and what their line of sight does at the edge of what they were sent (`filterMapData` in `utils/spirit-layer.ts`). The GM guide's fog section already says the walls are sent. Since 1.5.4 a player cannot open or close a door wholly under fog.
 - **A polygon being clicked out in Mapmaker, or a curve not yet bent, is lost on a reload or on leaving the map.** Nothing asks first, and the draft does not keep them. They should count as paint not saved, as a selection you moved does (`paint/usePaintSurface.ts`).
 - **A screen can show the walls from before a door was opened, or a wall added, at the moment Mapmaker's Save adds room walls.** The Save sends the map's whole list of walls to every page once it is stored, so a door opened or closed, or a wall added from another device, in between can reach a page first and then be undone there by the older list until the page is reloaded. The stored walls are right. It needs the list sent while the walls are still held for the Save, or a version a page can compare to refuse an older list (`routes/maps.ts`, the walls batch route).
@@ -114,8 +119,7 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 ### Polish / tech debt
 
-- **Published images for ARM servers.** The published backend and frontend images are built for `linux/amd64` only, so a Raspberry Pi or another ARM server builds from source, as every install did before 1.8.1. An `arm64` image needs a second build in CI and in the release workflow on an ARM runner, with the same browser smoke tests run there; each architecture pushed and the two joined under one tag, so `docker compose pull` picks the right one; and someone with a Raspberry Pi to try a release candidate, since a hosted runner says nothing about a small board's memory and storage. 64-bit ARM only. Planned with the install with no `git clone`, below.
-- **An install with no `git clone`.** The published images replace the build, but the proxy still reads `nginx/nginx.conf`, `nginx/locations.conf` and `nginx/trusted-proxies.envsh` from the cloned folder, and `docker-compose.yml` there names the version to run. Installing from a compose file and a `.env` alone needs the proxy's settings in a published image too (a third image, or folded into the frontend's), and a decision on how such an install learns of a release's changes to the compose file. The backup and restore scripts, run today from the cloned folder, need a home as well. Its compose file would name a version, or a line such as `1.9`, through `COZYVTT_IMAGE_TAG`; `latest` would be a choice someone makes, never the default, because it upgrades across a database change with no backup taken and no notes read.
+- **Casts the compiler takes on trust.** No `any` is allowed and none exists, but 85 lines of application code turn one type into another with `as unknown as`, which the compiler accepts without checking. About 30 read a connected socket's user, role and campaign where the server decides who is sent what; about 25 read stored JSON as walls, lights and tokens; the others are one of a kind. Tests hold some 580 more, to build stand-ins. Needs: one checked helper for a socket's fields that refuses a socket without them, in place of each cast (a change to code that decides permissions, so reviewed as one); the stored JSON read through its Zod schema; each remaining cast replaced or given its reason; then a lint rule that fails a new one in application code.
 
 - **Player fog as a cached raster.** A player's fog is drawn on the overlay
   layer (so walls, doors and glows sit under it), one filled rectangle per
@@ -354,13 +358,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
   with the package marked as changing until the last, would have no ceiling.
   Needs: a state a half-done change can be read in, and every reader of a
   sheet waiting for it or reading either version.
-
-- **Roll from a character sheet with the keyboard.** A sheet's rollable
-  stats roll on a click or a tap, but none of them takes the keyboard's focus,
-  so a keyboard user cannot roll from a sheet at all, and **Roll mode** only
-  sets how the next click rolls. Each rollable row wants to be a control that
-  **Enter** rolls, with its roll menu on the keyboard too, in every system's
-  view.
 
 ---
 

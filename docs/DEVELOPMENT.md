@@ -722,11 +722,10 @@ Some of those deserve a note:
   to know something about a system asks `systemEntry`
   ([GAME_SYSTEMS.md](GAME_SYSTEMS.md#how-a-game-system-is-wired)).
 - **Facts written in more than one place are tested, not trusted.** `backend/src/__tests__/keepInStep.test.ts`
-  fails when a file the nginx service mounts on its own (`nginx/nginx.conf`,
-  `nginx/locations.conf`, `nginx/trusted-proxies.envsh`, read from the
-  service's volumes) changes without `NGINX_CONF_STAMP` in
-  `docker-compose.yml` being set to the value it prints (their hash, which
-  is what makes an upgrade recreate the web server), and when the PostgreSQL
+  fails when the proxy image's Dockerfile and its allow-list
+  (`nginx/Dockerfile`, `nginx/.dockerignore`) disagree about the three files
+  the image holds or where nginx reads them, when `docker-compose.yml` mounts
+  a file of the repository over one of them, and when the PostgreSQL
   client the backend image installs is older than the server image the compose
   files and CI pin, when any line in either Dockerfile that installs it names the
   unpinned `postgresql-client`, or when the stage that runs (the last one) does
@@ -937,20 +936,30 @@ also does what self-hosters run and a developer usually does not:
   `SHADOW_DATABASE_URL`.
 - **Collects test coverage** in both projects and shows it in the job
   summary, per folder under `src/`. A report only: no threshold fails yet.
-- **Builds both production images** with `docker compose build`, after
-  reading `docker-compose.yml` with the example settings, then starts the
-  stack and runs the browser smoke tests against it (see Browser smoke tests
+- **Builds the three production images** with `docker compose build`, after
+  reading `docker-compose.yml` with the example settings and planting a file
+  in `nginx/certs` and in `nginx/conf.d`, which the proxy image must not
+  hold; then starts the stack from an empty folder holding only
+  `docker-compose.yml` and a `.env`, and runs the browser smoke tests against it (see Browser smoke tests
   above). These steps live in `.github/actions/build-and-smoke/action.yml`,
   which the release workflow runs too, so the images a release publishes are
-  tried exactly as a change is.
+  tried exactly as a change is. Two jobs run them: one on a 64-bit Intel or
+  AMD machine and one on a 64-bit ARM machine (`Production images, nginx and
+  smoke tests (arm64)`, on `ubuntu-24.04-arm`), where the images are built
+  for that processor; `scripts/tests/test_ci_arm_job.py` holds the two to
+  the same steps.
 - **Checks the bundled nginx's configuration** with
-  `python3 scripts/nginx-check.py`: it renders `nginx/nginx.conf` with the
-  image's own entrypoint, the environment and mounts `docker-compose.yml`
-  gives the container and `nginx/trusted-proxies.envsh`, and has nginx check
-  it three ways: as shipped, with `NGINX_TRUSTED_PROXIES` set, and with the
+  `python3 scripts/nginx-check.py`: it starts the proxy image as built,
+  under the name Compose gives it, with the environment and mounts
+  `docker-compose.yml` gives the container, and has nginx check what it
+  rendered four ways: as shipped, with `NGINX_TRUSTED_PROXIES` set, with the
   HTTPS example from `docs/DEPLOYMENT.md` and a throwaway certificate whose
   key only the account running the check may read, as the guide's steps
-  leave a real one. The container gets the same capabilities,
+  leave a real one, and with copies of `nginx/nginx.conf` and
+  `nginx/locations.conf` mounted over the image's as
+  `docker-compose.override.example.yml` shows. Where this machine has no
+  proxy image it builds one first; `--build` builds it again, and an image
+  whose files are not the ones in `nginx/` is checked with a warning. The container gets the same capabilities,
   `no-new-privileges`, read-only filesystem and tmpfs folders as the
   service, so a capability the start needs and the file lacks fails here. It
   needs Docker, openssl and PyYAML, and runs locally too.
@@ -1004,9 +1013,10 @@ is: make its change on a `hotfix/…` branch and close it.
 
 ### Publishing the images
 
-`.github/workflows/release.yml` publishes the backend and frontend images to
-the GitHub Container Registry (`ghcr.io/cheekychinchilla/cozyvtt-backend` and
-`cozyvtt-frontend`, `linux/amd64`). Only the maintainer publishes. The
+`.github/workflows/release.yml` publishes the backend, frontend and proxy
+images to the GitHub Container Registry
+(`ghcr.io/cheekychinchilla/cozyvtt-backend`, `cozyvtt-frontend` and
+`cozyvtt-proxy`), each for `linux/amd64` and `linux/arm64`. Only the maintainer publishes. The
 workflow starts on one thing, a pushed tag shaped like a version, and a
 ruleset lets only the repository's administrator create one; it has no
 branch, pull request, schedule or manual trigger, so no push to `dev` or
@@ -1024,19 +1034,49 @@ is built:
 The tag's version must be the one in `backend/package.json` at that commit,
 and a candidate of a version already released is refused. So `latest` is
 only ever a release on `main`, and a fix to an older line never takes it.
-The guard's rules, and the workflow's own locks (its trigger, its
-permissions, the repository and environment it runs in, its pinned actions),
-are held by `scripts/tests/test_release_guard.py`, part of the documentation
-checks above, so a refusal is proved without pushing a bad tag.
+The guard's rules, and the workflow's own locks (its trigger, its three
+jobs and what each may do, the repository and environment it runs in, the
+actions each job uses, pinned), are held by
+`scripts/tests/test_release_guard.py`, part of the documentation checks
+above, so a refusal is proved without pushing a bad tag. A change to the
+workflow's shape changes that test first.
 
-The publish job then waits in the `release` environment for the
-maintainer's approval, stops if the registry already has the version (a
-version is never pushed twice), runs the shared build and smoke steps with
-the images named for the version, pushes those same images, and attaches a
-signed record of the build to each (`actions/attest`). It signs in with the
-run's own `GITHUB_TOKEN`; the repository stores no registry credential.
+After the guard, the workflow has two more jobs:
 
-`docker-compose.yml` names both images at the version in
+| Job | Runs on | What it does | What it may do |
+|---|---|---|---|
+| `build`, once for each architecture | `ubuntu-24.04` (amd64) and `ubuntu-24.04-arm` (arm64) | Stops if the registry already has the version. Runs the shared build and smoke steps with the images named for the version, checks each image's commit label and architecture, saves each through `zstd` with its image id beside it, and uploads them as `images-amd64` or `images-arm64`, kept one day | Read the code. It never signs in to the registry |
+| `publish` | `ubuntu-24.04` | Waits in the `release` environment for the maintainer's approval. Downloads both sets, loads all of them, and then checks every image against the id its build job saved, the commit and the architecture. Only then signs in, pushes each image as `<version>-amd64` and `<version>-arm64`, tries the join with nothing written, joins the two under every tag the guard allowed (`docker buildx imagetools create`), the version's own tag first for all three images, reads each joined tag back, and attaches a signed record of the build (`actions/attest`) to the joined image and to each architecture's | Publish packages and make build records, with the run's own `GITHUB_TOKEN`; the repository stores no registry credential |
+
+So the approval comes after both architectures have built and passed, and
+nothing is in the registry before it. A release is both architectures or
+none: if either build fails, `publish` does not run. Every tag people pull
+(`1.8.2`, `1.8`, `latest`) is made by the join; the two architecture tags
+are its parts and are not meant to be run by name.
+
+A version is never pushed twice. A `build` job stops when the registry has
+the version's tag. `publish` stops too, unless that tag lists exactly the two
+architecture images it has just checked: then an earlier try of this same
+job made it, and the job goes on to finish. `publish` also stops when an
+architecture tag holds any other image, and when the registry gives any
+answer but "not found" for a tag, so an outage is never read as "not
+published".
+
+If `publish` fails part way:
+
+| What to know | Why |
+|---|---|
+| Run that job again with **Re-run failed jobs**. Never rebuild under the same version | The rerun pushes the same images, joins the same tags and makes the build records again. A rebuild has other bytes and is refused |
+| Do it within a day of the builds, and approve within a day too | The saved images are kept one day. Without them the job fails at its download |
+| Do it before a higher release is tagged | The rerun uses the guard's first answer, so it would move `latest` back |
+| Until it finishes, the version can be part published | A failure after the join began can leave the version's tag on some images and not others, or an image without its build record. Nothing moves `latest` or the line's tag for an image before all three have the version's tag |
+
+If the day has passed and some images were already pushed, the version
+cannot be finished: its architecture tags hold images no later build
+matches. Delete those package versions on GitHub by hand, or release the
+next version.
+
+`docker-compose.yml` names the three images at the version in
 `backend/package.json` (`versionParity.test.ts` holds them together), behind
 `COZYVTT_IMAGE_TAG`. A build on your machine is given that same name, so
 between releases a local image on `dev` carries the last release's tag: it

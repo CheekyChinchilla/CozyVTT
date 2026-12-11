@@ -192,16 +192,17 @@ describe('the bundled nginx configuration', () => {
     expect(nginx).toMatch(/\n {6}NGINX_TRUSTED_GEO: ""\n/);
     const filter = /\n {6}NGINX_ENVSUBST_FILTER: "([^"]*)"\n/.exec(nginx)?.[1] ?? '';
     expect(filter.split('|').sort()).toEqual(['NGINX_MAX_BODY_SIZE', 'NGINX_REAL_IP_FROM', 'NGINX_TRUSTED_GEO']);
-    // Sourced by the image's entrypoint before it renders the template.
-    expect(nginx).toMatch(/\n {6}- \.\/nginx\/trusted-proxies\.envsh:\/docker-entrypoint\.d\/\d\d-[a-z-]+\.envsh:ro\n/);
-    const order = /docker-entrypoint\.d\/(\d\d)-/.exec(nginx)?.[1];
-    expect(Number(order)).toBeLessThan(20);
+    // Sourced by the image's entrypoint before it renders the template
+    // (its step 20), from where the proxy image's Dockerfile puts it.
+    const placed = /^COPY --chmod=755 trusted-proxies\.envsh \/docker-entrypoint\.d\/(\d\d)-[a-z-]+\.envsh$/m.exec(read('nginx/Dockerfile'));
+    expect(placed).not.toBeNull();
+    expect(Number(placed?.[1])).toBeLessThan(20);
   });
 
   it('gives the plain-HTTP server the shared proxying rules, and proxies nothing itself', () => {
     expect(values(live, 'include')).toContain(LOCATIONS_PATH);
     expect(proxyingLocations(live)).toEqual([]);
-    expect(nginxService).toMatch(/\n {6}- \.\/nginx\/locations\.conf:\/etc\/nginx\/cozyvtt\/locations\.conf:ro\n/);
+    expect(read('nginx/Dockerfile')).toMatch(/^COPY locations\.conf \/etc\/nginx\/cozyvtt\/locations\.conf$/m);
   });
 
   it("reads the self-hoster's own settings from nginx/conf.d, at the top level, after the shipped server", () => {
