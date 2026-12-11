@@ -142,7 +142,7 @@ Either way, take a backup before `docker compose pull`. A program that watches t
 
 ## Docker Compose Deployment
 
-This is the path that builds CozyVTT on your server from a copy of the repository: the one to use to change the source, or on a machine the published images are not made for. `docker-compose.yml` is the production stack: PostgreSQL, the compiled backend, the React frontend served by Nginx, and an Nginx reverse proxy that handles all public traffic.
+This is the path that builds CozyVTT on your server from a copy of the repository: the one to use to change the source, or on a server where the published images give trouble. `docker-compose.yml` is the production stack: PostgreSQL, the compiled backend, the React frontend served by Nginx, and an Nginx reverse proxy that handles all public traffic.
 
 ### 1. Clone the repository
 
@@ -2029,7 +2029,7 @@ A release's images are published some minutes after its files reach `main`, once
 unable to prepare context: path "/home/you/cozyvtt/backend" not found
 ```
 
-Docker builds an image only when it cannot find the one `docker-compose.yml` names, and an install with no copy of the repository has nothing to build from. The usual cause is `COZYVTT_IMAGE_TAG` in `.env` naming a version that was never published (a typing mistake, or a version from before all three images were published). On an ARM server it is also what asking for 1.8.1 does, and what a 32-bit system does at any version: the images are for 64-bit processors, ARM ones from 1.8.2 ([Which servers](#running-the-published-images)). Correct or remove the line, then `docker compose pull` and `docker compose up -d`. It also happens straight after a release, as above.
+Docker builds an image only when it cannot find the one `docker-compose.yml` names, and an install with no copy of the repository has nothing to build from. The usual cause is `COZYVTT_IMAGE_TAG` in `.env` naming a version that was never published (a typing mistake, or a version from before all three images were published). Correct or remove the line, then `docker compose pull` and `docker compose up -d`. It also happens straight after a release, as above.
 
 ### `git pull` refuses to update because of local changes
 
@@ -2093,9 +2093,20 @@ From 1.8.1, every release is also published as ready-built images, so a server c
 | 64-bit Intel and AMD | `linux/amd64` | Most rented servers and most PCs |
 | 64-bit ARM | `linux/arm64` | A Raspberry Pi 4 or 5 running a 64-bit system, an ARM cloud server, a Mac with Apple silicon |
 
-What is proved for ARM: at every release the ARM images are built on GitHub's ARM machines, started as a whole stack and put through the same browser tests as the Intel and AMD ones. What is not tried: a small board's memory and storage, and a system whose kernel uses 16K memory pages, which a Raspberry Pi 5 does by default. If the published images misbehave on such a board, build on it instead, with `docker compose up -d --build` in a folder from `git clone`; that stays fully supported, and a report of what happened is welcome.
+What is proved for ARM: at every release the ARM images are built on GitHub's ARM machines, started as a whole stack and put through the same browser tests as the Intel and AMD ones. What is not tried: a small board's memory and storage, and a kernel that hands out memory in 16K pages where most use 4K, which Raspberry Pi OS does by default on a Raspberry Pi 5. If a container of the published images stops or keeps restarting on such a board (`docker compose ps` shows it as `Exited` or `Restarting`), build on it instead, with `docker compose up -d --build` in a folder from `git clone`; that stays fully supported, and a report of what happened is welcome.
 
-A 32-bit ARM system (an older Raspberry Pi, or a 64-bit one running a 32-bit system) has no published images, and `docker compose pull` answers `no matching manifest` there. Building from source on 32-bit ARM has not been tried and is not supported. The same message appears on any ARM server asked for 1.8.1, whose images were made for Intel and AMD alone.
+To see what your ARM server is, on Raspberry Pi OS, Debian or Ubuntu:
+
+| Run | It prints | Meaning |
+|---|---|---|
+| `dpkg --print-architecture` | `arm64` | A 64-bit system: the published images fit |
+| | `armhf` | A 32-bit system, even on a 64-bit board: no published images |
+| `getconf PAGESIZE` | `4096` | 4K pages, as the images are tested |
+| | `16384` | 16K pages: not tried |
+
+A 32-bit ARM system (an older Raspberry Pi, or a 64-bit one running a 32-bit system) has no published images, and `docker compose pull` answers `no matching manifest` there. Building from source on 32-bit ARM has not been tried and is not supported.
+
+1.8.1's images were made for Intel and AMD alone. An ARM server asked for 1.8.1 downloads them without complaint, and then no container starts: `docker compose logs` shows `exec format error`. Run 1.8.2 or later there.
 
 **Which version you get.** `docker-compose.yml` names the images of the release your folder is at, such as `1.8.1`, so the images always match the files beside them. Each published version keeps its own tag for good: `1.8.1` is never replaced by a different build. Two more tags move with each release, `1.8` (the newest 1.8 release) and `latest` (the newest release of all). `latest` is only ever a finished release; nothing in between is published under it. CozyVTT does not run `latest` by itself, and running it is not recommended: a newer image beside an older folder can be started with settings and folders it no longer expects, since `docker-compose.yml` in the folder is the older release's.
 

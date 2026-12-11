@@ -119,6 +119,8 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 ### Polish / tech debt
 
+- **Casts the compiler takes on trust.** No `any` is allowed and none exists, but 85 lines of application code turn one type into another with `as unknown as`, which the compiler accepts without checking. About 30 read a connected socket's user, role and campaign where the server decides who is sent what; about 25 read stored JSON as walls, lights and tokens; the others are one of a kind. Tests hold some 580 more, to build stand-ins. Needs: one checked helper for a socket's fields that refuses a socket without them, in place of each cast (a change to code that decides permissions, so reviewed as one); the stored JSON read through its Zod schema; each remaining cast replaced or given its reason; then a lint rule that fails a new one in application code.
+
 - **Player fog as a cached raster.** A player's fog is drawn on the overlay
   layer (so walls, doors and glows sit under it), one filled rectangle per
   unrevealed cell, and the overlay repaints on every mouse move. On a very

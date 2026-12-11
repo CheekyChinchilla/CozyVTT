@@ -119,6 +119,9 @@ class NotAVersionTag(unittest.TestCase):
 ARCHITECTURES = {'amd64': 'ubuntu-24.04', 'arm64': 'ubuntu-24.04-arm'}
 IMAGES = ['backend', 'frontend', 'proxy']
 REPOSITORY_ONLY = "if: github.repository == 'CheekyChinchilla/CozyVTT'"
+# Every way a shell line makes an image where it runs.
+BUILDS_AN_IMAGE = (r'docker (?:buildx |builder |image )?(?:build|b|bake)\b|compose (?:build|up)\b|--build\b'
+                   r'|docker (?:commit|import)\b|buildctl')
 
 
 class TheWorkflow(unittest.TestCase):
@@ -239,7 +242,35 @@ class TheWorkflow(unittest.TestCase):
         self.assertIn('./.github/actions/build-and-smoke', self.job('build'))
         for name in ('guard', 'publish'):
             with self.subTest(job=name):
-                self.assertEqual(re.findall(r'docker build\b|buildx build|compose build|--build', self.job(name)), [])
+                self.assertEqual(re.findall(BUILDS_AN_IMAGE, self.job(name)), [])
+
+    def test_the_words_that_build_an_image_are_all_known(self):
+        for line in ('docker build .', 'docker buildx build .', 'docker buildx b .', 'docker buildx bake',
+                     'docker builder build .', 'docker image build .', 'docker compose build', 'docker compose up -d',
+                     'docker compose up --build', 'docker build --build-arg A=1 .', 'docker commit box image',
+                     'docker import file image', 'buildctl build'):
+            with self.subTest(line=line):
+                self.assertNotEqual(re.findall(BUILDS_AN_IMAGE, line), [])
+        for line in ('docker buildx imagetools create --tag a b c', 'docker buildx imagetools inspect a --builder own'):
+            with self.subTest(line=line):
+                self.assertEqual(re.findall(BUILDS_AN_IMAGE, line), [])
+
+    def test_the_shared_build_steps_neither_sign_in_nor_publish(self):
+        # The build job runs them, and so does CI.
+        with io.open(os.path.join(ROOT, '.github', 'actions', 'build-and-smoke', 'action.yml'), encoding='utf-8') as f:
+            shared = f.read()
+        for word in ('docker login', 'docker push', 'imagetools create', 'docker manifest push', 'secrets.', 'GITHUB_TOKEN'):
+            with self.subTest(word=word):
+                self.assertNotIn(word, shared)
+
+    def test_one_registry_is_named_and_every_image_is_in_it(self):
+        self.assertEqual(re.findall(r'^\s+REGISTRY: (\S+)$', self.code, re.M), ['ghcr.io', 'ghcr.io'])
+        named = re.findall(r'\bimage="([^"]*)"', self.code)
+        self.assertGreaterEqual(len(named), 6)
+        for image in named:
+            with self.subTest(image=image):
+                self.assertRegex(image, r'^\$REGISTRY/cheekychinchilla/cozyvtt-\$name(:\$VERSION(-\$arch)?)?$')
+        self.assertEqual(self.lines_with('docker login'), ['run: echo "$GITHUB_TOKEN" | docker login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin'])
 
     def test_every_push_and_the_join_are_in_the_publish_job_and_nowhere_else(self):
         publish = self.job('publish')
@@ -255,10 +286,21 @@ class TheWorkflow(unittest.TestCase):
         self.assertEqual(pushes, ['docker push "$image:$VERSION-$arch"'])
         self.assertIn('for arch in amd64 arm64; do', publish)
         # Every tag people pull is made by the join, from both architectures.
+        both = '"$image:$VERSION-amd64" "$image:$VERSION-arm64"'
         joins = self.lines_with('imagetools create')
-        self.assertEqual(joins, ['docker buildx imagetools create --tag "$image:$tag" "$image:$VERSION-amd64" "$image:$VERSION-arm64"'])
-        self.assertIn('for tag in $IMAGE_TAGS; do', publish)
-        self.assertNotIn('docker tag', publish.replace('docker tag "$loaded" "$image:$VERSION-$arch"', ''))
+        self.assertEqual(
+            [line for line in joins if '--dry-run' not in line],
+            ['docker buildx imagetools create --tag "$image:$tag" ' + both])
+        # The join is tried first with nothing written, from the same two.
+        tried = [line for line in joins if '--dry-run' in line]
+        self.assertEqual(len(tried), 1)
+        self.assertIn('imagetools create --dry-run --tag "$image:$VERSION" ' + both, tried[0])
+        self.assertLess(publish.index('--dry-run'), publish.index('imagetools create --tag "$image:$tag"'))
+        # The version's own tag is made for all three images before a tag that moves.
+        self.assertRegex(publish, r'for tag in \$IMAGE_TAGS; do\n\s+for name in backend frontend proxy; do\n')
+        self.assertRegex(publish, r'is not the image joined as \$VERSION')
+        for word in ('docker tag', 'docker image tag'):
+            self.assertNotIn(word, publish)
         self.assertLess(publish.index('docker push'), publish.index('imagetools create'))
 
     def test_a_version_already_published_stops_the_run_before_the_build_and_before_the_first_push(self):
@@ -271,14 +313,34 @@ class TheWorkflow(unittest.TestCase):
         # An architecture's tag that holds a different image stops it too.
         self.assertIn('holds a different image', publish)
         self.assertLess(publish.index('holds a different image'), publish.index('docker push'))
+        # The one version it goes on from is its own, left unfinished: the two images checked here and no other.
+        self.assertIn('lists the two images of this run', publish)
+        self.assertLess(publish.index('lists the two images of this run'), publish.index('docker push'))
+
+    def test_a_registry_that_does_not_answer_stops_the_publish_job(self):
+        # Only the registry saying a tag is not there counts as not published.
+        publish = self.job('publish')
+        self.assertNotIn('/dev/null', publish)
+        self.assertIn('did not say whether', publish)
+        self.assertLess(publish.index('did not say whether'), publish.index('docker push'))
 
     def test_the_publish_job_checks_each_image_against_its_build_before_the_first_push(self):
         publish = self.job('publish')
-        for check in ('org.opencontainers.image.revision', 'is not the image its build job made'):
+        for check in ('org.opencontainers.image.revision', 'is not the image its build job made', 'is built for'):
             with self.subTest(check=check):
                 self.assertIn(check, publish)
                 self.assertLess(publish.index(check), publish.index('docker login'))
         self.assertLess(publish.index('docker login'), publish.index('docker push'))
+        # Every file is loaded before the first check, so no later file can
+        # change an image already checked, and each is checked once more as it is pushed.
+        self.assertEqual(publish.count('| docker load'), 1)
+        self.assertLess(publish.index('| docker load'), publish.index('is not the image its build job made'))
+        again = 'is no longer the image that was checked'
+        self.assertIn(again, publish)
+        self.assertLess(publish.index('docker login'), publish.index(again))
+        self.assertLess(publish.index(again), publish.index('docker push'))
+        load = publish[publish.index('| docker load'):publish.index('is not the image its build job made')]
+        self.assertGreaterEqual(load.count('done'), 2)
 
     def test_every_image_the_compose_file_names_is_one_it_publishes(self):
         # A compose file naming an image nobody publishes would fail every

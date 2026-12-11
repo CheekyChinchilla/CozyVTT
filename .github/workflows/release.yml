@@ -48,11 +48,15 @@
 #     workflows alone.
 #
 # A version already published is never pushed again: the run stops if the
-# registry has the tag. If the publish job fails part way, running that job
-# again finishes with the same images; an architecture's tag that holds any
-# other image stops it. Each image, joined and per architecture, carries a
-# signed record of the commit and workflow run that built it (build
-# provenance).
+# registry has the tag, and stops too if the registry does not answer. If the
+# publish job fails part way, running that job again within a day (while the
+# saved images are kept) pushes the same images, joins the same tags and
+# makes the records again; an architecture's tag that holds any other image
+# stops it, and a version's tag is gone on from only when it lists the two
+# images of this run. Until then a failure after the join began can leave the
+# version on some images and not others. Each image, joined and per
+# architecture, carries a signed record of the commit and workflow run that
+# built it (build provenance).
 #
 # Every action is pinned to a commit, as in ci.yml, and the build and smoke
 # steps are the ones CI runs (.github/actions/build-and-smoke). The same
@@ -127,8 +131,10 @@ jobs:
         with:
           persist-credentials: false
       # Before the build, so a tag pushed twice costs little. Asked without
-      # signing in, which the public packages allow; the publish job asks
-      # again, signed in, before it pushes anything.
+      # signing in, which the public packages allow, and any answer but
+      # "here it is" lets the build go on: this is a saving, and the lock is
+      # the publish job, which asks again, signed in, and stops on any answer
+      # it cannot read.
       - name: Stop if this version is already published
         run: |
           for name in backend frontend proxy; do
@@ -164,7 +170,8 @@ jobs:
             docker image inspect "$image:$VERSION-$ARCH" --format '{{ .Id }}' > "images/$name.id"
             echo "$name ($ARCH): $(cat "images/$name.id"), $(du -h "images/$name.tar.zst" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
           done
-      # Kept one day: the publish job takes them within the run.
+      # Kept one day: the publish job takes them within the run, so the
+      # approval and any rerun of that job come within a day.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: images-${{ matrix.arch }}
@@ -201,13 +208,19 @@ jobs:
           pattern: images-*
           path: images
       # Before signing in: every image must be the one its build job saved,
-      # built from this commit, for the architecture its tag names.
+      # built from this commit, for the architecture its tag names. All six
+      # files are loaded before the first check, so a file loaded later
+      # cannot change an image already checked.
       - name: Load the images and check each against its build
         run: |
           for arch in amd64 arm64; do
             for name in backend frontend proxy; do
-              image="$REGISTRY/cheekychinchilla/cozyvtt-$name:$VERSION-$arch"
               zstd -dc "images/images-$arch/$name.tar.zst" | docker load
+            done
+          done
+          for arch in amd64 arm64; do
+            for name in backend frontend proxy; do
+              image="$REGISTRY/cheekychinchilla/cozyvtt-$name:$VERSION-$arch"
               built="$(cat "images/images-$arch/$name.id")"
               loaded="$(docker image inspect "$image" --format '{{ .Id }}')"
               if [ -z "$built" ] || [ "$loaded" != "$built" ]; then
@@ -231,38 +244,67 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$GITHUB_TOKEN" | docker login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin
       # `latest` and the line's tag (1.8) are meant to move; the version's own
-      # tag never does. An architecture's tag exists only when an earlier try
-      # of this job stopped part way: the same image there is left to finish,
-      # and any other image stops the run. The image is the same when the
-      # registry's copy has this image's id as its own digest or as the
-      # digest of its configuration, whichever of the two Docker's image
-      # store gives as the id.
+      # tag never does. A tag counts as not published only when the registry
+      # says it is not there: any other answer stops the run.
+      #
+      # An architecture's tag exists only when an earlier try of this job
+      # stopped part way: the same image there is left to finish, and any
+      # other image stops the run. The image is the same when the registry's
+      # copy has this image's id as its own digest or as the digest of its
+      # configuration, whichever of the two Docker's image store gives as the
+      # id. The version's own tag is gone on from in one case alone: it lists
+      # those two images and nothing else, so it is this run's, left
+      # unfinished after its join.
       - name: Stop if this version is already published
         run: |
+          published() {
+            local answer
+            if answer="$(docker buildx imagetools inspect "$1" --raw 2>&1)"; then
+              return 0
+            fi
+            if printf '%s' "$answer" | grep -qiE 'not found|name unknown|manifest unknown'; then
+              return 1
+            fi
+            echo "::error::The registry did not say whether $1 is published: $answer"
+            exit 1
+          }
           for name in backend frontend proxy; do
             image="$REGISTRY/cheekychinchilla/cozyvtt-$name"
-            if docker buildx imagetools inspect "$image:$VERSION" > /dev/null 2>&1; then
-              echo "::error::$image:$VERSION is already published. A version is never pushed twice."
-              exit 1
-            fi
+            there=""
             for arch in amd64 arm64; do
-              if ! its_digest="$(docker buildx imagetools inspect "$image:$VERSION-$arch" --format '{{ json .Manifest.Digest }}' 2> /dev/null | tr -d '"')"; then
+              if ! published "$image:$VERSION-$arch"; then
                 continue
               fi
-              mine="$(docker image inspect "$image:$VERSION-$arch" --format '{{ .Id }}')"
+              its_digest="$(docker buildx imagetools inspect "$image:$VERSION-$arch" --format '{{ json .Manifest.Digest }}' | tr -d '"')"
               its_configuration="$(docker buildx imagetools inspect "$image:$VERSION-$arch" --raw | jq -r '.config.digest // empty')"
+              mine="$(docker image inspect "$image:$VERSION-$arch" --format '{{ .Id }}')"
               if [ "$mine" != "$its_digest" ] && [ "$mine" != "$its_configuration" ]; then
                 echo "::error::$image:$VERSION-$arch holds a different image ($its_digest) from the one built in this run ($mine)."
                 exit 1
               fi
+              there="$there $its_digest"
             done
+            if published "$image:$VERSION"; then
+              listed="$(docker buildx imagetools inspect "$image:$VERSION" --raw | jq -r '[.manifests[]?.digest] | sort | join(" ")')"
+              mine="$(printf '%s\n' $there | sort | paste -sd ' ' -)"
+              if [ -z "$listed" ] || [ "$(printf '%s\n' $there | wc -l)" != 2 ] || [ "$listed" != "$mine" ]; then
+                echo "::error::$image:$VERSION is already published. A version is never pushed twice."
+                exit 1
+              fi
+              echo "$image:$VERSION lists the two images of this run: an earlier try stopped after its join, and this one finishes it."
+            fi
           done
+      # Each image is checked against its build once more as it goes up.
       - name: Push each architecture's images
         id: push
         run: |
           for name in backend frontend proxy; do
             image="$REGISTRY/cheekychinchilla/cozyvtt-$name"
             for arch in amd64 arm64; do
+              if [ "$(docker image inspect "$image:$VERSION-$arch" --format '{{ .Id }}')" != "$(cat "images/images-$arch/$name.id")" ]; then
+                echo "::error::$image:$VERSION-$arch is no longer the image that was checked."
+                exit 1
+              fi
               docker push "$image:$VERSION-$arch"
               digest="$(docker buildx imagetools inspect "$image:$VERSION-$arch" --format '{{ json .Manifest.Digest }}' | tr -d '"')"
               if [ -z "$digest" ]; then
@@ -272,31 +314,50 @@ jobs:
               echo "${name}_${arch}_digest=$digest" >> "$GITHUB_OUTPUT"
             done
           done
-      # Every tag people pull is made here, from both architectures, and
-      # then read back: it must list exactly the two images just pushed.
+      # Every tag people pull is made here, from both architectures. The join
+      # is tried first for all three images with nothing written: it must
+      # list exactly the two images just pushed. Then the version's own tag
+      # is made for all three before any tag that moves, and each tag is read
+      # back: the same two images, and the very image joined as the version.
       - name: Join the two architectures under each tag
         id: join
         env:
           PUSHED: ${{ toJSON(steps.push.outputs) }}
         run: |
+          wanted() {
+            printf '%s' "$PUSHED" | jq -r --arg name "$1" '[.[$name + "_amd64_digest"], .[$name + "_arm64_digest"]] | sort | join(" ")'
+          }
+          listed() {
+            jq -r '[.manifests[]?.digest] | sort | join(" ")'
+          }
           for name in backend frontend proxy; do
             image="$REGISTRY/cheekychinchilla/cozyvtt-$name"
-            wanted="$(printf '%s' "$PUSHED" | jq -r --arg name "$name" '[.[$name + "_amd64_digest"], .[$name + "_arm64_digest"]] | sort | join(" ")')"
-            for tag in $IMAGE_TAGS; do
-              docker buildx imagetools create --tag "$image:$tag" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
-              joined="$(docker buildx imagetools inspect "$image:$tag" --raw | jq -r '[.manifests[].digest] | sort | join(" ")')"
-              if [ "$joined" != "$wanted" ]; then
-                echo "::error::$image:$tag lists '$joined', not the two images pushed in this run ('$wanted')."
-                exit 1
-              fi
-            done
-            digest="$(docker buildx imagetools inspect "$image:$VERSION" --format '{{ json .Manifest.Digest }}' | tr -d '"')"
-            if [ -z "$digest" ]; then
-              echo "::error::No digest for $image:$VERSION after the join."
+            planned="$(docker buildx imagetools create --dry-run --tag "$image:$VERSION" "$image:$VERSION-amd64" "$image:$VERSION-arm64" | listed)"
+            if [ "$planned" != "$(wanted "$name")" ]; then
+              echo "::error::$image:$VERSION would list '$planned', not the two images pushed in this run ('$(wanted "$name")'). Nothing was joined."
               exit 1
             fi
-            echo "${name}_digest=$digest" >> "$GITHUB_OUTPUT"
-            echo "Published $image@$digest (linux/amd64 and linux/arm64) as: $IMAGE_TAGS" >> "$GITHUB_STEP_SUMMARY"
+          done
+          for tag in $IMAGE_TAGS; do
+            for name in backend frontend proxy; do
+              image="$REGISTRY/cheekychinchilla/cozyvtt-$name"
+              docker buildx imagetools create --tag "$image:$tag" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
+              joined="$(docker buildx imagetools inspect "$image:$tag" --raw | listed)"
+              if [ "$joined" != "$(wanted "$name")" ]; then
+                echo "::error::$image:$tag lists '$joined', not the two images pushed in this run ('$(wanted "$name")')."
+                exit 1
+              fi
+              digest="$(docker buildx imagetools inspect "$image:$tag" --format '{{ json .Manifest.Digest }}' | tr -d '"')"
+              as_version="$(docker buildx imagetools inspect "$image:$VERSION" --format '{{ json .Manifest.Digest }}' | tr -d '"')"
+              if [ -z "$digest" ] || [ "$digest" != "$as_version" ]; then
+                echo "::error::$image:$tag ($digest) is not the image joined as $VERSION ($as_version)."
+                exit 1
+              fi
+              if [ "$tag" = "$VERSION" ]; then
+                echo "${name}_digest=$digest" >> "$GITHUB_OUTPUT"
+                echo "Published $image@$digest (linux/amd64 and linux/arm64) as: $IMAGE_TAGS" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            done
           done
       - name: Record where the backend image was built
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
