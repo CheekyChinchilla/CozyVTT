@@ -10,7 +10,7 @@ Game systems and the game master's role are called by their current names throug
 
 ---
 
-## [Unreleased]
+## [1.8.2] - 2026-12-10
 
 ### Upgrading from 1.8.1
 
@@ -51,7 +51,7 @@ To go back, run `git checkout v1.8.1` and then `docker compose up -d --build`, o
 
 ### Changed
 
-- **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
+- **Changes for scripts and integrations.** See [API changes in 1.8.2](docs/api-changes/1.8.2.md).
 
 - **The proxy runs from an image of its own.** CozyVTT's nginx settings are inside a third image, `ghcr.io/cheekychinchilla/cozyvtt-proxy`, built or published beside the other two. Certificates in `nginx/certs` and your settings in `nginx/conf.d` are still read from the folder. An edited `nginx/nginx.conf` or `nginx/locations.conf` needs a look: see **Upgrading** above and [Your own proxy settings](docs/DEPLOYMENT.md#your-own-proxy-settings).
 
