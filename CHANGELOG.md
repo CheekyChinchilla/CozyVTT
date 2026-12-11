@@ -59,6 +59,8 @@ To go back, run `git checkout v1.8.1` and then `docker compose up -d --build`, o
 
 - **Two libraries the app's tests run on, @testing-library/jest-dom and jsdom, are updated to their current major versions.** Nothing looks or works differently.
 
+- **The library behind the resizable session panels, react-resizable-panels, is updated to a recent release within the versions it already used.** Nothing looks or works differently.
+
 ### Fixed
 
 - **A token dropped past the edge of a map the GM has just made smaller goes back to where it is.** The server refused the drop, but the mover's screen and the screens that watched the drag kept the token where it was dropped until the map was reloaded. They are now told where the token is, as after any other refused drop.
