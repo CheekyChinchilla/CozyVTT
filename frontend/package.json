@@ -1,6 +1,6 @@
 {
   "name": "cozyvtt-frontend",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "type": "module",
   "description": "CozyVTT Frontend - Self-hosted Virtual Tabletop",
   "private": true,
