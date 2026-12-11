@@ -94,6 +94,10 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
 // Main
 // ---------------------------------------------------------------------------
 
+// TODO(ui): on a computer the picker does not take the keyboard's focus when it
+// opens, so a keyboard user has to find it by Tab from wherever the focus was.
+// It should move the focus to its first roll as it opens and give it back to
+// the control that opened it as it closes.
 export default function NpcRollPicker({
   token,
   gameSystem,

@@ -163,6 +163,25 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 
 ### Docker (Recommended)
 
+The short way, for a new CozyVTT on a 64-bit Intel, AMD or ARM server (a Raspberry Pi 4 or 5 with a 64-bit system included): two files, and Docker downloads the ready-built images. (A server that already runs CozyVTT keeps its folder: see [Updating CozyVTT](docs/DEPLOYMENT.md#updating-cozyvtt).)
+
+```bash
+mkdir cozyvtt && cd cozyvtt
+mkdir -p nginx/certs nginx/conf.d
+curl -fsSLO https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/docker-compose.yml
+[ -e .env ] || curl -fsSL -o .env https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/main/.env.example
+chmod 600 .env
+
+# Set at least DATABASE_PASSWORD, SESSION_SECRET and CORS_ORIGIN in .env (see docs/DEPLOYMENT.md)
+
+docker compose pull
+docker compose up -d
+```
+
+See [Quick Install with the Published Images](docs/DEPLOYMENT.md#quick-install-with-the-published-images) for each step and for updating.
+
+To build on your own server, or to change the source:
+
 ```bash
 git clone https://github.com/CheekyChinchilla/CozyVTT.git
 cd CozyVTT
@@ -173,8 +192,6 @@ cp .env.example .env
 # Production stack (hardened, what end-users run)
 docker compose up -d --build
 ```
-
-To skip the build on a 64-bit Intel or AMD server, run `docker compose pull` and then `docker compose up -d` in place of the last line: from 1.8.1 each release's images are published ready built. See [Running the published images](docs/DEPLOYMENT.md#running-the-published-images).
 
 Navigate to `http://localhost` and complete the setup wizard. It asks for the setup token the backend printed when it started: `docker compose logs backend | grep "setup token"` shows it.
 

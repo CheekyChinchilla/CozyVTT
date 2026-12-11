@@ -1172,6 +1172,10 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       });
     }
 
+    // TODO(play): a map made smaller keeps a token that stood past the new
+    // edge where it was, stored outside the map (and one dropped there as
+    // the resize lands is stored too). Tokens past the edge should be moved
+    // inside under this lock and every screen told.
     // Walls, doors, lights and drawings are stored in map pixels, and the
     // picture is drawn across width × gridSize by height × gridSize, so when
     // either side of that changes they scale with it, each axis by its own

@@ -26,7 +26,7 @@ import type { HorrorD100SheetWeapon } from '@/types/game-systems/horrorD100Sheet
 import { HORROR_D100_FIXED_SKILLS, horrorD100DamageWithModifier, horrorD100WeaponSkillRating } from '@/utils/rules/horrorD100';
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { damagePurpose } from '@/utils/rollPurposes';
-import { notARoll, sheetRoll } from '../../useSheetRolls';
+import { notARoll, ROLL_FOCUS_RING, rollControl, sheetRoll } from '../../useSheetRolls';
 
 // The weapon shape lives in types/game-systems. This file used to keep its own
 // copy, which required `skill`, `damage` and the rest that the backend schema
@@ -189,7 +189,12 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         className={`w-full bg-paper rounded-sm px-2 py-1 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand ${nameErrors[index] ? 'border-2 border-danger' : 'border border-ink/20'}`}
                       />
                     ) : (
-                      <div className="flex items-center gap-1">
+                      // The weapon's control for the keyboard, whose click
+                      // reaches the row, which rolls its skill.
+                      <div
+                        className={`flex items-center gap-1${rollsSkill ? ` rounded-sm ${ROLL_FOCUS_RING}` : ''}`}
+                        {...(rollsSkill ? rollControl(`Roll ${weapon.name}${weapon.skill?.trim() ? ` (${weapon.skill.trim()})` : ''}, target ${skillValue}%`) : undefined)}
+                      >
                         <span className="font-medium text-ink">{weapon.name}</span>
                         {rollsSkill && <Dices className="w-3 h-3 text-ink-secondary opacity-0 group-hover:not-group-has-[[data-not-a-roll]:hover]:opacity-60 [@media(hover:none)]:opacity-60 transition-opacity" />}
                       </div>
@@ -259,7 +264,14 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         placeholder="1D6+dm"
                       />
                     ) : (
-                      <span className="text-ink">{weapon.damage}</span>
+                      // The damage's control for the keyboard, whose click
+                      // reaches the cell, which rolls it.
+                      <span
+                        className={`text-ink${rollsDamage ? ` rounded-sm ${ROLL_FOCUS_RING}` : ''}`}
+                        {...(rollsDamage ? rollControl(`Roll ${damagePurpose(weapon.name)}, ${damageRoll}`) : undefined)}
+                      >
+                        {weapon.damage}
+                      </span>
                     )}
                   </td>
 

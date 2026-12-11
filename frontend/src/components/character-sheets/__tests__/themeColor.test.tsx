@@ -16,6 +16,9 @@ import { HorrorD100CharacterEditor } from '../horror-d100/HorrorD100CharacterEdi
 import { fantasyD20Character } from '../fantasy-d20/__tests__/fantasyD20Fixture';
 import { horrorD100Character } from '../horror-d100/__tests__/sheetFixture';
 import type { Character, CharacterData } from '../../../types';
+import { COLOR_PRESETS as FIVE_E_PRESETS } from '../fifth-edition/colorPresets';
+import { COLOR_PRESETS as FANTASY_D20_PRESETS } from '../fantasy-d20/colorPresets';
+import { COLOR_PRESETS as HORROR_D100_PRESETS } from '../horror-d100/colorPresets';
 
 vi.mock('@/hooks/queries', () => ({
   useServerConfigQuery: () => ({ data: undefined }),
@@ -52,6 +55,7 @@ type EditorProps = {
   character: Character;
   onSave: (data: CharacterData, showToast?: boolean, tokenImageUrl?: string) => Promise<void>;
   onCancel: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 const EDITORS: { system: string; Editor: React.FC<EditorProps>; character: (o?: Record<string, unknown>) => Character }[] = [
@@ -97,5 +101,55 @@ describe.each(EDITORS)('$system custom colour', (entry) => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(savedColour(onSave)).toBe('#aabbcc');
+  });
+});
+
+/** A preset name no list offers, as a sheet saved under an older list holds. */
+const UNLISTED = 'Retired Preset';
+
+const PRESETS: Record<string, readonly { name: string }[]> = {
+  '5E': FIVE_E_PRESETS,
+  'Fantasy d20': FANTASY_D20_PRESETS,
+  'Horror d100': HORROR_D100_PRESETS,
+};
+
+async function save(onSave: ReturnType<typeof open>) {
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(onSave).toHaveBeenCalled());
+  return savedColour(onSave);
+}
+
+describe.each(EDITORS)('$system colour stored under a name its list does not have', (entry) => {
+  it('is saved back as it was when no colour is picked', async () => {
+    expect(await save(open(entry, { themeColor: UNLISTED }))).toBe(UNLISTED);
+  });
+
+  it('gives way to a preset that is picked, the first one included', async () => {
+    const [first, second] = PRESETS[entry.system];
+    const onSave = open(entry, { themeColor: UNLISTED });
+    fireEvent.click(screen.getByRole('button', { name: second.name }));
+    fireEvent.click(screen.getByTitle('Change theme color'));
+    fireEvent.click(screen.getByRole('button', { name: first.name }));
+    expect(await save(onSave)).toBe(first.name);
+  });
+
+  it('gives way to a custom colour that is typed', async () => {
+    const onSave = open(entry, { themeColor: UNLISTED });
+    fireEvent.change(hexBox(), { target: { value: '#336699' } });
+    expect(await save(onSave)).toBe('#336699');
+  });
+
+  // A value the server would refuse (stored before colours were checked)
+  // is not kept: sent back, it would have the whole save refused.
+  it('is not kept when the server would refuse it, and the first preset is saved', async () => {
+    expect(await save(open(entry, { themeColor: '9 lives; url(x)' }))).toBe(PRESETS[entry.system][0].name);
+  });
+
+  it('counts as no change on opening', () => {
+    const onDirtyChange = vi.fn();
+    const { Editor, character } = entry;
+    const { container } = render(<Editor character={character({ themeColor: UNLISTED })} onSave={vi.fn()} onCancel={vi.fn()} onDirtyChange={onDirtyChange} />);
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+    expect(container.textContent).not.toContain(UNLISTED);
   });
 });

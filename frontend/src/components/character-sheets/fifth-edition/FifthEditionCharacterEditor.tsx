@@ -68,6 +68,7 @@ import {
   customWeaponProperties,
   addCustomWeaponProperty,
 } from '@/utils/weaponProperties';
+import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
 import { toStoredHexColor, HEX_COLOUR_HINT, shouldUseWhiteText, headerInk } from '@/utils/themeColor';
 import {
   FIFTH_EDITION_ATTACK_DAMAGE_ROLLS_MAX,
@@ -640,6 +641,10 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
   const [selectedColor, setSelectedColor] = useState(COLOR_PRESETS[0]); // Default to Classic Red
   const [customColorHex, setCustomColorHex] = useState('');
   const [isCustomColor, setIsCustomColor] = useState(false);
+  // A saved preset name the list no longer has. It is drawn as the first
+  // preset and saved back as it was, until another colour is picked, so
+  // opening and saving a sheet leaves it alone.
+  const [unlistedColor, setUnlistedColor] = useState<string | null>(null);
 
   // The header colour and a newly chosen token picture are kept outside the
   // form, and are unsaved changes too.
@@ -648,7 +653,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
     themeColor: theme,
     tokenImage: picture ? `${picture.name}:${picture.size}:${picture.lastModified}` : null,
   });
-  const themeChoice = isCustomColor ? customColorHex : selectedColor.name;
+  const themeChoice = isCustomColor ? customColorHex : (unlistedColor ?? selectedColor.name);
   const sheetSnapshot = snapshotOf(formData, themeChoice, tokenImageFile);
   if (cleanSnapshotRef.current === null) {
     cleanSnapshotRef.current = sheetSnapshot;
@@ -685,6 +690,8 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
         if (hex) {
           setCustomColorHex(hex);
           setIsCustomColor(true);
+        } else if (THEME_COLOR_PATTERN.test(data.themeColor)) {
+          setUnlistedColor(data.themeColor);
         }
       }
     }
@@ -695,6 +702,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
   const handleCustomColorChange = (hex: string) => {
     setCustomColorHex(hex);
     setIsCustomColor(true);
+    setUnlistedColor(null);
     setErrors((prev) => ({ ...prev, themeColor: '' }));
   };
 
@@ -702,6 +710,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
   const handlePresetColorSelect = (color: typeof COLOR_PRESETS[0]) => {
     setSelectedColor(color);
     setIsCustomColor(false);
+    setUnlistedColor(null);
     setShowColorPicker(false);
   };
 
@@ -976,11 +985,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
       // Include color customization in saved data
       const updatedData = {
         ...formData,
-        // TODO(sheets): a stored preset name the list does not have is saved as
-        // the first preset's name, so opening and saving the sheet changes it.
-        // Save it back as it was until another colour is picked, as the
-        // Fantasy d20 editor does.
-        themeColor: isCustomColor ? (toStoredHexColor(customColorHex) ?? '') : selectedColor.name,
+        themeColor: isCustomColor ? (toStoredHexColor(customColorHex) ?? '') : (unlistedColor ?? selectedColor.name),
       };
 
       // Proficiencies.

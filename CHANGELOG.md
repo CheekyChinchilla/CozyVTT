@@ -10,6 +10,67 @@ Game systems and the game master's role are called by their current names throug
 
 ---
 
+## [1.8.2] - 2026-12-10
+
+### Upgrading from 1.8.1
+
+```bash
+git pull origin main
+docker compose up -d --build
+```
+
+Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
+
+There is no database change and no new setting, and nothing existing is removed. The backend, frontend and proxy containers are recreated; the proxy's now comes from an image of its own (see **Changed**). Certificates in `nginx/certs`, your files in `nginx/conf.d` and the proxy settings in `.env` work as they did.
+
+**This release changes `docker-compose.yml`, `nginx/nginx.conf`, `nginx/locations.conf` and `nginx/trusted-proxies.envsh`.** If you have never edited them, there is nothing else to do. If you have, `git status` lists the file as `modified`, and `git pull` stops and names it. Set your change aside, update, and put it back:
+
+```bash
+git stash
+git pull origin main
+git stash pop
+```
+
+Then, whichever applies:
+
+- **You edited `docker-compose.yml`**, to remove the `nginx` service for a proxy or tunnel of your own, for example. The release changed that service's block, so if you removed or changed it, `git stash pop` reports a conflict in `docker-compose.yml`. For a removed block, delete everything from the `<<<<<<< Updated upstream` line to the `>>>>>>> Stashed changes` line, both included, then run `git reset` and `git stash drop`: [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml) has the steps. Your proxy needs no change.
+- **You edited one of the three `nginx` files and build on your server.** `docker compose up -d --build` builds your edited file into the proxy, as before.
+- **You edited one of them and run the published images.** Your edited file is no longer read: the published proxy image holds CozyVTT's own files. Mount your copy over the image's with the lines in [Your own proxy settings](docs/DEPLOYMENT.md#your-own-proxy-settings), or move the setting to `.env` or to a file in `nginx/conf.d/`, which that section also covers and which follows releases.
+
+An install that switches the bundled proxy off in `docker-compose.override.yml` has nothing to do: the proxy's image is neither downloaded nor built.
+
+To go back, run `git checkout v1.8.1` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring.
+
+### Added
+
+- **CozyVTT installs from two files, with no copy of the repository.** A new server needs only `docker-compose.yml` and `.env`: Docker downloads the published images, the proxy's among them. The install from `git clone` works as before, and is the one for changing the source. See [Quick Install with the Published Images](docs/DEPLOYMENT.md#quick-install-with-the-published-images).
+
+- **The published images run on 64-bit ARM servers.** ([#124](https://github.com/CheekyChinchilla/CozyVTT/issues/124)) `docker compose pull` now finds images for a Raspberry Pi 4 or 5 with a 64-bit system and for ARM cloud servers, beside those for Intel and AMD. They pass the same browser tests on GitHub's ARM machines; a small board's memory and storage, and the 16K memory pages Raspberry Pi OS uses by default on a Raspberry Pi 5, are not tried. See [Running the published images](docs/DEPLOYMENT.md#running-the-published-images).
+
+- **A character sheet rolls from the keyboard.** Each stat that rolls is reached with **Tab** and rolls on **Enter** or **Space**, in the sheet's **Roll mode**. On an ability, a save, a skill or an attack of a 5E or Fantasy d20 sheet, **Shift+F10** or the menu key opens the roll menu a right-click opens. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
+
+### Changed
+
+- **Changes for scripts and integrations.** See [API changes in 1.8.2](docs/api-changes/1.8.2.md).
+
+- **The proxy runs from an image of its own.** CozyVTT's nginx settings are inside a third image, `ghcr.io/cheekychinchilla/cozyvtt-proxy`, built or published beside the other two. Certificates in `nginx/certs` and your settings in `nginx/conf.d` are still read from the folder. An edited `nginx/nginx.conf` or `nginx/locations.conf` needs a look: see **Upgrading** above and [Your own proxy settings](docs/DEPLOYMENT.md#your-own-proxy-settings).
+
+- **After a restore, the Admin Panel says the session has ended, as the API's reply does.** It reads "Your session has ended. Sign in again." above **Go to Login**.
+
+- **Two libraries the app's tests run on, @testing-library/jest-dom and jsdom, are updated to their current major versions.** Nothing looks or works differently.
+
+- **The library behind the resizable session panels, react-resizable-panels, is updated to a recent release within the versions it already used.** Nothing looks or works differently.
+
+### Fixed
+
+- **A token dropped past the edge of a map the GM has just made smaller goes back to where it is.** The server refused the drop, but the mover's screen and the screens that watched the drag kept the token where it was dropped until the map was reloaded. They are now told where the token is, as after any other refused drop.
+
+- **Opening and saving a 5E or Horror d100 sheet leaves its header colour alone.** A sheet stored with a colour name the editor's list does not have was saved with the first colour's name, though nobody had picked it. The stored name is now saved back until another colour is chosen, as the Fantasy d20 editor already did. A stored value that could not be saved again is replaced by the first colour, in all three editors.
+
+- **Holding Enter on a roll button of an installed game system's sheet rolls once.** It rolled again for as long as the key was held.
+
+- **A Horror d100 creature's stat block shows its skills as percentages.** It reads "Spot 45%" where it read "Spot +45". 5E and Fantasy d20 skills keep their sign.
+
 ## [1.8.1] - 2026-12-08
 
 ### Upgrading from 1.8.0

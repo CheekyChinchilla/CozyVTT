@@ -42,7 +42,7 @@ import {
 import { HORROR_D100_SPECIALTIES_OFFERED, horrorD100SpecialtyBase, type HorrorD100Specialisation } from '../specialisations';
 import { shouldUseWhiteText } from '@/utils/themeColor';
 import { horrorD100SkillRollText } from '@/utils/horrorD100RollText';
-import { sheetRoll } from '../../useSheetRolls';
+import { ROLL_FOCUS_RING, rollControl, sheetRoll } from '../../useSheetRolls';
 import type {
   HorrorD100SheetOwnSkill,
   HorrorD100SheetSkill,
@@ -188,8 +188,14 @@ const SkillRow: React.FC<{
           </div>
         )}
 
-        {/* Skill Name */}
-        <div className={`${COLUMN.name} flex items-center gap-1`}>
+        {/* Skill Name: on the read-only sheet the skill's control for the
+            keyboard, whose click reaches the row, which rolls it. The
+            experience check, the base and the value beside it stay read
+            as they are. */}
+        <div
+          className={`${COLUMN.name} flex items-center gap-1${isClickable ? ` rounded-sm ${ROLL_FOCUS_RING}` : ''}`}
+          {...(isClickable ? rollControl(`Roll ${displayName}${detail ? ` (${detail})` : ''}, target ${skill.value}%`) : undefined)}
+        >
           {editable && nameBox ? (
             <>
               {nameBox.prefix !== '' && <span className="text-sm text-ink shrink-0">{nameBox.prefix}</span>}

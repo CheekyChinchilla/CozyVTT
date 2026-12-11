@@ -6,8 +6,8 @@
 # Every gate was someone remembering to run it locally, and a rule nobody runs
 # is not a rule.
 #
-# The same commands a developer runs, on every push and pull request touching
-# dev or main, plus what self-hosters run and a developer usually does not: the
+# The same commands a developer runs, plus what self-hosters run and a
+# developer usually does not: the
 # production images, the nginx configuration, a browser walking through the
 # running stack, the migrations against the schema, and an advisory check of
 # the dependencies. No deployment, no
@@ -16,15 +16,22 @@
 # Every action is pinned to a commit, with its version in a comment, so a tag
 # moved upstream cannot change what runs here; Dependabot
 # (.github/dependabot.yml) proposes new versions. The runner image is pinned
-# the same way, to ubuntu-24.04: a move of ubuntu-latest to a new release
-# should arrive as a change here, tried on its own.
+# the same way, to ubuntu-24.04 (and ubuntu-24.04-arm for the ARM images): a
+# move of ubuntu-latest to a new release should arrive as a change here,
+# tried on its own.
 name: CI
 
+# A commit is checked once. A push to dev, main, a release branch or a hotfix
+# branch starts a run, and so does a pull request into dev. A pull request
+# into main starts none: it comes from one of those branches, whose push has
+# run already, and the checks main requires are read from that run. A job
+# with a condition could be skipped and leave a required check unreported,
+# so none has one. scripts/tests/test_ci_workflow.py holds all of this.
 on:
   push:
-    branches: [dev, main]
+    branches: [dev, main, 'release/**', 'hotfix/**']
   pull_request:
-    branches: [dev, main]
+    branches: [dev]
 
 # Read the code, nothing more: no job here writes to the repository.
 permissions:
@@ -40,7 +47,7 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -101,7 +108,7 @@ jobs:
       DATABASE_URL: postgresql://cozyvtt:cozyvtt@localhost:55433/cozyvtt_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -158,7 +165,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - name: Backend, what an instance runs
@@ -181,7 +188,7 @@ jobs:
           exit $status
 
   # What a self-hoster's `docker compose up -d --build` runs: the compose file
-  # read, both production images built, and the bundled nginx's configuration
+  # read, the three production images built, and the bundled nginx's configuration
   # rendered as its container renders it and checked by nginx, the HTTPS
   # example from docs/DEPLOYMENT.md included. Then the stack is started and a
   # browser walks through it (frontend/e2e): the setup wizard, signing in and
@@ -195,4 +202,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Written once, in the action, and run again by the release workflow
       # on the images it publishes.
+      - uses: ./.github/actions/build-and-smoke
+
+  # The same, on a 64-bit ARM machine: the images a release publishes for
+  # ARM servers are built there and tried there, by the same steps. A job of
+  # its own with a name of its own, so the checks main requires keep the
+  # names they have.
+  images-arm64:
+    name: Production images, nginx and smoke tests (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/build-and-smoke

@@ -469,7 +469,11 @@ describe('docs/DEVELOPMENT.md', () => {
     const triggers = /branches: \[([^\]]+)\]/.exec(read('.github/workflows/ci.yml'))?.[1].split(',').map((name) => name.trim()) ?? [];
     const branches = guide.slice(guide.indexOf('### Branches'), guide.indexOf('### Commit Messages'));
     expect(triggers.length).toBeGreaterThan(0);
-    for (const name of triggers) expect(branches).toContain(`\`${name}\``);
+    for (const trigger of triggers) {
+      // A pattern such as 'release/**' is listed as the kind of branch it matches: `release/<version>`.
+      const name = trigger.replace(/^'(.*)'$/, '$1');
+      expect(branches).toContain(name.endsWith('/**') ? `\`${name.slice(0, -2)}<version>\`` : `\`${name}\``);
+    }
     expect(branches).not.toContain('`develop`');
   });
 

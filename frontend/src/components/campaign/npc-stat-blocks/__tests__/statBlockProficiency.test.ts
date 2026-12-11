@@ -304,6 +304,10 @@ describe('formatSaveList and formatSkillList', () => {
     expect(formatSkillList({ sleightOfHand: -2, perception: 4 })).toBe('Sleight of Hand -2, Perception +4');
   });
 
+  it('prints skills as percentages when asked, with no sign', () => {
+    expect(formatSkillList({ spot: 45, stealth: 60 }, 'percent')).toBe('Spot 45%, Stealth 60%');
+  });
+
   it('prints a save it does not know as written, uncut', () => {
     expect(formatSaveList({ fortitude: 5 })).toBe('Fortitude +5');
   });

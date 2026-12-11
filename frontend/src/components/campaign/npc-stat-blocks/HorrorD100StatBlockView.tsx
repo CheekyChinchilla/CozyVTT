@@ -39,7 +39,7 @@ export default function HorrorD100StatBlockView({ statBlock, tokenName }: { stat
         <div><span className="font-semibold text-success-ink">Move</span> {statBlock.speed}</div>
       </div>
 
-      <StatBlockDetailLines statBlock={statBlock} accentColor="success" />
+      <StatBlockDetailLines statBlock={statBlock} accentColor="success" skillsAs="percent" />
       <StatBlockActionSections statBlock={statBlock} accentColor="success" />
     </div>
   );

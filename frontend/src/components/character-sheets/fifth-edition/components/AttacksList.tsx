@@ -9,7 +9,7 @@ import { Sword, Zap, Dices } from 'lucide-react';
 import type { FifthEditionAttack } from '@/types/game-systems/fifthEdition';
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { attackPurpose, damagePurpose } from '@/utils/rollPurposes';
-import { notARoll, rollTarget, sheetRoll } from '../../useSheetRolls';
+import { notARoll, ROLL_FOCUS_RING, rollControl, rollTarget, sheetRoll } from '../../useSheetRolls';
 
 /**
  * The attack shape was declared again here, a copy of `FifthEditionAttack` that had to
@@ -90,8 +90,12 @@ const AttackRow: React.FC<{
 
       {/* Attack Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
-        {/* Attack Bonus */}
-        <div>
+        {/* Attack Bonus: the attack's control for the keyboard, whose click
+            reaches the card, which rolls the attack. */}
+        <div
+          className={isClickable ? `rounded-sm ${ROLL_FOCUS_RING}` : undefined}
+          {...(isClickable ? rollControl(`Roll ${attackRollPurpose}, ${formatBonus(attack.attackBonus)}`) : undefined)}
+        >
           <span className="text-xs text-ink-muted">Attack</span>
           <div className="font-semibold text-accent-ink">
             {formatBonus(attack.attackBonus)}
@@ -100,10 +104,10 @@ const AttackRow: React.FC<{
 
         {/* Damage — click separately to roll damage only */}
         <div
-          className={rollsDamage ? 'cursor-pointer hover:text-danger-ink' : damageProblem ? 'cursor-default' : ''}
+          className={rollsDamage ? `cursor-pointer hover:text-danger-ink rounded-sm ${ROLL_FOCUS_RING}` : damageProblem ? 'cursor-default' : ''}
           onClick={onRollDamage && attack.damageRoll ? handleDamageClick : undefined}
           title={rollsDamage ? `Click to roll damage: ${attack.damageRoll}` : undefined}
-          {...(rollsDamage ? sheetRoll : undefined)}
+          {...(rollsDamage ? { ...sheetRoll, ...rollControl(`Roll ${damagePurpose(attack.name)}, ${attack.damageRoll}`) } : undefined)}
           {...(damageProblem ? notARoll(damageProblem) : undefined)}
         >
           <span className="text-xs text-ink-muted">Damage</span>
@@ -144,7 +148,7 @@ const AttackRow: React.FC<{
                 <div
                   key={idx}
                   className={`flex items-baseline gap-2 text-sm ${
-                    rollable ? 'cursor-pointer hover:text-danger-ink' : problem ? 'cursor-default' : ''
+                    rollable ? `cursor-pointer hover:text-danger-ink rounded-sm ${ROLL_FOCUS_RING}` : problem ? 'cursor-default' : ''
                   }`}
                   onClick={
                     onRollDamage
@@ -156,7 +160,7 @@ const AttackRow: React.FC<{
                   }
                   title={rollable ? `Click to roll ${label}: ${roll}` : undefined}
                   {...(problem ? notARoll(problem) : undefined)}
-                  {...(rollable ? sheetRoll : undefined)}
+                  {...(rollable ? { ...sheetRoll, ...rollControl(`Roll ${damagePurpose(attack.name, label)}, ${roll}`) } : undefined)}
                 >
                   <span className="text-xs text-ink-muted">{label}</span>
                   <span className="font-semibold text-ink-secondary">{roll}</span>
