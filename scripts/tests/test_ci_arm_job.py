@@ -48,6 +48,9 @@ class TheImageJobs(unittest.TestCase):
                 self.assertEqual([kind for kind, _ in steps], ['uses', 'uses'])
                 self.assertTrue(steps[0][1].startswith('actions/checkout@'))
                 self.assertEqual(steps[1][1], './.github/actions/build-and-smoke')
+                # Whatever key a step begins with, there are the two.
+                self.assertEqual(len(re.findall(r'^      - ', self.jobs[key], re.M)), 2)
+                self.assertNotIn('continue-on-error', self.jobs[key])
 
     def test_neither_can_be_skipped_or_asks_for_more_than_reading_the_code(self):
         for key in ('images', 'images-arm64'):

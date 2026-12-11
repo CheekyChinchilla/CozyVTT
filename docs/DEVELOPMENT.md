@@ -1037,7 +1037,7 @@ After the guard, the workflow has two more jobs:
 | Job | Runs on | What it does | What it may do |
 |---|---|---|---|
 | `build`, once for each architecture | `ubuntu-24.04` (amd64) and `ubuntu-24.04-arm` (arm64) | Stops if the registry already has the version. Runs the shared build and smoke steps with the images named for the version, checks each image's commit label and architecture, saves each through `zstd` with its image id beside it, and uploads them as `images-amd64` or `images-arm64`, kept one day | Read the code. It never signs in to the registry |
-| `publish` | `ubuntu-24.04` | Waits in the `release` environment for the maintainer's approval. Downloads both sets, loads them, and checks every image against the id its build job saved, the commit and the architecture. Only then signs in, pushes each image as `<version>-amd64` and `<version>-arm64`, joins the two under every tag the guard allowed (`docker buildx imagetools create`), reads each joined tag back, and attaches a signed record of the build (`actions/attest`) to the joined image and to each architecture's | Publish packages and make build records, with the run's own `GITHUB_TOKEN`; the repository stores no registry credential |
+| `publish` | `ubuntu-24.04` | Waits in the `release` environment for the maintainer's approval. Downloads both sets, loads all of them, and then checks every image against the id its build job saved, the commit and the architecture. Only then signs in, pushes each image as `<version>-amd64` and `<version>-arm64`, tries the join with nothing written, joins the two under every tag the guard allowed (`docker buildx imagetools create`), the version's own tag first for all three images, reads each joined tag back, and attaches a signed record of the build (`actions/attest`) to the joined image and to each architecture's | Publish packages and make build records, with the run's own `GITHUB_TOKEN`; the repository stores no registry credential |
 
 So the approval comes after both architectures have built and passed, and
 nothing is in the registry before it. A release is both architectures or
@@ -1045,11 +1045,27 @@ none: if either build fails, `publish` does not run. Every tag people pull
 (`1.8.2`, `1.8`, `latest`) is made by the join; the two architecture tags
 are its parts and are not meant to be run by name.
 
-A version is never pushed twice: both jobs stop when the registry has the
-version's tag. If `publish` fails after pushing some images, run that job
-again (**Re-run failed jobs**): it finishes with the same images, and it
-stops if an architecture tag holds any other image. Never rebuild under the
-same version.
+A version is never pushed twice. A `build` job stops when the registry has
+the version's tag. `publish` stops too, unless that tag lists exactly the two
+architecture images it has just checked: then an earlier try of this same
+job made it, and the job goes on to finish. `publish` also stops when an
+architecture tag holds any other image, and when the registry gives any
+answer but "not found" for a tag, so an outage is never read as "not
+published".
+
+If `publish` fails part way:
+
+| What to know | Why |
+|---|---|
+| Run that job again with **Re-run failed jobs**. Never rebuild under the same version | The rerun pushes the same images, joins the same tags and makes the build records again. A rebuild has other bytes and is refused |
+| Do it within a day of the builds, and approve within a day too | The saved images are kept one day. Without them the job fails at its download |
+| Do it before a higher release is tagged | The rerun uses the guard's first answer, so it would move `latest` back |
+| Until it finishes, the version can be part published | A failure after the join began can leave the version's tag on some images and not others, or an image without its build record. Nothing moves `latest` or the line's tag for an image before all three have the version's tag |
+
+If the day has passed and some images were already pushed, the version
+cannot be finished: its architecture tags hold images no later build
+matches. Delete those package versions on GitHub by hand, or release the
+next version.
 
 `docker-compose.yml` names the three images at the version in
 `backend/package.json` (`versionParity.test.ts` holds them together), behind
