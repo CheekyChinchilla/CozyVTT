@@ -132,6 +132,10 @@ const LOST = 'A sheet does not store this, so it would be lost when the sheet is
 const PRESET = 'presets.1.data';
 const WORD_ID = 'A formula reads and, or and not as words of its own, so no section, field, column, fixed row or lookup can have one as its id.';
 const TEXT_IN_DICE = (id: string) => `{${id}} is a computed field that can come to text, and a roll needs a number.`;
+/** Where a placeholder may stand in a dice text. */
+const PLACED = 'A placeholder stands for a whole number: it has an operator or nothing on each side, or stands beside the d of a dice term.';
+/** A dice text the dice roller refuses, asked with the numbers the reader asks it with. */
+const NOT_ROLLED = 'The dice roller does not take this roll with each number of dice at 0 or at 1, each die size at 1 and every other placeholder at 0.';
 const BOOLEAN_IN_DICE = (id: string) => `{${id}} is a computed field that can only come to true or false, and a roll needs a number.`;
 
 const FIELDS = 'sheet.sections.1.fields';
@@ -569,34 +573,50 @@ export const REFUSED: RefusedCase[] = [
     [`${FIELDS}.5.roll.dice`, 'A placeholder is an id in braces, such as {grit}, or a part of a resource, such as {stamina.current}.'],
   ]),
   changed('placeholder touching a number', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + 1{haul}'), [
-    [`${FIELDS}.5.roll.dice`, 'A placeholder stands for a whole number, with an operator or nothing on each side.'],
+    [`${FIELDS}.5.roll.dice`, PLACED],
   ]),
-  changed('placeholder as a die size', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d{haul}'), [
-    [`${FIELDS}.5.roll.dice`, 'A placeholder stands for a whole number, with an operator or nothing on each side.'],
+  ...[
+    '{grit}{haul}d6', '2{grit}d6', '{grit}2d6', '1d6{grit}', '4d6kh{grit}', '{grit}dl1', '{grit}d{haul}kh1', 'd{grit}d6', '1d{haul}6',
+  ].map((dice) => changed(`placeholder beside d with more against it: ${dice}`, (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, dice), [
+    [`${FIELDS}.5.roll.dice`, PLACED],
+  ])),
+  changed('a number of dice from the sheet that could divide by zero', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d20 / {grit}d6'), [
+    [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
+  changed('a number of dice from the sheet past what the roller takes at 1', (pkg) => put(pkg, 'table.initiative.expression', '100d6 + {knack}d6'), [
+    ['table.initiative.expression', NOT_ROLLED],
+  ]),
+  changed('a number of dice read from a field for the GM only, in a roll that is not', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, `${FIELDS}.5.roll.dice`, '{luck}d6');
+  }, [[`${FIELDS}.5.roll.dice`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
+  changed('a die size read from a field for the GM only, in a row roll that is not', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, `${TOOLS}.rowRoll.dice`, '{edge}d{luck}');
+  }, [[`${TOOLS}.rowRoll.dice`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
   changed('two placeholders touching', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {haul}{haul}'), [
-    [`${FIELDS}.5.roll.dice`, 'A placeholder stands for a whole number, with an operator or nothing on each side.'],
+    [`${FIELDS}.5.roll.dice`, PLACED],
   ]),
   changed('dice the roller refuses: half an expression', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 +'), [
-    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
   changed('dice the roller refuses: too many dice', (pkg) => put(pkg, 'table.initiative.expression', '101d6 + {knack_tens}'), [
-    ['table.initiative.expression', 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    ['table.initiative.expression', NOT_ROLLED],
   ]),
   changed('dice the roller refuses: a comparison', (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, '1d100 <= {value}'), [
-    [`${TRADES}.rowRoll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    [`${TRADES}.rowRoll.dice`, NOT_ROLLED],
   ]),
   changed('dice the roller refuses: a stray brace', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {haul'), [
-    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
   changed('dice that would echo into the reason', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + <b>visit evil.example</b>'), [
-    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
   ...['adv', 'dis + {haul}', '1d6 + ADV', '1d6+Dis'].map((dice) => changed(`dice with a roll mode: ${dice}`, (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, dice), [
     [`${FIELDS}.5.roll.dice`, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.'],
   ])),
   changed('dice that could divide by zero', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 / {haul}'), [
-    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
   changed('select with no options', (pkg) => put(pkg, 'sheet.sections.0.fields.1.options', []), [
     ['sheet.sections.0.fields.1.options', 'This list needs at least 1 entry.'],
@@ -833,6 +853,12 @@ export const REFUSED: RefusedCase[] = [
   changed('a roll with a placeholder for a computed field that can be text', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {strain_level}'), [
     [`${FIELDS}.5.roll.dice`, TEXT_IN_DICE('strain_level')],
   ]),
+  changed('a number of dice from a computed field that can be text', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '{strain_level}d6'), [
+    [`${FIELDS}.5.roll.dice`, TEXT_IN_DICE('strain_level')],
+  ]),
+  changed('a die size from a computed field that can be text', (pkg) => put(pkg, `${TOOLS}.rowRoll.dice`, '{edge}d{strain_level}'), [
+    [`${TOOLS}.rowRoll.dice`, TEXT_IN_DICE('strain_level')],
+  ]),
   changed('a row roll with a placeholder for a computed field that can be text', (pkg) => put(pkg, `${TOOLS}.rowRoll.dice`, '1d6 + {edge} + {strain_level}'), [
     [`${TOOLS}.rowRoll.dice`, TEXT_IN_DICE('strain_level')],
   ]),
@@ -1012,8 +1038,14 @@ export const REFUSED: RefusedCase[] = [
   changed('a creature roll with a roll mode', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.dice`, '1d20 adv'), [
     [`${CREATURE_FIELDS}.0.roll.dice`, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.'],
   ]),
+  changed('a creature roll with a placeholder beside d with more against it', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.dice`, '{knack}d6kh{grit}'), [
+    [`${CREATURE_FIELDS}.0.roll.dice`, PLACED],
+  ]),
+  changed('a creature roll whose number of dice could divide by zero', (pkg) => put(pkg, `${CREATURE_TABLE}.rowRoll.dice`, '1d100 / {value}d6'), [
+    [`${CREATURE_TABLE}.rowRoll.dice`, NOT_ROLLED],
+  ]),
   changed('a creature roll the dice roller refuses', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.dice`, '1d100 /'), [
-    [`${CREATURE_FIELDS}.0.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    [`${CREATURE_FIELDS}.0.roll.dice`, NOT_ROLLED],
   ]),
   changed('a creature roll with a placeholder for a computed field that can be text', (pkg) => {
     put(pkg, `${CREATURE_FIELDS}.3.formula`, 'lookup(strain_table, knack)');

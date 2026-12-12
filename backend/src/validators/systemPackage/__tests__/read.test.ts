@@ -355,6 +355,48 @@ describe('readSystemPackage', () => {
     expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
   });
 
+  it('accepts a placeholder beside d, as the number of dice or the size of a die, wherever a roll is', () => {
+    const accepts = (dotted: string, dice: string) => {
+      const pkg = exampleCopy();
+      put(pkg, dotted, dice);
+      expect([dotted, dice, readSystemPackage(bytesOf(pkg)).ok]).toEqual([dotted, dice, true]);
+    };
+    for (const dice of ['{grit}d6', '{grit}d6kh1', '{grit}D6', '1d{haul}', 'd{haul}', '{grit}d{haul}', '2d6 + {grit}d6', '{grit}d%', '{stamina.current}d6', '6 - {grit}d6kh1']) {
+      accepts('sheet.sections.1.fields.5.roll.dice', dice);
+    }
+    accepts('sheet.sections.5.rowRoll.dice', '{edge}d6');
+    accepts('table.initiative.expression', '{knack}d6');
+    accepts('creatures.sections.0.fields.0.roll.dice', '{grit}d6kh1');
+    accepts('creatures.sections.1.rowRoll.dice', '{value}d10');
+    accepts('creatures.initiative.expression', '1d{knack_tens}');
+  });
+
+  it('accepts a roll for the GM that takes its dice from what is the GM\'s', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, 'sheet.sections.1.fields.5.roll.dice', '{luck}d{haul}');
+    expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
+  it('checks a dice text of 200 characters made of placeholders without delay', () => {
+    const texts = [
+      '{grit}'.repeat(33), `${'{grit}d{haul}+'.repeat(14)}1`, '{grit}d'.repeat(28), 'd{haul}'.repeat(28), `{${'a'.repeat(198)}}`,
+      '{'.repeat(200), '{a'.repeat(100), `${'{grit}+'.repeat(28)}1d6`,
+    ];
+    const started = Date.now();
+    const answers = texts.map((dice) => {
+      expect(dice.length).toBeLessThanOrEqual(PACKAGE_DICE_MAX);
+      const pkg = exampleCopy();
+      put(pkg, 'sheet.sections.1.fields.5.roll.dice', dice);
+      const result = readSystemPackage(bytesOf(pkg));
+      expectWellFormed(result);
+      return result.ok;
+    });
+    expect(Date.now() - started).toBeLessThan(timeBudget(1000));
+    expect(answers).toEqual([false, true, false, false, false, false, false, true]);
+  });
+
   it('lets two tables give their columns and rows the same ids', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.5.columns.2.id', 'value');

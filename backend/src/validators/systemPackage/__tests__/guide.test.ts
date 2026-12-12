@@ -5,14 +5,14 @@ import {
   PACKAGE_CREATURE_LISTS, PACKAGE_DICE_CHECKS, PACKAGE_PIECES, PACKAGE_RESERVED_IDS, PACKAGE_RESERVED_PACKAGE_IDS, PACKAGE_RESOURCE_PARTS, PACKAGE_SHAPES, PACKAGE_TINTS,
   SystemPackageSchema,
 } from '../schema';
-import { parseDiceExpression } from '../../../utils/dice-parser';
+import { parseDiceExpression, rollDice } from '../../../utils/dice-parser';
 import * as limits from '../../game-systems/sheetLimits';
 import { JSON_DEPTH_MAX } from '../../../utils/jsonDepth';
 import { TOKEN_LIMITS } from '../../tokenLimits';
 import { STAT_BLOCK_LIMITS } from '../../statBlockLimits';
 import { FORMULA_LIMITS, FORMULA_WORDS, parseFormula, type FormulaValue } from '../../../utils/formula';
 import { checkFormulas } from '../formulas';
-import { diceFilled } from '../../../utils/rules/packageSheet';
+import { diceFilled, dicePlaceholderUses } from '../../../utils/rules/packageSheet';
 import { sheetSchemaOf } from '../../../game-systems/packageSchema';
 import { packageEntry } from '../../../game-systems/packageEntry';
 import { bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
@@ -82,16 +82,101 @@ describe('the package authors\' guide', () => {
       expect(diceFilled('2d6 + {nerve}', () => -1)).toBe('2d6 - 1');
     });
 
-    it('refuses dice from the sheet and a column worked out, as it says', () => {
+    it('takes dice from the sheet as it says, and refuses a column worked out', () => {
       const text = section('## What a package cannot do yet');
-      expect(text).toContain('such as `{pool}d6` or `1d{die}`');
-      for (const dice of ['{pluck}d6', '1d{pluck}']) {
-        const pkg = firstWith([]);
-        const changed = pkg.toString('utf8').replace('"dice":"1d20 + {pluck}"', `"dice":"${dice}"`);
-        expect(changed).not.toBe(pkg.toString('utf8'));
-        expect([dice, readSystemPackage(Buffer.from(changed, 'utf8')).ok]).toEqual([dice, false]);
-      }
+      expect(text).toContain('Keep the number of dice and the size of the die in two `number` fields or columns and write the roll as `{dice}d{die}`');
+      const pool: JsonValue = {
+        id: 'pool', type: 'group', title: 'Pool', fields: [
+          { id: 'dice', label: 'Dice', type: 'number', min: 0, max: 10, roll: { dice: '{dice}d{die}' } },
+          { id: 'die', label: 'Die', type: 'number', min: 1, max: 1000 },
+        ],
+      };
+      expect(readSystemPackage(firstWith([pool]))).toMatchObject({ ok: true });
       expect(PACKAGE_PIECES.column.options.map((option) => option.shape.type.value)).not.toContain('computed');
+    });
+  });
+
+  describe('on dice from the sheet', () => {
+    const PLACED = 'A placeholder stands for a whole number: it has an operator or nothing on each side, or stands beside the d of a dice term.';
+    const NOT_ROLLED = 'The dice roller does not take this roll with each number of dice at 0 or at 1, each die size at 1 and every other placeholder at 0.';
+
+    /** The guide's first package with `dice` as Pluck's roll, every placeholder in it naming Pluck. */
+    const readWith = (dice: string) => {
+      const printed = /```json\n([\s\S]*?)\n```/.exec(section('## A first look'));
+      if (!printed) throw new Error('the guide prints no first package');
+      const roll = '"dice": "1d20 + {pluck}"';
+      expect(printed[1]).toContain(roll);
+      return readSystemPackage(Buffer.from(printed[1].replace(roll, `"dice": "${dice.replace(/\{\w+\}/g, '{pluck}')}"`), 'utf8'));
+    };
+    const reasons = (dice: string) => {
+      const read = readWith(dice);
+      return read.ok ? [] : read.issues.map((issue) => issue.reason);
+    };
+
+    it('says where a placeholder may stand, with an example of each that stands there', () => {
+      const places = rows('## Rolls').filter((cells) => cells.length === 3 && /^(With an operator|Straight)/.test(cells[0]));
+      expect(places.map((cells) => [cells[1], dicePlaceholderUses(cells[1].slice(1, -1))?.map((each) => each.use)])).toEqual([
+        ['`1d20 + {grit}`', ['number']], ['`{rating}d6kh1`', ['count']], ['`1d{die}`', ['size']],
+      ]);
+      for (const cells of places) expect([cells[1], reasons(cells[1].slice(1, -1))]).toEqual([cells[1], []]);
+    });
+
+    it('takes both from the sheet in one dice term, and refuses what it says touches a placeholder', () => {
+      const sentence = /One dice term may take both from the sheet: `([^`]+)`\. Nothing else may touch a placeholder, so (.+) are not allowed\./.exec(section('## Rolls'));
+      if (!sentence) throw new Error('the guide does not say what may touch a placeholder');
+      expect(dicePlaceholderUses(sentence[1])?.map((each) => each.use)).toEqual(['count', 'size']);
+      expect(reasons(sentence[1])).toEqual([]);
+      const refused = [...sentence[2].matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+      expect(refused).toEqual(['2{grit}d6', '{a}{b}d6', '1d6{grit}', '4d6kh{grit}']);
+      for (const dice of refused) {
+        expect([dice, dicePlaceholderUses(dice)]).toEqual([dice, null]);
+        expect([dice, reasons(dice)]).toEqual([dice, [PLACED]]);
+      }
+    });
+
+    it('rolls what its table says for each number the sheet holds', () => {
+      const pool = rows('## Rolls').filter((cells) => cells.length === 3 && /^(A number of dice|The size of a die)$/.test(cells[0]));
+      expect(pool.map((cells) => cells[1])).toEqual([
+        '1 or more', '0 or below', 'So many that the whole roll has more than 100 dice', '1 to 1,000', 'Below 1, or more than 1,000',
+      ]);
+      const examples = pool.flatMap((cells) => [...cells[2].matchAll(/With `(\w+)` at (-?\d+)(?: or at (-?\d+))?, `([^`]+)` rolls `([^`]+)`/g)]);
+      expect(examples.map((match) => match[4])).toEqual(['{rating}d6kh1', '{rating}d6kh1', '1d{die}']);
+      for (const [, name, first, second, dice, rolled] of examples) {
+        for (const value of [first, second].filter((each) => each !== undefined)) {
+          expect([dice, value, diceFilled(dice, (placeholder) => (placeholder === name ? Number(value) : null))]).toEqual([dice, value, rolled]);
+          expect(parseDiceExpression(rolled)).toBe(true);
+        }
+      }
+      expect(pool[1][2]).toContain('which shows 0');
+      expect(rollDice('0d6kh1').total).toBe(0);
+      // No button: a roll past 100 dice, or a die below 1 or past 1,000, which the roller refuses or the sheet cannot fill.
+      expect(pool[2][2]).toBe('The roll has no button');
+      expect(() => parseDiceExpression(diceFilled('{rating}d6kh1', () => 101) ?? '')).toThrow();
+      expect(() => parseDiceExpression(diceFilled('2d6 + {rating}d6kh1', () => 99) ?? '')).toThrow();
+      expect(parseDiceExpression(diceFilled('1d{die}', () => 1000) ?? '')).toBe(true);
+      expect(pool[4][2]).toBe('The roll has no button');
+      expect(diceFilled('1d{die}', () => 0)).toBeNull();
+      expect(() => parseDiceExpression(diceFilled('1d{die}', () => 1001) ?? '')).toThrow();
+    });
+
+    it('never takes a number of dice away, as it says', () => {
+      expect(section('## Rolls')).toContain('with `extra` at -2, `1d20 + {extra}d6` rolls `1d20 + 0d6`');
+      expect(diceFilled('1d20 + {extra}d6', () => -2)).toBe('1d20 + 0d6');
+    });
+
+    it('marks dice from the sheet with the version that reads them, and quotes what an older server says', () => {
+      expect(section('## Rolls')).toContain('**Dice from the sheet** *(CozyVTT 1.9.0 and later)*');
+      expect(section('## Rolls')).toContain('with this reason: "A placeholder stands for a whole number, with an operator or nothing on each side."');
+      expect(reasons('{rating}d6kh1')).toEqual([]);
+    });
+
+    it('refuses the rolls it says could divide by zero, as the roller is asked them', () => {
+      const sentence = /So (`[^`]+`(?: and `[^`]+`)*) are not allowed, because each could divide by zero\./.exec(section('## Rolls'));
+      if (!sentence) throw new Error('the guide gives no roll that could divide by zero');
+      const refused = [...sentence[1].matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+      expect(refused).toEqual(['1d20 / {grit}', '1d20 / {rating}d6']);
+      for (const dice of refused) expect([dice, reasons(dice)]).toEqual([dice, [NOT_ROLLED]]);
+      expect(section('## Rolls')).toContain('with each number of dice at 0 and at 1, each die size at 1 and every other placeholder at 0');
     });
   });
 

@@ -101,7 +101,7 @@ A package is read by a fixed set of rules, so some things a game asks for cannot
 
 | What | What you can do today |
 |---|---|
-| Dice from the sheet: a value as the number of dice or the size of a die, such as `{pool}d6` or `1d{die}` | Keep the dice as text in a `text` field or column, such as "2d8", for the player to type into the dice roller; or give each die size a roll of its own |
+| Dice kept as text on the sheet, such as "2d8" in a `text` field or column, rolled from a button | Keep the number of dice and the size of the die in two `number` fields or columns and write the roll as `{dice}d{die}` (see [Rolls](#rolls)); or leave the text for the player to type into the dice roller |
 | A pool of dice whose successes are counted, such as each die showing 5 or more | Keep the pool's size in a `number` field; the player rolls it in the dice roller and counts the dice the dice log shows |
 | Exploding dice, rolled again on their highest face | None: the dice roller does not roll them |
 | A table column worked out from other values, and more than one roll on a row | A `group` of `computed` fields, one for each row, each with a `roll` of its own; or a `number` column the player fills in, as in [A d20 skill list](#a-d20-skill-list) |
@@ -359,7 +359,35 @@ A **placeholder** in the dice text stands for a number from the character's shee
 
 A placeholder cannot name a `computed` field that can come to text, or only to true or false (see [Text from a lookup](#text-from-a-lookup)).
 
-A placeholder stands for a whole number of its own: it has an operator or nothing on each side. A number with a fraction is rounded down, as `floor` does, on the sheet's roll button and in initiative alike, so `{grit_half}` stands for 20 where `grit_half` comes to 20.5, and -3 where it comes to -2.5. Where a placeholder has no number on the sheet, the roll has no button, and initiative rolls a plain d20. `1d20 + {grit}` is right; `{grit}d6` and `1d{grit}` are not. The dice text must also be one the dice roller would take if every placeholder were 0, so `1d20 / {grit}` is not allowed, because it could divide by zero.
+A placeholder stands for a whole number, in one of three places:
+
+| Where it stands | Example | What the number is |
+|---|---|---|
+| With an operator or nothing on each side | `1d20 + {grit}` | A number added, taken away, multiplied by or divided by |
+| Straight before the `d` of a dice term | `{rating}d6kh1` | The number of dice rolled |
+| Straight after the `d` of a dice term | `1d{die}` | The size of the die |
+
+One dice term may take both from the sheet: `{dice}d{die}`. Nothing else may touch a placeholder, so `2{grit}d6`, `{a}{b}d6`, `1d6{grit}` and `4d6kh{grit}` are not allowed.
+
+A number with a fraction is rounded down, as `floor` does, on the sheet's roll button and in initiative alike, so `{grit_half}` stands for 20 where `grit_half` comes to 20.5, and -3 where it comes to -2.5. Where a placeholder has no number on the sheet, the roll has no button, and initiative rolls a plain d20.
+
+**Dice from the sheet** *(CozyVTT 1.9.0 and later)*. A placeholder beside `d` rolls a pool sized by a rating, or a die chosen on the sheet. What the roll does depends on the number the sheet holds:
+
+| The placeholder is | The sheet's number | What happens |
+|---|---|---|
+| A number of dice | 1 or more | That many dice are rolled. With `rating` at 3, `{rating}d6kh1` rolls `3d6kh1` |
+| A number of dice | 0 or below | No dice are rolled and the dice term comes to 0. With `rating` at 0 or at -2, `{rating}d6kh1` rolls `0d6kh1`, which shows 0 |
+| A number of dice | So many that the whole roll has more than 100 dice | The roll has no button |
+| The size of a die | 1 to 1,000 | A die of that size is rolled. With `die` at 8, `1d{die}` rolls `1d8` |
+| The size of a die | Below 1, or more than 1,000 | The roll has no button |
+
+A number of dice below zero is never taken away: with `extra` at -2, `1d20 + {extra}d6` rolls `1d20 + 0d6`. Give the field or column a `min` and a `max`, such as 0 and 10 for a rating, so that a player cannot type a pool the roller will not take.
+
+A roll that takes a number of dice or a die size from the sheet is rolled as written whatever the **Roll mode**, even where it comes to one d20.
+
+An older CozyVTT does not read a placeholder beside `d`. Its **Preview** refuses the package and names the roll, with this reason: "A placeholder stands for a whole number, with an operator or nothing on each side." Say in your package's description that it needs CozyVTT 1.9.0.
+
+The dice text must also be one the dice roller would take with each number of dice at 0 and at 1, each die size at 1 and every other placeholder at 0. So `1d20 / {grit}` and `1d20 / {rating}d6` are not allowed, because each could divide by zero.
 
 A number below zero after a `+` or a `-` is written as a subtraction or an addition, which comes to the same total: with `grit` at -3, `1d20 + {grit}` rolls `1d20 - 3`, and `1d20 - {grit}` rolls `1d20 + 3`. The dice log shows the roll written that way.
 

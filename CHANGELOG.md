@@ -10,6 +10,16 @@ Game systems and the game master's role are called by their current names throug
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **A package's roll can take its number of dice, or the size of its die, from the sheet.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) A placeholder may stand beside the `d` of a roll, as in `{rating}d6kh1`, so a pool sized by a rating rolls from its button. See [Rolls](docs/GAME_SYSTEM_PACKAGES.md#rolls).
+
+### Changed
+
+- **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
+
 ## [1.8.2] - 2026-12-10
 
 ### Upgrading from 1.8.1

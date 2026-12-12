@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, diceFilled, dicePlaceholderUses,
-  dicePlaceholders, diceWithPlaceholders, diceWithUses, diceWithValues, packageHitPoints, packageNumberBounds, packageNumberFits, packageResourcePartBounds, packageResourceReads,
+  dicePlaceholders, diceWithUses, diceWithValues, packageHitPoints, packageNumberBounds, packageNumberFits, packageResourcePartBounds, packageResourceReads,
   packageResourceStores,
 } from '../rules/packageSheet';
 import type { DicePlaceholderUse, PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
@@ -1224,11 +1224,6 @@ describe('the placeholders of a roll\'s dice', () => {
     expect(dicePlaceholders('1d100')).toEqual([]);
     // Whatever is between two braces with no brace inside, for the package reader to judge.
     expect(dicePlaceholders('1d6 + { Grit } + {} + {{a}}')).toEqual([' Grit ', '', 'a']);
-  });
-
-  it('are each written over with one text', () => {
-    expect(diceWithPlaceholders('1d20 + {grit} - {stamina.current}', '0')).toBe('1d20 + 0 - 0');
-    expect(diceWithPlaceholders('1d100', '0')).toBe('1d100');
   });
 
   it('each stand as a number added, a number of dice or the size of a die', () => {

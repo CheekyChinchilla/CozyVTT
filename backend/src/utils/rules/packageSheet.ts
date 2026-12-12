@@ -141,11 +141,6 @@ export function dicePlaceholders(source: string): string[] {
   return [...new Set([...source.matchAll(PLACEHOLDER)].map((match) => match[1]))];
 }
 
-/** A dice text with `value` in place of each placeholder. */
-export function diceWithPlaceholders(source: string, value: string): string {
-  return source.replace(PLACEHOLDER, value);
-}
-
 /** How a placeholder stands in a dice text: a number added, a number of dice, or the size of a die. */
 export type DicePlaceholderUse = 'number' | 'count' | 'size';
 
