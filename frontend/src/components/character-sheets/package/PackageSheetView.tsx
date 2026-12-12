@@ -13,7 +13,8 @@
  *   it was given.
  * - A roll button rolls the package's dice with each placeholder filled
  *   from the sheet, through the sheet's rolls (useSheetRolls), so the
- *   window's Roll mode applies where the package allows advantage.
+ *   window's Roll mode applies where the package allows advantage, but for
+ *   a roll that takes its number of dice or its die's size from the sheet.
  * - The values an update of the package gave no place, which the sheet
  *   keeps in its record, are listed under the sections as "Values no
  *   longer on the sheet" (RetiredValues) where the host says the reader is
@@ -82,7 +83,7 @@ function sectionOf(section: PackageSection, reading: SheetReading) {
 export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, onRoll, rollMode, readerIsGm = false, showRetiredValues = false, onDiscardRetired }) => {
   const { definition, sheet } = entry;
   const data = character.data;
-  const { rollTest, rootProps, menu } = useSheetRolls(onRoll, entry.id, rollMode);
+  const { roll, rollTest, rootProps, menu } = useSheetRolls(onRoll, entry.id, rollMode);
   const linkPrefix = useId();
   const retiredId = useId();
   const stored = useMemo(() => ownKeys(data), [data]);
@@ -92,7 +93,8 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
     stored,
     values,
     shown: partsShown(definition, stored, readerIsGm),
-    roll: onRoll ? (expression, purpose, secret) => { void rollTest(expression, purpose, secret); } : null,
+    // A roll that takes its dice from the sheet is rolled as written in any mode.
+    roll: onRoll ? (made) => { void (made.rollMode ? rollTest : roll)(made.expression, made.purpose, made.secret); } : null,
   };
 
   // On a phone a sheet of many sections starts with a button for each.

@@ -124,6 +124,20 @@ describe("a package creature's roll modes", () => {
     expect(onRoll).toHaveBeenLastCalledWith('2d20kh1 + 4', 'Nerve (Advantage)', 'Dock Crab');
   });
 
+  it('leave a roll that takes its dice from the stat block as it is in any mode, even where it comes to one d20', () => {
+    hold((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      const nerve = definition.creatures?.sections[0];
+      if (nerve?.type === 'group' && nerve.fields[2].type === 'number') nerve.fields[2].roll = { dice: '{knack_tens}d20 + 3' };
+    });
+    // Knack 15 is 1 in tens.
+    const onRoll = openPicker(creature({ ...FILLED, knack: 15 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nerve (1d20 + 3)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d20 + 3', 'Nerve', 'Dock Crab');
+  });
+
   it('leave a d100 roll as it is in any mode', () => {
     hold((definition) => { definition.dice = { ...definition.dice, advantage: true }; });
     const onRoll = openPicker(creature(FILLED));

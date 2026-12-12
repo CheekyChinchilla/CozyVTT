@@ -17,7 +17,7 @@
 
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { diceExpressionProblem } from '@/utils/diceExpression';
-import { diceFilled, type PackageSheet, type PackageSheetValues } from '@/utils/rules/packageSheet';
+import { diceFilled, dicePlaceholderUses, type PackageSheet, type PackageSheetValues } from '@/utils/rules/packageSheet';
 import type { PackageComputedField, PackageNumberField, PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
 import type { CharacterRolls, RollGroup } from '@/utils/characterRolls';
 import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
@@ -90,6 +90,17 @@ export interface PackageSheetRoll {
    * the dice log goes to the whole table.
    */
   readonly secret: boolean;
+  /**
+   * Whether a roll mode may change it: false where its dice take a number
+   * of dice or a die's size from the sheet. Such a roll is rolled as
+   * written, since a pool of one d20 would otherwise be rolled twice.
+   */
+  readonly rollMode: boolean;
+}
+
+/** Whether a roll mode may change a roll of `dice`: none takes its number of dice or its die's size from the sheet. */
+function takesRollMode(dice: string): boolean {
+  return (dicePlaceholderUses(dice) ?? []).every(({ use }) => use === 'number');
 }
 
 function sheetRoll(
@@ -97,7 +108,7 @@ function sheetRoll(
 ): PackageSheetRoll | null {
   const expression = rollExpression(dice, valueOf);
   if (expression === null) return null;
-  return { expression, name: rollPurpose(name), target, purpose: packageRollName(name, target), secret };
+  return { expression, name: rollPurpose(name), target, purpose: packageRollName(name, target), secret, rollMode: takesRollMode(dice) };
 }
 
 /** A field's roll, named by its label or the field's; null where the field has none or the sheet cannot roll it. */
@@ -134,7 +145,8 @@ function pickerLabel(roll: PackageSheetRoll): string {
  * (`readerIsGm`), and for anyone else only where the server sent it. A
  * roll of such a part is marked secret, for the host to send to
  * the GM alone. Where the package allows advantage a roll may take a roll
- * mode, which changes only a roll that starts with one d20 (applyRollMode).
+ * mode, which changes only a roll that starts with one d20 (applyRollMode),
+ * unless its dice take a number of dice or a die's size from the sheet.
  */
 export function packageCharacterRolls(definition: SystemPackage, sheet: PackageSheet, data: unknown, readerIsGm: boolean): CharacterRolls {
   const stored = ownKeys(data);
@@ -153,7 +165,11 @@ export function packageCharacterRolls(definition: SystemPackage, sheet: PackageS
     groups.push({
       title: section.title,
       rolls: rolls.map((roll) => ({
-        label: pickerLabel(roll), expression: roll.expression, purpose: roll.purpose, supportsAdvantage, ...(roll.secret ? { secret: true } : {}),
+        label: pickerLabel(roll),
+        expression: roll.expression,
+        purpose: roll.purpose,
+        supportsAdvantage: supportsAdvantage && roll.rollMode,
+        ...(roll.secret ? { secret: true } : {}),
       })),
     });
   }

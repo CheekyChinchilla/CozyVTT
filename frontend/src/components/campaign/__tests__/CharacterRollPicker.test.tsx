@@ -257,6 +257,20 @@ describe('the rolls of a character of an installed game system', () => {
     expect(onRoll).toHaveBeenLastCalledWith('2d20kh1 + 3', 'Strike: Adze (Advantage)', 'Tamsin');
   });
 
+  it('rolls a roll that takes its dice from the sheet as written in a mode, even where it comes to one d20', () => {
+    const definition = examplePackage();
+    definition.dice = { ...definition.dice, advantage: true };
+    const makings = definition.sheet.sections.find((each) => each.id === 'makings');
+    if (makings?.type === 'group') makings.fields.push({ id: 'pool', label: 'Pool', type: 'number', min: 0, max: 10, roll: { dice: '{pool}d20 + 3' } });
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    const onRoll = openFor({ ...tamsin, data: { ...(tamsin.data as object), pool: 1 } as unknown as CharacterData });
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pool (1d20 + 3)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d20 + 3', 'Pool', 'Tamsin');
+  });
+
   it('leaves a d100 roll as written in a mode', () => {
     holdRollingTwice(true);
     const onRoll = openFor(tamsin);
