@@ -4,8 +4,9 @@
  * over a character's sheet: every computed field, every maximum a formula
  * gives, the number a roll is held against and the number a placeholder in
  * a roll's dice stands for; and how a roll's dice text writes its
- * placeholders, which the server's package reader and the page both find
- * by this file.
+ * placeholders and where each stands (a number added, a number of dice or
+ * the size of a die), which the server's package reader and the page both
+ * find by this file.
  *
  * ---------------------------------------------------------------------------
  * DUPLICATED FILE — these two copies must stay byte-for-byte identical:
@@ -145,40 +146,150 @@ export function diceWithPlaceholders(source: string, value: string): string {
   return source.replace(PLACEHOLDER, value);
 }
 
-/** A placeholder with the sign written before it, if there is one, and the space between them. */
-const SIGNED_PLACEHOLDER = /(?:([+-])(\s*))?\{([^{}]*)\}/g;
+/** How a placeholder stands in a dice text: a number added, a number of dice, or the size of a die. */
+export type DicePlaceholderUse = 'number' | 'count' | 'size';
+
+/** One placeholder as a dice text writes it: where it starts and ends, what it names, and how it stands; null where it stands in none of the three places. */
+interface PlacedPlaceholder {
+  readonly start: number;
+  readonly end: number;
+  readonly placeholder: string;
+  readonly use: DicePlaceholderUse | null;
+}
+
+/** Whether one character is a letter or a digit. */
+const isLetterOrDigit = (character: string | undefined): boolean => character !== undefined && /^[0-9A-Za-z]$/.test(character);
+
+const isLetter = (character: string | undefined): boolean => character !== undefined && /^[A-Za-z]$/.test(character);
+
+const isD = (character: string | undefined): boolean => character === 'd' || character === 'D';
+
+/** What may follow the d of a dice term: a die's size, the percentile sign, or a placeholder for the size. */
+const isSizeStart = (character: string | undefined): boolean => character !== undefined && /^[0-9%{]$/.test(character);
 
 /**
- * A dice text with the number `valueOf` gives for each placeholder in its
- * place. A number below zero after a sign is written as the other sign and
- * the number, `1d10 - 3` for `1d10 + {low}` and `1d10 + 3` for
- * `1d10 - {low}`: the dice roller reads a sign before a number ahead of
- * anything else, so the two come to the same total, and the first reads
- * better in the dice log.
+ * Each placeholder of a dice text, in order, with how it stands. Straight
+ * after the d of a dice term (a d with no letter before it) it is the size
+ * of the die; straight before a d that a die's size follows, the number of
+ * dice; with neither a letter, a digit nor another placeholder on either
+ * side, a number added. Anything else touching it leaves it in none of the
+ * three places. Each placeholder is judged by the two characters on each
+ * side of it, so the text is read once, however it is written.
  */
-export function diceWithValues(source: string, valueOf: (placeholder: string) => number): string {
-  return source.replace(SIGNED_PLACEHOLDER, (_whole, sign: string | undefined, space: string | undefined, placeholder: string) => {
-    const value = valueOf(placeholder);
-    if (sign === undefined) return String(value);
-    if (!(value < 0)) return `${sign}${space ?? ''}${String(value)}`;
-    return `${sign === '+' ? '-' : '+'}${space ?? ''}${String(-value)}`;
+function placedPlaceholders(source: string): PlacedPlaceholder[] {
+  return [...source.matchAll(PLACEHOLDER)].map((match) => {
+    const start = match.index;
+    const end = start + match[0].length;
+    const before = source[start - 1];
+    const after = source[end];
+    const left = isD(before) && !isLetter(source[start - 2]) ? 'd' : isLetterOrDigit(before) || before === '}' ? 'touching' : 'open';
+    const right = isD(after) && isSizeStart(source[end + 1]) ? 'd' : isLetterOrDigit(after) || after === '{' ? 'touching' : 'open';
+    let use: DicePlaceholderUse | null = null;
+    if (left === 'open' && right === 'open') use = 'number';
+    else if (left === 'open' && right === 'd') use = 'count';
+    else if (left === 'd' && right === 'open') use = 'size';
+    return { start, end, placeholder: match[1], use };
   });
 }
 
 /**
+ * Each placeholder of a dice text as it is written, in order, with how it
+ * stands: a number added, a number of dice, or the size of a die. Null
+ * where any placeholder stands in none of those places, as in `2{a}d6`,
+ * `{a}{b}d6` or `4d6kh{a}`. The server's package reader and the sheet's
+ * rolls both ask this, so the two cannot disagree on what a roll means.
+ */
+export function dicePlaceholderUses(source: string): { placeholder: string; use: DicePlaceholderUse }[] | null {
+  const uses: { placeholder: string; use: DicePlaceholderUse }[] = [];
+  for (const { placeholder, use } of placedPlaceholders(source)) {
+    if (use === null) return null;
+    uses.push({ placeholder, use });
+  }
+  return uses;
+}
+
+/**
+ * A dice text with what `valueFor` gives each use in place of its
+ * placeholders: the package reader's question to the dice roller. A
+ * placeholder that stands in none of the three places is written over as a
+ * number added.
+ */
+export function diceWithUses(source: string, valueFor: (use: DicePlaceholderUse) => string): string {
+  let written = '';
+  let from = 0;
+  for (const place of placedPlaceholders(source)) {
+    written += `${source.slice(from, place.start)}${valueFor(place.use ?? 'number')}`;
+    from = place.end;
+  }
+  return `${written}${source.slice(from)}`;
+}
+
+/** Where the sign before a placeholder is, across any spaces, and no further back than `from`; -1 where there is none. */
+function signBefore(source: string, start: number, from: number): number {
+  let at = start - 1;
+  while (at >= from && /^\s$/.test(source[at])) at -= 1;
+  return at >= from && (source[at] === '+' || source[at] === '-') ? at : -1;
+}
+
+function writtenWithValues(source: string, places: readonly PlacedPlaceholder[], valueOf: (placeholder: string) => number): string {
+  let written = '';
+  let from = 0;
+  for (const place of places) {
+    const value = valueOf(place.placeholder);
+    if (place.use === 'count' || place.use === 'size') {
+      // A number of dice below zero rolls none, and is never taken away.
+      const text = place.use === 'count' && value < 0 ? '0' : String(value);
+      written += `${source.slice(from, place.start)}${text}`;
+    } else {
+      const sign = value < 0 ? signBefore(source, place.start, from) : -1;
+      written += sign === -1
+        ? `${source.slice(from, place.start)}${String(value)}`
+        : `${source.slice(from, sign)}${source[sign] === '+' ? '-' : '+'}${source.slice(sign + 1, place.start)}${String(-value)}`;
+    }
+    from = place.end;
+  }
+  return `${written}${source.slice(from)}`;
+}
+
+/**
  * A dice text with the number `valueOf` gives for each placeholder in its
- * place (diceWithValues), or null where one stands for no number: the
- * sheet's roll buttons and initiative fill a roll by this, so a roll that
- * needs a number the sheet does not have is none, in both.
+ * place. A number added that is below zero, after a sign, is written as the
+ * other sign and the number, `1d10 - 3` for `1d10 + {low}` and `1d10 + 3`
+ * for `1d10 - {low}`: the dice roller reads a sign before a number ahead of
+ * anything else, so the two come to the same total, and the first reads
+ * better in the dice log. A number of dice below zero is written as 0, so
+ * `1d20 + {extra}d6` rolls `1d20 + 0d6` and never takes dice away; a die's
+ * size is written as it is. A placeholder that stands in none of the three
+ * places is written as a number added.
+ */
+export function diceWithValues(source: string, valueOf: (placeholder: string) => number): string {
+  return writtenWithValues(source, placedPlaceholders(source), valueOf);
+}
+
+/**
+ * A dice text with the number `valueOf` gives for each placeholder in its
+ * place (diceWithValues), or null where one stands for no number, a die's
+ * size is below 1, or a placeholder stands in none of the three places:
+ * the sheet's roll buttons and initiative fill a roll by this, so a roll
+ * that needs a number the sheet does not have is none, in both. A number
+ * of dice or a die's size past what the dice roller takes is written as it
+ * is, for the roller to refuse.
  */
 export function diceFilled(source: string, valueOf: (placeholder: string) => number | null): string | null {
+  const places = placedPlaceholders(source);
   const numbers = new Map<string, number>();
-  for (const placeholder of dicePlaceholders(source)) {
-    const value = valueOf(placeholder);
-    if (value === null) return null;
-    numbers.set(placeholder, value);
+  for (const place of places) {
+    if (place.use === null) return null;
+    let value = numbers.get(place.placeholder);
+    if (value === undefined) {
+      const read = valueOf(place.placeholder);
+      if (read === null) return null;
+      value = read;
+      numbers.set(place.placeholder, value);
+    }
+    if (place.use === 'size' && !(value >= 1)) return null;
   }
-  return diceWithValues(source, (placeholder) => numbers.get(placeholder) ?? 0);
+  return writtenWithValues(source, places, (placeholder) => numbers.get(placeholder) ?? 0);
 }
 
 /** A character's sheet as stored: one object keyed by the ids of the package's parts. */
