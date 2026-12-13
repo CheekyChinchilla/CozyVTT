@@ -192,6 +192,20 @@ describe('a package character whose tables have columns worked out for each row'
     });
   });
 
+  it('a blank character made from the starting sheet holds no key for one, and saving it unchanged stores the same sheet', async () => {
+    const blank = await player.agent.get(`/api/characters/templates/${WORKED}/blank`);
+    expect(blank.status).toBe(200);
+    const created = await player.agent.post('/api/characters').send({ name: 'Maren Tolk', gameSystem: WORKED, data: blank.body.data });
+    expect(created.status).toBe(201);
+    const id = created.body.character.id as string;
+    const data = (await stored(id)).data as Record<string, unknown>;
+    expect(data).toEqual({ ...blank.body.data, name: 'Maren Tolk', playerName: 'Maren\'s Player' });
+    expect(JSON.stringify(data)).not.toMatch(/"(total|reach)"/);
+    const saved = await player.agent.put(`/api/characters/${id}`).send({ data });
+    expect(saved.status).toBe(200);
+    expect((await stored(id)).data).toEqual(data);
+  });
+
   it('stores nothing for one: a cell sent for it, of any kind, is dropped on create and on save, never refused, and every other cell kept', async () => {
     const sent = {
       trades: { caulk: { value: 30, practised: true, total: 99 }, rig: { total: 'high' } },

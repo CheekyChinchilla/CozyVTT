@@ -697,6 +697,93 @@ describe('a column worked out for each row, which a sheet stores nothing for', (
     expect(retire({ ...(fieldCreated.sheet as Sheet), retired: fieldCreated.retired }, V1, fieldWorked, LATER)).toEqual({ kind: 'unchanged' });
   });
 
+  it.each([
+    ['a text column', 5, 'tool', 'edge * 2', 'text', [{ id: 'row-1', tool: 'Adze' }, { id: 'row-2', tool: 'Mallet' }]],
+    ['a select column', 5, 'condition', 'edge', 'select', [{ id: 'row-1', condition: 'sound' }]],
+    ['a checkbox column', 4, 'practised', 'value > 30', 'boolean', { caulk: { practised: true } }],
+  ] as const)('%s made one: its cells leave under its type, and come back on a restore', (_what, section, id, formula, type, cells) => {
+    const v2 = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      const columns = sections(pkg)[section].columns as Json[];
+      const at = columns.findIndex((column) => column.id === id);
+      put(pkg, `sheet.sections.${section}.columns.${at}`, { id, label: columns[at].label as string, type: 'computed', formula });
+    });
+    const sheet = changed(FILLED, v2);
+    const part = section === 5 ? 'tools' : 'trades';
+    expect(recordOf(sheet)[part]).toMatchObject({ value: cells, columns: [expect.objectContaining({ id, type })] });
+    untouchedBut(FILLED, sheet, [part]);
+    expect(changed(sheet, V1, v2, LATER)).toEqual(FILLED);
+  });
+
+  describe('across several versions', () => {
+    // 2.0.0 works Edge out; 3.0.0 stores Edge again and works Condition out.
+    const v3 = packageWith((pkg) => {
+      pkg.version = '3.0.0';
+      put(pkg, 'sheet.sections.5.columns.1', { id: 'condition', label: 'Condition', type: 'computed', formula: 'if(edge > 2, 1, 0)' });
+    });
+    const conditionKept = { label: 'Tools', value: [{ id: 'row-1', condition: 'sound' }], type: 'table', columns: [expect.objectContaining({ id: 'condition', type: 'select' })] };
+
+    /** A sheet without its record, and what its record keeps, by part: the values alone, without when or under which version they left. */
+    const parts = (sheet: Sheet) => Object.fromEntries(Object.entries(sheet).filter(([key]) => key !== 'retired'));
+    const kept = (sheet: Sheet) => packageRetiredEntries(sheet).map(([id, entry]) => [id, entry.value, entry.earlier?.map((value) => value.value)]);
+
+    it('two updates in a row, then Restore version twice, go back and forth with nothing lost', () => {
+      const atV2 = changed(FILLED, worked);
+      const atV3 = changed(atV2, v3, worked, LATER);
+      // Edge and Value came back from the record; Condition left for it.
+      expect(atV3.tools).toEqual([{ id: 'row-1', tool: 'Adze', edge: 3 }, { id: 'row-2', tool: 'Mallet', edge: 1 }]);
+      expect(atV3.trades).toEqual(FILLED.trades);
+      expect(recordOf(atV3)).toEqual({ tools: { ...conditionKept, version: '2.0.0', retiredAt: LATER, columns: [{ id: 'condition', label: 'Condition', type: 'select', options: [{ id: 'sound', label: 'Sound' }] }] } });
+      // Restore version puts 2.0.0 back: the sheet is as it was there, and the record keeps the same values, now from 3.0.0.
+      const restored = changed(atV3, worked, v3, LATER);
+      expect(parts(restored)).toEqual(parts(atV2));
+      expect(kept(restored)).toEqual(kept(atV2));
+      expect(packageRetiredEntries(restored).map(([, entry]) => entry.version)).toEqual(['3.0.0', '3.0.0']);
+      // And again, which goes forward to 3.0.0: the same as the first time.
+      const again = changed(restored, v3, worked, LATER);
+      expect(again).toEqual(atV3);
+    });
+
+    it('3.0.0 straight back to 1.0.0 gives back every cell', () => {
+      const atV3 = changed(changed(FILLED, worked), v3, worked, LATER);
+      expect(changed(atV3, V1, v3, LATER)).toEqual(FILLED);
+      // And 1.0.0 straight to 3.0.0 moves Condition alone.
+      const direct = changed(FILLED, v3);
+      expect(direct.tools).toEqual(atV3.tools);
+      expect(recordOf(direct)).toEqual({ tools: { ...conditionKept, value: [{ id: 'row-1', condition: 'sound' }], version: '1.0.0', retiredAt: AT, columns: [{ id: 'condition', label: 'Condition', type: 'select', options: [{ id: 'sound', label: 'Sound' }] }] } });
+    });
+  });
+
+  it('a column whose id changes as it becomes one: the old column\'s cells leave, as for a column taken away, and come back to it', () => {
+    const renamed = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      put(pkg, 'sheet.sections.5.columns.2', { id: 'sharpness', label: 'Edge', type: 'computed', formula: 'floor(grit / 10)' });
+      put(pkg, 'sheet.sections.5.rowRoll.dice', '1d6 + {sharpness}');
+    });
+    const sheet = changed(FILLED, renamed);
+    expect(sheet.tools).toEqual([{ id: 'row-1', tool: 'Adze', condition: 'sound' }, { id: 'row-2', tool: 'Mallet' }]);
+    expect(recordOf(sheet).tools).toMatchObject({ value: [{ id: 'row-1', edge: 3 }, { id: 'row-2', edge: 1 }], columns: [{ id: 'edge', label: 'Edge', type: 'number' }] });
+    expect(changed(sheet, V1, renamed, LATER)).toEqual(FILLED);
+  });
+
+  it('a table whose rows change from fixed to free in the update that works a column of it out: the whole table leaves, and comes back whole', () => {
+    const freed = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      const trades = sections(pkg)[4];
+      trades.rows = 'free';
+      delete trades.fixedRows;
+      trades.columns = [{ id: 'trade', label: 'Trade', type: 'text' }, { id: 'value', label: 'Value', type: 'computed', formula: 'grit' }, { id: 'practised', label: 'Practised', type: 'boolean' }];
+    });
+    const sheet = changed(FILLED, freed);
+    expect(sheet).not.toHaveProperty('trades');
+    expect(recordOf(sheet).trades).toMatchObject({
+      value: FILLED.trades, type: 'table',
+      columns: [{ id: 'value', label: 'Value', type: 'number' }, { id: 'practised', label: 'Practised', type: 'boolean' }],
+    });
+    untouchedBut(FILLED, sheet, ['trades']);
+    expect(changed(sheet, V1, freed, LATER)).toEqual(FILLED);
+  });
+
   it('a stored sheet of 1,000 rows sharing one id, each with a cell of the wrong kind under one, is split without a throw, both ways', () => {
     const rows = Array.from({ length: 1_000 }, () => ({ id: 'same', tool: 'Adze', edge: 'sharp', condition: 7 }));
     const hostile = { ...FILLED, tools: rows, trades: { caulk: { value: 'high', practised: 'yes' } } };

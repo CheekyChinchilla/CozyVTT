@@ -617,6 +617,14 @@ describe('a table with a computed column', () => {
     expect(stored({ tools: rows }, workedSchema)).toEqual({ tools: rows.map(({ id, edge }) => ({ id, edge })) });
   });
 
+  it('stores a row that holds only cells for it as a row with its id alone, held to the most rows as such a row is', () => {
+    expect(stored({ tools: [{ id: 'row-a', reach: 4 }], trades: { caulk: { total: 9 } } }, workedSchema)).toEqual({ tools: [{ id: 'row-a' }], trades: { caulk: {} } });
+    const rows = (count: number, cells: Record<string, unknown>) => Array.from({ length: count }, (_, index) => ({ id: `row-${index}`, ...cells }));
+    expect(stored({ tools: rows(FLEXIBLE_MAX_ROWS, { reach: 4 }) }, workedSchema)).toEqual({ tools: rows(FLEXIBLE_MAX_ROWS, {}) });
+    expect(refusedAt({ tools: rows(FLEXIBLE_MAX_ROWS + 1, { reach: 4 }) }, workedSchema)).toEqual(['tools']);
+    expect(refusedAt({ tools: rows(FLEXIBLE_MAX_ROWS + 1, {}) }, workedSchema)).toEqual(['tools']);
+  });
+
   it('keeps nothing of it in a creature\'s values', () => {
     const values = buildCreatureValuesSchema(worked);
     if (values === null) throw new Error('the example has creatures');
