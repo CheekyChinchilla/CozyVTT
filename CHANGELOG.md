@@ -24,6 +24,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **A row of a package's table can have several rolls.** A weapon's row can roll its attack and its damage from two buttons, and the dice log names each. See [Rolls](docs/GAME_SYSTEM_PACKAGES.md#rolls).
 
+- **A package's number can go back to its starting value after a roll that used it.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) An "Extra dice" field set before a roll is back at 0 for the next one, on a character's sheet. See [the guide's section](docs/GAME_SYSTEM_PACKAGES.md#a-number-that-goes-back-after-a-roll).
+
 - **The dice log shows which dice counted.** In a roll that counts successes, each die that counted stands out, the others are dimmed, a die that counted twice is marked, and the roll says how many successes it made, as does the message after a roll from a sheet. A screen reader says which dice did not count. See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
 
 ### Changed

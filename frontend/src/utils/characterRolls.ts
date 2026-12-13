@@ -2,6 +2,7 @@
 // See GAME_CONTENT_NOTICES.md for the notice and credits.
 
 import type { CharacterData } from '@/types';
+import type { PackageReset } from '@/utils/rules/packageSheet';
 import { hitDieExpression, hitDiceMaximum, spendRoll, canSpendHitDie } from './hitDice';
 import { isValidDiceExpression } from './diceExpression';
 import { countsSuccesses } from './dice-parser';
@@ -67,6 +68,13 @@ export interface RollOption {
    * server-side rather than trusted from whoever rolled.
    */
   hitDiceIndex?: number;
+  /**
+   * Set for a roll of an installed package's sheet that reads a number that
+   * goes back after a roll (`"afterRoll": "reset"`): the fields it sets
+   * back, each with the value it goes back to, once the table has made the
+   * roll (components/character-sheets/package/resetAfterRoll.ts).
+   */
+  resets?: readonly PackageReset[];
 }
 
 /** Rolls under a heading the sheet names: an installed package's, under the title of the section they are in. */

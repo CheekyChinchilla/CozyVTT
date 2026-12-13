@@ -20,7 +20,7 @@
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { countsSuccesses } from '@/utils/dice-parser';
-import { diceFilled, dicePlaceholderUses, packageRowRolls, rollFilled, type PackageSheet, type PackageSheetValues } from '@/utils/rules/packageSheet';
+import { diceFilled, dicePlaceholderUses, packageRowRolls, rollFilled, type PackageReset, type PackageSheet, type PackageSheetValues } from '@/utils/rules/packageSheet';
 import type { PackageComputedField, PackageNumberField, PackageRoll, PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
 import type { CharacterRolls, RollGroup } from '@/utils/characterRolls';
 import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
@@ -107,6 +107,13 @@ export interface PackageSheetRoll {
    * twice.
    */
   readonly rollMode: boolean;
+  /**
+   * Where the package writes the roll, as PackageSheet's `resets` and
+   * `rollTarget` name it: the field's id, or the table's and the roll's
+   * place among the table's rolls for each row (0 for a field's).
+   */
+  readonly part: string;
+  readonly at: number;
 }
 
 /**
@@ -121,12 +128,12 @@ function takesRollMode(dice: string): boolean {
 }
 
 function sheetRoll(
-  roll: PackageRoll, name: string, target: number | null, secret: boolean, valueOf: (reference: string) => number | null,
+  roll: PackageRoll, place: { part: string; at: number }, name: string, target: number | null, secret: boolean, valueOf: (reference: string) => number | null,
 ): PackageSheetRoll | null {
   const expression = rollExpression(roll, valueOf);
   if (expression === null) return null;
   return {
-    expression, name: rollPurpose(name), label: roll.label ?? null, target, purpose: packageRollName(name, target), secret, rollMode: takesRollMode(roll.dice),
+    expression, name: rollPurpose(name), label: roll.label ?? null, target, purpose: packageRollName(name, target), secret, rollMode: takesRollMode(roll.dice), ...place,
   };
 }
 
@@ -134,7 +141,7 @@ function sheetRoll(
 export function fieldRoll(field: PackageNumberField | PackageComputedField, values: PackageSheetValues): PackageSheetRoll | null {
   const roll = field.roll;
   if (roll === undefined) return null;
-  return sheetRoll(roll, roll.label ?? field.label, values.rollTarget(field.id), field.gmOnly === true, (reference) => values.placeholder(reference));
+  return sheetRoll(roll, { part: field.id, at: 0 }, roll.label ?? field.label, values.rollTarget(field.id), field.gmOnly === true, (reference) => values.placeholder(reference));
 }
 
 /**
@@ -148,7 +155,7 @@ function rowRollAt(section: PackageTableSection, roll: PackageRoll, at: number, 
   const ref = row.ref;
   if (ref === null) return null;
   const name = roll.label === undefined ? row.name : `${roll.label}: ${row.name}`;
-  return sheetRoll(roll, name, values.rollTarget(section.id, ref.row, at), section.gmOnly === true, (reference) => values.placeholder(reference, ref));
+  return sheetRoll(roll, { part: section.id, at }, name, values.rollTarget(section.id, ref.row, at), section.gmOnly === true, (reference) => values.placeholder(reference, ref));
 }
 
 /**
@@ -172,6 +179,12 @@ export function rowRolls(section: PackageTableSection, row: TableRow, values: Pa
   return packageRowRolls(section).flatMap((roll, at) => rowRollAt(section, roll, at, row, values) ?? []);
 }
 
+/** The fields a roll sets back once the table has made it (PackageSheet's `resets`), as a roll option holds them: none where it sets back none. */
+function resetsOf(sheet: PackageSheet, roll: PackageSheetRoll): { resets?: readonly PackageReset[] } {
+  const resets = sheet.resets(roll.part, roll.at);
+  return resets.length === 0 ? {} : { resets };
+}
+
 /** What the roll picker shows for a roll: its name, its dice and its target ("Climb (1d100, target: 45)"). */
 function pickerLabel(roll: PackageSheetRoll): string {
   return `${roll.name} (${roll.expression}${roll.target === null ? '' : `, target: ${numberText(roll.target)}`})`;
@@ -189,7 +202,8 @@ function pickerLabel(roll: PackageSheetRoll): string {
  * the GM alone. Where the package allows advantage a roll may take a roll
  * mode, which changes only a roll that starts with one d20 (applyRollMode),
  * unless its dice take a number of dice or a die's size from the sheet or
- * count successes.
+ * count successes. A roll that reads a number that goes back after a roll
+ * names it (`resets`), for the picker to set back once the roll is made.
  */
 export function packageCharacterRolls(definition: SystemPackage, sheet: PackageSheet, data: unknown, readerIsGm: boolean): CharacterRolls {
   const stored = ownKeys(data);
@@ -213,6 +227,7 @@ export function packageCharacterRolls(definition: SystemPackage, sheet: PackageS
         purpose: roll.purpose,
         supportsAdvantage: supportsAdvantage && roll.rollMode,
         ...(roll.secret ? { secret: true } : {}),
+        ...resetsOf(sheet, roll),
       })),
     });
   }

@@ -107,6 +107,7 @@ A package is read by a fixed set of rules, so some things a game asks for cannot
 | A formula outside a table that reads a cell of its `computed` column, and more than one roll on a field | A `computed` field that works the value out again from what the column reads, such as `trades.caulk.value + floor(grit / 10)`; for several rolls, a table whose rows each have them, with [`rowRolls`](#several-rolls-on-a-row), or a second field with a `roll` of its own |
 | A formula that reads a `select`, or adds up the rows of a `free` table or the entries of a list | A `number` field the player sets, such as the hit die a choice gives or the weight carried, or a `boolean` for each choice a formula needs |
 | A section shown only for some characters | Say in the section's title who it is for |
+| A creature's number that goes back after a roll, such as dice added for one roll | The GM changes it on the creature's stat block before the next roll (see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll)) |
 | Pictures: a cover, a badge or token art | None: a package names its badge's colour |
 
 ## Recipes
@@ -221,7 +222,7 @@ A table with a row for each action, a box for the player's rating in it and a ro
 
 With Sneak at 3, its button rolls `3d6kh1`, and the highest die showing is the result. The dice log shows every die rolled, the others struck through, so the table can see when two dice show the highest face. With Sneak at 0, the button rolls `2d6kl1`: two dice, keeping the lower (see [A pool with no dice](#a-pool-with-no-dice)). A rating's button appears once a number is written in its box, 0 included.
 
-Dice added for a single roll, such as a die for a friend's help, are typed into the dice roller by hand for now.
+Dice added for a single roll, such as a die for a friend's help, can be a `number` field the player sets before the roll, which goes back to 0 after it: see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll).
 
 ### A pool that counts successes
 

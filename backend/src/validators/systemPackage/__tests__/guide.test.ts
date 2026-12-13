@@ -113,7 +113,7 @@ describe('the package authors\' guide', () => {
         expect(parseDiceExpression(rolled)).toBe(true);
       }
       expect(text).toContain('the highest die showing is the result');
-      expect(text).toContain('typed into the dice roller by hand');
+      expect(text).toContain('can be a `number` field the player sets before the roll, which goes back to 0 after it: see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll).');
       // An empty box has no number, so the row has no button until one is written, 0 included.
       expect(text).toContain('A rating\'s button appears once a number is written in its box, 0 included.');
       expect(rollFilled(roll, () => null)).toBeNull();
