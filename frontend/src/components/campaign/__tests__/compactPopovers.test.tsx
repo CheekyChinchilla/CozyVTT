@@ -141,7 +141,9 @@ describe('the popovers off the compact layout', () => {
     for (const row of rows) {
       expect(row.className).toBe('w-full flex items-center gap-2 px-3 py-1.5 text-sm text-stone-gray hover:bg-moss-green/10 transition-colors text-left');
     }
-    expect(screen.queryByRole('dialog')).toBeNull();
+    // The popover, which is a dialog too, with no sheet's heading.
+    expect(screen.getByRole('dialog', { name: 'Roll for Goblin' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Roll for Goblin' })).toBeNull();
   });
 });
 

@@ -26,8 +26,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **The Horror d100 Skills tab is long to edit on a phone.** Each skill takes two lines there (its name, then its base, value, notes and remove buttons), so a character with a few specialties scrolls through about eight screens, under a header and tab strip that fill the first. It needs a denser phone layout: one line a skill, or categories that fold (`horror-d100/components/SkillsList.tsx`).
 
-- **The roll pickers do not take the keyboard's focus when they open (suspected).** The windows that list a character's or a creature's rolls open without moving the focus into them on a computer, so a keyboard user reaches their buttons only by pressing **Tab** from wherever the focus was. Their rolls are buttons and **Esc** closes them. Each should take the focus as it opens and give it back as it closes (`CharacterRollPicker.tsx`, `NpcRollPicker.tsx`).
-
 - **The focus ring is faint in the Shadow Realm theme.** The ring that shows which control has the keyboard's focus is drawn in the theme's brand colour, which against a character sheet's rows in that theme has a contrast of 2.3 to 2.6:1, under the 3:1 a focus mark needs. Every other theme measured 3.85:1 or better. The theme's brand colour needs lightening, checked on each of its surfaces (`themes.ts`).
 
 ### Creatures
