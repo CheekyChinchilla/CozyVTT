@@ -146,12 +146,12 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
             {/* The time stands apart at the top right, so nothing that wraps
                 beside it moves it. */}
             <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-1">
-              {/* Who keeps its width up to two thirds of the line, so it is
-                  cut only when it is that long, from its end, another's
-                  "(rolled by …)" going before the name does. Your own roll's
-                  tag is read out and not shown: the line says whose it is
-                  already. */}
-              <span className="min-w-0 max-w-[65%] shrink-0 truncate text-ink-secondary">
+              {/* Who may take the whole line, what for moving below it, so it
+                  is cut only when it is longer than that, from its end,
+                  another's "(rolled by …)" going before the name does. Your
+                  own roll's tag is read out and not shown: the line says
+                  whose it is already. */}
+              <span className="min-w-0 max-w-full shrink-0 truncate text-ink-secondary">
                 <span className="font-medium text-ink">{subject}</span>
                 {attribution && <span className={isCurrentUser ? 'sr-only' : 'opacity-70'}> {attribution}</span>}
               </span>
