@@ -587,7 +587,10 @@ export function rollDice(expression: string): RollResult {
     if (twice) {
       const d20s = [...terms].filter((entry): entry is [number, DiceTerm] => typeof entry[1] !== 'number' && entry[1].sides === 20);
       const counts = [...terms.values()].some((read) => typeof read !== 'number' && read.success !== undefined);
-      if (counts || d20s.length !== 1 || d20s[0][1].count !== 1 || d20s[0][1].modifier !== undefined) {
+      if (counts) {
+        throw new DiceParserError(`"${twice.word}" cannot follow a roll that counts successes`);
+      }
+      if (d20s.length !== 1 || d20s[0][1].count !== 1 || d20s[0][1].modifier !== undefined) {
         throw new DiceParserError(`"${twice.word}" rolls one d20 twice, so the roll before it needs exactly one d20`);
       }
       terms.set(d20s[0][0], rolledTwice(twice.keep));

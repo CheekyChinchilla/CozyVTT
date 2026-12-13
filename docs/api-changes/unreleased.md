@@ -17,6 +17,6 @@ What a program driving CozyVTT may notice in the next release. The HTTP routes a
   - "Only x2 may follow a face, to count it twice"
   - "At most 20 faces may follow ="
   - "Faces after = are listed one by one, as in "6d6=4,5,6"", for a minus and a digit straight after a list's last face, as in `6d6=4-6`. `6d6=5,6 - 1`, with spaces, takes 1 off the count.
-  - "adv" or "dis" after a roll that counts is refused with the existing ""adv" rolls one d20 twice, so the roll before it needs exactly one d20".
+  - ""adv" cannot follow a roll that counts successes", with the word as sent, for `adv` or `dis` after a roll that counts, as in `1d20 + 6d6>=5 adv`.
 - *Game systems.* In a game system's dice text a count of successes may take its number of dice from the sheet (`{rating}d6>=5`) and nothing else: a placeholder inside the count, as the number it is held against (`6d6>={t}`), a face (`6d6=2,{f}`), after `x` (`6d6=6x{n}`) or as the size of a die that is counted (`{n}d{die}>=5`), is refused with "A placeholder stands for a whole number: it has an operator or nothing on each side, or stands beside the d of a dice term." A server before this release refuses any dice text that counts.
 - *Game systems.* That reason is now also given for a placeholder reached across spaces and a sign from a count's comma or its `x`, such as `6d6=2,-{f}` or `{a} - x2`, which were given the dice roller's reason.
