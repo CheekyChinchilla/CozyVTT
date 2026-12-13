@@ -48,6 +48,7 @@ export default function CustomRollFooter({ onRoll, compact = false }: CustomRoll
         Custom Roll
       </div>
       <div className="flex gap-1.5">
+        {/* TODO(ui): the two boxes have placeholders and no labels, so a screen reader names neither once one is typed in; each needs a label (aria-label or a visible one). */}
         <input
           type="text"
           value={expression}
