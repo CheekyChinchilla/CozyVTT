@@ -3,25 +3,30 @@
  * with their labels, or the rows a player added, each cell drawn by its
  * column's type, and a roll button on each row the table's roll can roll.
  *
- * A row's roll reads the number columns of that row, and is named by the
+ * A computed column's cell is what the shared rules work out for the row
+ * (`reading.values.cell`), as text, with a dash where it comes to nothing.
+ * A row's roll reads the number and computed columns of that row, and is named by the
  * roll's label and the row, within the length the server takes (rowRoll).
  * A row a player added is found by its id, so one whose id is missing, or
  * is an earlier row's, has no roll: it would roll the other row's numbers
- * (tableRows). A table wider than the sheet scrolls inside its own box.
+ * (tableRows), and its computed columns show a dash for the same reason. A
+ * table wider than the sheet scrolls inside its own box.
  */
 
 import React, { type ReactNode } from 'react';
 import type { PackageColumn, PackageTableSection } from '@/utils/rules/packageDefinition';
-import { numberText, optionLabel, storedNumber, storedText, tableRows, type SheetReading, type TableRow } from '../sheetValues';
+import type { PackageSheetValues } from '@/utils/rules/packageSheet';
+import { formulaText, numberText, optionLabel, storedNumber, storedText, tableRows, type SheetReading, type TableRow } from '../sheetValues';
 import { rowRoll } from '../rolls';
 import { RollButton } from '../RollButton';
 import { Ticked } from '../Ticked';
 import { SectionFrame } from './SectionFrame';
 import { PACKAGE_TABLE, PACKAGE_TABLE_LABEL } from './tableClasses';
 
-function cell(column: PackageColumn, row: TableRow): ReactNode {
+function cell(column: PackageColumn, row: TableRow, values: PackageSheetValues): ReactNode {
   const value = row.cells.get(column.id);
   switch (column.type) {
+    case 'computed': return <span className={PACKAGE_TABLE_LABEL}>{formulaText(row.ref === null ? null : values.cell(row.ref.table, row.ref.row, column.id))}</span>;
     case 'number': return numberText(storedNumber(value));
     case 'boolean': return <Ticked ticked={value === true} />;
     case 'select': return optionLabel(column.options, value);
@@ -61,7 +66,7 @@ export const TableSection: React.FC<{ section: PackageTableSection; reading: She
                   {section.columns.map((column) => (column.type === 'label' ? (
                     <th key={column.id} scope="row" className="px-3 py-2 text-left font-medium text-ink"><span className={PACKAGE_TABLE_LABEL}>{storedText(row.labels.get(column.id))}</span></th>
                   ) : (
-                    <td key={column.id} className="px-3 py-2 text-ink">{cell(column, row)}</td>
+                    <td key={column.id} className="px-3 py-2 text-ink">{cell(column, row, reading.values)}</td>
                   )))}
                   {rolls && <td className="px-1 py-1 text-right">{rollFor(row)}</td>}
                 </tr>

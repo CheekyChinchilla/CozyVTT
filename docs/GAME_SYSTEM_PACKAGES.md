@@ -433,6 +433,8 @@ Each fixed row is an object with an `id` and `labels`: an object with one text f
 
 In the example's Trades table, this column gives the row Caulk, with a Value of 30, Practised ticked and a Grit of 41, a Total of 34.
 
+The sheet, its editor, a creature's stat block and the creature editors show what the column comes to in each row as text, and a dash where a value it reads is empty. Nobody can type into it: in an editor it follows what is typed in the boxes it reads, before anything is saved.
+
 Its formula reads, for the row it is worked out for:
 
 | Written | What it reads |

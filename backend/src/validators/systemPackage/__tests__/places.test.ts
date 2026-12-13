@@ -3,7 +3,7 @@
  * a person reads: each section and part named by its title and id.
  */
 
-import { bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { bytesOf, exampleCopy, push, put } from '../__fixtures__/refused/cases';
 import { readSystemPackage } from '../read';
 import { placedIssues } from '../places';
 
@@ -28,6 +28,19 @@ describe('the place of an issue', () => {
       { path: 'sheet.sections.1.fields.0.default', place: 'Makings (makings) \u203a Grit (grit) \u203a default', reason: 'This must be a whole number, since integer is not false.' },
       { path: 'sheet.sections.4.columns.1.max', place: 'Trades (trades) \u203a Value (value) \u203a max', reason: 'This must be a whole number, since integer is not false.' },
       { path: 'creatures.sections.1.columns.1.min', place: 'creatures \u203a Knacks (knacks) \u203a Value (value) \u203a min', reason: 'This must be a whole number, since integer is not false.' },
+    ]);
+  });
+
+  it('names a worked-out column by its label and id, on the sheet and on a creature', () => {
+    const pkg = exampleCopy();
+    push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'reach + 1' });
+    expect(placed(bytesOf(pkg)).map(({ path, place }) => [path, place])).toEqual([
+      ['sheet.sections.5.columns.3.formula', 'Tools (tools) \u203a Reach (reach) \u203a formula'],
+    ]);
+    const creature = exampleCopy();
+    push(creature, 'creatures.sections.1.columns', { id: 'best', label: 'Best', type: 'computed', formula: 'best + 1' });
+    expect(placed(bytesOf(creature)).map(({ path, place }) => [path, place])).toEqual([
+      ['creatures.sections.1.columns.2.formula', 'creatures \u203a Knacks (knacks) \u203a Best (best) \u203a formula'],
     ]);
   });
 

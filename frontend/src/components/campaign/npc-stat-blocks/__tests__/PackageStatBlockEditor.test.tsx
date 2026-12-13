@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { NpcStatBlock } from '@/types';
@@ -379,5 +379,34 @@ describe('a new stat block', () => {
     const blank = { ac: 10, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } };
     holdListedSystems([exampleRow()]);
     for (const system of ['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100', null, EXAMPLE_ID]) expect(blankStatBlock(system)).toEqual(blank);
+  });
+});
+
+describe('a creature\'s table with a worked-out column', () => {
+  /** The example with a Best worked out in each row of its creatures' Knacks. */
+  function workedCreature(): SystemPackage {
+    const definition = examplePackage();
+    const knacks = definition.creatures?.sections.find((each) => each.id === 'knacks');
+    if (knacks?.type !== 'table') throw new Error('No knacks');
+    knacks.columns.push({ id: 'best', label: 'Best', type: 'computed', formula: 'value + floor(grit / 10)' });
+    return definition;
+  }
+
+  it('shows it read-only, follows what the GM types, and writes nothing for it', () => {
+    holdExample(workedCreature());
+    const written: NpcStatBlock[] = [];
+    function Host() {
+      const [block, setBlock] = useState(storedBlock());
+      return <StatBlockEditor statBlock={block} onChange={(next) => { written.push(next); setBlock(next); }} gameSystem={EXAMPLE_ID} />;
+    }
+    render(<Host />, { wrapper: Providers });
+    const knacks = screen.getByRole('region', { name: 'Knacks' });
+    expect(within(knacks).getByRole('cell', { name: 'Knacks 1, Best: 76' }).querySelector('input, [tabindex]')).toBeNull();
+    fireEvent.change(within(knacks).getByRole('spinbutton', { name: 'Knacks 1, Value' }), { target: { value: '80' } });
+    expect(within(knacks).getByRole('cell', { name: 'Knacks 1, Best: 86' })).toBeTruthy();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Grit' }), { target: { value: '90' } });
+    expect(within(knacks).getByRole('cell', { name: 'Knacks 1, Best: 89' })).toBeTruthy();
+    expect(within(knacks).getByRole('cell', { name: 'Knacks 2, Best: 44' })).toBeTruthy();
+    expect(JSON.stringify(written.map((block) => block.values))).not.toContain('best');
   });
 });

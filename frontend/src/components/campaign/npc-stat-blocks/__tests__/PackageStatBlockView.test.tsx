@@ -26,6 +26,8 @@ import StatBlockViewer from '../StatBlockViewer';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import type { NpcStatBlock } from '@/types';
+import type { SystemPackage } from '@/utils/rules/packageDefinition';
+import { buildNpcRolls } from '@/utils/npcRolls';
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'gm', platformRole: 'USER' }, authenticated: true }) }));
 
@@ -234,5 +236,37 @@ describe('a stat block labelled with another system', () => {
     const { container: unlabelled } = render(<StatBlockViewer statBlock={{ ...fifth, gameSystem: undefined }} tokenName="Reed Lurker" gameSystem="HORROR_D100" />);
     const { container: horror } = render(<StatBlockViewer statBlock={{ ...fifth, gameSystem: 'HORROR_D100' }} tokenName="Reed Lurker" gameSystem="HORROR_D100" />);
     expect(unlabelled.innerHTML).toBe(horror.innerHTML);
+  });
+});
+
+describe('a creature\'s table with a worked-out column', () => {
+  /** The example with a Best worked out in each row of its creatures' Knacks, which the row's roll adds. */
+  function holdWorked(): void {
+    const definition: SystemPackage = examplePackage();
+    const knacks = definition.creatures?.sections.find((each) => each.id === 'knacks');
+    if (knacks?.type !== 'table') throw new Error('No knacks');
+    knacks.columns.push({ id: 'best', label: 'Best', type: 'computed', formula: 'value + floor(grit / 10)' });
+    knacks.rowRoll = { dice: '1d20 + {best}' };
+    holdListedSystems([exampleRow()]);
+    expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
+  }
+
+  it('shows each row\'s value, a dash where the row gives none, and rolls the row with it', () => {
+    holdWorked();
+    const onRoll = vi.fn();
+    const values = { ...FILLED, knacks: [{ id: 'a', knack_name: 'Climb', value: 70 }, { id: 'b', knack_name: 'Swim' }] };
+    render(<StatBlockViewer statBlock={crab(values)} tokenName="Dock Crab" gameSystem={EXAMPLE_ID} onRoll={onRoll} />);
+    const knacks = screen.getByRole('region', { name: 'Knacks' });
+    const best = [...knacks.querySelectorAll('tbody tr')].map((row) => row.children[2]?.textContent);
+    expect(best).toEqual(['76', '—']);
+    fireEvent.click(screen.getByRole('button', { name: 'Roll Climb' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d20 + 76', 'Climb');
+    expect(screen.queryByRole('button', { name: 'Roll Swim' })).toBeNull();
+  });
+
+  it('lists the row\'s roll with it in the creature\'s roll list', () => {
+    holdWorked();
+    const rolls = buildNpcRolls(crab(FILLED), EXAMPLE_ID);
+    expect(rolls.groups?.find((group) => group.title === 'Knacks')?.rolls.map((roll) => [roll.label, roll.expression])).toEqual([['Climb (1d20 + 76)', '1d20 + 76']]);
   });
 });

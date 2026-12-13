@@ -745,7 +745,7 @@ A game system your administrator installed may describe its own creatures. In a 
 
 | What you see | What it does |
 |---|---|
-| The game system's sections | Its boxes, tables and worked-out values, in its order and under its names. A worked-out value follows what you type and can't be typed over. A table you add rows to holds up to 50 rows |
+| The game system's sections | Its boxes, tables and worked-out values, in its order and under its names. A worked-out value follows what you type and can't be typed over, and so does a table's worked-out column, in each row; it shows **—** while a value it needs is empty. A table you add rows to holds up to 50 rows |
 | Hit points, under the game system's name for them | Worked out and shown, not typed, when the game system works them out or fixes them; they change as you type the numbers they come from, and show **—** while those numbers give none. Otherwise you type them. Tokens placed from the creature start with them, or with 10 when there are none |
 | The lists the game system uses, under its titles (such as its attacks) | A name and a description each, up to 50 entries a list, as a trait or an action is |
 | **Notes** | Up to 5,000 characters |
