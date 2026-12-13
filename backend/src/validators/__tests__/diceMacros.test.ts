@@ -204,8 +204,8 @@ describe('what the person typing is told', () => {
     expect(messageFor(expression)).toBe(message);
   });
 
-  it('rewrites a comparison sign the roller does not read like any other unreadable dice', () => {
-    expect(messageFor('6d6≥5')).toBe('CozyVTT could not read "6d6≥5" as dice. Expressions look like 1d20+5, 2d6+3 or 4d6kh3.');
+  it.each(['6d6≥5', '6d6≤2', '6d6＝6'])('passes on how to write %j, one sentence and no other', (expression) => {
+    expect(messageFor(expression)).toBe('Write >= or <= with two characters, as in "6d6>=5"');
   });
 });
 
