@@ -3,10 +3,11 @@
  * file has the format's shape (schema.ts): ids used once, the name field a
  * text field, hit points a resource, every placeholder in a roll naming a
  * number the sheet has and standing where a number may, every roll one the
- * dice roller takes, and nothing every player sees reading what is for the
- * GM only. A package's creatures
- * are held to the same, as a sheet of their own: their ids, bounds, tables
- * and rolls name only their own parts and the package's lookups.
+ * dice roller takes, a roll's zeroPool only where its dice can come to none,
+ * and nothing every player sees reading what is for the GM only. A
+ * package's creatures are held to the same, as a sheet of their own: their
+ * ids, bounds, tables and rolls name only their own parts and the
+ * package's lookups.
  *
  * Formulas are not read here. What a formula names, and whether formulas
  * read each other in a circle, is the next stage's to check (formulas.ts).
@@ -19,7 +20,7 @@ import {
   PACKAGE_MAX_FORMULAS,
   PACKAGE_MAX_OPTIONS_TOTAL,
 } from '../game-systems/sheetLimits';
-import { parseDiceExpression } from '../../utils/dice-parser';
+import { parseDiceExpression, rollDice } from '../../utils/dice-parser';
 import { conditionKey } from '../../utils/rules/conditionNames';
 import { packageIdProblem, type PackageColumn, type PackageOption, type PackageTableSection, type SystemPackage } from './schema';
 import { dicePlaceholderUses, dicePlaceholders, diceWithUses, packageResourceReads } from '../../utils/rules/packageSheet';
@@ -344,6 +345,29 @@ const DICE_REASONS = {
   notRolled: 'The dice roller does not take this roll with each number of dice at 0 or at 1, each die size at 1 and every other placeholder at 0.',
 } as const;
 
+/** What a roll's zeroPool is refused for: where it is written, and what it holds. */
+const ZERO_POOL_REASONS = {
+  belongs: 'zeroPool belongs to a roll whose every dice term takes its number of dice from the sheet, as {rating}d6 does.',
+  besideD: 'A zeroPool cannot have a placeholder beside a d.',
+} as const;
+
+/**
+ * Whether a roll of `dice` may have a zeroPool: the dice take a number of
+ * dice from the sheet, and with every one at 0 the dice roller rolls no
+ * die, so no dice term has a number of dice of its own. True where `dice`
+ * is refused for how it is written, which is said at the dice.
+ */
+function zeroPoolBelongs(dice: string): boolean {
+  const uses = dicePlaceholderUses(dice);
+  if (uses === null) return true;
+  if (!uses.some(({ use }) => use === 'count')) return false;
+  try {
+    return rollDice(diceWithUses(dice, (use) => (use === 'size' ? '1' : '0'))).rolls.every((term) => (term.results ?? []).length === 0);
+  } catch {
+    return true;
+  }
+}
+
 /** Whether the dice roller takes `expression`. */
 function rolls(expression: string): boolean {
   try {
@@ -360,12 +384,19 @@ function rolls(expression: string): boolean {
  * reads it), and the dice roller takes the text with each number of dice
  * at 1 and again at 0, each die size at 1 and every other placeholder at 0.
  * The second asking refuses a roll such as `1d20 / {n}d6`, which divides by
- * zero when the pool is empty. Whether a formula reads what is for the GM
- * only, and whether a placeholder names a computed field that can come to
- * text, is the next stage's to check (formulas.ts).
+ * zero when the pool is empty. A roll's zeroPool is held to all of that,
+ * and is written only beside dice whose every term takes its number of
+ * dice from the sheet, with no placeholder of its own beside a d. Whether a
+ * formula reads what is for the GM only, and whether a placeholder names a
+ * computed field that can come to text, is the next stage's to check
+ * (formulas.ts).
  */
 function checkDice(dice: readonly PackageDice[], byId: Map<string, PackagePart['part']>, issues: Issues): void {
-  for (const { path, source, table, gmOnly } of dice) {
+  for (const { path, source, table, gmOnly, zeroPoolOf } of dice) {
+    if (zeroPoolOf !== null && !zeroPoolBelongs(zeroPoolOf)) {
+      issues.add(path, ZERO_POOL_REASONS.belongs);
+      continue;
+    }
     const placeholders = dicePlaceholders(source);
     if (placeholders.some((placeholder) => !PLACEHOLDER_SHAPE.test(placeholder))) {
       issues.add(path, 'A placeholder is an id in braces, such as {grit}, or a part of a resource, such as {stamina.current}.');
@@ -387,6 +418,11 @@ function checkDice(dice: readonly PackageDice[], byId: Map<string, PackagePart['
     const uses = dicePlaceholderUses(source);
     if (uses === null) {
       issues.add(path, DICE_REASONS.placed);
+      continue;
+    }
+    // Its dice are written out: a zeroPool is what is rolled when the sheet gives none.
+    if (zeroPoolOf !== null && uses.some(({ use }) => use !== 'number')) {
+      issues.add(path, ZERO_POOL_REASONS.besideD);
       continue;
     }
     // Looked for with the placeholders out, so a field named adv or dis can be read.

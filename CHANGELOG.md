@@ -16,6 +16,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **A package's roll can take its number of dice, or the size of its die, from the sheet.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) A placeholder may stand beside the `d` of a roll, as in `{rating}d6kh1`, so a pool sized by a rating rolls from its button. See [Rolls](docs/GAME_SYSTEM_PACKAGES.md#rolls).
 
+- **A package's roll can say what to roll when its pool has no dice.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) An author gives a second roll, such as two dice keeping the lower, and it is rolled when the sheet's numbers leave the first with none. See [A pool with no dice](docs/GAME_SYSTEM_PACKAGES.md#a-pool-with-no-dice).
+
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).

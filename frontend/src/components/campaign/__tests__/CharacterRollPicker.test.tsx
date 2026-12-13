@@ -271,6 +271,20 @@ describe('the rolls of a character of an installed game system', () => {
     expect(onRoll).toHaveBeenLastCalledWith('1d20 + 3', 'Pool', 'Tamsin');
   });
 
+  it('lists a pool\'s zeroPool where the sheet leaves it no dice, and rolls it under the roll\'s own name', () => {
+    const definition = examplePackage();
+    definition.dice = { ...definition.dice, advantage: true };
+    const makings = definition.sheet.sections.find((each) => each.id === 'makings');
+    if (makings?.type === 'group') makings.fields.push({ id: 'pool', label: 'Pool', type: 'number', min: 0, max: 10, roll: { dice: '{pool}d6kh1', zeroPool: '2d6kl1' } });
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    const onRoll = openFor({ ...tamsin, data: { ...(tamsin.data as object), pool: 0 } as unknown as CharacterData });
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pool (2d6kl1)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('2d6kl1', 'Pool', 'Tamsin');
+  });
+
   it('leaves a d100 roll as written in a mode', () => {
     holdRollingTwice(true);
     const onRoll = openFor(tamsin);

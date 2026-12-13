@@ -33,9 +33,14 @@ export interface PackageOption {
   label: string;
 }
 
-/** A roll button: the dice, a formula for the number the roll is held against, and what the roll is called. */
+/**
+ * A roll button: the dice; what is rolled in their place when every number
+ * of dice they take from the sheet comes to 0 or less; a formula for the
+ * number the roll is held against; and what the roll is called.
+ */
 export interface PackageRoll {
   dice: string;
+  zeroPool?: string;
   target?: string;
   label?: string;
 }

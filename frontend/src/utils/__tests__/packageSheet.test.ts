@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, diceFilled, dicePlaceholderUses,
   dicePlaceholders, diceWithUses, diceWithValues, packageHitPoints, packageNumberBounds, packageNumberFits, packageResourcePartBounds, packageResourceReads,
-  packageResourceStores,
+  packageResourceStores, rollFilled,
 } from '../rules/packageSheet';
 import type { DicePlaceholderUse, PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
 import type { PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
@@ -1356,6 +1356,54 @@ describe('a roll\'s dice filled from the sheet', () => {
   it('come to nothing where a placeholder stands where none may', () => {
     expect(filled('2{r}d6', { r: 3 })).toBeNull();
     expect(filled('1d6 + {r}{r}', { r: 3 })).toBeNull();
+  });
+});
+
+describe('a roll\'s dice, or its zeroPool, filled from the sheet', () => {
+  const filled = (roll: { dice: string; zeroPool?: string }, numbers: Record<string, number | null>) =>
+    rollFilled(roll, (name) => (Object.prototype.hasOwnProperty.call(numbers, name) ? numbers[name] : null));
+  const pool = { dice: '{r}d6kh1', zeroPool: '2d6kl1' };
+
+  it('roll the zeroPool where the number of dice comes to 0 or below, and the dice otherwise', () => {
+    expect(filled(pool, { r: 0 })).toBe('2d6kl1');
+    expect(filled(pool, { r: -1 })).toBe('2d6kl1');
+    expect(filled(pool, { r: 1 })).toBe('1d6kh1');
+  });
+
+  it('roll the zeroPool only where every number of dice comes to 0 or below', () => {
+    const two = { dice: '{a}d6 + {b}d6', zeroPool: '2d6kl1' };
+    expect(filled(two, { a: 0, b: 0 })).toBe('2d6kl1');
+    expect(filled(two, { a: 0, b: 2 })).toBe('0d6 + 2d6');
+    expect(filled(two, { a: 3, b: -1 })).toBe('3d6 + 0d6');
+  });
+
+  it('fill the zeroPool\'s own placeholders, and come to nothing where one has no number', () => {
+    const added = { dice: '{r}d6kh1', zeroPool: '2d6kl1 + {edge}' };
+    expect(filled(added, { r: 0, edge: -1 })).toBe('2d6kl1 - 1');
+    expect(filled(added, { r: 0 })).toBeNull();
+    // The dice are rolled, so the zeroPool's numbers are not needed.
+    expect(filled(added, { r: 2 })).toBe('2d6kh1');
+  });
+
+  it('come to nothing where a number of dice has no number, or a placeholder of the dice stands where none may', () => {
+    expect(filled(pool, {})).toBeNull();
+    expect(filled(pool, { r: null })).toBeNull();
+    expect(filled({ dice: '2{r}d6', zeroPool: '2d6kl1' }, { r: 0 })).toBeNull();
+  });
+
+  it('fill the dice as they are where the roll has no zeroPool', () => {
+    expect(filled({ dice: '{r}d6kh1' }, { r: 0 })).toBe('0d6kh1');
+    expect(filled({ dice: '1d20 + {grit}' }, { grit: 4 })).toBe('1d20 + 4');
+  });
+
+  it('never roll the zeroPool of dice with no number of dice from the sheet', () => {
+    expect(filled({ dice: '1d20 + {grit}', zeroPool: '2d6kl1' }, { grit: 0 })).toBe('1d20 + 0');
+    expect(filled({ dice: '1d{die}', zeroPool: '2d6kl1' }, { die: 6 })).toBe('1d6');
+  });
+
+  it('give a zeroPool the roller takes', () => {
+    expect(rollDice(filled(pool, { r: 0 }) ?? '').rolls[0]).toMatchObject({ type: 'dice', count: 2, sides: 6 });
+    expect(rollDice(filled(pool, { r: 0 }) ?? '').rolls[0].kept).toHaveLength(1);
   });
 });
 

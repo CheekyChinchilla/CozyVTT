@@ -172,6 +172,25 @@ describe('an update that changes nothing a sheet stores', () => {
     expect(altered(before, after, {})).toBe(false);
   });
 
+  it('a zeroPool added or changed, and a roll\'s dice made a pool, keep every stored sheet and creature as it is', () => {
+    const pools = (zeroPool?: string) => (pkg: Json) => {
+      part(pkg, 'haul').roll = { dice: '{haul}d6kh1', ...(zeroPool === undefined ? {} : { zeroPool }) };
+      part(pkg, 'tools').rowRoll = { dice: '{edge}d6kh1', ...(zeroPool === undefined ? {} : { zeroPool: `${zeroPool} + {edge}` }) };
+      const creatureFields = (((pkg.creatures as Json).sections as Json[])[0].fields as Json[]);
+      creatureFields[0].roll = { dice: '{grit}d6kh1', ...(zeroPool === undefined ? {} : { zeroPool }) };
+    };
+    const steps = [before, packageWith(pools()), packageWith(pools('2d6kl1')), packageWith(pools('3d6kl1'))];
+    for (let at = 1; at < steps.length; at++) {
+      const report = packageChanges(steps[at - 1], steps[at]);
+      expect(report).toEqual({ added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } });
+      expect(changesStoredSheets(report)).toBe(false);
+      expect(changesStoredCreatures(report)).toBe(false);
+      expect(altered(steps[at - 1], steps[at], filled)).toBe(false);
+      expect(altered(steps[at - 1], steps[at], {})).toBe(false);
+    }
+    expect(packageChanges(steps[3], before).changed).toEqual([]);
+  });
+
   it('a list that gains its ticks keeps every entry', () => {
     const plain = packageWith((pkg) => { delete part(pkg, 'cargo').checkable; });
     const report = packageChanges(plain, before);

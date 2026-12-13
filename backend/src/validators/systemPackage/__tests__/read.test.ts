@@ -371,6 +371,57 @@ describe('readSystemPackage', () => {
     accepts('creatures.initiative.expression', '1d{knack_tens}');
   });
 
+  it('accepts a zeroPool beside dice that take every number of dice from the sheet, wherever a roll is', () => {
+    const accepts = (dotted: string, roll: JsonValue) => {
+      const pkg = exampleCopy();
+      put(pkg, dotted, roll);
+      const read = readSystemPackage(bytesOf(pkg));
+      expect([dotted, roll, read.ok ? [] : read.issues]).toEqual([dotted, roll, []]);
+    };
+    const field = 'sheet.sections.1.fields.5.roll';
+    for (const [dice, zeroPool] of [
+      ['{grit}d6kh1', '2d6kl1'], ['{grit}d6kh1', '2d6kl1 + {haul}'], ['{grit}d6 + {knack}d6', '2d6kl1'], ['{grit}d{haul}', '1d6'],
+      ['{grit}d6 + 3', '1d6 - {stamina.current}'], ['6 - {grit}d6kh1', '0d6'], ['{grit}d%', '2d%kl1'], ['{grit}d6kh1', '0'],
+    ]) {
+      accepts(field, { dice, zeroPool });
+    }
+    accepts(field, { dice: '{grit}d6kh1', zeroPool: '2d6kl1', target: 'grit', label: 'Pool' });
+    accepts('sheet.sections.5.rowRoll', { dice: '{edge}d6kh1', zeroPool: '2d6kl1 + {edge}' });
+    accepts('creatures.sections.0.fields.0.roll', { dice: '{grit}d6kh1', zeroPool: '2d6kl1' });
+    accepts('creatures.sections.1.rowRoll', { dice: '{value}d10', zeroPool: '2d10kl1 + {value}' });
+  });
+
+  it('accepts a zeroPool of a roll for the GM that reads what is the GM\'s', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, 'sheet.sections.1.fields.5.roll', { dice: '{luck}d6kh1', zeroPool: '2d6kl1 + {luck}' });
+    expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+  });
+
+  it('keeps a roll\'s zeroPool as the file wrote it', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.1.fields.5.roll', { dice: '{grit}d6kh1', zeroPool: '2d6kl1' });
+    const read = accepted(bytesOf(pkg));
+    const makings = read.definition.sheet.sections[1];
+    expect(makings.type === 'group' ? makings.fields[5] : null).toMatchObject({ roll: { dice: '{grit}d6kh1', zeroPool: '2d6kl1' } });
+  });
+
+  it('checks a zeroPool of 200 characters made of placeholders without delay', () => {
+    const texts = ['{grit}'.repeat(33), `${'{grit}+'.repeat(28)}1d6`, '{grit}d'.repeat(28), `{${'a'.repeat(198)}}`, '{'.repeat(200), '{a'.repeat(100)];
+    const started = Date.now();
+    const answers = texts.map((zeroPool) => {
+      expect(zeroPool.length).toBeLessThanOrEqual(PACKAGE_DICE_MAX);
+      const pkg = exampleCopy();
+      put(pkg, 'sheet.sections.1.fields.5.roll', { dice: '{grit}d6kh1', zeroPool });
+      const result = readSystemPackage(bytesOf(pkg));
+      expectWellFormed(result);
+      return result.ok;
+    });
+    expect(Date.now() - started).toBeLessThan(timeBudget(1000));
+    expect(answers).toEqual([false, true, false, false, false, false]);
+  });
+
   it('accepts a roll for the GM that takes its dice from what is the GM\'s', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
@@ -759,5 +810,14 @@ describe('packageDiceStrings', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.1.fields.5.roll.dice', '{haul} + {grit} + {haul} + {strain.current}');
     expect(packageDiceStrings(accepted(bytesOf(pkg)).definition)[4].placeholders).toEqual(['haul', 'grit', 'strain.current']);
+  });
+
+  it('lists a roll\'s zeroPool straight after its dice', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.1.fields.5.roll', { dice: '{grit}d6kh1', zeroPool: '2d6kl1 + {haul}' });
+    expect(packageDiceStrings(accepted(bytesOf(pkg)).definition).slice(4, 6)).toEqual([
+      { path: 'sheet.sections.1.fields.5.roll.dice', source: '{grit}d6kh1', placeholders: ['grit'] },
+      { path: 'sheet.sections.1.fields.5.roll.zeroPool', source: '2d6kl1 + {haul}', placeholders: ['haul'] },
+    ]);
   });
 });

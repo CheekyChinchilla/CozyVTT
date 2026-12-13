@@ -12,7 +12,7 @@ import { TOKEN_LIMITS } from '../../tokenLimits';
 import { STAT_BLOCK_LIMITS } from '../../statBlockLimits';
 import { FORMULA_LIMITS, FORMULA_WORDS, parseFormula, type FormulaValue } from '../../../utils/formula';
 import { checkFormulas } from '../formulas';
-import { diceFilled, dicePlaceholderUses } from '../../../utils/rules/packageSheet';
+import { diceFilled, dicePlaceholderUses, rollFilled } from '../../../utils/rules/packageSheet';
 import { sheetSchemaOf } from '../../../game-systems/packageSchema';
 import { packageEntry } from '../../../game-systems/packageEntry';
 import { bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
@@ -180,6 +180,113 @@ describe('the package authors\' guide', () => {
     });
   });
 
+  describe('on a pool with no dice', () => {
+    const heading = '### A pool with no dice';
+    const BELONGS = 'zeroPool belongs to a roll whose every dice term takes its number of dice from the sheet, as {rating}d6 does.';
+    const BESIDE_D = 'A zeroPool cannot have a placeholder beside a d.';
+
+    /** The guide's first package with a group of the numbers the section's examples read, and `fields` after them. */
+    const withPools = (fields: JsonValue[], initiative?: JsonValue): Buffer => {
+      const printed = /```json\n([\s\S]*?)\n```/.exec(section('## A first look'));
+      if (!printed) throw new Error('the guide prints no first package');
+      const pkg = JSON.parse(printed[1]) as { sheet: { sections: JsonValue[] }; table?: JsonValue };
+      const numbers = ['rating', 'grit', 'edge', 'helpers'].map((id) => ({ id, label: id, type: 'number', min: -5, max: 10 }));
+      pkg.sheet.sections.push({ id: 'pools', type: 'group', title: 'Pools', fields: [...numbers, ...fields] });
+      if (initiative !== undefined) pkg.table = { initiative };
+      return Buffer.from(JSON.stringify(pkg), 'utf8');
+    };
+    const reasonsFor = (roll: JsonValue) => {
+      const read = readSystemPackage(withPools([{ id: 'pool', label: 'Pool', type: 'number', roll }]));
+      return read.ok ? [] : read.issues.map((issue) => issue.reason);
+    };
+    const example = (): { roll: { dice: string; zeroPool?: string } } => {
+      const printed = /```json\n([\s\S]*?)\n```/.exec(section(heading));
+      if (!printed) throw new Error('the guide prints no zeroPool');
+      return JSON.parse(printed[1]) as { roll: { dice: string; zeroPool?: string } };
+    };
+    /** The rows of the section's table whose heading row starts with `first`. */
+    const rowsOf = (first: string): string[][] => {
+      const text = section(heading);
+      const start = text.indexOf(`| ${first} |`);
+      if (start === -1) throw new Error(`the guide has no table headed ${first}`);
+      // The rows under the heading row and its rule.
+      return text.slice(start).split('\n\n')[0].split('\n').slice(2).map((line) => line.slice(2, -2).split(' | '));
+    };
+
+    it('marks the key with the version that reads it, and quotes what an older server says', () => {
+      expect(section(heading)).toMatch(/^\n\*\(CozyVTT 1\.9\.0 and later\)\*/);
+      expect(section(heading)).toContain('at **Preview**, with this reason: "The format has no key of this name."');
+    });
+
+    it('prints a field the reader accepts', () => {
+      const field = example() as unknown as JsonValue;
+      expect(readSystemPackage(withPools([field]))).toMatchObject({ ok: true });
+      expect(example().roll).toEqual({ dice: '{tinker}d6kh1', zeroPool: '2d6kl1' });
+    });
+
+    it('rolls what its first table says for each number on the sheet', () => {
+      const table = rowsOf('`tinker` on the sheet');
+      expect(table.map((cells) => cells[0])).toEqual(['2', '0, or below 0']);
+      const { roll } = example();
+      for (const [values, rolled] of [[[2], table[0][1]], [[0, -1], table[1][1]]] as const) {
+        for (const value of values) expect([value, rollFilled(roll, () => value)]).toEqual([value, rolled.slice(1, -1)]);
+      }
+    });
+
+    it('rolls it only when every pool is empty, as it says', () => {
+      const sentence = /as `([^`]+)` does, it is rolled only when both are empty; with `(\w+)` at (\d+) and `(\w+)` at (\d+) the roll is `([^`]+)`\./.exec(section(heading));
+      if (!sentence) throw new Error('the guide does not say when two pools roll the zeroPool');
+      const [, dice, first, firstValue, second, secondValue, rolled] = sentence;
+      const roll = { dice, zeroPool: '2d6kl1' };
+      const valueOf = (values: Record<string, number>) => (placeholder: string) => values[placeholder] ?? null;
+      expect(rollFilled(roll, valueOf({ [first]: Number(firstValue), [second]: Number(secondValue) }))).toBe(rolled);
+      expect(rollFilled(roll, valueOf({ [first]: 0, [second]: 0 }))).toBe('2d6kl1');
+      expect(section(heading)).toContain('The `zeroPool` is rolled when every number of dice in `dice` comes to 0 or less.');
+    });
+
+    it('holds each row of its second table', () => {
+      const table = new Map(rowsOf('A `zeroPool`').map((cells) => [cells[0], cells[1]] as const));
+      expect([...table.keys()]).toEqual(['Belongs to', 'May hold', 'May not hold', 'Is checked as']);
+
+      const belongs = table.get('Belongs to') ?? '';
+      const [may, ...mayNot] = [...belongs.matchAll(/`([^`]*\{[^`]*)`/g)].map((match) => match[1]);
+      expect([may, mayNot]).toEqual(['{rating}d6kh1', ['1d20 + {grit}', '2d6 + {rating}d6']]);
+      expect(reasonsFor({ dice: may, zeroPool: '2d6kl1' })).toEqual([]);
+      for (const dice of mayNot) expect([dice, reasonsFor({ dice, zeroPool: '2d6kl1' })]).toEqual([dice, [BELONGS]]);
+      expect(belongs).toContain('Initiative has none');
+      const initiative = readSystemPackage(withPools([], { kind: 'roll', expression: '{rating}d6', zeroPool: '2d6kl1' }));
+      expect(initiative).toMatchObject({ ok: false, issues: [{ path: 'table.initiative.zeroPool', reason: 'The format has no key of this name.' }] });
+
+      const holds = table.get('May hold') ?? '';
+      expect(holds).toContain(`up to ${limits.PACKAGE_DICE_MAX} characters`);
+      const added = /as in `([^`]+)`/.exec(holds)?.[1] ?? '';
+      expect(dicePlaceholderUses(added)?.map((each) => each.use)).toEqual(['number']);
+      expect(reasonsFor({ dice: '{rating}d6kh1', zeroPool: added })).toEqual([]);
+      expect(reasonsFor({ dice: '{rating}d6kh1', zeroPool: `2d6${'+1'.repeat(Math.floor((limits.PACKAGE_DICE_MAX - 3) / 2))}` })).toEqual([]);
+
+      expect(table.get('May not hold')).toBe('A placeholder beside a `d`: its dice are written out');
+      for (const zeroPool of ['{grit}d6', '1d{edge}']) expect([zeroPool, reasonsFor({ dice: '{rating}d6kh1', zeroPool })]).toEqual([zeroPool, [BESIDE_D]]);
+
+      expect(table.get('Is checked as')).toBe('`dice` is: each placeholder names a number the sheet has, nothing for the GM alone unless the roll is, and a roll the dice roller takes with every placeholder at 0');
+      expect(reasonsFor({ dice: '{rating}d6kh1', zeroPool: '2d6kl1 + {pluckiness}' })).toEqual(['{pluckiness} names no number or computed field and no part of a resource.']);
+      expect(reasonsFor({ dice: '{rating}d6kh1', zeroPool: '2d6kl1 / {grit}' })).toEqual([
+        'The dice roller does not take this roll with each number of dice at 0 or at 1, each die size at 1 and every other placeholder at 0.',
+      ]);
+      const secret = readSystemPackage(withPools([
+        { id: 'luck', label: 'Luck', type: 'number', gmOnly: true },
+        { id: 'pool', label: 'Pool', type: 'number', roll: { dice: '{rating}d6kh1', zeroPool: '2d6kl1 + {luck}' } },
+      ]));
+      expect(secret.ok ? [] : secret.issues.map((issue) => issue.reason)).toEqual(['{luck} reads a part that is for the GM only, in a roll that is not.']);
+    });
+
+    it('says a roll with no zeroPool rolls no dice at 0, and shows 0', () => {
+      expect(section(heading)).toContain('A roll with no `zeroPool` rolls no dice when its pool is empty, and shows 0.');
+      const rolled = rollFilled({ dice: '{rating}d6kh1' }, () => 0);
+      expect(rolled).toBe('0d6kh1');
+      expect(rollDice(rolled ?? '').total).toBe(0);
+    });
+  });
+
   it('says a key written twice in one object is refused, an escape read as the key it spells, as they are', () => {
     const row = /^\| No object writes the same key twice \| `(.+?)` in one object\. .+ `"(.+?)"` beside `"label"` is the same key twice \|$/m.exec(section('## The file'));
     if (!row) throw new Error('the guide has no rule for a key written twice');
@@ -219,7 +326,7 @@ describe('the package authors\' guide', () => {
       'Fixed rows of one table': n(limits.PACKAGE_MAX_FIXED_ROWS),
       'Formulas': n(limits.PACKAGE_MAX_FORMULAS),
       'A number the package writes': `${n(limits.PACKAGE_NUMBER_MAX)} either side of zero`,
-      'A roll\'s dice text': `${n(limits.PACKAGE_DICE_MAX)} characters`,
+      'A roll\'s dice text, and its `zeroPool`': `${n(limits.PACKAGE_DICE_MAX)} characters each`,
       'Conditions': n(limits.PACKAGE_MAX_CONDITIONS),
       'A condition\'s name': `${n(TOKEN_LIMITS.maxConditionLength)} characters, counting a symbol outside the common ranges, such as an emoji, as two`,
       'A condition\'s abbreviation': `${n(limits.PACKAGE_CONDITION_ABBREVIATION_MAX)} characters`,

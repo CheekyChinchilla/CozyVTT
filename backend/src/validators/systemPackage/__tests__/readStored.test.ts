@@ -15,6 +15,10 @@ import { readStoredPackage, readSystemPackage } from '../read';
 import { packageEntry } from '../../../game-systems/packageEntry';
 import { buildSheetSchema } from '../../../game-systems/packageSchema';
 import { archivedPackageText } from '../defaults';
+import { packageParts } from '../parts';
+import { buildPackageSheet, diceFilled, rollFilled } from '../../../utils/rules/packageSheet';
+import type { PackageRoll } from '../../../utils/rules/packageDefinition';
+import { parseDiceExpression } from '../../../utils/dice-parser';
 
 const accepted = (bytes: Buffer) => {
   const read = readSystemPackage(bytes);
@@ -92,7 +96,7 @@ it('refuses whatever the reader refuses in a file once it is parsed, but for a r
     expect({ name: refused.name, ok: read.ok }).toEqual({ name: refused.name, ok: stored });
   }
   expect(tried).toBeGreaterThan(50);
-  expect(later).toBe(12);
+  expect(later).toBe(13);
 });
 
 it('never throws, and refuses what is no package', () => {
@@ -131,6 +135,26 @@ describe('a package as 1.8.0 stored it (__fixtures__/storedPackage-1.8.0.json)',
     if (!read.ok) throw new Error('refused');
     expect(buildSheetSchema(read.definition).safeParse({ grit: 45.5, trades: { rig: { value: 20.5 } } }).success).toBe(true);
     expect(buildSheetSchema(read.definition).safeParse({ luck: 2.5 }).success).toBe(false);
+  });
+
+  it('rolls each of its rolls as it did: with no zeroPool, a roll is its dice filled', () => {
+    const read = readStoredPackage(stored);
+    if (!read.ok) throw new Error('refused');
+    const built = buildPackageSheet(read.definition);
+    if (!built.ok) throw new Error('its formulas are refused');
+    const values = built.sheet.over({ grit: 40, knack: 65, nerve: 55, strain: { current: 5 }, luck: 12, tools: [{ id: 'a', edge: 2 }] });
+    const rolls = packageParts(read.definition).flatMap(({ part }): PackageRoll[] => {
+      if ((part.type === 'number' || part.type === 'computed') && part.roll) return [part.roll];
+      return part.type === 'table' && part.rowRoll ? [part.rowRoll] : [];
+    });
+    expect(rolls).toHaveLength(7);
+    for (const roll of rolls) {
+      expect(roll).not.toHaveProperty('zeroPool');
+      const valueOf = (placeholder: string) => values.placeholder(placeholder, { table: 'tools', row: 'a' }) ?? values.placeholder(placeholder);
+      const filled = rollFilled(roll, valueOf);
+      expect([roll.dice, filled]).toEqual([roll.dice, diceFilled(roll.dice, valueOf)]);
+      expect([roll.dice, parseDiceExpression(filled ?? '')]).toEqual([roll.dice, true]);
+    }
   });
 });
 

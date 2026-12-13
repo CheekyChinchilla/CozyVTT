@@ -1,7 +1,9 @@
 /**
  * A roll of an installed game system's sheet as the dice roller is asked
  * it: the package's dice text, with the number each placeholder stands for
- * on the sheet written in its place, and what the dice log calls it.
+ * on the sheet written in its place, and what the dice log calls it. A
+ * roll whose pool the sheet leaves with no dice rolls its zeroPool in their
+ * place, under the same name.
  *
  * A placeholder that stands for no number on the sheet leaves the roll
  * with nothing to roll (a number with a fraction is rounded down), and so does a text the dice roller would
@@ -17,8 +19,8 @@
 
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { diceExpressionProblem } from '@/utils/diceExpression';
-import { diceFilled, dicePlaceholderUses, type PackageSheet, type PackageSheetValues } from '@/utils/rules/packageSheet';
-import type { PackageComputedField, PackageNumberField, PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
+import { diceFilled, dicePlaceholderUses, rollFilled, type PackageSheet, type PackageSheetValues } from '@/utils/rules/packageSheet';
+import type { PackageComputedField, PackageNumberField, PackageRoll, PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
 import type { CharacterRolls, RollGroup } from '@/utils/characterRolls';
 import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
 import { isSheetObject, numberText, ownKeys, partsShown, tableRows, type TableRow } from './sheetValues';
@@ -26,9 +28,13 @@ import { isSheetObject, numberText, ownKeys, partsShown, tableRows, type TableRo
 /** The dice text with each placeholder's number in its place; null when one stands for none (diceFilled, as initiative fills it). */
 export const filledDice = diceFilled;
 
-/** What a roll button rolls: the dice text filled, when the dice roller takes it; null otherwise. */
-export function rollExpression(source: string, valueOf: (reference: string) => number | null): string | null {
-  const filled = filledDice(source, valueOf);
+/**
+ * What a roll button rolls: the roll's dice filled, or its zeroPool where
+ * every number of dice the dice take from the sheet comes to 0 or less
+ * (rollFilled), when the dice roller takes it; null otherwise.
+ */
+export function rollExpression(roll: Pick<PackageRoll, 'dice' | 'zeroPool'>, valueOf: (reference: string) => number | null): string | null {
+  const filled = rollFilled(roll, valueOf);
   return filled !== null && diceExpressionProblem(filled) === null ? filled : null;
 }
 
@@ -92,30 +98,35 @@ export interface PackageSheetRoll {
   readonly secret: boolean;
   /**
    * Whether a roll mode may change it: false where its dice take a number
-   * of dice or a die's size from the sheet. Such a roll is rolled as
-   * written, since a pool of one d20 would otherwise be rolled twice.
+   * of dice or a die's size from the sheet, whether its dice or its
+   * zeroPool is rolled. Such a roll is rolled as written, since a pool of
+   * one d20 would otherwise be rolled twice.
    */
   readonly rollMode: boolean;
 }
 
-/** Whether a roll mode may change a roll of `dice`: none takes its number of dice or its die's size from the sheet. */
+/**
+ * Whether a roll mode may change a roll of `dice`: none takes its number of
+ * dice or its die's size from the sheet. A zeroPool is written only beside
+ * such dice, so a roll that has one never takes a mode.
+ */
 function takesRollMode(dice: string): boolean {
   return (dicePlaceholderUses(dice) ?? []).every(({ use }) => use === 'number');
 }
 
 function sheetRoll(
-  dice: string, name: string, target: number | null, secret: boolean, valueOf: (reference: string) => number | null,
+  roll: PackageRoll, name: string, target: number | null, secret: boolean, valueOf: (reference: string) => number | null,
 ): PackageSheetRoll | null {
-  const expression = rollExpression(dice, valueOf);
+  const expression = rollExpression(roll, valueOf);
   if (expression === null) return null;
-  return { expression, name: rollPurpose(name), target, purpose: packageRollName(name, target), secret, rollMode: takesRollMode(dice) };
+  return { expression, name: rollPurpose(name), target, purpose: packageRollName(name, target), secret, rollMode: takesRollMode(roll.dice) };
 }
 
 /** A field's roll, named by its label or the field's; null where the field has none or the sheet cannot roll it. */
 export function fieldRoll(field: PackageNumberField | PackageComputedField, values: PackageSheetValues): PackageSheetRoll | null {
   const roll = field.roll;
   if (roll === undefined) return null;
-  return sheetRoll(roll.dice, roll.label ?? field.label, values.rollTarget(field.id), field.gmOnly === true, (reference) => values.placeholder(reference));
+  return sheetRoll(roll, roll.label ?? field.label, values.rollTarget(field.id), field.gmOnly === true, (reference) => values.placeholder(reference));
 }
 
 /**
@@ -128,7 +139,7 @@ export function rowRoll(section: PackageTableSection, row: TableRow, values: Pac
   const ref = row.ref;
   if (roll === undefined || ref === null) return null;
   const name = roll.label === undefined ? row.name : `${roll.label}: ${row.name}`;
-  return sheetRoll(roll.dice, name, values.rollTarget(section.id, ref.row), section.gmOnly === true, (reference) => values.placeholder(reference, ref));
+  return sheetRoll(roll, name, values.rollTarget(section.id, ref.row), section.gmOnly === true, (reference) => values.placeholder(reference, ref));
 }
 
 /** What the roll picker shows for a roll: its name, its dice and its target ("Climb (1d100, target: 45)"). */

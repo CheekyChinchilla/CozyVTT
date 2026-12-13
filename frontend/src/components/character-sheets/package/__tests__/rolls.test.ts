@@ -32,12 +32,20 @@ describe('a package roll\'s dice', () => {
   });
 
   it('roll only what the dice roller takes', () => {
-    expect(rollExpression('1d6 + {haul}', valueOf)).toBe('1d6 + 2');
+    expect(rollExpression({ dice: '1d6 + {haul}' }, valueOf)).toBe('1d6 + 2');
     // A number below zero reads as a subtraction, and rolls the same.
-    expect(rollExpression('1d6 + {low}', valueOf)).toBe('1d6 - 3');
+    expect(rollExpression({ dice: '1d6 + {low}' }, valueOf)).toBe('1d6 - 3');
     expect(filledDice('1d20 - {low}', valueOf)).toBe('1d20 + 3');
-    expect(rollExpression('1d6 + {missing}', valueOf)).toBeNull();
-    expect(rollExpression('1d6 + {grit} * {grit} * {grit} * {grit} * {grit} * {grit}', valueOf)).toBeNull();
+    expect(rollExpression({ dice: '1d6 + {missing}' }, valueOf)).toBeNull();
+    expect(rollExpression({ dice: '1d6 + {grit} * {grit} * {grit} * {grit} * {grit} * {grit}' }, valueOf)).toBeNull();
+  });
+
+  it('roll the zeroPool where every number of dice comes to 0 or below, and only what the dice roller takes of it', () => {
+    expect(rollExpression({ dice: '{low}d6kh1', zeroPool: '2d6kl1' }, valueOf)).toBe('2d6kl1');
+    expect(rollExpression({ dice: '{haul}d6kh1', zeroPool: '2d6kl1' }, valueOf)).toBe('2d6kh1');
+    expect(rollExpression({ dice: '{low}d6kh1', zeroPool: '2d6kl1 + {low}' }, valueOf)).toBe('2d6kl1 - 3');
+    expect(rollExpression({ dice: '{low}d6kh1', zeroPool: '2d6kl1 + {missing}' }, valueOf)).toBeNull();
+    expect(rollExpression({ dice: '{low}d6kh1', zeroPool: '101d6' }, valueOf)).toBeNull();
   });
 
   it('are named within what the dice log takes, cut at a whole character', () => {
@@ -184,17 +192,18 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
   });
 
   /** The example with a rating that takes fractions, rolled as a pool, and its tools' rows rolled as a pool of their edge. */
-  function holdPools(advantage = false): void {
+  function holdPools(advantage = false, zeroPool?: string): void {
+    const pool = zeroPool === undefined ? {} : { zeroPool };
     hold(changed((definition) => {
       definition.dice = { ...definition.dice, advantage };
       const makings = definition.sheet.sections.find((each) => each.id === 'makings');
       if (makings?.type === 'group') {
-        makings.fields.push({ id: 'rating', label: 'Rating', type: 'number', integer: false, min: -5, max: 200, roll: { dice: '{rating}d6kh1' } });
+        makings.fields.push({ id: 'rating', label: 'Rating', type: 'number', integer: false, min: -5, max: 200, roll: { dice: '{rating}d6kh1', ...pool } });
         makings.fields.push({ id: 'aim', label: 'Aim', type: 'number', roll: { dice: '1d20 + {grit}' } });
       }
       const tools = definition.sheet.sections.find((each) => each.id === 'tools');
       if (tools?.type === 'table') {
-        tools.rowRoll = { dice: '{edge}d6kh1', label: 'Pool' };
+        tools.rowRoll = { dice: '{edge}d6kh1', label: 'Pool', ...pool };
         const edge = tools.columns.find((column) => column.id === 'edge');
         if (edge?.type === 'number') {
           edge.integer = false;
@@ -245,6 +254,23 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
     expect(listed.find((roll) => roll.label.startsWith('Rating'))?.supportsAdvantage).toBe(false);
     expect(listed.find((roll) => roll.label.startsWith('Pool: Adze'))?.supportsAdvantage).toBe(false);
     expect(listed.find((roll) => roll.label.startsWith('Aim'))?.supportsAdvantage).toBe(true);
+  });
+
+  it('roll a pool\'s zeroPool where the sheet leaves it no dice, under the roll\'s own name and with no roll mode', () => {
+    holdPools(true, '2d6kl1');
+    for (const [rating, expression] of [[3, '3d6kh1'], [1, '1d6kh1'], [0.9, '2d6kl1'], [0, '2d6kl1'], [-2, '2d6kl1']] as const) {
+      const rolls = poolRolls({ ...sheet, rating, tools: [{ id: 'a', tool: 'Adze', edge: rating }] });
+      expect([rating, rolls.field('rating')?.expression, rolls.row?.expression]).toEqual([rating, expression, expression]);
+      expect([rating, rolls.field('rating')?.rollMode, rolls.row?.rollMode]).toEqual([rating, false, false]);
+    }
+    const empty = poolRolls({ ...sheet, rating: 0, tools: [{ id: 'a', tool: 'Adze', edge: 0 }] });
+    expect([empty.field('rating')?.purpose, empty.row?.purpose]).toEqual(['Rating', 'Pool: Adze']);
+    const none = poolRolls({ ...sheet, rating: undefined, tools: [{ id: 'a', tool: 'Adze' }] });
+    expect([none.field('rating'), none.row]).toEqual([null, null]);
+    const listed = rollsOf({ ...sheet, rating: 0, tools: [{ id: 'a', tool: 'Adze', edge: 0 }] }).groups?.flatMap((group) => group.rolls) ?? [];
+    expect(listed.filter((roll) => roll.expression === '2d6kl1').map((roll) => [roll.label, roll.purpose, roll.supportsAdvantage])).toEqual([
+      ['Rating (2d6kl1)', 'Rating', false], ['Pool: Adze (2d6kl1)', 'Pool: Adze', false],
+    ]);
   });
 
   it('are none while the definition is not held, nor for a sheet that is no object', () => {
