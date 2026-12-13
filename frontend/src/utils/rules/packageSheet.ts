@@ -690,7 +690,8 @@ function mapOf(sheet: Sheet, value: unknown): ReadonlyMap<string, unknown> | nul
 
 const numberOrNull = (value: unknown, bounds: PackageNumberBounds): number | null => (packageNumberFits(value, bounds) ? value + 0 : null);
 
-const booleanOrNull = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null);
+/** A checkbox as a formula reads it: unticked where nothing is stored for it, as the sheet draws it, and nothing where something else is. */
+const booleanOrNull = (value: unknown): boolean | null => (value === undefined || value === null ? false : typeof value === 'boolean' ? value : null);
 
 function cellValue(value: unknown, column: Column): FormulaValue {
   if (column.kind === 'number') return numberOrNull(value, column.bounds);
