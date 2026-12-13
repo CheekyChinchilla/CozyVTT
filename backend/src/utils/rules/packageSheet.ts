@@ -152,9 +152,6 @@ interface PlacedPlaceholder {
   readonly use: DicePlaceholderUse | null;
 }
 
-/** Whether one character is a letter or a digit. */
-const isLetterOrDigit = (character: string | undefined): boolean => character !== undefined && /^[0-9A-Za-z]$/.test(character);
-
 const isLetter = (character: string | undefined): boolean => character !== undefined && /^[A-Za-z]$/.test(character);
 
 const isD = (character: string | undefined): boolean => character === 'd' || character === 'D';
@@ -162,14 +159,46 @@ const isD = (character: string | undefined): boolean => character === 'd' || cha
 /** What may follow the d of a dice term: a die's size, the percentile sign, or a placeholder for the size. */
 const isSizeStart = (character: string | undefined): boolean => character !== undefined && /^[0-9%{]$/.test(character);
 
+const isSpace = (character: string | undefined): boolean => character !== undefined && /^\s$/.test(character);
+
+/** The four operators the dice roller reads between terms. */
+const isOperator = (character: string | undefined): boolean => character === '+' || character === '-' || character === '*' || character === '/';
+
+const isSign = (character: string | undefined): boolean => character === '+' || character === '-';
+
+/** A character a comparison is written with. */
+const isComparison = (character: string | undefined): boolean => character === '<' || character === '>' || character === '=';
+
+/**
+ * Whether one side of a placeholder is open, walking from `at` by `step`
+ * (-1 before it, 1 after it): past any spaces the text ends there or an
+ * operator stands there, and past any spaces and signs no comparison does.
+ * A run of spaces and signs is walked from the placeholder on each side of
+ * it at most, so the text is still read in a time that grows with its length.
+ */
+function openSide(source: string, at: number, step: 1 | -1): boolean {
+  let place = at;
+  while (isSpace(source[place])) place += step;
+  const next = source[place];
+  if (next !== undefined && !isOperator(next)) return false;
+  while (isSpace(source[place]) || isSign(source[place])) place += step;
+  return !isComparison(source[place]);
+}
+
 /**
  * Each placeholder of a dice text, in order, with how it stands. Straight
  * after the d of a dice term (a d with no letter before it) it is the size
  * of the die; straight before a d that a die's size follows, the number of
- * dice; with neither a letter, a digit nor another placeholder on either
- * side, a number added. Anything else touching it leaves it in none of the
- * three places. Each placeholder is judged by the two characters on each
- * side of it, so the text is read once, however it is written.
+ * dice; with only an operator or the text's edge on each side, past any
+ * spaces, a number added. Anything else next to it leaves it in none of
+ * the three places, and so does a comparison (`<`, `>` or `=`) on either
+ * side, even past spaces and a sign: `6d6>={a}`, `6d6 >= {a}`,
+ * `6d6>=-{a}`, `{a}<=3` and `1d{a}>=3` stand nowhere, so a placeholder can
+ * never become what a roll is compared with, nor the size of a die that is
+ * compared. A percent sign is no operator, so `1d%{a}` stands nowhere
+ * either. The dice roller splits a roll into terms at spaces and at the
+ * four operators, so what stands next to a placeholder, and past it
+ * across spaces and signs, is all that can join it to a term.
  */
 function placedPlaceholders(source: string): PlacedPlaceholder[] {
   return [...source.matchAll(PLACEHOLDER)].map((match) => {
@@ -177,8 +206,8 @@ function placedPlaceholders(source: string): PlacedPlaceholder[] {
     const end = start + match[0].length;
     const before = source[start - 1];
     const after = source[end];
-    const left = isD(before) && !isLetter(source[start - 2]) ? 'd' : isLetterOrDigit(before) || before === '}' ? 'touching' : 'open';
-    const right = isD(after) && isSizeStart(source[end + 1]) ? 'd' : isLetterOrDigit(after) || after === '{' ? 'touching' : 'open';
+    const left = isD(before) && !isLetter(source[start - 2]) ? 'd' : openSide(source, start - 1, -1) ? 'open' : 'touching';
+    const right = isD(after) && isSizeStart(source[end + 1]) ? 'd' : openSide(source, end, 1) ? 'open' : 'touching';
     let use: DicePlaceholderUse | null = null;
     if (left === 'open' && right === 'open') use = 'number';
     else if (left === 'open' && right === 'd') use = 'count';

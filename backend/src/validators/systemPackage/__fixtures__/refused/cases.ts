@@ -612,9 +612,15 @@ export const REFUSED: RefusedCase[] = [
   changed('dice the roller refuses: too many dice', (pkg) => put(pkg, 'table.initiative.expression', '101d6 + {knack_tens}'), [
     ['table.initiative.expression', NOT_ROLLED],
   ]),
-  changed('dice the roller refuses: a comparison', (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, '1d100 <= {value}'), [
+  changed('dice the roller refuses: a comparison', (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, '1d100 <= 50'), [
     [`${TRADES}.rowRoll.dice`, NOT_ROLLED],
   ]),
+  ...[
+    '1d100 <= {value}', '1d100<={value}', '6d6>={value}', '6d6={value}', '6d6 > {value}', '{value}>=6d6', '6d6>=-{value}', '1d%{value}',
+    '5<={value}d6', '1d{value}>=3',
+  ].map((dice) => changed(`placeholder beside a comparison or a percent sign: ${dice}`, (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, dice), [
+    [`${TRADES}.rowRoll.dice`, PLACED],
+  ])),
   changed('dice the roller refuses: a stray brace', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {haul'), [
     [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
