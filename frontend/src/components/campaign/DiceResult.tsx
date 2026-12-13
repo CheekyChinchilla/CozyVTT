@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import { Dices, User, Target } from 'lucide-react';
 import type { DiceRolledEvent } from '@/types';
-import { readBreakdown, successesWord, type DieMark, type ShownGroup } from '@/utils/storedRoll';
+import { onlyCounts, readBreakdown, successesWord, type DieMark, type ShownGroup } from '@/utils/storedRoll';
 import { cn } from '@/utils/cn';
 
 interface DiceResultProps {
@@ -259,8 +259,8 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
       {/* Breakdown */}
       <div className="mt-2 pt-2 border-t">
         <div className="text-xs text-ink-secondary space-y-1">
-          {/* Formula */}
-          {formula && (
+          {/* Formula; a lone count's would only say the count again. */}
+          {formula && !onlyCounts(breakdown) && (
             <div className="font-mono">
               <span className="opacity-60">Formula: </span>
               {formula}
