@@ -466,6 +466,7 @@ function CombatantRow({
             className="w-12 text-center text-sm font-bold bg-paper/70 text-ink border border-warm-amber/50 rounded-sm px-1 py-0.5 focus:outline-hidden focus:ring-1 focus:ring-warm-amber"
           />
         ) : isGM ? (
+          // TODO(ui): two combatants on the same value show nothing to say they tied (the later roller is listed above); a tie should be marked here so the GM can settle it.
           <button
             ref={valueButtonRef}
             type="button"

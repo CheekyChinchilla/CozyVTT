@@ -32,6 +32,16 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **A Horror d100 creature has no SIZ or EDU.** It keeps its characteristics in the stat block's six score slots, POW in Wisdom's and CHA in Charisma's, and its percentile skills sit in the same list as 5E's skill bonuses. The work is the backlog entry **Horror d100 creature stat blocks**, under [Polish / tech debt](#polish--tech-debt).
 
+### The table
+
+- **The roll pickers' Custom Roll boxes have no labels.** The expression box and the label box show only placeholders, so a screen reader names neither once something is typed. Each needs a label of its own (`CustomRollFooter.tsx`).
+
+- **A dropped 1 or 20 on a d20 keeps its fumble or critical colour.** With advantage or disadvantage, the die that was dropped is struck through and still drawn red for a 1 or green for a 20, in the dice log and in the secret roll window. A dropped die should take neither colour (`DiceResult.tsx`).
+
+- **A sheet's handle on a phone takes a press about 40 pixels tall.** Suspected. The handle is 20 pixels tall and its press area reaches 12 pixels above and below it, but the sheet clips the part above its own edge. It should take 44 (`compact/BottomSheet.tsx`).
+
+- **A tie in the initiative order has no mark.** Two combatants on the same value are listed with the later roller above, and nothing says they tied. A mark beside the value would let the GM settle it (`InitiativeTracker.tsx`).
+
 ### Maps
 
 - **Making a map smaller leaves tokens past the new edge.** Edit Map's **Width** and **Height** keep a token that stood beyond the new size where it was, stored outside the map, and a token dropped there at the moment the change lands is kept too. A screen pulls a token it is carrying back inside, but nothing moves the others. The tokens past the edge should be moved inside when the size is saved, and every screen told (`routes/maps.ts`, the map update route).

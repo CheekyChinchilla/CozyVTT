@@ -317,6 +317,7 @@ export function BottomSheet({ open, title, height, onClose, onHeightChange, edge
 
   const handleBar = <span aria-hidden="true" className="block h-1.5 w-10 rounded-full bg-ink-muted/40" />;
   // The handle is drawn 20 px tall, and takes a press 44 px tall.
+  // TODO(ui): the press area reaches 12 px above the handle and only 8 px of that is inside the sheet, whose overflow-hidden clips the rest, so it takes a press about 40 px tall; it should take 44.
   const handleClass = "relative mx-auto mt-2 flex h-5 w-16 shrink-0 touch-none items-center justify-center rounded-full after:absolute after:-inset-x-2 after:-inset-y-3 after:content-['']";
 
   return (

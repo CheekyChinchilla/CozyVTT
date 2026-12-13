@@ -705,8 +705,8 @@ describe('no dice', () => {
  */
 describe('characters outside the grammar', () => {
   it.each([
-    ['a comparison sign between terms', '1d2 ≥ 1', 'Missing an operator between "1d2" and "≥"'],
-    ['a comparison sign inside a term', '1d2≥1', 'Invalid dice notation: 1d2≥1'],
+    ['a comparison sign between terms', '1d2 ≥ 1', 'Write >= or <= with two characters, as in "6d6>=5"'],
+    ['a comparison sign inside a term', '1d2≥1', 'Write >= or <= with two characters, as in "6d6>=5"'],
     ['a full-width count', '１d6', 'Invalid dice notation: １d6'],
     ['full-width sides', '1d６', 'Invalid token: 1d６'],
     ['a full-width number', '１２', 'Invalid token: １２'],
@@ -934,9 +934,21 @@ describe('counting successes', () => {
     expect(() => rollDice(expression)).toThrow(new DiceParserError(`"${word}" rolls one d20 twice, so the roll before it needs exactly one d20`));
   });
 
-  it('refuses a comparison sign that is not one of the three, and quotes it as typed', () => {
-    expect(() => rollDice('6d6\u22655')).toThrow(new DiceParserError('Invalid dice notation: 6d6\u22655'));
-    expect(() => rollDice('6d6\uff1d6')).toThrow(new DiceParserError('Invalid dice notation: 6d6\uff1d6'));
+  // A font that joins >= into one sign leads a player to type that sign.
+  it.each([
+    ['6d6\u22655', 'the sign for at least'],
+    ['6d6\u22642', 'the sign for at most'],
+    ['6d6\uff1e=5', 'a full-width >'],
+    ['6d6\uff1c=2', 'a full-width <'],
+    ['6d6\uff1d6', 'a full-width ='],
+    ['6d6>\uff1d5', 'a full-width = after >'],
+    ['1d20 + 6d6\u22655', 'the sign in a later term'],
+    ['6d6 \u2265 5', 'the sign between spaces'],
+    ['6d6\u22655 adv', 'the sign before adv'],
+  ])('refuses %j, %s, and says how to write it', (expression) => {
+    const refusal = new DiceParserError('Write >= or <= with two characters, as in "6d6>=5"');
+    expect(() => rollDice(expression)).toThrow(refusal);
+    expect(() => parseDiceExpression(expression)).toThrow(refusal);
   });
 
   it.each([

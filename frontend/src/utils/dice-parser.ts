@@ -49,6 +49,12 @@ const OPERATORS = ['+', '-', '*', '/'];
 
 const SUCCESS_FORM = 'A success count is written with >=, <= or = and no spaces, as in "6d6>=5" or "6d6=2,4,6"';
 const KEEP_OR_COUNT = 'A term either keeps or drops dice or counts successes, one of the two';
+/**
+ * The single signs a font draws for >= and <=, and the full-width >, < and =
+ * an input method may type: a player who read the joined sign types it.
+ */
+const SINGLE_SIGNS = /[\u2264\u2265\uff1c\uff1d\uff1e]/;
+const SINGLE_SIGN = 'Write >= or <= with two characters, as in "6d6>=5"';
 
 // Interfaces
 
@@ -550,6 +556,10 @@ export function rollDice(expression: string): RollResult {
 
   if (expression.length > MAX_EXPRESSION_LENGTH) {
     throw new DiceParserError(`Expression too long. Maximum ${MAX_EXPRESSION_LENGTH} characters.`);
+  }
+
+  if (SINGLE_SIGNS.test(expression)) {
+    throw new DiceParserError(SINGLE_SIGN);
   }
 
   const originalExpression = expression;

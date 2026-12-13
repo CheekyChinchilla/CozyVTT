@@ -133,7 +133,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, mode: _mode, onRoll, co
           className={rollRow(compact)}
         >
           <Dices className="w-3 h-3 text-brand-ink shrink-0" />
-          <span className="flex-1 min-w-0 wrap-break-word">{opt.label}</span>
+          <span className="flex-1 min-w-0 wrap-break-word ligatures-none">{opt.label}</span>
         </button>
       ))}
     </div>
@@ -377,7 +377,7 @@ export default function CharacterRollPicker({
                 {initiative?.kind === 'fixed' ? 'Set Initiative' : 'Roll Initiative'}
               </span>
               {initiative && (
-                <span className="text-xs text-warm-gray shrink-0">{initiative.label}</span>
+                <span className="text-xs text-warm-gray shrink-0 ligatures-none">{initiative.label}</span>
               )}
             </button>
           </div>

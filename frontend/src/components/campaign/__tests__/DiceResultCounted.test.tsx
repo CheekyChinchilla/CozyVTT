@@ -188,3 +188,21 @@ it.each([
     unmount();
   }
 });
+
+// The card's formula line under a lone count said only the count again,
+// "Formula: 3" under a total of 3. It goes where it would only repeat the
+// count, and stays for anything with arithmetic and for a lone sum of dice.
+it('leaves out the formula line of a lone count, and keeps it for a count with arithmetic and for a sum', () => {
+  const lone = card(SIX);
+  expect(within(lone.container).queryByText(/^Formula:/)).toBeNull();
+  expect(words(chipOf(lone.container, '6d6>=5'))).toMatch(/= 3 successes$/);
+  lone.unmount();
+
+  const plusOne = fromJson('6d6>=5 + 1', 4, [atLeast('6d6>=5', 6, [6, 5, 2, 1, 5, 3], 5), { type: 'modifier', value: 1 }], '3 + 1');
+  const sum = card(plusOne);
+  expect(within(sum.container).getByText(/^Formula:/).parentElement).toHaveTextContent('Formula: 3 + 1');
+  sum.unmount();
+
+  const plain = fromJson('1d20', 14, [{ type: 'dice', notation: '1d20', count: 1, sides: 20, results: [14], kept: [14], total: 14 }]);
+  expect(within(card(plain).container).getByText(/^Formula:/).parentElement).toHaveTextContent('Formula: 14');
+});
