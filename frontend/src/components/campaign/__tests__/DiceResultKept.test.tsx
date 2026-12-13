@@ -12,7 +12,8 @@ import { it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import DiceResult from '../DiceResult';
-import type { DiceRolledEvent, DiceRollDetail } from '@/types';
+import type { DiceRolledEvent } from '@/types';
+import type { DiceRoll } from '@/utils/dice-parser';
 
 vi.mock('framer-motion', () => ({
   useReducedMotionConfig: () => false,
@@ -21,7 +22,7 @@ vi.mock('framer-motion', () => ({
   }),
 }));
 
-const rolled = (expression: string, group: DiceRollDetail, total: number): DiceRolledEvent => ({
+const rolled = (expression: string, group: DiceRoll, total: number): DiceRolledEvent => ({
   id: 'r', userId: 'u1', userName: 'Mara', characterName: null, expression, result: total, purpose: null,
   timestamp: '2026-10-18T12:00:00.000Z', secret: false,
   breakdown: { expression, formula: String(total), total, rolls: [group] },
