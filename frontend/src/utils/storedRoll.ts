@@ -121,6 +121,20 @@ function countedFaces(value: unknown): CountedFace[] | null {
   return faces;
 }
 
+/** A count of successes in words: "3 successes", "1 success". */
+export function successesWord(count: number): string {
+  return `${count} ${count === 1 ? 'success' : 'successes'}`;
+}
+
+/**
+ * Whether a stored roll is one term that counts successes and nothing else,
+ * so its total is a count; a roll that adds anything to a count is a sum.
+ */
+export function onlyCounts(breakdown: unknown): boolean {
+  const { groups } = readBreakdown(breakdown);
+  return groups.length === 1 && groups[0].type === 'dice' && groups[0].counting !== null;
+}
+
 /**
  * Which of a group's dice it kept, by position. Counted, not looked up by
  * value: with equal values, as [14, 14] keeping one, looking each up marked

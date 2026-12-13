@@ -20,7 +20,7 @@ Game systems and the game master's role are called by their current names throug
 
 - **The dice roller counts successes.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) `6d6>=5` counts the dice showing 5 or more, `<=` those at or below a number, and `10d6=2,4,6x2` those showing a listed face, `x2` counting a face twice. It works typed, in a saved roll and in a package's roll. See [the notation table](docs/PLAYER_GUIDE.md#the-dice-roller).
 
-- **The dice log shows which dice counted.** In a roll that counts successes, each die that counted stands out, the others are dimmed, a die that counted twice is marked, and the roll says how many successes it made. A screen reader says which dice did not count. See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
+- **The dice log shows which dice counted.** In a roll that counts successes, each die that counted stands out, the others are dimmed, a die that counted twice is marked, and the roll says how many successes it made, as does the message after a roll from a sheet. A screen reader says which dice did not count. See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
 
 ### Changed
 

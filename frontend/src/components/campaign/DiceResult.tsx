@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import { Dices, User, Target } from 'lucide-react';
 import type { DiceRolledEvent } from '@/types';
-import { readBreakdown, type DieMark, type ShownGroup } from '@/utils/storedRoll';
+import { readBreakdown, successesWord, type DieMark, type ShownGroup } from '@/utils/storedRoll';
 import { cn } from '@/utils/cn';
 
 interface DiceResultProps {
@@ -463,5 +463,5 @@ function CountMark({ mark }: { mark: DieMark }) {
 
 /** A counting group's count, as its term ends: "= 3 successes", "= 1 success". */
 function successesText(total: number): string {
-  return `= ${total} ${total === 1 ? 'success' : 'successes'}`;
+  return `= ${successesWord(total)}`;
 }
