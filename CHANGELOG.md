@@ -18,6 +18,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **A package's roll can say what to roll when its pool has no dice.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) An author gives a second roll, such as two dice keeping the lower, and it is rolled when the sheet's numbers leave the first with none. See [A pool with no dice](docs/GAME_SYSTEM_PACKAGES.md#a-pool-with-no-dice).
 
+- **The dice roller counts successes.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) `6d6>=5` counts the dice showing 5 or more, `<=` those at or below a number, and `10d6=2,4,6x2` those showing a listed face, `x2` counting a face twice. It works typed, in a saved roll and in a package's roll. See [the notation table](docs/PLAYER_GUIDE.md#the-dice-roller).
+
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).

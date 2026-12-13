@@ -581,8 +581,9 @@ scoped by the session's own user id; a macro belonging to someone else answers
 
 The expression is **rolled once when it is saved** and the result discarded. An
 expression that merely looks like dice — `2d6+`, `dddd` — is refused at that
-point rather than becoming a button that fails every time it is pressed. Limited
-to 50 per campaign per player.
+point rather than becoming a button that fails every time it is pressed. Any
+roll the dice roller takes may be saved, a count of successes such as `6d6>=5`
+or `10d6=2,4,6x2` included. Limited to 50 per campaign per player.
 
 ### `GET|PUT|DELETE /api/campaigns/:campaignId/macros/:macroId`
 
@@ -740,6 +741,8 @@ Roll history for a campaign, newest first; rolls with the same timestamp are ord
 - `offset` — rolls to skip (default: 0)
 
 **Response `200`:** `{ rolls, pagination }`, each roll `{ id, userId, userName, characterName, expression, result, breakdown, purpose, secret, timestamp }`.
+
+`breakdown` is what the dice parser gave when the roll was made: `{ expression, rolls, total, formula }`, with one entry in `rolls` for each dice term or number, in the order written. A dice term's entry has `notation`, `count`, `sides`, `results` (every die, in the order rolled), `kept` and `total`, and `modifier` and `modifierCount` for a keep or drop. A term that counts successes (`6d6>=5`, `6d6<=2`, `10d6=2,4,6x2`) has `compare` (`>=`, `<=` or `=`), `threshold` for `>=` and `<=`, and `faces` for `=`, a list of `{ face, counts }` with `counts` 2 for a face written with `x2`. Its `kept` is each die that counted, once each, in the order rolled, and its `total` the count, a face with `x2` counting two. A row written by an older version may lack any of these.
 
 **Visibility is enforced here, not in the client.** A GM receives every roll in the campaign. Anyone else receives public rolls plus their *own* secret rolls, and never another user's — matching what the live `dice.rolled` socket event delivers. Filtering client-side would still have put the rolls on the wire, so the rule lives in the query.
 

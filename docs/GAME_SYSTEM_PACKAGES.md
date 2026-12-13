@@ -102,7 +102,7 @@ A package is read by a fixed set of rules, so some things a game asks for cannot
 | What | What you can do today |
 |---|---|
 | Dice kept as text on the sheet, such as "2d8" in a `text` field or column, rolled from a button | Keep the number of dice and the size of the die in two `number` fields or columns and write the roll as `{dice}d{die}` (see [Rolls](#rolls)); or leave the text for the player to type into the dice roller |
-| A pool of dice whose successes are counted, such as each die showing 5 or more | Keep the pool's size in a `number` field; the player rolls it in the dice roller and counts the dice the dice log shows |
+| A count of successes whose number or faces come from the sheet, a face that takes a success away, or a face that is rolled again | Write the number or the faces into the roll, as `{pool}d6>=5` (see [Counting successes](#counting-successes)); the dice log shows every die, so the table reads the rest by eye |
 | Exploding dice, rolled again on their highest face | None: the dice roller does not roll them |
 | A table column worked out from other values, and more than one roll on a row | A `group` of `computed` fields, one for each row, each with a `roll` of its own; or a `number` column the player fills in, as in [A d20 skill list](#a-d20-skill-list) |
 | A formula that reads a `select`, or adds up the rows of a `free` table or the entries of a list | A `number` field the player sets, such as the hit die a choice gives or the weight carried, or a `boolean` for each choice a formula needs |
@@ -376,7 +376,7 @@ A roll button is written as `roll` on a `number` or `computed` field, and as `ro
 | `target` | | A formula for the number the roll is held against. |
 | `label` | | What the roll is called. Up to 200 characters. |
 
-**`dice`** is what CozyVTT's dice roller is asked to roll, up to 200 characters: dice such as `1d20`, `2d6` or `1d100`, whole numbers, and `+`, `-`, `*` and `/` between them. `4d6kh3` keeps the highest three dice, `2d20kl1` the lowest one, and `4d6dl1` drops the lowest one. The roller takes at most 100 dice in one roll, dice of at most 1,000 sides and plain numbers of at most 9,999. Letter case does not matter: `1D20` is `1d20`. The roller's shorthand words `adv` and `dis` cannot be written in a package's dice text, though a placeholder may name a field called `adv` or `dis`; the package's `dice.advantage` says whether the game rolls twice.
+**`dice`** is what CozyVTT's dice roller is asked to roll, up to 200 characters: dice such as `1d20`, `2d6` or `1d100`, whole numbers, and `+`, `-`, `*` and `/` between them. `4d6kh3` keeps the highest three dice, `2d20kl1` the lowest one, and `4d6dl1` drops the lowest one. `6d6>=5` counts the dice showing 5 or more, `6d6<=2` those showing 2 or less, and `10d6=2,4,6x2` those showing one of the faces listed, a face with `x2` counting twice (see [Counting successes](#counting-successes)). The roller takes at most 100 dice in one roll, dice of at most 1,000 sides and plain numbers of at most 9,999. Letter case does not matter: `1D20` is `1d20`. The roller's shorthand words `adv` and `dis` cannot be written in a package's dice text, though a placeholder may name a field called `adv` or `dis`; the package's `dice.advantage` says whether the game rolls twice.
 
 A **placeholder** in the dice text stands for a number from the character's sheet. It is written in braces:
 
@@ -432,7 +432,7 @@ At the table, the roll's name in the dice log carries the target after it, such 
 | `d20-high` | The game reads a roll as better the higher it is. |
 | `d100-under` | The game reads a roll as a success when its total is at or below the target. |
 
-`"advantage": true` says the game has rolls that are made twice, keeping the better or the worse result. At the table it offers **Roll mode** (**Normal**, **Advantage** and **Disadvantage**) on a character's sheet and in the roll picker. A mode changes only a roll whose dice start with one d20, `1d20` followed by nothing, a space or a sign: with `grit` at 41, `1d20 + {grit}` is rolled as `2d20kh1 + 41` with advantage and `2d20kl1 + 41` with disadvantage, and the dice log adds "(Advantage)" or "(Disadvantage)" to the roll's name. Any other roll, a `1d100` roll among them, is rolled as written whatever the mode.
+`"advantage": true` says the game has rolls that are made twice, keeping the better or the worse result. At the table it offers **Roll mode** (**Normal**, **Advantage** and **Disadvantage**) on a character's sheet and in the roll picker. A mode changes only a roll whose dice start with one d20, `1d20` followed by nothing, a space or a sign: with `grit` at 41, `1d20 + {grit}` is rolled as `2d20kh1 + 41` with advantage and `2d20kl1 + 41` with disadvantage, and the dice log adds "(Advantage)" or "(Disadvantage)" to the roll's name. Any other roll, a `1d100` roll and a roll that [counts successes](#counting-successes) among them, is rolled as written whatever the mode.
 
 ### A pool with no dice
 
@@ -460,6 +460,48 @@ The `zeroPool` is rolled when every number of dice in `dice` comes to 0 or less.
 A roll with no `zeroPool` rolls no dice when its pool is empty, and shows 0. That is right for a game that counts what its dice show, where no dice count for nothing.
 
 An older CozyVTT refuses a package that writes the key, at **Preview**, with this reason: "The format has no key of this name."
+
+### Counting successes
+
+*(CozyVTT 1.9.0 and later)* Some games count the dice that show a high face, or certain faces, and do not add them up. A dice term counts when a comparison follows it, with no spaces. It rolls its dice once and stands in the roll as how many counted:
+
+| Written | What counts |
+|---|---|
+| `6d6>=5` | Each die showing 5 or more |
+| `6d6<=2` | Each die showing 2 or less |
+| `6d6=6` | Each die showing 6 |
+| `10d6=2,4,6x2` | Each die showing 2 or 4 counts one, and each die showing 6 counts two |
+
+The number after `>=` or `<=` is a whole number from 1 to the size of the die. After `=`, the faces are separated by commas, in any order; each is a whole number from 1 to the size of the die and is written once, and there are at most 20. `x2` after a face counts it twice; no other number may follow the `x`. Faces are listed one by one: a range such as `=4-6` is refused, so write `=4,5,6`. To take a number off a list's count, put spaces around the minus, as in `{hammer}d6=5,6 - 1`. `>` and `<` on their own are not taken: write `>=6` for "more than 5".
+
+The number of dice may come from the sheet, as for any pool:
+
+```json
+{ "id": "hammer", "label": "Hammer", "type": "number", "min": 0, "max": 10,
+  "roll": { "dice": "{hammer}d6>=5", "label": "Mend" } }
+```
+
+| `hammer` on the sheet | What **Mend** rolls |
+|---|---|
+| 4 | `4d6>=5`: four dice, and the total is how many show 5 or 6 |
+| 0 | `0d6>=5`: no dice, and the total is 0 |
+
+A count is a number like any other in the roll, so `{hammer}d6>=5 + 1` adds a success that was not rolled, and `{hammer}d6=4,5,6x2` counts a 4 or a 5 once and a 6 twice. A `zeroPool` works beside a count as beside any pool: `{ "dice": "{hammer}d6>=5", "zeroPool": "1d6>=6" }` rolls one die, and counts it only on a 6, when Hammer is 0.
+
+These are refused:
+
+| Refused | Example | Write instead |
+|---|---|---|
+| A placeholder inside the count | `{hammer}d6>={grit}`, `{hammer}d6=2,{face}`, `{hammer}d6=6x{twice}` | The number and the faces written out, as `{hammer}d6>=5` |
+| A die size from the sheet in a term that counts | `{hammer}d{die}>=5` | A die of fixed size, as `{hammer}d6>=5` |
+| A term that both counts and keeps or drops dice | `{hammer}d6kh3>=5` | One or the other |
+| A count something is divided by | `1d20 / {hammer}d6>=5` | A roll that divides by a number: a count can be 0 |
+
+The first two are refused with the reason "A placeholder stands for a whole number: it has an operator or nothing on each side, or stands beside the d of a dice term."; the last two with "The dice roller does not take this roll with each number of dice at 0 or at 1, each die size at 1 and every other placeholder at 0."
+
+A roll that counts is rolled as written whatever the **Roll mode**, even where it has a d20 beside the count, as `1d20 + {hammer}d6>=5` does.
+
+An older CozyVTT does not read a count. Its **Preview** refuses the package and names the roll, with this reason: "The dice roller does not take this roll, with 0 in place of each placeholder." Where the number of dice comes from the sheet, the reason is the one under **Dice from the sheet** above. Say in your package's description that it needs CozyVTT 1.9.0.
 
 ## Formulas
 

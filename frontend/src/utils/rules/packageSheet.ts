@@ -166,15 +166,20 @@ const isOperator = (character: string | undefined): boolean => character === '+'
 
 const isSign = (character: string | undefined): boolean => character === '+' || character === '-';
 
-/** A character a comparison is written with. */
-const isComparison = (character: string | undefined): boolean => character === '<' || character === '>' || character === '=';
+/**
+ * A character only a count of successes writes: a comparison (`<`, `>` or
+ * `=`), the comma between its faces, or the x before a face counted twice.
+ */
+const isCountMark = (character: string | undefined): boolean =>
+  character === '<' || character === '>' || character === '=' || character === ',' || character === 'x' || character === 'X';
 
 /**
  * Whether one side of a placeholder is open, walking from `at` by `step`
  * (-1 before it, 1 after it): past any spaces the text ends there or an
- * operator stands there, and past any spaces and signs no comparison does.
- * A run of spaces and signs is walked from the placeholder on each side of
- * it at most, so the text is still read in a time that grows with its length.
+ * operator stands there, and past any spaces and signs no count's mark
+ * does. A run of spaces and signs is walked from the placeholder on each
+ * side of it at most, so the text is still read in a time that grows with
+ * its length.
  */
 function openSide(source: string, at: number, step: 1 | -1): boolean {
   let place = at;
@@ -182,7 +187,7 @@ function openSide(source: string, at: number, step: 1 | -1): boolean {
   const next = source[place];
   if (next !== undefined && !isOperator(next)) return false;
   while (isSpace(source[place]) || isSign(source[place])) place += step;
-  return !isComparison(source[place]);
+  return !isCountMark(source[place]);
 }
 
 /**
@@ -191,14 +196,16 @@ function openSide(source: string, at: number, step: 1 | -1): boolean {
  * of the die; straight before a d that a die's size follows, the number of
  * dice; with only an operator or the text's edge on each side, past any
  * spaces, a number added. Anything else next to it leaves it in none of
- * the three places, and so does a comparison (`<`, `>` or `=`) on either
- * side, even past spaces and a sign: `6d6>={a}`, `6d6 >= {a}`,
- * `6d6>=-{a}`, `{a}<=3` and `1d{a}>=3` stand nowhere, so a placeholder can
- * never become what a roll is compared with, nor the size of a die that is
- * compared. A percent sign is no operator, so `1d%{a}` stands nowhere
- * either. The dice roller splits a roll into terms at spaces and at the
- * four operators, so what stands next to a placeholder, and past it
- * across spaces and signs, is all that can join it to a term.
+ * the three places, and so does a mark of a count of successes (a
+ * comparison, a comma between faces or the x of a face counted twice) on
+ * either side, even past spaces and a sign: `6d6>={a}`, `6d6 >= {a}`,
+ * `6d6>=-{a}`, `{a}<=3`, `1d{a}>=3`, `6d6=2,-{a}` and `{a} - x2` stand
+ * nowhere, so a placeholder can never become what a roll is compared with,
+ * a face, nor the size of a die that is compared. A percent sign is no
+ * operator, so `1d%{a}` stands nowhere either. The dice roller splits a
+ * roll into terms at spaces and at the four operators, so what stands next
+ * to a placeholder, and past it across spaces and signs, is all that can
+ * join it to a term.
  */
 function placedPlaceholders(source: string): PlacedPlaceholder[] {
   return [...source.matchAll(PLACEHOLDER)].map((match) => {

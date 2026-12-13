@@ -1261,6 +1261,28 @@ describe('the placeholders of a roll\'s dice', () => {
     }
   });
 
+  // A count of successes writes a comma between its faces and an x before a
+  // face counted twice; a placeholder reached from either across spaces and
+  // a sign would be read into the count.
+  it('stand nowhere where a count\'s comma or x is next to one, past spaces and a sign', () => {
+    for (const source of [
+      '6d6=2,{f}', '6d6=2,-{f}', '6d6=2, + {f}', '6d6={f},2', '6d6=-{f},2', '6d6=6x{n}', '6d6=6x-{n}', '6d6=6X + {n}', '{a}x2', '{a} - x2',
+      '{a} + X2', '{a}d6=6x{n}',
+    ]) {
+      expect([source, dicePlaceholderUses(source)]).toEqual([source, null]);
+    }
+  });
+
+  it('stand as a number of dice before a count, and as a number added beside a whole count', () => {
+    const uses = (source: string) => dicePlaceholderUses(source)?.map((each) => each.use);
+    expect(uses('{n}d6>=5')).toEqual(['count']);
+    expect(uses('{n}d6=2,4,6x2')).toEqual(['count']);
+    expect(uses('1d20 + {n}d6<=2 - {m}')).toEqual(['count', 'number']);
+    expect(uses('6d6=2,4 + {a}')).toEqual(['number']);
+    expect(uses('6d6=6x2 - {a}')).toEqual(['number']);
+    expect(uses('{a} * 6d6=1,2')).toEqual(['number']);
+  });
+
   it('stand as a number added beside an operator or the text\'s edge, past spaces and signs that lead to no comparison', () => {
     const uses = (source: string) => dicePlaceholderUses(source)?.map((each) => each.use);
     expect(uses('1d% + {n}')).toEqual(['number']);

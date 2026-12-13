@@ -4,6 +4,7 @@
 import type { CharacterData } from '@/types';
 import { hitDieExpression, hitDiceMaximum, spendRoll, canSpendHitDie } from './hitDice';
 import { isValidDiceExpression } from './diceExpression';
+import { countsSuccesses } from './dice-parser';
 import { attackPurpose, damagePurpose, strikePurpose } from './rollPurposes';
 import { sheetRolls } from '@/game-systems/sheetRolls';
 
@@ -103,17 +104,22 @@ const LEADING_D20 = /^1d20(?=$|[+\-\s])/i;
 
 /**
  * Converts a normal-roll expression beginning with one d20 to an advantage
- * expression by replacing "1d20" with "2d20kh1".
+ * expression by replacing "1d20" with "2d20kh1". An expression that counts
+ * successes ("1d20 + 6d6>=5") comes back as it is: every roll mode is
+ * applied through here, and none applies to a count.
  */
 export function withAdvantage(expr: string): string {
+  if (countsSuccesses(expr)) return expr;
   return expr.replace(LEADING_D20, '2d20kh1');
 }
 
 /**
  * Converts a normal-roll expression beginning with one d20 to a disadvantage
- * expression by replacing "1d20" with "2d20kl1".
+ * expression by replacing "1d20" with "2d20kl1". An expression that counts
+ * successes comes back as it is, as for withAdvantage.
  */
 export function withDisadvantage(expr: string): string {
+  if (countsSuccesses(expr)) return expr;
   return expr.replace(LEADING_D20, '2d20kl1');
 }
 

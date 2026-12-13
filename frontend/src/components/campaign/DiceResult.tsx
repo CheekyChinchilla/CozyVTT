@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import { Dices, User, Target } from 'lucide-react';
-import type { DiceRollDetail, DiceRolledEvent } from '@/types';
+import type { DiceRolledEvent } from '@/types';
+import type { DiceRoll } from '@/utils/dice-parser';
 import { cn } from '@/utils/cn';
 
 interface DiceResultProps {
@@ -340,7 +341,7 @@ const FORMULA_NUMBER = /^\d+$/;
  * whose formula does not name its groups one for one, as an imported or old
  * one may not, lists the groups in order.
  */
-function workingOf(formula: string | undefined, detail: DiceRollDetail[]): ReactNode {
+function workingOf(formula: string | undefined, detail: DiceRoll[]): ReactNode {
   const tokens = typeof formula === 'string' ? formula.split(' ').filter(Boolean) : [];
   const byFormula = tokens.filter((token) => FORMULA_NUMBER.test(token)).length === detail.length;
   let next = 0;
@@ -362,7 +363,7 @@ function workingOf(formula: string | undefined, detail: DiceRollDetail[]): React
  * a modifier as the number written, and what was done with it only here:
  * `1d20-1` is the groups 1d20 and 1, with the formula "13 - 1".
  */
-function operatorsOf(formula: string | undefined, detail: DiceRollDetail[]): string[] {
+function operatorsOf(formula: string | undefined, detail: DiceRoll[]): string[] {
   const tokens = typeof formula === 'string' ? formula.split(' ').filter(Boolean) : [];
   const numbers = tokens.flatMap((token, at) => (FORMULA_NUMBER.test(token) ? [at] : []));
   if (numbers.length !== detail.length) return [];
@@ -378,7 +379,7 @@ function modifierText(value: number, operator: string | undefined): string {
 }
 
 /** A group of a roll as text: its dice's faces, or a modifier, signed where no formula gives the sign. */
-function groupText(group: DiceRollDetail, signed: boolean): ReactNode {
+function groupText(group: DiceRoll, signed: boolean): ReactNode {
   if (group.type === 'modifier') {
     if (group.value === undefined) return null;
     return `${signed && group.value >= 0 ? '+' : ''}${group.value}`;

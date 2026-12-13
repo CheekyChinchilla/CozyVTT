@@ -183,6 +183,40 @@ describe('what the person typing is told', () => {
       expect(messageFor(expression) ?? '').not.toMatch(/token/i);
     }
   });
+
+  // Each says what to write instead, so it reaches the person saving as the
+  // roller words it.
+  it.each([
+    ['6d6>5', 'A success count is written with >=, <= or = and no spaces, as in "6d6>=5" or "6d6=2,4,6"'],
+    ['6d6 >= 5', 'A success count is written with >=, <= or = and no spaces, as in "6d6>=5" or "6d6=2,4,6"'],
+    ['4d6kh3>=5', 'A term either keeps or drops dice or counts successes, one of the two'],
+    ['6d6>=7', 'The number after >= or <= is from 1 to the size of the die'],
+    ['6d6=7', 'A face after = is from 1 to the size of the die'],
+    ['6d6=6,6x2', 'A face after = is written once; x2 after it counts it twice'],
+    ['6d6=6x3', 'Only x2 may follow a face, to count it twice'],
+    [`d100=${Array.from({ length: 21 }, (_, index) => index + 1).join(',')}`, 'At most 20 faces may follow ='],
+    ['6d6=4-6', 'Faces after = are listed one by one, as in "6d6=4,5,6"'],
+    ['6d6>=5 adv', '"adv" rolls one d20 twice, so the roll before it needs exactly one d20'],
+    ['1d20 / 6d6>=5', 'It could divide by zero'],
+  ])('passes on the roller\'s refusal of %j as it is', (expression, message) => {
+    expect(messageFor(expression)).toBe(message);
+  });
+
+  it('rewrites a comparison sign the roller does not read like any other unreadable dice', () => {
+    expect(messageFor('6d6≥5')).toBe('CozyVTT could not read "6d6≥5" as dice. Expressions look like 1d20+5, 2d6+3 or 4d6kh3.');
+  });
+});
+
+describe('a saved roll that counts successes', () => {
+  it.each(['6d6>=5', '6d6<=2', '10d6=2,4,6x2', '1d20 + 6d6>=5'])('is stored as typed: %j', (expression) => {
+    const result = CreateDiceMacroSchema.safeParse({ name: 'Mend', expression: ` ${expression} ` });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.expression).toBe(expression);
+  });
+
+  it('is taken on an edit', () => {
+    expect(UpdateDiceMacroSchema.safeParse({ expression: '10d6=2,4,6x2' }).success).toBe(true);
+  });
 });
 
 describe('UpdateDiceMacroSchema', () => {

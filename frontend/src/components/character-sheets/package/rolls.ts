@@ -19,6 +19,7 @@
 
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { diceExpressionProblem } from '@/utils/diceExpression';
+import { countsSuccesses } from '@/utils/dice-parser';
 import { diceFilled, dicePlaceholderUses, rollFilled, type PackageSheet, type PackageSheetValues } from '@/utils/rules/packageSheet';
 import type { PackageComputedField, PackageNumberField, PackageRoll, PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
 import type { CharacterRolls, RollGroup } from '@/utils/characterRolls';
@@ -99,18 +100,21 @@ export interface PackageSheetRoll {
   /**
    * Whether a roll mode may change it: false where its dice take a number
    * of dice or a die's size from the sheet, whether its dice or its
-   * zeroPool is rolled. Such a roll is rolled as written, since a pool of
-   * one d20 would otherwise be rolled twice.
+   * zeroPool is rolled, and where they count successes. Such a roll is
+   * rolled as written, since a pool of one d20 would otherwise be rolled
+   * twice.
    */
   readonly rollMode: boolean;
 }
 
 /**
  * Whether a roll mode may change a roll of `dice`: none takes its number of
- * dice or its die's size from the sheet. A zeroPool is written only beside
- * such dice, so a roll that has one never takes a mode.
+ * dice or its die's size from the sheet, and none counts successes. A
+ * zeroPool is written only beside dice that take their number from the
+ * sheet, so a roll that has one never takes a mode.
  */
 function takesRollMode(dice: string): boolean {
+  if (countsSuccesses(dice)) return false;
   return (dicePlaceholderUses(dice) ?? []).every(({ use }) => use === 'number');
 }
 
@@ -157,7 +161,8 @@ function pickerLabel(roll: PackageSheetRoll): string {
  * roll of such a part is marked secret, for the host to send to
  * the GM alone. Where the package allows advantage a roll may take a roll
  * mode, which changes only a roll that starts with one d20 (applyRollMode),
- * unless its dice take a number of dice or a die's size from the sheet.
+ * unless its dice take a number of dice or a die's size from the sheet or
+ * count successes.
  */
 export function packageCharacterRolls(definition: SystemPackage, sheet: PackageSheet, data: unknown, readerIsGm: boolean): CharacterRolls {
   const stored = ownKeys(data);
