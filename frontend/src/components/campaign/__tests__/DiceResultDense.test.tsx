@@ -152,9 +152,9 @@ it('gives way with the purpose before the name, and never the Secret mark or the
   expect(purpose.className).not.toContain('truncate');
   expect(purpose.className).not.toContain('max-w-');
   expect(shrinkOf(purpose)).toBeGreaterThan(0);
-  // The name gives way only past two thirds of the line, never to make room for the purpose.
+  // The name gives way only past the whole line, never to make room for the purpose.
   expect(shrinkOf(name)).toBe(0);
-  expect(name.className).toContain('max-w-[65%]');
+  expect(name.className).toContain('max-w-full');
   expect(shrinkOf(badge)).toBe(0);
   expect(shrinkOf(time)).toBe(0);
 });

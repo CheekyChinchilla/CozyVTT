@@ -89,7 +89,7 @@ describe('the compact log', () => {
     const time = within(first).getByText(new Date('2026-01-05T08:23:00Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     // Name, Secret mark and purpose in the order a screen reader reads them.
     expect([...wrapping.children]).toEqual([name, badge, purpose]);
-    expect(classes(name)).toEqual(expect.arrayContaining(['shrink-0', 'max-w-[65%]']));
+    expect(classes(name)).toEqual(expect.arrayContaining(['shrink-0', 'max-w-full']));
     expect(classes(badge)).toContain('shrink-0');
     // The time stands outside the lines the purpose wraps on, at the top.
     expect(wrapping.contains(time)).toBe(false);
