@@ -47,7 +47,8 @@
           { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)", "roll": { "dice": "1d100", "target": "grit_half", "label": "Hard going" } },
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
           { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } },
-          { "id": "tinker", "label": "Tinker", "type": "number", "min": 0, "max": 4, "default": 0, "roll": { "dice": "{tinker}d6kh1", "zeroPool": "2d6kl1" } }
+          { "id": "tinker", "label": "Tinker", "type": "number", "min": 0, "max": 4, "default": 0, "roll": { "dice": "{tinker}d6kh1", "zeroPool": "2d6kl1" } },
+          { "id": "hammer", "label": "Hammer", "type": "number", "min": 0, "max": 10, "default": 0, "roll": { "dice": "{hammer}d6>=5", "label": "Mend" } }
         ]
       },
       {

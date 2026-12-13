@@ -7,7 +7,7 @@
     "systemPackage": {
       "id": "brine-and-bellows",
       "version": "1.0.0",
-      "checksum": "9faa76de9ab084ece025816cb6c4a58a1de367d26e574773bb22ea04fd69f9c2"
+      "checksum": "f2005096d8c97ba640732a40fac518c7b8a2cfb059f24f7f543ef591fe43b1c5"
     },
     "data": {
       "name": "Maren Tolk",
@@ -18,6 +18,7 @@
       "knack": 85,
       "nerve": 55.5,
       "tinker": 2,
+      "hammer": 3,
       "strain": { "current": 5 },
       "luck": 12,
       "debts": "Owes the harbour master for a coil of rope.",

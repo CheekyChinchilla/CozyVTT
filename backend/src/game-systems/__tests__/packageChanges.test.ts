@@ -69,6 +69,7 @@ const filled = {
   knack: 65,
   nerve: 55.5,
   tinker: 2,
+  hammer: 3,
   strain: { current: 5 },
   luck: 12,
   debts: 'Owes the chandler for a coil of rope.',
@@ -246,7 +247,7 @@ describe('an update that changes nothing a sheet stores', () => {
 
 describe('a part taken away', () => {
   // Every part of the example that stores a value and that nothing else in the example reads.
-  it.each(['motto', 'veteran', 'tinker', 'luck', 'debts', 'tools', 'cargo', 'story', 'gm_notes', 'trades'])('%s: its value would be dropped, and the report names it', (id) => {
+  it.each(['motto', 'veteran', 'tinker', 'hammer', 'luck', 'debts', 'tools', 'cargo', 'story', 'gm_notes', 'trades'])('%s: its value would be dropped, and the report names it', (id) => {
     const after = packageWith((pkg) => remove(pkg, id));
     const report = packageChanges(before, after);
     expect(report.removed).toEqual([expect.objectContaining({ id, type: part(exampleCopy(), id).type, stored: true })]);

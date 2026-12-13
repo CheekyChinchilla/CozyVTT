@@ -420,7 +420,7 @@ describe('the starting sheets of a package', () => {
       const blank = await player.agent.get(`/api/characters/templates/${WITH_DEFAULT}/blank`);
       expect(blank.status).toBe(200);
       expect(blank.body).toEqual({
-        message: 'Template retrieved successfully', name: 'Blank sheet', description: '', gameSystem: WITH_DEFAULT, data: { grit: 50, knack: 50, nerve: 50, tinker: 0, luck: 3 },
+        message: 'Template retrieved successfully', name: 'Blank sheet', description: '', gameSystem: WITH_DEFAULT, data: { grit: 50, knack: 50, nerve: 50, tinker: 0, hammer: 0, luck: 3 },
       });
       const pilot = await player.agent.get(`/api/characters/templates/${WITH_DEFAULT}/pilot`);
       expect(pilot.status).toBe(200);
@@ -429,7 +429,7 @@ describe('the starting sheets of a package', () => {
         name: 'Harbour pilot',
         description: 'Quick hands and a steady eye for weather.',
         gameSystem: WITH_DEFAULT,
-        data: { grit: 40, knack: 65, nerve: 55, tinker: 0, luck: 3, calling: 'pilot' },
+        data: { grit: 40, knack: 65, nerve: 55, tinker: 0, hammer: 0, luck: 3, calling: 'pilot' },
       });
       // A character made from it passes the package's schema.
       const made = await player.agent.post('/api/characters').send({ name: 'Maren Tolk', gameSystem: WITH_DEFAULT, data: pilot.body.data });
@@ -463,7 +463,7 @@ describe('the starting sheets of a package', () => {
     await installPackage(WITH_LIST, { change: (pkg) => push(pkg, 'presets', { name: 'laden', label: 'Laden', data: { cargo: [{ id: 'c1', text: 'Sea chest' }] } }) });
     try {
       const laden = await player.agent.get(`/api/characters/templates/${WITH_LIST}/laden`);
-      expect(laden.body.data).toEqual({ grit: 50, knack: 50, nerve: 50, tinker: 0, cargo: [{ id: 'c1', text: 'Sea chest' }] });
+      expect(laden.body.data).toEqual({ grit: 50, knack: 50, nerve: 50, tinker: 0, hammer: 0, cargo: [{ id: 'c1', text: 'Sea chest' }] });
     } finally {
       await uninstallPackage(WITH_LIST);
     }

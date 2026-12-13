@@ -111,7 +111,7 @@ A package is read by a fixed set of rules, so some things a game asks for cannot
 
 ## Recipes
 
-Four common shapes, each ready to paste into the `sections` list of your `sheet`, with a comma between it and the section before. Change the ids, labels and rows to your game's.
+Six common shapes, each ready to paste into the `sections` list of your `sheet`, with a comma between it and the section before. Change the ids, labels and rows to your game's.
 
 ### A d20 skill list
 
@@ -222,6 +222,63 @@ A table with a row for each action, a box for the player's rating in it and a ro
 With Sneak at 3, its button rolls `3d6kh1`, and the highest die showing is the result. The dice log shows every die rolled, the others struck through, so the table can see when two dice show the highest face. With Sneak at 0, the button rolls `2d6kl1`: two dice, keeping the lower (see [A pool with no dice](#a-pool-with-no-dice)). A rating's button appears once a number is written in its box, 0 included.
 
 Dice added for a single roll, such as a die for a friend's help, are typed into the dice roller by hand for now.
+
+### A pool that counts successes
+
+A table with a row for each craft, a box for the number of dice the player has in it and a roll button on each row, which rolls that many six-sided dice and counts the dice showing 5 or 6:
+
+```json
+{
+  "id": "crafts",
+  "type": "table",
+  "title": "Crafts",
+  "rows": "fixed",
+  "columns": [
+    { "id": "craft", "label": "Craft", "type": "label" },
+    { "id": "pool", "label": "Dice", "type": "number", "min": 0, "max": 10 }
+  ],
+  "fixedRows": [
+    { "id": "carve", "labels": { "craft": "Carve" } },
+    { "id": "forge", "labels": { "craft": "Forge" } },
+    { "id": "stitch", "labels": { "craft": "Stitch" } },
+    { "id": "weave", "labels": { "craft": "Weave" } }
+  ],
+  "rowRoll": { "dice": "{pool}d6>=5" }
+}
+```
+
+With Forge at 4, its button rolls `4d6>=5`, and the total is how many of the four dice show 5 or 6. The dice log marks each die that counted and dims the others. With Forge at 0, the button rolls `0d6>=5`: no dice, so no successes, and the total is 0. Where your game rolls something else for an empty pool, give the roll a `zeroPool` (see [A pool with no dice](#a-pool-with-no-dice)). A craft's button appears once a number is written in its box, 0 included.
+
+A success that does not come from the dice, such as one for good tools, is added after the count, with spaces around the plus: with `"rowRoll": { "dice": "{pool}d6>=5 + 1" }` and Forge at 4, the button rolls `4d6>=5 + 1`, and the total is the dice that show 5 or 6, plus one.
+
+The number the dice are counted against is written into the roll. The table under [What a package cannot do yet](#what-a-package-cannot-do-yet) still lists a count whose number comes from the sheet, a face that takes a success away and a face that is rolled again.
+
+### A pool that counts some faces
+
+The same kind of table, for a game where some faces count and one counts twice: each die showing 2 or 4 counts one success, each die showing 6 counts two, and 1, 3 and 5 count nothing:
+
+```json
+{
+  "id": "charms",
+  "type": "table",
+  "title": "Charms",
+  "rows": "fixed",
+  "columns": [
+    { "id": "charm", "label": "Charm", "type": "label" },
+    { "id": "pool", "label": "Dice", "type": "number", "min": 0, "max": 10 }
+  ],
+  "fixedRows": [
+    { "id": "beckon", "labels": { "charm": "Beckon" } },
+    { "id": "hush", "labels": { "charm": "Hush" } },
+    { "id": "ward", "labels": { "charm": "Ward" } }
+  ],
+  "rowRoll": { "dice": "{pool}d6=2,4,6x2" }
+}
+```
+
+With Ward at 5, its button rolls `5d6=2,4,6x2`. Dice showing 2, 6, 3, 4 and 6 count 1, 2, 0, 1 and 2, so the total is 6, and the dice log marks each 6 as counted twice. With Ward at 0 the button rolls no dice, and the total is 0.
+
+The faces are listed one by one, in any order, with `x2` after a face that counts twice. A range such as `=4-6` is refused: a game that counts 4, 5 and 6 writes `{pool}d6=4,5,6`. The table under [What a package cannot do yet](#what-a-package-cannot-do-yet) still lists faces that come from the sheet and a face that takes a success away.
 
 ## Reading a refusal
 
@@ -869,7 +926,7 @@ Once a package is installed and played, characters and creatures keep values und
 
 ## The whole example
 
-Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and one with free rows, a lookup, a resource whose maximum is a formula, a section for the GM alone, both kinds of roll button, a pool of dice with a roll of its own for when it is empty, conditions, presets and creatures.
+Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and one with free rows, a lookup, a resource whose maximum is a formula, a section for the GM alone, both kinds of roll button, a pool of dice with a roll of its own for when it is empty, a pool that counts successes, conditions, presets and creatures.
 
 ```json
 {
@@ -921,7 +978,8 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
           { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)", "roll": { "dice": "1d100", "target": "grit_half", "label": "Hard going" } },
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
           { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } },
-          { "id": "tinker", "label": "Tinker", "type": "number", "min": 0, "max": 4, "default": 0, "roll": { "dice": "{tinker}d6kh1", "zeroPool": "2d6kl1" } }
+          { "id": "tinker", "label": "Tinker", "type": "number", "min": 0, "max": 4, "default": 0, "roll": { "dice": "{tinker}d6kh1", "zeroPool": "2d6kl1" } },
+          { "id": "hammer", "label": "Hammer", "type": "number", "min": 0, "max": 10, "default": 0, "roll": { "dice": "{hammer}d6>=5", "label": "Mend" } }
         ]
       },
       {
