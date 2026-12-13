@@ -286,6 +286,20 @@ describe('the rolls of an installed game system\'s sheet', () => {
     expect(onRoll.mock.calls).toEqual([['1d20 + 3', 'Pool'], ['2d20kh1 + 3', 'Aim (Advantage)']]);
   });
 
+  it('roll a pool\'s zeroPool from its button where the sheet leaves it no dice, under the roll\'s own name', async () => {
+    const onRoll = vi.fn();
+    show({ ...FILLED, pool: 0, deep: 2 }, { onRoll, rollMode: 'advantage' }, changed((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      group(definition, 'makings').fields.push(
+        { id: 'pool', label: 'Pool', type: 'number', min: 0, max: 10, roll: { dice: '{pool}d6kh1', zeroPool: '2d6kl1' } },
+        { id: 'deep', label: 'Deep', type: 'number', min: 0, max: 10, roll: { dice: '{deep}d6kh1', zeroPool: '2d6kl1' } },
+      );
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Pool' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Deep' }));
+    expect(onRoll.mock.calls).toEqual([['2d6kl1', 'Pool'], ['2d6kh1', 'Deep']]);
+  });
+
   it('name a roll whose target comes to no number without one', async () => {
     const onRoll = vi.fn();
     show({ ...FILLED, nerve: undefined }, { onRoll });

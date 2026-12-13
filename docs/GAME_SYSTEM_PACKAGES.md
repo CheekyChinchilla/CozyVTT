@@ -344,6 +344,7 @@ A roll button is written as `roll` on a `number` or `computed` field, and as `ro
 | Key | | What it holds |
 |---|---|---|
 | `dice` | required | What is rolled. |
+| `zeroPool` | | What is rolled in its place when the sheet leaves `dice` with no dice. See [A pool with no dice](#a-pool-with-no-dice). |
 | `target` | | A formula for the number the roll is held against. |
 | `label` | | What the roll is called. Up to 200 characters. |
 
@@ -376,7 +377,7 @@ A number with a fraction is rounded down, as `floor` does, on the sheet's roll b
 | The placeholder is | The sheet's number | What happens |
 |---|---|---|
 | A number of dice | 1 or more | That many dice are rolled. With `rating` at 3, `{rating}d6kh1` rolls `3d6kh1` |
-| A number of dice | 0 or below | No dice are rolled and the dice term comes to 0. With `rating` at 0 or at -2, `{rating}d6kh1` rolls `0d6kh1`, which shows 0 |
+| A number of dice | 0 or below | No dice are rolled and the dice term comes to 0. With `rating` at 0 or at -2, `{rating}d6kh1` rolls `0d6kh1`, which shows 0. A roll may say what to roll then: see [A pool with no dice](#a-pool-with-no-dice) |
 | A number of dice | So many that the whole roll has more than 100 dice | The roll has no button |
 | The size of a die | 1 to 1,000 | A die of that size is rolled. With `die` at 8, `1d{die}` rolls `1d8` |
 | The size of a die | Below 1, or more than 1,000 | The roll has no button |
@@ -403,6 +404,33 @@ At the table, the roll's name in the dice log carries the target after it, such 
 | `d100-under` | The game reads a roll as a success when its total is at or below the target. |
 
 `"advantage": true` says the game has rolls that are made twice, keeping the better or the worse result. At the table it offers **Roll mode** (**Normal**, **Advantage** and **Disadvantage**) on a character's sheet and in the roll picker. A mode changes only a roll whose dice start with one d20, `1d20` followed by nothing, a space or a sign: with `grit` at 41, `1d20 + {grit}` is rolled as `2d20kh1 + 41` with advantage and `2d20kl1 + 41` with disadvantage, and the dice log adds "(Advantage)" or "(Disadvantage)" to the roll's name. Any other roll, a `1d100` roll among them, is rolled as written whatever the mode.
+
+### A pool with no dice
+
+*(CozyVTT 1.9.0 and later)* Some games give a roll of its own to a character whose pool has no dice, such as two dice keeping the lower. A roll says so with `zeroPool`, a second dice text beside `dice`:
+
+```json
+{ "id": "tinker", "label": "Tinker", "type": "number", "min": 0, "max": 4,
+  "roll": { "dice": "{tinker}d6kh1", "zeroPool": "2d6kl1" } }
+```
+
+| `tinker` on the sheet | What the button rolls |
+|---|---|
+| 2 | `2d6kh1` |
+| 0, or below 0 | `2d6kl1` |
+
+The `zeroPool` is rolled when every number of dice in `dice` comes to 0 or less. Where `dice` has two pools, as `{tinker}d6 + {helpers}d6` does, it is rolled only when both are empty; with `tinker` at 0 and `helpers` at 2 the roll is `0d6 + 2d6`. The roll keeps its name, its `target` and its place on the sheet either way, and the dice log shows which dice were rolled.
+
+| A `zeroPool` | |
+|---|---|
+| Belongs to | A `roll` or a `rowRoll` whose every dice term takes its number of dice from the sheet. `{rating}d6kh1` may have one; `1d20 + {grit}` and `2d6 + {rating}d6` may not, since they always roll dice. Initiative has none |
+| May hold | Anything `dice` may hold, up to 200 characters, with placeholders for numbers added, as in `2d6kl1 + {edge}` |
+| May not hold | A placeholder beside a `d`: its dice are written out |
+| Is checked as | `dice` is: each placeholder names a number the sheet has, nothing for the GM alone unless the roll is, and a roll the dice roller takes with every placeholder at 0 |
+
+A roll with no `zeroPool` rolls no dice when its pool is empty, and shows 0. That is right for a game that counts what its dice show, where no dice count for nothing.
+
+An older CozyVTT refuses a package that writes the key, at **Preview**, with this reason: "The format has no key of this name."
 
 ## Formulas
 
@@ -753,7 +781,7 @@ Once a package is installed and played, characters and creatures keep values und
 | Fixed rows of one table | 500 |
 | Formulas | 2,000 |
 | A number the package writes | 999,999,999 either side of zero |
-| A roll's dice text | 200 characters |
+| A roll's dice text, and its `zeroPool` | 200 characters each |
 | Conditions | 100 |
 | A condition's name | 60 characters, counting a symbol outside the common ranges, such as an emoji, as two |
 | A condition's abbreviation | 4 characters |

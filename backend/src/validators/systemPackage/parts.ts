@@ -115,7 +115,11 @@ export interface PackageDiceString {
   readonly placeholders: string[];
 }
 
-/** A dice text: where it is written, and what it may read. */
+/**
+ * A dice text: where it is written, and what it may read. A roll's
+ * `zeroPool` is a dice text of its own, listed straight after the roll's
+ * `dice`, so whatever walks the dice texts meets it too.
+ */
 export interface PackageDice {
   readonly path: PackagePath;
   readonly source: string;
@@ -123,14 +127,16 @@ export interface PackageDice {
   readonly table: PackageTableSection | null;
   /** Whether the roll is on a part that is for the GM only, and so may read what is. */
   readonly gmOnly: boolean;
+  /** For a roll's `zeroPool`, the roll's own `dice`, which say whether it may have one; null for any other dice text. */
+  readonly zeroPoolOf: string | null;
 }
 
-/** Each dice text of a package, in the order the file writes them: the initiative roll last. */
+/** Each dice text of a package, in the order the file writes them, a roll's zeroPool after its dice: the initiative roll last. */
 export function packageDice(definition: SystemPackage): PackageDice[] {
   return diceOf(packageParts(definition), definition.table?.initiative, ['table', 'initiative', 'expression']);
 }
 
-/** Each dice text of a package's creatures, in the order the file writes them: their initiative roll last. */
+/** Each dice text of a package's creatures, in the order the file writes them, a roll's zeroPool after its dice: their initiative roll last. */
 export function creatureDice(definition: SystemPackage): PackageDice[] {
   return diceOf(creatureParts(definition), definition.creatures?.initiative, ['creatures', 'initiative', 'expression']);
 }
@@ -139,18 +145,18 @@ function diceOf(parts: readonly PackagePart[], initiative: PackageInitiative | u
   const found = parts.flatMap(({ path, part }): PackageDice[] => {
     const button = rollOf(part);
     if (!button) return [];
-    return [{
-      path: [...path, button.key, 'dice'],
-      source: button.roll.dice,
-      table: part.type === 'table' ? part : null,
-      gmOnly: part.gmOnly === true,
-    }];
+    const table = part.type === 'table' ? part : null;
+    const gmOnly = part.gmOnly === true;
+    const { dice, zeroPool } = button.roll;
+    const found: PackageDice[] = [{ path: [...path, button.key, 'dice'], source: dice, table, gmOnly, zeroPoolOf: null }];
+    if (zeroPool !== undefined) found.push({ path: [...path, button.key, 'zeroPool'], source: zeroPool, table, gmOnly, zeroPoolOf: dice });
+    return found;
   });
-  if (initiative?.kind === 'roll') found.push({ path: initiativePath, source: initiative.expression, table: null, gmOnly: false });
+  if (initiative?.kind === 'roll') found.push({ path: initiativePath, source: initiative.expression, table: null, gmOnly: false, zeroPoolOf: null });
   return found;
 }
 
-/** Every dice text of a package: the rolls of its fields, the row rolls of its tables and its initiative roll. */
+/** Every dice text of a package: the rolls of its fields, each roll's zeroPool, the row rolls of its tables and its initiative roll. */
 export function packageDiceStrings(definition: SystemPackage): PackageDiceString[] {
   return packageDice(definition).map(({ path, source }) => ({ path: pathText(path), source, placeholders: dicePlaceholders(source) }));
 }

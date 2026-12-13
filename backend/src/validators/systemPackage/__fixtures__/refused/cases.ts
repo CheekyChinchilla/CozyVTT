@@ -136,6 +136,9 @@ const TEXT_IN_DICE = (id: string) => `{${id}} is a computed field that can come 
 const PLACED = 'A placeholder stands for a whole number: it has an operator or nothing on each side, or stands beside the d of a dice term.';
 /** A dice text the dice roller refuses, asked with the numbers the reader asks it with. */
 const NOT_ROLLED = 'The dice roller does not take this roll with each number of dice at 0 or at 1, each die size at 1 and every other placeholder at 0.';
+/** Where a zeroPool may be written, and what it may not hold. */
+const ZERO_POOL_BELONGS = 'zeroPool belongs to a roll whose every dice term takes its number of dice from the sheet, as {rating}d6 does.';
+const ZERO_POOL_BESIDE_D = 'A zeroPool cannot have a placeholder beside a d.';
 const BOOLEAN_IN_DICE = (id: string) => `{${id}} is a computed field that can only come to true or false, and a roll needs a number.`;
 
 const FIELDS = 'sheet.sections.1.fields';
@@ -145,6 +148,12 @@ const CREATURE_FIELDS = 'creatures.sections.0.fields';
 const CREATURE_TABLE = 'creatures.sections.1';
 const CREATURE_FIELD_TYPE = 'A creature\'s field must be one of: text, number, boolean, select, computed.';
 const CREATURE_HIT_POINTS = 'A creature\'s maximum hit points are a whole number from 1 to 99,999, or an object holding a formula.';
+
+/** The roll at `at` made a pool, its number of dice taken from the sheet, with `zeroPool` beside it. */
+function pooled(pkg: JsonObject, at: string, zeroPool: JsonValue, dice = '{grit}d6kh1'): void {
+  put(pkg, `${at}.dice`, dice);
+  put(pkg, `${at}.zeroPool`, zeroPool);
+}
 
 /** Each built-in system's value, and each older value of one, in three letter cases. */
 const builtInIds: RefusedCase[] = [...SUPPORTED_GAME_SYSTEMS, ...Object.keys(LEGACY_GAME_SYSTEMS), RETIRED_GAME_SYSTEM].flatMap((value, index) => [
@@ -618,6 +627,62 @@ export const REFUSED: RefusedCase[] = [
   changed('dice that could divide by zero', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 / {haul}'), [
     [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
+
+  // ── A pool with no dice ────────────────────────────────────────────────
+  ...['1d6 + {haul}', '2d6 + {grit}d6', '{grit}d6 + d6', '1d{haul}', '{haul}', '6 - 1d20'].map((dice) => changed(
+    `a zeroPool on dice that do not all take their number of dice from the sheet: ${dice}`,
+    (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '2d6kl1', dice),
+    [[`${FIELDS}.5.roll.zeroPool`, ZERO_POOL_BELONGS]],
+  )),
+  ...['{grit}d6', '2d{haul}', 'd{haul}', '{grit}d{haul}', '1d20 + {grit}d6'].map((zeroPool) => changed(
+    `a zeroPool with a placeholder beside d: ${zeroPool}`,
+    (pkg) => pooled(pkg, `${FIELDS}.5.roll`, zeroPool),
+    [[`${FIELDS}.5.roll.zeroPool`, ZERO_POOL_BESIDE_D]],
+  )),
+  changed('a zeroPool with a placeholder where none may stand', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '2{grit}d6'), [
+    [`${FIELDS}.5.roll.zeroPool`, PLACED],
+  ]),
+  changed('a zeroPool with a placeholder that is no id', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '2d6kl1 + {Grit * 2}'), [
+    [`${FIELDS}.5.roll.zeroPool`, 'A placeholder is an id in braces, such as {grit}, or a part of a resource, such as {stamina.current}.'],
+  ]),
+  changed('a zeroPool naming no number', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '2d6kl1 + {motto}'), [
+    [`${FIELDS}.5.roll.zeroPool`, '{motto} names no number or computed field and no part of a resource.'],
+  ]),
+  changed('a zeroPool reading a field for the GM only, in a roll that is not', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    pooled(pkg, `${FIELDS}.5.roll`, '2d6kl1 + {luck}');
+  }, [[`${FIELDS}.5.roll.zeroPool`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
+  changed('a row roll\'s zeroPool reading a field for the GM only, in a table that is not', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    pooled(pkg, `${TOOLS}.rowRoll`, '2d6kl1 + {edge} + {luck}', '{edge}d6kh1');
+  }, [[`${TOOLS}.rowRoll.zeroPool`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
+  ...['2d6kl1 adv', 'DIS'].map((zeroPool) => changed(`a zeroPool with a roll mode: ${zeroPool}`, (pkg) => pooled(pkg, `${FIELDS}.5.roll`, zeroPool), [
+    [`${FIELDS}.5.roll.zeroPool`, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.'],
+  ])),
+  ...['2d6kl1 +', '2d6kl1 / {haul}', '101d6', '2d6kl1 + <b>visit evil.example</b>'].map((zeroPool) => changed(
+    `a zeroPool the dice roller refuses: ${zeroPool}`,
+    (pkg) => pooled(pkg, `${FIELDS}.5.roll`, zeroPool),
+    [[`${FIELDS}.5.roll.zeroPool`, NOT_ROLLED]],
+  )),
+  changed('a zeroPool of 201 characters', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, `2d6${'+1'.repeat(99)}`), [
+    [`${FIELDS}.5.roll.zeroPool`, 'This can be at most 200 characters long.'],
+  ]),
+  changed('an empty zeroPool', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, ''), [[`${FIELDS}.5.roll.zeroPool`, 'This cannot be empty.']]),
+  changed('a zeroPool that is not text', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, 2), [[`${FIELDS}.5.roll.zeroPool`, 'This must be text.']]),
+  changed('a zeroPool on the initiative roll', (pkg) => {
+    put(pkg, 'table.initiative.expression', '{knack_tens}d6');
+    put(pkg, 'table.initiative.zeroPool', '2d6kl1');
+  }, [['table.initiative.zeroPool', UNKNOWN_KEY]]),
+  changed('a zeroPool on the creatures\' initiative roll', (pkg) => put(pkg, 'creatures.initiative.zeroPool', '2d6kl1'), [
+    ['creatures.initiative.zeroPool', UNKNOWN_KEY],
+  ]),
+  changed('a zeroPool on a row roll of dice with a number of dice written', (pkg) => pooled(pkg, `${TOOLS}.rowRoll`, '2d6kl1', '1d6 + {edge}d6'), [
+    [`${TOOLS}.rowRoll.zeroPool`, ZERO_POOL_BELONGS],
+  ]),
+  changed('a zeroPool beside dice that are refused, refused as well', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '{grit}d6', '{grit}d6 + {heft}'), [
+    [`${FIELDS}.5.roll.dice`, '{heft} names no number or computed field and no part of a resource.'],
+    [`${FIELDS}.5.roll.zeroPool`, ZERO_POOL_BESIDE_D],
+  ]),
   changed('select with no options', (pkg) => put(pkg, 'sheet.sections.0.fields.1.options', []), [
     ['sheet.sections.0.fields.1.options', 'This list needs at least 1 entry.'],
   ]),
@@ -862,6 +927,12 @@ export const REFUSED: RefusedCase[] = [
   changed('a row roll with a placeholder for a computed field that can be text', (pkg) => put(pkg, `${TOOLS}.rowRoll.dice`, '1d6 + {edge} + {strain_level}'), [
     [`${TOOLS}.rowRoll.dice`, TEXT_IN_DICE('strain_level')],
   ]),
+  changed('a zeroPool with a placeholder for a computed field that can be text', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '2d6kl1 + {strain_level}'), [
+    [`${FIELDS}.5.roll.zeroPool`, TEXT_IN_DICE('strain_level')],
+  ]),
+  changed('a row roll\'s zeroPool with a placeholder for a computed field that can be text', (pkg) => {
+    pooled(pkg, `${TOOLS}.rowRoll`, '2d6kl1 + {strain_level}', '{edge}d6kh1');
+  }, [[`${TOOLS}.rowRoll.zeroPool`, TEXT_IN_DICE('strain_level')]]),
   changed('an initiative roll with a placeholder for a computed field that can be text', (pkg) => put(pkg, 'table.initiative.expression', '1d10 + {strain_level}'), [
     ['table.initiative.expression', TEXT_IN_DICE('strain_level')],
   ]),
@@ -888,6 +959,13 @@ export const REFUSED: RefusedCase[] = [
   changed('a roll with a placeholder for a computed field that can only be true or false', (pkg) => {
     put(pkg, `${FIELDS}.5.formula`, 'grit > 40');
   }, [[`${FIELDS}.5.roll.dice`, BOOLEAN_IN_DICE('haul')]]),
+  changed('a zeroPool with a placeholder for a computed field that can only be true or false', (pkg) => {
+    put(pkg, `${FIELDS}.4.formula`, 'knack > 50');
+    pooled(pkg, `${FIELDS}.5.roll`, '2d6kl1 + {knack_tens}');
+  }, [
+    [`${FIELDS}.5.roll.zeroPool`, BOOLEAN_IN_DICE('knack_tens')],
+    ['table.initiative.expression', BOOLEAN_IN_DICE('knack_tens')],
+  ]),
   changed('an initiative roll with a placeholder for a computed field that can only be true or false', (pkg) => {
     put(pkg, `${FIELDS}.4.formula`, 'knack > 50 and grit > 10');
   }, [['table.initiative.expression', BOOLEAN_IN_DICE('knack_tens')]]),
@@ -1046,6 +1124,15 @@ export const REFUSED: RefusedCase[] = [
   ]),
   changed('a creature roll the dice roller refuses', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.dice`, '1d100 /'), [
     [`${CREATURE_FIELDS}.0.roll.dice`, NOT_ROLLED],
+  ]),
+  changed('a creature roll with a zeroPool on dice with a number of dice written', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.zeroPool`, '2d6kl1'), [
+    [`${CREATURE_FIELDS}.0.roll.zeroPool`, ZERO_POOL_BELONGS],
+  ]),
+  changed('a creature row roll with a zeroPool that has a placeholder beside d', (pkg) => pooled(pkg, `${CREATURE_TABLE}.rowRoll`, '{value}d10', '{value}d10kh1'), [
+    [`${CREATURE_TABLE}.rowRoll.zeroPool`, ZERO_POOL_BESIDE_D],
+  ]),
+  changed('a creature roll with a zeroPool the dice roller refuses', (pkg) => pooled(pkg, `${CREATURE_FIELDS}.0.roll`, '1d100 /'), [
+    [`${CREATURE_FIELDS}.0.roll.zeroPool`, NOT_ROLLED],
   ]),
   changed('a creature roll with a placeholder for a computed field that can be text', (pkg) => {
     put(pkg, `${CREATURE_FIELDS}.3.formula`, 'lookup(strain_table, knack)');

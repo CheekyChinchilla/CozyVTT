@@ -219,9 +219,15 @@ const formula = z.string().superRefine((value, ctx) => {
 /** A roll's dice: text for the dice roller, where `{id}` stands for a number from the sheet. */
 const dice = text(PACKAGE_DICE_MAX, 'filled');
 
-/** A roll button: the dice, a formula for the number the roll is held against, and what the roll is called. */
+/**
+ * A roll button: the dice; what is rolled in their place when every number
+ * of dice they take from the sheet comes to 0 or less, held to the dice's
+ * own schema; a formula for the number the roll is held against; and what
+ * the roll is called.
+ */
 const roll = z.strictObject({
   dice,
+  zeroPool: dice.optional(),
   target: formula.optional(),
   label: label.optional(),
 });
