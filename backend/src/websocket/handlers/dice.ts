@@ -42,6 +42,8 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
         return;
       }
 
+      // TODO(play): a roll from a sheet or a roll picker made while the campaign is paused is stored and broadcast, though the Dice tab keeps a paused player's roll on their screen; a paused table should treat every roll the same way.
+
       // The labels are stored with the roll and sent to every member, so
       // they are bounded here (validators/dice.ts).
       const parsed = DiceRollSchema.safeParse(data);

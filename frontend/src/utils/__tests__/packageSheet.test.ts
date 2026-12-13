@@ -6,6 +6,7 @@ import {
 } from '../rules/packageSheet';
 import type { DicePlaceholderUse, PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
 import type { PackageColumn, PackageField, PackageSection, PackageTableSection, SystemPackage } from '../rules/packageDefinition';
+import { packageInitiative } from '../rules/packageInitiative';
 import { FORMULA_LIMITS } from '../formula';
 import { rollDice } from '../dice-parser';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
@@ -1878,6 +1879,73 @@ describe('a number that goes back after a roll', () => {
     const sheet = built(pooled());
     expect(sheet.resets('both')).toBe(sheet.resets('both'));
     expect(Object.isFrozen(sheet.resets('both'))).toBe(true);
+  });
+
+  /**
+   * Boxes of numbers that go back after a roll left empty, as on a sheet
+   * made before the package gave it them: Extra, with no default, and Help,
+   * with a default of 2, beside Rating, an ordinary number with a default.
+   */
+  const emptyBoxes = (initiative: 'field' | 'roll' = 'roll'): SystemPackage => pkg([
+    group('stats', [
+      reset('extra'),
+      reset('help', { default: 2 }),
+      number('rating', { min: 0, max: 4, default: 3 }),
+      computed('pool', 'rating + extra + help', { roll: { dice: '{pool}d6kh1' } }),
+      number('heave', { roll: { dice: '{extra}d6kh1', zeroPool: '2d6kl1 + {help}', target: 'help + extra + 10' } }),
+    ]),
+    {
+      id: 'skills', type: 'table', title: 'Skills', rows: 'fixed',
+      columns: [
+        { id: 'skill', label: 'Skill', type: 'label' },
+        { id: 'rank', label: 'Rank', type: 'number', min: 0, max: 4 },
+        { id: 'total', label: 'Total', type: 'computed', formula: 'rank + extra + help' },
+      ],
+      fixedRows: [{ id: 'climb', labels: { skill: 'Climb' } }],
+      rowRoll: { dice: '{total}d6kh1 + {help}' },
+    },
+  ], { table: { initiative: initiative === 'field' ? { kind: 'field', field: 'help' } : { kind: 'roll', expression: '1d20 + {extra} + {help}' } } });
+
+  it('reads an empty box as its starting value, its default or 0, absent or null alike', () => {
+    for (const data of [{}, { extra: null, help: null }]) {
+      const values = built(emptyBoxes()).over(data);
+      expect([values.value('extra'), values.value('help')]).toEqual([0, 2]);
+      expect([values.placeholder('extra'), values.placeholder('help')]).toEqual([0, 2]);
+    }
+  });
+
+  it('reads a number a box holds as it is, and a value that is no number as none', () => {
+    const values = built(emptyBoxes()).over({ extra: 3, help: 0 });
+    expect([values.value('extra'), values.value('help')]).toEqual([3, 0]);
+    expect(built(emptyBoxes()).over({ extra: 'two', help: 12 }).value('extra')).toBeNull();
+    expect(built(emptyBoxes()).over({ extra: 'two', help: 12 }).value('help')).toBeNull();
+  });
+
+  it('leaves an empty box of an ordinary number empty, whatever its default', () => {
+    const values = built(emptyBoxes()).over({});
+    expect(values.value('rating')).toBeNull();
+    expect(values.computed.get('pool')).toBeNull();
+  });
+
+  it('reads the starting value through a computed field and a computed column', () => {
+    const values = built(emptyBoxes()).over({ rating: 1, skills: { climb: { rank: 1 } } });
+    expect(values.computed.get('pool')).toBe(3);
+    expect(values.cell('skills', 'climb', 'total')).toBe(3);
+  });
+
+  it('fills a roll\'s dice, its zeroPool and its target with the starting value', () => {
+    const values = built(emptyBoxes()).over({ rating: 1, skills: { climb: { rank: 1 } } });
+    expect(diceFilled('{pool}d6kh1', (name) => values.placeholder(name))).toBe('3d6kh1');
+    expect(diceFilled('{total}d6kh1 + {help}', (name) => values.placeholder(name, { table: 'skills', row: 'climb' }))).toBe('3d6kh1 + 2');
+    expect(rollFilled({ dice: '{extra}d6kh1', zeroPool: '2d6kl1 + {help}' }, (name) => values.placeholder(name))).toBe('2d6kl1 + 2');
+    expect(values.rollTarget('heave')).toBe(12);
+  });
+
+  it('gives initiative the starting value, as a roll and as a field', () => {
+    const rolled = emptyBoxes('roll');
+    expect(packageInitiative(rolled, built(rolled))({})).toEqual({ kind: 'roll', expression: '1d20 + 0 + 2', label: '1d20 + 0 + 2' });
+    const fixed = emptyBoxes('field');
+    expect(packageInitiative(fixed, built(fixed))({})).toEqual({ kind: 'fixed', value: 2, label: 'help 2' });
   });
 
   // Measured at about 30 ms; the bound leaves room for a loaded machine.

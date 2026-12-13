@@ -32,6 +32,7 @@ const h = vi.hoisted(() => ({
   getCharacter: vi.fn(),
   updateCharacter: vi.fn<(id: string, body: SaveBody) => Promise<unknown>>(),
   showToast: vi.fn(),
+  listGameSystems: vi.fn(),
 }));
 
 vi.mock('@/services/api', () => {
@@ -39,7 +40,7 @@ vi.mock('@/services/api', () => {
     getCharacter: (id: string) => h.getCharacter(id),
     updateCharacter: (id: string, body: SaveBody) => h.updateCharacter(id, body),
     getGameSystemDefinition: () => new Promise(() => undefined),
-    listGameSystems: () => Promise.resolve([]),
+    listGameSystems: () => h.listGameSystems(),
   };
   return { api: client, default: client };
 });
@@ -87,6 +88,7 @@ const stored = (data: Record<string, unknown>, at = '2026-01-01T00:05:00.000Z', 
 
 const STALE = { response: { status: 409, data: { error: 'Conflict', message: 'This character was changed since you opened it.' } } };
 const BROKEN = { response: { status: 500, data: { message: 'Failed to update character' } } };
+const SYSTEM_CHANGED = { response: { status: 409, data: { error: 'Conflict', code: 'GAME_SYSTEM_CHANGED', message: 'The game system of this sheet was updated or removed after it was opened.' } } };
 
 function hold(made: SystemPackage = definition()) {
   holdListedSystems([exampleRow()]);
@@ -120,6 +122,7 @@ beforeEach(() => {
   h.getCharacter.mockReset();
   h.updateCharacter.mockReset();
   h.showToast.mockReset();
+  h.listGameSystems.mockReset().mockImplementation(async () => [exampleRow()]);
 });
 
 describe('setting numbers back after a roll', () => {
@@ -194,6 +197,16 @@ describe('setting numbers back after a roll', () => {
     expect(h.updateCharacter).toHaveBeenCalledTimes(1);
     h.getCharacter.mockReset().mockRejectedValue(BROKEN);
     expect(await resetAfterRoll(request([{ field: 'extra_dice', value: 0 }]))).toMatchObject({ kind: 'failed' });
+    error.mockRestore();
+  });
+
+  it('fetches the game systems again when the save meets a package changed since, and tries the save no more', async () => {
+    h.getCharacter.mockResolvedValue({ character: stored(SHEET) });
+    h.updateCharacter.mockRejectedValue(SYSTEM_CHANGED);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await resetAfterRoll(request([{ field: 'extra_dice', value: 0 }]))).toEqual({ kind: 'failed', message: resetFailed(['Extra dice']) });
+    expect(h.updateCharacter).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(h.listGameSystems).toHaveBeenCalledTimes(1));
     error.mockRestore();
   });
 
@@ -357,16 +370,37 @@ describe('a sheet whose roll reads a number that goes back after a roll', () => 
 });
 
 describe('the roll picker\'s roll that reads a number that goes back after a roll', () => {
-  function picker(onRoll: Mock<PickerRoll>, data: Record<string, unknown> = SHEET) {
+  /** The picker, for a reader who may save the character unless `maySave` says otherwise; left out, the host says nothing of it. */
+  function picker(onRoll: Mock<PickerRoll>, data: Record<string, unknown> = SHEET, maySave: ((owner: Pick<Character, 'userId'>) => boolean) | null = () => true) {
     hold();
     const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={queries}>
         <RollResetNotices />
-        <CharacterRollPicker character={character(data)} onRoll={onRoll} onClose={() => undefined} anchorX={0} anchorY={0} />
+        <CharacterRollPicker
+          character={character(data)} onRoll={onRoll} onClose={() => undefined} anchorX={0} anchorY={0} {...(maySave === null ? {} : { readerMaySave: maySave })}
+        />
       </QueryClientProvider>,
     );
   }
+
+  it('makes no save and shows no message for a reader the host does not say may save the character', async () => {
+    h.getCharacter.mockResolvedValue({ character: stored(SHEET) });
+    h.updateCharacter.mockRejectedValue(BROKEN);
+    const asked = vi.fn((owner: Pick<Character, 'userId'>) => owner.userId !== 'owner');
+    for (const maySave of [asked, null]) {
+      const onRoll = vi.fn<PickerRoll>().mockResolvedValue(true);
+      picker(onRoll, SHEET, maySave);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Surge: Adze (3d6 + 1)' })); });
+      await act(async () => { await Promise.resolve(); });
+      expect(onRoll).toHaveBeenCalledWith('3d6 + 1', 'Surge: Adze', 'Wren Tallow');
+      cleanup();
+    }
+    expect(asked).toHaveBeenCalledWith(expect.objectContaining({ userId: 'owner' }));
+    expect(h.getCharacter).not.toHaveBeenCalled();
+    expect(h.updateCharacter).not.toHaveBeenCalled();
+    expect(h.showToast).not.toHaveBeenCalled();
+  });
 
   it('sets it back once the host says the roll was made, and the page says so after the picker has closed', async () => {
     server(stored(SHEET));

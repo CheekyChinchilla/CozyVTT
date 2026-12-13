@@ -110,7 +110,8 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
   it('are under the titles of the sheet\'s sections, each labelled with its filled dice and its target', () => {
     hold();
     expect(listed(sheet)).toEqual([
-      ['Makings', ['Grit (1d100, target: 41)', 'Knack (1d100, target: 65)', 'Nerve (1d100, target: 55)', 'Hard going (1d100, target: 20)', 'Haul (1d6 + 2)']],
+      // Heave reads Extra dice, which this sheet holds nothing for: it reads as its starting value, 0.
+      ['Makings', ['Grit (1d100, target: 41)', 'Knack (1d100, target: 65)', 'Nerve (1d100, target: 55)', 'Hard going (1d100, target: 20)', 'Haul (1d6 + 2)', 'Heave (2d6kh1)']],
       ['Trades', ['Caulk (1d100, target: 30)', 'Rig (1d100)', 'Haggle (1d100)', 'Forecast (1d100)', 'Swim (1d100)']],
       ['Tools', ['Adze (1d6 + 3)']],
     ]);
@@ -215,7 +216,9 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
 
   it('may take a roll mode where the package allows advantage', () => {
     hold(changed((definition) => { definition.dice = { ...definition.dice, advantage: true }; }));
-    expect(rollsOf(sheet).groups?.flatMap((group) => group.rolls).every((roll) => roll.supportsAdvantage)).toBe(true);
+    const modes = rollsOf(sheet).groups?.flatMap((group) => group.rolls).map((roll) => [roll.label, roll.supportsAdvantage]);
+    // Heave's pool takes its number of dice from the sheet, so no roll mode changes it.
+    expect(modes?.filter(([, takes]) => takes !== true)).toEqual([['Heave (2d6kh1)', false]]);
   });
 
   /** The example with a rating that takes fractions, rolled as a pool, and its tools' rows rolled as a pool of their edge. */

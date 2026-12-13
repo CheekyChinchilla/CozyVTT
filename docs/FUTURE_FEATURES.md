@@ -42,6 +42,10 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **A tie in the initiative order has no mark.** Two combatants on the same value are listed with the later roller above, and nothing says they tied. A mark beside the value would let the GM settle it (`InitiativeTracker.tsx`).
 
+- **A roll from a sheet or a roll picker reaches the table while it is paused.** Suspected. The Dice tab keeps a paused player's roll on their own screen, but a roll from a sheet's button, the **Roll...** menu or a token's menu is stored and sent to everyone. A paused table should treat every roll the same way (`useTableRoll.ts`, and the server's `dice.roll` handler).
+
+- **A token bound to another campaign's character offers rolls and edits the server refuses.** Suspected. The character's window decides who may roll from it and edit it by the membership of the campaign being viewed, while the server checks the character's own campaign. It should decide by the character's own campaign (`CharacterSheetViewerModal.tsx`).
+
 ### Maps
 
 - **Making a map smaller leaves tokens past the new edge.** Edit Map's **Width** and **Height** keep a token that stood beyond the new size where it was, stored outside the map, and a token dropped there at the moment the change lands is kept too. A screen pulls a token it is carrying back inside, but nothing moves the others. The tokens past the edge should be moved inside when the size is saved, and every screen told (`routes/maps.ts`, the map update route).

@@ -205,17 +205,18 @@ const ROW_ROLL_REASONS = {
 
 /**
  * A table's rolls for each row: `rowRoll` or `rowRolls`, never both, and
- * each roll of the list with a label no earlier roll of it has, compared
- * as written, since each names a button of its own and a roll in the dice
- * log.
+ * each roll of the list with a label no earlier roll of it has, since each
+ * names a button of its own and a roll in the dice log. Labels are compared
+ * by the key condition names are, so "Strike" and " strike" read as one.
  */
 function checkRowRolls(table: PackageTableSection, path: PackagePath, issues: Issues): void {
   if (table.rowRolls === undefined) return;
   if (table.rowRoll !== undefined) issues.add([...path, 'rowRolls'], ROW_ROLL_REASONS.both);
   const labels = new Set<string>();
   table.rowRolls.forEach((roll, index) => {
-    if (labels.has(roll.label)) issues.add([...path, 'rowRolls', index, 'label'], ROW_ROLL_REASONS.sameLabel);
-    labels.add(roll.label);
+    const label = conditionKey(roll.label);
+    if (labels.has(label)) issues.add([...path, 'rowRolls', index, 'label'], ROW_ROLL_REASONS.sameLabel);
+    labels.add(label);
   });
 }
 

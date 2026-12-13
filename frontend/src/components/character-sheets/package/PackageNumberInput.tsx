@@ -24,6 +24,8 @@ interface PackageNumberInputProps {
   /** What a screen reader names the box, where no label names it. */
   'aria-label'?: string;
   id?: string;
+  /** What the empty box shows as a hint, where it shows one. */
+  placeholder?: string;
   className?: string;
 }
 
@@ -44,7 +46,7 @@ function settled(value: number, bounds: PackageNumberBounds): number | null {
 
 const BLANK = /^\s*$/;
 
-export const PackageNumberInput: React.FC<PackageNumberInputProps> = ({ value, bounds, onChange, 'aria-label': ariaLabel, id, className }) => {
+export const PackageNumberInput: React.FC<PackageNumberInputProps> = ({ value, bounds, onChange, 'aria-label': ariaLabel, id, placeholder, className }) => {
   // What is being typed; null while the box shows the stored value.
   const [draft, setDraft] = useState<string | null>(null);
   const hintId = useId();
@@ -89,6 +91,7 @@ export const PackageNumberInput: React.FC<PackageNumberInputProps> = ({ value, b
         min={bounds.min}
         max={bounds.max}
         value={shown}
+        placeholder={placeholder}
         onChange={(event) => handleChange(event.target.value)}
         onBlur={handleBlur}
         className={className}

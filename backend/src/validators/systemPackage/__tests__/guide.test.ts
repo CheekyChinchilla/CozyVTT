@@ -219,14 +219,15 @@ describe('the package authors\' guide', () => {
       expect(text).toContain('the highest die showing is the result');
       expect(text).toContain('and Extra dice is back at 0 for the next roll (see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll)).');
       expect(sheet.resets('ratings')).toEqual([{ field: 'added_dice', value: 0 }]);
-      // An empty box has no number, so the row has no button until one is written, 0 included; nor while Extra dice is empty.
-      expect(text).toContain('A rating\'s button appears once a number is written in its box, 0 included, and Extra dice has a number: it starts at 0 on a new sheet, and on a sheet made before the box was added the player types 0 in it once.');
+      // An empty rating has no number, so the row has no button until one is written, 0 included; an empty Extra dice reads as its starting value.
+      expect(text).toContain('A rating\'s button appears once a number is written in its box, 0 included. An empty Extra dice box counts as 0, its starting value, so a sheet made before the box was added rolls Sneak at 3 as `3d6kh1` too, and saves nothing after the roll.');
       const filled = (data: { [key: string]: JsonValue }) => {
         const values = sheet.over(data);
         return rollFilled(roll, (placeholder) => values.placeholder(placeholder, at));
       };
       expect(filled({ added_dice: 0, ratings: { sneak: {} } })).toBeNull();
-      expect(filled({ ratings: { sneak: { rating: 3 } } })).toBeNull();
+      expect(filled({ ratings: { sneak: { rating: 3 } } })).toBe('3d6kh1');
+      expect(filled({ added_dice: null, ratings: { sneak: { rating: 3 } } })).toBe('3d6kh1');
       expect(filled({ added_dice: 0, ratings: { sneak: { rating: 0 } } })).toBe('2d6kl1');
       const entry = packageEntry(definition);
       expect(entry.ok && entry.entry.templates.get('blank').data.added_dice).toBe(0);

@@ -119,6 +119,16 @@ describe('the editor of an installed game system\'s sheet', () => {
     await expect(text).toMatchFileSnapshot('./storedSheets/saved/brine-and-bellows-unchanged.json');
   });
 
+  // A sheet stored before the example gained its Extra dice and its Weapons, opened in today's editor.
+  it('saves a sheet stored before the package gained parts exactly as it was stored, with no key for them', async () => {
+    const { extra_dice: _extra, weapons: _weapons, ...older } = packageSheet;
+    const onSave = openPackage(older);
+    const text = await saved(onSave);
+    expect(text).toBe(`${JSON.stringify(older, null, 2)}\n`);
+    expect(Object.keys(JSON.parse(text))).not.toContain('extra_dice');
+    expect(Object.keys(JSON.parse(text))).not.toContain('weapons');
+  });
+
   it('saves a stored sheet whose name alone was changed as it always has', async () => {
     const onSave = openPackage();
     fireEvent.change(screen.getByDisplayValue(packageSheet.name), { target: { value: 'Renamed in the editor' } });
@@ -133,6 +143,19 @@ describe('the editor of an installed game system\'s sheet', () => {
     expect(JSON.parse(text)).toEqual(playerSheet);
     expect(JSON.parse(text)).not.toHaveProperty('gm_notes');
     await expect(text).toMatchFileSnapshot('./storedSheets/saved/brine-and-bellows-player-unchanged.json');
+  });
+
+  // An empty box of a number that goes back after a roll reads as its starting value, which the box shows as a hint and the save does not store.
+  it('shows the starting value of an empty number that goes back after a roll as a hint, and saves no key for it', async () => {
+    const { extra_dice: _extra, ...noExtra } = packageSheet;
+    const onSave = openPackage(noExtra);
+    const box = screen.getByLabelText('Extra dice');
+    expect(box).toHaveValue(null);
+    expect(box).toHaveAttribute('placeholder', '0');
+    expect(screen.getByLabelText('Hammer')).not.toHaveAttribute('placeholder');
+    const text = await saved(onSave);
+    expect(JSON.parse(text)).toEqual(noExtra);
+    expect(JSON.parse(text)).not.toHaveProperty('extra_dice');
   });
 
   // A column worked out for each row stores nothing: the editor writes nothing for it, and every cell is saved as it was.
