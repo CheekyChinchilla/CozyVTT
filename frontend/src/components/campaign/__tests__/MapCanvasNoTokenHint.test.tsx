@@ -311,7 +311,7 @@ describe("the GM's Player Preview", () => {
 describe('where the line sits', () => {
   it('on the desktop, at the foot of the map over the ruler\'s note, letting presses through', () => {
     render(<MapCanvas />);
-    fireEvent.click(screen.getByRole('button', { name: 'Ruler — measure distance' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ruler - measure distance' }));
 
     const line = screen.getByText(ON_THIS_MAP);
     const ruler = screen.getByText(RULER_NOTE);

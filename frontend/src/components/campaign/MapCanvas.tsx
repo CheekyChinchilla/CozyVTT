@@ -3956,7 +3956,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // name a screen reader hears.
   const gridColorName = gridColorLabel(gridColor);
   const rulerColorName = rulerColorLabel(rulerColor);
-  const spiritTokensLabel = gmShowSpiritTokens ? 'Spirit tokens shown, click to hide' : 'Spirit tokens hidden — click to show';
+  const spiritTokensLabel = gmShowSpiritTokens ? 'Spirit tokens shown, click to hide' : 'Spirit tokens hidden - click to show';
   // What the toolbar's buttons do, and on the compact layout the rows of
   // Map controls, which hold the buttons its one row leaves out.
   const mapControlActions: MapControlsActions = {
@@ -4599,8 +4599,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               <Button
                 onClick={mapControlActions.toggleRuler}
                 variant="secondary" iconOnly className={showRuler ? 'bg-moss-green/20' : undefined}
-                title="Ruler — measure distance"
-                aria-label="Ruler — measure distance"
+                title="Ruler - measure distance"
+                aria-label="Ruler - measure distance"
               >
                 <Ruler className={`w-4 h-4 ${showRuler ? 'text-brand-ink' : ''}`} />
               </Button>
@@ -4619,8 +4619,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               <Button
                 onClick={mapControlActions.toggleAoE}
                 variant="secondary" iconOnly className={showAoE ? 'bg-moss-green/20' : undefined}
-                title="AoE Shape — area of effect overlay"
-                aria-label="AoE Shape — area of effect overlay"
+                title="AoE Shape - area of effect overlay"
+                aria-label="AoE Shape - area of effect overlay"
               >
                 <Zap className={`w-4 h-4 ${showAoE ? 'text-brand-ink' : ''}`} />
               </Button>

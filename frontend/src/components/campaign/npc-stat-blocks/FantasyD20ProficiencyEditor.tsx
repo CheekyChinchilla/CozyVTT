@@ -69,7 +69,7 @@ export default function FantasyD20ProficiencyEditor({
           }}
           title={
             implausible
-              ? `Unusual for a level ${level} creature — check against the benchmark tables`
+              ? `Unusual for a level ${level} creature - check against the benchmark tables`
               : undefined
           }
           className={`input-cozy input-cozy-number w-14 text-center text-[11px] ${
@@ -120,7 +120,7 @@ export default function FantasyD20ProficiencyEditor({
         </h4>
         {listedSkills.length === 0 && (
           <p className="py-1 text-[10px] text-ink-muted">
-            No trained skills. Add one below — creatures are untrained in
+            No trained skills. Add one below - creatures are untrained in
             anything not listed.
           </p>
         )}

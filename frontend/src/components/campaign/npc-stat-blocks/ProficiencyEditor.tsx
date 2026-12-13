@@ -67,7 +67,7 @@ function ProficiencyRowItem({ row, kind, onSetLevel, onSetOverride, onRemoveCust
             }}
             title={
               row.implausible
-                ? `Far outside what this creature's ability scores and CR support — derived would be ${formatModifier(row.derived)}`
+                ? `Far outside what this creature's ability scores and CR support - derived would be ${formatModifier(row.derived)}`
                 : undefined
             }
             className={`input-cozy input-cozy-number w-14 text-center text-[11px] ${
@@ -126,7 +126,7 @@ function ProficiencyRowItem({ row, kind, onSetLevel, onSetOverride, onRemoveCust
             htmlFor={`${rowId}-exp`}
             title={
               isProficient
-                ? `Expertise in ${row.label} — doubles the proficiency bonus`
+                ? `Expertise in ${row.label} - doubles the proficiency bonus`
                 : 'Requires proficiency first'
             }
           >
@@ -218,7 +218,7 @@ export default function ProficiencyEditor({ statBlock, onChange }: ProficiencyEd
         </div>
         <p className="mt-0.5 text-[9px] text-ink-muted">
           {isOverridden
-            ? 'Set by hand — reset to follow Challenge Rating.'
+            ? 'Set by hand - reset to follow Challenge Rating.'
             : `From CR ${statBlock.challengeRating || '0'}.`}
         </p>
       </div>

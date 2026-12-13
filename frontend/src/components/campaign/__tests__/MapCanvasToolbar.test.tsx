@@ -194,7 +194,7 @@ describe("the toolbar's names", () => {
   // Each button showed only an icon, with its name in a tooltip.
   it('gives every button the name its tooltip shows', () => {
     render(<MapCanvas />);
-    fireEvent.click(screen.getByTitle('Ruler — measure distance'));
+    fireEvent.click(screen.getByTitle('Ruler - measure distance'));
 
     const titles = [
       'Zoom Out',
@@ -202,9 +202,9 @@ describe("the toolbar's names", () => {
       'Fit to Screen',
       'Toggle Grid',
       'Grid Color: Black',
-      'Ruler — measure distance',
+      'Ruler - measure distance',
       'Ruler color: Amber',
-      'AoE Shape — area of effect overlay',
+      'AoE Shape - area of effect overlay',
       'Spirit tokens shown, click to hide',
     ];
     for (const title of titles) {
@@ -218,8 +218,8 @@ describe("the toolbar's names", () => {
     fireEvent.click(screen.getByTitle('Spirit tokens shown, click to hide'));
 
     expect(screen.getByTitle('Grid Color: White')).toHaveAttribute('aria-label', 'Grid Color: White');
-    expect(screen.getByTitle('Spirit tokens hidden — click to show'))
-      .toHaveAttribute('aria-label', 'Spirit tokens hidden — click to show');
+    expect(screen.getByTitle('Spirit tokens hidden - click to show'))
+      .toHaveAttribute('aria-label', 'Spirit tokens hidden - click to show');
   });
 });
 
@@ -227,11 +227,11 @@ describe("the toolbar's size", () => {
   // Its buttons were 34 pixels square, Ping among them.
   it('sizes every button for a finger', () => {
     render(<MapCanvas />);
-    fireEvent.click(screen.getByTitle('Ruler — measure distance'));
+    fireEvent.click(screen.getByTitle('Ruler - measure distance'));
 
     const names = [
-      'Zoom Out', 'Zoom In', 'Fit to Screen', 'Toggle Grid', 'Grid Color: Black', 'Ruler — measure distance',
-      'Ruler color: Amber', 'AoE Shape — area of effect overlay', 'Ping', 'Spirit tokens shown, click to hide',
+      'Zoom Out', 'Zoom In', 'Fit to Screen', 'Toggle Grid', 'Grid Color: Black', 'Ruler - measure distance',
+      'Ruler color: Amber', 'AoE Shape - area of effect overlay', 'Ping', 'Spirit tokens shown, click to hide',
     ];
     for (const name of names) {
       expect(classesOf(screen.getByRole('button', { name }))).toContain('touch-target');
@@ -243,7 +243,7 @@ describe("the toolbar's size", () => {
 describe("the AoE Shape panel's size", () => {
   it('sizes its buttons and its Snap to grid box for a finger', () => {
     render(<MapCanvas />);
-    fireEvent.click(screen.getByTitle('AoE Shape — area of effect overlay'));
+    fireEvent.click(screen.getByTitle('AoE Shape - area of effect overlay'));
     // A placement, so the panel offers × Clear placement.
     const canvas = document.querySelector('canvas[class*="cursor-"]')!;
     mouse.down(canvas, { clientX: 125, clientY: 125 });
@@ -330,8 +330,8 @@ describe('the toolbar on a narrow map', () => {
     const measuring = screen.getByRole('button', { name: 'Ping' }).parentElement!;
     expect(screen.getByRole('button', { name: 'Zoom In' }).parentElement).toBe(zoom);
     expect(screen.getByText(/^\d+%$/).parentElement).toBe(zoom);
-    expect(screen.getByRole('button', { name: 'AoE Shape — area of effect overlay' }).parentElement).toBe(measuring);
-    expect(screen.getByRole('button', { name: 'Ruler — measure distance' }).parentElement).toBe(measuring);
+    expect(screen.getByRole('button', { name: 'AoE Shape - area of effect overlay' }).parentElement).toBe(measuring);
+    expect(screen.getByRole('button', { name: 'Ruler - measure distance' }).parentElement).toBe(measuring);
     expect(measuring).not.toBe(zoom);
     const toolbar = zoom.parentElement!;
     expect(measuring.parentElement).toBe(toolbar);
@@ -433,7 +433,7 @@ describe('what sits under the toolbar', () => {
   const aoePanel = () => screen.getByText('AoE Shape').parentElement!;
   const putBackBar = () => screen.getByRole('button', { name: 'Put back' }).parentElement!;
   const toolStack = () => screen.getByTitle(/Drag to move the panels/).parentElement!;
-  const openAoE = () => fireEvent.click(screen.getByRole('button', { name: 'AoE Shape — area of effect overlay' }));
+  const openAoE = () => fireEvent.click(screen.getByRole('button', { name: 'AoE Shape - area of effect overlay' }));
 
   /** The GM holds the goblin with a tap of a finger, so the Put back bar shows. */
   function holdByTap() {

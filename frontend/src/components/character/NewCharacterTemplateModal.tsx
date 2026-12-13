@@ -150,7 +150,7 @@ export default function NewCharacterTemplateModal({
 
         <Field
           label="Description"
-          hint="What this template is for, and who it suits — shown on the card."
+          hint="What this template is for, and who it suits - shown on the card."
         >
           {(props) => (
             <Textarea

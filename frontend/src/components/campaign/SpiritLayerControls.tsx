@@ -23,7 +23,7 @@ const SPIRIT_STYLES = [
   {
     id: 'wispy',
     label: 'Wispy',
-    description: 'Drifting mist — default ethereal look',
+    description: 'Drifting mist - default ethereal look',
     previewColor: 'rgba(180, 210, 230, 0.5)',
     overlayClass: 'spirit-overlay-wispy',
   },
@@ -37,14 +37,14 @@ const SPIRIT_STYLES = [
   {
     id: 'shadow',
     label: 'Shadow',
-    description: 'Dark and ominous — spirit of death',
+    description: 'Dark and ominous - spirit of death',
     previewColor: 'rgba(30, 10, 60, 0.6)',
     overlayClass: 'spirit-overlay-shadow',
   },
   {
     id: 'dream',
     label: 'Dream',
-    description: 'Shifting violet — fey or psychic realm',
+    description: 'Shifting violet - fey or psychic realm',
     previewColor: 'rgba(140, 80, 220, 0.5)',
     overlayClass: 'spirit-overlay-dream',
   },

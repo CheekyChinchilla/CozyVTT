@@ -174,7 +174,7 @@ export default function GmWallControls({
                   ? 'bg-orange-600/30 text-orange-400 border-orange-500/50'
                   : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
               }`}
-              title="Draw walls — click to place points, double-click to finish"
+              title="Draw walls - click to place points, double-click to finish"
               aria-label="Wall draw mode"
             >
               ✏️ Draw
@@ -198,7 +198,7 @@ export default function GmWallControls({
                   ? 'bg-yellow-600/30 text-yellow-400 border-yellow-500/50'
                   : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
               }`}
-              title="Split a wall segment — hover over a wall to preview the split point, click to split"
+              title="Split a wall segment - hover over a wall to preview the split point, click to split"
               aria-label="Wall split mode"
             >
               ✂ Split
@@ -210,7 +210,7 @@ export default function GmWallControls({
                   ? 'bg-red-600/30 text-red-400 border-red-500/50'
                   : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
               }`}
-              title="Erase walls — drag to brush-erase multiple segments"
+              title="Erase walls - drag to brush-erase multiple segments"
               aria-label="Wall erase mode"
             >
               🗑 Erase
@@ -225,7 +225,7 @@ export default function GmWallControls({
                   ? 'bg-emerald-600/30 text-emerald-400 border-emerald-500/50'
                   : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
               }`}
-              title="Polygon mode — click corners to draw a closed room perimeter"
+              title="Polygon mode - click corners to draw a closed room perimeter"
               aria-label="Polygon wall mode"
             >
               ⬡ Polygon
@@ -237,7 +237,7 @@ export default function GmWallControls({
                   ? 'bg-teal-600/30 text-teal-400 border-teal-500/50'
                   : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
               }`}
-              title="Brush mode — paint over walls to trace them. Use snap-to-grid for straight walls."
+              title="Brush mode - paint over walls to trace them. Use snap-to-grid for straight walls."
               aria-label="Brush wall mode"
             >
               🖌 Brush

@@ -217,7 +217,7 @@ describe("the band's one row", () => {
     const names = within(toolbar()).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent!.trim());
     expect(names).toEqual(['Zoom Out', 'Zoom In', 'Ping', 'Draw', 'More map controls']);
     expect(toolbar()).toHaveTextContent('100%');
-    for (const name of ['Fit to Screen', 'Toggle Grid', 'Ruler — measure distance', 'AoE Shape — area of effect overlay', /Spirit tokens/]) {
+    for (const name of ['Fit to Screen', 'Toggle Grid', 'Ruler - measure distance', 'AoE Shape - area of effect overlay', /Spirit tokens/]) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
   });

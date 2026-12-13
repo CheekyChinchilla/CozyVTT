@@ -1392,8 +1392,8 @@ describe('a double tap', () => {
     ['the pen', () => draw('Pen')],
     ['the eraser', () => draw('Eraser')],
     ['the laser pointer', () => draw('Laser pointer')],
-    ["the GM's ruler", () => fireEvent.click(screen.getByTitle('Ruler — measure distance'))],
-    ['the AoE template', () => fireEvent.click(screen.getByTitle('AoE Shape — area of effect overlay'))],
+    ["the GM's ruler", () => fireEvent.click(screen.getByTitle('Ruler - measure distance'))],
+    ['the AoE template', () => fireEvent.click(screen.getByTitle('AoE Shape - area of effect overlay'))],
   ])('pings nothing with %s up', (_tool, choose, map = {}) => {
     h.set({ currentMap: mapWith(map) });
     render(<MapCanvas />);
@@ -1408,7 +1408,7 @@ describe('a double tap', () => {
   it('pings nothing with the ruler of a player who has no token on the map', () => {
     h.set({ userRole: 'PLAYER' });
     render(<MapCanvas />);
-    fireEvent.click(screen.getByTitle('Ruler — measure distance'));
+    fireEvent.click(screen.getByTitle('Ruler - measure distance'));
 
     tap(1, px(500, 500));
     tap(2, px(500, 500));
@@ -2620,7 +2620,7 @@ describe('the AoE template by touch', () => {
     render(<MapCanvas />);
     pictures.find((p) => p.src === '/api/assets/maps/x')!.load();
     await nextFrame();
-    fireEvent.click(screen.getByTitle('AoE Shape — area of effect overlay'));
+    fireEvent.click(screen.getByTitle('AoE Shape - area of effect overlay'));
   }
   /** A 20-foot circle is 4 squares, 200 pixels, across its radius. */
   const circles = (calls: number[][]) => calls.filter((a) => a[2] === 200).map((a) => [a[0], a[1]]);
@@ -2693,7 +2693,7 @@ describe('the ruler by touch', () => {
     render(<MapCanvas />);
     pictures.find((p) => p.src === '/api/assets/maps/x')!.load();
     await nextFrame();
-    fireEvent.click(screen.getByTitle('Ruler — measure distance'));
+    fireEvent.click(screen.getByTitle('Ruler - measure distance'));
   }
 
   /**
@@ -2777,7 +2777,7 @@ describe('the ruler by touch', () => {
     await nextFrame();
     show(token('tok-mine', 'Aldra', 0, 19, { type: TokenType.PLAYER, controlledBy: 'me' }));
     tap(1, square(0, 19));
-    fireEvent.click(screen.getByTitle('Ruler — measure distance'));
+    fireEvent.click(screen.getByTitle('Ruler - measure distance'));
 
     tap(2, square(3, 19));
 
@@ -2792,7 +2792,7 @@ describe('the ruler by touch', () => {
     await nextFrame();
     show(token('tok-mine', 'Aldra', 0, 19, { type: TokenType.PLAYER, controlledBy: 'me' }));
     tap(1, square(0, 19));
-    fireEvent.click(screen.getByTitle('Ruler — measure distance'));
+    fireEvent.click(screen.getByTitle('Ruler - measure distance'));
     tap(2, square(3, 19));
 
     tap(3, square(5, 19));

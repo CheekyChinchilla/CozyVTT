@@ -401,7 +401,7 @@ export default function EditMapModal({
                           />
                           <div>
                             <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
-                              Flat — every square costs the same
+                              Flat - every square costs the same
                             </span>
                             {FLAT_RULE_NOTE && <p className="text-xs text-stone-gray/50">{FLAT_RULE_NOTE}</p>}
                           </div>
@@ -418,7 +418,7 @@ export default function EditMapModal({
                           <div>
                             {/* At the Grid Scale chosen: 10/20/10/20 ft on 10 ft squares. */}
                             <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
-                              Alternating — {diagonalStepCosts(feetPerSquare, 'alternating').join('/')} ft diagonals
+                              Alternating - {diagonalStepCosts(feetPerSquare, 'alternating').join('/')} ft diagonals
                             </span>
                             {ALTERNATING_RULE_NOTE && <p className="text-xs text-stone-gray/50">{ALTERNATING_RULE_NOTE}</p>}
                           </div>
@@ -526,7 +526,7 @@ export default function EditMapModal({
                           <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
                             Enable Dynamic Lighting
                           </span>
-                          <p className="text-xs text-stone-gray/50">Raycasting visibility — players only see what their tokens can see through walls</p>
+                          <p className="text-xs text-stone-gray/50">Raycasting visibility - players only see what their tokens can see through walls</p>
                         </div>
                       </label>
                     </div>

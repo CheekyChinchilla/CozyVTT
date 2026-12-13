@@ -175,7 +175,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
       setSelectedAsset(asset);
       setTokenName((prev) => prev || asset.name || baseName);
     } catch (err) {
-      setUploadError(apiErrorMessage(err) || 'Upload failed — check file type and size');
+      setUploadError(apiErrorMessage(err) || 'Upload failed - check file type and size');
     } finally {
       setIsUploading(false);
     }
@@ -455,7 +455,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
             />
 
             <div className="flex items-center justify-between mb-2">
-              <p className="text-xs text-stone-gray">Token image <span className="opacity-50">(optional — uses placeholder if empty)</span>:</p>
+              <p className="text-xs text-stone-gray">Token image <span className="opacity-50">(optional - uses placeholder if empty)</span>:</p>
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isUploading}
@@ -551,7 +551,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
             <p className="text-[10px] text-stone-gray/50 mt-1">
               {displayMode === 'pog' && 'Classic round token with a colored disposition ring.'}
               {displayMode === 'top-down' && 'Circular crop, ideal for overhead/bird\u2019s-eye art.'}
-              {displayMode === 'full-art' && 'Shows full image including transparency — great for standees and monsters.'}
+              {displayMode === 'full-art' && 'Shows full image including transparency - great for standees and monsters.'}
             </p>
           </div>
 
@@ -654,7 +654,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                 <span className="text-xs text-stone-gray">Hidden from players on placement</span>
               </label>
               <p className="text-[10px] text-stone-gray/50 mt-0.5">
-                Reveal later by right-clicking it — useful for a monster waiting in a room, a secret door, a trapped chest.
+                Reveal later by right-clicking it - useful for a monster waiting in a room, a secret door, a trapped chest.
               </p>
             </div>
           )}
@@ -764,7 +764,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
           {!viewedMap && (
             <p className="text-xs text-warning-ink mb-2">
-              No map is currently loaded — load a map first.
+              No map is currently loaded - load a map first.
             </p>
           )}
 
@@ -781,7 +781,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
             {isAdding ? 'Placing…' : 'Place on Map'}
           </Button>
           <p className="text-[10px] text-stone-gray/50 mt-1.5 text-center">
-            Token is placed at the map center — drag it into position afterwards.
+            Token is placed at the map center - drag it into position afterwards.
           </p>
         </section>
 
