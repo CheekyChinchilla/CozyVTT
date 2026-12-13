@@ -26,6 +26,10 @@ Game systems and the game master's role are called by their current names throug
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
 
+### Fixed
+
+- **A roll of no dice, such as `0d6`, says "no dice" in the dice log.** See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
+
 ## [1.8.2] - 2026-12-10
 
 ### Upgrading from 1.8.1

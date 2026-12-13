@@ -272,6 +272,8 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                   <div className="inline-flex flex-wrap items-center gap-1 bg-ink/5 px-2 py-1 rounded-sm">
                     <span className="font-mono text-xs opacity-80">{roll.notation}:</span>
                     <div className="flex flex-wrap gap-1">
+                      {/* A term that rolled no dice, as 0d6 does, says so. */}
+                      {roll.results?.length === 0 && <span className="font-mono text-xs">no dice</span>}
                       {roll.results?.map((r, rIdx) => {
                         const mark = roll.marks[rIdx];
                         // Only a d20 that adds up has a critical.
@@ -401,8 +403,11 @@ function groupText(group: ShownGroup, signed: boolean): ReactNode {
     if (group.value === undefined) return null;
     return `${signed && group.value >= 0 ? '+' : ''}${group.value}`;
   }
-  const faces = group.results ?? [];
-  if (faces.length === 0) return group.total === undefined ? null : `[${group.total}]`;
+  const faces = group.results;
+  // A group stored with no list of dice is drawn as its total.
+  if (faces === undefined) return group.total === undefined ? null : `[${group.total}]`;
+  // A term that rolled no dice, as 0d6 does, says so: "[0]" read as a die showing 0.
+  if (faces.length === 0) return `[no dice${group.counting && group.total !== undefined ? ` ${successesText(group.total)}` : ''}]`;
   // Only a d20 that adds up has a critical.
   const crits = group.sides === 20 && !group.counting;
   return (
