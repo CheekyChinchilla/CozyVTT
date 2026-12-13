@@ -472,7 +472,7 @@ An older CozyVTT refuses a package that writes the key, at **Preview**, with thi
 | `6d6=6` | Each die showing 6 |
 | `10d6=2,4,6x2` | Each die showing 2 or 4 counts one, and each die showing 6 counts two |
 
-The number after `>=` or `<=` is a whole number from 1 to the size of the die. After `=`, the faces are separated by commas, in any order; each is a whole number from 1 to the size of the die and is written once, and there are at most 20. `x2` after a face counts it twice; no other number may follow the `x`. `>` and `<` on their own are not taken: write `>=6` for "more than 5".
+The number after `>=` or `<=` is a whole number from 1 to the size of the die. After `=`, the faces are separated by commas, in any order; each is a whole number from 1 to the size of the die and is written once, and there are at most 20. `x2` after a face counts it twice; no other number may follow the `x`. Faces are listed one by one: a range such as `=4-6` is refused, so write `=4,5,6`. To take a number off a list's count, put spaces around the minus, as in `{hammer}d6=5,6 - 1`. `>` and `<` on their own are not taken: write `>=6` for "more than 5".
 
 The number of dice may come from the sheet, as for any pool:
 

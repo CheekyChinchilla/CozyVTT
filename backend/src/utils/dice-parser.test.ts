@@ -1156,3 +1156,33 @@ describe('random text', () => {
     expect(performance.now() - started).toBeLessThan(timeBudget(2000));
   });
 });
+
+describe('a list of faces is not a range', () => {
+  const ONE_BY_ONE = 'Faces after = are listed one by one, as in "6d6=4,5,6"';
+
+  it.each(['6d6=4-6', '6d6=2,4-6', '6d6=1-3', '5d10=8-10', '1d20 + 6d6=4-6', '6D6=2,4-06'])('refuses %s', (expression) => {
+    expect(() => rollDice(expression)).toThrow(new DiceParserError(ONE_BY_ONE));
+    expect(() => parseDiceExpression(expression)).toThrow(DiceParserError);
+  });
+
+  it.each(['6d6=2,4 - 6', '6d6=2,4 -6', '6d6=6x2-1', '6d6>=5-1', '6d6=4-d6', '6d6=4+6', '2d6-1'])('still rolls %s', (expression) => {
+    expect(parseDiceExpression(expression)).toBe(true);
+  });
+});
+
+describe('letters that only look like the grammar\'s', () => {
+  it.each(['4d6\u212ah3', '2d20\u212aH1', '2d20\u212al1'])('refuses %j, a Kelvin sign for k', (expression) => {
+    expect(() => rollDice(expression)).toThrow(DiceParserError);
+    expect(() => parseDiceExpression(expression)).toThrow(DiceParserError);
+  });
+});
+
+describe('white space inside a count', () => {
+  const SPACES = ['\t', '\n', '\u00a0', '\u3000', '\u2028', '\ufeff'];
+  const SPLIT = SPACES.flatMap((space) => [`6d6${space}>=5`, `6d6>=${space}5`, `6d6=2,${space}4`, `6d6=6${space}x2`]);
+
+  it.each(SPLIT)('refuses %j', (expression) => {
+    expect(() => rollDice(expression)).toThrow(DiceParserError);
+    expect(() => parseDiceExpression(expression)).toThrow(DiceParserError);
+  });
+});
