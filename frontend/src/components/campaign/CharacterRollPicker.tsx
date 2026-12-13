@@ -96,6 +96,15 @@ interface CharacterRollPickerProps {
    * decides only what is listed; the server decides what the sheet holds.
    */
   readerIsGm?: boolean;
+  /**
+   * Whether the reader may save the character, by the host's permission
+   * rule for editing it (canEditCharacter in services/permissions.ts), asked
+   * of the character once it is held. A roll that read a package's number
+   * that goes back after a roll sets it back with a save, so only where
+   * this says yes; left out, nothing is set back. The server checks the
+   * save as it checks any.
+   */
+  readerMaySave?: (character: Pick<Character, 'userId'>) => boolean;
   onClose: () => void;
   /** Position (from mouse event) — picker will flip if it would overflow viewport */
   anchorX: number;
@@ -188,6 +197,7 @@ export default function CharacterRollPicker({
   onSpendHitDie,
   onRollInitiative,
   readerIsGm = false,
+  readerMaySave,
   onClose,
   anchorX,
   anchorY,
@@ -281,11 +291,13 @@ export default function CharacterRollPicker({
     }
     // A number that goes back after a roll is set back once the table has
     // made the roll, and only then: the host resolves true for a roll made.
-    // The picker closes now, so the page says how it went (RollResetNotices).
+    // Only for a reader the host says may save the character. The picker
+    // closes now, so the page says how it went (RollResetNotices).
     const resets = opt.resets ?? [];
     const rolledFrom = character;
     const system = systemEntry(rolledFrom?.gameSystem ?? null);
-    if (resets.length > 0 && rolledFrom !== null && system.kind === 'package' && system.definition !== null) {
+    const maySave = rolledFrom !== null && readerMaySave?.(rolledFrom) === true;
+    if (resets.length > 0 && rolledFrom !== null && maySave && system.kind === 'package' && system.definition !== null) {
       const entry = { id: system.id, checksum: system.checksum, definition: system.definition };
       void Promise.resolve(made).then(async (ok) => {
         if (ok === true) reportReset(await resetAfterRoll({ character: rolledFrom, entry, resets, readerIsGm }));

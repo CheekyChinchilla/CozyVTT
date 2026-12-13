@@ -127,6 +127,7 @@ import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { useRenderLoop, type MapLayer } from './map/useRenderLoop';
 import { applyViewport, clearLayer, drawSaved, effectiveDpr, resetLayer, sizeBackingStore } from './map/layerCanvas';
 import api from '@/services/api';
+import { canEditCharacter } from '@/services/permissions';
 import CharacterSheetViewerModal from '@/components/character/CharacterSheetViewerModal';
 import CharacterRollPicker from '@/components/campaign/CharacterRollPicker';
 import NpcRollPicker from '@/components/campaign/NpcRollPicker';
@@ -5380,6 +5381,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           // rolls are filed under the name everyone may see.
           publicName={characterRollPublicName(tokens.find((t) => t.id === rollPicker.tokenId), user?.id)}
           readerIsGm={isGM}
+          // A roll that read a number that goes back after a roll sets it back with a save, so only for a reader who may save the character, as its sheet's window decides.
+          readerMaySave={(owner) => {
+            const membership = campaign?.memberships?.find((m) => m.userId === user?.id);
+            return user ? canEditCharacter(user, owner, membership) : false;
+          }}
           // A token on a map the table is not on is the GM's to know of, so
           // its rolls are secret while the GM prepares that map.
           // A roll of a part of a package's sheet for the GM alone is secret wherever.

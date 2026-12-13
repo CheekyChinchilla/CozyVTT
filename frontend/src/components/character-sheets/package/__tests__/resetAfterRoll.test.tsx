@@ -357,16 +357,37 @@ describe('a sheet whose roll reads a number that goes back after a roll', () => 
 });
 
 describe('the roll picker\'s roll that reads a number that goes back after a roll', () => {
-  function picker(onRoll: Mock<PickerRoll>, data: Record<string, unknown> = SHEET) {
+  /** The picker, for a reader who may save the character unless `maySave` says otherwise; left out, the host says nothing of it. */
+  function picker(onRoll: Mock<PickerRoll>, data: Record<string, unknown> = SHEET, maySave: ((owner: Pick<Character, 'userId'>) => boolean) | null = () => true) {
     hold();
     const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={queries}>
         <RollResetNotices />
-        <CharacterRollPicker character={character(data)} onRoll={onRoll} onClose={() => undefined} anchorX={0} anchorY={0} />
+        <CharacterRollPicker
+          character={character(data)} onRoll={onRoll} onClose={() => undefined} anchorX={0} anchorY={0} {...(maySave === null ? {} : { readerMaySave: maySave })}
+        />
       </QueryClientProvider>,
     );
   }
+
+  it('makes no save and shows no message for a reader the host does not say may save the character', async () => {
+    h.getCharacter.mockResolvedValue({ character: stored(SHEET) });
+    h.updateCharacter.mockRejectedValue(BROKEN);
+    const asked = vi.fn((owner: Pick<Character, 'userId'>) => owner.userId !== 'owner');
+    for (const maySave of [asked, null]) {
+      const onRoll = vi.fn<PickerRoll>().mockResolvedValue(true);
+      picker(onRoll, SHEET, maySave);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Surge: Adze (3d6 + 1)' })); });
+      await act(async () => { await Promise.resolve(); });
+      expect(onRoll).toHaveBeenCalledWith('3d6 + 1', 'Surge: Adze', 'Wren Tallow');
+      cleanup();
+    }
+    expect(asked).toHaveBeenCalledWith(expect.objectContaining({ userId: 'owner' }));
+    expect(h.getCharacter).not.toHaveBeenCalled();
+    expect(h.updateCharacter).not.toHaveBeenCalled();
+    expect(h.showToast).not.toHaveBeenCalled();
+  });
 
   it('sets it back once the host says the roll was made, and the page says so after the picker has closed', async () => {
     server(stored(SHEET));
