@@ -134,8 +134,9 @@ it('marks a secret roll as secret, yours or one the GM is shown', () => {
 });
 
 // On a narrow line the name and the Secret mark were cut through while the
-// purpose kept its width (seen at 1280 by 720): the purpose now gives way first.
-it('shortens the purpose before the name, and never the Secret mark or the time', () => {
+// purpose kept its width (seen at 1280 by 720): the purpose gives way first,
+// wrapping onto further lines (DiceResultWholePurpose.test.tsx).
+it('gives way with the purpose before the name, and never the Secret mark or the time', () => {
   const entry = renderDense(roll({ secret: true, purpose: 'Longsword attack against the goblin chief' }));
   const { first } = parts(entry);
   const name = within(first).getByText("Aria's Sellsword").parentElement as HTMLElement;
@@ -148,7 +149,7 @@ it('shortens the purpose before the name, and never the Secret mark or the time'
     if (found === 'shrink-0') return 0;
     return Number(found?.match(/shrink-\[(\d+)\]/)?.[1] ?? 1);
   };
-  expect(purpose.className).toContain('truncate');
+  expect(purpose.className).not.toContain('truncate');
   expect(purpose.className).not.toContain('max-w-');
   expect(shrinkOf(purpose)).toBeGreaterThan(0);
   // The name gives way only past two thirds of the line, never to make room for the purpose.
