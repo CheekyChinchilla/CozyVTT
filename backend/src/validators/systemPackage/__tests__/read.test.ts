@@ -614,8 +614,8 @@ describe('readSystemPackage', () => {
       ])))).toMatchObject({ ok: true });
     });
 
-    it('takes rolls whose labels differ only in letter case, and a roll that reads a worked-out column', () => {
-      const pkg = listing('sheet.sections.5', [{ dice: '1d6', label: 'Strike' }, { dice: '2d6', label: 'strike' }, { dice: '1d20 + {reach}', target: 'reach', label: 'Reach' }]);
+    it('takes rolls whose labels differ by more than letter case and outer spaces, and a roll that reads a worked-out column', () => {
+      const pkg = listing('sheet.sections.5', [{ dice: '1d6', label: 'Strike' }, { dice: '2d6', label: 'Strike twice' }, { dice: '1d20 + {reach}', target: 'reach', label: 'Reach' }]);
       push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
       expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
     });

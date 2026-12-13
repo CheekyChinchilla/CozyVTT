@@ -1556,6 +1556,12 @@ export const REFUSED: RefusedCase[] = [
   changed('two rolls of a table with the same label', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '2d6', label: 'Parry' }, { dice: '3d6', label: 'Strike' }]), [
     [`${TOOLS}.rowRolls.2.label`, SAME_ROLL_LABEL],
   ]),
+  changed('two rolls of a table whose labels differ only in letter case', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '2d6', label: 'strike' }]), [
+    [`${TOOLS}.rowRolls.1.label`, SAME_ROLL_LABEL],
+  ]),
+  changed('two rolls of a table whose labels differ only in outer spaces', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '2d6', label: ' Strike ' }]), [
+    [`${TOOLS}.rowRolls.1.label`, SAME_ROLL_LABEL],
+  ]),
   changed('two rolls of a creature table with the same label', (pkg) => listed(pkg, CREATURE_TABLE, [{ dice: '1d100', label: 'Use' }, { dice: '1d10', label: 'Use' }]), [
     [`${CREATURE_TABLE}.rowRolls.1.label`, SAME_ROLL_LABEL],
   ]),

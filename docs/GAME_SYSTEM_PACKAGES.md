@@ -657,7 +657,7 @@ The example's Weapons table has two, **Strike** and **Damage**. Each roll of the
 | A `rowRolls` list | |
 |---|---|
 | Holds | 1 to 6 rolls |
-| Each roll needs | A `label`, which no other roll of the same table has |
+| Each roll needs | A `label`, which no other roll of the same table has. No two are the same, whatever their letter case, spaces at either end or kind of apostrophe (' or ’), so `Attack` and `attack ` are one label |
 | Belongs to | A table that has no `rowRoll`: a table has one or the other. A creature's table may have one too |
 
 On the sheet each row has a button for each roll, in the order of the list, and each button shows its roll's `label`, such as **Attack** and **Damage**. A list of one roll draws the dice button alone, as a `rowRoll` does. A screen reader reads each button as "Roll" and the roll's name, such as "Roll Attack: Adze". The dice log, the roll picker and a creature's **Roll** list name each roll by its `label` and the row, as for a `rowRoll` with a label: "Attack: Adze" and "Damage: Adze". Where a roll cannot be made on a row, because a number it needs is empty, that roll has no button there, and the row's other rolls keep theirs. The **Roll mode** changes each roll on its own: with advantage, the attack above rolls two d20 and keeps the higher, and the damage is rolled as written.
