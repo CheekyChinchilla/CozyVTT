@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import { Dices, User, Target } from 'lucide-react';
 import type { DiceRolledEvent } from '@/types';
-import type { DiceRoll } from '@/utils/dice-parser';
+import { readBreakdown, type ShownGroup } from '@/utils/storedRoll';
 import { cn } from '@/utils/cn';
 
 interface DiceResultProps {
@@ -59,17 +59,17 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
    * no map, no roster, no chat.
    *
    * A roll that cannot be drawn in full still shows its expression and total,
-   * which is the part anyone actually reads.
+   * which is the part anyone actually reads. Every field drawn is checked in
+   * `readBreakdown`, so a group of any shape is drawn as far as it can be.
    */
-  const detail = Array.isArray(breakdown?.rolls) ? breakdown.rolls : [];
-  const operators = operatorsOf(breakdown?.formula, detail);
+  const { formula, groups: detail } = readBreakdown(breakdown);
+  const operators = operatorsOf(formula, detail);
 
   // A critical is a single d20 kept, however it was written: `1d20`, `d20`,
   // advantage (`2d20kh1`) or disadvantage (`2d20kl1`). Looking only for a
   // group written `1d20` missed the commonest of them.
   const keptD20 = detail
-    .filter((r) => r.type === 'dice' && r.sides === 20)
-    .map((r) => r.kept ?? r.results ?? [])
+    .flatMap((r) => (r.type === 'dice' && r.sides === 20 ? [r.kept ?? r.results ?? []] : []))
     .filter((kept) => kept.length === 1)
     .map((kept) => kept[0]);
   const isCriticalSuccess = keptD20.includes(20);
@@ -167,7 +167,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
           </div>
           <div className="flex items-center gap-1.5">
             <span className="shrink-0 font-mono text-ink/90">{expression}</span>
-            <span className="min-w-0 truncate font-mono text-ink-secondary">{workingOf(breakdown?.formula, detail)}</span>
+            <span className="min-w-0 truncate font-mono text-ink-secondary">{workingOf(formula, detail)}</span>
             {crits.map((crit) => (
               <span key={crit.said} className={`shrink-0 font-bold ${crit.ink}`}>
                 <span aria-hidden="true">{crit.shown}</span>
@@ -256,10 +256,10 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
       <div className="mt-2 pt-2 border-t">
         <div className="text-xs text-ink-secondary space-y-1">
           {/* Formula */}
-          {breakdown?.formula && (
+          {formula && (
             <div className="font-mono">
               <span className="opacity-60">Formula: </span>
-              {breakdown.formula}
+              {formula}
             </div>
           )}
 
@@ -272,7 +272,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                     <span className="font-mono text-xs opacity-80">{roll.notation}:</span>
                     <div className="flex gap-1">
                       {roll.results?.map((r, rIdx) => {
-                        const isKept = keptMarks(roll)[rIdx];
+                        const isKept = roll.marks[rIdx] === 'kept';
                         const isCrit20 = r === 20 && roll.sides === 20;
                         const isCrit1 = r === 1 && roll.sides === 20;
 
@@ -341,12 +341,17 @@ const FORMULA_NUMBER = /^\d+$/;
  * whose formula does not name its groups one for one, as an imported or old
  * one may not, lists the groups in order.
  */
-function workingOf(formula: string | undefined, detail: DiceRoll[]): ReactNode {
+function workingOf(formula: string | undefined, detail: ShownGroup[]): ReactNode {
   const tokens = typeof formula === 'string' ? formula.split(' ').filter(Boolean) : [];
   const byFormula = tokens.filter((token) => FORMULA_NUMBER.test(token)).length === detail.length;
   let next = 0;
   const parts: ReactNode[] = byFormula
-    ? tokens.map((token) => (FORMULA_NUMBER.test(token) ? groupText(detail[next++], false) : token))
+    ? tokens.map((token) => {
+        if (!FORMULA_NUMBER.test(token)) return token;
+        const group = detail[next++];
+        // A group that cannot be read is drawn as the formula's number for it.
+        return group.type === 'unknown' ? token : groupText(group, false);
+      })
     : detail.map((group) => groupText(group, true));
   return parts.map((part, i) => (
     <Fragment key={i}>
@@ -363,7 +368,7 @@ function workingOf(formula: string | undefined, detail: DiceRoll[]): ReactNode {
  * a modifier as the number written, and what was done with it only here:
  * `1d20-1` is the groups 1d20 and 1, with the formula "13 - 1".
  */
-function operatorsOf(formula: string | undefined, detail: DiceRoll[]): string[] {
+function operatorsOf(formula: string | undefined, detail: ShownGroup[]): string[] {
   const tokens = typeof formula === 'string' ? formula.split(' ').filter(Boolean) : [];
   const numbers = tokens.flatMap((token, at) => (FORMULA_NUMBER.test(token) ? [at] : []));
   if (numbers.length !== detail.length) return [];
@@ -379,14 +384,15 @@ function modifierText(value: number, operator: string | undefined): string {
 }
 
 /** A group of a roll as text: its dice's faces, or a modifier, signed where no formula gives the sign. */
-function groupText(group: DiceRoll, signed: boolean): ReactNode {
+function groupText(group: ShownGroup, signed: boolean): ReactNode {
+  if (group.type === 'unknown') return null;
   if (group.type === 'modifier') {
     if (group.value === undefined) return null;
     return `${signed && group.value >= 0 ? '+' : ''}${group.value}`;
   }
   const faces = group.results ?? [];
   if (faces.length === 0) return group.total === undefined ? null : `[${group.total}]`;
-  const kept = keptMarks(group);
+  const kept = group.marks.map((mark) => mark === 'kept');
   return (
     <>
       [
@@ -408,22 +414,4 @@ function groupText(group: DiceRoll, signed: boolean): ReactNode {
       ]
     </>
   );
-}
-
-/**
- * Which of a group's dice it kept, by position. Counted, not looked up by
- * value: with equal values, as [14, 14] keeping one, looking each up marked
- * every one kept and struck none through.
- */
-function keptMarks(roll: { results?: number[]; kept?: number[] }): boolean[] {
-  const results = roll.results ?? [];
-  if (!roll.kept) return results.map(() => true);
-  const left = new Map<number, number>();
-  for (const value of roll.kept) left.set(value, (left.get(value) ?? 0) + 1);
-  return results.map((value) => {
-    const remaining = left.get(value) ?? 0;
-    if (remaining === 0) return false;
-    left.set(value, remaining - 1);
-    return true;
-  });
 }
