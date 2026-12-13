@@ -28,9 +28,15 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **The focus ring is faint in the Shadow Realm theme.** The ring that shows which control has the keyboard's focus is drawn in the theme's brand colour, which against a character sheet's rows in that theme has a contrast of 2.3 to 2.6:1, under the 3:1 a focus mark needs. Every other theme measured 3.85:1 or better. The theme's brand colour needs lightening, checked on each of its surfaces (`themes.ts`).
 
+- **A player's export of a character whose game system could not be loaded holds no values.** Such a character's window says its data is kept and can be exported, but everyone except the GM is sent an empty sheet for it, so the file a player's **Export** writes has none of the character's values. The GM's export holds them, and the stored character is whole. The notice should send the player to the GM, or the player should not be offered **Export** (`constants/game-systems.ts`).
+
 ### Creatures
 
 - **A Horror d100 creature has no SIZ or EDU.** It keeps its characteristics in the stat block's six score slots, POW in Wisdom's and CHA in Charisma's, and its percentile skills sit in the same list as 5E's skill bonuses. The work is the backlog entry **Horror d100 creature stat blocks**, under [Polish / tech debt](#polish--tech-debt).
+
+### Game systems
+
+- **A package the server could not load is listed as Enabled.** In the Admin Panel's **Game Systems** tab such a package looks like a working one, and only the server log says it was left out. It happens when a server is taken back to a version older than the one a package was written for. The row should say the package could not be loaded (`admin/game-systems/GameSystemRow.tsx`).
 
 ### The table
 
@@ -39,6 +45,10 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 - **A dropped 1 or 20 on a d20 keeps its fumble or critical colour.** With advantage or disadvantage, the die that was dropped is struck through and still drawn red for a 1 or green for a 20, in the dice log and in the secret roll window. A dropped die should take neither colour (`DiceResult.tsx`).
 
 - **A sheet's handle on a phone takes a press about 40 pixels tall.** Suspected. The handle is 20 pixels tall and its press area reaches 12 pixels above and below it, but the sheet clips the part above its own edge. It should take 44 (`compact/BottomSheet.tsx`).
+
+- **The message after a roll can cover a sheet's roll buttons.** On a computer, with the Dice tab not showing, the messages that follow rolls stack at the top right of the page, over a character sheet's window, and cover its right-hand roll buttons and its Roll mode until they go. A message should sit clear of an open window's controls (`common/ToastContainer.tsx`).
+
+- **The dice log holds about one roll on a phone while More options is open.** With the Dice sheet at its default height and **More** open in the roller, the Character and Purpose boxes leave the log 46 to 78 pixels, less than a roll with a long description. Closing **More**, or dragging the sheet to its full height, brings the log back. The newest roll should stay whole above the controls (`DiceRoller.tsx`).
 
 - **A tie in the initiative order has no mark.** Two combatants on the same value are listed with the later roller above, and nothing says they tied. A mark beside the value would let the GM settle it (`InitiativeTracker.tsx`).
 

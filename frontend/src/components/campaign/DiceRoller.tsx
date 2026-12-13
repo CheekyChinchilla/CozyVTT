@@ -937,6 +937,7 @@ export default function DiceRoller() {
       {/* Input Area */}
       {/* The controls never scroll as they are; only More options open on a
           very short half sheet can take them past four fifths of the panel. */}
+      {/* TODO(ui): on a phone, with More options open and the Dice sheet at its default height, the controls leave the log about one roll's height or less (46 to 78 px measured); the newest roll should stay whole above them. */}
       <div className={cn('shrink-0', compact ? 'max-h-[80%] overflow-y-auto overscroll-contain p-2' : 'p-3', 'border-t border-ink-muted/20 bg-surface/80 backdrop-blur-xs')}>
         {/* Paused notice: rolls still work, but only in this browser */}
         {isPaused && (
