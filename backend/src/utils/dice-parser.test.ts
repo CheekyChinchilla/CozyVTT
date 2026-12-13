@@ -611,3 +611,265 @@ describe('advantage after a roll, and d%', () => {
     expect(result.rolls[0]).toMatchObject({ notation, count, sides: 100 });
   });
 });
+
+/** Sum of the dice a roll threw, whether kept or not. */
+const diceThrown = (result: { rolls: { results?: number[] }[] }): number =>
+  result.rolls.reduce((sum, roll) => sum + (roll.results?.length ?? 0), 0);
+
+/**
+ * Every limit at its edge and one past it.
+ *
+ * 2,147,483,647 is prime, so the totals at the edge of the dice log's 32-bit
+ * range are written as sums of products of modifiers: 9999 * 9999 * 21 +
+ * 9999 * 4790 + 8416. A die at the end of such a sum shows the limit is
+ * checked against the highest and lowest the die can roll.
+ */
+describe('limits at their edges', () => {
+  const maxTotal = '9999*9999*21+9999*4790+8416';
+  const minTotal = '-9999*9999*21-9999*4790-8417';
+
+  it.each([
+    ['200 characters', '1+'.repeat(99) + '12', 111, 0],
+    ['200 characters, mostly spaces', ' '.repeat(199) + '7', 7, 0],
+    ['100 dice in one term', '100d1', 100, 100],
+    ['100 dice across terms', '50d1+50d1', 100, 100],
+    ['100 dice with a keep', '98d1+2d1kh1', 99, 100],
+    ['100 dice with adv after the roll', '98d1+d20 adv', null, 100],
+    ['100 dice with adv as a term', '98d1+adv', null, 100],
+    ['d1000', 'd1000', null, 1],
+    ['a modifier of 9999', '9999', 9999, 0],
+    ['a modifier of -9999', '-9999', -9999, 0],
+    ['a modifier of 9999 written with leading zeros', '00009999', 9999, 0],
+    ['a modifier of 9999 after a die', '1d1+9999', 10000, 1],
+    ['a total of exactly 2,147,483,647', maxTotal, 2147483647, 0],
+    ['a total of exactly -2,147,483,648', minTotal, -2147483648, 0],
+    ['a die whose highest roll reaches 2,147,483,647', '9999*9999*21+9999*4790+8414+1d2', null, 1],
+    ['a die whose lowest roll reaches -2,147,483,648', '-9999*9999*21-9999*4790-8415-1d2', null, 1],
+  ] as const)('accepts %s', (_name, expression, total, thrown) => {
+    const result = rollDice(expression);
+    if (total !== null) expect(result.total).toBe(total);
+    expect(diceThrown(result)).toBe(thrown);
+    expect(parseDiceExpression(expression)).toBe(true);
+  });
+
+  it.each([
+    ['201 characters', '1+'.repeat(99) + '123', 'Expression too long. Maximum 200 characters.'],
+    ['201 characters, mostly spaces', ' '.repeat(200) + '7', 'Expression too long. Maximum 200 characters.'],
+    ['101 dice in one term', '101d1', 'Too many dice. Maximum 100 per roll.'],
+    ['101 dice across terms', '50d1+51d1', 'Too many dice. Maximum 100 per expression.'],
+    ['101 dice with a keep', '99d1+2d1kh1', 'Too many dice. Maximum 100 per expression.'],
+    ['101 dice with adv after the roll', '99d1+d20 adv', 'Too many dice. Maximum 100 per expression.'],
+    ['101 dice with adv as a term', '99d1+adv', 'Too many dice. Maximum 100 per expression.'],
+    ['d1001', 'd1001', 'Die size too large. Maximum d1000.'],
+    ['d0', 'd0', 'Invalid die size: d0. Must be at least 1.'],
+    ['1d0', '1d0', 'Invalid die size: d0. Must be at least 1.'],
+    ['a modifier of 10000', '10000', 'Modifier too large. Maximum ±9999.'],
+    ['a modifier of -10000', '-10000', 'Modifier too large. Maximum ±9999.'],
+    ['a modifier of 10000 after a die', '1d1+10000', 'Modifier too large. Maximum ±9999.'],
+    ['a total of 2,147,483,648', '9999*9999*21+9999*4790+8417', 'The total could be too large'],
+    ['a total of -2,147,483,649', '-9999*9999*21-9999*4790-8418', 'The total could be too large'],
+    ['a die whose highest roll passes 2,147,483,647', '9999*9999*21+9999*4790+8415+1d2', 'The total could be too large'],
+    ['a die whose lowest roll passes -2,147,483,648', '-9999*9999*21-9999*4790-8416-1d2', 'The total could be too large'],
+    ['a division by zero after a die', '1d6 / 0', 'It could divide by zero'],
+    ['a division by no dice', '1 / 0d6', 'It could divide by zero'],
+    ['a division by a die keeping none', '1 / 1d6kh0', 'It could divide by zero'],
+    ['a division by dice all dropped', '1 / 3d6dl3', 'It could divide by zero'],
+    ['a division by dice dropping more than they roll', '1 / 2d6dl5', 'It could divide by zero'],
+    ['a division by minus zero', '1 / -0', 'It could divide by zero'],
+  ])('refuses %s', (_name, expression, message) => {
+    expect(() => rollDice(expression)).toThrow(new DiceParserError(message));
+    expect(() => parseDiceExpression(expression)).toThrow(new DiceParserError(message));
+  });
+});
+
+describe('no dice', () => {
+  it.each([['0d6', 0], ['0d6kh1', 0], ['0d6 + 3', 3]] as const)('%s rolls no dice and totals %d', (expression, total) => {
+    const random = jest.spyOn(Math, 'random');
+    try {
+      const result = rollDice(expression);
+      expect(result.total).toBe(total);
+      expect(diceThrown(result)).toBe(0);
+      expect(random).not.toHaveBeenCalled();
+    } finally {
+      random.mockRestore();
+    }
+  });
+});
+
+/**
+ * Characters outside the grammar are refused, and quoted as typed.
+ *
+ * JavaScript's whitespace class separates tokens, so every character it
+ * holds reads as a space, an invisible one included.
+ */
+describe('characters outside the grammar', () => {
+  it.each([
+    ['a comparison sign between terms', '1d2 ≥ 1', 'Missing an operator between "1d2" and "≥"'],
+    ['a comparison sign inside a term', '1d2≥1', 'Invalid dice notation: 1d2≥1'],
+    ['a full-width count', '１d6', 'Invalid dice notation: １d6'],
+    ['full-width sides', '1d６', 'Invalid token: 1d６'],
+    ['a full-width number', '１２', 'Invalid token: １２'],
+    ['a full-width d', 'ｄ6', 'Invalid token: ｄ6'],
+    ['a full-width plus', '1d6 ＋ 2', 'Missing an operator between "1d6" and "＋"'],
+    ['a minus sign', '1d6 \u2212 2', 'Missing an operator between "1d6" and "\u2212"'],
+    ['a null byte after a die', '1d6\u0000+2', 'Invalid dice notation: 1d6\u0000'],
+    ['a null byte after a number', '1d6+2\u0000', 'Invalid token: 2\u0000'],
+    ['a null byte alone', '\u0000', 'Invalid token: \u0000'],
+    ['a zero-width space', '1d6\u200b+2', 'Invalid dice notation: 1d6\u200b'],
+    ['a tab between two numbers', '1\t2', 'Missing an operator between "1" and "2"'],
+    ['a newline between two numbers', '1\n2', 'Missing an operator between "1" and "2"'],
+  ])('refuses %s', (_name, expression, message) => {
+    expect(() => rollDice(expression)).toThrow(new DiceParserError(message));
+  });
+
+  it.each([
+    ['a tab', '1d1\t+\t2'],
+    ['a newline', '1d1\n+2'],
+    ['a non-breaking space', '1d1\u00a0+\u00a02'],
+    ['an ideographic space', '1d1\u3000+2'],
+    ['a line separator', '1d1\u2028+2'],
+    ['a zero-width no-break space', '1d1\ufeff+2'],
+  ])('reads %s between terms as a space', (_name, expression) => {
+    const result = rollDice(expression);
+    expect(result.total).toBe(3);
+    expect(result.expression).toBe(expression);
+  });
+
+  it.each(['d20\tadv', 'd20\nadv', 'd20\u00a0adv'])('reads %j as one d20 rolled twice', (expression) => {
+    expect(rollDice(expression).rolls[0]).toMatchObject({ notation: '2d20kh1', count: 2, sides: 20 });
+  });
+});
+
+/**
+ * Random text, from a fixed seed so that a failure repeats.
+ *
+ * Three in ten strings are built as rolls (terms, operators, spaces, keeps,
+ * adv and dis) and half of those have a character or two changed; the rest
+ * are noise, mostly short, since noise that rolls is short.
+ * Either way only the grammar's characters and the words adv and dis appear.
+ * Every string is refused with a DiceParserError or rolled, the validator
+ * agrees, and an accepted roll totals a whole number the dice log can store
+ * with its dice all low, all high, and in between.
+ */
+describe('random text', () => {
+  const STRINGS = 20_000;
+  const LONGEST = 220;
+  const PIECES = [...'0123456789dDkhl%+-*/><= ', 'adv', 'dis'];
+  const SIGNS = ['+', '-', '*', '/'];
+  const KEEPS = ['kh', 'kl', 'dl', 'KH'];
+  // A property of Math takes about a hundred times as long to look up in a
+  // Jest test as in Node, so the generator holds its own references.
+  const { floor, imul } = Math;
+
+  /** Numbers in [0, 1) from a 32-bit seed, the same sequence every run. */
+  const seeded = (seed: number): (() => number) => {
+    let state = seed >>> 0;
+    return () => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = imul(t ^ (t >>> 15), t | 1);
+      t ^= t + imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+
+  const text = seeded(0x5eed);
+  const below = (n: number): number => floor(text() * n);
+  const pick = <T,>(items: readonly T[]): T => items[below(items.length)];
+
+  const noise = (): string => {
+    const length = 1 + below(1 + below(LONGEST));
+    let built = '';
+    for (;;) {
+      const piece = pick(PIECES);
+      if (built.length + piece.length > length) return built;
+      built += piece;
+    }
+  };
+
+  const term = (): string => {
+    const kind = text();
+    if (kind < 0.3) return String(text() < 0.95 ? below(30) : below(12000));
+    if (kind < 0.35) return pick(['adv', 'dis', 'ADV']);
+    const count = text() < 0.2 ? '' : String(text() < 0.85 ? below(12) : below(130));
+    const sides = text() < 0.1 ? '%' : String(text() < 0.9 ? pick([2, 4, 6, 8, 10, 12, 20, 100]) : below(1100));
+    const keep = text() < 0.2 ? pick(KEEPS) + String(below(6)) : '';
+    return `${count}${pick(['d', 'D'])}${sides}${keep}`;
+  };
+
+  const space = (): string => (text() < 0.3 ? ' '.repeat(1 + below(2)) : '');
+
+  const roll = (): string => {
+    const terms = 1 + (text() < 0.95 ? below(4) : below(40));
+    let built = text() < 0.1 ? pick(['-', '+']) : '';
+    for (let i = 0; i < terms; i++) {
+      if (i > 0) built += space() + pick(SIGNS) + space();
+      built += term();
+    }
+    if (text() < 0.15) built += ' ' + pick(['adv', 'dis']);
+    const changes = text() < 0.5 ? 0 : 1 + below(2);
+    for (let i = 0; i < changes && built.length > 0; i++) {
+      const at = below(built.length);
+      const change = text();
+      if (change < 0.33) built = built.slice(0, at) + built.slice(at + 1);
+      else if (change < 0.66) built = built.slice(0, at) + pick(PIECES) + built.slice(at);
+      else built = built.slice(0, at) + pick(PIECES) + built.slice(at + 1);
+    }
+    return built.length > LONGEST ? built.slice(0, LONGEST) : built;
+  };
+
+  const verdict = (attempt: () => unknown): 'accepted' | 'refused' | Error => {
+    try {
+      attempt();
+      return 'accepted';
+    } catch (error) {
+      if (error instanceof DiceParserError) return 'refused';
+      return error instanceof Error ? error : new Error(String(error));
+    }
+  };
+
+  it('refuses or rolls 20,000 strings within every limit', () => {
+    const dice = seeded(0xd1ce);
+    let die: () => number = dice;
+    const random = jest.spyOn(Math, 'random').mockImplementation(() => die());
+    const failures: string[] = [];
+    let accepted = 0;
+
+    try {
+      for (let n = 0; n < STRINGS; n++) {
+        const expression = text() < 0.3 ? roll() : noise();
+        const byRoller = verdict(() => rollDice(expression));
+        const byValidator = verdict(() => parseDiceExpression(expression));
+        const thrown = [byRoller, byValidator].find((outcome): outcome is Error => outcome instanceof Error);
+        if (thrown !== undefined) {
+          failures.push(`${JSON.stringify(expression)} threw ${thrown.name}: ${thrown.message}`);
+          continue;
+        }
+        if (byRoller !== byValidator) {
+          failures.push(`${JSON.stringify(expression)} roller ${byRoller}, validator ${byValidator}`);
+          continue;
+        }
+        if (byRoller === 'refused') continue;
+
+        accepted += 1;
+        for (let r = 0; r < 20; r++) {
+          die = r === 0 ? () => 0 : r === 1 ? () => 1 - 2 ** -53 : dice;
+          const result = rollDice(expression);
+          if (!Number.isInteger(result.total) || result.total < -2147483648 || result.total > 2147483647) {
+            failures.push(`${JSON.stringify(expression)} totalled ${result.total}`);
+          }
+          if (diceThrown(result) > 100) {
+            failures.push(`${JSON.stringify(expression)} rolled ${diceThrown(result)} dice`);
+          }
+        }
+        die = dice;
+        random.mockClear(); // the spy would otherwise keep every call it has seen
+      }
+    } finally {
+      random.mockRestore();
+    }
+
+    expect(failures.slice(0, 10)).toEqual([]);
+    expect(accepted).toBeGreaterThanOrEqual(300);
+  });
+});
