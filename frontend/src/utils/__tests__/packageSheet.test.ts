@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
-  PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, dicePlaceholders,
-  diceWithPlaceholders, diceWithValues, packageHitPoints, packageNumberBounds, packageNumberFits, packageResourcePartBounds, packageResourceReads,
+  PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, diceFilled, dicePlaceholderUses,
+  dicePlaceholders, diceWithUses, diceWithValues, packageHitPoints, packageNumberBounds, packageNumberFits, packageResourcePartBounds, packageResourceReads,
   packageResourceStores,
 } from '../rules/packageSheet';
-import type { PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
+import type { DicePlaceholderUse, PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
 import type { PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
 import { FORMULA_LIMITS } from '../formula';
 import { rollDice } from '../dice-parser';
@@ -1226,9 +1226,56 @@ describe('the placeholders of a roll\'s dice', () => {
     expect(dicePlaceholders('1d6 + { Grit } + {} + {{a}}')).toEqual([' Grit ', '', 'a']);
   });
 
-  it('are each written over with one text', () => {
-    expect(diceWithPlaceholders('1d20 + {grit} - {stamina.current}', '0')).toBe('1d20 + 0 - 0');
-    expect(diceWithPlaceholders('1d100', '0')).toBe('1d100');
+  it('each stand as a number added, a number of dice or the size of a die', () => {
+    const uses = (source: string) => dicePlaceholderUses(source)?.map((each) => each.use);
+    expect(uses('1d20 + {grit}')).toEqual(['number']);
+    expect(uses('{rating}d6kh1')).toEqual(['count']);
+    expect(uses('{rating}D6')).toEqual(['count']);
+    expect(uses('1d{die}')).toEqual(['size']);
+    expect(uses('d{die} + {grit}')).toEqual(['size', 'number']);
+    expect(uses('{n}d{die}')).toEqual(['count', 'size']);
+    expect(uses('{n}d6 + {n}')).toEqual(['count', 'number']);
+    expect(uses('{n}d%')).toEqual(['count']);
+    expect(uses('1d20 - {extra}d6')).toEqual(['count']);
+    expect(uses('1d100')).toEqual([]);
+    expect(dicePlaceholderUses('{n}d{die} + {stamina.current}')).toEqual([
+      { placeholder: 'n', use: 'count' }, { placeholder: 'die', use: 'size' }, { placeholder: 'stamina.current', use: 'number' },
+    ]);
+  });
+
+  it('stand nowhere where anything else touches one, and the text then has no uses', () => {
+    for (const source of [
+      '{a}{b}d6', '2{a}d6', '{a}2d6', '1d6{a}', '4d6kh{a}', '{a}dl1', '1d6 + 1{haul}', '1d6 + {haul}{haul}', 'd{a}d6', 'kd{a}',
+      '{n}d{die}kh1', '1d{die}6', '{a}d', '{a}dd6', '1d20 + {grit}x', 'x{grit}',
+    ]) {
+      expect([source, dicePlaceholderUses(source)]).toEqual([source, null]);
+    }
+  });
+
+  it('are each written over with the text given for how it stands', () => {
+    const asChecked = (use: DicePlaceholderUse) => (use === 'number' ? '0' : '1');
+    expect(diceWithUses('1d20 + {grit} - {stamina.current}', asChecked)).toBe('1d20 + 0 - 0');
+    expect(diceWithUses('{n}d{die} + {grit}', asChecked)).toBe('1d1 + 0');
+    expect(diceWithUses('1d20 / {n}d6', (use) => (use === 'count' ? '0' : '1'))).toBe('1d20 / 0d6');
+    expect(diceWithUses('1d100', asChecked)).toBe('1d100');
+  });
+
+  it('are read without delay in a text of 200 characters built to make a pattern go back over itself', () => {
+    const texts = [
+      '{a}'.repeat(66), '{a}d'.repeat(50), 'd{a}'.repeat(50), '{'.repeat(200), '}'.repeat(200), '{a'.repeat(100), 'a}'.repeat(100),
+      `{${'a'.repeat(198)}`, `+${' '.repeat(198)}{`, '+ '.repeat(100), '{}'.repeat(100), `${'{n}d{d}+'.repeat(25)}`,
+    ];
+    for (const text of texts) expect(text.length).toBeLessThanOrEqual(200);
+    const started = Date.now();
+    for (let round = 0; round < 200; round++) {
+      for (const text of texts) {
+        dicePlaceholderUses(text);
+        diceWithUses(text, () => '1');
+        diceWithValues(text, () => -3);
+        diceFilled(text, () => 2);
+      }
+    }
+    expect(Date.now() - started).toBeLessThan(timeBudget(500));
   });
 
   it('are each written over with the number given for it', () => {
@@ -1249,6 +1296,13 @@ describe('the placeholders of a roll\'s dice', () => {
     expect(diceWithValues('2 * {low} + 1d6', valueOf)).toBe('2 * -3 + 1d6');
   });
 
+  it('write a number of dice below zero as 0, never as a subtraction, and a die size as it is', () => {
+    expect(diceWithValues('1d20 + {n}d6', () => -2)).toBe('1d20 + 0d6');
+    expect(diceWithValues('1d20 - {n}d6', () => -2)).toBe('1d20 - 0d6');
+    expect(diceWithValues('{n}d6 + {grit}', (name) => (name === 'n' ? 2 : -3))).toBe('2d6 - 3');
+    expect(diceWithValues('1d{die}', () => 0)).toBe('1d0');
+  });
+
   it('roll the same total with a number below zero written either way', () => {
     const valueOf = () => -3;
     for (const source of ['10 + {low}', '10 - {low}', '10 + {low} * 2', '10 - {low} / 2', '7 + {low} / 2', '{low} + 10', '10 * - {low}', '10 * + {low}', '1 - {low} - {low}']) {
@@ -1256,6 +1310,52 @@ describe('the placeholders of a roll\'s dice', () => {
       expect(tidied).not.toContain('{');
       expect(rollDice(tidied).total).toBe(rollDice(source.replace(/\{low\}/g, '-3')).total);
     }
+  });
+});
+
+describe('a roll\'s dice filled from the sheet', () => {
+  const filled = (source: string, numbers: Record<string, number | null>) =>
+    diceFilled(source, (name) => (Object.prototype.hasOwnProperty.call(numbers, name) ? numbers[name] : null));
+
+  it('take a number of dice from the sheet, as 0 where it is 0 or below', () => {
+    expect(filled('{r}d6kh1', { r: 3 })).toBe('3d6kh1');
+    expect(filled('{r}d6kh1', { r: 0 })).toBe('0d6kh1');
+    expect(filled('{r}d6kh1', { r: -2 })).toBe('0d6kh1');
+    expect(rollDice('0d6kh1').total).toBe(0);
+  });
+
+  it('write a number of dice past what the roller takes as it is, for the roller to refuse', () => {
+    expect(filled('{r}d6kh1', { r: 101 })).toBe('101d6kh1');
+    expect(() => rollDice('101d6kh1')).toThrow();
+  });
+
+  it('come to nothing where a placeholder has no number', () => {
+    expect(filled('{r}d6kh1', {})).toBeNull();
+    expect(filled('{r}d6kh1', { r: null })).toBeNull();
+    expect(filled('{n}d{die}', { n: 2 })).toBeNull();
+  });
+
+  it('never take a number of dice away', () => {
+    expect(filled('1d20 + {n}d6', { n: -2 })).toBe('1d20 + 0d6');
+    expect(filled('1d20 - {n}d6', { n: 2 })).toBe('1d20 - 2d6');
+    expect(filled('{n}d6 + {grit}', { n: 2, grit: -3 })).toBe('2d6 - 3');
+  });
+
+  it('take the size of a die from the sheet, and come to nothing where it is below 1', () => {
+    expect(filled('1d{die}', { die: 8 })).toBe('1d8');
+    expect(filled('d{die}', { die: 1 })).toBe('d1');
+    expect(filled('{n}d{die}', { n: 3, die: 10 })).toBe('3d10');
+    expect(filled('1d{die}', { die: 0 })).toBeNull();
+    expect(filled('1d{die}', { die: -4 })).toBeNull();
+    expect(filled('1d{die} + {die}', { die: 0 })).toBeNull();
+    // Past the roller's largest die it is written as it is, for the roller to refuse.
+    expect(filled('1d{die}', { die: 1001 })).toBe('1d1001');
+    expect(() => rollDice('1d1001')).toThrow();
+  });
+
+  it('come to nothing where a placeholder stands where none may', () => {
+    expect(filled('2{r}d6', { r: 3 })).toBeNull();
+    expect(filled('1d6 + {r}{r}', { r: 3 })).toBeNull();
   });
 });
 

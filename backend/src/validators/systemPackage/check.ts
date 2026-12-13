@@ -2,8 +2,9 @@
  * What one part of a game system package says of another, checked once the
  * file has the format's shape (schema.ts): ids used once, the name field a
  * text field, hit points a resource, every placeholder in a roll naming a
- * number the sheet has, every roll one the dice roller takes, and nothing
- * every player sees reading what is for the GM only. A package's creatures
+ * number the sheet has and standing where a number may, every roll one the
+ * dice roller takes, and nothing every player sees reading what is for the
+ * GM only. A package's creatures
  * are held to the same, as a sheet of their own: their ids, bounds, tables
  * and rolls name only their own parts and the package's lookups.
  *
@@ -21,7 +22,7 @@ import {
 import { parseDiceExpression } from '../../utils/dice-parser';
 import { conditionKey } from '../../utils/rules/conditionNames';
 import { packageIdProblem, type PackageColumn, type PackageOption, type PackageTableSection, type SystemPackage } from './schema';
-import { dicePlaceholders, diceWithPlaceholders, packageResourceReads } from '../../utils/rules/packageSheet';
+import { dicePlaceholderUses, dicePlaceholders, diceWithUses, packageResourceReads } from '../../utils/rules/packageSheet';
 import { Issues, pathText, type PackageIssue, type PackagePath } from './issues';
 import {
   creatureDice, creatureFormulas, creatureParts, packageDice, packageFormulas, packageParts, type PackageDice, type PackagePart,
@@ -308,9 +309,6 @@ const ID = PACKAGE_FIELD_ID_PATTERN.source.replace(/^\^|\$$/g, '');
 /** An id, or an id and a part of it: `grit`, `stamina.current`. */
 const PLACEHOLDER_SHAPE = new RegExp(`^(${ID})(?:\\.(${ID}))?$`);
 
-/** A placeholder with a digit, a letter or another placeholder against it. */
-const PLACEHOLDER_TOUCHING = /[0-9A-Za-z}]\{[^{}]*\}|\{[^{}]*\}[0-9A-Za-z{]/;
-
 /** The dice roller's shorthand for rolling a d20 twice, as the roller finds it: a word of its own, in any letter case. */
 const ROLL_MODE = /\b(adv|dis)\b/i;
 
@@ -338,13 +336,33 @@ function placeholderRead(
   return packageResourceReads(resource).has(partName) ? { number: true, gmOnly: resource.gmOnly === true } : nothing;
 }
 
+/** What each dice text is refused for, where it is refused for how it is written. */
+const DICE_REASONS = {
+  placed: 'A placeholder stands for a whole number: it has an operator or nothing on each side, or stands beside the d of a dice term.',
+  rollMode: 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.',
+  // The roller's own message quotes the text it was given, so it is never passed on.
+  notRolled: 'The dice roller does not take this roll with each number of dice at 0 or at 1, each die size at 1 and every other placeholder at 0.',
+} as const;
+
+/** Whether the dice roller takes `expression`. */
+function rolls(expression: string): boolean {
+  try {
+    return parseDiceExpression(expression);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Each dice text: its placeholders name numbers the sheet has, none of them
- * for the GM only unless the roll is, each stands as a number of its own,
- * and the text with 0 for each is a roll the dice roller takes. Whether a
- * formula reads what is for the GM only, and whether a placeholder names a
- * computed field that can come to text, is the next stage's to check
- * (formulas.ts).
+ * for the GM only unless the roll is, each stands as a number added, a
+ * number of dice or the size of a die (dicePlaceholderUses, as the sheet
+ * reads it), and the dice roller takes the text with each number of dice
+ * at 1 and again at 0, each die size at 1 and every other placeholder at 0.
+ * The second asking refuses a roll such as `1d20 / {n}d6`, which divides by
+ * zero when the pool is empty. Whether a formula reads what is for the GM
+ * only, and whether a placeholder names a computed field that can come to
+ * text, is the next stage's to check (formulas.ts).
  */
 function checkDice(dice: readonly PackageDice[], byId: Map<string, PackagePart['part']>, issues: Issues): void {
   for (const { path, source, table, gmOnly } of dice) {
@@ -366,22 +384,19 @@ function checkDice(dice: readonly PackageDice[], byId: Map<string, PackagePart['
       for (const { placeholder } of hidden) issues.add(path, `{${placeholder}} reads a part that is for the GM only, in a roll that is not.`);
       continue;
     }
-    if (PLACEHOLDER_TOUCHING.test(source)) {
-      issues.add(path, 'A placeholder stands for a whole number, with an operator or nothing on each side.');
+    const uses = dicePlaceholderUses(source);
+    if (uses === null) {
+      issues.add(path, DICE_REASONS.placed);
       continue;
     }
     // Looked for with the placeholders out, so a field named adv or dis can be read.
-    const written = diceWithPlaceholders(source, '0');
-    if (ROLL_MODE.test(written)) {
-      issues.add(path, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.');
+    const withDice = diceWithUses(source, (use) => (use === 'number' ? '0' : '1'));
+    if (ROLL_MODE.test(withDice)) {
+      issues.add(path, DICE_REASONS.rollMode);
       continue;
     }
-    try {
-      parseDiceExpression(written);
-    } catch {
-      // The roller's own message quotes the text it was given, so it is not passed on.
-      issues.add(path, 'The dice roller does not take this roll, with 0 in place of each placeholder.');
-    }
+    const empty = uses.some(({ use }) => use === 'count') ? diceWithUses(source, (use) => (use === 'size' ? '1' : '0')) : withDice;
+    if (!rolls(withDice) || !rolls(empty)) issues.add(path, DICE_REASONS.notRolled);
   }
 }
 

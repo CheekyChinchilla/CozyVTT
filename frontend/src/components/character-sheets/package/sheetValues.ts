@@ -13,6 +13,7 @@
 import type { FormulaValue } from '@/utils/formula';
 import type { PackageFixedRow, PackageOption, PackageSection, PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
 import type { PackageRowRef, PackageSheetValues } from '@/utils/rules/packageSheet';
+import type { PackageSheetRoll } from './rolls';
 
 /** What the sheet shows where a number comes to nothing. */
 export const NO_NUMBER = '—';
@@ -170,6 +171,10 @@ export interface SheetReading {
   readonly values: PackageSheetValues;
   /** Whether a part is drawn for this reader. */
   readonly shown: (part: SheetPart) => boolean;
-  /** Rolls at the table, as a secret roll where `secret` is true; null where the sheet does not roll. */
-  readonly roll: ((expression: string, purpose: string, secret?: boolean) => void) | null;
+  /**
+   * Rolls a roll of the sheet at the table: as a secret roll where it is
+   * one, and in the reader's roll mode where it takes one. Null where the
+   * sheet does not roll.
+   */
+  readonly roll: ((roll: PackageSheetRoll) => void) | null;
 }

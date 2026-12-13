@@ -9,9 +9,10 @@ import type { CharacterData } from '@/types';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
 import { getCharacterRolls } from '@/utils/characterRolls';
 import { characterInitiative } from '@/game-systems/initiativeRules';
-import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
+import { clearInstalledSystems, holdDefinition, holdListedSystems, installedEntry } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
-import { ROLL_MODE_ROOM, filledDice, packageRollName, rollExpression, rollPurpose } from '../rolls';
+import { ROLL_MODE_ROOM, fieldRoll, filledDice, packageRollName, rollExpression, rollPurpose, rowRoll } from '../rolls';
+import { ownKeys, tableRows } from '../sheetValues';
 
 const numbers: Record<string, number> = { grit: 41, haul: 2, low: -3, 'stamina.current': 4 };
 const valueOf = (reference: string) => (Object.prototype.hasOwnProperty.call(numbers, reference) ? numbers[reference] : null);
@@ -180,6 +181,70 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
   it('may take a roll mode where the package allows advantage', () => {
     hold(changed((definition) => { definition.dice = { ...definition.dice, advantage: true }; }));
     expect(rollsOf(sheet).groups?.flatMap((group) => group.rolls).every((roll) => roll.supportsAdvantage)).toBe(true);
+  });
+
+  /** The example with a rating that takes fractions, rolled as a pool, and its tools' rows rolled as a pool of their edge. */
+  function holdPools(advantage = false): void {
+    hold(changed((definition) => {
+      definition.dice = { ...definition.dice, advantage };
+      const makings = definition.sheet.sections.find((each) => each.id === 'makings');
+      if (makings?.type === 'group') {
+        makings.fields.push({ id: 'rating', label: 'Rating', type: 'number', integer: false, min: -5, max: 200, roll: { dice: '{rating}d6kh1' } });
+        makings.fields.push({ id: 'aim', label: 'Aim', type: 'number', roll: { dice: '1d20 + {grit}' } });
+      }
+      const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+      if (tools?.type === 'table') {
+        tools.rowRoll = { dice: '{edge}d6kh1', label: 'Pool' };
+        const edge = tools.columns.find((column) => column.id === 'edge');
+        if (edge?.type === 'number') {
+          edge.integer = false;
+          edge.min = -5;
+          edge.max = 200;
+        }
+      }
+    }));
+  }
+
+  /** The roll of a field of Makings, and of the first row of Tools, on `data`. */
+  function poolRolls(data: Record<string, unknown>) {
+    const entry = installedEntry(EXAMPLE_ID);
+    if (entry?.kind !== 'package' || entry.definition === null || entry.sheet === null) throw new Error('The definition was not held');
+    const values = entry.sheet.over(data);
+    const makings = entry.definition.sheet.sections.find((each) => each.id === 'makings');
+    const tools = entry.definition.sheet.sections.find((each) => each.id === 'tools');
+    if (makings?.type !== 'group' || tools?.type !== 'table') throw new Error('The example has no Makings or Tools');
+    const field = (id: string) => {
+      const found = makings.fields.find((each) => each.id === id);
+      if (found?.type !== 'number') throw new Error(`No number field ${id}`);
+      return fieldRoll(found, values);
+    };
+    const [row] = tableRows(tools, ownKeys(data));
+    return { field, row: row === undefined ? null : rowRoll(tools, row, values) };
+  }
+
+  it('roll a pool sized by the sheet: none at 0, the number rounded down, and no roll past 100 dice or with no number', () => {
+    holdPools();
+    for (const [rating, expression] of [[3, '3d6kh1'], [0, '0d6kh1'], [-2, '0d6kh1'], [2.9, '2d6kh1']] as const) {
+      const rolls = poolRolls({ ...sheet, rating, tools: [{ id: 'a', tool: 'Adze', edge: rating }] });
+      expect([rating, rolls.field('rating')?.expression, rolls.row?.expression]).toEqual([rating, expression, expression]);
+    }
+    const past = poolRolls({ ...sheet, rating: 101, tools: [{ id: 'a', tool: 'Adze', edge: 101 }] });
+    expect([past.field('rating'), past.row]).toEqual([null, null]);
+    const none = poolRolls({ ...sheet, rating: undefined, tools: [{ id: 'a', tool: 'Adze' }] });
+    expect([none.field('rating'), none.row]).toEqual([null, null]);
+  });
+
+  it('say a roll that takes its dice from the sheet takes no roll mode, and any other roll may', () => {
+    holdPools(true);
+    const rolls = poolRolls({ ...sheet, rating: 1, tools: [{ id: 'a', tool: 'Adze', edge: 1 }] });
+    expect(rolls.field('rating')?.rollMode).toBe(false);
+    expect(rolls.row?.rollMode).toBe(false);
+    expect(rolls.field('aim')?.rollMode).toBe(true);
+    expect(rolls.field('grit')?.rollMode).toBe(true);
+    const listed = rollsOf({ ...sheet, rating: 1, aim: 1 }).groups?.flatMap((group) => group.rolls) ?? [];
+    expect(listed.find((roll) => roll.label.startsWith('Rating'))?.supportsAdvantage).toBe(false);
+    expect(listed.find((roll) => roll.label.startsWith('Pool: Adze'))?.supportsAdvantage).toBe(false);
+    expect(listed.find((roll) => roll.label.startsWith('Aim'))?.supportsAdvantage).toBe(true);
   });
 
   it('are none while the definition is not held, nor for a sheet that is no object', () => {

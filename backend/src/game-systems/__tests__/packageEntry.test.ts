@@ -202,6 +202,31 @@ describe('the registry entry of a package', () => {
       expect(large.rules.characterInitiative({ knack: 100_000 })).toBeNull();
     });
 
+    it('by roll: a number of dice from the sheet, none at 0 or below, and nothing applies past what the dice roller takes', () => {
+      const pool = entryOf((pkg) => {
+        put(pkg, 'sheet.sections.1.fields.1', { id: 'knack', label: 'Knack', type: 'number' });
+        put(pkg, 'presets.1.data', {});
+        put(pkg, 'table.initiative.expression', '{knack}d6');
+      });
+      expect(pool.rules.characterInitiative({ knack: 3 })).toEqual({ kind: 'roll', expression: '3d6', label: '3d6' });
+      expect(pool.rules.characterInitiative({ knack: 0 })).toEqual({ kind: 'roll', expression: '0d6', label: '0d6' });
+      expect(pool.rules.characterInitiative({ knack: -2 })).toEqual({ kind: 'roll', expression: '0d6', label: '0d6' });
+      expect(pool.rules.characterInitiative({ knack: 100 })).toEqual({ kind: 'roll', expression: '100d6', label: '100d6' });
+      expect(pool.rules.characterInitiative({ knack: 101 })).toBeNull();
+      expect(pool.rules.characterInitiative({})).toBeNull();
+    });
+
+    it('by roll: a die size from the sheet, and nothing applies where it is below 1 or past the largest die', () => {
+      const die = entryOf((pkg) => {
+        put(pkg, 'sheet.sections.1.fields.1', { id: 'knack', label: 'Knack', type: 'number' });
+        put(pkg, 'presets.1.data', {});
+        put(pkg, 'table.initiative.expression', '1d{knack}');
+      });
+      expect(die.rules.characterInitiative({ knack: 8 })).toEqual({ kind: 'roll', expression: '1d8', label: '1d8' });
+      expect(die.rules.characterInitiative({ knack: 0 })).toBeNull();
+      expect(die.rules.characterInitiative({ knack: 1001 })).toBeNull();
+    });
+
     it('by field: the number the field holds, with nothing rolled', () => {
       const byComputed = entryOf((pkg) => put(pkg, 'table.initiative', { kind: 'field', field: 'knack_tens' }));
       expect(byComputed.rules.characterInitiative(pilot)).toEqual({ kind: 'fixed', value: 6, label: 'Quickness 6' });

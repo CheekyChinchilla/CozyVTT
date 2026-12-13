@@ -272,6 +272,20 @@ describe('the rolls of an installed game system\'s sheet', () => {
     ]);
   });
 
+  it('roll a roll that takes its dice from the sheet as written in any Roll mode, and a d20 roll in the mode', async () => {
+    const onRoll = vi.fn();
+    show({ ...FILLED, pool: 1, aim: 1 }, { onRoll, rollMode: 'advantage' }, changed((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      group(definition, 'makings').fields.push(
+        { id: 'pool', label: 'Pool', type: 'number', min: 0, max: 10, roll: { dice: '{pool}d20 + 3' } },
+        { id: 'aim', label: 'Aim', type: 'number', roll: { dice: '1d20 + 3' } },
+      );
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Pool' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Aim' }));
+    expect(onRoll.mock.calls).toEqual([['1d20 + 3', 'Pool'], ['2d20kh1 + 3', 'Aim (Advantage)']]);
+  });
+
   it('name a roll whose target comes to no number without one', async () => {
     const onRoll = vi.fn();
     show({ ...FILLED, nerve: undefined }, { onRoll });

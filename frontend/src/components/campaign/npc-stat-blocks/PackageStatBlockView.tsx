@@ -119,7 +119,7 @@ export default function PackageStatBlockView({ statBlock, tokenName, entry, onRo
     values: creatureSheet.over(values),
     // A stat block is the GM's already, and a creature marks no part for the GM.
     shown: () => true,
-    roll: onRoll ? (expression, purpose) => onRoll(expression, purpose) : null,
+    roll: onRoll ? (made) => onRoll(made.expression, made.purpose) : null,
   }), [values, creatureSheet, onRoll]);
   const maximum = creatureHitPointMaximum(definition, creatureSheet, values) ?? (typeof statBlock.hpMax === 'number' ? statBlock.hpMax : null);
 

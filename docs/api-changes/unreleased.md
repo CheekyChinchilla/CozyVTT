@@ -1,0 +1,7 @@
+# API changes in the next release
+
+What a program driving CozyVTT may notice in the next release. The HTTP routes and live-table events are not a versioned public API, but programs do drive them, with a signed-in account or a personal API key. These are the changes such a program may notice; the changelog's entries explain each one for everyone else.
+
+- *Game systems.* `POST /api/admin/game-systems/preview`, `POST /api/admin/game-systems` and `PUT /api/admin/game-systems/:id` accept a placeholder straight before the `d` of a dice term, as the number of dice (`{rating}d6kh1`), and straight after it, as the size of the die (`1d{die}`), in a roll's `dice`, a `rowRoll`'s `dice`, `table.initiative.expression` and a creature's rolls and initiative. Two reasons in a refused file's `issues` are worded anew:
+  - "A placeholder stands for a whole number, with an operator or nothing on each side." is now "A placeholder stands for a whole number: it has an operator or nothing on each side, or stands beside the d of a dice term."
+  - "The dice roller does not take this roll, with 0 in place of each placeholder." is now "The dice roller does not take this roll with each number of dice at 0 or at 1, each die size at 1 and every other placeholder at 0." The dice text is now asked of the roller twice, with each number of dice at 1 and at 0, so `1d20 / {n}d6`, which could divide by zero, is refused.
