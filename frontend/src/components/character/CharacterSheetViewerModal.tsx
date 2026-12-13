@@ -157,6 +157,7 @@ export default function CharacterSheetViewerModal({
     };
   }, [socket, character.id, campaignId]);
 
+  // TODO(play): canEdit and canRoll read the membership of the campaign being viewed while the server checks the character's own campaign, so a token bound to another campaign's character offers a roll and an edit the server refuses; work them out from the character's own campaign.
   // Check if user can edit
   const canEdit = user
     ? (membership ? canEditCharacter(user, character, membership) : canEditCharacterIn(user, character, campaign))

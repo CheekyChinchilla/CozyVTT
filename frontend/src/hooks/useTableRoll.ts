@@ -24,6 +24,7 @@ export function useTableRoll(
   socket: typeof socketClient | null | undefined
 ): (roll: DiceRollEvent, onMade?: (id: string) => void) => Promise<boolean> {
   const { showToast } = useToast();
+  // TODO(play): this sends a roll while the table is paused, and the server stores and broadcasts it, though the Dice tab keeps a paused player's roll on their screen; a paused table should treat every roll the same way.
   return useCallback(async (roll: DiceRollEvent, onMade?: (id: string) => void) => {
     const problem = diceExpressionProblem(roll.expression);
     const answer = problem !== null
