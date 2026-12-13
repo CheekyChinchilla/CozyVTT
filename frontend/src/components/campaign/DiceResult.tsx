@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import { Dices, User, Target } from 'lucide-react';
 import type { DiceRolledEvent } from '@/types';
-import type { DiceRoll } from '@/utils/dice-parser';
+import { readBreakdown, type DieMark, type ShownGroup } from '@/utils/storedRoll';
 import { cn } from '@/utils/cn';
 
 interface DiceResultProps {
@@ -59,17 +59,18 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
    * no map, no roster, no chat.
    *
    * A roll that cannot be drawn in full still shows its expression and total,
-   * which is the part anyone actually reads.
+   * which is the part anyone actually reads. Every field drawn is checked in
+   * `readBreakdown`, so a group of any shape is drawn as far as it can be.
    */
-  const detail = Array.isArray(breakdown?.rolls) ? breakdown.rolls : [];
-  const operators = operatorsOf(breakdown?.formula, detail);
+  const { formula, groups: detail } = readBreakdown(breakdown);
+  const operators = operatorsOf(formula, detail);
 
   // A critical is a single d20 kept, however it was written: `1d20`, `d20`,
   // advantage (`2d20kh1`) or disadvantage (`2d20kl1`). Looking only for a
-  // group written `1d20` missed the commonest of them.
+  // group written `1d20` missed the commonest of them. A group that counts
+  // successes has no critical: its one counted die showing 1 is a success.
   const keptD20 = detail
-    .filter((r) => r.type === 'dice' && r.sides === 20)
-    .map((r) => r.kept ?? r.results ?? [])
+    .flatMap((r) => (r.type === 'dice' && r.sides === 20 && !r.counting ? [r.kept ?? r.results ?? []] : []))
     .filter((kept) => kept.length === 1)
     .map((kept) => kept[0]);
   const isCriticalSuccess = keptD20.includes(20);
@@ -167,7 +168,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
           </div>
           <div className="flex items-center gap-1.5">
             <span className="shrink-0 font-mono text-ink/90">{expression}</span>
-            <span className="min-w-0 truncate font-mono text-ink-secondary">{workingOf(breakdown?.formula, detail)}</span>
+            <span className="min-w-0 truncate font-mono text-ink-secondary">{workingOf(formula, detail)}</span>
             {crits.map((crit) => (
               <span key={crit.said} className={`shrink-0 font-bold ${crit.ink}`}>
                 <span aria-hidden="true">{crit.shown}</span>
@@ -256,10 +257,10 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
       <div className="mt-2 pt-2 border-t">
         <div className="text-xs text-ink-secondary space-y-1">
           {/* Formula */}
-          {breakdown?.formula && (
+          {formula && (
             <div className="font-mono">
               <span className="opacity-60">Formula: </span>
-              {breakdown.formula}
+              {formula}
             </div>
           )}
 
@@ -268,33 +269,45 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
             {detail.map((roll, idx) => (
               <div key={idx} className="flex items-center gap-1">
                 {roll.type === 'dice' && roll.notation && (
-                  <div className="inline-flex items-center gap-1 bg-ink/5 px-2 py-1 rounded-sm">
+                  <div className="inline-flex flex-wrap items-center gap-1 bg-ink/5 px-2 py-1 rounded-sm">
                     <span className="font-mono text-xs opacity-80">{roll.notation}:</span>
-                    <div className="flex gap-1">
+                    <div className="flex flex-wrap gap-1">
+                      {/* A term that rolled no dice, as 0d6 does, says so. */}
+                      {roll.results?.length === 0 && <span className="font-mono text-xs">no dice</span>}
                       {roll.results?.map((r, rIdx) => {
-                        const isKept = keptMarks(roll)[rIdx];
-                        const isCrit20 = r === 20 && roll.sides === 20;
-                        const isCrit1 = r === 1 && roll.sides === 20;
+                        const mark = roll.marks[rIdx];
+                        // Only a d20 that adds up has a critical.
+                        const isCrit20 = r === 20 && roll.sides === 20 && !roll.counting;
+                        const isCrit1 = r === 1 && roll.sides === 20 && !roll.counting;
 
                         return (
                           <span
                             key={rIdx}
-                            className={`
-                              font-mono text-xs px-1 rounded
-                              ${!isKept ? 'line-through opacity-40' : ''}
-                              ${isCrit20 ? 'bg-success/15 text-success-ink font-bold' : ''}
-                              ${isCrit1 ? 'bg-danger/15 text-danger-ink font-bold' : ''}
-                            `}
+                            data-die
+                            className={cn(
+                              'font-mono text-xs px-1 rounded',
+                              mark === 'dropped' && 'line-through opacity-40',
+                              COUNTED.has(mark) && 'font-bold text-ink',
+                              mark === 'not counted' && 'text-ink-muted',
+                              isCrit20 && 'bg-success/15 text-success-ink font-bold',
+                              isCrit1 && 'bg-danger/15 text-danger-ink font-bold'
+                            )}
                           >
                             {r}
+                            <CountMark mark={mark} />
                           </span>
                         );
                       })}
                     </div>
                     {roll.total !== undefined && (
-                      <span className="font-mono text-xs opacity-60">
-                        = {roll.total}
-                      </span>
+                      roll.counting
+                        // The count is what the roll says, so it is drawn at full strength.
+                        ? <span className="font-mono text-xs">{successesText(roll.total)}</span>
+                        : (
+                          <span className="font-mono text-xs opacity-60">
+                            = {roll.total}
+                          </span>
+                        )
                     )}
                   </div>
                 )}
@@ -341,12 +354,17 @@ const FORMULA_NUMBER = /^\d+$/;
  * whose formula does not name its groups one for one, as an imported or old
  * one may not, lists the groups in order.
  */
-function workingOf(formula: string | undefined, detail: DiceRoll[]): ReactNode {
+function workingOf(formula: string | undefined, detail: ShownGroup[]): ReactNode {
   const tokens = typeof formula === 'string' ? formula.split(' ').filter(Boolean) : [];
   const byFormula = tokens.filter((token) => FORMULA_NUMBER.test(token)).length === detail.length;
   let next = 0;
   const parts: ReactNode[] = byFormula
-    ? tokens.map((token) => (FORMULA_NUMBER.test(token) ? groupText(detail[next++], false) : token))
+    ? tokens.map((token) => {
+        if (!FORMULA_NUMBER.test(token)) return token;
+        const group = detail[next++];
+        // A group that cannot be read is drawn as the formula's number for it.
+        return group.type === 'unknown' ? token : groupText(group, false);
+      })
     : detail.map((group) => groupText(group, true));
   return parts.map((part, i) => (
     <Fragment key={i}>
@@ -363,7 +381,7 @@ function workingOf(formula: string | undefined, detail: DiceRoll[]): ReactNode {
  * a modifier as the number written, and what was done with it only here:
  * `1d20-1` is the groups 1d20 and 1, with the formula "13 - 1".
  */
-function operatorsOf(formula: string | undefined, detail: DiceRoll[]): string[] {
+function operatorsOf(formula: string | undefined, detail: ShownGroup[]): string[] {
   const tokens = typeof formula === 'string' ? formula.split(' ').filter(Boolean) : [];
   const numbers = tokens.flatMap((token, at) => (FORMULA_NUMBER.test(token) ? [at] : []));
   if (numbers.length !== detail.length) return [];
@@ -379,51 +397,71 @@ function modifierText(value: number, operator: string | undefined): string {
 }
 
 /** A group of a roll as text: its dice's faces, or a modifier, signed where no formula gives the sign. */
-function groupText(group: DiceRoll, signed: boolean): ReactNode {
+function groupText(group: ShownGroup, signed: boolean): ReactNode {
+  if (group.type === 'unknown') return null;
   if (group.type === 'modifier') {
     if (group.value === undefined) return null;
     return `${signed && group.value >= 0 ? '+' : ''}${group.value}`;
   }
-  const faces = group.results ?? [];
-  if (faces.length === 0) return group.total === undefined ? null : `[${group.total}]`;
-  const kept = keptMarks(group);
+  const faces = group.results;
+  // A group stored with no list of dice is drawn as its total.
+  if (faces === undefined) return group.total === undefined ? null : `[${group.total}]`;
+  // A term that rolled no dice, as 0d6 does, says so: "[0]" read as a die showing 0.
+  if (faces.length === 0) return `[no dice${group.counting && group.total !== undefined ? ` ${successesText(group.total)}` : ''}]`;
+  // Only a d20 that adds up has a critical.
+  const crits = group.sides === 20 && !group.counting;
   return (
     <>
       [
-      {faces.map((face, i) => (
-        <Fragment key={i}>
-          {i > 0 && ' '}
-          <span
-            className={cn(
-              !kept[i] && 'line-through opacity-60',
-              group.sides === 20 && face === 20 && 'font-bold text-success-ink',
-              group.sides === 20 && face === 1 && 'font-bold text-danger-ink'
-            )}
-          >
-            {face}
-          </span>
-          {!kept[i] && <span className="sr-only"> dropped</span>}
-        </Fragment>
-      ))}
+      {faces.map((face, i) => {
+        const mark = group.marks[i];
+        return (
+          <Fragment key={i}>
+            {i > 0 && ' '}
+            <span
+              data-die
+              className={cn(
+                mark === 'dropped' && 'line-through opacity-60',
+                COUNTED.has(mark) && 'font-bold text-ink',
+                mark === 'not counted' && 'text-ink-muted',
+                crits && face === 20 && 'font-bold text-success-ink',
+                crits && face === 1 && 'font-bold text-danger-ink'
+              )}
+            >
+              {face}
+              <CountMark mark={mark} />
+            </span>
+            {mark === 'dropped' && <span className="sr-only"> dropped</span>}
+          </Fragment>
+        );
+      })}
+      {group.counting && group.total !== undefined && ` ${successesText(group.total)}`}
       ]
     </>
   );
 }
 
+/** The marks of a die that counted. */
+const COUNTED: ReadonlySet<DieMark> = new Set(['counted', 'counted twice']);
+
 /**
- * Which of a group's dice it kept, by position. Counted, not looked up by
- * value: with equal values, as [14, 14] keeping one, looking each up marked
- * every one kept and struck none through.
+ * What a counted die adds to its face: "×2" seen for a die that counted
+ * twice, and words for a screen reader, which reads no colour or weight.
  */
-function keptMarks(roll: { results?: number[]; kept?: number[] }): boolean[] {
-  const results = roll.results ?? [];
-  if (!roll.kept) return results.map(() => true);
-  const left = new Map<number, number>();
-  for (const value of roll.kept) left.set(value, (left.get(value) ?? 0) + 1);
-  return results.map((value) => {
-    const remaining = left.get(value) ?? 0;
-    if (remaining === 0) return false;
-    left.set(value, remaining - 1);
-    return true;
-  });
+function CountMark({ mark }: { mark: DieMark }) {
+  if (mark === 'counted twice') {
+    return (
+      <>
+        <span aria-hidden="true">×2</span>
+        <span className="sr-only"> counted twice</span>
+      </>
+    );
+  }
+  if (mark === 'not counted') return <span className="sr-only"> not counted</span>;
+  return null;
+}
+
+/** A counting group's count, as its term ends: "= 3 successes", "= 1 success". */
+function successesText(total: number): string {
+  return `= ${total} ${total === 1 ? 'success' : 'successes'}`;
 }

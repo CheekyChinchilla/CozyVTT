@@ -14,6 +14,7 @@ import { diceExpressionProblem } from '@/utils/diceExpression';
 import { CampaignStatus } from '@/types';
 import DiceResult from './DiceResult';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import ErrorBoundary from '@/components/common/ErrorBoundary';
 import Modal from '@/components/ui/Modal';
 import DiceMacroManager from './DiceMacroManager';
 import JumpToNewest from './JumpToNewest';
@@ -60,6 +61,13 @@ function rollLocally(
     secret: false,
   };
 }
+
+/** What the log shows in place of a roll that cannot be drawn. */
+const UNDRAWABLE_ROLL = (
+  <p className="rounded-md border border-ink-muted/20 px-2 py-px text-xs leading-4 text-ink-secondary">
+    This roll could not be shown.
+  </p>
+);
 
 // Quick roll button configurations with whimsical forest colors: a 15% tint,
 // 30% under the pointer, on which the theme's ink reads in every theme.
@@ -902,14 +910,17 @@ export default function DiceRoller() {
           // it. `shownRolls` is newest-first in state, so this reverses a copy
           // rather than mutating it.
           <div className={compact ? 'space-y-1' : 'space-y-1.5'}>
+            {/* Each roll has a boundary of its own: one that cannot be drawn
+                is a short line, and the log and the page go on. */}
             {[...shownRolls].reverse().map((roll) => (
-              <DiceResult
-                key={rollKey(roll)}
-                roll={roll}
-                isCurrentUser={user?.id === roll.userId}
-                rollerIsGM={roll.userId !== null && gmUserIds.has(roll.userId)}
-                dense
-              />
+              <ErrorBoundary key={rollKey(roll)} fallback={UNDRAWABLE_ROLL}>
+                <DiceResult
+                  roll={roll}
+                  isCurrentUser={user?.id === roll.userId}
+                  rollerIsGM={roll.userId !== null && gmUserIds.has(roll.userId)}
+                  dense
+                />
+              </ErrorBoundary>
             ))}
             {shownRolls.length === 0 && (
               <p className="text-xs text-ink-secondary text-center py-6">
@@ -1039,11 +1050,13 @@ export default function DiceRoller() {
         </p>
         {secretRollResult && (
           <div className="bg-paper rounded-lg p-3 shadow-inner">
-            <DiceResult
-              roll={secretRollResult}
-              isCurrentUser={true}
-              rollerIsGM={userRole === 'GM'}
-            />
+            <ErrorBoundary fallback={UNDRAWABLE_ROLL}>
+              <DiceResult
+                roll={secretRollResult}
+                isCurrentUser={true}
+                rollerIsGM={userRole === 'GM'}
+              />
+            </ErrorBoundary>
           </div>
         )}
       </Modal>
