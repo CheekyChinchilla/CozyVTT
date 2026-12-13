@@ -626,7 +626,7 @@ export const REFUSED: RefusedCase[] = [
   // size, whose placeholder always touches the count.
   ...[
     '6d6=2,{value}', '6d6={value},2', '6d6=6x{value}', '6d6={value}x2', '{value}x2', '{value}d6>={value}', '{value}d{value}>=5',
-    '{value}d{value}=6', '6d6<={value} + 1',
+    '{value}d{value}=6', '6d6<={value} + 1', '6d6=2,-{value}', '6d6=6x-{value}', '{value} - x2', '6d6=-{value},2',
   ].map((dice) => changed(`placeholder inside a count of successes: ${dice}`, (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, dice), [
     [`${TRADES}.rowRoll.dice`, PLACED],
   ])),
