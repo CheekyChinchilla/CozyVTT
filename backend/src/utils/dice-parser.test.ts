@@ -919,9 +919,20 @@ describe('counting successes', () => {
   it.each([['6d6>=5 adv', 'adv'], ['d20>=15 adv', 'adv'], ['6d6=6 dis', 'dis'], ['1d20 + 6d6>=5 adv', 'adv'], ['1d20 + 6d6=6x2 DIS', 'DIS']])(
     'refuses %j: adv and dis do not follow a roll that counts',
     (expression, word) => {
-      expect(() => rollDice(expression)).toThrow(new DiceParserError(`"${word}" rolls one d20 twice, so the roll before it needs exactly one d20`));
+      expect(() => rollDice(expression)).toThrow(new DiceParserError(`"${word}" cannot follow a roll that counts successes`));
+      expect(() => parseDiceExpression(expression)).toThrow(new DiceParserError(`"${word}" cannot follow a roll that counts successes`));
     },
   );
+
+  it.each([['d20+5 adv', 25], ['d20 dis', 20]])('still rolls %j twice when nothing counts', (expression, highest) => {
+    const result = rollDice(expression);
+    expect(result.rolls[0].notation).toMatch(/^2d20k[hl]1$/);
+    expect(result.total).toBeLessThanOrEqual(highest);
+  });
+
+  it.each([['2d20 adv', 'adv'], ['2d6 adv', 'adv'], ['2d20 dis', 'dis']])('still refuses %j, which counts nothing, with the one-d20 reason', (expression, word) => {
+    expect(() => rollDice(expression)).toThrow(new DiceParserError(`"${word}" rolls one d20 twice, so the roll before it needs exactly one d20`));
+  });
 
   it('refuses a comparison sign that is not one of the three, and quotes it as typed', () => {
     expect(() => rollDice('6d6\u22655')).toThrow(new DiceParserError('Invalid dice notation: 6d6\u22655'));

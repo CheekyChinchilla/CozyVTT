@@ -41,7 +41,7 @@ describe('countingTerm', () => {
 });
 
 describe('which dice counted', () => {
-  it.each(['12d6>=4', '12d6<=2', '12d6=1,3x2,6', '12d10=10x2'])('agrees with the dice parser for %s, roll after roll', (expression) => {
+  it.each(['12d6>=4', '12d6<=2', '12d6=1,3x2,6', '12d10=10x2', '12d100>=50', '12d100<=5', '12d100=1,100x2', '12d6>=1', '12d6<=1', '12d6>=6', '12d6<=6'])('agrees with the dice parser for %s, roll after roll', (expression) => {
     for (let i = 0; i < 200; i++) {
       const roll = rollDice(expression);
       const [group] = readBreakdown(roll).groups;

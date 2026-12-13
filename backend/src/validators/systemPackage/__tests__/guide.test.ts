@@ -517,12 +517,15 @@ describe('the package authors\' guide', () => {
     it('prints a field the reader accepts, and rolls what its second table says', () => {
       const printed = /```json\n([\s\S]*?)\n```/.exec(section(heading));
       if (!printed) throw new Error('the guide prints no count');
-      const field = JSON.parse(printed[1]) as { roll: { dice: string } };
-      expect(field.roll).toEqual({ dice: '{hammer}d6>=5', label: 'Mend' });
-      expect(readSystemPackage(withCounts([field as unknown as JsonValue]))).toMatchObject({ ok: true });
+      const field: JsonValue = JSON.parse(printed[1]);
+      const roll = typeof field === 'object' && field !== null && !Array.isArray(field) ? field.roll : undefined;
+      expect(roll).toEqual({ dice: '{hammer}d6>=5', label: 'Mend' });
+      if (typeof roll !== 'object' || roll === null || Array.isArray(roll) || typeof roll.dice !== 'string') throw new Error('the printed field has no roll');
+      const { dice } = roll;
+      expect(readSystemPackage(withCounts([field]))).toMatchObject({ ok: true });
       const table = rowsOf('`hammer` on the sheet');
       expect(table.map((cells) => [cells[0], /^`([^`]+)`/.exec(cells[1])?.[1]])).toEqual([['4', '4d6>=5'], ['0', '0d6>=5']]);
-      for (const [value, rolled] of table) expect(rollFilled(field.roll, () => Number(value))).toBe(/^`([^`]+)`/.exec(rolled)?.[1]);
+      for (const [value, rolled] of table) expect(rollFilled({ dice }, () => Number(value))).toBe(/^`([^`]+)`/.exec(rolled)?.[1]);
       expect(rollDice('0d6>=5').total).toBe(0);
     });
 

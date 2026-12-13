@@ -9,12 +9,7 @@
  * keeps its place with nothing in it.
  */
 
-import { SUCCESS_COMPARISONS, type CountedFace } from '@/utils/dice-parser';
-
-/** How a group that counts successes counts each die. */
-export type CountingTerm =
-  | { compare: '>=' | '<='; threshold: number }
-  | { compare: '='; faces: CountedFace[] };
+import { SUCCESS_COMPARISONS, successesOf, type CountedFace, type Success } from '@/utils/dice-parser';
 
 /** How one die of a group is drawn: kept or dropped by a keep, or counted by a count. */
 export type DieMark = 'kept' | 'dropped' | 'counted' | 'counted twice' | 'not counted';
@@ -33,7 +28,7 @@ export type ShownGroup =
       /** How each of `results` is drawn, by position. */
       marks: DieMark[];
       /** How the group counts successes, or null for a group that adds its dice up. */
-      counting: CountingTerm | null;
+      counting: Success | null;
     }
   /** A group that cannot be read: it keeps its place, so the formula still lines up. */
   | { type: 'unknown' };
@@ -101,7 +96,7 @@ const COUNTED = ['not counted', 'counted', 'counted twice'] as const;
  * number compared with is a whole number, and each listed face is a whole
  * number counting 1 or 2.
  */
-export function countingTerm(group: unknown): CountingTerm | null {
+export function countingTerm(group: unknown): Success | null {
   if (!isRecord(group)) return null;
   const compare = SUCCESS_COMPARISONS.find((known) => known === group.compare);
   if (compare === undefined) return null;
@@ -126,14 +121,18 @@ function countedFaces(value: unknown): CountedFace[] | null {
   return faces;
 }
 
+/** A count of successes in words: "3 successes", "1 success". */
+export function successesWord(count: number): string {
+  return `${count} ${count === 1 ? 'success' : 'successes'}`;
+}
+
 /**
- * How many successes a die showing `face` is under `term`: the dice
- * parser's rule, which `storedRoll.test.ts` holds this to roll for roll.
+ * Whether a stored roll is one term that counts successes and nothing else,
+ * so its total is a count; a roll that adds anything to a count is a sum.
  */
-export function successesOf(term: CountingTerm, face: number): 0 | 1 | 2 {
-  if (term.compare === '=') return term.faces.find((counted) => counted.face === face)?.counts ?? 0;
-  if (term.compare === '>=') return face >= term.threshold ? 1 : 0;
-  return face <= term.threshold ? 1 : 0;
+export function onlyCounts(breakdown: unknown): boolean {
+  const { groups } = readBreakdown(breakdown);
+  return groups.length === 1 && groups[0].type === 'dice' && groups[0].counting !== null;
 }
 
 /**
