@@ -195,6 +195,7 @@ Three stats, each with a move that rolls 2d6 and adds the stat, a count of bruis
 
 With Nerve at -1, **Face danger** rolls `2d6 - 1`. The dice log shows the total, and the table reads it against your game's results, such as 10 or more.
 
+
 ## Reading a refusal
 
 **Preview** lists every reason a file is refused, up to 50 at a time. Each one says where it is and what is wrong:
@@ -798,7 +799,7 @@ Once a package is installed and played, characters and creatures keep values und
 
 ## The whole example
 
-Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and one with free rows, a lookup, a resource whose maximum is a formula, a section for the GM alone, both kinds of roll button, conditions, presets and creatures.
+Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and one with free rows, a lookup, a resource whose maximum is a formula, a section for the GM alone, both kinds of roll button, a pool of dice with a roll of its own for when it is empty, conditions, presets and creatures.
 
 ```json
 {
@@ -849,7 +850,8 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
           { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 99, "default": 50, "integer": false, "roll": { "dice": "1d100", "target": "nerve" } },
           { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)", "roll": { "dice": "1d100", "target": "grit_half", "label": "Hard going" } },
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
-          { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } }
+          { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } },
+          { "id": "tinker", "label": "Tinker", "type": "number", "min": 0, "max": 4, "roll": { "dice": "{tinker}d6kh1", "zeroPool": "2d6kl1" } }
         ]
       },
       {

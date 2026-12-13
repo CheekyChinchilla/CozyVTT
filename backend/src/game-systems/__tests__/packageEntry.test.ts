@@ -438,7 +438,7 @@ describe('the registry entry of a package', () => {
   it('builds the largest package\'s entry within half a second', () => {
     const large = packageWith((pkg) => {
       const fields = (pkg.sheet as { sections: { fields: JsonValue[] }[] }).sections[1].fields;
-      for (let index = 0; index < 986; index++) {
+      for (let index = 0; index < 985; index++) {
         fields.push({ id: `more_${index}`, label: 'More', type: 'computed', formula: `floor(grit / 2) + ${index > 0 ? `more_${index - 1}` : 'grit'}`, roll: { dice: '1d6', target: 'floor(grit / 2)' } });
       }
     });

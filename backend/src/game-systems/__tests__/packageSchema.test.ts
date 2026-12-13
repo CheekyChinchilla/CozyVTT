@@ -243,7 +243,7 @@ describe('the sheet schema built from a package', () => {
         expect([field.id, sample, schema.safeParse({ [field.id]: sample }).success]).toEqual([field.id, sample, packageNumberFits(sample, packageNumberBounds(field))]);
       }
     }
-    expect(numbers).toBe(4);
+    expect(numbers).toBe(5);
   });
 
   it('keeps nothing under a key named for what every object has, and leaves the sheet\'s own prototype alone', () => {
@@ -303,7 +303,7 @@ describe('the sheet schema built from a package', () => {
     const { pieces } = sheetSchemaOf(definition);
     expect([...pieces.keys()].sort()).toEqual([
       'calling', 'cargo', 'debts', 'gm_notes', 'grit', 'knack', 'luck', 'motto', 'name', 'nerve', 'playerName', 'stamina', 'story', 'strain',
-      'themeColor', 'tools', 'trades', 'veteran',
+      'themeColor', 'tinker', 'tools', 'trades', 'veteran',
     ]);
     expect(pieces.get('trades')?.kind).toBe('fixed');
     expect(pieces.get('tools')?.kind).toBe('rows');

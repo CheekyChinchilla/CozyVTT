@@ -167,16 +167,16 @@ describe('the formula stage of the reader', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.issues).toHaveLength(PACKAGE_ISSUES_LISTED);
-      expect(result.issues[0]).toEqual({ path: 'sheet.sections.1.fields.6.formula', reason: '"heft_0" names no part of the sheet.' });
+      expect(result.issues[0]).toEqual({ path: 'sheet.sections.1.fields.7.formula', reason: '"heft_0" names no part of the sheet.' });
     }
   });
 
   it('reads the largest package of formulas a file can hold within a second', () => {
-    // 986 computed fields in a chain, each with a target: 1,982 formulas, the computed ones of 91 tokens.
+    // 985 computed fields in a chain, each with a target: 1,980 formulas, the computed ones of 91 tokens.
     const long = (index: number) => Array.from({ length: 10 }, (_, at) => `lookup(strain_table, grit + ${index + at})`).join(' + ');
     const bytes = changed((pkg) => {
       const fields = (pkg.sheet as { sections: { fields: JsonValue[] }[] }).sections[1].fields;
-      for (let index = 0; index < 986; index++) {
+      for (let index = 0; index < 985; index++) {
         fields.push({ id: `more_${index}`, label: 'More', type: 'computed', formula: `${long(index)} + ${index > 0 ? `more_${index - 1}` : 'grit'}`, roll: { dice: '1d6', target: 'floor(grit / 2)' } });
       }
     });
@@ -199,7 +199,7 @@ describe('a placeholder the reader accepts, and one the sheet gives a number for
 
   /** A sheet with a whole number in every place a placeholder could read one. */
   const full = {
-    grit: 40, knack: 65, nerve: 55, luck: 3, veteran: true,
+    grit: 40, knack: 65, nerve: 55, tinker: 2, luck: 3, veteran: true,
     strain: { current: 5, maximum: 8, temporary: 1 },
     stamina: { current: 6, maximum: 9, temporary: 2 },
     trades: Object.fromEntries(['caulk', 'rig', 'haggle', 'forecast', 'swim'].map((row) => [row, { value: 10, practised: true }])),
