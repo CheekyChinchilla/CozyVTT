@@ -61,11 +61,11 @@ const membership = (userId: string, role: CampaignRole): CampaignMembership => (
   id: `m-${userId}`, userId, campaignId: 'camp-1', role, characterIds: [], joinedAt: '2026-01-01T00:00:00.000Z',
 });
 
-function open(member: CampaignMembership, onCharacterChanged = vi.fn()) {
+function open(member: CampaignMembership, onCharacterChanged = vi.fn(), data: Record<string, unknown> = SHEET) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const { unmount } = render(
     <QueryClientProvider client={client}>
-      <CharacterSheetViewerModal character={character()} campaignId="camp-1" membership={member} onClose={() => {}} onCharacterChanged={onCharacterChanged} />
+      <CharacterSheetViewerModal character={character(data)} campaignId="camp-1" membership={member} onClose={() => {}} onCharacterChanged={onCharacterChanged} />
     </QueryClientProvider>,
   );
   return Object.assign(onCharacterChanged, { unmount });
@@ -135,5 +135,24 @@ describe('the window of a character whose roll reads a number that goes back aft
     open(membership('other', CampaignRole.PLAYER));
     expect(screen.getByText('Extra dice')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Roll Sneak' })).toBeNull();
+  });
+});
+
+describe('the window of a character made before the package gave it a number that goes back after a roll', () => {
+  // Extra dice holds nothing: the sheet was stored before the package had it.
+  const OLDER = { name: 'Wren Tallow', grit: 41 };
+
+  it('shows the number at its starting value and offers the roll that reads it, which saves nothing', async () => {
+    h.getCharacter.mockResolvedValue({ character: character(OLDER, '2026-01-01T00:05:00.000Z') });
+    open(membership('owner', CampaignRole.PLAYER), vi.fn(), OLDER);
+    expect(shown('Extra dice')).toBe('0');
+    expect(shown('Heave')).toBe('2');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll Heave' })); });
+    expect(h.rollDice).toHaveBeenCalledWith(expect.objectContaining({ expression: '2d6kh1', purpose: 'Heave' }));
+    await act(async () => { await Promise.resolve(); });
+    expect(h.getCharacter).not.toHaveBeenCalled();
+    expect(h.updateCharacter).not.toHaveBeenCalled();
+    expect(h.showToast).not.toHaveBeenCalled();
+    expect(shown('Extra dice')).toBe('0');
   });
 });

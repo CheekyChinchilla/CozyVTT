@@ -31,7 +31,10 @@
  *
  * A value a formula reads is the stored value when it is of the right kind
  * and within its field's bounds, and null otherwise; a formula over null
- * comes to null. A resource's current value that holds no number reads as
+ * comes to null. A number that goes back after a roll (`afterRoll`) whose
+ * box holds nothing (no key, or null) reads as the value it goes back to,
+ * its default or 0, as on a sheet made before the package gave it the
+ * field: nothing is stored for it. A resource's current value that holds no number reads as
  * its maximum, or 0 for one that starts empty (currentOrMaximum in
  * ./hitPoints, the rule the server's hit points read it by), so a formula
  * reading it is worked out after that maximum.
@@ -48,7 +51,7 @@ import { FORMULA_WORDS, evaluateFormula, formulaMayBeNumber, formulaMayBeText, f
 import type { Formula, FormulaNumberSources, FormulaScope, FormulaTextSources, FormulaValue } from '../formula';
 import { currentOrMaximum } from './hitPoints';
 import type {
-  PackageColumn, PackageField, PackageLookupRow, PackageResourceMax, PackageRoll, PackageSection, PackageTableSection, SystemPackage,
+  PackageColumn, PackageField, PackageLookupRow, PackageNumberField, PackageResourceMax, PackageRoll, PackageSection, PackageTableSection, SystemPackage,
 } from './packageDefinition';
 
 /**
@@ -107,6 +110,21 @@ export function packageResourcePartBounds(resource: { belowZero?: boolean }, par
 }
 
 const PACKAGE_RESOURCE_BELOW_ZERO: PackageNumberBounds = Object.freeze({ min: -PACKAGE_SHEET_NUMBER_MAX, max: PACKAGE_SHEET_NUMBER_MAX, integer: true });
+
+/**
+ * What an empty box of a number field reads as: for one that goes back
+ * after a roll (`afterRoll`), the value it goes back to, its default or 0;
+ * null, a box with no number, for any other. A formula, a roll and the
+ * sheet's read view all read it by this, and it is never stored.
+ */
+export function packageNumberWhenEmpty(field: Pick<PackageNumberField, 'afterRoll' | 'default'>): number | null {
+  return field.afterRoll === 'reset' ? field.default ?? 0 : null;
+}
+
+/** A number field's stored value, or what its empty box reads as (packageNumberWhenEmpty) where the box holds nothing: no key, or null. */
+export function packageNumberStoredOr(value: unknown, whenEmpty: number | null): unknown {
+  return value === undefined || value === null ? whenEmpty : value;
+}
 
 /** Whether `value` is a number those bounds take. */
 export function packageNumberFits(value: unknown, bounds: PackageNumberBounds): value is number {
@@ -540,7 +558,13 @@ interface TablePart {
 
 /** A part of the sheet, as far as a formula is concerned. */
 type Part =
-  | { readonly kind: 'number'; readonly gmOnly: boolean; readonly bounds: PackageNumberBounds }
+  | {
+    readonly kind: 'number';
+    readonly gmOnly: boolean;
+    readonly bounds: PackageNumberBounds;
+    /** What an empty box reads as: the starting value of a number that goes back after a roll, or null. */
+    readonly whenEmpty: number | null;
+  }
   | { readonly kind: 'boolean'; readonly gmOnly: boolean }
   | { readonly kind: 'computed'; readonly gmOnly: boolean }
   | {
@@ -699,7 +723,7 @@ function partOf(part: SheetPart): Part {
   const gmOnly = part.gmOnly === true;
   switch (part.type) {
     case 'number':
-      return { kind: 'number', gmOnly, bounds: packageNumberBounds(part) };
+      return { kind: 'number', gmOnly, bounds: packageNumberBounds(part), whenEmpty: packageNumberWhenEmpty(part) };
     case 'boolean':
       return { kind: 'boolean', gmOnly };
     case 'computed':
@@ -802,9 +826,10 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
     // The first of an id is the one a formula reads.
     const first = !parts.has(given.id);
     if (first) parts.set(given.id, part);
-    if (first && given.type === 'number' && given.afterRoll === 'reset') {
+    const resetTo = first && given.type === 'number' ? packageNumberWhenEmpty(given) : null;
+    if (resetTo !== null) {
       resetPlace.set(given.id, resetFields.length);
-      resetFields.push(Object.freeze({ field: given.id, value: given.default ?? 0 }));
+      resetFields.push(Object.freeze({ field: given.id, value: resetTo }));
     }
     const rolls: (Site | null)[] = [];
     const texts: { texts: string[]; table: TablePart | null }[] = [];
@@ -914,7 +939,7 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
       if (column?.kind === 'computed' && worked !== undefined) return { ok: true, gmOnly: false, read: (sheet) => workedCell(sheet, worked) };
       if (isReadCell(column)) return { ok: true, gmOnly: false, read: (sheet) => cellValue(sheet.row?.get(first), column) };
       if (part === undefined) return { ok: false, reason: REASONS.unknown(reference) };
-      if (part.kind === 'number') return { ok: true, gmOnly: part.gmOnly, read: (sheet) => numberOrNull(sheet.top.get(first), part.bounds) };
+      if (part.kind === 'number') return { ok: true, gmOnly: part.gmOnly, read: (sheet) => numberOrNull(packageNumberStoredOr(sheet.top.get(first), part.whenEmpty), part.bounds) };
       if (part.kind === 'boolean') return { ok: true, gmOnly: part.gmOnly, read: (sheet) => booleanOrNull(sheet.top.get(first)) };
       if (part.kind === 'computed') return { ok: true, gmOnly: part.gmOnly, read: (sheet) => sheet.computed.get(first) ?? null };
       return { ok: false, reason: part.kind === 'resource' ? REASONS.resource(reference) : REASONS.kind(reference) };

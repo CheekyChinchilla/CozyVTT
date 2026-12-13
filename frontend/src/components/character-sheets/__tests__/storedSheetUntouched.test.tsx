@@ -135,6 +135,19 @@ describe('the editor of an installed game system\'s sheet', () => {
     await expect(text).toMatchFileSnapshot('./storedSheets/saved/brine-and-bellows-player-unchanged.json');
   });
 
+  // An empty box of a number that goes back after a roll reads as its starting value, which the box shows as a hint and the save does not store.
+  it('shows the starting value of an empty number that goes back after a roll as a hint, and saves no key for it', async () => {
+    const { extra_dice: _extra, ...noExtra } = packageSheet;
+    const onSave = openPackage(noExtra);
+    const box = screen.getByLabelText('Extra dice');
+    expect(box).toHaveValue(null);
+    expect(box).toHaveAttribute('placeholder', '0');
+    expect(screen.getByLabelText('Hammer')).not.toHaveAttribute('placeholder');
+    const text = await saved(onSave);
+    expect(JSON.parse(text)).toEqual(noExtra);
+    expect(JSON.parse(text)).not.toHaveProperty('extra_dice');
+  });
+
   // A column worked out for each row stores nothing: the editor writes nothing for it, and every cell is saved as it was.
   // The example's Trades has its Total; Tools is given one too, for a table with free rows.
   it('saves a stored sheet as it was when its tables have columns worked out for each row', async () => {

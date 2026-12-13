@@ -291,7 +291,7 @@ A table with a row for each action, a box for the player's rating in it and a ro
 }
 ```
 
-With Sneak at 3 and no extra dice, its button rolls `3d6kh1`, and the highest die showing is the result. The dice log shows every die rolled, the others struck through, so the table can see when two dice show the highest face. With Sneak at 0, the button rolls `2d6kl1`: two dice, keeping the lower (see [A pool with no dice](#a-pool-with-no-dice)). With Sneak at 2 and Extra dice at 1, the button rolls `3d6kh1`, and Extra dice is back at 0 for the next roll (see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll)). A rating's button appears once a number is written in its box, 0 included, and Extra dice has a number: it starts at 0 on a new sheet, and on a sheet made before the box was added the player types 0 in it once.
+With Sneak at 3 and no extra dice, its button rolls `3d6kh1`, and the highest die showing is the result. The dice log shows every die rolled, the others struck through, so the table can see when two dice show the highest face. With Sneak at 0, the button rolls `2d6kl1`: two dice, keeping the lower (see [A pool with no dice](#a-pool-with-no-dice)). With Sneak at 2 and Extra dice at 1, the button rolls `3d6kh1`, and Extra dice is back at 0 for the next roll (see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll)). A rating's button appears once a number is written in its box, 0 included. An empty Extra dice box counts as 0, its starting value, so a sheet made before the box was added rolls Sneak at 3 as `3d6kh1` too, and saves nothing after the roll.
 
 ### A pool that counts successes
 
@@ -456,7 +456,7 @@ A roll reads the field by a placeholder or a formula, directly or through other 
 | When | Once the server has made the roll and it is in the dice log. A roll that is refused, or that cannot be sent, sets nothing back. Each roll sets it back once, in any **Roll mode**, as a secret roll, a roll that counts successes or a roll of its `zeroPool` |
 | From where | The sheet's roll buttons, a row's buttons and the character's **Roll...** list, for whoever may roll from them: the character's owner and the campaign's GM |
 | How | The character is saved with each such field back at its starting value and nothing else changed, as any save of the character is, and refused for the same people. The sheet shows the new value without being opened again, and a screen reader hears "Extra dice set back to 0". If the save fails, a short message says so and the field keeps its value |
-| An empty box | Stays empty, and a field already at its starting value is not saved again |
+| An empty box | Reads as its starting value wherever a roll, a formula, a `computed` field or column, or initiative reads it, as on a sheet made before the package had the field; the sheet shows that value, and the editor shows it in the empty box as a hint. Nothing is stored for it, and a roll that read it saves nothing, as for a field already at its starting value |
 | No save at all | A roll that sets back only fields already at their starting value saves nothing; a roll that sets back several fields saves the character once |
 
 Some things do not set it back:
