@@ -359,13 +359,55 @@ A field is one entry of a `group`. Every field has an `id`, a `label` (up to 200
 |---|---|---|
 | `text` | One line of text | |
 | `longtext` | A large box for text | |
-| `number` | A number | `min`, `max`: the lowest and highest value. `default`: the value a new sheet starts with, within `min` and `max`. `integer`: `false` lets it take fractions as well; without it a number field takes whole numbers only, and its `min`, `max` and `default` are whole numbers too. A placeholder in a roll reads a fraction rounded down. `roll`: a [roll button](#rolls). |
+| `number` | A number | `min`, `max`: the lowest and highest value. `default`: the value a new sheet starts with, within `min` and `max`. `integer`: `false` lets it take fractions as well; without it a number field takes whole numbers only, and its `min`, `max` and `default` are whole numbers too. A placeholder in a roll reads a fraction rounded down. `roll`: a [roll button](#rolls). `afterRoll`: `"reset"` sets the number back to its `default`, or 0, after a roll that reads it *(CozyVTT 1.9.0 and later)*; see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll). |
 | `boolean` | A checkbox | |
 | `select` | A choice from a list | `options` (required): 1 to 200 choices, each written as `{ "id": "pilot", "label": "Pilot" }`. The label, up to 200 characters, is what people read; the id is what a sheet holds for the choice. |
 | `computed` | A number or text worked out from other fields, which the player cannot type into | `formula` (required): a [formula](#formulas). `roll`: a [roll button](#rolls). |
 | `resource` | A value that is spent and regained | `max`: the maximum, as a whole number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. A resource's numbers are whole: what a `max` formula comes to is rounded down, and if that is less than 0 or more than 999,999,999 there is no maximum. `temporary`: `true` if the resource also has temporary points. `belowZero`: `true` on the resource `table.hitPoints` names, and on no other, lets damage take its current value below 0, as games that count how far past 0 a character has gone do; without it hit points stop at 0. `starts`: `"full"` (the default) or `"empty"`. A current value nothing has written yet, as on a new character, reads as the maximum where the resource starts full, and as 0 where it starts empty: on the sheet, in a formula or a placeholder, on the roster and on the token's bar. A resource that counts up from 0, such as strain, says `"starts": "empty"`. Hit points always start full, so the resource `table.hitPoints` names cannot start empty. A `max` formula cannot read its own resource's current value. |
 
 Every field may also have `"gmOnly": true`, which marks it as for the GM alone.
+
+### A number that goes back after a roll
+
+*(CozyVTT 1.9.0 and later)* Some games add dice to one roll only, such as a die for a friend's help or for a risk taken. A `number` field can hold them: the player sets it before the roll, and `"afterRoll": "reset"` sets it back once the roll is made, so the dice are not added to the next roll by mistake.
+
+```json
+{ "id": "extra_dice", "label": "Extra dice", "type": "number", "min": 0, "max": 5, "default": 0, "afterRoll": "reset" }
+```
+
+A roll reads the field by a placeholder or a formula, directly or through other parts. In a table of ratings with a `computed` column `pool` of `rating + extra_dice` and the roll `{pool}d6kh1`, a player with Sneak at 2 sets Extra dice to 1 and presses Sneak's button: it rolls `3d6kh1`, and Extra dice is back at 0 for the next roll.
+
+| | |
+|---|---|
+| What it goes back to | Its `default`, or 0 where it has none. A field with no `default` whose `min` is above 0, or whose `max` is below 0, is refused, since 0 is outside them |
+| Which rolls set it back | A roll that reads it in its `dice`, its `zeroPool` or its `target`, by a placeholder or a formula, directly or through any `computed` field or `computed` column that reads it. In a table's roll a column of the row is read first, as for any placeholder. A roll that reads none of these fields sets none back, and on a row with several rolls only the rolls that read it set it back |
+| When | Once the server has made the roll and it is in the dice log. A roll that is refused, or that cannot be sent, sets nothing back. Each roll sets it back once, in any **Roll mode**, as a secret roll, a roll that counts successes or a roll of its `zeroPool` |
+| From where | The sheet's roll buttons, a row's buttons and the character's **Roll...** list, for whoever may roll from them: the character's owner and the campaign's GM |
+| How | The character is saved with each such field back at its starting value and nothing else changed, as any save of the character is, and refused for the same people. The sheet shows the new value without being opened again, and a screen reader hears "Extra dice set back to 0". If the save fails, a short message says so and the field keeps its value |
+| An empty box | Stays empty, and a field already at its starting value is not saved again |
+| No save at all | A roll that sets back only fields already at their starting value saves nothing; a roll that sets back several fields saves the character once |
+
+Some things do not set it back:
+
+| What | Why |
+|---|---|
+| Initiative | It is rolled by the server from the sheet, even where `table.initiative` reads the field |
+| A roll typed into the dice roller, or a saved roll | It is no roll of the sheet |
+| A creature's roll | A creature's values are the GM's, kept on its stat block: nothing in `creatures` can have `afterRoll` |
+
+Two rolls made one straight after the other may both read the field before it is set back; it is then set back once. Someone who saved the character in the meantime keeps their change: the field is set back on the character as they saved it, and a field they changed themselves keeps the value they gave it. A character open in an editor at the moment of the roll, in another tab or on another device, keeps what is typed there: saving it carries the typed changes onto the character as it is now, as after any change made at the table, so the field stays at its starting value unless the player changed its box.
+
+`afterRoll` stores nothing on a sheet. A new version of a package that adds it or takes it away moves no value, and **Preview** does not list it as a change. A [preset](#presets) may set the field to any number the field takes, as for any number field.
+
+These are refused, with these reasons:
+
+| Refused | Reason |
+|---|---|
+| `afterRoll` with any value but `"reset"` | "This must be one of: reset." |
+| `afterRoll` on anything but a `number` field of the sheet: a `computed` field, a resource, a table's column, or a field in `creatures` | "The format has no key of this name." |
+| A field with `afterRoll` and no `default`, whose `min` is above 0 or whose `max` is below 0 | "This number goes back to 0 after a roll, which is outside its min and max, so it needs a default." |
+
+An older CozyVTT refuses a package that writes the key, at **Preview**, with this reason: "The format has no key of this name." Say in your package's description that it needs CozyVTT 1.9.0.
 
 ### For the GM alone
 
@@ -844,6 +886,7 @@ A file is not a valid package when its creatures break one of these:
 |---|---|
 | A creature's fields are `text`, `number`, `boolean`, `select` or `computed` fields | A `longtext` or `resource` field: a creature's wounds are its hit points |
 | Nothing in `creatures` has `gmOnly` | A stat block is the GM's already, and no player is sent one |
+| Nothing in `creatures` has `afterRoll` *(CozyVTT 1.9.0 and later)* | A creature's number is not set back after a roll (see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll)) |
 | The ids of a creature's sections and fields are unique among the creature's, and none is the id of a lookup. They may be the ids of the sheet's parts: the two are kept apart | The example's creature has a `grit` of its own beside the character's |
 | A creature's columns, fixed rows and options follow the rules for the sheet's | A column's id is not the id of a section or field of the creature |
 | A creature's formulas, the `target` of its rolls and its hit points' `max` name only the creature's own parts and the package's lookups | A creature's formula cannot read the character's `luck` |

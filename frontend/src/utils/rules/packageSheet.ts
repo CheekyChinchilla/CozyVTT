@@ -490,6 +490,25 @@ export interface PackageSheet {
    * formulas name, and no other, whatever it has been asked since.
    */
   remembered(): number;
+  /**
+   * The number fields that go back after a roll (`afterRoll`) which a roll
+   * reads: the roll of the field `part`, or the roll at `at` of the table
+   * `part`'s rolls for each row (packageRowRolls), as rollTarget names a
+   * roll. A roll reads a field by a placeholder of its dice or its
+   * zeroPool, or by its target, directly or through any computed field,
+   * maximum or computed column that reads it, each reference read as the
+   * roll reads it (a column of the row first). Each field once, in the
+   * order the package lists them, with the value it goes back to. Found
+   * once when the package is read; none for a roll that reads none, and for
+   * a part or a place that has no roll.
+   */
+  resets(part: string, at?: number): readonly PackageReset[];
+}
+
+/** A number field that goes back after a roll: its id, and the value it goes back to, its default or 0. */
+export interface PackageReset {
+  readonly field: string;
+  readonly value: number;
 }
 
 export type PackageSheetResult =
@@ -773,15 +792,28 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
     sites.push(made);
     return made;
   };
+  /** Each number field that goes back after a roll, in the order the package lists them, and its place among them, by its id. */
+  const resetFields: PackageReset[] = [];
+  const resetPlace = new Map<string, number>();
+  /** Each roll of a part, by the part's id, as `targets` holds their targets: its dice texts, and the table whose row it reads. */
+  const rollTexts = new Map<string, readonly { readonly texts: readonly string[]; readonly table: TablePart | null }[]>();
   const take = (given: SheetPart, path: Step[]): void => {
     const part = partOf(given);
     // The first of an id is the one a formula reads.
-    if (!parts.has(given.id)) parts.set(given.id, part);
+    const first = !parts.has(given.id);
+    if (first) parts.set(given.id, part);
+    if (first && given.type === 'number' && given.afterRoll === 'reset') {
+      resetPlace.set(given.id, resetFields.length);
+      resetFields.push(Object.freeze({ field: given.id, value: given.default ?? 0 }));
+    }
     const rolls: (Site | null)[] = [];
+    const texts: { texts: string[]; table: TablePart | null }[] = [];
+    const textsOf = (roll: PackageRoll): string[] => (roll.zeroPool === undefined ? [roll.dice] : [roll.dice, roll.zeroPool]);
     if (given.type === 'computed') site([...path, 'formula'], given.formula, 'computed', given.id, part);
     if (given.type === 'resource' && typeof given.max === 'object') site([...path, 'max', 'formula'], given.max.formula, 'maximum', given.id, part);
     if ((given.type === 'number' || given.type === 'computed') && given.roll !== undefined) {
       rolls.push(given.roll.target === undefined ? null : site([...path, 'roll', 'target'], given.roll.target, 'target', given.id, part));
+      texts.push({ texts: textsOf(given.roll), table: null });
     }
     if (given.type === 'table' && part.kind === 'table') {
       given.columns.forEach((column, index) => {
@@ -794,9 +826,11 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
       (given.fixedRows ?? []).forEach((row, index) => refuseWord(row.id, [...path, 'fixedRows', index, 'id']));
       for (const { at, roll } of rowRollPlaces(given)) {
         rolls.push(roll.target === undefined ? null : site([...path, ...at, 'target'], roll.target, 'rowTarget', given.id, part));
+        texts.push({ texts: textsOf(roll), table: part });
       }
     }
     if (!targets.has(given.id)) targets.set(given.id, rolls);
+    if (!rollTexts.has(given.id)) rollTexts.set(given.id, texts);
   };
 
   definition.sheet.sections.forEach((section, at) => {
@@ -1071,6 +1105,92 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
   }
   if (issues.length > 0) return { ok: false, issues };
 
+  // ── Which number fields that go back after a roll each roll reads ──
+  // Each set is a row of bits, one for each such field, so joining two costs
+  // a word for every 32 fields, and every reference of the package is
+  // joined once: what a computed field or a maximum reads is found in the
+  // order they are worked out in, what a computed column reads in its
+  // table's order, and what a roll reads last. Nothing is walked twice and
+  // nothing walks back, so no circle can keep it going.
+  const words = Math.ceil(resetFields.length / 32);
+  const keyResets = new Map<string, Uint32Array>();
+  const cellResets = new Map<Site, Uint32Array>();
+  /** What `reference` reads of those fields, found as `resolve` finds what it reads; null for none. */
+  const resetsRead = (reference: string, own: TablePart | null): Uint32Array | null => {
+    const names = reference.split('.');
+    if (names.some((name) => name.length > PACKAGE_SHEET_ID_MAX)) return null;
+    const [first, second] = names;
+    const part = parts.get(first);
+    if (names.length === 1) {
+      const column = own?.columns.get(first);
+      const each = own?.cells.get(first);
+      if (column?.kind === 'computed' && each !== undefined) return cellResets.get(each) ?? null;
+      if (isReadCell(column)) return null;
+      if (part?.kind === 'computed') return keyResets.get(first) ?? null;
+      const place = part?.kind === 'number' ? resetPlace.get(first) : undefined;
+      if (place === undefined) return null;
+      const one = new Uint32Array(words);
+      one[place >>> 5] = 1 << (place & 31);
+      return one;
+    }
+    // A resource's current value reads as its maximum until one is written.
+    if (names.length === 2 && part?.kind === 'resource' && part.maximum === 'formula' && (second === 'maximum' || second === 'current')) {
+      return keyResets.get(`${first}.maximum`) ?? null;
+    }
+    return null;
+  };
+  /** What the references of `named` read of those fields, joined; null for none. */
+  const resetsOfAll = (named: Iterable<string>, own: TablePart | null): Uint32Array | null => {
+    let joined: Uint32Array | null = null;
+    for (const reference of named) {
+      const read = resetsRead(reference, own);
+      if (read === null) continue;
+      joined ??= new Uint32Array(words);
+      for (let word = 0; word < words; word += 1) joined[word] |= read[word];
+    }
+    return joined;
+  };
+  const formulaResets = (formula: Formula | null, own: TablePart | null): Uint32Array | null =>
+    (formula === null ? null : resetsOfAll(formulaReferences(formula).fields, own));
+  /** What each roll reads of those fields, by its part's id and its place, as `targets` holds them. */
+  const rollResets = new Map<string, readonly (Uint32Array | null)[]>();
+  if (words > 0) {
+    for (const key of order) {
+      const read = formulaResets(siteOf.get(key)?.formula ?? null, null);
+      if (read !== null) keyResets.set(key, read);
+    }
+    for (const [table, columns] of columnOrders) {
+      for (const key of columns) {
+        const each = table.cells.get(key);
+        const read = each === undefined ? null : formulaResets(each.formula, table);
+        if (each !== undefined && read !== null) cellResets.set(each, read);
+      }
+    }
+    for (const [id, rolls] of rollTexts) {
+      const sites = targets.get(id) ?? [];
+      rollResets.set(id, rolls.map(({ texts, table }, at) => {
+        const placeholders = resetsOfAll(texts.flatMap((text) => dicePlaceholders(text)), table);
+        const target = formulaResets(sites[at]?.formula ?? null, table);
+        if (placeholders === null || target === null) return placeholders ?? target;
+        for (let word = 0; word < words; word += 1) placeholders[word] |= target[word];
+        return placeholders;
+      }));
+    }
+  }
+  /** Each roll's fields as a list, made the first time it is asked and kept: at most one for each roll of the package. */
+  const resetLists = new Map<Uint32Array, readonly PackageReset[]>();
+  const NO_RESETS: readonly PackageReset[] = Object.freeze([]);
+  const resetsOf = (part: unknown, at: unknown): readonly PackageReset[] => {
+    if (typeof part !== 'string' || typeof at !== 'number' || !Number.isInteger(at) || at < 0) return NO_RESETS;
+    const read = rollResets.get(part)?.[at];
+    if (read === undefined || read === null) return NO_RESETS;
+    const known = resetLists.get(read);
+    if (known !== undefined) return known;
+    const list = Object.freeze(resetFields.filter((_, place) => (read[place >>> 5] & (1 << (place & 31))) !== 0));
+    resetLists.set(read, list);
+    return list;
+  };
+
   // ── The sheet ──
   const worked: Site[] = [];
   for (const key of order) {
@@ -1201,6 +1321,7 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
       return !noNumber.has(reference);
     },
     remembered: () => shared.size,
+    resets: (part, at = 0) => resetsOf(part, at),
   };
   return { ok: true, sheet: Object.freeze(made) };
 }

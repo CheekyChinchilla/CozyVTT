@@ -171,6 +171,9 @@ const BOTH_ROW_ROLLS = 'A table has rowRoll or rowRolls, one of the two.';
 const SAME_ROLL_LABEL = 'An earlier roll of this table has this label.';
 const STRIKE = { dice: '1d6 + {edge}', label: 'Strike' };
 
+/** Why a number that goes back after a roll is refused, where 0 is outside its bounds and it has no default to go back to. */
+const RESET_OUTSIDE = 'This number goes back to 0 after a roll, which is outside its min and max, so it needs a default.';
+
 /** Each built-in system's value, and each older value of one, in three letter cases. */
 const builtInIds: RefusedCase[] = [...SUPPORTED_GAME_SYSTEMS, ...Object.keys(LEGACY_GAME_SYSTEMS), RETIRED_GAME_SYSTEM].flatMap((value, index) => [
   changed(`id equal to built-in value ${index}, as stored`, (pkg) => put(pkg, 'id', value), [['id', BUILT_IN_ID]]),
@@ -669,6 +672,34 @@ export const REFUSED: RefusedCase[] = [
   changed('dice that could divide by zero', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 / {haul}'), [
     [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
+
+  // ── A number that goes back after a roll ───────────────────────────────
+  ...[['later', 'a word'], [true, 'true'], ['', 'an empty text'], ['Reset', 'another letter case']].map(([value, what]) => changed(
+    `afterRoll that is not "reset": ${String(what)}`,
+    (pkg) => put(pkg, `${FIELDS}.0.afterRoll`, value),
+    [[`${FIELDS}.0.afterRoll`, 'This must be one of: reset.']],
+  )),
+  ...([
+    ['a computed field', `${FIELDS}.3`],
+    ['a resource field', 'sheet.sections.2.fields.0'],
+    ['a resource section', 'sheet.sections.3'],
+    ['a table\'s number column', `${TRADES}.columns.1`],
+    ['a table', TRADES],
+    ['a roll', `${FIELDS}.0.roll`],
+    ['a creature\'s number field', `${CREATURE_FIELDS}.0`],
+    ['a creature\'s table column', `${CREATURE_TABLE}.columns.1`],
+  ] as const).map(([what, where]) => changed(`afterRoll on ${what}`, (pkg) => put(pkg, `${where}.afterRoll`, 'reset'), [
+    [`${where}.afterRoll`, UNKNOWN_KEY],
+  ])),
+  changed('afterRoll on a number with no default whose lowest value is above 0', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.min', 1);
+    put(pkg, 'sheet.sections.2.fields.2.afterRoll', 'reset');
+  }, [['sheet.sections.2.fields.2.afterRoll', RESET_OUTSIDE]]),
+  changed('afterRoll on a number with no default whose highest value is below 0', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.min', -10);
+    put(pkg, 'sheet.sections.2.fields.2.max', -1);
+    put(pkg, 'sheet.sections.2.fields.2.afterRoll', 'reset');
+  }, [['sheet.sections.2.fields.2.afterRoll', RESET_OUTSIDE]]),
 
   // ── A pool with no dice ────────────────────────────────────────────────
   ...['1d6 + {haul}', '2d6 + {grit}d6', '{grit}d6 + d6', '1d{haul}', '{haul}', '6 - 1d20'].map((dice) => changed(

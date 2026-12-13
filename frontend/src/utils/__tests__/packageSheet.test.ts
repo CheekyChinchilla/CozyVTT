@@ -1773,3 +1773,137 @@ describe('a resource that starts empty', () => {
     expect(built(sheetWith(undefined)).compute({}).get('left')).toBe(10);
   });
 });
+
+describe('a number that goes back after a roll', () => {
+  const reset = (id: string, more: Partial<Extract<PackageField, { type: 'number' }>> = {}): PackageField => number(id, { min: 0, max: 9, afterRoll: 'reset', ...more });
+
+  /**
+   * Two numbers that go back after a roll, Extra (to 0) and Help (to its
+   * default, 1), read by rolls of every kind: directly in the dice, through
+   * a computed field, a target, a zeroPool, a resource's maximum and a
+   * computed column, and a row's second roll that reads neither.
+   */
+  const pooled = (): SystemPackage => pkg([
+    group('stats', [
+      reset('extra'),
+      number('rating', { min: 0, max: 4, roll: { dice: '{rating}d6kh1 + {extra}d6' } }),
+      reset('help', { default: 1 }),
+      computed('pool', 'rating + extra', { roll: { dice: '{pool}d6kh1' } }),
+      number('plain', { roll: { dice: '1d20 + {plain}', target: 'plain + 10' } }),
+      number('aim', { roll: { dice: '1d20', target: 'aim + help' } }),
+      number('last', { roll: { dice: '{last}d6kh1', zeroPool: '2d6kl1 + {help}' } }),
+      number('hold', { roll: { dice: '1d20 + {grip.current}' } }),
+      number('both', { roll: { dice: '{pool}d6 + {help}' } }),
+    ]),
+    { id: 'grip', type: 'resource', title: 'Grip', max: { formula: 'extra + 5' } },
+    {
+      id: 'skills', type: 'table', title: 'Skills', rows: 'fixed',
+      columns: [
+        { id: 'skill', label: 'Skill', type: 'label' },
+        { id: 'rank', label: 'Rank', type: 'number', min: 0, max: 4 },
+        { id: 'total', label: 'Total', type: 'computed', formula: 'rank + extra' },
+        { id: 'twice', label: 'Twice', type: 'computed', formula: 'total * 2' },
+      ],
+      fixedRows: [{ id: 'climb', labels: { skill: 'Climb' } }],
+      rowRolls: [{ dice: '{twice}d6kh1', label: 'Pool' }, { dice: '1d20 + {rank}', label: 'Plain' }, { dice: '1d20', target: 'rank + help', label: 'Aimed' }],
+    },
+  ]);
+
+  const fields = (sheet: PackageSheet, part: string, at?: number): string[] => sheet.resets(part, at).map((each) => each.field);
+
+  it('names a field the roll\'s dice read directly, with the value it goes back to: its default, or 0', () => {
+    const sheet = built(pooled());
+    expect(sheet.resets('rating')).toEqual([{ field: 'extra', value: 0 }]);
+    expect(sheet.resets('last')).toEqual([{ field: 'help', value: 1 }]);
+  });
+
+  it('names a field read through a computed field, a resource\'s maximum and a computed column that reads another', () => {
+    const sheet = built(pooled());
+    expect(fields(sheet, 'pool')).toEqual(['extra']);
+    expect(fields(sheet, 'hold')).toEqual(['extra']);
+    expect(fields(sheet, 'skills', 0)).toEqual(['extra']);
+  });
+
+  it('names a field read by a target, and by a zeroPool', () => {
+    const sheet = built(pooled());
+    expect(fields(sheet, 'aim')).toEqual(['help']);
+    expect(fields(sheet, 'last')).toEqual(['help']);
+    expect(fields(sheet, 'skills', 2)).toEqual(['help']);
+  });
+
+  it('names each field once, in the order the package lists them, however the roll reads them', () => {
+    expect(fields(built(pooled()), 'both')).toEqual(['extra', 'help']);
+  });
+
+  it('names none for a roll that reads none, and only the rolls of a row that read one', () => {
+    const sheet = built(pooled());
+    expect(sheet.resets('plain')).toEqual([]);
+    expect(fields(sheet, 'skills', 1)).toEqual([]);
+    expect(fields(sheet, 'skills')).toEqual(['extra']);
+  });
+
+  it('reads a column of the row before a field of the same id, as the roll does', () => {
+    const shadowed = pkg([
+      group('stats', [reset('extra')]),
+      {
+        id: 'odd', type: 'table', title: 'Odd', rows: 'free',
+        columns: [{ id: 'extra', label: 'Extra', type: 'number' }, { id: 'more', label: 'More', type: 'computed', formula: 'extra + 1' }],
+        rowRolls: [{ dice: '{extra}d6', label: 'Column' }, { dice: '{more}d6', label: 'Worked' }],
+      },
+    ]);
+    const sheet = built(shadowed);
+    expect([fields(sheet, 'odd', 0), fields(sheet, 'odd', 1)]).toEqual([[], []]);
+    // The roll reads the row's column, as the reset does.
+    expect(sheet.over({ extra: 4, odd: [{ id: 'a', extra: 2 }] }).placeholder('extra', { table: 'odd', row: 'a' })).toBe(2);
+  });
+
+  it('takes the first part of an id, as a formula does: a second field of the id that goes back is none', () => {
+    const sheet = built(pkg([group('stats', [number('extra', { roll: { dice: '1d20 + {extra}' } }), reset('extra')])]));
+    expect(sheet.resets('extra')).toEqual([]);
+  });
+
+  it('names none for a part or a place that has no roll, and for what is no part or place', () => {
+    const sheet = built(pooled());
+    for (const [part, at] of [['extra', 0], ['help', 0], ['skills', 3], ['skills', -1], ['skills', 0.5], ['nothing', 0], ['constructor', 0], ['__proto__', 0]] as const) {
+      expect(sheet.resets(part, at)).toEqual([]);
+    }
+  });
+
+  it('names none in a package with no number that goes back', () => {
+    const sheet = built(pkg([group('stats', [number('rating', { roll: { dice: '{rating}d6kh1' } })])]));
+    expect(sheet.resets('rating')).toEqual([]);
+  });
+
+  it('answers the same list each time it is asked', () => {
+    const sheet = built(pooled());
+    expect(sheet.resets('both')).toBe(sheet.resets('both'));
+    expect(Object.isFrozen(sheet.resets('both'))).toBe(true);
+  });
+
+  // Measured at about 30 ms; the bound leaves room for a loaded machine.
+  const READ_MS = 500;
+
+  it(`finds them for the most a package can hold within ${READ_MS} ms: 500 numbers that go back, a chain of 500 computed fields reading them, a roll on each`, () => {
+    const NUMBERS = 500;
+    const READS = 47;
+    const numbers = Array.from({ length: NUMBERS }, (_, index) => reset(`n${index}`));
+    const reads = (index: number): string => Array.from({ length: READS }, (_, at) => `n${(index * READS + at) % NUMBERS}`).join(' + ');
+    const worked = Array.from({ length: NUMBERS - 1 }, (_, index) => computed(
+      `c${index}`,
+      `${index > 0 ? `c${index - 1}` : 'n0'} + ${reads(index)}`,
+      { roll: { dice: `{c${index}}d6kh1`, target: reads(index + 1) } },
+    ));
+    const definition = pkg([group('numbers', numbers), group('worked', worked)]);
+    expect(NUMBERS + worked.length + 1).toBe(1000);
+    // A computed field's formula: the field before it and 47 numbers, with a plus between each.
+    expect(2 * READS + 1).toBeLessThanOrEqual(FORMULA_LIMITS.tokens);
+    built(definition);
+    const started = Date.now();
+    const sheet = built(definition);
+    const last = sheet.resets(`c${NUMBERS - 2}`);
+    expect(Date.now() - started).toBeLessThan(timeBudget(READ_MS));
+    expect(last).toHaveLength(NUMBERS);
+    expect(last.map((each) => each.field)).toEqual(numbers.map((field) => field.id));
+    expect(sheet.resets('c0').length).toBe(READS * 2);
+  });
+});

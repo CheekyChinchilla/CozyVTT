@@ -1,7 +1,8 @@
 /**
  * What one part of a game system package says of another, checked once the
  * file has the format's shape (schema.ts): ids used once, the name field a
- * text field, hit points a resource, a table's rolls for each row written
+ * text field, hit points a resource, a number that goes back after a roll
+ * with a value of its own to go back to, a table's rolls for each row written
  * once and each labelled once, every placeholder in a roll naming a
  * number the sheet has and standing where a number may, every roll one the
  * dice roller takes, a roll's zeroPool only where its dice can come to none,
@@ -256,11 +257,27 @@ const HIT_POINTS_ONLY = {
   startsEmpty: 'Hit points start full, so the resource table.hitPoints names cannot start empty.',
 } as const;
 
+/** Why a number that goes back after a roll is refused: it has no default, and 0, which it would go back to, is outside its bounds. */
+const RESET_OUTSIDE = 'This number goes back to 0 after a roll, which is outside its min and max, so it needs a default.';
+
+/**
+ * A number that goes back after a roll goes back to its default, or to 0
+ * where it has none, so 0 must then be a value it takes. A default is held
+ * within the bounds by checkBounds.
+ */
+function checkAfterRoll(field: { min?: number; max?: number; default?: number; afterRoll?: string }, path: PackagePath, issues: Issues): void {
+  if (field.afterRoll === undefined || field.default !== undefined) return;
+  if ((field.min !== undefined && field.min > 0) || (field.max !== undefined && field.max < 0)) issues.add([...path, 'afterRoll'], RESET_OUTSIDE);
+}
+
 function checkParts(parts: readonly PackagePart[], issues: Issues, hitPoints: string | undefined): void {
   for (const { path, part } of parts) {
     if (part.type === 'resource' && part.belowZero === true && part.id !== hitPoints) issues.add([...path, 'belowZero'], HIT_POINTS_ONLY.belowZero);
     if (part.type === 'resource' && part.starts === 'empty' && part.id === hitPoints) issues.add([...path, 'starts'], HIT_POINTS_ONLY.startsEmpty);
-    if (part.type === 'number') checkBounds(part, path, issues);
+    if (part.type === 'number') {
+      checkBounds(part, path, issues);
+      checkAfterRoll(part, path, issues);
+    }
     if (part.type === 'select') checkOptions(part.options, path, issues);
     if (part.type === 'table') checkTable(part, path, issues);
   }
