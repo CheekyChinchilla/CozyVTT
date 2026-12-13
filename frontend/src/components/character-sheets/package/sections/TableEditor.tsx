@@ -4,7 +4,10 @@
  * cells; a sheet stores them by row id. The rows of any other table are the
  * player's: added with Add Row, moved up and down, and removed, up to as
  * many as the server keeps; a sheet stores them in order, each with an id.
- * Each cell's box is its column's (CellInput). A table wider than the sheet
+ * Each cell's box is its column's (CellInput); a computed column's cell is
+ * read-only text, what the shared rules work out from the sheet as it is
+ * being edited (`reading.values.cell`), so it follows each keystroke before
+ * anything is saved. A table wider than the sheet
  * scrolls inside its own box. The rows a player added are cards below 640
  * px, each column's name over its box and the row's buttons under them,
  * because their buttons sat at the table's far end, off the screen; from
@@ -12,7 +15,9 @@
  * so every box and button has one name.
  *
  * A row the player added is found by its place, so two rows stored with
- * one id are still edited apart.
+ * one id are still edited apart. A computed column finds its row by id, as
+ * the row's roll does, so one with no id of its own, or the second of an
+ * id, shows a dash.
  *
  * A creature's table (PackageStatBlockEditor) keeps fewer rows than a
  * sheet's, so its host gives the most it keeps.
@@ -58,6 +63,7 @@ function FixedRows({ section, editing }: { section: PackageTableSection; editing
       {(section.fixedRows ?? []).map((row, index) => {
         const cells = ownKeys(table.get(row.id));
         const labels = ownKeys(row.labels);
+        const { values } = editing.reading;
         const name = fixedRowName(section, row);
         const change = (column: string, next: unknown) => editing.change(section.id, (stored) => {
           const rowNow = ownKeys(stored).get(row.id);
@@ -69,7 +75,13 @@ function FixedRows({ section, editing }: { section: PackageTableSection; editing
               <th key={column.id} scope="row" className="px-2 py-2 text-left font-medium text-ink"><span className={PACKAGE_TABLE_LABEL}>{storedText(labels.get(column.id))}</span></th>
             ) : (
               <td key={column.id} className="px-2 py-1">
-                <CellInput column={column} value={cells.get(column.id)} name={`${name}, ${column.label}`} onChange={(next) => change(column.id, next)} />
+                <CellInput
+                  column={column}
+                  value={cells.get(column.id)}
+                  name={`${name}, ${column.label}`}
+                  onChange={(next) => change(column.id, next)}
+                  worked={column.type === 'computed' ? values.cell(section.id, row.id, column.id) : null}
+                />
               </td>
             )))}
           </tr>
@@ -89,7 +101,8 @@ function FreeRows({ section, editing }: { section: PackageTableSection; editing:
         const cells = ownKeys(entry);
         const id = cells.get('id');
         // A row's boxes keep their place by its id while rows move; one with no id of its own goes by its place.
-        const key = typeof id === 'string' && !seen.has(id) ? `id:${id}` : `at:${index}`;
+        const own = typeof id === 'string' && !seen.has(id) ? id : null;
+        const key = own !== null ? `id:${own}` : `at:${index}`;
         if (typeof id === 'string') seen.add(id);
         const name = freeRowName(section, cells, index);
         const place = `${section.title} ${index + 1}`;
@@ -99,6 +112,7 @@ function FreeRows({ section, editing }: { section: PackageTableSection; editing:
             value={cells.get(column.id)}
             name={`${place}, ${column.label}`}
             onChange={(next) => changeRows((now) => now.map((row, at) => (at === index ? withKey(row, column.id, next) : row)))}
+            worked={column.type === 'computed' && own !== null ? editing.reading.values.cell(section.id, own, column.id) : null}
           />
         ));
         return (
