@@ -94,7 +94,7 @@ export class DiceParserError extends Error {
 }
 
 /** How a term that counts successes counts each die. */
-type Success = { compare: '>=' | '<='; threshold: number } | { compare: '='; faces: CountedFace[] };
+export type Success = { compare: '>=' | '<='; threshold: number } | { compare: '='; faces: CountedFace[] };
 
 /** One dice term, read and checked but not yet rolled. */
 interface DiceTerm {
@@ -344,7 +344,7 @@ function keptCount(term: DiceTerm): number {
 }
 
 /** How many successes a die showing `face` is. */
-function successesOf(success: Success, face: number): number {
+export function successesOf(success: Success, face: number): 0 | 1 | 2 {
   if (success.compare === '=') return success.faces.find((counted) => counted.face === face)?.counts ?? 0;
   if (success.compare === '>=') return face >= success.threshold ? 1 : 0;
   return face <= success.threshold ? 1 : 0;
