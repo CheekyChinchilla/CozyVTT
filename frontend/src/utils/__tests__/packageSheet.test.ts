@@ -132,10 +132,10 @@ describe('buildPackageSheet', () => {
     });
   });
 
-  it('gives null for what has no value yet, and for what reads it', () => {
+  it('gives null for what has no value yet, and for what reads it; a checkbox with nothing stored reads as unticked', () => {
     const made = built(game());
     expect(Object.fromEntries(made.compute({}))).toEqual({
-      grit_half: null, knack_tens: null, reach: null, rank: null, 'stamina.maximum': null, spare: null, best_trade: null, practised_rig: null,
+      grit_half: null, knack_tens: null, reach: null, rank: null, 'stamina.maximum': null, spare: null, best_trade: null, practised_rig: 0,
     });
     expect(Object.fromEntries(made.compute({ grit: 41 }))).toMatchObject({ grit_half: 20, reach: null, 'stamina.maximum': null });
   });
@@ -1973,5 +1973,65 @@ describe('a number that goes back after a roll', () => {
     expect(last).toHaveLength(NUMBERS);
     expect(last.map((each) => each.field)).toEqual(numbers.map((field) => field.id));
     expect(sheet.resets('c0').length).toBe(READS * 2);
+  });
+});
+
+describe('a checkbox nobody has ticked or unticked', () => {
+  const trained: PackageColumn = { id: 'trained', label: 'Trained', type: 'boolean' };
+  const skills = (rows: 'fixed' | 'free'): SystemPackage => {
+    const stats = group('stats', [
+      number('grit', { min: 1, max: 99 }),
+      { id: 'veteran', label: 'Veteran', type: 'boolean' },
+      computed('reach', 'if(veteran, grit, 1)', { roll: { dice: '1d20 + {reach}', target: 'if(veteran, grit, 2)' } }),
+    ]);
+    const table: PackageTableSection = {
+      id: 'skills', type: 'table', title: 'Skills', rows,
+      columns: [
+        rows === 'fixed' ? { id: 'skill', label: 'Skill', type: 'label' } : { id: 'skill', label: 'Skill', type: 'text' },
+        { id: 'bonus', label: 'Bonus', type: 'number' },
+        trained,
+        { id: 'total', label: 'Total', type: 'computed', formula: 'if(trained, bonus + 2, bonus)' },
+      ],
+      ...(rows === 'fixed' ? { fixedRows: [{ id: 'climb', labels: { skill: 'Climb' } }] } : {}),
+      rowRoll: { dice: '1d20 + {total}' },
+    };
+    // Only a table with fixed rows has cells a formula outside it may name.
+    return pkg(rows === 'fixed' ? [stats, table, group('more', [computed('climb_trained', 'if(skills.climb.trained, 1, 0)')])] : [stats, table]);
+  };
+
+  it('reads as unticked in a worked-out column, in a table with fixed rows and in one with free rows', () => {
+    expect(built(skills('fixed')).over({ grit: 47, skills: { climb: { bonus: 5 } } }).cell('skills', 'climb', 'total')).toBe(5);
+    expect(built(skills('free')).over({ grit: 47, skills: [{ id: 'climb', bonus: 5 }] }).cell('skills', 'climb', 'total')).toBe(5);
+    expect(built(skills('free')).over({ grit: 47, skills: [{ id: 'climb', bonus: 5, trained: null }] }).cell('skills', 'climb', 'total')).toBe(5);
+  });
+
+  it('reads as it is stored once it is ticked or unticked', () => {
+    const made = built(skills('free'));
+    expect(made.over({ skills: [{ id: 'climb', bonus: 5, trained: true }] }).cell('skills', 'climb', 'total')).toBe(7);
+    expect(made.over({ skills: [{ id: 'climb', bonus: 5, trained: false }] }).cell('skills', 'climb', 'total')).toBe(5);
+  });
+
+  it('reads as unticked as a field, in a computed field, a roll\'s target and a value read by its reference', () => {
+    const made = built(skills('free'));
+    expect(made.compute({ grit: 47 }).get('reach')).toBe(1);
+    expect(made.rollTarget('reach', { grit: 47 })).toBe(2);
+    expect(made.value('veteran', { grit: 47 })).toBe(false);
+    expect(made.value('veteran', { grit: 47, veteran: null })).toBe(false);
+  });
+
+  it('reads as unticked in a cell a formula names, even for a fixed row the sheet holds nothing for', () => {
+    const made = built(skills('fixed'));
+    expect(made.compute({ grit: 47 }).get('climb_trained')).toBe(0);
+    expect(made.compute({ grit: 47, skills: { climb: { trained: true } } }).get('climb_trained')).toBe(1);
+  });
+
+  it('has no answer where something other than true or false is stored', () => {
+    const made = built(skills('free'));
+    expect(made.compute({ grit: 47, veteran: 1 }).get('reach')).toBeNull();
+    expect(made.over({ skills: [{ id: 'climb', bonus: 5, trained: 'yes' }] }).cell('skills', 'climb', 'total')).toBeNull();
+  });
+
+  it('leaves a number that is not written with no answer', () => {
+    expect(built(skills('free')).over({ skills: [{ id: 'climb', trained: true }] }).cell('skills', 'climb', 'total')).toBeNull();
   });
 });

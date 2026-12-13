@@ -432,7 +432,7 @@ A field is one entry of a `group`. Every field has an `id`, a `label` (up to 200
 | `text` | One line of text | |
 | `longtext` | A large box for text | |
 | `number` | A number | `min`, `max`: the lowest and highest value. `default`: the value a new sheet starts with, within `min` and `max`. `integer`: `false` lets it take fractions as well; without it a number field takes whole numbers only, and its `min`, `max` and `default` are whole numbers too. A placeholder in a roll reads a fraction rounded down. `roll`: a [roll button](#rolls). `afterRoll`: `"reset"` sets the number back to its `default`, or 0, after a roll that reads it *(CozyVTT 1.9.0 and later)*; see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll). |
-| `boolean` | A checkbox | |
+| `boolean` | A checkbox | A formula reads a checkbox nobody has ticked or unticked as unticked. |
 | `select` | A choice from a list | `options` (required): 1 to 200 choices, each written as `{ "id": "pilot", "label": "Pilot" }`. The label, up to 200 characters, is what people read; the id is what a sheet holds for the choice. |
 | `computed` | A number or text worked out from other fields, which the player cannot type into | `formula` (required): a [formula](#formulas). `roll`: a [roll button](#rolls). |
 | `resource` | A value that is spent and regained | `max`: the maximum, as a whole number from 0 up or as `{ "formula": "..." }`. Left out, the player types the maximum. A resource's numbers are whole: what a `max` formula comes to is rounded down, and if that is less than 0 or more than 999,999,999 there is no maximum. `temporary`: `true` if the resource also has temporary points. `belowZero`: `true` on the resource `table.hitPoints` names, and on no other, lets damage take its current value below 0, as games that count how far past 0 a character has gone do; without it hit points stop at 0. `starts`: `"full"` (the default) or `"empty"`. A current value nothing has written yet, as on a new character, reads as the maximum where the resource starts full, and as 0 where it starts empty: on the sheet, in a formula or a placeholder, on the roster and on the token's bar. A resource that counts up from 0, such as strain, says `"starts": "empty"`. Hit points always start full, so the resource `table.hitPoints` names cannot start empty. A `max` formula cannot read its own resource's current value. |
@@ -525,7 +525,7 @@ Each column has an `id`, a `label` (its heading) and a `type`:
 | `label` | Text the package gives each fixed row, which the player cannot change | |
 | `text` | One line of text | |
 | `number` | A number | `min`, `max`, `integer`, as for a number field |
-| `boolean` | A checkbox | |
+| `boolean` | A checkbox | A formula reads a checkbox nobody has ticked or unticked as unticked. |
 | `select` | A choice from a list | `options` (required), as for a select field |
 | `computed` | A number or text worked out for each row, which the player cannot type into *(CozyVTT 1.9.0 and later)* | `formula` (required): a [formula](#formulas); see [A column worked out](#a-column-worked-out) |
 
@@ -836,6 +836,8 @@ A formula never stops a sheet from working. Where it has no answer it comes to n
 | A result too large to be a number | |
 | Arithmetic on true, false or text, a function given one, and a comparison where either side is not a number. `==` and `!=` also compare two true-or-false values | `veteran + 1` |
 | A lookup with no row for the number | |
+
+A checkbox always has an answer. One nobody has ticked or unticked yet reads as unticked, as the sheet shows it, so `if(trained, bonus + 2, bonus)` comes to the Bonus on a row whose Trained box was never touched.
 
 Three things do not pass the lack of an answer on. `if` works out only the branch it takes. `or` is true when either side is true, and `and` is false when either side is false, whatever the other side is.
 
