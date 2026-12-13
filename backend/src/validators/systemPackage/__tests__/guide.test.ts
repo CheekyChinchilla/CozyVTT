@@ -63,8 +63,8 @@ describe('the package authors\' guide', () => {
       return new Map([...text.matchAll(/\n### (.+)\n[\s\S]*?```json\n([\s\S]*?)\n```/g)].map((match) => [match[1], match[2]] as const));
     };
 
-    it('prints three recipes, each sections the reader accepts pasted into the first package', () => {
-      expect([...recipes().keys()]).toEqual(['A d20 skill list', 'A percentile skill list', 'A 2d6 move']);
+    it('prints four recipes, each sections the reader accepts pasted into the first package', () => {
+      expect([...recipes().keys()]).toEqual(['A d20 skill list', 'A percentile skill list', 'A 2d6 move', 'A pool read by its highest die']);
       for (const [name, printed] of recipes()) {
         const read = readSystemPackage(firstWith(JSON.parse(`[${printed}]`) as JsonValue[]));
         expect([name, read.ok ? [] : read.issues]).toEqual([name, []]);
@@ -80,6 +80,35 @@ describe('the package authors\' guide', () => {
       expect(formulas.sheet.compute({ nerve: 2, bruises: { current: 3 } }).get('push')).toBe(-1);
       expect(section('### A 2d6 move')).toContain('With Nerve at -1, **Face danger** rolls `2d6 - 1`.');
       expect(diceFilled('2d6 + {nerve}', () => -1)).toBe('2d6 - 1');
+    });
+
+    it('reads a pool by its highest die as it says: a table of ratings, two dice keeping the lower at 0', () => {
+      const heading = 'A pool read by its highest die';
+      const sections = JSON.parse(`[${recipes().get(heading) ?? ''}]`) as JsonValue[];
+      // Its ids are none of the whole example's, so it pastes into that package too.
+      const example = JSON.parse(exampleBytes.toString('utf8')) as { sheet: { sections: JsonValue[] } };
+      example.sheet.sections.push(...sections);
+      expect(readSystemPackage(Buffer.from(JSON.stringify(example), 'utf8'))).toMatchObject({ ok: true });
+
+      const read = readSystemPackage(firstWith(sections));
+      if (!read.ok) throw new Error('refused');
+      const [table] = read.definition.sheet.sections.slice(-1);
+      if (table.type !== 'table') throw new Error('the recipe is not a table');
+      expect(table.rows).toBe('fixed');
+      expect(table.columns.find((column) => column.id === 'rating')).toMatchObject({ type: 'number', min: 0 });
+      const roll = table.rowRoll;
+      expect(roll).toEqual({ dice: '{rating}d6kh1', zeroPool: '2d6kl1' });
+      if (roll === undefined) throw new Error('the recipe has no rowRoll');
+
+      const text = section(`### ${heading}`);
+      const sentences = [...text.matchAll(/With (\w+) at (\d+), (?:its|the) button rolls `([^`]+)`/g)];
+      expect(sentences.map((match) => [match[1], match[2], match[3]])).toEqual([['Sneak', '3', '3d6kh1'], ['Sneak', '0', '2d6kl1']]);
+      for (const [, , value, rolled] of sentences) {
+        expect(rollFilled(roll, (placeholder) => (placeholder === 'rating' ? Number(value) : null))).toBe(rolled);
+        expect(parseDiceExpression(rolled)).toBe(true);
+      }
+      expect(text).toContain('the highest die showing is the result');
+      expect(text).toContain('typed into the dice roller by hand');
     });
 
     it('takes dice from the sheet as it says, and refuses a column worked out', () => {

@@ -111,7 +111,7 @@ A package is read by a fixed set of rules, so some things a game asks for cannot
 
 ## Recipes
 
-Three common shapes, each ready to paste into the `sections` list of your `sheet`, with a comma between it and the section before. Change the ids, labels and rows to your game's.
+Four common shapes, each ready to paste into the `sections` list of your `sheet`, with a comma between it and the section before. Change the ids, labels and rows to your game's.
 
 ### A d20 skill list
 
@@ -195,6 +195,33 @@ Three stats, each with a move that rolls 2d6 and adds the stat, a count of bruis
 
 With Nerve at -1, **Face danger** rolls `2d6 - 1`. The dice log shows the total, and the table reads it against your game's results, such as 10 or more.
 
+### A pool read by its highest die
+
+A table with a row for each action, a box for the player's rating in it and a roll button on each row, which rolls as many six-sided dice as the rating and keeps the highest, or two dice keeping the lower when the rating is 0:
+
+```json
+{
+  "id": "ratings",
+  "type": "table",
+  "title": "Ratings",
+  "rows": "fixed",
+  "columns": [
+    { "id": "action", "label": "Action", "type": "label" },
+    { "id": "rating", "label": "Rating", "type": "number", "min": 0, "max": 4 }
+  ],
+  "fixedRows": [
+    { "id": "climb", "labels": { "action": "Climb" } },
+    { "id": "notice", "labels": { "action": "Notice" } },
+    { "id": "sneak", "labels": { "action": "Sneak" } },
+    { "id": "talk", "labels": { "action": "Talk" } }
+  ],
+  "rowRoll": { "dice": "{rating}d6kh1", "zeroPool": "2d6kl1" }
+}
+```
+
+With Sneak at 3, its button rolls `3d6kh1`, and the highest die showing is the result. The dice log shows every die rolled, the others struck through, so the table can see when two dice show the highest face. With Sneak at 0, the button rolls `2d6kl1`: two dice, keeping the lower (see [A pool with no dice](#a-pool-with-no-dice)).
+
+Dice added for a single roll, such as a die for a friend's help, are typed into the dice roller by hand for now.
 
 ## Reading a refusal
 
