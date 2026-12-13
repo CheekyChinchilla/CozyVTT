@@ -44,14 +44,15 @@ export function creatureParts(definition: SystemPackage): PackagePart[] {
 
 /**
  * What a formula is for: the value of a computed field, the maximum of a
- * resource, the number a field's roll is held against, or the number a
- * table's row roll is held against, which reads the columns of its own row.
+ * resource, the number a field's roll is held against, the number a table's
+ * row roll is held against, or the value of a computed column in each row.
+ * The last two read the columns of their own row.
  */
-export type PackageFormulaKind = 'computed' | 'maximum' | 'target' | 'rowTarget';
+export type PackageFormulaKind = 'computed' | 'maximum' | 'target' | 'rowTarget' | 'column';
 
 export interface PackageFormula {
   readonly kind: PackageFormulaKind;
-  /** The id of the field, resource or table the formula belongs to. */
+  /** The id of the field, resource or table the formula belongs to; of the column, for a computed column's. */
   readonly id: string;
   readonly path: string;
   readonly source: string;
@@ -94,6 +95,11 @@ function formulasOf(parts: readonly PackagePart[]): PackageFormula[] {
     }
     if (part.type === 'resource' && typeof part.max === 'object') {
       found.push({ kind: 'maximum', id: part.id, path: pathText([...path, 'max', 'formula']), source: part.max.formula });
+    }
+    if (part.type === 'table') {
+      part.columns.forEach((column, index) => {
+        if (column.type === 'computed') found.push({ kind: 'column', id: column.id, path: pathText([...path, 'columns', index, 'formula']), source: column.formula });
+      });
     }
     const button = rollOf(part);
     if (button?.roll.target !== undefined) {

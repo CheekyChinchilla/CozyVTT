@@ -8,8 +8,8 @@
  * nothing in, so a package that passes is, value for value, the file; the
  * reader then writes in the defaults that decide what it means (defaults.ts).
  *
- * A formula (a computed field's, a resource's maximum, a roll's target) is
- * kept as the text the file gave. This schema does not read it; formulas.ts
+ * A formula (a computed field's or column's, a resource's maximum, a roll's
+ * target) is kept as the text the file gave. This schema does not read it; formulas.ts
  * does, once everything else has passed.
  *
  * What one part of a package says of another (an id used twice, a name
@@ -95,7 +95,7 @@ export const SCHEMA_REASONS = {
   creatureSectionType: 'A creature\'s section must be one of: group, table.',
   creatureFieldType: 'A creature\'s field must be one of: text, number, boolean, select, computed.',
   creatureHitPoints: `A creature's maximum hit points are a whole number from 1 to ${STAT_BLOCK_LIMITS.maxHitPoints.toLocaleString('en-US')}, or an object holding a formula.`,
-  columnType: 'This must be one of: label, text, number, boolean, select.',
+  columnType: 'This must be one of: label, text, number, boolean, select, computed.',
   initiativeKind: 'This must be one of: roll, field, none.',
   resourceMax: 'A maximum is a whole number from 0 up, or an object holding a formula.',
   lookupResult: `A lookup result is a number or a text of up to ${PACKAGE_LABEL_MAX} characters.`,
@@ -290,6 +290,8 @@ const column = z.discriminatedUnion(
     z.strictObject({ ...fieldBase, type: z.literal('number'), ...numberBounds }),
     z.strictObject({ ...fieldBase, type: z.literal('boolean') }),
     z.strictObject({ ...fieldBase, type: z.literal('select'), options }),
+    // Worked out for each row, as a computed field is for the sheet, and never stored.
+    z.strictObject({ ...fieldBase, type: z.literal('computed'), formula }),
   ],
   unionReason(SCHEMA_REASONS.columnType),
 );

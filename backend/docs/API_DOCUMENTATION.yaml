@@ -6160,7 +6160,8 @@ paths:
         - A package character's `data` must be an object. It is validated
           against the schema built from the package and stored as parsed: a
           key that is no part of the package's sheet, a computed field's
-          value and a resource's worked-out maximum are dropped, and every
+          value, a cell of a table's computed column and a resource's
+          worked-out maximum are dropped, and every
           text, number, list and table is held to the limits every sheet has.
           `name` is written into the field the package names as its name
           field, and the caller's display name into `playerName`. Parts the

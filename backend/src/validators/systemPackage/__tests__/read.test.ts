@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { REFUSED, at, bytesOf, drop, exampleAsRead, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { REFUSED, at, bytesOf, drop, exampleAsRead, exampleCopy, push, put } from '../__fixtures__/refused/cases';
 import { writePackageDefaults } from '../defaults';
 import { largePackageFile } from '../__fixtures__/largePackage';
 import { fixedTablesPackage, fullCreaturesPackage, fullPresetsPackage } from '../__fixtures__/maximalPackages';
@@ -484,6 +484,53 @@ describe('readSystemPackage', () => {
     put(pkg, 'sheet.sections.5.columns.2.id', 'value');
     put(pkg, 'sheet.sections.5.rowRoll.dice', '1d6 + {value}');
     expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
+  });
+
+  describe('a worked-out column', () => {
+    const total = { id: 'total', label: 'Total', type: 'computed', formula: 'if(practised, value + floor(grit / 10), value)' };
+
+    it('is accepted in a table with fixed rows beside its label column, read by the row\'s placeholder and target, and kept as the file wrote it', () => {
+      const pkg = exampleCopy();
+      push(pkg, 'sheet.sections.4.columns', total);
+      put(pkg, 'sheet.sections.4.rowRoll', { dice: '1d100 + {total}', target: 'total' });
+      const read = accepted(bytesOf(pkg));
+      expect(read.definition.sheet.sections[4]).toMatchObject({ columns: [{ type: 'label' }, { type: 'number' }, { type: 'boolean' }, total] });
+      expect(packageFormulas(read.definition)).toContainEqual({ kind: 'column', id: 'total', path: 'sheet.sections.4.columns.3.formula', source: total.formula });
+    });
+
+    it('is accepted in a table with free rows, read by another column of the row, by the row\'s roll and by its target, and may come to text', () => {
+      const pkg = exampleCopy();
+      push(pkg, 'sheet.sections.5.columns',
+        { id: 'grade', label: 'Grade', type: 'computed', formula: 'lookup(strain_table, reach)' },
+        { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge + knack_tens + strain.current' });
+      put(pkg, 'sheet.sections.5.rowRoll', { dice: '{reach}d6', zeroPool: '1d6 + {edge}', target: 'reach * 2' });
+      expect(accepted(bytesOf(pkg)).definition.sheet.sections[5]).toMatchObject({ rowRoll: { dice: '{reach}d6', target: 'reach * 2' } });
+    });
+
+    it('is accepted in a creature\'s table, read by its row\'s roll', () => {
+      const pkg = exampleCopy();
+      push(pkg, 'creatures.sections.1.columns', { id: 'best', label: 'Best', type: 'computed', formula: 'value + knack_tens' });
+      put(pkg, 'creatures.sections.1.rowRoll', { dice: '1d100 + {best}', target: 'best' });
+      expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+    });
+
+    it('is accepted in a table for the GM only reading what is the GM\'s, its roll reading it', () => {
+      const pkg = exampleCopy();
+      put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+      put(pkg, 'sheet.sections.5.gmOnly', true);
+      push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge + luck' });
+      put(pkg, 'sheet.sections.5.rowRoll.dice', '1d6 + {reach}');
+      expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+    });
+
+    it('counts once towards the formulas of a package at the limit', () => {
+      // As the case "2,001 formulas, worked-out columns among them", with one column fewer.
+      const pkg = exampleCopy();
+      drop(pkg, 'creatures');
+      push(pkg, 'sheet.sections.1.fields', ...Array.from({ length: 984 }, (_, i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+      push(pkg, 'sheet.sections.5.columns', ...Array.from({ length: 22 }, (_, i) => ({ id: `more_column_${i}`, label: 'Worked', type: 'computed', formula: 'edge' })));
+      expect(packageFormulas(accepted(bytesOf(pkg)).definition)).toHaveLength(2000);
+    });
   });
 
   describe('refuses, with where and why', () => {

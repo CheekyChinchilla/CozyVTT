@@ -5,7 +5,7 @@
  */
 
 import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
-import { bytesOf, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { bytesOf, exampleCopy, push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { definitionChecksum, readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
@@ -584,5 +584,42 @@ describe('the schema of one part or column', () => {
     for (const column of table.columns) expect(packageCell(column)).toBe(packageCell(column));
     expect(packagePiece(table, false)).toBe(packagePiece(table, false));
     expect(packagePiece(table, false, 10)).not.toBe(packagePiece(table, false));
+  });
+});
+
+describe('a table with a computed column', () => {
+  // The example with a total worked out in each row of its Trades and Tools, and of its creatures' Knacks.
+  const { definition: worked } = packageWith((pkg) => {
+    push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + 1' });
+    push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
+    push(pkg, 'creatures.sections.1.columns', { id: 'best', label: 'Best', type: 'computed', formula: 'value + 1' });
+  });
+  const workedSchema = buildSheetSchema(worked);
+
+  it('stores nothing for it: a value sent for it is left out, whatever it is, and never refused', () => {
+    for (const sent of [7, 'x', true, null, { a: 1 }, [1], -1e12, 'x'.repeat(5000)]) {
+      expect(stored({ trades: { caulk: { value: 30, total: sent } }, tools: [{ id: 'row-a', edge: 2, reach: sent }, { id: 'row-a', reach: sent }] }, workedSchema))
+        .toEqual({ trades: { caulk: { value: 30 } }, tools: [{ id: 'row-a', edge: 2 }, { id: 'row-a' }] });
+    }
+    const table = worked.sheet.sections[4];
+    if (table.type !== 'table') throw new Error('the example has no table there');
+    expect(table.columns.map((column) => packageCell(column) === null)).toEqual([true, false, false, true]);
+  });
+
+  it('stores every other cell as the package without it does', () => {
+    expect(stored(filled, workedSchema)).toEqual(filled);
+    expect(stored(filled, workedSchema)).toEqual(stored(filled));
+  });
+
+  it('stores 1,000 rows each with a value under it as the rows without it', () => {
+    const rows = Array.from({ length: 1000 }, (_, index) => ({ id: `row-${index % 3}`, edge: index % 21, reach: index }));
+    expect(stored({ tools: rows }, workedSchema)).toEqual({ tools: rows.map(({ id, edge }) => ({ id, edge })) });
+  });
+
+  it('keeps nothing of it in a creature\'s values', () => {
+    const values = buildCreatureValuesSchema(worked);
+    if (values === null) throw new Error('the example has creatures');
+    expect(stored({ knacks: [{ id: 'a', knack_name: 'Climb', value: 70, best: 71 }, { id: 'b', best: 'x' }] }, values))
+      .toEqual({ knacks: [{ id: 'a', knack_name: 'Climb', value: 70 }, { id: 'b' }] });
   });
 });

@@ -377,9 +377,9 @@ A file is not a valid package when one of these reads a part marked `gmOnly`:
 | `table.hitPoints` does not name a GM-only resource |
 | `table.initiative` does not name a GM-only field, and the `expression` of its roll has no placeholder for one |
 | The `dice` of a roll on a field or table that is not GM-only has no placeholder for a GM-only field or resource |
-| A [formula](#formulas) on a part that is not GM-only names no GM-only field, resource or table: the `formula` of a computed field, the formula of a resource's `max`, and the `target` of a roll |
+| A [formula](#formulas) on a part that is not GM-only names no GM-only field, resource or table: the `formula` of a computed field, the formula of a resource's `max`, the `target` of a roll, and the `formula` of a computed column in a table that is not GM-only |
 
-On a field, resource or table that is itself GM-only, the `dice` of a roll may have a placeholder for anything and a formula may name anything. A computed field that reads a GM-only part must therefore be GM-only too.
+On a field, resource or table that is itself GM-only, the `dice` of a roll may have a placeholder for anything and a formula may name anything. A computed field that reads a GM-only part must therefore be GM-only too, and a computed column that does belongs to a GM-only table.
 
 A GM-only computed field is shown to the GM alone, but the server sends nothing of it: each reader's browser works it out from the package and the sheet. Every player has the package and the open parts of a sheet, so a GM-only computed field that reads only open parts can be worked out by any player who looks. A computed field whose value must stay with the GM should read a GM-only part.
 
@@ -412,6 +412,7 @@ Each column has an `id`, a `label` (its heading) and a `type`:
 | `number` | A number | `min`, `max`, `integer`, as for a number field |
 | `boolean` | A checkbox | |
 | `select` | A choice from a list | `options` (required), as for a select field |
+| `computed` | A number or text worked out for each row, which the player cannot type into *(CozyVTT 1.9.0 and later)* | `formula` (required): a [formula](#formulas); see [A column worked out](#a-column-worked-out) |
 
 Each fixed row is an object with an `id` and `labels`: an object with one text for each `label` column, under that column's id. Every label column has a text, and `labels` has no other key.
 
@@ -421,6 +422,38 @@ Each fixed row is an object with an `id` and `labels`: an object with one text f
   { "id": "rig", "labels": { "trade": "Rig" } }
 ]
 ```
+
+### A column worked out
+
+*(CozyVTT 1.9.0 and later)* A `computed` column gives each row a value worked out by a [formula](#formulas), as a `computed` field does for the sheet. A sheet stores nothing for it: the value is worked out each time the sheet is read, and a value sent for it when a sheet is saved is left out. It may stand in a table with `fixed` rows or `free` rows, beside `label` columns, and in a creature's table. Its id follows the rules for every column's: used once in its table, and by no section, field or lookup.
+
+```json
+{ "id": "total", "label": "Total", "type": "computed", "formula": "if(practised, value + floor(grit / 10), value)" }
+```
+
+In the example's Trades table, this column gives the row Caulk, with a Value of 30, Practised ticked and a Grit of 41, a Total of 34.
+
+Its formula reads, for the row it is worked out for:
+
+| Written | What it reads |
+|---|---|
+| `value` | The `number` or `boolean` column `value` of the same row |
+| `double` | What another `computed` column of the same row comes to |
+| `grit`, `strain.current`, `trades.caulk.value`, `lookup(strain_table, grit)` | Anything a roll's `target` reads: a field, a part of a resource, a cell of a table with `fixed` rows and a lookup (see [What a formula can name](#what-a-formula-can-name)) |
+
+Columns of one table may read each other in any order, but not in a circle, and a file whose columns do is not a valid package. A column of a table that is not GM-only reads no GM-only field, resource or table (see [For the GM alone](#for-the-gm-alone)).
+
+It is read by:
+
+| What | Reads the column |
+|---|---|
+| The table's `rowRoll` | A placeholder, as in `1d20 + {total}`, and its `target`, as in `"target": "total"`, read what it comes to in the row being rolled |
+| Another `computed` column of the table | It reads what the column comes to in the same row |
+| Anything outside the table: a `computed` field, a resource's `max`, a field's roll and `table.initiative` | Nothing: a formula that names a cell of it, such as `trades.caulk.total`, is refused, as a cell of a `text` column is |
+
+A column whose formula can come to text, from a [lookup](#text-from-a-lookup), shows the text. The table's `rowRoll` cannot have it as a placeholder or as its `target`, since a roll needs a number, and the file is not a valid package.
+
+An older CozyVTT does not read a worked-out column. Its **Preview** refuses the package and names the column, with this reason: "This must be one of: label, text, number, boolean, select." Say in your package's description that it needs CozyVTT 1.9.0.
 
 ## Rolls
 
@@ -441,9 +474,9 @@ A **placeholder** in the dice text stands for a number from the character's shee
 |---|---|
 | `{grit}` | The value of the `number` or `computed` field `grit` |
 | `{stamina.current}` | A part of the resource `stamina`: `current`; `maximum`, whether the package gives it or the player types it; `temporary` if the resource has `"temporary": true` |
-| `{edge}` in a `rowRoll` | The value of the `number` column `edge` in the row being rolled |
+| `{edge}` in a `rowRoll` | The value of the `number` column `edge` in the row being rolled, or what the `computed` column `edge` comes to there |
 
-A placeholder cannot name a `computed` field that can come to text, or only to true or false (see [Text from a lookup](#text-from-a-lookup)).
+A placeholder cannot name a `computed` field or column that can come to text, or only to true or false (see [Text from a lookup](#text-from-a-lookup)).
 
 A placeholder stands for a whole number, in one of three places:
 
@@ -562,11 +595,12 @@ An older CozyVTT does not read a count. Its **Preview** refuses the package and 
 
 ## Formulas
 
-A formula is a line of arithmetic over the sheet, written as text. A package holds formulas in three places:
+A formula is a line of arithmetic over the sheet, written as text. A package holds formulas in four places:
 
 | Where | What it gives |
 |---|---|
 | `formula` on a `computed` field | The field's value |
+| `formula` on a `computed` column | The column's value in each row *(CozyVTT 1.9.0 and later)* |
 | `max` on a resource, as `{ "formula": "..." }` | The resource's maximum |
 | `target` on a `roll` or `rowRoll` | The number the roll is held against |
 
@@ -583,12 +617,13 @@ A package can hold at most 2,000 formulas. One formula is at most 500 characters
 | `grit` | The `number` field `grit`. In the same way, a `boolean` field (true or false) and a `computed` field (what its own formula comes to) |
 | `strain.current` | A part of the resource `strain`: `current`; `maximum`, whether the package gives it or the player types it; `temporary` if the resource has `"temporary": true` |
 | `trades.caulk.value` | One cell of a table with `fixed` rows: the table's id, the row's id, and the id of a `number` or `boolean` column |
-| `value`, in the `target` of a `rowRoll` | The `number` or `boolean` column `value` of the row being rolled |
+| `value`, in the `target` of a `rowRoll` | The `number` or `boolean` column `value` of the row being rolled, or what the `computed` column `value` comes to there |
+| `value`, in the `formula` of a `computed` column | The same, for the row the column is worked out for (see [A column worked out](#a-column-worked-out)) |
 | `lookup(strain_table, strain.current)` | The [lookup](#lookups) `strain_table`, asked about the number after the comma |
 
-A formula cannot name a `text`, `longtext` or `select` field, a list, a whole resource or a whole table. The rows a player adds to a `free` table can be read only by that table's own `rowRoll`. A name that is none of the above makes the file an invalid package, and so does a lookup the package does not have.
+A formula cannot name a `text`, `longtext` or `select` field, a list, a whole resource or a whole table, nor a cell of a `computed` column from outside its table. The rows a player adds to a `free` table can be read only by that table's own `rowRoll` and `computed` columns. A name that is none of the above makes the file an invalid package, and so does a lookup the package does not have.
 
-Formulas may read computed fields wherever they are in the file, but not in a circle: a formula cannot read its own value, directly or by way of other formulas.
+Formulas may read computed fields wherever they are in the file, and a table's `computed` columns may read each other, but not in a circle: a formula cannot read its own value, directly or by way of other formulas.
 
 ### What a formula can do
 
@@ -653,7 +688,7 @@ Three things do not pass the lack of an answer on. `if` works out only the branc
 
 ### Text from a lookup
 
-A [lookup](#lookups) may give text, so a computed field may come to text, as `strain_level` does in the example. Text can be passed on by `if` and by naming the field in another formula, and nothing else: arithmetic or a comparison on it has no answer.
+A [lookup](#lookups) may give text, so a computed field or column may come to text, as `strain_level` does in the example. Text can be passed on by `if` and by naming the field in another formula, and nothing else: arithmetic or a comparison on it has no answer.
 
 A number is needed in four places, so a formula that can come to text is refused in each, and so is one that can only come to true or false: a comparison, `and`, `or`, `not`, a checkbox, or an `if` whose two branches are among these, such as `grit > 40`:
 
@@ -661,7 +696,7 @@ A number is needed in four places, so a formula that can come to text is refused
 |---|---|
 | The `target` of a `roll` or `rowRoll` | A target that can come to text, or only to true or false |
 | The `max` of a resource | A maximum that can come to text, or only to true or false |
-| A placeholder in a roll's `dice`, the initiative roll included | A placeholder for a computed field that can come to text, or only to true or false |
+| A placeholder in a roll's `dice`, the initiative roll included | A placeholder for a computed field, or a row's computed column, that can come to text, or only to true or false |
 | `table.initiative`, as `{ "kind": "field", ... }` | A computed field that can come to text, or only to true or false |
 
 A package already installed keeps working when CozyVTT is upgraded, even where a later version checks files more strictly: a new check is made when a file is imported or updated.
@@ -719,8 +754,8 @@ A starting sheet begins with the `default` of every `number` field that has one,
 | `computed` field | Nothing: it is worked out, and a preset cannot give it a value | |
 | `resource` field or section | An object with `current`; with `maximum` only if the resource has no `max`; with `temporary` only if it has `"temporary": true`. Each is a whole number from 0 up | `"strain": { "current": 2 }` |
 | `list` section | A list of up to 500 entries, each an object with an `id`, a `text` of up to 1,000 characters and, if the list is `checkable`, `checked` as `true` or `false` | `"cargo": [{ "id": "a", "text": "Tar", "checked": false }]` |
-| `table` section with `free` rows | A list of up to 1,000 rows, each an object with an `id` and a value for any of the columns, under the column's id | `"tools": [{ "id": "a", "tool": "Adze", "condition": "sound", "edge": 3 }]` |
-| `table` section with `fixed` rows | An object with a key for any of the rows, under the row's id, each an object with a value for any column that is not a `label` column | `"trades": { "caulk": { "value": 30, "practised": true } }` |
+| `table` section with `free` rows | A list of up to 1,000 rows, each an object with an `id` and a value for any column that is not a `computed` column, under the column's id | `"tools": [{ "id": "a", "tool": "Adze", "condition": "sound", "edge": 3 }]` |
+| `table` section with `fixed` rows | An object with a key for any of the rows, under the row's id, each an object with a value for any column that is not a `label` or `computed` column | `"trades": { "caulk": { "value": 30, "practised": true } }` |
 
 A cell of a table is written as a field of the same type is: text of up to 1,000 characters in a `text` column, a number within `min` and `max` in a `number` column, `true` or `false` in a `boolean` column, an option's `id` in a `select` column.
 
@@ -730,7 +765,7 @@ Text in a preset is counted as everywhere in this guide: an emoji made of one sy
 
 Beside the parts, `data` may hold `themeColor`, the colour of the sheet's header, as a colour written like `#336699`.
 
-A file is not a valid package when a preset holds anything else: a key that is no part of the sheet, a value of the wrong kind or outside what its part allows, a row a `fixed` table does not have, a cell for a column the table does not have or for a `label` column, or a part of a resource that the resource does not keep. A preset holds exactly what a character's sheet would keep. A preset cannot set a part marked `gmOnly`, whatever its kind (a field, a resource, a list, a table or a long text section): a starting sheet is shown to everyone who may read the package, and what is for the GM only is kept from everyone else.
+A file is not a valid package when a preset holds anything else: a key that is no part of the sheet, a value of the wrong kind or outside what its part allows, a row a `fixed` table does not have, a cell for a column the table does not have or for a `label` or `computed` column, or a part of a resource that the resource does not keep. A preset holds exactly what a character's sheet would keep. A preset cannot set a part marked `gmOnly`, whatever its kind (a field, a resource, a list, a table or a long text section): a starting sheet is shown to everyone who may read the package, and what is for the GM only is kept from everyone else.
 
 ## Creatures
 
@@ -773,13 +808,13 @@ A file is not a valid package when its creatures break one of these:
 | The ids of a creature's sections and fields are unique among the creature's, and none is the id of a lookup. They may be the ids of the sheet's parts: the two are kept apart | The example's creature has a `grit` of its own beside the character's |
 | A creature's columns, fixed rows and options follow the rules for the sheet's | A column's id is not the id of a section or field of the creature |
 | A creature's formulas, the `target` of its rolls and its hit points' `max` name only the creature's own parts and the package's lookups | A creature's formula cannot read the character's `luck` |
-| A placeholder in a creature's dice names only its own `number` and `computed` fields, or a `number` column of the row being rolled | `1d6 + {haul}` on a creature, where only the sheet has `haul` |
+| A placeholder in a creature's dice names only its own `number` and `computed` fields, or a `number` or `computed` column of the row being rolled | `1d6 + {haul}` on a creature, where only the sheet has `haul` |
 | A creature has at most 200 fields over all its groups, and a creature's table at most 10 columns and 100 fixed rows | |
 | A creature's formulas count towards the package's 2,000, and its options towards the 5,000 | |
 
-Everything else is as on the sheet: the bounds of a number, the dice a roll may roll, no formula that reads itself, and no text where a target, a maximum, a placeholder or an initiative field needs a number.
+Everything else is as on the sheet: the bounds of a number, the dice a roll may roll, no formula that reads itself, and no text where a target, a maximum, a placeholder or an initiative field needs a number. A creature's table may have a [column worked out](#a-column-worked-out) *(CozyVTT 1.9.0 and later)*, which reads its own row and the creature's parts.
 
-A creature's values are kept in its stat block, under the ids of its parts, as a character's sheet keeps them (see [What a preset's `data` holds](#what-a-presets-data-holds)), except that a table whose rows the GM adds keeps at most 50 rows. A computed field is worked out and never kept there. Hit points whose `max` the package gives are kept as the creature's hit points, worked out by the GM's editor each time the creature is changed, and left out while its values give no answer.
+A creature's values are kept in its stat block, under the ids of its parts, as a character's sheet keeps them (see [What a preset's `data` holds](#what-a-presets-data-holds)), except that a table whose rows the GM adds keeps at most 50 rows. A computed field or column is worked out and never kept there. Hit points whose `max` the package gives are kept as the creature's hit points, worked out by the GM's editor each time the creature is changed, and left out while its values give no answer.
 
 A package without `creatures` is never refused for lacking it, but the creatures of a campaign of your game are then 5E creatures: made and shown with the 5E stat block, rolled as 5E's, and rolling a d20 and their Dexterity modifier for initiative. If your game's creatures are not shaped like that, give the package a `creatures` block, even a small one.
 
@@ -795,7 +830,7 @@ A new version of your file (see [A new version of a package](#a-new-version-of-a
 | A field or column of another type | It is written there, even where it would fit the new type |
 | A `number` whose lowest value is higher, whose highest is lower, or which must now be whole | A number outside the new bounds, or not whole, is written there |
 | A `select` that loses an option | A creature holding that choice has it written there |
-| A table's column taken away, or a fixed row taken away | Those cells are written there; every other cell of the table stays |
+| A table's column taken away, or made a `computed` column, or a fixed row taken away | Those cells are written there; every other cell of the table stays |
 | A table's `number` column whose bounds narrow, or a `select` column that loses an option | Each cell outside them is written there; every other cell stays |
 | A table whose `rows` change between `fixed` and `free` | The whole table is written there |
 
@@ -821,6 +856,8 @@ An administrator installs a new version of your file with **Update** (see [Game 
 | A `select` that loses an option | A sheet holding that choice has it moved there |
 | A table's fixed row taken away | The row's cells move there |
 | A table's column taken away, or made a column of another type | That column's cells move there, from every row |
+| A table's column made a `computed` column | That column's cells move there, from every row, under the column's label, as for a column taken away |
+| A `computed` column made a column of another type | Nothing moves, since the column held nothing: it starts empty, but for a cell an earlier version moved off the sheet, which comes back as below |
 | A table's `number` column whose lowest value is higher, whose highest is lower, or which must now be whole | Each cell outside the new bounds, or not whole, moves there |
 | A table's `select` column that loses an option | Each cell holding that choice moves there |
 | A table whose `rows` change between `fixed` and `free` | The whole table moves there |
@@ -853,11 +890,11 @@ Each character and character template becomes a **Flexible** sheet, the sheet a 
 | A `number` field | A stat |
 | A `resource` | A stat for what it holds now, one for its maximum (your number, what your formula comes to, or the one the player typed) and one for its temporary points. One nothing was written in holds its maximum, as the sheet showed it |
 | A `text`, `longtext`, `select` or `boolean` field | A line of the group's text section, "Label: value": a choice by its option's label, a checkbox as Yes or No |
-| A `table` | A table with your columns, every cell as text; a table with `fixed` rows keeps every row, with its labels |
+| A `table` | A table with your columns but its `computed` ones, every cell as text; a table with `fixed` rows keeps every row, with its labels |
 | A `list` | A list |
 | A `longtext` section | A text section |
 | A `resource` section | A stats section: Current, Maximum and Temporary |
-| A `computed` field, a formula, a roll | Nothing: these are worked out from your package, which is gone |
+| A `computed` field or column, a formula, a roll | Nothing: these are worked out from your package, which is gone |
 
 A part the sheet holds nothing for is left out. A Flexible sheet has limits of its own (100 sections, 200 stats a section), and a converted sheet is kept small enough for its owner to save again (a save sends at most 1 MB). When a sheet would pass either, its text sections are written together, each part under its title; then its stats become lines of that text; then its lists are written together; then as few tables as it takes, from the last, become lines of the text (a header and a row a line); then its lists too. A sheet that does not fit even then is written again with each choice as its option's short `id` and the labels once, in a text section **Choices** (long option labels are the usual cause, since a choice is stored as its `id` and written out as its `label`). One that does not fit even so keeps, all as text, as many sections as fit, and ends with a section called "The rest of this sheet" saying where the rest went: for a character in a campaign, a personal note of that campaign's GM titled with the character's name and your package's name and ", rest of the sheet"; for a character in no campaign or a character template, further sheets named after it for the same owner, "(rest of the sheet, part 2)" and on. Nothing is cut, and no sheet holds the removal back.
 
@@ -923,6 +960,8 @@ Once a package is installed and played, characters and creatures keep values und
 | Rows a creature keeps in a table whose rows the GM adds | 50 |
 | Lists of names and descriptions a creature uses | 5 |
 | A creature's maximum hit points | 99,999 |
+
+Each formula counts once towards the 2,000: a `computed` field's or column's, a resource's `max` and a roll's `target`, a creature's among them.
 
 ## The whole example
 

@@ -2,8 +2,9 @@
  * rules/packageSheet.ts
  * The formulas of a game system package, read once, and what they come to
  * over a character's sheet: every computed field, every maximum a formula
- * gives, the number a roll is held against and the number a placeholder in
- * a roll's dice stands for; and how a roll's dice text writes its
+ * gives, what a computed column comes to in each row, the number a roll is
+ * held against and the number a placeholder in a roll's dice stands for;
+ * and how a roll's dice text writes its
  * placeholders and where each stands (a number added, a number of dice or
  * the size of a die), which the server's package reader and the page both
  * find by this file.
@@ -33,6 +34,13 @@
  * its maximum, or 0 for one that starts empty (currentOrMaximum in
  * ./hitPoints, the rule the server's hit points read it by), so a formula
  * reading it is worked out after that maximum.
+ *
+ * A computed column is worked out for a row when that row is asked about,
+ * after every value of the sheet's own, and remembered for the sheet being
+ * read: it reads its own row and the sheet, and nothing outside its table
+ * reads it, so the sheet's values never wait on a row. Each cell is worked
+ * out once for each sheet, so the work a sheet costs is bounded by its rows
+ * times its columns.
  */
 
 import { FORMULA_WORDS, evaluateFormula, formulaMayBeNumber, formulaMayBeText, formulaReferences, orderFormulas, parseFormula } from '../formula';
@@ -383,15 +391,27 @@ export interface PackageSheetValues {
    * down, as `floor` does, so the sheet's roll buttons and initiative read
    * one number; null where there is none. It names what the package
    * reader lets a placeholder name: a number or computed field, a part of
-   * a resource, or a number column of the row; never a cell of a table.
+   * a resource, or a number or computed column of the row; never a cell of
+   * a table.
    */
   placeholder(reference: string, row?: PackageRowRef): number | null;
   /**
    * What a formula that named `reference` would read from the sheet: a
-   * number, true or false, a text a computed field came to, or null. Null
-   * also for a reference no formula could name.
+   * number, true or false, a text a computed field or column came to, or
+   * null. Null also for a reference no formula could name.
    */
   value(reference: string, row?: PackageRowRef): FormulaValue;
+  /**
+   * What the computed column `column` of the table `table` comes to in the
+   * row `row`: a row of a table with free rows by its id, the first with it
+   * where two rows have one. Null where the table, the row or the column is
+   * not found, the row holds no id of its own, the column is no computed
+   * column, or the formula comes to nothing; a row the package fixes that
+   * the sheet holds nothing for is not found, as for its roll's target.
+   */
+  cell(table: string, row: string, column: string): FormulaValue;
+  /** How many cells of computed columns this has worked out: each at most once, however often it is asked. */
+  cellsWorked(): number;
   /**
    * The maximum of the resource `resource`, however it is given: the
    * package's number, what its formula comes to, or the number the sheet
@@ -420,14 +440,19 @@ export interface PackageSheet {
   value(reference: string, data: PackageSheetData, row?: PackageRowRef): FormulaValue;
   /** `over(data).maximum(resource)`. */
   maximum(resource: string, data: PackageSheetData): number | null;
-  /** Whether the value under a key of `order` can be a text. */
-  mayBeText(reference: string): boolean;
+  /**
+   * Whether the value under a key of `order` can be a text; with `table`,
+   * the id of a table, a computed column of that table's row first, as a
+   * row's roll reads one.
+   */
+  mayBeText(reference: string, table?: string): boolean;
   /**
    * Whether the value under a key of `order` can be a number: false for a
-   * formula that can only come to true or false, or only to text. True for
-   * any other name.
+   * formula that can only come to true or false, or only to text. With
+   * `table`, a computed column of that table's row first. True for any
+   * other name.
    */
-  mayBeNumber(reference: string): boolean;
+  mayBeNumber(reference: string, table?: string): boolean;
   /**
    * How many references this holds the reading of: those the package's own
    * formulas name, and no other, whatever it has been asked since.
@@ -444,6 +469,8 @@ type Step = string | number;
 type Column =
   | { readonly kind: 'number'; readonly bounds: PackageNumberBounds }
   | { readonly kind: 'boolean' }
+  /** Worked out for each row by its formula; what a sheet stores under its id is never read. */
+  | { readonly kind: 'computed' }
   | { readonly kind: 'other' };
 
 interface TablePart {
@@ -453,6 +480,11 @@ interface TablePart {
   readonly fixed: boolean;
   readonly rows: ReadonlySet<string>;
   readonly columns: ReadonlyMap<string, Column>;
+  /** The formula of each computed column, by the column's id. */
+  readonly cells: Map<string, Site>;
+  /** The computed columns that can come to text, and those that can come to no number. */
+  readonly text: Set<string>;
+  readonly noNumber: Set<string>;
 }
 
 /** A part of the sheet, as far as a formula is concerned. */
@@ -475,6 +507,9 @@ type Part =
   /** A text, a choice or a list: nothing a formula reads. */
   | { readonly kind: 'other'; readonly gmOnly: boolean };
 
+/** A row of a table, as a Map of its own keys. */
+type Row = ReadonlyMap<string, unknown>;
+
 /** One sheet being worked out. */
 interface Sheet {
   /** The sheet's own keys. */
@@ -482,9 +517,15 @@ interface Sheet {
   /** What the formulas worked out so far come to, by key. */
   readonly computed: Map<string, FormulaValue>;
   /** Each object of the sheet that was read, as a Map of its own keys; null for one that cannot be read. */
-  readonly maps: Map<object, ReadonlyMap<string, unknown> | null>;
-  /** The row being rolled, when there is one. */
-  row: ReadonlyMap<string, unknown> | null;
+  readonly maps: Map<object, Row | null>;
+  /** The row being rolled or worked out, when there is one. */
+  row: Row | null;
+  /** The rows of each table with free rows that was asked about, by the table's id and then the row's: the first row with an id. */
+  readonly rowsById: Map<string, ReadonlyMap<string, Row>>;
+  /** What each computed column came to in each row it was worked out for. */
+  readonly cells: Map<Row, Map<Site, FormulaValue>>;
+  /** How many cells of computed columns were worked out. */
+  worked: number;
 }
 
 type Read = (sheet: Sheet) => FormulaValue;
@@ -497,13 +538,18 @@ type Resolved =
 interface Site {
   readonly path: Step[];
   readonly source: string;
-  readonly kind: 'computed' | 'maximum' | 'target' | 'rowTarget';
-  /** The reference other formulas read its value by; null for a target, which nothing reads. */
+  /** A computed field's, a maximum, a field's target, a row's target, or a computed column's (a cell of each row). */
+  readonly kind: 'computed' | 'maximum' | 'target' | 'rowTarget' | 'cell';
+  /**
+   * The reference other formulas read its value by: a computed column's
+   * id, for the formulas of its own table. Null for a target, which nothing
+   * reads.
+   */
   readonly key: string | null;
-  /** The id of the part it belongs to. */
+  /** The id of the part it belongs to: for a computed column, its table. */
   readonly owner: string;
   readonly gmOnly: boolean;
-  /** The table whose rows it is worked out for, when it is a row's target. */
+  /** The table whose rows it is worked out for, when it is a row's target or a computed column. */
   readonly table: TablePart | null;
   formula: Formula | null;
   /** What each of its references reads, by the reference. */
@@ -578,15 +624,22 @@ function cellValue(value: unknown, column: Column): FormulaValue {
 
 function columnOf(column: PackageColumn): Column {
   if (column.type === 'number') return { kind: 'number', bounds: packageNumberBounds(column) };
+  if (column.type === 'computed') return { kind: 'computed' };
   return column.type === 'boolean' ? { kind: 'boolean' } : { kind: 'other' };
 }
+
+/** Whether a column holds a stored number or checkbox, which a formula reads as it is: a cell of a table with fixed rows, or a column of the row. */
+const isReadCell = (column: Column | undefined): column is Extract<Column, { kind: 'number' | 'boolean' }> =>
+  column?.kind === 'number' || column?.kind === 'boolean';
 
 function tableOf(table: PackageTableSection): TablePart {
   const columns = new Map<string, Column>();
   for (const column of table.columns) if (!columns.has(column.id)) columns.set(column.id, columnOf(column));
   const rows = new Set<string>();
   if (table.rows === 'fixed') for (const row of table.fixedRows ?? []) rows.add(row.id);
-  return { kind: 'table', gmOnly: table.gmOnly === true, fixed: table.rows === 'fixed', rows, columns };
+  return {
+    kind: 'table', gmOnly: table.gmOnly === true, fixed: table.rows === 'fixed', rows, columns, cells: new Map(), text: new Set(), noNumber: new Set(),
+  };
 }
 
 type SheetPart = PackageField | Exclude<PackageSection, { type: 'group' }>;
@@ -617,17 +670,31 @@ function partOf(part: SheetPart): Part {
   }
 }
 
-/** The row of a table that a roll names, as a Map of its own keys; null when the sheet has no such row. */
-function rowOf(sheet: Sheet, id: string, table: TablePart, row: unknown): ReadonlyMap<string, unknown> | null {
+/**
+ * The row of a table that a roll or a question names, as a Map of its own
+ * keys; null when the sheet has no such row. A row of a table with free rows
+ * is the first that holds the id as its own; the rows are read through once
+ * for each table of a sheet, so asking about every row costs no more than
+ * reading them.
+ */
+function rowOf(sheet: Sheet, id: string, table: TablePart, row: unknown): Row | null {
   if (typeof row !== 'string') return null;
   const stored = sheet.top.get(id);
   if (table.fixed) return table.rows.has(row) ? mapOf(sheet, mapOf(sheet, stored)?.get(row)) : null;
-  if (!Array.isArray(stored)) return null;
-  for (const entry of stored) {
-    const cells = mapOf(sheet, entry);
-    if (cells !== null && cells.get('id') === row) return cells;
+  let byId = sheet.rowsById.get(id);
+  if (byId === undefined) {
+    const found = new Map<string, Row>();
+    if (Array.isArray(stored)) {
+      for (const entry of stored) {
+        const cells = mapOf(sheet, entry);
+        const own = cells?.get('id');
+        if (cells !== null && typeof own === 'string' && !found.has(own)) found.set(own, cells);
+      }
+    }
+    byId = found;
+    sheet.rowsById.set(id, byId);
   }
-  return null;
+  return byId.get(row) ?? null;
 }
 
 /** How a package is read: as a file is when it is imported or updated, or as an installed one is. */
@@ -656,19 +723,21 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
   // ── The parts of the package, by id, and its formulas in the order the file writes them ──
   const parts = new Map<string, Part>();
   const sites: Site[] = [];
-  const site = (path: Step[], source: string, kind: Site['kind'], owner: string, part: Part): void => {
-    sites.push({
+  const site = (path: Step[], source: string, kind: Site['kind'], owner: string, part: Part, column = ''): Site => {
+    const made: Site = {
       path,
       source,
       kind,
-      key: kind === 'computed' ? owner : kind === 'maximum' ? `${owner}.maximum` : null,
+      key: kind === 'computed' ? owner : kind === 'maximum' ? `${owner}.maximum` : kind === 'cell' ? column : null,
       owner,
       gmOnly: part.gmOnly,
-      table: kind === 'rowTarget' && part.kind === 'table' ? part : null,
+      table: (kind === 'rowTarget' || kind === 'cell') && part.kind === 'table' ? part : null,
       formula: null,
       readers: new Map(),
       gmReads: [],
-    });
+    };
+    sites.push(made);
+    return made;
   };
   const take = (given: SheetPart, path: Step[]): void => {
     const part = partOf(given);
@@ -679,8 +748,14 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
     if ((given.type === 'number' || given.type === 'computed') && given.roll?.target !== undefined) {
       site([...path, 'roll', 'target'], given.roll.target, 'target', given.id, part);
     }
-    if (given.type === 'table') {
-      given.columns.forEach((column, index) => refuseWord(column.id, [...path, 'columns', index, 'id']));
+    if (given.type === 'table' && part.kind === 'table') {
+      given.columns.forEach((column, index) => {
+        refuseWord(column.id, [...path, 'columns', index, 'id']);
+        if (column.type !== 'computed') return;
+        const made = site([...path, 'columns', index, 'formula'], column.formula, 'cell', given.id, part, column.id);
+        // The first column of an id is the one its row's formulas read (tableOf).
+        if (given.columns.findIndex((other) => other.id === column.id) === index) part.cells.set(column.id, made);
+      });
       (given.fixedRows ?? []).forEach((row, index) => refuseWord(row.id, [...path, 'fixedRows', index, 'id']));
       if (given.rowRoll?.target !== undefined) site([...path, 'rowRoll', 'target'], given.rowRoll.target, 'rowTarget', given.id, part);
     }
@@ -707,12 +782,53 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
     if (rows.some((row) => typeof row[2] === 'string')) textLookups.add(id);
   }
 
+  const lookup = (table: string, value: number): FormulaValue => {
+    for (const [lowest, highest, result] of lookups.get(table) ?? []) {
+      if (value >= lowest && value <= highest) return result;
+    }
+    return null;
+  };
+
+  /** What a formula comes to over a sheet, reading each reference as it was found to read. */
+  const valueOf = (each: Site, sheet: Sheet): FormulaValue => {
+    if (each.formula === null) return null;
+    const scope: FormulaScope = {
+      value: (reference) => each.readers.get(reference)?.(sheet) ?? null,
+      lookup,
+    };
+    return evaluateFormula(each.formula, scope);
+  };
+
+  /**
+   * What a computed column comes to in the row being read, worked out the
+   * first time it is asked for that row and remembered for the sheet. It is
+   * remembered as nothing before it is worked out, so columns that read each
+   * other in a circle, which are refused, could never be worked out forever.
+   */
+  const workedCell = (sheet: Sheet, each: Site): FormulaValue => {
+    const row = sheet.row;
+    if (row === null) return null;
+    let cells = sheet.cells.get(row);
+    if (cells === undefined) {
+      cells = new Map();
+      sheet.cells.set(row, cells);
+    }
+    const known = cells.get(each);
+    if (known !== undefined) return known;
+    cells.set(each, null);
+    sheet.worked += 1;
+    const value = valueOf(each, sheet);
+    cells.set(each, value);
+    return value;
+  };
+
   // ── What a reference reads ──
   /**
    * What `reference` reads: a number or checkbox field, a computed field, a
-   * part of a resource or a cell of a table with fixed rows; for a row's
-   * roll, a number or checkbox column of `own`, the table being rolled,
-   * before any of those.
+   * part of a resource or a cell of a table with fixed rows that is a number
+   * or a checkbox; for a row's roll or a computed column, a number, checkbox
+   * or computed column of `own`, the table whose row is read, before any of
+   * those.
    */
   const resolve = (reference: string, own: TablePart | null): Resolved => {
     const names = reference.split('.');
@@ -722,9 +838,9 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
 
     if (names.length === 1) {
       const column = own?.columns.get(first);
-      if (column !== undefined && column.kind !== 'other') {
-        return { ok: true, gmOnly: false, read: (sheet) => cellValue(sheet.row?.get(first), column) };
-      }
+      const worked = own?.cells.get(first);
+      if (column?.kind === 'computed' && worked !== undefined) return { ok: true, gmOnly: false, read: (sheet) => workedCell(sheet, worked) };
+      if (isReadCell(column)) return { ok: true, gmOnly: false, read: (sheet) => cellValue(sheet.row?.get(first), column) };
       if (part === undefined) return { ok: false, reason: REASONS.unknown(reference) };
       if (part.kind === 'number') return { ok: true, gmOnly: part.gmOnly, read: (sheet) => numberOrNull(sheet.top.get(first), part.bounds) };
       if (part.kind === 'boolean') return { ok: true, gmOnly: part.gmOnly, read: (sheet) => booleanOrNull(sheet.top.get(first)) };
@@ -754,8 +870,9 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
       return { ok: true, gmOnly: part.gmOnly, read };
     }
 
+    // A computed column is read only by its own row, so no formula names a cell of one.
     const column = names.length === 3 && part?.kind === 'table' && part.fixed && part.rows.has(second) ? part.columns.get(third) : undefined;
-    if (column === undefined || column.kind === 'other') return { ok: false, reason: REASONS.cell(reference) };
+    if (!isReadCell(column)) return { ok: false, reason: REASONS.cell(reference) };
     return {
       ok: true,
       gmOnly: part?.gmOnly === true,
@@ -808,9 +925,26 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
   const keyed = new Map<string, Formula>();
   const siteOf = new Map<string, Site>();
   for (const each of sites) {
-    if (each.key === null || each.formula === null || keyed.has(each.key)) continue;
+    // A computed column is worked out for a row, and ordered among its own table's below.
+    if (each.kind === 'cell' || each.key === null || each.formula === null || keyed.has(each.key)) continue;
     keyed.set(each.key, each.formula);
     siteOf.set(each.key, each);
+  }
+  // The computed columns of each table, each after the columns of its row it
+  // reads. Nothing outside a table reads its columns, so a circle among them
+  // is among them alone, and is refused as an installed package too.
+  const columnOrders = new Map<TablePart, string[]>();
+  const columnFormulas = new Map<TablePart, Map<string, Formula>>();
+  for (const each of sites) {
+    if (each.kind !== 'cell' || each.table === null || each.key === null || each.formula === null || each.table.cells.get(each.key) !== each) continue;
+    const formulas = columnFormulas.get(each.table) ?? new Map<string, Formula>();
+    formulas.set(each.key, each.formula);
+    columnFormulas.set(each.table, formulas);
+  }
+  for (const [table, formulas] of columnFormulas) {
+    const columns = orderFormulas(formulas);
+    if (columns.ok) columnOrders.set(table, columns.order.filter((key) => formulas.has(key)));
+    else add(table.cells.get(columns.cycle[0] ?? '')?.path ?? [], circleReason(columns.cycle));
   }
   // A current value nothing is written in reads as its maximum, so whatever
   // reads it is worked out after a maximum a formula gives: it is ordered
@@ -840,13 +974,27 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
   const order: readonly string[] = Object.freeze(ordered.order.filter((key) => siteOf.has(key)));
 
   // ── What may come to text, and what reads what is the GM's ──
+  // The sheet's own values first, then each table's columns, which may read them.
   const text = new Set<string>();
-  const textSources: FormulaTextSources = { field: (reference) => text.has(reference), lookup: (table) => textLookups.has(table) };
+  const textSources = (own: TablePart | null): FormulaTextSources => ({
+    field: (reference) => {
+      const column = own?.columns.get(reference);
+      if (column?.kind === 'computed') return own?.text.has(reference) === true;
+      return !isReadCell(column) && text.has(reference);
+    },
+    lookup: (table) => textLookups.has(table),
+  });
   for (const key of order) {
     const formula = keyed.get(key);
-    if (formula !== undefined && formulaMayBeText(formula, textSources)) text.add(key);
+    if (formula !== undefined && formulaMayBeText(formula, textSources(null))) text.add(key);
   }
-  // The computed fields that can come to no number: only to true or false, or only to text.
+  for (const [table, columns] of columnOrders) {
+    for (const key of columns) {
+      const formula = table.cells.get(key)?.formula;
+      if (formula !== null && formula !== undefined && formulaMayBeText(formula, textSources(table))) table.text.add(key);
+    }
+  }
+  // The computed fields and columns that can come to no number: only to true or false, or only to text.
   const noNumber = new Set<string>();
   const numberSources = (own: TablePart | null): FormulaNumberSources => ({
     field: (reference) => {
@@ -854,7 +1002,8 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
       const part = parts.get(names[0]);
       if (names.length === 1) {
         const column = own?.columns.get(names[0]);
-        if (column !== undefined && column.kind !== 'other') return column.kind === 'number';
+        if (column?.kind === 'computed') return own?.noNumber.has(names[0]) !== true;
+        if (isReadCell(column)) return column.kind === 'number';
         if (part?.kind === 'boolean') return false;
         return part?.kind !== 'computed' || !noNumber.has(names[0]);
       }
@@ -867,13 +1016,19 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
     const formula = keyed.get(key);
     if (formula !== undefined && !formulaMayBeNumber(formula, numberSources(null))) noNumber.add(key);
   }
+  for (const [table, columns] of columnOrders) {
+    for (const key of columns) {
+      const formula = table.cells.get(key)?.formula;
+      if (formula !== null && formula !== undefined && !formulaMayBeNumber(formula, numberSources(table))) table.noNumber.add(key);
+    }
+  }
   for (const each of sites) {
     if (!each.gmOnly) for (const reference of each.gmReads) add(each.path, REASONS.gmOnly(reference));
     if (each.formula === null) continue;
     const isTarget = each.kind === 'target' || each.kind === 'rowTarget';
-    if (each.kind === 'maximum' && formulaMayBeText(each.formula, textSources)) add(each.path, REASONS.maximumText);
+    if (each.kind === 'maximum' && formulaMayBeText(each.formula, textSources(null))) add(each.path, REASONS.maximumText);
     else if (!stored && each.kind === 'maximum' && !formulaMayBeNumber(each.formula, numberSources(null))) add(each.path, REASONS.maximumBoolean);
-    if (isTarget && formulaMayBeText(each.formula, textSources)) add(each.path, REASONS.targetText);
+    if (isTarget && formulaMayBeText(each.formula, textSources(each.table))) add(each.path, REASONS.targetText);
     else if (!stored && isTarget && !formulaMayBeNumber(each.formula, numberSources(each.table))) add(each.path, REASONS.targetBoolean);
   }
   if (issues.length > 0) return { ok: false, issues };
@@ -889,26 +1044,9 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
     if ((each.kind === 'target' || each.kind === 'rowTarget') && !targets.has(each.owner)) targets.set(each.owner, each);
   }
 
-  const lookup = (table: string, value: number): FormulaValue => {
-    for (const [lowest, highest, result] of lookups.get(table) ?? []) {
-      if (value >= lowest && value <= highest) return result;
-    }
-    return null;
-  };
-
-  /** What a formula comes to over a sheet, reading each reference as it was found to read. */
-  const valueOf = (each: Site, sheet: Sheet): FormulaValue => {
-    if (each.formula === null) return null;
-    const scope: FormulaScope = {
-      value: (reference) => each.readers.get(reference)?.(sheet) ?? null,
-      lookup,
-    };
-    return evaluateFormula(each.formula, scope);
-  };
-
   /** A sheet opened: its own keys read, nothing worked out. */
   const opened = (data: unknown): Sheet => {
-    const sheet: Sheet = { top: NO_VALUES, computed: new Map(), maps: new Map(), row: null };
+    const sheet: Sheet = { top: NO_VALUES, computed: new Map(), maps: new Map(), row: null, rowsById: new Map(), cells: new Map(), worked: 0 };
     sheet.top = mapOf(sheet, data) ?? NO_VALUES;
     return sheet;
   };
@@ -931,7 +1069,7 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
     try {
       sheet = workedOut(data);
     } catch {
-      sheet = { top: NO_VALUES, computed: new Map(order.map((key) => [key, null])), maps: new Map(), row: null };
+      sheet = { top: NO_VALUES, computed: new Map(order.map((key) => [key, null])), maps: new Map(), row: null, rowsById: new Map(), cells: new Map(), worked: 0 };
     }
 
     /** What `reference` reads, for the row `row` when one is being rolled. */
@@ -979,6 +1117,19 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
           return null;
         }
       },
+      cell(table, row, column) {
+        try {
+          if (typeof table !== 'string' || typeof column !== 'string') return null;
+          const part = parts.get(table);
+          const each = part?.kind === 'table' ? part.cells.get(column) : undefined;
+          if (part?.kind !== 'table' || each === undefined) return null;
+          sheet.row = rowOf(sheet, table, part, row);
+          return workedCell(sheet, each);
+        } catch {
+          return null;
+        }
+      },
+      cellsWorked: () => sheet.worked,
       maximum(resource) {
         try {
           const part = parts.get(resource);
@@ -1005,8 +1156,15 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
     placeholder: (reference, data, row) => over(data).placeholder(reference, row),
     value: (reference, data, row) => over(data).value(reference, row),
     maximum: (resource, data) => over(data).maximum(resource),
-    mayBeText: (reference) => text.has(reference),
-    mayBeNumber: (reference) => !noNumber.has(reference),
+    mayBeText: (reference, table) => {
+      const own = typeof table === 'string' ? parts.get(table) : undefined;
+      return textSources(own?.kind === 'table' ? own : null).field(reference);
+    },
+    mayBeNumber: (reference, table) => {
+      const own = typeof table === 'string' ? parts.get(table) : undefined;
+      if (own?.kind === 'table' && own.columns.get(reference)?.kind === 'computed') return !own.noNumber.has(reference);
+      return !noNumber.has(reference);
+    },
     remembered: () => shared.size,
   };
   return { ok: true, sheet: Object.freeze(made) };

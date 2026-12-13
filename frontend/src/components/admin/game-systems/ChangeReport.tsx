@@ -77,6 +77,7 @@ const COLUMN_TYPE_WORDS: Record<Extract<StoredShapeChange, { kind: 'columnType' 
   number: 'a number',
   boolean: 'a yes or no box',
   select: 'a list of choices',
+  computed: 'a worked-out value',
 };
 
 type NumbersTaken = { min?: number; max?: number; integer: boolean };
