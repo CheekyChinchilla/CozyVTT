@@ -20,7 +20,8 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createWsTestServer, waitForEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { installPackage, uninstallPackage, type PackageFile } from '../../__tests__/helpers/installedPackage';
+import { push } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { withGmOnlyParts } from '../../__tests__/helpers/gmOnlyPackage';
 import { heldPackage } from '../../game-systems/registry';
 import { RETIRED_NOT_KEPT } from '../characters';
@@ -735,5 +736,71 @@ describe('a live table on the campaign during the removal', () => {
     gmSocket.emit('initiative.request_state');
     await state;
     for (const socket of [gmSocket, playerSocket, elsewhereSocket]) socket.disconnect();
+  });
+});
+
+describe('a package with columns worked out for each row', () => {
+  /** The package with a worked-out column in its table of fixed rows, in its table of rows a player adds and in its creature's table. */
+  const withWorkedColumns = (pkg: PackageFile): void => {
+    push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + floor(grit / 10)' });
+    push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
+    push(pkg, 'creatures.sections.1.columns', { id: 'power', label: 'Power', type: 'computed', formula: 'value + grit' });
+  };
+
+  it('converts each sheet with no column for one, every other cell kept, and each creature\'s values with no line for one', async () => {
+    const system = `rm-${randomBytes(6).toString('hex')}`;
+    systems.push(system);
+    await installPackage(system, { change: withWorkedColumns });
+    const campaign = await createTestCampaign(gm.id, { gameSystem: system, name: 'Worked table' });
+    campaigns.push(campaign.id);
+    await prisma.campaignMembership.create({ data: { userId: gm.id, campaignId: campaign.id, role: 'GM', characterIds: [] } });
+    const data = {
+      name: 'Maren Tolk', grit: 40,
+      trades: { caulk: { value: 30, practised: true } },
+      tools: [{ id: 'row-1', tool: 'Mallet', condition: 'worn', edge: 2 }],
+    };
+    const character = await prisma.character.create({ data: { userId: owner.id, name: 'Maren Tolk', gameSystem: system, data: toJson(data) } });
+    // Stored by hand: 1,000 rows sharing one id, each with a cell of the wrong kind under a worked-out column.
+    const hostile = await prisma.character.create({
+      data: {
+        userId: owner.id, name: 'Odd Sheet', gameSystem: system,
+        data: toJson({ name: 'Odd Sheet', trades: { caulk: { total: [1] } }, tools: Array.from({ length: 1_000 }, () => ({ id: 'same', tool: 'Adze', reach: 'far' })) }),
+      },
+    });
+    const creature = await prisma.creatureTemplate.create({
+      data: {
+        name: 'Gull', gameSystem: system, campaignId: campaign.id,
+        statBlock: toJson({ ...creatureStatBlock(system), values: { grit: 60, knacks: [{ id: 'k1', knack_name: 'Climb', value: 70 }] } }),
+      },
+    });
+
+    expect((await removal(system)).status).toBe(200);
+    const res = await remove(system, { confirmId: system });
+    expect(res.status).toBe(200);
+
+    const sheet = flexibleCharacterDataSchema.parse((await prisma.character.findUniqueOrThrow({ where: { id: character.id } })).data);
+    expect(sheet.sections?.find((section) => section.id === 'trades')).toEqual({
+      id: 'trades', title: 'Trades', type: 'table',
+      columns: [{ id: 'trade', name: 'Trade' }, { id: 'value', name: 'Value' }, { id: 'practised', name: 'Practised' }],
+      rows: [
+        { id: 'caulk', cells: { trade: 'Caulk', value: '30', practised: 'Yes' } },
+        { id: 'rig', cells: { trade: 'Rig' } },
+        { id: 'haggle', cells: { trade: 'Haggle' } },
+        { id: 'forecast', cells: { trade: 'Forecast' } },
+        { id: 'swim', cells: { trade: 'Swim' } },
+      ],
+    });
+    expect(sheet.sections?.find((section) => section.id === 'tools')).toEqual({
+      id: 'tools', title: 'Tools', type: 'table',
+      columns: [{ id: 'tool', name: 'Tool' }, { id: 'condition', name: 'Condition' }, { id: 'edge', name: 'Edge' }],
+      rows: [{ id: 'row-1', cells: { tool: 'Mallet', condition: 'Worn', edge: '2' } }],
+    });
+    const odd = await prisma.character.findUniqueOrThrow({ where: { id: hostile.id } });
+    expect(odd.gameSystem).toBeNull();
+    expect(flexibleCharacterDataSchema.safeParse(odd.data).success).toBe(true);
+    expect(JSON.stringify(odd.data)).not.toContain('Reach');
+    expect((await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: creature.id } })).statBlock).toMatchObject({
+      notes: 'Lurks under the pier.\n\nGrit: 60\nKnacks: Knack Climb, Value 70',
+    });
   });
 });

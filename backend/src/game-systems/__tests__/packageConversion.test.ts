@@ -236,12 +236,16 @@ describe('the parts for the GM alone', () => {
           columns: [{ id: 'practised', label: 'Practised', type: 'boolean' }, { id: 'grade', label: 'Grade', type: 'select', options: [{ id: 'fine', label: 'Fine work' }] }],
           rows: [{ id: 'caulk', label: 'Caulking' }],
         },
+        old_tools: {
+          label: 'Old tools', value: [{ id: 'r', edge: 5 }], version: '2.0.0', retiredAt: at, type: 'table',
+          columns: [{ id: 'edge', label: 'Edge', type: 'computed' }],
+        },
       },
     };
     const { sheet, gmOnly } = converted(entry, data);
     expect(sheet.sections).toContainEqual({
       id: 'retired-values', title: 'Values no longer on the sheet', type: 'text',
-      value: 'Rank (version 3.0.0): First mate\nRank (version 1.0.0): Deck hand\nOld trades (version 1.0.0): Caulking: Practised: Yes, Grade: Fine work',
+      value: 'Rank (version 3.0.0): First mate\nRank (version 1.0.0): Deck hand\nOld trades (version 1.0.0): Caulking: Practised: Yes, Grade: Fine work\nOld tools (version 2.0.0): Row 1: Edge: 5',
     });
     expect(JSON.stringify(sheet)).not.toMatch(/Hidden captain|captain/);
     expect(gmOnly.text).toContain('Rank (version 2.0.0): Hidden captain');
@@ -637,5 +641,53 @@ describe('a creature of the package, as one of no game system', () => {
 
   it('with no values keeps its notes as they were', () => {
     expect(creatureAsNoSystem(example.definition, { gameSystem: example.definition.id, hpMax: 4 })).toEqual({ statBlock: { hpMax: 4 }, cut: false });
+  });
+});
+
+describe('a package with columns worked out for each row', () => {
+  /** The example with a worked-out column in its table of fixed rows, in its table of rows a player adds and in its creature's table. */
+  const worked = entryOf((pkg) => {
+    push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + floor(grit / 10)' });
+    push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
+    push(pkg, 'creatures.sections.1.columns', { id: 'power', label: 'Power', type: 'computed', formula: 'value + grit' });
+  });
+
+  it('converts a sheet as it would with no such column: the Flexible tables have no column for one, and every other cell is kept', () => {
+    expect(buildSheetSchema(worked.definition).safeParse(filled).success).toBe(true);
+    expect(converted(worked, filled).sheet).toEqual(converted(example, filled).sheet);
+  });
+
+  it('leaves out, with the column, a cell a sheet holds under one, which no save writes', () => {
+    const strays = {
+      ...filled,
+      trades: { caulk: { value: 30, practised: true, total: 34 }, rig: { value: 45, total: 'high' } },
+      tools: [{ id: 'row-1', tool: 'Mallet', condition: 'worn', edge: 2, reach: { deep: [1] } }],
+    };
+    expect(converted(worked, strays).sheet).toEqual(converted(example, filled).sheet);
+  });
+
+  it('keeps the GM\'s table without one, a line to a row', () => {
+    const gmTable = entryOf((pkg) => {
+      put(pkg, 'sheet.sections.4.gmOnly', true);
+      push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + 1' });
+    });
+    expect(converted(gmTable, filled).gmOnly.text).toContain('Trades:\nCaulk: Value 30, Practised Yes\nRig: Value 45');
+  });
+
+  it('writes a creature\'s values into its notes without one, and a cell under one by its stored key', () => {
+    const values = { grit: 60, knacks: [{ id: 'k1', knack_name: 'Climb', value: 70, power: 130 }] };
+    const statBlock = { gameSystem: worked.definition.id, values, notes: 'Lurks under the pier.', ac: 0 };
+    expect(creatureAsNoSystem(worked.definition, statBlock)).toEqual({
+      statBlock: { notes: 'Lurks under the pier.\n\nGrit: 60\nKnacks: Knack Climb, Value 70\nknacks: power 130', ac: 0 },
+      cut: false,
+    });
+  });
+
+  it('never throws for a stored sheet of 1,000 rows sharing one id, each with a cell of the wrong kind under one', () => {
+    const rows = Array.from({ length: 1_000 }, () => ({ id: 'same', tool: 'Adze', reach: 'far', edge: 'sharp' }));
+    const result = sheetToFlexible(worked, { ...filled, tools: rows, trades: { caulk: { total: [1, 2], value: 'high' } } }, record(worked), asCharacter);
+    expect(flexibleCharacterDataSchema.safeParse(result.sheet).success).toBe(true);
+    const tools = (result.sheet.sections ?? []).find((section) => section.id === 'tools');
+    expect(tools).toMatchObject({ columns: [{ id: 'tool', name: 'Tool' }, { id: 'condition', name: 'Condition' }, { id: 'edge', name: 'Edge' }] });
   });
 });

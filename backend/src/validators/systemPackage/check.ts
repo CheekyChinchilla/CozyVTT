@@ -315,8 +315,10 @@ const ROLL_MODE = /\b(adv|dis)\b/i;
 
 /**
  * What a placeholder reads: whether it is a number the sheet has, and
- * whether that number is for the GM only. A column of the row being rolled
- * is as open as its table, which the roll belongs to.
+ * whether that number is for the GM only. A number or computed column of
+ * the row being rolled is as open as its table, which the roll belongs to;
+ * whether a computed column can come to text is the next stage's to check
+ * (formulas.ts).
  */
 function placeholderRead(
   placeholder: string, byId: Map<string, PackagePart['part']>, columns: readonly PackageColumn[],
@@ -326,7 +328,7 @@ function placeholderRead(
   if (!match) return nothing;
   const [, id, partName] = match;
   if (partName === undefined) {
-    if (columns.some((column) => column.id === id && column.type === 'number')) return { number: true, gmOnly: false };
+    if (columns.some((column) => column.id === id && (column.type === 'number' || column.type === 'computed'))) return { number: true, gmOnly: false };
     const field = byId.get(id);
     return field?.type === 'number' || field?.type === 'computed' ? { number: true, gmOnly: field.gmOnly === true } : nothing;
   }

@@ -140,13 +140,20 @@ export interface PackageSelectColumn extends ColumnBase {
   options: PackageOption[];
 }
 
+/** A column whose cells are worked out for each row by a formula, and never stored. */
+export interface PackageComputedColumn extends ColumnBase {
+  type: 'computed';
+  formula: string;
+}
+
 /** One column of a table. */
 export type PackageColumn =
   | PackageLabelColumn
   | PackageTextColumn
   | PackageNumberColumn
   | PackageBooleanColumn
-  | PackageSelectColumn;
+  | PackageSelectColumn
+  | PackageComputedColumn;
 
 /** A row the package fixes in a table: its id, and a text for each label column, keyed by the column's id. */
 export interface PackageFixedRow {

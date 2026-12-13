@@ -3,7 +3,7 @@ import path from 'path';
 import { PACKAGE_LONGEST_LIST, PACKAGE_WIDEST_OBJECT, readSystemPackage } from '../read';
 import {
   PACKAGE_CREATURE_LISTS, PACKAGE_DICE_CHECKS, PACKAGE_PIECES, PACKAGE_RESERVED_IDS, PACKAGE_RESERVED_PACKAGE_IDS, PACKAGE_RESOURCE_PARTS, PACKAGE_SHAPES, PACKAGE_TINTS,
-  SystemPackageSchema,
+  SCHEMA_REASONS, SystemPackageSchema,
 } from '../schema';
 import { countsSuccesses, parseDiceExpression, rollDice } from '../../../utils/dice-parser';
 import * as limits from '../../game-systems/sheetLimits';
@@ -217,7 +217,7 @@ describe('the package authors\' guide', () => {
       expect(text).toContain('still lists faces that come from the sheet and a face that takes a success away');
     });
 
-    it('takes dice from the sheet as it says, and refuses a column worked out', () => {
+    it('takes dice from the sheet as it says', () => {
       const text = section('## What a package cannot do yet');
       expect(text).toContain('Keep the number of dice and the size of the die in two `number` fields or columns and write the roll as `{dice}d{die}`');
       const pool: JsonValue = {
@@ -227,7 +227,6 @@ describe('the package authors\' guide', () => {
         ],
       };
       expect(readSystemPackage(firstWith([pool]))).toMatchObject({ ok: true });
-      expect(PACKAGE_PIECES.column.options.map((option) => option.shape.type.value)).not.toContain('computed');
     });
   });
 
@@ -702,6 +701,31 @@ describe('the package authors\' guide', () => {
     const named = [...rowsByName('## Tables')].filter(([name]) => name in expected);
     expect(Object.fromEntries(named.map(([type, cells]) => [type, keysNamed(cells[2] ?? '')]))).toEqual(expected);
     expect(typesWith(PACKAGE_PIECES.column.options, 'gmOnly')).toEqual([]);
+  });
+
+  describe('on a column worked out', () => {
+    const heading = '### A column worked out';
+
+    it('prints a column the reader accepts in the example\'s Trades table, which comes to what it says', () => {
+      const printed = /```json\n(\{[^\n]*\})\n```/.exec(section(heading));
+      if (!printed) throw new Error('the guide prints no column');
+      const column = JSON.parse(printed[1]) as JsonValue;
+      const pkg = exampleCopy();
+      push(pkg, 'sheet.sections.4.columns', column);
+      const read = readSystemPackage(bytesOf(pkg));
+      if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+      const formulas = checkFormulas(read.definition);
+      if (!formulas.ok) throw new Error('refused');
+      expect(section(heading)).toContain('this column gives the row Caulk, with a Value of 30, Practised ticked and a Grit of 41, a Total of 34.');
+      expect(formulas.sheet.over({ grit: 41, trades: { caulk: { value: 30, practised: true } } }).cell('trades', 'caulk', 'total')).toBe(34);
+    });
+
+    it('quotes what an older server answers, which is this one\'s reason without the new type', () => {
+      const quoted = /with this reason: "(This must be one of: [a-z, ]+\.)"/.exec(section(heading));
+      if (!quoted) throw new Error('the guide quotes no older reason');
+      expect(SCHEMA_REASONS.columnType).toBe(quoted[1].replace(/\.$/, ', computed.'));
+      expect(section(heading)).toContain('Say in your package\'s description that it needs CozyVTT 1.9.0.');
+    });
   });
 
   it('names the keys of a fixed row and of an option', () => {

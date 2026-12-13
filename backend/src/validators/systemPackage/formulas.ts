@@ -58,16 +58,19 @@ export function checkFormulas(definition: SystemPackage, { stored = false }: { s
 /**
  * A number where a roll or initiative needs one: no placeholder, and no
  * initiative field, that can come to text or can only come to true or false.
+ * A row roll's placeholder may name a computed column of its own row, which
+ * is asked of the sheet with its table.
  */
 function checkNumbers(
   sheet: PackageSheet, dice: readonly PackageDice[], initiative: PackageInitiative | undefined, initiativePath: PackagePath, issues: Issues,
   stored: boolean,
 ): void {
   // A roll adds its placeholders up, and a text, true or false is no number to add.
-  for (const { path, source } of dice) {
+  for (const { path, source, table } of dice) {
     for (const placeholder of dicePlaceholders(source)) {
-      if (sheet.mayBeText(placeholder)) issues.add(path, `{${placeholder}} is a computed field that can come to text, and a roll needs a number.`);
-      else if (!stored && !sheet.mayBeNumber(placeholder)) issues.add(path, `{${placeholder}} is a computed field that can only come to true or false, and a roll needs a number.`);
+      const what = table?.columns.some((column) => column.id === placeholder && column.type === 'computed') === true ? 'computed column' : 'computed field';
+      if (sheet.mayBeText(placeholder, table?.id)) issues.add(path, `{${placeholder}} is a ${what} that can come to text, and a roll needs a number.`);
+      else if (!stored && !sheet.mayBeNumber(placeholder, table?.id)) issues.add(path, `{${placeholder}} is a ${what} that can only come to true or false, and a roll needs a number.`);
     }
   }
   if (initiative?.kind !== 'field') return;

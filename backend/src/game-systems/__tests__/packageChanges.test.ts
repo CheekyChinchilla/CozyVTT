@@ -6,7 +6,7 @@
  */
 
 import { isDeepStrictEqual } from 'util';
-import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { bytesOf, exampleCopy, push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
@@ -798,5 +798,53 @@ describe('a part that takes more than it did', () => {
       }
     }));
     expect(report.creatures).not.toHaveProperty('widened');
+  });
+});
+
+describe('a column worked out for each row, which a sheet stores nothing for', () => {
+  /** The example with the Tools table's Edge column worked out from Grit. */
+  const workedEdge = (pkg: Json): void => put(pkg, 'sheet.sections.5.columns.2', { id: 'edge', label: 'Edge', type: 'computed', formula: 'floor(grit / 10)' });
+  const worked = packageWith(workedEdge);
+
+  it('a number column made one: named as a column the table no longer stores, so its cells leave the sheets', () => {
+    const report = packageChanges(before, worked);
+    expect(report.changed).toEqual([
+      { id: 'tools', type: 'table', label: 'Tools', section: null, changes: [{ kind: 'columnsRemoved', columns: [named('edge', 'Edge')] }] },
+    ]);
+    expect(report.widened).toEqual([]);
+    expect(changesStoredSheets(report)).toBe(true);
+    expect(altered(before, worked, filled)).toBe(true);
+  });
+
+  it('one made a number column: named as a column the table now stores, and no sheet stored is changed', () => {
+    const report = packageChanges(worked, before);
+    expect(report.changed).toEqual([]);
+    expect(report.widened).toEqual([
+      { id: 'tools', type: 'table', label: 'Tools', section: null, widenings: [{ kind: 'columnsAdded', columns: [named('edge', 'Edge')] }] },
+    ]);
+    expect(changesStoredSheets(report)).toBe(false);
+    const { tools: _tools, ...rest } = filled;
+    expect(altered(worked, before, { ...rest, tools: [{ id: 'row-a', tool: 'Sounding line', condition: 'sound' }] })).toBe(false);
+  });
+
+  it.each<[string, () => SystemPackage, (pkg: Json) => void]>([
+    ['one added to a table with fixed rows and to one with rows a player adds', () => before, (pkg) => {
+      push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + 5' });
+      push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
+    }],
+    ['one whose formula and label change', () => worked, (pkg) => {
+      put(pkg, 'sheet.sections.5.columns.2', { id: 'edge', label: 'Bite', type: 'computed', formula: 'floor(grit / 20) + 1' });
+    }],
+  ])('%s: nothing a sheet stores changes, and nothing is named', (_name, from, change) => {
+    const report = packageChanges(from(), packageWith(change));
+    expect(report).toEqual({ added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } });
+  });
+
+  it('a creature\'s number column made one: named among the creature\'s changes', () => {
+    const report = packageChanges(before, packageWith((pkg) => put(pkg, 'creatures.sections.1.columns.1', { id: 'value', label: 'Value', type: 'computed', formula: 'grit' })));
+    expect(report.creatures.changed).toEqual([
+      { id: 'knacks', type: 'table', label: 'Knacks', section: null, changes: [{ kind: 'columnsRemoved', columns: [named('value', 'Value')] }] },
+    ]);
+    expect(changesStoredCreatures(report)).toBe(true);
   });
 });

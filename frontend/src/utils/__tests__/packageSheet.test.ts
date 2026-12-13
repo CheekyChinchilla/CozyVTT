@@ -5,7 +5,7 @@ import {
   packageResourceStores, rollFilled,
 } from '../rules/packageSheet';
 import type { DicePlaceholderUse, PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
-import type { PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
+import type { PackageColumn, PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
 import { FORMULA_LIMITS } from '../formula';
 import { rollDice } from '../dice-parser';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
@@ -1174,6 +1174,224 @@ describe('buildPackageSheet', () => {
         path: ['sheet', 'sections', 1, 'fields', 0, 'formula'],
         reason: 'These formulas read each other in a circle: c0, c1, c2, c3, c4, c5 and 994 more.',
       }]);
+    });
+  });
+});
+
+describe('a column worked out', () => {
+  const rank: PackageColumn = { id: 'rank', label: 'Rank', type: 'number', min: 0, max: 10 };
+  const total: PackageColumn = { id: 'total', label: 'Total', type: 'computed', formula: 'rank + floor(grit / 10)' };
+  const worked = (id: string, formula: string): PackageColumn => ({ id, label: id, type: 'computed', formula });
+
+  /** Grit, and a table of skills with a rank and a total worked out from it and from Grit, which the row's roll adds and is held against. */
+  const skills = (rows: 'fixed' | 'free', more: PackageColumn[] = [], extra: Partial<SystemPackage> = {}, sections: PackageSection[] = []): SystemPackage => pkg([
+    group('stats', [number('grit', { min: 1, max: 99 })]),
+    {
+      id: 'skills', type: 'table', title: 'Skills', rows,
+      columns: [rows === 'fixed' ? { id: 'skill', label: 'Skill', type: 'label' } : { id: 'skill', label: 'Skill', type: 'text' }, rank, total, ...more],
+      ...(rows === 'fixed' ? { fixedRows: [{ id: 'climb', labels: { skill: 'Climb' } }, { id: 'swim', labels: { skill: 'Swim' } }] } : {}),
+      rowRoll: { dice: '1d20 + {total}', target: 'total' },
+    },
+    ...sections,
+  ], extra);
+
+  const fixedSheet = { grit: 47, skills: { climb: { rank: 3 }, swim: { rank: 5 } } };
+  const freeSheet = { grit: 47, skills: [{ id: 'climb', skill: 'Climb', rank: 3 }, { id: 'swim', skill: 'Swim', rank: 5 }] };
+  const COLUMN = 'sheet.sections.2.columns';
+
+  it('works a row\'s value out from its own columns and the sheet, in a table with fixed rows and in one with free rows', () => {
+    const fixed = built(skills('fixed')).over(fixedSheet);
+    const free = built(skills('free')).over(freeSheet);
+    expect([fixed.cell('skills', 'climb', 'total'), fixed.cell('skills', 'swim', 'total')]).toEqual([7, 9]);
+    expect([free.cell('skills', 'climb', 'total'), free.cell('skills', 'swim', 'total')]).toEqual([7, 9]);
+  });
+
+  it('is null where what it reads is not written', () => {
+    expect(built(skills('fixed')).over({ grit: 47, skills: { climb: {} } }).cell('skills', 'climb', 'total')).toBeNull();
+    expect(built(skills('free')).over({ grit: 47, skills: [{ id: 'climb' }] }).cell('skills', 'climb', 'total')).toBeNull();
+    expect(built(skills('fixed')).over({ skills: { climb: { rank: 3 } } }).cell('skills', 'climb', 'total')).toBeNull();
+    // A fixed row the sheet holds nothing for is not on the sheet, as for its roll's target.
+    expect(built(skills('fixed')).over({ grit: 47 }).cell('skills', 'climb', 'total')).toBeNull();
+  });
+
+  it('reads another worked-out column of its row, whether written before it or after it', () => {
+    const made = built(skills('free', [worked('half', 'double / 4'), worked('double', 'total * 2')]));
+    const values = made.over(freeSheet);
+    expect(values.cell('skills', 'climb', 'double')).toBe(14);
+    expect(values.cell('skills', 'climb', 'half')).toBe(3.5);
+    expect(values.cell('skills', 'swim', 'double')).toBe(18);
+  });
+
+  it('reads what a target reads: a computed field, a part of a resource, a cell of a table with fixed rows and a lookup', () => {
+    const made = built(pkg([
+      group('stats', [number('grit', { min: 1, max: 99 }), computed('grit_tens', 'floor(grit / 10)'), { id: 'strain', label: 'Strain', type: 'resource', max: 10 }]),
+      {
+        id: 'trades', type: 'table', title: 'Trades', rows: 'fixed',
+        columns: [{ id: 'trade', label: 'Trade', type: 'label' }, { id: 'value', label: 'Value', type: 'number' }],
+        fixedRows: [{ id: 'caulk', labels: { trade: 'Caulk' } }],
+      },
+      {
+        id: 'tools', type: 'table', title: 'Tools', rows: 'free',
+        columns: [rank, worked('sum', 'rank + grit_tens + strain.current + trades.caulk.value + lookup(steps, rank)')],
+      },
+    ], { lookups: { steps: [[0, 10, 100]] } }));
+    const data = { grit: 47, strain: { current: 2 }, trades: { caulk: { value: 30 } }, tools: [{ id: 'adze', rank: 3 }] };
+    // 3 + 4 + 2 + 30 + 100.
+    expect(made.over(data).cell('tools', 'adze', 'sum')).toBe(139);
+  });
+
+  it('comes to text where a lookup gives it, and says which of its columns can', () => {
+    const lookups = { grades: [[0, 5, 'Green'], [6, 20, 'Able']] as [number, number, string][] };
+    const made = built(skills('fixed', [worked('grade', 'lookup(grades, total)'), worked('flag', 'total > 5'), worked('again', 'if(rank > 0, grade, 0)')], { lookups }));
+    expect(made.over(fixedSheet).cell('skills', 'climb', 'grade')).toBe('Able');
+    expect(made.over(fixedSheet).cell('skills', 'climb', 'again')).toBe('Able');
+    expect(['grade', 'again', 'total', 'flag', 'rank', 'nothing'].map((column) => made.mayBeText(column, 'skills'))).toEqual([true, true, false, false, false, false]);
+    expect(['grade', 'again', 'total', 'flag', 'rank', 'nothing'].map((column) => made.mayBeNumber(column, 'skills'))).toEqual([false, true, true, false, true, true]);
+    // Outside its table a column's id names nothing of the sheet.
+    expect([made.mayBeText('grade'), made.mayBeNumber('flag'), made.mayBeText('grade', 'grit'), made.mayBeText('grade', 'constructor')]).toEqual([false, true, false, false]);
+  });
+
+  it('is null for a row that is not there, a column that is not worked out and a table that is no table', () => {
+    const fixed = built(skills('fixed')).over(fixedSheet);
+    const free = built(skills('free')).over(freeSheet);
+    for (const [table, row, column] of [
+      ['skills', 'dive', 'total'], ['skills', 'constructor', 'total'], ['skills', '__proto__', 'total'], ['skills', 'length', 'total'],
+      ['skills', 'climb', 'rank'], ['skills', 'climb', 'skill'], ['skills', 'climb', 'nothing'], ['skills', 'climb', 'constructor'], ['skills', 'climb', '__proto__'],
+      ['grit', 'climb', 'total'], ['stats', 'climb', 'total'], ['nothing', 'climb', 'total'], ['constructor', 'climb', 'total'], ['__proto__', 'climb', 'total'],
+    ]) {
+      expect([table, row, column, fixed.cell(table, row, column), free.cell(table, row, column)]).toEqual([table, row, column, null, null]);
+    }
+    // A row the sheet holds under an id the package does not list.
+    expect(built(skills('fixed')).over({ grit: 47, skills: { dive: { rank: 3 } } }).cell('skills', 'dive', 'total')).toBeNull();
+    for (const odd of [7, null, undefined, {}]) {
+      const hostile = odd as unknown as string;
+      expect([fixed.cell(hostile, 'climb', 'total'), fixed.cell('skills', hostile, 'total'), fixed.cell('skills', 'climb', hostile)]).toEqual([null, null, null]);
+    }
+  });
+
+  it('is what the row\'s placeholder stands for and what its target comes to', () => {
+    for (const [rows, data] of [['fixed', fixedSheet], ['free', freeSheet]] as const) {
+      const made = built(skills(rows));
+      expect(made.placeholder('total', data, { table: 'skills', row: 'climb' })).toBe(7);
+      expect(made.value('total', data, { table: 'skills', row: 'climb' })).toBe(7);
+      expect(made.rollTarget('skills', data, 'climb')).toBe(7);
+      expect(made.rollTarget('skills', data, 'swim')).toBe(9);
+      // Outside its row it names nothing.
+      expect([made.placeholder('total', data), made.value('total', data), made.value('skills.climb.total', data)]).toEqual([null, null, null]);
+    }
+  });
+
+  it('is null for a free row with no id of its own, and a row whose id an earlier row has reads as that earlier row', () => {
+    const made = built(skills('free'));
+    const data = { grit: 47, skills: [{ rank: 3 }, { id: 7, rank: 4 }, { id: 'a', rank: 1 }, { id: 'a', rank: 9 }] };
+    const values = made.over(data);
+    expect(['undefined', '7', '', 'null'].map((row) => values.cell('skills', row, 'total'))).toEqual([null, null, null, null]);
+    expect(values.cell('skills', 'a', 'total')).toBe(5);
+    expect([made.rollTarget('skills', data, 'a'), made.rollTarget('skills', data, '7')]).toEqual([5, null]);
+  });
+
+  it('reads nothing a sheet stores under its id, whatever it is', () => {
+    const made = built(skills('free'));
+    for (const stored of [99, 'x', true, null, { value: 1 }, [7]]) {
+      const data = { grit: 47, skills: [{ id: 'climb', rank: 3, total: stored }] };
+      expect([made.over(data).cell('skills', 'climb', 'total'), made.placeholder('total', data, { table: 'skills', row: 'climb' })]).toEqual([7, 7]);
+    }
+    expect(built(skills('fixed')).over({ grit: 47, skills: { climb: { total: 99 } } }).cell('skills', 'climb', 'total')).toBeNull();
+  });
+
+  it('is none of the sheet\'s own values: not in order, and not among what a sheet works out', () => {
+    const made = built(skills('fixed'));
+    expect(made.order).toEqual([]);
+    expect([...made.compute(fixedSheet).keys()]).toEqual([]);
+  });
+
+  it('works each cell out once for each sheet, so 1,000 rows of ten columns that each read the one before cost 10,000 formulas', () => {
+    const chain = Array.from({ length: 10 }, (_, at) => worked(`c${at}`, at === 0 ? 'rank + 1' : `c${at - 1} + 1`));
+    const made = built(pkg([{ id: 'rows', type: 'table', title: 'Rows', rows: 'free', columns: [rank, ...chain] }]));
+    const values = made.over({ rows: Array.from({ length: 1000 }, (_, row) => ({ id: `row-${row}`, rank: row % 11 })) });
+    let sum = 0;
+    let expected = 0;
+    const started = Date.now();
+    // Each cell asked twice, the last column of a row first, which works out each before it.
+    for (let round = 0; round < 2; round++) {
+      for (let row = 0; row < 1000; row++) {
+        for (let at = 9; at >= 0; at--) {
+          sum += Number(values.cell('rows', `row-${row}`, `c${at}`));
+          expected += (row % 11) + at + 1;
+        }
+      }
+    }
+    expect(Date.now() - started).toBeLessThan(timeBudget(250));
+    expect(sum).toBe(expected);
+    expect(values.cellsWorked()).toBe(10_000);
+    expect(made.over({ rows: [] }).cellsWorked()).toBe(0);
+  });
+
+  describe('refuses, with where and why', () => {
+    const gm = (reference: string) => `This reads "${reference}", which is for the GM only, from a part that is not.`;
+    const refused = (definition: SystemPackage, stored = false): [string, string][] => {
+      const result = buildPackageSheet(definition, { stored });
+      if (result.ok) throw new Error('accepted');
+      return result.issues.map((issue) => [issue.path.join('.'), issue.reason]);
+    };
+
+    it('a column that reads itself, and columns that read each other in a circle, as an installed package too', () => {
+      for (const stored of [false, true]) {
+        expect(refused(skills('free', [worked('loop', 'loop + 1')]), stored)).toEqual([[`${COLUMN}.3.formula`, 'This formula reads its own value.']]);
+        expect(refused(skills('free', [worked('a', 'b + rank'), worked('b', 'a + 1')]), stored))
+          .toEqual([[`${COLUMN}.3.formula`, 'These formulas read each other in a circle: a, b.']]);
+      }
+    });
+
+    it('a circle the row\'s target reads, at the columns and never at the roll', () => {
+      const definition = skills('free', [worked('a', 'b'), worked('b', 'a')]);
+      const table = definition.sheet.sections[2];
+      if (table.type !== 'table') throw new Error('no table');
+      table.rowRoll = { dice: '1d20 + {a}', target: 'a + b' };
+      expect(refused(definition)).toEqual([[`${COLUMN}.3.formula`, 'These formulas read each other in a circle: a, b.']]);
+    });
+
+    it('a column of a table that is not for the GM alone reading what is', () => {
+      const secret = group('hidden', [number('secret', { gmOnly: true })]);
+      expect(refused(skills('free', [worked('peek', 'secret + rank')], {}, [secret]))).toEqual([[`${COLUMN}.3.formula`, gm('secret')]]);
+      const definition = skills('free', [worked('peek', 'secret + rank')], {}, [secret]);
+      const table = definition.sheet.sections[2];
+      if (table.type !== 'table') throw new Error('no table');
+      table.gmOnly = true;
+      expect(buildPackageSheet(definition).ok).toBe(true);
+    });
+
+    it('a name that is nothing of the row or the sheet, and another table\'s worked-out column', () => {
+      const other: PackageSection = { id: 'kit', type: 'table', title: 'Kit', rows: 'free', columns: [worked('heft', '1')] };
+      expect(refused(skills('free', [worked('bad', 'heft + skill')], {}, [other]))).toEqual([
+        [`${COLUMN}.3.formula`, '"heft" names no part of the sheet.'],
+        [`${COLUMN}.3.formula`, '"skill" names no part of the sheet.'],
+      ]);
+    });
+
+    it('a cell of a worked-out column named from anywhere, its own table included, as a cell of a text column is', () => {
+      const cell = (reference: string) => `"${reference}" names no number or checkbox cell of a table with fixed rows.`;
+      const definition = skills('fixed', [worked('own', 'skills.swim.total')], {}, [group('more', [computed('outside', 'skills.climb.total + skills.climb.skill')])]);
+      expect(refused(definition)).toEqual([
+        [`${COLUMN}.3.formula`, cell('skills.swim.total')],
+        ['sheet.sections.3.fields.0.formula', cell('skills.climb.total')],
+        ['sheet.sections.3.fields.0.formula', cell('skills.climb.skill')],
+      ]);
+    });
+
+    it('a target of the row that can come to text, or only to true or false, through a column', () => {
+      const lookups = { grades: [[0, 20, 'Able']] as [number, number, string][] };
+      const definition = skills('free', [worked('grade', 'lookup(grades, total)'), worked('flag', 'total > 5')], { lookups });
+      const table = definition.sheet.sections[2];
+      if (table.type !== 'table') throw new Error('no table');
+      table.rowRoll = { dice: '1d20', target: 'grade' };
+      expect(refused(definition)).toEqual([['sheet.sections.2.rowRoll.target', 'This formula can come to text, and a target is a number.']]);
+      table.rowRoll = { dice: '1d20', target: 'flag' };
+      expect(refused(definition)).toEqual([['sheet.sections.2.rowRoll.target', 'This formula can only come to true or false, and a target is a number.']]);
+    });
+
+    it('a column named and, or or not', () => {
+      expect(refused(skills('free', [worked('and', 'rank')]))).toEqual([[`${COLUMN}.3.id`, 'A formula reads and, or and not as words of its own, so no section, field, column, fixed row or lookup can have one as its id.']]);
     });
   });
 });

@@ -96,7 +96,7 @@ it('refuses whatever the reader refuses in a file once it is parsed, but for a r
     expect({ name: refused.name, ok: read.ok }).toEqual({ name: refused.name, ok: stored });
   }
   expect(tried).toBeGreaterThan(50);
-  expect(later).toBe(13);
+  expect(later).toBe(15);
 });
 
 it('never throws, and refuses what is no package', () => {

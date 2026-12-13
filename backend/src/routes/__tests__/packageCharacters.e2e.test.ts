@@ -21,7 +21,8 @@ import { reloadInstalledSystem } from '../../services/loadedGameSystems';
 const ENABLED = 'pkg-chars-enabled';
 const DISABLED = 'pkg-chars-disabled';
 const MEMBER_NAMED = 'constructor';
-const SYSTEMS = [ENABLED, DISABLED, MEMBER_NAMED];
+const WORKED = 'pkg-chars-worked';
+const SYSTEMS = [ENABLED, DISABLED, MEMBER_NAMED, WORKED];
 const app = createTestApp();
 
 type Agent = ReturnType<typeof request.agent>;
@@ -178,6 +179,65 @@ describe('a package character, as its owner', () => {
     expect(judged.status).toBe(200);
     expect(judged.body.isValid).toBe(false);
     expect((judged.body.errors as { path: string }[]).map((issue) => issue.path).sort()).toEqual(['calling', 'grit']);
+  });
+});
+
+describe('a package character whose tables have columns worked out for each row', () => {
+  beforeAll(async () => {
+    await installPackage(WORKED, {
+      change: (pkg) => {
+        push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + floor(grit / 10)' });
+        push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
+      },
+    });
+  });
+
+  it('a blank character made from the starting sheet holds no key for one, and saving it unchanged stores the same sheet', async () => {
+    const blank = await player.agent.get(`/api/characters/templates/${WORKED}/blank`);
+    expect(blank.status).toBe(200);
+    const created = await player.agent.post('/api/characters').send({ name: 'Maren Tolk', gameSystem: WORKED, data: blank.body.data });
+    expect(created.status).toBe(201);
+    const id = created.body.character.id as string;
+    const data = (await stored(id)).data as Record<string, unknown>;
+    expect(data).toEqual({ ...blank.body.data, name: 'Maren Tolk', playerName: 'Maren\'s Player' });
+    expect(JSON.stringify(data)).not.toMatch(/"(total|reach)"/);
+    const saved = await player.agent.put(`/api/characters/${id}`).send({ data });
+    expect(saved.status).toBe(200);
+    expect((await stored(id)).data).toEqual(data);
+  });
+
+  it('stores nothing for one: a cell sent for it, of any kind, is dropped on create and on save, never refused, and every other cell kept', async () => {
+    const sent = {
+      trades: { caulk: { value: 30, practised: true, total: 99 }, rig: { total: 'high' } },
+      tools: [{ id: 't1', tool: 'Adze', edge: 2, reach: { deep: true } }, { id: 't2', reach: 5 }],
+    };
+    const kept = { trades: { caulk: { value: 30, practised: true }, rig: {} }, tools: [{ id: 't1', tool: 'Adze', edge: 2 }, { id: 't2' }] };
+    const created = await player.agent.post('/api/characters').send({ name: 'Maren Tolk', gameSystem: WORKED, data: sent });
+    expect(created.status).toBe(201);
+    const id = created.body.character.id as string;
+    expect((await stored(id)).data).toEqual({ name: 'Maren Tolk', playerName: 'Maren\'s Player', ...kept });
+
+    const saved = await player.agent.put(`/api/characters/${id}`).send({ data: { name: 'Maren Tolk', ...sent, trades: { swim: { value: 12, total: -4 } } } });
+    expect(saved.status).toBe(200);
+    // A save stores the sheet it sends: no player's name was sent.
+    expect((await stored(id)).data).toEqual({ name: 'Maren Tolk', trades: { swim: { value: 12 } }, tools: kept.tools });
+  });
+
+  it('is read and saved over a stored sheet of 1,000 rows sharing one id, each with a cell of the wrong kind under one', async () => {
+    const hostile = {
+      name: 'Odd Sheet',
+      grit: 40,
+      trades: { caulk: { value: 30, total: [1, 2] } },
+      tools: Array.from({ length: FLEXIBLE_MAX_ROWS }, () => ({ id: 'same', tool: 'Adze', edge: 3, reach: 'far' })),
+    };
+    const character = await prisma.character.create({ data: { userId: player.id, name: 'Odd Sheet', gameSystem: WORKED, data: hostile } });
+    const read = await player.agent.get(`/api/characters/${character.id}`);
+    expect(read.status).toBe(200);
+    const saved = await player.agent.put(`/api/characters/${character.id}`).send({ data: read.body.character.data });
+    expect(saved.status).toBe(200);
+    expect((await stored(character.id)).data).toEqual({
+      ...read.body.character.data, trades: { caulk: { value: 30 } }, tools: hostile.tools.map(({ reach: _reach, ...rest }) => rest),
+    });
   });
 });
 

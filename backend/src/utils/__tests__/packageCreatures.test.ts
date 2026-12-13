@@ -259,6 +259,14 @@ describe('creatureValuesWithPlace', () => {
     });
   });
 
+  // A save holding one was not drawn on another version: the values schema drops the cell with no word, and the save goes on.
+  it('keeps a cell sent for a worked-out column, as a computed field\'s value, and says nothing was taken out', () => {
+    const worked = pkg({ ...CREATURES, sections: [MAKINGS, { ...KNACKS, columns: [...KNACKS.columns, { id: 'power', label: 'Power', type: 'computed', formula: 'value + grit' }] }] });
+    const values = { grit: 60, knacks: [{ id: 'a', knack: 'Climb', value: 70, power: 999 }] };
+    expect(creatureValuesWithPlace(worked, values)).toEqual({ kept: values, dropped: false });
+    expect(creatureValuesAsText(worked, block(values))).toBe('Grit: 60\nKnacks: Knack Climb, Value 70');
+  });
+
   it('keeps nothing for a package without creatures', () => {
     expect(creatureValuesWithPlace(pkg(null), { grit: 60 })).toEqual({ kept: {}, dropped: true });
     expect(creatureValuesWithPlace(pkg(null), {})).toEqual({ kept: {}, dropped: false });
