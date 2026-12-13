@@ -20,6 +20,10 @@
  *   is tried again from the newer version, a few times at most.
  * - A part for the GM alone is set back only by the GM: the server keeps a
  *   player's save from writing one.
+ * - A save refused for any other reason is not tried again. Refused because
+ *   the game system was updated or turned off meanwhile, the page fetches
+ *   the game systems again (refetchGameSystemsAfterRefusal), so the next
+ *   roll reads the version the server holds.
  * - An empty box stays empty: it holds no number the roll read.
  *
  * The resets of one character run one after another, so two rolls made in
@@ -28,6 +32,8 @@
  */
 
 import { api } from '@/services/api';
+import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
+import { queryClient } from '@/lib/queryClient';
 import type { Character } from '@/types';
 import type { PackageSystemEntry } from '@/game-systems/entry';
 import type { PackageField, PackageSection, SystemPackage } from '@/utils/rules/packageDefinition';
@@ -114,7 +120,11 @@ async function resetNow(request: RollResets): Promise<ResetOutcome> {
         });
         return { kind: 'saved', character: saved, said: saying(moving) };
       } catch (error) {
-        if (!isStaleCharacterSave(error) || tries >= RESET_TRIES) throw error;
+        if (isStaleCharacterSave(error) && tries < RESET_TRIES) continue;
+        // Refused for its game system, updated or turned off meanwhile: the
+        // page fetches the systems again, as after any save refused on one.
+        if (!isStaleCharacterSave(error)) void refetchGameSystemsAfterRefusal(queryClient, error, entry.id);
+        throw error;
       }
     }
   } catch (error) {
