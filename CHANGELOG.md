@@ -32,6 +32,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **The roll pickers take keyboard focus when they open.** On a computer, a **Roll...** window now puts the focus on its first control and keeps **Tab** inside it; **Esc** closes it, and the focus goes back to where it was. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
 
+- **A roll the dice log cannot draw is shown as a short line, and the rest of the log and the page carry on.** A roll in the log with a part of an unexpected shape is drawn as far as it can be; one that cannot be drawn at all reads "This roll could not be shown."
+
 ## [1.8.2] - 2026-12-10
 
 ### Upgrading from 1.8.1
