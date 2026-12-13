@@ -228,10 +228,12 @@ describe('the package authors\' guide', () => {
       const read = readSystemPackage(withPools([{ id: 'pool', label: 'Pool', type: 'number', roll }]));
       return read.ok ? [] : read.issues.map((issue) => issue.reason);
     };
-    const example = (): { roll: { dice: string; zeroPool?: string } } => {
+    /** The section's printed field: JSON, with the roll a zeroPool beside its dice. */
+    type Example = { [key: string]: JsonValue; roll: { dice: string; zeroPool: string } };
+    const example = (): Example => {
       const printed = /```json\n([\s\S]*?)\n```/.exec(section(heading));
       if (!printed) throw new Error('the guide prints no zeroPool');
-      return JSON.parse(printed[1]) as { roll: { dice: string; zeroPool?: string } };
+      return JSON.parse(printed[1]) as Example;
     };
     /** The rows of the section's table whose heading row starts with `first`. */
     const rowsOf = (first: string): string[][] => {
@@ -248,8 +250,7 @@ describe('the package authors\' guide', () => {
     });
 
     it('prints a field the reader accepts', () => {
-      const field = example() as unknown as JsonValue;
-      expect(readSystemPackage(withPools([field]))).toMatchObject({ ok: true });
+      expect(readSystemPackage(withPools([example()]))).toMatchObject({ ok: true });
       expect(example().roll).toEqual({ dice: '{tinker}d6kh1', zeroPool: '2d6kl1' });
     });
 
