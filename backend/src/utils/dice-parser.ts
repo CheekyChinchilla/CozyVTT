@@ -160,8 +160,7 @@ function leadingDigits(text: string): string {
 
 /** Whether text starts with kh, kl or dl, in either case. */
 function startsWithKeep(text: string): boolean {
-  const two = text.slice(0, 2).toLowerCase();
-  return two === 'kh' || two === 'kl' || two === 'dl';
+  return /^(kh|kl|dl)/i.test(text);
 }
 
 /**
@@ -174,6 +173,19 @@ function wholeNumber(digits: string): number {
   while (start < digits.length - 1 && digits[start] === '0') start += 1;
   const significant = digits.slice(start);
   return significant.length > 9 ? PAST_EVERY_LIMIT : Number(significant);
+}
+
+/**
+ * Whether a token is a list of faces that ends in a plain face, as "6d6=2,4"
+ * does and "6d6=6x2" does not. A minus and a digit straight after it would
+ * read as a range of faces, which the list does not have.
+ */
+function endsInListedFace(token: string): boolean {
+  if (!namesDice(token)) return false;
+  const equals = token.indexOf('=');
+  if (equals <= 0 || isComparison(token[equals - 1])) return false;
+  const last = token.slice(Math.max(equals, token.lastIndexOf(',')) + 1);
+  return last !== '' && leadingDigits(last) === last;
 }
 
 /**
@@ -422,10 +434,18 @@ function tokenize(expression: string): string[] {
     currentToken = '';
   };
 
+  // A minus written straight after a list's last face: a digit straight
+  // after it would make "6d6=4-6", which reads as faces 4 to 6.
+  let minusAfterFace = false;
   for (const char of expression) {
+    if (minusAfterFace && char >= '0' && char <= '9') {
+      throw new DiceParserError('Faces after = are listed one by one, as in "6d6=4,5,6"');
+    }
+    minusAfterFace = false;
     if (/\s/.test(char)) {
       endToken();
     } else if (OPERATORS.includes(char)) {
+      minusAfterFace = char === '-' && endsInListedFace(currentToken);
       endToken();
       tokens.push(char);
     } else {

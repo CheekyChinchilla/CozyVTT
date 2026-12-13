@@ -195,6 +195,7 @@ describe('what the person typing is told', () => {
     ['6d6=6,6x2', 'A face after = is written once; x2 after it counts it twice'],
     ['6d6=6x3', 'Only x2 may follow a face, to count it twice'],
     [`d100=${Array.from({ length: 21 }, (_, index) => index + 1).join(',')}`, 'At most 20 faces may follow ='],
+    ['6d6=4-6', 'Faces after = are listed one by one, as in "6d6=4,5,6"'],
     ['6d6>=5 adv', '"adv" rolls one d20 twice, so the roll before it needs exactly one d20'],
     ['1d20 / 6d6>=5', 'It could divide by zero'],
   ])('passes on the roller\'s refusal of %j as it is', (expression, message) => {

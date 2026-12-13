@@ -592,6 +592,9 @@ export const REFUSED: RefusedCase[] = [
   changed('a number of dice from the sheet that could divide by zero', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d20 / {grit}d6'), [
     [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
+  changed('a list of faces written as a range', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '{grit}d10=8-10'), [
+    [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
+  ]),
   changed('a number of dice from the sheet past what the roller takes at 1', (pkg) => put(pkg, 'table.initiative.expression', '100d6 + {knack}d6'), [
     ['table.initiative.expression', NOT_ROLLED],
   ]),
