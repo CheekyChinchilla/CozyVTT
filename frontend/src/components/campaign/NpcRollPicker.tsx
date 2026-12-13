@@ -7,9 +7,11 @@
  * dividers cannot take the presses on it. On the compact layout it is a
  * full-height sheet (compact/BottomSheet.tsx) with rows a finger can press,
  * which closes itself: the popover's placing and closers are off there.
+ * On a computer it is a dialog named for the token, which takes the
+ * keyboard's focus as it opens and gives it back as it closes.
  */
 
-import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useState } from 'react';
 import { Dices, X, ChevronDown } from 'lucide-react';
 import type { Token } from '@/types';
 import type { RollOption, CharacterRolls } from '@/utils/characterRolls';
@@ -20,6 +22,7 @@ import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import CustomRollFooter from './CustomRollFooter';
 import FloatingLayer from '@/components/ui/FloatingLayer';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { flipOntoScreen } from '@/components/ui/menu';
 import { menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus';
 import { useCompactLayout } from '@/contexts/LayoutContext';
@@ -94,10 +97,6 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
 // Main
 // ---------------------------------------------------------------------------
 
-// TODO(ui): on a computer the picker does not take the keyboard's focus when it
-// opens, so a keyboard user has to find it by Tab from wherever the focus was.
-// It should move the focus to its first roll as it opens and give it back to
-// the control that opened it as it closes.
 export default function NpcRollPicker({
   token,
   gameSystem,
@@ -107,7 +106,13 @@ export default function NpcRollPicker({
   anchorY,
 }: NpcRollPickerProps) {
   const compact = useCompactLayout();
-  const pickerRef = useRef<HTMLDivElement>(null);
+  // On a computer it is a dialog to the focus trap, which puts the focus on
+  // its first control as it opens, keeps Tab inside it, closes it on Escape
+  // (used up there, so the map does not also put its tool away on the same
+  // press) and gives the focus back to the control that opened it. The
+  // compact layout's sheet has its own.
+  const pickerRef = useFocusTrap(!compact, onClose);
+  const titleId = useId();
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
 
   const [mode, setMode] = useState<RollMode>('normal');
@@ -136,12 +141,14 @@ export default function NpcRollPicker({
   const sections = creatureRollSections(reading, rolls);
   const hasAnyRolls = sections.length > 0;
 
-  // Position picker, flipping if needed
-  useEffect(() => {
+  // Position picker, flipping if needed. Before it is painted, so it is
+  // shown by the frame the focus trap focuses it in: a hidden control
+  // cannot take the focus.
+  useLayoutEffect(() => {
     if (compact || !pickerRef.current) return;
     const rect = pickerRef.current.getBoundingClientRect();
     setPos(flipOntoScreen({ x: anchorX, y: anchorY }, rect, { width: window.innerWidth, height: window.innerHeight }));
-  }, [anchorX, anchorY, hasAnyRolls, compact]);
+  }, [anchorX, anchorY, hasAnyRolls, compact, pickerRef]);
 
   // A menu on the screen while it is open, so the tap on the map that
   // closes it is not the first of a double tap to ping. Its opening closes
@@ -162,20 +169,7 @@ export default function NpcRollPicker({
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
-  }, [onClose, compact]);
-
-  // Close on Escape, which is used up: the map hears keys after this and
-  // would otherwise also put its tool away on the same press.
-  useEffect(() => {
-    if (compact) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      onClose();
-    };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [onClose, compact]);
+  }, [pickerRef, onClose, compact]);
 
   const handleRollOption = (opt: RollOption) => {
     const { expression, purpose } = opt.supportsAdvantage
@@ -271,6 +265,9 @@ export default function NpcRollPicker({
     <FloatingLayer>
       <div
         ref={pickerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         className="fixed z-60 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl overflow-hidden flex flex-col"
         style={{
           left:       pos ? pos.x : anchorX,
@@ -285,7 +282,7 @@ export default function NpcRollPicker({
         <div className="shrink-0 flex items-center justify-between px-3 py-2 bg-moss-green/10 border-b border-moss-green/20">
           <div className="flex items-center gap-2">
             <Dices className="w-4 h-4 text-brand-ink" />
-            <span className="text-sm font-semibold text-stone-gray truncate">
+            <span id={titleId} className="text-sm font-semibold text-stone-gray truncate">
               Roll for {token.name}
             </span>
           </div>

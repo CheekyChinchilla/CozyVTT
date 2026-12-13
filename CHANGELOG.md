@@ -30,6 +30,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **A roll of no dice, such as `0d6`, says "no dice" in the dice log.** See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
 
+- **The roll pickers take keyboard focus when they open.** On a computer, a **Roll...** window now puts the focus on its first control and keeps **Tab** inside it; **Esc** closes it, and the focus goes back to where it was. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
+
 ## [1.8.2] - 2026-12-10
 
 ### Upgrading from 1.8.1
