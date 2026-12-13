@@ -96,6 +96,18 @@ describe('applyRollMode', () => {
     expect(applyRollMode('2d20kh1+5', 'Stealth Check', 'disadvantage', 'FIFTH_EDITION'))
       .toEqual({ expression: '2d20kh1+5', purpose: 'Stealth Check' });
   });
+
+  // A count is a number of dice that showed a face; a d20 rolled twice
+  // beside it would change a roll nobody asked to change.
+  it('leaves alone, unlabelled, a roll that counts successes, even one that starts with one d20', () => {
+    const fortune = { normal: 'Normal', advantage: 'Fortune', disadvantage: 'Misfortune' };
+    for (const mode of ['advantage', 'disadvantage'] as const) {
+      for (const expression of ['1d20 + 6d6>=5', '1d20+6d6<=2', '1D20 - 10d6=2,4,6x2', '1d20>=15']) {
+        expect(applyRollMode(expression, 'Mend', mode, 'FIFTH_EDITION')).toEqual({ expression, purpose: 'Mend' });
+        expect(applyRollModeWith(expression, 'Mend', mode, fortune)).toEqual({ expression, purpose: 'Mend' });
+      }
+    }
+  });
 });
 
 /**

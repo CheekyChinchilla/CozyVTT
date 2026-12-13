@@ -12,7 +12,7 @@ import { PACKAGE_INITIATIVE_MAX, packageEntry } from '../packageEntry';
 import { buildCreatureValuesSchema, buildSheetSchema } from '../packageSchema';
 import { creatureSheetDefinition } from '../../utils/rules/packageCreatures';
 import { NO_SYSTEM, builtInEntries, systemEntry, type PackageSystemEntry, type SystemEntry } from '../registry';
-import { parseDiceExpression } from '../../utils/dice-parser';
+import { parseDiceExpression, rollDice } from '../../utils/dice-parser';
 import { extractCharacterHp } from '../../utils/characterHp';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
@@ -214,6 +214,28 @@ describe('the registry entry of a package', () => {
       expect(pool.rules.characterInitiative({ knack: 100 })).toEqual({ kind: 'roll', expression: '100d6', label: '100d6' });
       expect(pool.rules.characterInitiative({ knack: 101 })).toBeNull();
       expect(pool.rules.characterInitiative({})).toBeNull();
+    });
+
+    // An initiative that counts successes is rolled like any other, and its
+    // count is the initiative; a die size from the sheet is refused at the
+    // package's reading, since its placeholder touches the count.
+    it('by roll: a count of successes, its number of dice from the sheet, rolled as the count', () => {
+      const pool = entryOf((pkg) => {
+        put(pkg, 'sheet.sections.1.fields.1', { id: 'knack', label: 'Knack', type: 'number' });
+        put(pkg, 'presets.1.data', {});
+        put(pkg, 'table.initiative.expression', '{knack}d6>=5 + 1');
+      });
+      const initiative = pool.rules.characterInitiative({ knack: 4 });
+      expect(initiative).toEqual({ kind: 'roll', expression: '4d6>=5 + 1', label: '4d6>=5 + 1' });
+      expect(pool.rules.characterInitiative({ knack: 0 })).toEqual({ kind: 'roll', expression: '0d6>=5 + 1', label: '0d6>=5 + 1' });
+      expect(pool.rules.characterInitiative({ knack: 101 })).toBeNull();
+      const random = jest.spyOn(Math, 'random');
+      try {
+        for (const face of [6, 2, 5, 1]) random.mockReturnValueOnce((face - 0.5) / 6);
+        expect(initiative?.kind === 'roll' ? rollDice(initiative.expression).total : null).toBe(3);
+      } finally {
+        random.mockRestore();
+      }
     });
 
     it('by roll: a die size from the sheet, and nothing applies where it is below 1 or past the largest die', () => {

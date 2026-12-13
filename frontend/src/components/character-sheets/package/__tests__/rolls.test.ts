@@ -300,6 +300,26 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
     ]);
   });
 
+  it('say a roll that counts successes takes no roll mode, its dice fixed or from the sheet, its zeroPool included', () => {
+    hold(changed((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      const makings = definition.sheet.sections.find((each) => each.id === 'makings');
+      if (makings?.type === 'group') {
+        makings.fields.push({ id: 'rating', label: 'Rating', type: 'number', min: 0, max: 10, roll: { dice: '{rating}d6>=5', zeroPool: '1d6>=6' } });
+        makings.fields.push({ id: 'aim', label: 'Aim', type: 'number', roll: { dice: '1d20 + 6d6=2,4,6x2' } });
+      }
+    }));
+    const rolls = poolRolls({ ...sheet, rating: 3, aim: 1 });
+    expect([rolls.field('rating')?.expression, rolls.field('rating')?.rollMode]).toEqual(['3d6>=5', false]);
+    expect([rolls.field('aim')?.expression, rolls.field('aim')?.rollMode]).toEqual(['1d20 + 6d6=2,4,6x2', false]);
+    const empty = poolRolls({ ...sheet, rating: 0, aim: 1 });
+    expect([empty.field('rating')?.expression, empty.field('rating')?.rollMode]).toEqual(['1d6>=6', false]);
+    const listed = rollsOf({ ...sheet, rating: 3, aim: 1 }).groups?.flatMap((group) => group.rolls) ?? [];
+    expect(listed.filter((roll) => /^(Rating|Aim) /.test(roll.label)).map((roll) => [roll.label, roll.supportsAdvantage])).toEqual([
+      ['Rating (3d6>=5)', false], ['Aim (1d20 + 6d6=2,4,6x2)', false],
+    ]);
+  });
+
   it('are none while the definition is not held, nor for a sheet that is no object', () => {
     holdListedSystems([exampleRow()]);
     expect(rollsOf(sheet)).toEqual({ abilities: [], skills: [], savingThrows: [], combat: [], hitDice: [] });

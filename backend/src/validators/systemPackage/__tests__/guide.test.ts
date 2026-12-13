@@ -5,7 +5,7 @@ import {
   PACKAGE_CREATURE_LISTS, PACKAGE_DICE_CHECKS, PACKAGE_PIECES, PACKAGE_RESERVED_IDS, PACKAGE_RESERVED_PACKAGE_IDS, PACKAGE_RESOURCE_PARTS, PACKAGE_SHAPES, PACKAGE_TINTS,
   SystemPackageSchema,
 } from '../schema';
-import { parseDiceExpression, rollDice } from '../../../utils/dice-parser';
+import { countsSuccesses, parseDiceExpression, rollDice } from '../../../utils/dice-parser';
 import * as limits from '../../game-systems/sheetLimits';
 import { JSON_DEPTH_MAX } from '../../../utils/jsonDepth';
 import { TOKEN_LIMITS } from '../../tokenLimits';
@@ -345,6 +345,120 @@ describe('the package authors\' guide', () => {
       const rolled = rollFilled({ dice: '{rating}d6kh1' }, () => 0);
       expect(rolled).toBe('0d6kh1');
       expect(rollDice(rolled ?? '').total).toBe(0);
+    });
+  });
+
+  describe('on counting successes', () => {
+    const heading = '### Counting successes';
+    const PLACED = 'A placeholder stands for a whole number: it has an operator or nothing on each side, or stands beside the d of a dice term.';
+    const NOT_ROLLED = 'The dice roller does not take this roll with each number of dice at 0 or at 1, each die size at 1 and every other placeholder at 0.';
+
+    /** The guide's first package with a group of the numbers the section's examples read, and `fields` after them. */
+    const withCounts = (fields: JsonValue[]): Buffer => {
+      const printed = /```json\n([\s\S]*?)\n```/.exec(section('## A first look'));
+      if (!printed) throw new Error('the guide prints no first package');
+      const pkg = JSON.parse(printed[1]) as { sheet: { sections: JsonValue[] } };
+      const numbers = ['grit', 'face', 'twice', 'die'].map((id) => ({ id, label: id, type: 'number', min: 0, max: 10 }));
+      pkg.sheet.sections.push({ id: 'counts', type: 'group', title: 'Counts', fields: [...numbers, ...fields] });
+      return Buffer.from(JSON.stringify(pkg), 'utf8');
+    };
+    const hammer = (roll: JsonValue): JsonValue => ({ id: 'hammer', label: 'Hammer', type: 'number', min: 0, max: 10, roll });
+    const reasonsFor = (roll: JsonValue) => {
+      const read = readSystemPackage(withCounts([hammer(roll)]));
+      return read.ok ? [] : read.issues.map((issue) => issue.reason);
+    };
+    /** The rows of the section's table whose heading row starts with `first`. */
+    const rowsOf = (first: string): string[][] => {
+      const text = section(heading);
+      const start = text.indexOf(`| ${first} |`);
+      if (start === -1) throw new Error(`the guide has no table headed ${first}`);
+      return text.slice(start).split('\n\n')[0].split('\n').slice(2).map((line) => line.slice(2, -2).split(' | '));
+    };
+    /** How many successes `dice` counts on one die showing each face from 1 to 6. */
+    const countsOnEachFace = (dice: string): number[] => [1, 2, 3, 4, 5, 6].map((face) => {
+      const random = jest.spyOn(Math, 'random').mockReturnValueOnce((face - 0.5) / 6);
+      try {
+        return rollDice(dice.replace(/^\d+d6/, '1d6')).total;
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+    it('marks the form with the version that reads it, and quotes what an older server says', () => {
+      expect(section(heading)).toMatch(/^\n\*\(CozyVTT 1\.9\.0 and later\)\*/);
+      expect(section(heading)).toContain('with this reason: "The dice roller does not take this roll, with 0 in place of each placeholder."');
+      expect(section('## Rolls')).toContain('with this reason: "A placeholder stands for a whole number, with an operator or nothing on each side."');
+    });
+
+    it('counts what its first table says, each written roll taken in a package', () => {
+      const table = rowsOf('Written');
+      expect(table.map((cells) => cells[0])).toEqual(['`6d6>=5`', '`6d6<=2`', '`6d6=6`', '`10d6=2,4,6x2`']);
+      expect(table.map((cells) => countsOnEachFace(cells[0].slice(1, -1)))).toEqual([
+        [0, 0, 0, 0, 1, 1], [1, 1, 0, 0, 0, 0], [0, 0, 0, 0, 0, 1], [0, 1, 0, 1, 0, 2],
+      ]);
+      for (const [written] of table) expect([written, reasonsFor({ dice: written.slice(1, -1) })]).toEqual([written, []]);
+    });
+
+    it('holds what it says of the number and the faces', () => {
+      const text = section(heading);
+      expect(text).toContain('The number after `>=` or `<=` is a whole number from 1 to the size of the die.');
+      expect(text).toContain('each is a whole number from 1 to the size of the die and is written once, and there are at most 20');
+      expect(text).toContain('`x2` after a face counts it twice; no other number may follow the `x`.');
+      expect(text).toContain('`>` and `<` on their own are not taken: write `>=6` for "more than 5".');
+      for (const dice of ['6d6>=0', '6d6>=7', '6d6=7', '6d6=6,6', '6d6=6x3', '6d6>5', `d100=${Array.from({ length: 21 }, (_, i) => i + 1).join(',')}`]) {
+        expect(() => parseDiceExpression(dice)).toThrow();
+      }
+      expect(parseDiceExpression(`d100=${Array.from({ length: 20 }, (_, i) => i + 1).join(',')}`)).toBe(true);
+      expect(parseDiceExpression('6d6>=6')).toBe(true);
+    });
+
+    it('prints a field the reader accepts, and rolls what its second table says', () => {
+      const printed = /```json\n([\s\S]*?)\n```/.exec(section(heading));
+      if (!printed) throw new Error('the guide prints no count');
+      const field = JSON.parse(printed[1]) as { roll: { dice: string } };
+      expect(field.roll).toEqual({ dice: '{hammer}d6>=5', label: 'Mend' });
+      expect(readSystemPackage(withCounts([field as unknown as JsonValue]))).toMatchObject({ ok: true });
+      const table = rowsOf('`hammer` on the sheet');
+      expect(table.map((cells) => [cells[0], /^`([^`]+)`/.exec(cells[1])?.[1]])).toEqual([['4', '4d6>=5'], ['0', '0d6>=5']]);
+      for (const [value, rolled] of table) expect(rollFilled(field.roll, () => Number(value))).toBe(/^`([^`]+)`/.exec(rolled)?.[1]);
+      expect(rollDice('0d6>=5').total).toBe(0);
+    });
+
+    it('takes a count beside a number, listed faces from the sheet\'s pool, and a zeroPool, as it says', () => {
+      const text = section(heading);
+      expect(text).toContain('so `{hammer}d6>=5 + 1` adds a success that was not rolled, and `{hammer}d6=4,5,6x2` counts a 4 or a 5 once and a 6 twice');
+      expect(reasonsFor({ dice: '{hammer}d6>=5 + 1' })).toEqual([]);
+      expect(reasonsFor({ dice: '{hammer}d6=4,5,6x2' })).toEqual([]);
+      expect(countsOnEachFace('1d6=4,5,6x2')).toEqual([0, 0, 0, 1, 1, 2]);
+      const pooled = /`(\{ "dice": "\{hammer\}d6>=5", "zeroPool": "1d6>=6" \})` rolls one die, and counts it only on a 6, when Hammer is 0\./.exec(text);
+      if (!pooled) throw new Error('the guide gives no zeroPool beside a count');
+      const roll = JSON.parse(pooled[1]) as { dice: string; zeroPool: string };
+      expect(reasonsFor(roll)).toEqual([]);
+      expect(rollFilled(roll, () => 0)).toBe('1d6>=6');
+      expect(countsOnEachFace('1d6>=6')).toEqual([0, 0, 0, 0, 0, 1]);
+    });
+
+    it('refuses what its third table says, with the reasons it gives', () => {
+      const table = rowsOf('Refused');
+      const examples = table.map((cells) => [...cells[1].matchAll(/`([^`]+)`/g)].map((match) => match[1]));
+      expect(examples).toEqual([
+        ['{hammer}d6>={grit}', '{hammer}d6=2,{face}', '{hammer}d6=6x{twice}'], ['{hammer}d{die}>=5'], ['{hammer}d6kh3>=5'], ['1d20 / {hammer}d6>=5'],
+      ]);
+      const reasonOf = [PLACED, PLACED, NOT_ROLLED, NOT_ROLLED];
+      examples.forEach((dice, row) => {
+        for (const each of dice) expect([each, reasonsFor({ dice: each })]).toEqual([each, [reasonOf[row]]]);
+      });
+      for (const cells of table) {
+        const instead = /`([^`]+)`/.exec(cells[2]);
+        if (instead) expect([instead[1], reasonsFor({ dice: instead[1] })]).toEqual([instead[1], []]);
+      }
+      expect(section(heading)).toContain(`The first two are refused with the reason "${PLACED}"; the last two with "${NOT_ROLLED}"`);
+    });
+
+    it('says a count takes no roll mode, and the roll it names counts', () => {
+      expect(section(heading)).toContain('A roll that counts is rolled as written whatever the **Roll mode**, even where it has a d20 beside the count, as `1d20 + {hammer}d6>=5` does.');
+      expect(countsSuccesses('1d20 + {hammer}d6>=5')).toBe(true);
+      expect(reasonsFor({ dice: '1d20 + {hammer}d6>=5' })).toEqual([]);
     });
   });
 

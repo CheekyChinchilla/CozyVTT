@@ -46,8 +46,9 @@ function rollModesAtTheTable(gameSystem: string | null): Record<RollMode, string
  * the d20 twice and keep the higher or the lower, so a leading `1d20`
  * becomes `2d20kh1` or `2d20kl1` and the purpose names the mode, which is
  * how the dice log says so. Normal, a system with no such rule (a Horror
- * d100 roll is always one d100), and a roll that does not begin with one
- * d20 (a package's d100 roll among them) come back as they were. The caller
+ * d100 roll is always one d100), a roll that does not begin with one d20
+ * (a package's d100 roll among them) and a roll that counts successes
+ * come back as they were. The caller
  * decides what is a test: a damage roll or a hit die is never passed here.
  */
 export function applyRollMode(

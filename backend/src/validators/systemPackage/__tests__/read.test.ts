@@ -393,6 +393,34 @@ describe('readSystemPackage', () => {
     accepts('creatures.sections.1.rowRoll', { dice: '{value}d10', zeroPool: '2d10kl1 + {value}' });
   });
 
+  it('accepts a count of successes wherever a roll is, its number of dice from the sheet or written, with a zeroPool beside it', () => {
+    const accepts = (dotted: string, roll: JsonValue) => {
+      const pkg = exampleCopy();
+      put(pkg, dotted, roll);
+      const read = readSystemPackage(bytesOf(pkg));
+      expect([dotted, roll, read.ok ? [] : read.issues]).toEqual([dotted, roll, []]);
+    };
+    const field = 'sheet.sections.1.fields.5.roll';
+    const rolls: { [key: string]: JsonValue }[] = [
+      { dice: '{grit}d6>=5' }, { dice: '{grit}d6<=2' }, { dice: '{grit}d6=2,4,6x2' }, { dice: '{grit}D6=6X2' }, { dice: '{grit}d%>=96' },
+      { dice: '6d6>=5' }, { dice: '10d6=2,4,6x2' }, { dice: '1d20 + {grit}d6>=5' }, { dice: '{grit}d6>=5 + {haul}' }, { dice: '{grit}d6>=5 + {knack}d6<=2' },
+      { dice: '{grit}d6>=5', zeroPool: '1d6>=6' }, { dice: '{grit}d6=2,4,6x2', zeroPool: '2d6=6' }, { dice: '{grit}d6>=5', zeroPool: '0' },
+      { dice: '{grit}d6kh1', zeroPool: '1d6>=6' }, { dice: '{grit}d6>=5', zeroPool: '2d6kl1' }, { dice: '{grit}d6>=5', target: 'grit', label: 'Mend' },
+    ];
+    for (const roll of rolls) accepts(field, roll);
+    accepts('sheet.sections.5.rowRoll', { dice: '{edge}d6>=5', zeroPool: '1d6>=6' });
+    accepts('table.initiative.expression', '{knack}d6>=5');
+    accepts('creatures.sections.0.fields.0.roll', { dice: '{grit}d6=6x2', zeroPool: '1d6=6' });
+    accepts('creatures.sections.1.rowRoll', { dice: '{value}d10>=8' });
+  });
+
+  it('keeps a count of successes as the file wrote it', () => {
+    const pkg = exampleCopy();
+    put(pkg, 'sheet.sections.1.fields.5.roll', { dice: '{grit}D6=2,4,6X2', zeroPool: '1d6>=6' });
+    const makings = accepted(bytesOf(pkg)).definition.sheet.sections[1];
+    expect(makings.type === 'group' ? makings.fields[5] : null).toMatchObject({ roll: { dice: '{grit}D6=2,4,6X2', zeroPool: '1d6>=6' } });
+  });
+
   it('accepts a zeroPool of a roll for the GM that reads what is the GM\'s', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);

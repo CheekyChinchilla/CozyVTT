@@ -138,6 +138,23 @@ describe("a package creature's roll modes", () => {
     expect(onRoll).toHaveBeenLastCalledWith('1d20 + 3', 'Nerve', 'Dock Crab');
   });
 
+  // Knack 45 is 4 in tens.
+  it.each([
+    ['{knack_tens}d6>=5', 'Nerve (4d6>=5)', '4d6>=5'],
+    ['1d20 + 6d6=2,4,6x2', 'Nerve (1d20 + 6d6=2,4,6x2)', '1d20 + 6d6=2,4,6x2'],
+  ])('leave a roll of %s, which counts successes, as it is in any mode', (dice, button, expression) => {
+    hold((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      const nerve = definition.creatures?.sections[0];
+      if (nerve?.type === 'group' && nerve.fields[2].type === 'number') nerve.fields[2].roll = { dice };
+    });
+    const onRoll = openPicker(creature({ ...FILLED, knack: 45 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    expect(onRoll).toHaveBeenLastCalledWith(expression, 'Nerve', 'Dock Crab');
+  });
+
   it('list a pool\'s zeroPool where the stat block leaves it no dice, and roll it under the roll\'s own name', () => {
     hold((definition) => {
       definition.dice = { ...definition.dice, advantage: true };

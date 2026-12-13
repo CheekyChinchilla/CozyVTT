@@ -304,6 +304,13 @@ Type directly into the expression input and press **Enter** or **Roll**. The opt
 | `4d6dl1` | Four d6s, drop the lowest one |
 | `adv` or `dis` | Two d20s, keep the higher (advantage) or the lower (disadvantage); the same as `2d20kh1` and `2d20kl1` |
 | `d20+5 adv` | `adv` or `dis` after a roll with one d20 rolls that d20 twice: here two d20s, the higher kept, plus 5. The roll before the word needs exactly one d20 |
+| `6d6>=5` | Six d6s; the total is how many show 5 or more |
+| `6d6<=2` | Six d6s; the total is how many show 2 or less |
+| `6d6>=5 + 1` | How many of six d6s show 5 or more, plus 1 |
+| `6d6=6` | Six d6s; the total is how many show 6 |
+| `10d6=2,4,6x2` | Ten d6s; each die showing 2 or 4 counts one, and each 6 counts two |
+
+**Counting successes.** The count goes straight after the dice, with no spaces: `>=` and a number, `<=` and a number, or `=` and the faces that count, with commas between them. The number, and each face, is from 1 to the size of the die; a face is written once, `x2` after it counts it twice, and up to 20 faces may follow `=`. `>` and `<` on their own are not taken: write `6d6>=6` for "more than 5". One term cannot both count and keep or drop dice, so `4d6kh3>=5` is refused; `adv` and `dis` cannot follow a roll that counts; and nothing can be divided by a count, since it could be 0.
 
 One roll can hold up to 100 dice in all, dice of up to 1,000 sides, and numbers up to 9,999, and the expression can be 200 characters long. Its total must stay within about 2.1 billion either way, however the dice land, and it can never divide by something that could be zero, so `1d20/0` and `9999*9999*9999` are refused. Spaces are fine around `+`, `-`, `*` and `/`, but two terms need an operator between them: `1d20 5` is refused, where `1d20+5` is meant. Anything over those limits is refused with a message saying which, and a roll made while the session is paused follows exactly the same rules.
 
@@ -804,6 +811,7 @@ The **Appearance** section of your profile lets you pick the color theme and fon
 | d20 with +5 bonus | `1d20+5` |
 | 4d6 drop lowest (ability scores) | `4d6kh3` |
 | Percentile | `d100` |
+| Count the dice showing 5 or more | `6d6>=5` |
 | Advantage (5E) | `2d20kh1` (the **Adv** button) |
 | Disadvantage (5E) | `2d20kl1` (the **Dis** button) |
 

@@ -74,7 +74,7 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 - **Game system packages** — an administrator adds a game system from a package file: its sheet, rolls, hit points, initiative, conditions and creatures, with no code. CozyVTT ships none; [the authors' guide](docs/GAME_SYSTEM_PACKAGES.md) describes the file
 
 ### Dice System
-- **Full dice notation** — `1d20+5`, `2d6`, `4d6kh3` (keep highest), `d%` (a d100), and advantage or disadvantage written after a roll (`d20+5 adv`, `d20 dis`)
+- **Full dice notation** — `1d20+5`, `2d6`, `4d6kh3` (keep highest), `d%` (a d100), advantage or disadvantage written after a roll (`d20+5 adv`, `d20 dis`), and dice counted as successes (`6d6>=5`, `10d6=2,4,6x2`)
 - **Real-time results** — rolls appear in the Dice panel for the whole table
 - **Secret rolls** — hidden from the other players; your GM can still see them, and they stay in your own list marked as secret
 - **Dice history** — a running log of the session's rolls that survives a refresh, filtered per person by the server

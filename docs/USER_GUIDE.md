@@ -878,6 +878,8 @@ saved rolls. To clear a saved roll's character or purpose, edit it under
 - `2d6-1` — Roll 2d6 and subtract 1
 - `4d6dl1`: Roll four d6s and drop the lowest one
 - `1d20*2`, `4d6/2`: multiply or divide; multiplication and division come first, and a fractional total is rounded down
+- `6d6>=5`, `6d6<=2`: roll six d6s and count those showing 5 or more, or 2 or less
+- `10d6=2,4,6x2`: roll ten d6s and count those showing 2, 4 or 6, each 6 counting twice
 
 One roll can hold up to 100 dice in all (the [Player Guide](PLAYER_GUIDE.md#the-dice-roller) lists the other limits).
 

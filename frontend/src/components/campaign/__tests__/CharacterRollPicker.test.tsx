@@ -271,6 +271,25 @@ describe('the rolls of a character of an installed game system', () => {
     expect(onRoll).toHaveBeenLastCalledWith('1d20 + 3', 'Pool', 'Tamsin');
   });
 
+  it('rolls a roll that counts successes as written in a mode, a d20 beside the count included', () => {
+    const definition = examplePackage();
+    definition.dice = { ...definition.dice, advantage: true };
+    const makings = definition.sheet.sections.find((each) => each.id === 'makings');
+    if (makings?.type === 'group') {
+      makings.fields.push({ id: 'hammer', label: 'Hammer', type: 'number', min: 0, max: 10, roll: { dice: '{hammer}d6>=5', label: 'Mend' } });
+      makings.fields.push({ id: 'aim', label: 'Aim', type: 'number', roll: { dice: '1d20 + 6d6=2,4,6x2' } });
+    }
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
+    const onRoll = openFor({ ...tamsin, data: { ...(tamsin.data as object), hammer: 4, aim: 1 } as unknown as CharacterData });
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mend (4d6>=5)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('4d6>=5', 'Mend', 'Tamsin');
+    fireEvent.click(screen.getByRole('button', { name: 'Aim (1d20 + 6d6=2,4,6x2)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d20 + 6d6=2,4,6x2', 'Aim', 'Tamsin');
+  });
+
   it('lists a pool\'s zeroPool where the sheet leaves it no dice, and rolls it under the roll\'s own name', () => {
     const definition = examplePackage();
     definition.dice = { ...definition.dice, advantage: true };

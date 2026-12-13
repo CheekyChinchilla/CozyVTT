@@ -5053,6 +5053,13 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 200
+                  description: >
+                    Dice notation as the dice roller reads it: `2d6+3`,
+                    `4d6kh3`, `d20+5 adv`, and a count of successes, such as
+                    `6d6>=5`, `6d6<=2` or `10d6=2,4,6x2`. A refusal answers 400
+                    with the roller's reason, such as "The number after >= or
+                    <= is from 1 to the size of the die".
+                  example: 6d6>=5
                 characterName:
                   type: string
                   nullable: true
@@ -5164,6 +5171,9 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 200
+                  description: >
+                    Read as for saving a macro, a count of successes such as
+                    `10d6=2,4,6x2` included.
                 characterName:
                   type: string
                   nullable: true
@@ -15248,7 +15258,25 @@ paths:
                         expression: { type: string, example: 2d6+3 }
                         result: { type: integer }
                         breakdown:
-                          description: The roll's stored breakdown, as written when it was rolled.
+                          description: >
+                            The roll's stored breakdown, as written when it was
+                            rolled: `expression`, `total`, `formula` and `rolls`,
+                            one entry for each dice term or number in the order
+                            written. A dice term's entry has `type` `dice`,
+                            `notation`, `count`, `sides`, `results` (every die in
+                            the order rolled), `kept` and `total`, with
+                            `modifier` and `modifierCount` for a keep or drop
+                            (`4d6kh3`). A term that counts successes (`6d6>=5`,
+                            `6d6<=2`, `10d6=2,4,6x2`) has `compare` (`>=`, `<=`
+                            or `=`), `threshold` for `>=` and `<=`, and `faces`
+                            for `=`, a list of `{ face, counts }` in the order
+                            written, `counts` being 1, or 2 for a face written
+                            with `x2`. Its `kept` is each die that counted, once
+                            each, in the order rolled, and its `total` the count,
+                            a face with `x2` counting two; it has no `modifier`.
+                            A number's entry has `type` `modifier` and `value`.
+                            A row written by an older version may lack any of
+                            these.
                         purpose: { type: string, nullable: true }
                         secret: { type: boolean }
                         timestamp: { type: string, format: date-time }

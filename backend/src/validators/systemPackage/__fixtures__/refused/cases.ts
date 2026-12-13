@@ -621,6 +621,23 @@ export const REFUSED: RefusedCase[] = [
   ].map((dice) => changed(`placeholder beside a comparison or a percent sign: ${dice}`, (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, dice), [
     [`${TRADES}.rowRoll.dice`, PLACED],
   ])),
+  // A count of successes takes its number of dice from the sheet and
+  // nothing else: no number it is held against, no face, no x2, and no die
+  // size, whose placeholder always touches the count.
+  ...[
+    '6d6=2,{value}', '6d6={value},2', '6d6=6x{value}', '6d6={value}x2', '{value}x2', '{value}d6>={value}', '{value}d{value}>=5',
+    '{value}d{value}=6', '6d6<={value} + 1',
+  ].map((dice) => changed(`placeholder inside a count of successes: ${dice}`, (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, dice), [
+    [`${TRADES}.rowRoll.dice`, PLACED],
+  ])),
+  ...['{value}d6kh3>=5', '1d20 / {value}d6>=5', '{value}d6>=7', '{value}d6=6,6', '{value}d6=6x3', '{value}d6 >= 5'].map((dice) => changed(
+    `a count of successes the dice roller refuses: ${dice}`,
+    (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, dice),
+    [[`${TRADES}.rowRoll.dice`, NOT_ROLLED]],
+  )),
+  changed('a zeroPool that counts successes with a placeholder inside the count', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '1d6>={grit}'), [
+    [`${FIELDS}.5.roll.zeroPool`, PLACED],
+  ]),
   changed('dice the roller refuses: a stray brace', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {haul'), [
     [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),

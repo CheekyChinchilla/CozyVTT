@@ -286,6 +286,23 @@ describe('the rolls of an installed game system\'s sheet', () => {
     expect(onRoll.mock.calls).toEqual([['1d20 + 3', 'Pool'], ['2d20kh1 + 3', 'Aim (Advantage)']]);
   });
 
+  it('roll a roll that counts successes as written in any Roll mode, a d20 beside the count included', async () => {
+    for (const rollMode of ['advantage', 'disadvantage'] as const) {
+      const onRoll = vi.fn();
+      const { unmount } = show({ ...FILLED, hammer: 4, aim: 1 }, { onRoll, rollMode }, changed((definition) => {
+        definition.dice = { ...definition.dice, advantage: true };
+        group(definition, 'makings').fields.push(
+          { id: 'hammer', label: 'Hammer', type: 'number', min: 0, max: 10, roll: { dice: '{hammer}d6>=5', label: 'Mend' } },
+          { id: 'aim', label: 'Aim', type: 'number', roll: { dice: '1d20 + 6d6=2,4,6x2' } },
+        );
+      }));
+      await userEvent.click(screen.getByRole('button', { name: 'Roll Mend' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Roll Aim' }));
+      expect(onRoll.mock.calls).toEqual([['4d6>=5', 'Mend'], ['1d20 + 6d6=2,4,6x2', 'Aim']]);
+      unmount();
+    }
+  });
+
   it('roll a pool\'s zeroPool from its button where the sheet leaves it no dice, under the roll\'s own name', async () => {
     const onRoll = vi.fn();
     show({ ...FILLED, pool: 0, deep: 2 }, { onRoll, rollMode: 'advantage' }, changed((definition) => {
