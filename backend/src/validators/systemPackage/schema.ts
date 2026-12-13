@@ -39,6 +39,7 @@ import {
   PACKAGE_MAX_LOOKUP_ROWS,
   PACKAGE_MAX_OPTIONS,
   PACKAGE_MAX_PRESETS,
+  PACKAGE_MAX_ROW_ROLLS,
   PACKAGE_MAX_SECTIONS,
   PACKAGE_NOTICE_MAX,
   PACKAGE_NUMBER_MAX,
@@ -225,12 +226,15 @@ const dice = text(PACKAGE_DICE_MAX, 'filled');
  * own schema; a formula for the number the roll is held against; and what
  * the roll is called.
  */
-const roll = z.strictObject({
+const rollKeys = {
   dice,
   zeroPool: dice.optional(),
   target: formula.optional(),
-  label: label.optional(),
-});
+};
+const roll = z.strictObject({ ...rollKeys, label: label.optional() });
+
+/** A roll of a table's list of rolls for each row: a roll whose label is required, as it names its button beside the others. */
+const namedRoll = z.strictObject({ ...rollKeys, label });
 
 /** A resource's parts are whole numbers, so a maximum the package fixes is one. */
 const resourceMax = z.union([number.int().min(0), z.strictObject({ formula })], unionReason(SCHEMA_REASONS.resourceMax));
@@ -333,6 +337,8 @@ const tableShape = <C extends z.ZodType, R extends z.ZodType>(columnItem: C, row
   columns: list(columnItem, 1, columns),
   fixedRows: list(rowItem, 0, rows).optional(),
   rowRoll: roll.optional(),
+  // A table has this or rowRoll, never both, and each label once (check.ts).
+  rowRolls: list(namedRoll, 1, PACKAGE_MAX_ROW_ROLLS).optional(),
 });
 
 const tableOf = <C extends z.ZodType, R extends z.ZodType>(columnItem: C, rowItem: R) =>
@@ -498,7 +504,7 @@ export const PACKAGE_PIECES = {
 } as const;
 
 /** The schemas of the smaller parts, by name, for what must be kept in step with them. */
-export const PACKAGE_SHAPES = { roll, option, initiative, creatureHitPoints } as const;
+export const PACKAGE_SHAPES = { roll, namedRoll, option, initiative, creatureHitPoints } as const;
 
 /*
  * The types of a package and its parts are declared once, as plain types
@@ -511,7 +517,7 @@ export const PACKAGE_SHAPES = { roll, option, initiative, creatureHitPoints } as
  */
 export type {
   PackageColumn, PackageCondition, PackageCreatureField, PackageCreatureSection, PackageCreatures, PackageCreatureText, PackageField,
-  PackageFixedRow, PackageGroupSection, PackageInitiative, PackageListSection, PackageLongTextSection, PackageLookupRow, PackageOption,
+  PackageFixedRow, PackageGroupSection, PackageInitiative, PackageListSection, PackageLongTextSection, PackageLookupRow, PackageNamedRoll, PackageOption,
   PackagePreset, PackageResourceMax, PackageResourceSection, PackageRoll, PackageSection, PackageTableSection, SystemPackage,
 } from '../../utils/rules/packageDefinition';
 

@@ -2,8 +2,9 @@
  * rules/packageSheet.ts
  * The formulas of a game system package, read once, and what they come to
  * over a character's sheet: every computed field, every maximum a formula
- * gives, what a computed column comes to in each row, the number a roll is
- * held against and the number a placeholder in a roll's dice stands for;
+ * gives, what a computed column comes to in each row, the number each roll
+ * is held against (a table's rows may have several rolls) and the number a
+ * placeholder in a roll's dice stands for;
  * and how a roll's dice text writes its
  * placeholders and where each stands (a number added, a number of dice or
  * the size of a die), which the server's package reader and the page both
@@ -47,7 +48,7 @@ import { FORMULA_WORDS, evaluateFormula, formulaMayBeNumber, formulaMayBeText, f
 import type { Formula, FormulaNumberSources, FormulaScope, FormulaTextSources, FormulaValue } from '../formula';
 import { currentOrMaximum } from './hitPoints';
 import type {
-  PackageColumn, PackageField, PackageLookupRow, PackageResourceMax, PackageSection, PackageTableSection, SystemPackage,
+  PackageColumn, PackageField, PackageLookupRow, PackageResourceMax, PackageRoll, PackageSection, PackageTableSection, SystemPackage,
 } from './packageDefinition';
 
 /**
@@ -150,6 +151,23 @@ export function packageResourceStores(resource: { max?: PackageResourceMax; temp
  */
 export function packageColumnStored(column: PackageColumn): boolean {
   return column.type !== 'label' && column.type !== 'computed';
+}
+
+/**
+ * The rolls a table gives each row, in order: its `rowRoll` as a list of
+ * one, its `rowRolls`, or none. The package reader refuses a table with
+ * both; one given both anyway answers its `rowRolls`. The sheet's buttons,
+ * the roll pickers and the place of each roll's target are all found by
+ * this, so a roll's place in the list means one roll everywhere.
+ */
+export function packageRowRolls(table: PackageTableSection): readonly PackageRoll[] {
+  return rowRollPlaces(table).map(({ roll }) => roll);
+}
+
+/** The rolls of a table's rows with the keys that lead to each from the table: `rowRolls` and its place, or `rowRoll`. */
+function rowRollPlaces(table: PackageTableSection): { readonly at: readonly (string | number)[]; readonly roll: PackageRoll }[] {
+  if (table.rowRolls !== undefined) return table.rowRolls.map((roll, index) => ({ at: ['rowRolls', index], roll }));
+  return table.rowRoll === undefined ? [] : [{ at: ['rowRoll'], roll: table.rowRoll }];
 }
 
 /** A placeholder in a roll's dice text: braces around what it names, with nothing inside them that is a brace. */
@@ -391,10 +409,13 @@ export interface PackageSheetValues {
   readonly computed: ReadonlyMap<string, FormulaValue>;
   /**
    * The number a roll is held against: the roll of the field `part`, or of
-   * the row `row` of the table `part`. Null when the part has no target,
-   * the row is not on the sheet or the target comes to no number.
+   * the row `row` of the table `part`; for a table, the roll at `at` in its
+   * list of rolls (packageRowRolls), the first where `at` is left out, which
+   * is a table's one `rowRoll`. A field's roll is at 0. Null when that roll
+   * has no target, there is no roll at `at`, the row is not on the sheet or
+   * the target comes to no number. Each asking works the target out once.
    */
-  rollTarget(part: string, row?: string): number | null;
+  rollTarget(part: string, row?: string, at?: number): number | null;
   /**
    * The number a placeholder of a roll's dice stands for, by what is written
    * between its braces; `row` names the row being rolled, whose number
@@ -443,8 +464,8 @@ export interface PackageSheet {
   over(data: PackageSheetData): PackageSheetValues;
   /** `over(data).computed`. */
   compute(data: PackageSheetData): ReadonlyMap<string, FormulaValue>;
-  /** `over(data).rollTarget(part, row)`. */
-  rollTarget(part: string, data: PackageSheetData, row?: string): number | null;
+  /** `over(data).rollTarget(part, row, at)`. */
+  rollTarget(part: string, data: PackageSheetData, row?: string, at?: number): number | null;
   /** `over(data).placeholder(reference, row)`. */
   placeholder(reference: string, data: PackageSheetData, row?: PackageRowRef): number | null;
   /** `over(data).value(reference, row)`. */
@@ -734,6 +755,8 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
   // ── The parts of the package, by id, and its formulas in the order the file writes them ──
   const parts = new Map<string, Part>();
   const sites: Site[] = [];
+  /** The target of each roll of a part, by the part's id and the roll's place (packageRowRolls); null for a roll with none. The first part of an id is the one asked. */
+  const targets = new Map<string, readonly (Site | null)[]>();
   const site = (path: Step[], source: string, kind: Site['kind'], owner: string, part: Part, column = ''): Site => {
     const made: Site = {
       path,
@@ -754,10 +777,11 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
     const part = partOf(given);
     // The first of an id is the one a formula reads.
     if (!parts.has(given.id)) parts.set(given.id, part);
+    const rolls: (Site | null)[] = [];
     if (given.type === 'computed') site([...path, 'formula'], given.formula, 'computed', given.id, part);
     if (given.type === 'resource' && typeof given.max === 'object') site([...path, 'max', 'formula'], given.max.formula, 'maximum', given.id, part);
-    if ((given.type === 'number' || given.type === 'computed') && given.roll?.target !== undefined) {
-      site([...path, 'roll', 'target'], given.roll.target, 'target', given.id, part);
+    if ((given.type === 'number' || given.type === 'computed') && given.roll !== undefined) {
+      rolls.push(given.roll.target === undefined ? null : site([...path, 'roll', 'target'], given.roll.target, 'target', given.id, part));
     }
     if (given.type === 'table' && part.kind === 'table') {
       given.columns.forEach((column, index) => {
@@ -768,8 +792,11 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
         if (given.columns.findIndex((other) => other.id === column.id) === index) part.cells.set(column.id, made);
       });
       (given.fixedRows ?? []).forEach((row, index) => refuseWord(row.id, [...path, 'fixedRows', index, 'id']));
-      if (given.rowRoll?.target !== undefined) site([...path, 'rowRoll', 'target'], given.rowRoll.target, 'rowTarget', given.id, part);
+      for (const { at, roll } of rowRollPlaces(given)) {
+        rolls.push(roll.target === undefined ? null : site([...path, ...at, 'target'], roll.target, 'rowTarget', given.id, part));
+      }
     }
+    if (!targets.has(given.id)) targets.set(given.id, rolls);
   };
 
   definition.sheet.sections.forEach((section, at) => {
@@ -1050,10 +1077,6 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
     const each = siteOf.get(key);
     if (each !== undefined) worked.push(each);
   }
-  const targets = new Map<string, Site>();
-  for (const each of sites) {
-    if ((each.kind === 'target' || each.kind === 'rowTarget') && !targets.has(each.owner)) targets.set(each.owner, each);
-  }
 
   /** A sheet opened: its own keys read, nothing worked out. */
   const opened = (data: unknown): Sheet => {
@@ -1098,10 +1121,11 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
 
     const values: PackageSheetValues = {
       computed: sheet.computed,
-      rollTarget(part, row) {
+      rollTarget(part, row, at = 0) {
         try {
-          const target = targets.get(part);
-          if (target === undefined) return null;
+          if (!Number.isInteger(at) || at < 0) return null;
+          const target = targets.get(part)?.[at];
+          if (target === undefined || target === null) return null;
           sheet.row = target.table === null ? null : rowOf(sheet, target.owner, target.table, row);
           if (target.table !== null && sheet.row === null) return null;
           const value = valueOf(target, sheet);
@@ -1163,7 +1187,7 @@ function build(definition: SystemPackage, limit: number, stored: boolean): Packa
     order,
     over,
     compute: (data) => over(data).computed,
-    rollTarget: (part, data, row) => over(data).rollTarget(part, row),
+    rollTarget: (part, data, row, at) => over(data).rollTarget(part, row, at),
     placeholder: (reference, data, row) => over(data).placeholder(reference, row),
     value: (reference, data, row) => over(data).value(reference, row),
     maximum: (resource, data) => over(data).maximum(resource),

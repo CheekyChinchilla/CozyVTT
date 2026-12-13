@@ -45,6 +45,11 @@ export interface PackageRoll {
   label?: string;
 }
 
+/** A roll of a table's list of rolls for each row: a roll whose label is required, since it names the roll's button beside the others. */
+export interface PackageNamedRoll extends PackageRoll {
+  label: string;
+}
+
 /** How a resource starts: full, its current value reading as its maximum until one is written, or empty, reading as 0. */
 export type PackageResourceStart = 'full' | 'empty';
 
@@ -179,7 +184,10 @@ export interface PackageTableSection extends SectionBase {
   rows: 'fixed' | 'free';
   columns: PackageColumn[];
   fixedRows?: PackageFixedRow[];
+  /** One roll for each row. A table has this or `rowRolls`, never both. */
   rowRoll?: PackageRoll;
+  /** Several rolls for each row, each with its own label. */
+  rowRolls?: PackageNamedRoll[];
 }
 
 export interface PackageListSection extends SectionBase {

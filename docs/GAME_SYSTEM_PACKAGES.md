@@ -104,7 +104,7 @@ A package is read by a fixed set of rules, so some things a game asks for cannot
 | Dice kept as text on the sheet, such as "2d8" in a `text` field or column, rolled from a button | Keep the number of dice and the size of the die in two `number` fields or columns and write the roll as `{dice}d{die}` (see [Rolls](#rolls)); or leave the text for the player to type into the dice roller |
 | A count of successes whose number or faces come from the sheet, a face that takes a success away, or a face that is rolled again | Write the number or the faces into the roll, as `{pool}d6>=5` (see [Counting successes](#counting-successes)); the dice log shows every die, so the table reads the rest by eye |
 | Exploding dice, rolled again on their highest face | None: the dice roller does not roll them |
-| A table column worked out from other values, and more than one roll on a row | A `group` of `computed` fields, one for each row, each with a `roll` of its own; or a `number` column the player fills in, as in [A d20 skill list](#a-d20-skill-list) |
+| A formula outside a table that reads a cell of its `computed` column, and more than one roll on a field | A `computed` field that works the value out again from what the column reads, such as `trades.caulk.value + floor(grit / 10)`; for several rolls, a table whose rows each have them, with [`rowRolls`](#several-rolls-on-a-row), or a second field with a `roll` of its own |
 | A formula that reads a `select`, or adds up the rows of a `free` table or the entries of a list | A `number` field the player sets, such as the hit die a choice gives or the weight carried, or a `boolean` for each choice a formula needs |
 | A section shown only for some characters | Say in the section's title who it is for |
 | Pictures: a cover, a badge or token art | None: a package names its badge's colour |
@@ -395,6 +395,7 @@ Beside its `id`, `title` and `type`, a `table` section has these keys:
 | `columns` | required | The table's columns, 1 to 50 of them. |
 | `fixedRows` | | The rows, when the package decides them. |
 | `rowRoll` | | A [roll button](#rolls) for each row. |
+| `rowRolls` | | Several roll buttons for each row, 1 to 6 of them, in place of `rowRoll` *(CozyVTT 1.9.0 and later)*. See [Several rolls on a row](#several-rolls-on-a-row). |
 
 `rows` is one of:
 
@@ -449,17 +450,17 @@ It is read by:
 
 | What | Reads the column |
 |---|---|
-| The table's `rowRoll` | A placeholder, as in `1d20 + {total}`, and its `target`, as in `"target": "total"`, read what it comes to in the row being rolled |
+| The table's `rowRoll`, or each roll of its `rowRolls` | A placeholder, as in `1d20 + {total}`, and its `target`, as in `"target": "total"`, read what it comes to in the row being rolled |
 | Another `computed` column of the table | It reads what the column comes to in the same row |
 | Anything outside the table: a `computed` field, a resource's `max`, a field's roll and `table.initiative` | Nothing: a formula that names a cell of it, such as `trades.caulk.total`, is refused, as a cell of a `text` column is |
 
-A column whose formula can come to text, from a [lookup](#text-from-a-lookup), shows the text. The table's `rowRoll` cannot have it as a placeholder or as its `target`, since a roll needs a number, and the file is not a valid package.
+A column whose formula can come to text, from a [lookup](#text-from-a-lookup), shows the text. The table's rolls cannot have it as a placeholder or as a `target`, since a roll needs a number, and the file is not a valid package.
 
 An older CozyVTT does not read a worked-out column. Its **Preview** refuses the package and names the column, with this reason: "This must be one of: label, text, number, boolean, select." Say in your package's description that it needs CozyVTT 1.9.0.
 
 ## Rolls
 
-A roll button is written as `roll` on a `number` or `computed` field, and as `rowRoll` on a table. It is an object with these keys:
+A roll button is written as `roll` on a `number` or `computed` field, and as `rowRoll` on a table, or as a list of them, `rowRolls`, where each row has several (see [Several rolls on a row](#several-rolls-on-a-row)). It is an object with these keys:
 
 | Key | | What it holds |
 |---|---|---|
@@ -476,7 +477,7 @@ A **placeholder** in the dice text stands for a number from the character's shee
 |---|---|
 | `{grit}` | The value of the `number` or `computed` field `grit` |
 | `{stamina.current}` | A part of the resource `stamina`: `current`; `maximum`, whether the package gives it or the player types it; `temporary` if the resource has `"temporary": true` |
-| `{edge}` in a `rowRoll` | The value of the `number` column `edge` in the row being rolled, or what the `computed` column `edge` comes to there |
+| `{edge}` in a `rowRoll` or a roll of `rowRolls` | The value of the `number` column `edge` in the row being rolled, or what the `computed` column `edge` comes to there |
 
 A placeholder cannot name a `computed` field or column that can come to text, or only to true or false (see [Text from a lookup](#text-from-a-lookup)).
 
@@ -513,9 +514,9 @@ The dice text must also be one the dice roller would take with each number of di
 
 A number below zero after a `+` or a `-` is written as a subtraction or an addition, which comes to the same total: with `grit` at -3, `1d20 + {grit}` rolls `1d20 - 3`, and `1d20 - {grit}` rolls `1d20 + 3`. The dice log shows the roll written that way.
 
-**`target`** is a [formula](#formulas) for the number the roll is held against. It is written without braces: `"target": "grit"`. In a `rowRoll`, the target names columns of the row being rolled: `"target": "value"`.
+**`target`** is a [formula](#formulas) for the number the roll is held against. It is written without braces: `"target": "grit"`. In a `rowRoll` or a roll of `rowRolls`, the target names columns of the row being rolled: `"target": "value"`.
 
-At the table, the roll's name in the dice log carries the target after it, such as "Climb — target: 45", and the players compare the total with it. CozyVTT shows the target and does not judge the roll: no roll is marked a success or a failure. A roll whose target comes to no number on a character's sheet is named without one. A roll on a field or a table marked `gmOnly` is always a secret roll, which the dice log shows to the GM alone, since its name and dice carry that part's numbers. The roll's name is its `label`, or the field's label where it has none; a `rowRoll`'s is its `label` and the row, such as "Strike: Adze", or the row alone.
+At the table, the roll's name in the dice log carries the target after it, such as "Climb — target: 45", and the players compare the total with it. CozyVTT shows the target and does not judge the roll: no roll is marked a success or a failure. A roll whose target comes to no number on a character's sheet is named without one. A roll on a field or a table marked `gmOnly` is always a secret roll, which the dice log shows to the GM alone, since its name and dice carry that part's numbers. The roll's name is its `label`, or the field's label where it has none; a `rowRoll`'s is its `label` and the row, such as "Strike: Adze", or the row alone, and each roll of `rowRolls` is named by its `label` and the row the same way.
 
 `dice.check` may say how your game reads a total against its target. CozyVTT reads nothing from it today: it is kept for marking a roll a success or a failure, so a package that writes it describes its game for that. Leave it out where neither value describes your game:
 
@@ -525,6 +526,42 @@ At the table, the roll's name in the dice log carries the target after it, such 
 | `d100-under` | The game reads a roll as a success when its total is at or below the target. |
 
 `"advantage": true` says the game has rolls that are made twice, keeping the better or the worse result. At the table it offers **Roll mode** (**Normal**, **Advantage** and **Disadvantage**) on a character's sheet and in the roll picker. A mode changes only a roll whose dice start with one d20, `1d20` followed by nothing, a space or a sign: with `grit` at 41, `1d20 + {grit}` is rolled as `2d20kh1 + 41` with advantage and `2d20kl1 + 41` with disadvantage, and the dice log adds "(Advantage)" or "(Disadvantage)" to the roll's name. Any other roll, a `1d100` roll and a roll that [counts successes](#counting-successes) among them, is rolled as written whatever the mode.
+
+### Several rolls on a row
+
+*(CozyVTT 1.9.0 and later)* A row may need more than one roll, such as a weapon's attack and its damage. A table says so with `rowRolls`, a list of rolls, in place of `rowRoll`:
+
+```json
+"rowRolls": [
+  { "dice": "1d20 + {skill}", "label": "Attack" },
+  { "dice": "{dice}d{die} + {bonus}", "label": "Damage" }
+]
+```
+
+Each roll of the list is a roll as above, with the same keys (`dice`, `zeroPool`, `target` and `label`) held to the same checks, and it reads the row being rolled as a `rowRoll` does.
+
+| A `rowRolls` list | |
+|---|---|
+| Holds | 1 to 6 rolls |
+| Each roll needs | A `label`, which no other roll of the same table has |
+| Belongs to | A table that has no `rowRoll`: a table has one or the other. A creature's table may have one too |
+
+On the sheet each row has a button for each roll, in the order of the list, and each button shows its roll's `label`, such as **Attack** and **Damage**. A list of one roll draws the dice button alone, as a `rowRoll` does. A screen reader reads each button as "Roll" and the roll's name, such as "Roll Attack: Adze". The dice log, the roll picker and a creature's **Roll** list name each roll by its `label` and the row, as for a `rowRoll` with a label: "Attack: Adze" and "Damage: Adze". Where a roll cannot be made on a row, because a number it needs is empty, that roll has no button there, and the row's other rolls keep theirs. The **Roll mode** changes each roll on its own: with advantage, the attack above rolls two d20 and keeps the higher, and the damage is rolled as written.
+
+Every `dice`, `zeroPool` and `target` of the list is checked as a `rowRoll`'s is, and each `target` counts as one formula towards the 2,000. A refusal names the roll by its place in the list, counting from 0, such as `sheet.sections.5.rowRolls.1.dice` for the second roll.
+
+These are refused, with these reasons:
+
+| Refused | Reason |
+|---|---|
+| A table with both `rowRoll` and `rowRolls` | "A table has rowRoll or rowRolls, one of the two." |
+| Two rolls of one table with the same `label` | "An earlier roll of this table has this label." |
+| A roll of the list with no `label` | "This key is missing." |
+| An empty list, or more than 6 rolls | "This list needs at least 1 entry." or "This list can hold at most 6 entries." |
+
+A new version of a package may change `rowRoll` to `rowRolls` or back, and add, take away, reorder or relabel rolls: no value on any sheet or creature moves, since a roll stores nothing.
+
+An older CozyVTT does not read `rowRolls`. Its **Preview** refuses the package and names the key, with this reason: "The format has no key of this name." Say in your package's description that it needs CozyVTT 1.9.0.
 
 ### A pool with no dice
 
@@ -544,7 +581,7 @@ The `zeroPool` is rolled when every number of dice in `dice` comes to 0 or less.
 
 | A `zeroPool` | |
 |---|---|
-| Belongs to | A `roll` or a `rowRoll` whose every dice term takes its number of dice from the sheet. `{rating}d6kh1` may have one; `1d20 + {grit}` and `2d6 + {rating}d6` may not, since they always roll dice. Initiative has none |
+| Belongs to | A `roll`, a `rowRoll` or a roll of `rowRolls` whose every dice term takes its number of dice from the sheet. `{rating}d6kh1` may have one; `1d20 + {grit}` and `2d6 + {rating}d6` may not, since they always roll dice. Initiative has none |
 | May hold | Anything `dice` may hold, up to 200 characters, with placeholders for numbers added, as in `2d6kl1 + {edge}` |
 | May not hold | A placeholder beside a `d`: its dice are written out |
 | Is checked as | `dice` is: each placeholder names a number the sheet has, nothing for the GM alone unless the roll is, and a roll the dice roller takes with every placeholder at 0 |
@@ -604,7 +641,7 @@ A formula is a line of arithmetic over the sheet, written as text. A package hol
 | `formula` on a `computed` field | The field's value |
 | `formula` on a `computed` column | The column's value in each row *(CozyVTT 1.9.0 and later)* |
 | `max` on a resource, as `{ "formula": "..." }` | The resource's maximum |
-| `target` on a `roll` or `rowRoll` | The number the roll is held against |
+| `target` on a `roll`, a `rowRoll` or a roll of `rowRolls` | The number the roll is held against |
 
 ```json
 { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)" }
@@ -619,11 +656,11 @@ A package can hold at most 2,000 formulas. One formula is at most 500 characters
 | `grit` | The `number` field `grit`. In the same way, a `boolean` field (true or false) and a `computed` field (what its own formula comes to) |
 | `strain.current` | A part of the resource `strain`: `current`; `maximum`, whether the package gives it or the player types it; `temporary` if the resource has `"temporary": true` |
 | `trades.caulk.value` | One cell of a table with `fixed` rows: the table's id, the row's id, and the id of a `number` or `boolean` column |
-| `value`, in the `target` of a `rowRoll` | The `number` or `boolean` column `value` of the row being rolled, or what the `computed` column `value` comes to there |
+| `value`, in the `target` of a `rowRoll` or a roll of `rowRolls` | The `number` or `boolean` column `value` of the row being rolled, or what the `computed` column `value` comes to there |
 | `value`, in the `formula` of a `computed` column | The same, for the row the column is worked out for (see [A column worked out](#a-column-worked-out)) |
 | `lookup(strain_table, strain.current)` | The [lookup](#lookups) `strain_table`, asked about the number after the comma |
 
-A formula cannot name a `text`, `longtext` or `select` field, a list, a whole resource or a whole table, nor a cell of a `computed` column from outside its table. The rows a player adds to a `free` table can be read only by that table's own `rowRoll` and `computed` columns. A name that is none of the above makes the file an invalid package, and so does a lookup the package does not have.
+A formula cannot name a `text`, `longtext` or `select` field, a list, a whole resource or a whole table, nor a cell of a `computed` column from outside its table. The rows a player adds to a `free` table can be read only by that table's own rolls and `computed` columns. A name that is none of the above makes the file an invalid package, and so does a lookup the package does not have.
 
 Formulas may read computed fields wherever they are in the file, and a table's `computed` columns may read each other, but not in a circle: a formula cannot read its own value, directly or by way of other formulas.
 
@@ -696,7 +733,7 @@ A number is needed in four places, so a formula that can come to text is refused
 
 | Place | What is refused |
 |---|---|
-| The `target` of a `roll` or `rowRoll` | A target that can come to text, or only to true or false |
+| The `target` of a `roll`, a `rowRoll` or a roll of `rowRolls` | A target that can come to text, or only to true or false |
 | The `max` of a resource | A maximum that can come to text, or only to true or false |
 | A placeholder in a roll's `dice`, the initiative roll included | A placeholder for a computed field, or a row's computed column, that can come to text, or only to true or false |
 | `table.initiative`, as `{ "kind": "field", ... }` | A computed field that can come to text, or only to true or false |
@@ -948,6 +985,7 @@ Once a package is installed and played, characters and creatures keep values und
 | Options, over all selects | 5,000 |
 | Columns of one table | 50 |
 | Fixed rows of one table | 500 |
+| Rolls in one table's `rowRolls` | 6 |
 | Formulas | 2,000 |
 | A number the package writes | 999,999,999 either side of zero |
 | A roll's dice text, and its `zeroPool` | 200 characters each |
@@ -965,7 +1003,7 @@ Once a package is installed and played, characters and creatures keep values und
 | Lists of names and descriptions a creature uses | 5 |
 | A creature's maximum hit points | 99,999 |
 
-Each formula counts once towards the 2,000: a `computed` field's or column's, a resource's `max` and a roll's `target`, a creature's among them.
+Each formula counts once towards the 2,000: a `computed` field's or column's, a resource's `max` and a roll's `target`, each roll of a `rowRolls` list included, a creature's among them.
 
 ## The whole example
 
