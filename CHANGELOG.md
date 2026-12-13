@@ -21,13 +21,13 @@ docker compose up -d --build
 
 Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
 
-There is no database change, no new setting and no manual step, and nothing existing is changed or removed. The backend and frontend containers are recreated, because both have changed; the database keeps running. The proxy's settings are as they were. Game system packages already installed keep working as they are.
+There is no database change, no new setting and no manual step, and nothing existing is changed or removed. The backend, frontend and proxy containers are recreated: the first two have changed, and the proxy's image takes the new version number with its settings as they were. The database keeps running. Game system packages already installed keep working as they are.
 
 **A package that uses this release's additions needs this release.** A placeholder beside the `d` of a roll, `zeroPool`, a count of successes, a `computed` column, `rowRolls` and `afterRoll` are refused by 1.8.2 and earlier when the file is previewed, before anything is installed.
 
 To go back, run `git checkout v1.8.2` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring, and going back changes nothing that is stored. To upgrade again later, run `git checkout main` before `git pull origin main`.
 
-**If you installed such a package and then go back,** 1.8.2 cannot read it. Its characters and templates open as read-only with no values shown and cannot be saved, and its campaigns are marked **Unsupported system**; every other character, campaign and game system works as usual. Upgrading again brings them all back as they were. **Do not remove such a package while on 1.8.2:** the removal is permanent, and it turns its characters into Flexible sheets, and a character in a campaign has every value moved into a note of that campaign's GM.
+**If you installed such a package and then go back,** 1.8.2 cannot read it. Its characters and templates open as read-only with no values shown and cannot be saved, and its campaigns are marked **Unsupported system**; every other character, campaign and game system works as usual. A saved roll that counts successes is refused there when it is rolled. Upgrading again brings them all back as they were. **Do not remove such a package while on 1.8.2:** the removal is permanent, and it turns its characters into Flexible sheets, and a character in a campaign has every value moved into a note of that campaign's GM.
 
 ### Added
 
