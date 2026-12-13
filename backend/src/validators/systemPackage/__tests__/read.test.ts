@@ -486,6 +486,44 @@ describe('readSystemPackage', () => {
     expect(readSystemPackage(bytesOf(pkg)).ok).toBe(true);
   });
 
+  describe('a number that goes back after a roll', () => {
+    it('is accepted on a number field with a default, which a preset sets, and kept as the file wrote it', () => {
+      const pkg = exampleCopy();
+      put(pkg, 'sheet.sections.1.fields.0.afterRoll', 'reset');
+      expect(at(pkg, 'presets.1.data.grit')).toBe(40);
+      const makings = accepted(bytesOf(pkg)).definition.sheet.sections[1];
+      if (makings.type !== 'group') throw new Error('the example\'s second section is no group');
+      expect(makings.fields[0]).toMatchObject({ id: 'grit', default: 50, afterRoll: 'reset' });
+    });
+
+    it('is accepted with no default where 0 is within the bounds, or where there are none, and on a field for the GM only', () => {
+      for (const bounds of [{ min: 0, max: 99 }, { min: -5, max: 5 }, { min: -5, max: 0 }, {}]) {
+        const pkg = exampleCopy();
+        const luck = 'sheet.sections.2.fields.2';
+        drop(pkg, `${luck}.min`);
+        drop(pkg, `${luck}.max`);
+        for (const [key, value] of Object.entries(bounds)) put(pkg, `${luck}.${key}`, value);
+        put(pkg, `${luck}.afterRoll`, 'reset');
+        put(pkg, `${luck}.gmOnly`, true);
+        expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+      }
+    });
+
+    it('is accepted with a default where 0 is outside the bounds', () => {
+      const pkg = exampleCopy();
+      put(pkg, 'sheet.sections.2.fields.2.min', 1);
+      put(pkg, 'sheet.sections.2.fields.2.default', 1);
+      put(pkg, 'sheet.sections.2.fields.2.afterRoll', 'reset');
+      expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+    });
+
+    it('changes the checksum, as any key does', () => {
+      const pkg = exampleCopy();
+      put(pkg, 'sheet.sections.1.fields.0.afterRoll', 'reset');
+      expect(accepted(bytesOf(pkg)).checksum).not.toBe(accepted(exampleBytes).checksum);
+    });
+  });
+
   describe('a worked-out column', () => {
     const total = { id: 'total', label: 'Total', type: 'computed', formula: 'if(practised, value + floor(grit / 10), value)' };
 

@@ -15,6 +15,7 @@ import { PlatformRole } from '@/types/user.types';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import ErrorBoundary from '@/components/common/ErrorBoundary';
 import ToastContainer from '@/components/common/ToastContainer';
+import RollResetNotices from '@/components/character-sheets/package/RollResetNotices';
 import Button from '@/components/ui/Button';
 
 // Lazy-loaded pages — each becomes its own JS chunk so the browser only downloads
@@ -82,6 +83,8 @@ function App() {
           </a>
           {/* Global toast notifications */}
           <ToastContainer />
+          {/* What a roll from the roll picker set back on the character */}
+          <RollResetNotices />
           <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
         <Suspense fallback={<PageLoader />}>
         <Routes>

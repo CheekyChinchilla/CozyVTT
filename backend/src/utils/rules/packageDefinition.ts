@@ -27,6 +27,9 @@ export type PackageTint = 'red' | 'blue' | 'green' | 'amber' | 'purple';
 /** How a roll against a target is read: a total at or above it, or at or below it. */
 export type PackageDiceCheck = 'd20-high' | 'd100-under';
 
+/** What a number field does after a roll that reads it: goes back to its default, or 0 where it has none. */
+export type PackageAfterRoll = 'reset';
+
 /** One choice of a select: the id a sheet stores, and the label a person reads. */
 export interface PackageOption {
   id: string;
@@ -78,6 +81,8 @@ export interface PackageNumberField extends FieldBase {
   integer?: boolean;
   default?: number;
   roll?: PackageRoll;
+  /** `reset` to go back to `default`, or 0, after a roll that reads it (rules/packageSheet.ts says which do). It stores nothing. */
+  afterRoll?: PackageAfterRoll;
 }
 
 export interface PackageBooleanField extends FieldBase {
@@ -239,7 +244,7 @@ export type PackageLookupRow = [number, number, number | string];
  */
 export type PackageCreatureField =
   | Omit<PackageTextField, 'gmOnly'>
-  | Omit<PackageNumberField, 'gmOnly'>
+  | Omit<PackageNumberField, 'gmOnly' | 'afterRoll'>
   | Omit<PackageBooleanField, 'gmOnly'>
   | Omit<PackageSelectField, 'gmOnly'>
   | Omit<PackageComputedField, 'gmOnly'>;

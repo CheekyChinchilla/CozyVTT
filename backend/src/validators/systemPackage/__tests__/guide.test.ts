@@ -113,7 +113,7 @@ describe('the package authors\' guide', () => {
         expect(parseDiceExpression(rolled)).toBe(true);
       }
       expect(text).toContain('the highest die showing is the result');
-      expect(text).toContain('typed into the dice roller by hand');
+      expect(text).toContain('can be a `number` field the player sets before the roll, which goes back to 0 after it: see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll).');
       // An empty box has no number, so the row has no button until one is written, 0 included.
       expect(text).toContain('A rating\'s button appears once a number is written in its box, 0 included.');
       expect(rollFilled(roll, () => null)).toBeNull();
@@ -791,6 +791,77 @@ describe('the package authors\' guide', () => {
     });
 
     it('quotes what an older server answers, and asks for the version in the description', () => {
+      expect(section(heading)).toContain(`with this reason: "${SHAPE_REASONS.unknownKey}" Say in your package's description that it needs CozyVTT 1.9.0.`);
+    });
+  });
+
+  describe('on a number that goes back after a roll', () => {
+    const heading = '### A number that goes back after a roll';
+
+    /** The field the guide prints, beside a table of ratings whose pool reads it, in the first package. */
+    const printedField = (): JsonValue => {
+      const printed = /```json\n(\{[^\n]*\})\n```/.exec(section(heading));
+      if (!printed) throw new Error('the guide prints no field');
+      return JSON.parse(printed[1]) as JsonValue;
+    };
+    const ratings: JsonValue = {
+      id: 'ratings', type: 'table', title: 'Ratings', rows: 'fixed',
+      fixedRows: [{ id: 'sneak', labels: { skill: 'Sneak' } }],
+      columns: [
+        { id: 'skill', label: 'Skill', type: 'label' },
+        { id: 'rating', label: 'Rating', type: 'number', min: 0, max: 5 },
+        { id: 'pool', label: 'Pool', type: 'computed', formula: 'rating + extra_dice' },
+      ],
+      rowRoll: { dice: '{pool}d6kh1' },
+    };
+    const readWith = (field: JsonValue) => {
+      const printed = /```json\n([\s\S]*?)\n```/.exec(section('## A first look'));
+      if (!printed) throw new Error('the guide prints no first package');
+      const pkg = JSON.parse(printed[1]) as { sheet: { sections: [{ fields: JsonValue[] }] } };
+      const [basics] = pkg.sheet.sections;
+      const sections: JsonValue[] = [{ ...basics, fields: [...basics.fields, field] }, ratings];
+      return readSystemPackage(Buffer.from(JSON.stringify({ ...pkg, sheet: { ...pkg.sheet, sections } }), 'utf8'));
+    };
+    const reasons = (field: JsonValue): string[] => {
+      const read = readWith(field);
+      return read.ok ? [] : read.issues.map((issue) => issue.reason);
+    };
+
+    it('prints a field the reader accepts, which a pool reads and Sneak rolls as it says, then sets back', () => {
+      const read = readWith(printedField());
+      if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+      const formulas = checkFormulas(read.definition);
+      if (!formulas.ok) throw new Error('refused');
+      expect(section(heading)).toContain('a player with Sneak at 2 sets Extra dice to 1 and presses Sneak\'s button: it rolls `3d6kh1`, and Extra dice is back at 0 for the next roll.');
+      const values = formulas.sheet.over({ extra_dice: 1, ratings: { sneak: { rating: 2 } } });
+      const row = { table: 'ratings', row: 'sneak' };
+      expect(rollFilled({ dice: '{pool}d6kh1' }, (placeholder) => values.placeholder(placeholder, row))).toBe('3d6kh1');
+      expect(formulas.sheet.resets('ratings')).toEqual([{ field: 'extra_dice', value: 0 }]);
+    });
+
+    it('refuses what its table says, with the reasons it quotes', () => {
+      const quoted = new Map([...section(heading).matchAll(/^\| (.+?) \| "(.+?)" \|$/gm)].map((row) => [row[1], row[2]] as const));
+      expect([...quoted.keys()]).toEqual([
+        '`afterRoll` with any value but `"reset"`',
+        '`afterRoll` on anything but a `number` field of the sheet: a `computed` field, a resource, a table\'s column, or a field in `creatures`',
+        'A field with `afterRoll` and no `default`, whose `min` is above 0 or whose `max` is below 0',
+      ]);
+      const field = printedField();
+      if (field === null || typeof field !== 'object' || Array.isArray(field)) throw new Error('not a field');
+      expect(reasons({ ...field, afterRoll: 'later' })).toEqual([quoted.get('`afterRoll` with any value but `"reset"`')]);
+      expect(reasons({ id: 'extra_dice', label: 'Extra dice', type: 'computed', formula: '1', afterRoll: 'reset' }))
+        .toEqual([quoted.get('`afterRoll` on anything but a `number` field of the sheet: a `computed` field, a resource, a table\'s column, or a field in `creatures`')]);
+      const { default: _default, ...noDefault } = field;
+      expect(_default).toBe(0);
+      expect([...reasons({ ...noDefault, min: 1 }), ...reasons({ ...noDefault, min: -5, max: -1 })])
+        .toEqual(Array.from({ length: 2 }, () => quoted.get('A field with `afterRoll` and no `default`, whose `min` is above 0 or whose `max` is below 0')));
+      expect(reasons({ ...noDefault, min: -5, max: 0 })).toEqual([]);
+    });
+
+    it('is a key of a number field alone, that nothing in creatures has, which an older server refuses as it quotes', () => {
+      expect(typesWith(PACKAGE_PIECES.field.options, 'afterRoll')).toEqual(['number']);
+      expect(typesWith(PACKAGE_PIECES.column.options, 'afterRoll')).toEqual([]);
+      expect(section('## Creatures')).toContain('| Nothing in `creatures` has `afterRoll` *(CozyVTT 1.9.0 and later)* |');
       expect(section(heading)).toContain(`with this reason: "${SHAPE_REASONS.unknownKey}" Say in your package's description that it needs CozyVTT 1.9.0.`);
     });
   });

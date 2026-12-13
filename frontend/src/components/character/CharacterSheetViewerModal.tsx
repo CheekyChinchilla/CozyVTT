@@ -31,6 +31,7 @@ import CharacterSheetEditorModal from './CharacterSheetEditorModal';
 import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { useToast } from '@/contexts/ToastContext';
+import type { ResetOutcome } from '../character-sheets/package/resetAfterRoll';
 
 interface CharacterSheetViewerModalProps {
   character: Character;
@@ -248,6 +249,20 @@ export default function CharacterSheetViewerModal({
     ? (index: number) => socket.emitHitDiceSpend({ characterId: character.id, index })
     : undefined;
 
+  // A package sheet's roll that read a number that goes back after a roll
+  // sets it back with a save of the character, so only for a reader who may
+  // save it and roll from it; the server checks the save as it checks any.
+  // The sheet shows the character as saved, and a failure says so.
+  const afterRoll = canEdit && rollHandler ? (outcome: ResetOutcome) => {
+    if (outcome.kind === 'saved') {
+      const saved = outcome.character;
+      setCharacter((previous) => ({ ...saved, user: saved.user ?? previous.user }));
+      onCharacterChanged?.(saved);
+    } else if (outcome.kind === 'failed') {
+      showToast(outcome.message, 'error');
+    }
+  } : undefined;
+
   // The sheet of the character's game system. An installed package's is
   // drawn once its definition is held; until then, and when it cannot be
   // had, InstalledSystemSheet shows a loading state or the data read-only.
@@ -262,6 +277,7 @@ export default function CharacterSheetViewerModal({
       readerIsGm,
       // Whoever may edit the character: its owner and the campaign's GM.
       onDiscardRetired: canEdit ? handleDiscardRetired : undefined,
+      afterRoll,
     };
     if (isBuiltInOrNoSystem(character.gameSystem)) return renderSheetView(systemEntry(character.gameSystem), sheetProps);
     return <InstalledSystemSheet character={character}>{(entry) => renderSheetView(entry, sheetProps)}</InstalledSystemSheet>;

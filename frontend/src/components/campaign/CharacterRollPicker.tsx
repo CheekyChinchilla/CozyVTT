@@ -40,6 +40,7 @@ import { flipOntoScreen } from '@/components/ui/menu';
 import { menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { BottomSheet } from '@/components/campaign/compact/BottomSheet';
+import { reportReset, resetAfterRoll } from '@/components/character-sheets/package/resetAfterRoll';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -59,7 +60,8 @@ interface CharacterRollPickerProps {
    * for themselves is how the roll menu got its ownership check wrong.
    *
    * Resolves whether the roll was made, when the host can tell, so a hit die
-   * is spent only for a roll that was.
+   * is spent only for a roll that was, and a package's number that goes
+   * back after a roll is set back only once it resolves true.
    *
    * `secret` is given, as true, for a roll that must go to the GM alone
    * wherever the picker was opened: a roll of a part of a package's sheet
@@ -275,6 +277,18 @@ export default function CharacterRollPicker({
     if (hitDiceIndex !== undefined) {
       void Promise.resolve(made).then((ok) => {
         if (ok !== false) onSpendHitDie?.(hitDiceIndex);
+      });
+    }
+    // A number that goes back after a roll is set back once the table has
+    // made the roll, and only then: the host resolves true for a roll made.
+    // The picker closes now, so the page says how it went (RollResetNotices).
+    const resets = opt.resets ?? [];
+    const rolledFrom = character;
+    const system = systemEntry(rolledFrom?.gameSystem ?? null);
+    if (resets.length > 0 && rolledFrom !== null && system.kind === 'package' && system.definition !== null) {
+      const entry = { id: system.id, checksum: system.checksum, definition: system.definition };
+      void Promise.resolve(made).then(async (ok) => {
+        if (ok === true) reportReset(await resetAfterRoll({ character: rolledFrom, entry, resets, readerIsGm }));
       });
     }
     onClose();

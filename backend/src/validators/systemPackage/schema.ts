@@ -72,6 +72,13 @@ export const PACKAGE_TINTS = ['red', 'blue', 'green', 'amber', 'purple'] as cons
 export const PACKAGE_DICE_CHECKS = ['d20-high', 'd100-under'] as const;
 
 /**
+ * What a number field may do after a roll that reads it: go back to its
+ * starting value, its default or 0 (rules/packageSheet.ts finds which rolls
+ * read it). It stores nothing.
+ */
+export const PACKAGE_AFTER_ROLL = ['reset'] as const;
+
+/**
  * Ids no part of a package may take. A character's sheet is one object keyed
  * by these ids, beside keys CozyVTT keeps there itself (`retired`,
  * `converted`, a Flexible sheet's `sections`, a row's `id`), and beside
@@ -253,6 +260,7 @@ const numberField = z.strictObject({
   ...numberBounds,
   default: number.optional(),
   roll: roll.optional(),
+  afterRoll: z.enum(PACKAGE_AFTER_ROLL).optional(),
 });
 const booleanField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('boolean') });
 const selectField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('select'), options });
@@ -273,12 +281,16 @@ const field = z.discriminatedUnion(
   unionReason(SCHEMA_REASONS.fieldType),
 );
 
-/** A creature's field: never a long text or a resource, and never for the GM only (a stat block is the GM's already). */
+/**
+ * A creature's field: never a long text or a resource, never for the GM
+ * only (a stat block is the GM's already), and never a number that goes back
+ * after a roll (a creature's values are the GM's, kept on its stat block).
+ */
 const creatureField = z.discriminatedUnion(
   'type',
   [
     textField.omit({ gmOnly: true }),
-    numberField.omit({ gmOnly: true }),
+    numberField.omit({ gmOnly: true, afterRoll: true }),
     booleanField.omit({ gmOnly: true }),
     selectField.omit({ gmOnly: true }),
     computedField.omit({ gmOnly: true }),
