@@ -9,11 +9,11 @@
  */
 
 // Mock rate limiter before any imports that load the auth router
-jest.mock('express-rate-limit', () => {
-  // Every limiter lets the request through; the address helper stays real.
-  const { ipKeyGenerator } = jest.requireActual('express-rate-limit');
-  return Object.assign(() => (_req: Request, _res: Response, next: NextFunction) => next(), { ipKeyGenerator });
-});
+// Every limiter lets the request through; the address helper stays real.
+jest.mock('express-rate-limit', () => ({
+  ...jest.requireActual<typeof import('express-rate-limit')>('express-rate-limit'),
+  rateLimit: () => (_req: Request, _res: Response, next: NextFunction) => next(),
+}));
 // The sign-in limiter is not express-rate-limit, and these cases send more
 // wrong answers from one address than it allows. It is tested in
 // signInLimiter.e2e.test.ts.

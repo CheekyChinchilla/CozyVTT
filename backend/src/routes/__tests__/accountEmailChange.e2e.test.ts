@@ -17,7 +17,7 @@
 jest.mock('express-rate-limit', () => ({
   ...jest.requireActual<typeof import('express-rate-limit')>('express-rate-limit'),
   __esModule: true,
-  default: () => (_req: Request, _res: Response, next: NextFunction) => next(),
+  rateLimit: () => (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 
 jest.mock('../../services/email', () => ({

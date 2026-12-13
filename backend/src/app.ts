@@ -13,7 +13,7 @@ import express, { type RequestHandler } from 'express';
 import session from 'express-session';
 import cors from 'cors';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { requireSetupComplete } from './middleware/setup';
 import { requirePasswordChanged } from './middleware/passwordChange';
 import { requireAdminMfa } from './middleware/adminMfa';

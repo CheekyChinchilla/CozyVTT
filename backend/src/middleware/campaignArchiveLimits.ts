@@ -15,7 +15,7 @@
  * slowed down.
  */
 
-import rateLimit, { ipKeyGenerator, type RateLimitInfo } from 'express-rate-limit';
+import { rateLimit, ipKeyGenerator, type RateLimitInfo } from 'express-rate-limit';
 import type { NextFunction, Request, Response } from 'express';
 import type { AuthenticatedRequest } from './rbac';
 import logger from '../utils/logger';
