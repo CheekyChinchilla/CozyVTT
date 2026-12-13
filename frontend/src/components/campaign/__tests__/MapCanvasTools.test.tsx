@@ -955,7 +955,7 @@ describe('doors with no tool up', () => {
   it('take the click before the ruler does', () => {
     h.set({ currentMap: mapWith({ wallSegments: [door] }) });
     render(<MapCanvas />);
-    fireEvent.click(screen.getByTitle('Ruler — measure distance'));
+    fireEvent.click(screen.getByTitle('Ruler - measure distance'));
 
     click(px(150, 104));
 
@@ -986,12 +986,12 @@ describe('the ruler and the AoE template', () => {
   it('are never on together', () => {
     render(<MapCanvas />);
 
-    fireEvent.click(screen.getByTitle('Ruler — measure distance'));
+    fireEvent.click(screen.getByTitle('Ruler - measure distance'));
     expect(rulerOn()).toBe(true);
-    fireEvent.click(screen.getByTitle('AoE Shape — area of effect overlay'));
+    fireEvent.click(screen.getByTitle('AoE Shape - area of effect overlay'));
     expect(aoeOn()).toBe(true);
     expect(rulerOn()).toBe(false);
-    fireEvent.click(screen.getByTitle('Ruler — measure distance'));
+    fireEvent.click(screen.getByTitle('Ruler - measure distance'));
     expect(aoeOn()).toBe(false);
   });
 
@@ -999,7 +999,7 @@ describe('the ruler and the AoE template', () => {
     h.set({ userRole: 'PLAYER' });
     render(<MapCanvas />);
     show(token('tok-mine', 'Aldra', 0, 19, { type: TokenType.PLAYER, controlledBy: 'me' }));
-    fireEvent.click(screen.getByTitle('Ruler — measure distance'));
+    fireEvent.click(screen.getByTitle('Ruler - measure distance'));
 
     click(square(0, 19));
 
@@ -1010,7 +1010,7 @@ describe('the ruler and the AoE template', () => {
   it("take the GM's click with the ruler up, so no token is picked up", () => {
     render(<MapCanvas />);
     show(token('tok-goblin', 'Goblin', 0, 19));
-    fireEvent.click(screen.getByTitle('Ruler — measure distance'));
+    fireEvent.click(screen.getByTitle('Ruler - measure distance'));
 
     click(square(0, 19));
 
@@ -1021,7 +1021,7 @@ describe('the ruler and the AoE template', () => {
     render(<MapCanvas />);
     show(token('tok-goblin', 'Goblin', 0, 19));
     click(square(0, 19));
-    fireEvent.click(screen.getByTitle('AoE Shape — area of effect overlay'));
+    fireEvent.click(screen.getByTitle('AoE Shape - area of effect overlay'));
 
     click(square(3, 19));
 
@@ -1030,7 +1030,7 @@ describe('the ruler and the AoE template', () => {
 
   it('stay armed while a wall is half-drawn: Escape drops the wall first', () => {
     render(<MapCanvas />);
-    fireEvent.click(screen.getByTitle('AoE Shape — area of effect overlay'));
+    fireEvent.click(screen.getByTitle('AoE Shape - area of effect overlay'));
     wallTool('Wall draw mode');
     click(px(100, 300));
 
@@ -1143,7 +1143,7 @@ describe("the GM's spirit token button", () => {
 
     fireEvent.click(screen.getByTitle('Spirit tokens shown, click to hide'));
 
-    expect(screen.getByTitle('Spirit tokens hidden — click to show')).toBeInTheDocument();
+    expect(screen.getByTitle('Spirit tokens hidden - click to show')).toBeInTheDocument();
   });
 });
 

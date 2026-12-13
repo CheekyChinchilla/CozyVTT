@@ -146,7 +146,7 @@ export default function PersonalNotes() {
           )
         );
       } catch (err) {
-        setError(apiErrorMessage(err) ?? 'Could not save. Your text is still here — try again.');
+        setError(apiErrorMessage(err) ?? 'Could not save. Your text is still here - try again.');
       } finally {
         setSaving(false);
       }
@@ -340,7 +340,7 @@ export default function PersonalNotes() {
           <div className="flex-1 flex flex-col items-center justify-center text-center px-4">
             <NotebookPen className="w-9 h-9 text-warm-gray/40 mb-2" />
             <p className="text-xs text-warm-gray">
-              Notes only you can read. Write in Markdown — headings, lists, links — and
+              Notes only you can read. Write in Markdown - headings, lists, links - and
               switch to the preview to see it laid out.
             </p>
           </div>

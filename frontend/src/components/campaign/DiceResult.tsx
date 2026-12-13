@@ -102,7 +102,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
   // players, when you are the GM, who has no GM to see it), and the one you
   // are reading as GM is somebody else's.
   const secretTitle = isCurrentUser
-    ? rollerIsGM ? 'Hidden from the players' : 'Hidden from the other players — your GM can still see it'
+    ? rollerIsGM ? 'Hidden from the players' : 'Hidden from the other players - your GM can still see it'
     : 'A player rolled this secretly; you see it as GM';
   const secretWhose = isCurrentUser ? '' : ' (GM view)';
 

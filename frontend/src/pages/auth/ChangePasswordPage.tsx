@@ -84,7 +84,7 @@ export default function ChangePasswordPage() {
           <h1 className="text-2xl font-bold text-brand-ink font-heading">Choose your password</h1>
           <p className="mt-2 text-sm text-warm-gray">
             {user?.displayName ? `Welcome, ${user.displayName}. ` : ''}
-            Your account was set up with a temporary password. Pick your own to continue — whoever
+            Your account was set up with a temporary password. Pick your own to continue - whoever
             created the account can&apos;t see this one.
           </p>
         </div>

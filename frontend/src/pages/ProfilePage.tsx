@@ -980,7 +980,7 @@ export default function ProfilePage() {
             <div>
               <h2 className="text-xl font-semibold text-brand-ink">Appearance</h2>
               <p className="text-xs text-warm-gray mt-0.5">
-                Pick your theme and font — saved automatically to your account.
+                Pick your theme and font - saved automatically to your account.
               </p>
             </div>
             <div className="flex items-center gap-2">

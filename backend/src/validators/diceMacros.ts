@@ -59,7 +59,7 @@ export const MAX_MACROS_PER_CAMPAIGN = 50;
  */
 function explainRefusal(message: string, expression: string): string {
   if (/^Failed to (evaluate|parse) expression/i.test(message)) {
-    return `CozyVTT could not read "${expression}" as a roll. Check for a stray + or -, or a missing number — try something like 2d6+3.`;
+    return `CozyVTT could not read "${expression}" as a roll. Check for a stray + or -, or a missing number. Try something like 2d6+3.`;
   }
 
   const token = message.match(/^Invalid token:\s*(.+)$/i);

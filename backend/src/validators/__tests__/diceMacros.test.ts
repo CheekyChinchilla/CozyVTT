@@ -168,6 +168,7 @@ describe('what the person typing is told', () => {
     expect(message).not.toMatch(/failed to evaluate/i);
     expect(message).toMatch(/2d6\+/);
     expect(message).toMatch(/stray \+ or -|missing number/i);
+    expect(message).toBe('CozyVTT could not read "2d6+" as a roll. Check for a stray + or -, or a missing number. Try something like 2d6+3.');
   });
 
   it('rewrites "Invalid token" without repeating the jargon', () => {

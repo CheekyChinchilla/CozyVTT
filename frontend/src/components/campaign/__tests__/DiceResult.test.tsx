@@ -81,7 +81,7 @@ describe('DiceResult', () => {
   it('says who a secret roll of your own is hidden from: the other players for a player, the players for the GM', () => {
     const secret = { ...wellFormed(), secret: true };
     const { unmount } = render(<DiceResult roll={secret} isCurrentUser />);
-    expect(screen.getByTitle('Hidden from the other players — your GM can still see it')).toBeInTheDocument();
+    expect(screen.getByTitle('Hidden from the other players - your GM can still see it')).toBeInTheDocument();
     unmount();
     render(<DiceResult roll={secret} isCurrentUser rollerIsGM />);
     expect(screen.getByTitle('Hidden from the players')).toBeInTheDocument();

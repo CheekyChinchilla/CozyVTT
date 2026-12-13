@@ -127,7 +127,7 @@ it('marks a secret roll as secret, yours or one the GM is shown', () => {
   const mine = renderDense(roll({ secret: true, characterName: null, purpose: 'Stealth' }));
   const badge = within(parts(mine).first).getByText(/Secret/);
   expect(badge).toHaveTextContent('🔒 Secret');
-  expect(badge).toHaveAttribute('title', 'Hidden from the other players — your GM can still see it');
+  expect(badge).toHaveAttribute('title', 'Hidden from the other players - your GM can still see it');
 
   const theirs = renderDense(roll({ secret: true }), false, false);
   expect(within(parts(theirs).first).getByText(/Secret/)).toHaveTextContent('🔒 Secret (GM view)');

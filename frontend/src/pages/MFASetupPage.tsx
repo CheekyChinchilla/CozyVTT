@@ -404,7 +404,7 @@ export default function MFASetupPage() {
               disabled={!codesAcknowledged}
               className="w-full"
             >
-              Done — Return to Profile
+              Done - Return to Profile
             </Button>
           </div>
         )}

@@ -619,7 +619,7 @@ export default function DiceRoller() {
       key={macro.id}
       onClick={() => handleQuickRoll(macro.expression, macro)}
       disabled={isRolling}
-      title={[`${macro.name} — ${macro.expression}`, savedRollDetail(macro)].filter(Boolean).join(', ')}
+      title={[`${macro.name} - ${macro.expression}`, savedRollDetail(macro)].filter(Boolean).join(', ')}
       className={`
         px-2 py-1 rounded-md border border-spirit-purple/30 text-xs font-medium
         bg-spirit-purple/10 hover:bg-spirit-purple/20 transition-all
@@ -634,7 +634,7 @@ export default function DiceRoller() {
   const savedButton = (
     <button
       onClick={() => setIsMacroManagerOpen(true)}
-      title="Saved rolls — add, edit or delete"
+      title="Saved rolls - add, edit or delete"
       aria-label="Manage saved rolls"
       className={`
         px-2 py-1 rounded-md border border-dashed border-ink-muted/40 text-xs
@@ -1046,7 +1046,7 @@ export default function DiceRoller() {
         }
       >
         <p className="text-xs text-ink-muted -mt-4 mb-4">
-          {userRole === 'GM' ? 'Hidden from the players' : 'Hidden from other players — your GM can still see it'}
+          {userRole === 'GM' ? 'Hidden from the players' : 'Hidden from other players - your GM can still see it'}
         </p>
         {secretRollResult && (
           <div className="bg-paper rounded-lg p-3 shadow-inner">

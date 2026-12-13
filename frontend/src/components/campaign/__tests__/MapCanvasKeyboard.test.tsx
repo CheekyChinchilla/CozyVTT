@@ -437,7 +437,7 @@ describe('an Escape something else on the page used', () => {
   it('closes the creature roll picker and leaves the area template up', () => {
     render(<MapCanvas />);
     show(goblin());
-    fireEvent.click(screen.getByTitle('AoE Shape — area of effect overlay'));
+    fireEvent.click(screen.getByTitle('AoE Shape - area of effect overlay'));
     fireEvent.contextMenu(surface(), at(0, 19));
     fireEvent.click(screen.getByText('Roll...'));
     expect(screen.getByPlaceholderText('e.g. 2d6+3')).toBeInTheDocument();
@@ -1009,7 +1009,7 @@ describe('Escape', () => {
     show(token('tok-goblin', 'Goblin', 2, 18));
     click(at(2, 18));
     mouse.move(surface(), at(6, 14));
-    fireEvent.click(screen.getByTitle('AoE Shape — area of effect overlay'));
+    fireEvent.click(screen.getByTitle('AoE Shape - area of effect overlay'));
     await act(async () => { press('Enter'); });
     expect(screen.getByText('Rotate Left')).toBeInTheDocument();
 
