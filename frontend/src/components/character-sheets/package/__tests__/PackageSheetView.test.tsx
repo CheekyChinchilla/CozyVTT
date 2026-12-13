@@ -85,7 +85,7 @@ describe('the sheet of an installed game system', () => {
     expect(titles(document.body)).toEqual(['Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far']);
 
     expect(labels(section('Identity'))).toEqual(['Name', 'Calling', 'Motto', 'Sailed through a great storm']);
-    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul']);
+    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul', 'Tinker']);
     expect(labels(section('Wear'))).toEqual(['Strain', 'How it shows', 'Luck', 'Debts']);
 
     const columns = (title: string) => section(title).querySelector('dl')?.className.split(/\s+/) ?? [];
@@ -466,7 +466,7 @@ describe('the parts of an installed game system\'s sheet for the GM alone', () =
 
     // Anyone else, or a host that does not say: the value is drawn for no one the server's data does not show is the GM.
     show(FILLED, {}, onlyComputed);
-    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul']);
+    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul', 'Tinker']);
     expect(screen.queryByText('GM only')).toBeNull();
   });
 

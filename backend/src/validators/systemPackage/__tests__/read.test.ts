@@ -178,6 +178,8 @@ describe('readSystemPackage', () => {
   it('keeps the checksum a package without creatures had before a package could describe them', () => {
     const pkg = exampleCopy();
     drop(pkg, 'creatures');
+    // Tinker, a pool, came later still.
+    drop(pkg, 'sheet.sections.1.fields.6');
     // The example's starting sheets as they were then.
     put(pkg, 'presets.0.data', {});
     put(pkg, 'presets.1.data', { calling: 'pilot', grit: 40, knack: 65, nerve: 55 });
@@ -800,6 +802,8 @@ describe('packageDiceStrings', () => {
       { path: 'sheet.sections.1.fields.2.roll.dice', source: '1d100', placeholders: [] },
       { path: 'sheet.sections.1.fields.3.roll.dice', source: '1d100', placeholders: [] },
       { path: 'sheet.sections.1.fields.5.roll.dice', source: '1d6 + {haul}', placeholders: ['haul'] },
+      { path: 'sheet.sections.1.fields.6.roll.dice', source: '{tinker}d6kh1', placeholders: ['tinker'] },
+      { path: 'sheet.sections.1.fields.6.roll.zeroPool', source: '2d6kl1', placeholders: [] },
       { path: 'sheet.sections.4.rowRoll.dice', source: '1d100', placeholders: [] },
       { path: 'sheet.sections.5.rowRoll.dice', source: '1d6 + {edge}', placeholders: ['edge'] },
       { path: 'table.initiative.expression', source: '1d10 + {knack_tens}', placeholders: ['knack_tens'] },

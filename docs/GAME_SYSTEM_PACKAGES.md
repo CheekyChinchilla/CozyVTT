@@ -111,7 +111,7 @@ A package is read by a fixed set of rules, so some things a game asks for cannot
 
 ## Recipes
 
-Three common shapes, each ready to paste into the `sections` list of your `sheet`, with a comma between it and the section before. Change the ids, labels and rows to your game's.
+Four common shapes, each ready to paste into the `sections` list of your `sheet`, with a comma between it and the section before. Change the ids, labels and rows to your game's.
 
 ### A d20 skill list
 
@@ -194,6 +194,34 @@ Three stats, each with a move that rolls 2d6 and adds the stat, a count of bruis
 ```
 
 With Nerve at -1, **Face danger** rolls `2d6 - 1`. The dice log shows the total, and the table reads it against your game's results, such as 10 or more.
+
+### A pool read by its highest die
+
+A table with a row for each action, a box for the player's rating in it and a roll button on each row, which rolls as many six-sided dice as the rating and keeps the highest, or two dice keeping the lower when the rating is 0:
+
+```json
+{
+  "id": "ratings",
+  "type": "table",
+  "title": "Ratings",
+  "rows": "fixed",
+  "columns": [
+    { "id": "action", "label": "Action", "type": "label" },
+    { "id": "rating", "label": "Rating", "type": "number", "min": 0, "max": 4 }
+  ],
+  "fixedRows": [
+    { "id": "climb", "labels": { "action": "Climb" } },
+    { "id": "notice", "labels": { "action": "Notice" } },
+    { "id": "sneak", "labels": { "action": "Sneak" } },
+    { "id": "talk", "labels": { "action": "Talk" } }
+  ],
+  "rowRoll": { "dice": "{rating}d6kh1", "zeroPool": "2d6kl1" }
+}
+```
+
+With Sneak at 3, its button rolls `3d6kh1`, and the highest die showing is the result. The dice log shows every die rolled, the others struck through, so the table can see when two dice show the highest face. With Sneak at 0, the button rolls `2d6kl1`: two dice, keeping the lower (see [A pool with no dice](#a-pool-with-no-dice)).
+
+Dice added for a single roll, such as a die for a friend's help, are typed into the dice roller by hand for now.
 
 ## Reading a refusal
 
@@ -798,7 +826,7 @@ Once a package is installed and played, characters and creatures keep values und
 
 ## The whole example
 
-Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and one with free rows, a lookup, a resource whose maximum is a formula, a section for the GM alone, both kinds of roll button, conditions, presets and creatures.
+Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and one with free rows, a lookup, a resource whose maximum is a formula, a section for the GM alone, both kinds of roll button, a pool of dice with a roll of its own for when it is empty, conditions, presets and creatures.
 
 ```json
 {
@@ -849,7 +877,8 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
           { "id": "nerve", "label": "Nerve", "type": "number", "min": 1, "max": 99, "default": 50, "integer": false, "roll": { "dice": "1d100", "target": "nerve" } },
           { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)", "roll": { "dice": "1d100", "target": "grit_half", "label": "Hard going" } },
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
-          { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } }
+          { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } },
+          { "id": "tinker", "label": "Tinker", "type": "number", "min": 0, "max": 4, "roll": { "dice": "{tinker}d6kh1", "zeroPool": "2d6kl1" } }
         ]
       },
       {
