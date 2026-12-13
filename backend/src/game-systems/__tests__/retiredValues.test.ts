@@ -17,6 +17,7 @@ import {
   PACKAGE_RETIRED_MAX_BYTES, retireForDefinition, sheetKeepingRetired, sheetWithoutGmOnlyRetired, type RetirementResult,
 } from '../retiredValues';
 import { packageRetiredEntries } from '../../utils/rules/packageRetired';
+import { sheetToCreate } from '../createdSheet';
 import { SHEET_SHORT_TEXT_MAX } from '../../validators/game-systems/sheetLimits';
 
 type Json = { [key: string]: JsonValue };
@@ -637,18 +638,63 @@ describe('a column worked out for each row, which a sheet stores nothing for', (
     expect(retire(updated, relabelled, worked, LATER)).toEqual({ kind: 'unchanged' });
   });
 
-  it('a cell a sheet holds under one, which no save writes, is held as one under a label column is', () => {
+  it('a cell a sheet holds under one, which no save writes, leaves for the record named as worked out, as a computed field\'s value does', () => {
     // Stored by hand: a cell that fits the number column the next version makes of it, and one that does not.
     const strays = { ...FILLED, tools: [{ id: 'row-1', tool: 'Adze', edge: 3 }, { id: 'row-2', tool: 'Mallet', edge: 'sharp' }] };
     const sheet = changed(strays, V1, worked, LATER);
-    expect(sheet.tools).toEqual([{ id: 'row-1', tool: 'Adze', edge: 3 }, { id: 'row-2', tool: 'Mallet' }]);
-    // The record names no column for it: it was no column the sheet stored.
-    expect(recordOf(sheet).tools).toEqual({ label: 'Tools', value: [{ id: 'row-2', edge: 'sharp' }], version: '2.0.0', retiredAt: LATER, type: 'table' });
+    // Neither becomes a stored value: the column it was under was worked out.
+    expect(sheet.tools).toEqual([{ id: 'row-1', tool: 'Adze' }, { id: 'row-2', tool: 'Mallet' }]);
+    expect(recordOf(sheet).tools).toEqual({
+      label: 'Tools', value: [{ id: 'row-1', edge: 3 }, { id: 'row-2', edge: 'sharp' }], version: '2.0.0', retiredAt: LATER, type: 'table',
+      columns: [{ id: 'edge', label: 'Edge', type: 'computed' }],
+    });
+    // A later version where the column takes text, which either cell would fit: nothing comes back from the record.
+    const asText = packageWith((pkg) => {
+      pkg.version = '3.0.0';
+      put(pkg, 'sheet.sections.5.columns.2', { id: 'edge', label: 'Edge', type: 'text' });
+      delete sections(pkg)[5].rowRoll;
+    });
+    expect(retire(sheet, asText, V1, LATER)).toEqual({ kind: 'unchanged' });
     const away = packageWith((pkg) => { pkg.version = '3.0.0'; removePart(pkg, 'tools'); });
     expect(recordOf(changed(strays, away, worked, LATER)).tools).toEqual({
       label: 'Tools', value: strays.tools, version: '2.0.0', retiredAt: LATER, type: 'table',
-      columns: [{ id: 'tool', label: 'Tool', type: 'text' }],
+      columns: [{ id: 'tool', label: 'Tool', type: 'text' }, { id: 'edge', label: 'Edge', type: 'computed' }],
     });
+  });
+
+  it('a character file holding a cell under one is created with the cell kept in the record named as worked out, and it never comes back as a stored value', () => {
+    const created = sheetToCreate({
+      definition: worked,
+      sent: { name: 'Maren Tolk', tools: [{ id: 'r', tool: 'A', edge: 5 }], trades: { caulk: { value: 40, practised: true } } },
+      version: '2.0.0',
+      kind: 'character',
+      mayWriteGmOnly: false,
+      now: AT,
+    });
+    if (!created.ok) throw new Error('refused');
+    expect(created.sheet).toEqual({ name: 'Maren Tolk', tools: [{ id: 'r', tool: 'A' }], trades: { caulk: { practised: true } } });
+    expect(created.retired).toEqual({
+      tools: { label: 'Tools', value: [{ id: 'r', edge: 5 }], version: '2.0.0', retiredAt: AT, type: 'table', columns: [{ id: 'edge', label: 'Edge', type: 'computed' }] },
+      trades: {
+        label: 'Trades', value: { caulk: { value: 40 } }, version: '2.0.0', retiredAt: AT, type: 'table',
+        columns: [{ id: 'value', label: 'Value', type: 'computed' }], rows: [{ id: 'caulk', label: 'Caulk' }],
+      },
+    });
+    // As stored, then an update or a restore that makes both columns numbers again: the cells stay in the record.
+    const stored = { ...(created.sheet as Sheet), retired: created.retired };
+    expect(retire(stored, V1, worked, LATER)).toEqual({ kind: 'unchanged' });
+    // The same of a computed field: its value is kept, named as worked out, and never comes back.
+    const fieldWorked = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      const luck = part(pkg, 'luck');
+      for (const key of Object.keys(luck)) if (!['id', 'label'].includes(key)) delete luck[key];
+      luck.type = 'computed';
+      luck.formula = 'grit';
+    });
+    const fieldCreated = sheetToCreate({ definition: fieldWorked, sent: { name: 'Maren Tolk', luck: 9 }, version: '2.0.0', kind: 'character', mayWriteGmOnly: false, now: AT });
+    if (!fieldCreated.ok) throw new Error('refused');
+    expect(fieldCreated.retired).toEqual({ luck: { label: 'Luck', value: 9, version: '2.0.0', retiredAt: AT, type: 'computed' } });
+    expect(retire({ ...(fieldCreated.sheet as Sheet), retired: fieldCreated.retired }, V1, fieldWorked, LATER)).toEqual({ kind: 'unchanged' });
   });
 
   it('a stored sheet of 1,000 rows sharing one id, each with a cell of the wrong kind under one, is split without a throw, both ways', () => {
