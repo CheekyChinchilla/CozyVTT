@@ -405,6 +405,33 @@ describe('the rolls of an installed game system\'s sheet', () => {
       ['1d100', 'Grit — target: 41'],
     ]);
   });
+
+  it('roll a pool of a part for the GM alone as a secret roll, its dice and its zeroPool, a field\'s and a table row\'s', async () => {
+    const onRoll = vi.fn();
+    const tools = [{ id: 'a', tool: 'Adze', edge: 2 }, { id: 'b', tool: 'Mallet', edge: 0 }];
+    show({ ...FILLED, deep: 2, shallow: 0, tools }, { onRoll, readerIsGm: true, rollMode: 'advantage' }, changed((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      group(definition, 'makings').fields.push(
+        { id: 'deep', label: 'Deep', type: 'number', min: 0, max: 10, gmOnly: true, roll: { dice: '{deep}d6kh1', zeroPool: '2d6kl1' } },
+        { id: 'shallow', label: 'Shallow', type: 'number', min: 0, max: 10, gmOnly: true, roll: { dice: '{shallow}d6kh1', zeroPool: '2d6kl1' } },
+      );
+      const table = definition.sheet.sections.find((each) => each.id === 'tools');
+      if (table?.type === 'table') {
+        table.gmOnly = true;
+        table.rowRoll = { dice: '{edge}d6kh1', zeroPool: '2d6kl1' };
+      }
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Deep' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Shallow' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Adze' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Mallet' }));
+    expect(onRoll.mock.calls).toEqual([
+      ['2d6kh1', 'Deep', true],
+      ['2d6kl1', 'Shallow', true],
+      ['2d6kh1', 'Adze', true],
+      ['2d6kl1', 'Mallet', true],
+    ]);
+  });
 });
 
 describe('the parts of an installed game system\'s sheet for the GM alone', () => {
