@@ -119,6 +119,16 @@ describe('the editor of an installed game system\'s sheet', () => {
     await expect(text).toMatchFileSnapshot('./storedSheets/saved/brine-and-bellows-unchanged.json');
   });
 
+  // A sheet stored before the example gained its Extra dice and its Weapons, opened in today's editor.
+  it('saves a sheet stored before the package gained parts exactly as it was stored, with no key for them', async () => {
+    const { extra_dice: _extra, weapons: _weapons, ...older } = packageSheet;
+    const onSave = openPackage(older);
+    const text = await saved(onSave);
+    expect(text).toBe(`${JSON.stringify(older, null, 2)}\n`);
+    expect(Object.keys(JSON.parse(text))).not.toContain('extra_dice');
+    expect(Object.keys(JSON.parse(text))).not.toContain('weapons');
+  });
+
   it('saves a stored sheet whose name alone was changed as it always has', async () => {
     const onSave = openPackage();
     fireEvent.change(screen.getByDisplayValue(packageSheet.name), { target: { value: 'Renamed in the editor' } });
