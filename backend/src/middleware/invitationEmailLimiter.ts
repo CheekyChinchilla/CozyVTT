@@ -14,7 +14,7 @@
  * is not counted. Past the ceiling the GM can still invite without the email.
  */
 
-import rateLimit, { ipKeyGenerator, type RateLimitInfo } from 'express-rate-limit';
+import { rateLimit, ipKeyGenerator, type RateLimitInfo } from 'express-rate-limit';
 import type { Request, Response } from 'express';
 import type { AuthenticatedRequest } from './rbac';
 import { isSmtpConfigured } from '../services/email';

@@ -9,7 +9,7 @@
  * script repeating the request would take from the database.
  */
 
-import rateLimit, { ipKeyGenerator, type RateLimitInfo } from 'express-rate-limit';
+import { rateLimit, ipKeyGenerator, type RateLimitInfo } from 'express-rate-limit';
 import type { Request, Response } from 'express';
 import type { AuthenticatedRequest } from './rbac';
 

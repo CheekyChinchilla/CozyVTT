@@ -14,7 +14,7 @@
 
 import type {} from '../types/express';
 import { Router, type Request, type Response } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../config/database';
 import { holdForMfa, recordSignIn } from './auth';
