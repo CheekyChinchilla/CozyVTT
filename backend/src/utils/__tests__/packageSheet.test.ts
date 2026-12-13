@@ -1,10 +1,10 @@
 import {
   PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, diceFilled, dicePlaceholderUses,
   dicePlaceholders, diceWithUses, diceWithValues, packageHitPoints, packageNumberBounds, packageNumberFits, packageResourcePartBounds, packageResourceReads,
-  packageResourceStores, rollFilled,
+  packageResourceStores, packageRowRolls, rollFilled,
 } from '../rules/packageSheet';
 import type { DicePlaceholderUse, PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
-import type { PackageColumn, PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
+import type { PackageColumn, PackageField, PackageSection, PackageTableSection, SystemPackage } from '../rules/packageDefinition';
 import { FORMULA_LIMITS } from '../formula';
 import { rollDice } from '../dice-parser';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
@@ -1392,6 +1392,80 @@ describe('a column worked out', () => {
     it('a column named and, or or not', () => {
       expect(refused(skills('free', [worked('and', 'rank')]))).toEqual([[`${COLUMN}.3.id`, 'A formula reads and, or and not as words of its own, so no section, field, column, fixed row or lookup can have one as its id.']]);
     });
+  });
+});
+
+describe('several rolls on a row', () => {
+  /** Grit, and a table of weapons with free rows, whose rows each roll an attack, damage and a parry, the first and last held against a target. */
+  const armoury = (more: Partial<PackageTableSection> = {}): SystemPackage => pkg([
+    group('stats', [number('grit', { min: 1, max: 99 }), number('luck', { gmOnly: true })]),
+    {
+      id: 'weapons', type: 'table', title: 'Weapons', rows: 'free',
+      columns: [
+        { id: 'weapon', label: 'Weapon', type: 'text' },
+        { id: 'skill', label: 'Skill', type: 'number', min: 0, max: 10 },
+        { id: 'total', label: 'Total', type: 'computed', formula: 'skill + floor(grit / 10)' },
+      ],
+      rowRolls: [
+        { dice: '1d20 + {total}', target: 'total', label: 'Attack' },
+        { dice: '{skill}d6', label: 'Damage' },
+        { dice: '1d20', target: 'skill * 2', label: 'Parry' },
+      ],
+      ...more,
+    },
+  ]);
+  const armed = { grit: 47, weapons: [{ id: 'adze', weapon: 'Adze', skill: 3 }, { id: 'maul', weapon: 'Maul', skill: 5 }] };
+  const WEAPONS = 'sheet.sections.2';
+
+  it('gives the target of the roll at a place in the list, the first where no place is named', () => {
+    const made = built(armoury());
+    expect(made.rollTarget('weapons', armed, 'adze')).toBe(7);
+    expect(made.rollTarget('weapons', armed, 'adze', 0)).toBe(7);
+    expect(made.rollTarget('weapons', armed, 'adze', 2)).toBe(6);
+    expect(made.rollTarget('weapons', armed, 'maul', 2)).toBe(10);
+    expect(made.over(armed).rollTarget('weapons', 'maul', 0)).toBe(9);
+    expect(made.over(armed).rollTarget('weapons', 'maul', 2)).toBe(10);
+  });
+
+  it('gives no target for a roll of the list with none, a place past the list, or a place that is no whole number from 0', () => {
+    const values = built(armoury()).over(armed);
+    for (const at of [1, 3, 6, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) expect([at, values.rollTarget('weapons', 'adze', at)]).toEqual([at, null]);
+    expect(values.rollTarget('weapons', 'axe', 0)).toBeNull();
+  });
+
+  it('answers a table with one rowRoll as before at the first place, and with no target at any other', () => {
+    const made = built(game());
+    expect(made.rollTarget('tools', sheet, 'row-1', 0)).toBe(9);
+    expect(made.rollTarget('trades', sheet, 'rig', 0)).toBe(27);
+    expect(made.rollTarget('tools', sheet, 'row-1', 1)).toBeNull();
+    expect(made.rollTarget('grit', sheet, undefined, 0)).toBe(41);
+    expect(made.rollTarget('grit', sheet, undefined, 1)).toBeNull();
+  });
+
+  it('works each target of a row out from its own row, the second roll reading a worked-out column once with the first', () => {
+    const values = built(armoury({ rowRolls: [
+      { dice: '1d20', target: 'total', label: 'Attack' }, { dice: '1d20', target: 'total + 1', label: 'Feint' },
+    ] })).over(armed);
+    expect([values.rollTarget('weapons', 'adze', 0), values.rollTarget('weapons', 'adze', 1)]).toEqual([7, 8]);
+    expect(values.cellsWorked()).toBe(1);
+  });
+
+  it('refuses a target of the list as a rowRoll\'s, at the roll\'s place', () => {
+    const refused = (target: string) => issuesOf(armoury({ rowRolls: [
+      { dice: '1d20', target: 'total', label: 'Attack' }, { dice: '1d20', target, label: 'Parry' },
+    ] })).map((issue) => [issue.path.join('.'), issue.reason]);
+    expect(refused('weapon')).toEqual([[`${WEAPONS}.rowRolls.1.target`, '"weapon" names no part of the sheet.']]);
+    expect(refused('skill + luck')).toEqual([[`${WEAPONS}.rowRolls.1.target`, 'This reads "luck", which is for the GM only, from a part that is not.']]);
+    expect(refused('skill > 2')).toEqual([[`${WEAPONS}.rowRolls.1.target`, 'This formula can only come to true or false, and a target is a number.']]);
+  });
+
+  it('names the rolls of a table: its rowRoll as a list of one, its rowRolls, or none', () => {
+    const base: PackageTableSection = { id: 'tools', type: 'table', title: 'Tools', rows: 'free', columns: [{ id: 'edge', label: 'Edge', type: 'number' }] };
+    const one = { dice: '1d6 + {edge}' };
+    const two = [{ dice: '1d6', label: 'Strike' }, { dice: '2d6', label: 'Parry' }];
+    expect(packageRowRolls(base)).toEqual([]);
+    expect(packageRowRolls({ ...base, rowRoll: one })).toEqual([one]);
+    expect(packageRowRolls({ ...base, rowRolls: two })).toEqual(two);
   });
 });
 

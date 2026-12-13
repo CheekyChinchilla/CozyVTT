@@ -193,6 +193,43 @@ describe('an update that changes nothing a sheet stores', () => {
     expect(packageChanges(steps[3], before).changed).toEqual([]);
   });
 
+  it('a rowRoll made rowRolls and back, and rolls added, taken away, reordered or relabelled, keep every stored sheet and creature as it is', () => {
+    const rolls = (table: JsonValue[], creature: JsonValue[] | null) => (pkg: Json) => {
+      const tools = part(pkg, 'tools');
+      delete tools.rowRoll;
+      tools.rowRolls = table;
+      const knacks = ((pkg.creatures as Json).sections as Json[])[1];
+      if (creature !== null) {
+        delete knacks.rowRoll;
+        knacks.rowRolls = creature;
+      }
+    };
+    const strike = { dice: '1d6 + {edge}', label: 'Strike' };
+    const parry = { dice: '{edge}d6kh1', zeroPool: '2d6kl1', target: 'edge * 2', label: 'Parry' };
+    const use = { dice: '1d100', target: 'value', label: 'Use' };
+    const steps = [
+      before,
+      packageWith(rolls([strike], null)),
+      packageWith(rolls([strike, parry], [use])),
+      packageWith(rolls([parry, strike], [use, { dice: '1d10', label: 'Count' }])),
+      packageWith(rolls([{ ...parry, label: 'Guard' }, { ...strike, label: 'Hew' }], [{ ...use, label: 'Try' }])),
+      packageWith(rolls([{ ...strike, label: 'Hew' }], null)),
+      before,
+    ];
+    for (let at = 1; at < steps.length; at++) {
+      const report = packageChanges(steps[at - 1], steps[at]);
+      expect([at, report]).toEqual([at, { added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }]);
+      expect(changesStoredSheets(report)).toBe(false);
+      expect(changesStoredCreatures(report)).toBe(false);
+      expect(altered(steps[at - 1], steps[at], filled)).toBe(false);
+      expect(altered(steps[at - 1], steps[at], {})).toBe(false);
+      const creature = { knacks: [{ id: 'a', knack_name: 'Climb rigging', value: 75 }] };
+      const kept = buildCreatureValuesSchema(steps[at - 1])?.safeParse(creature);
+      const next = buildCreatureValuesSchema(steps[at])?.safeParse(creature);
+      expect([kept?.success && kept.data, next?.success && next.data]).toEqual([creature, creature]);
+    }
+  });
+
   it('a list that gains its ticks keeps every entry', () => {
     const plain = packageWith((pkg) => { delete part(pkg, 'cargo').checkable; });
     const report = packageChanges(plain, before);

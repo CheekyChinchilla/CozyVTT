@@ -270,3 +270,42 @@ describe('a creature\'s table with a worked-out column', () => {
     expect(rolls.groups?.find((group) => group.title === 'Knacks')?.rolls.map((roll) => [roll.label, roll.expression])).toEqual([['Climb (1d20 + 76)', '1d20 + 76']]);
   });
 });
+
+describe('a creature\'s table with several rolls on a row', () => {
+  /** The example with an attack and a count of successes on each row of its creatures' Knacks. */
+  function holdRolls(): void {
+    const definition: SystemPackage = examplePackage();
+    const knacks = definition.creatures?.sections.find((each) => each.id === 'knacks');
+    if (knacks?.type !== 'table') throw new Error('No knacks');
+    delete knacks.rowRoll;
+    knacks.rowRolls = [{ dice: '1d100', target: 'value', label: 'Use' }, { dice: '{grit}d6>=5', label: 'Count' }, { dice: '1d20 + {spare}', label: 'Spare' }];
+    knacks.columns.push({ id: 'spare', label: 'Spare', type: 'number' });
+    holdListedSystems([exampleRow()]);
+    expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
+  }
+
+  it('shows a button for each roll a row can make, showing its label, each rolling with the row\'s name', () => {
+    holdRolls();
+    const onRoll = vi.fn();
+    const values = { grit: 6, knacks: [{ id: 'a', knack_name: 'Climb', value: 70 }, { id: 'b', knack_name: 'Swim', value: 40, spare: 2 }] };
+    render(<StatBlockViewer statBlock={crab(values)} tokenName="Dock Crab" gameSystem={EXAMPLE_ID} onRoll={onRoll} />);
+    const knacks = screen.getByRole('region', { name: 'Knacks' });
+    const buttons = [...knacks.querySelectorAll('button')];
+    expect(buttons.map((button) => [button.getAttribute('aria-label'), button.textContent])).toEqual([
+      ['Roll Use: Climb', 'Use'], ['Roll Count: Climb', 'Count'], ['Roll Use: Swim', 'Use'], ['Roll Count: Swim', 'Count'], ['Roll Spare: Swim', 'Spare'],
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Roll Count: Swim' }));
+    expect(onRoll).toHaveBeenLastCalledWith('6d6>=5', 'Count: Swim');
+    fireEvent.click(screen.getByRole('button', { name: 'Roll Use: Climb' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Use: Climb — target: 70');
+  });
+
+  it('lists each roll of each row in the creature\'s roll list, named by the roll and the row', () => {
+    holdRolls();
+    const rolls = buildNpcRolls(crab({ grit: 6, knacks: [{ id: 'a', knack_name: 'Climb', value: 70 }] }), EXAMPLE_ID);
+    expect(rolls.groups?.find((group) => group.title === 'Knacks')?.rolls.map((roll) => [roll.label, roll.expression, roll.purpose])).toEqual([
+      ['Use: Climb (1d100, target: 70)', '1d100', 'Use: Climb — target: 70'],
+      ['Count: Climb (6d6>=5)', '6d6>=5', 'Count: Climb'],
+    ]);
+  });
+});

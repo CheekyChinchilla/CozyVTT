@@ -1,7 +1,8 @@
 /**
  * What one part of a game system package says of another, checked once the
  * file has the format's shape (schema.ts): ids used once, the name field a
- * text field, hit points a resource, every placeholder in a roll naming a
+ * text field, hit points a resource, a table's rolls for each row written
+ * once and each labelled once, every placeholder in a roll naming a
  * number the sheet has and standing where a number may, every roll one the
  * dice roller takes, a roll's zeroPool only where its dice can come to none,
  * and nothing every player sees reading what is for the GM only. A
@@ -195,7 +196,30 @@ function checkBounds(bounds: { min?: number; max?: number; default?: number; int
   }
 }
 
+/** What a table's rolls for each row are refused for. */
+const ROW_ROLL_REASONS = {
+  both: 'A table has rowRoll or rowRolls, one of the two.',
+  sameLabel: 'An earlier roll of this table has this label.',
+} as const;
+
+/**
+ * A table's rolls for each row: `rowRoll` or `rowRolls`, never both, and
+ * each roll of the list with a label no earlier roll of it has, compared
+ * as written, since each names a button of its own and a roll in the dice
+ * log.
+ */
+function checkRowRolls(table: PackageTableSection, path: PackagePath, issues: Issues): void {
+  if (table.rowRolls === undefined) return;
+  if (table.rowRoll !== undefined) issues.add([...path, 'rowRolls'], ROW_ROLL_REASONS.both);
+  const labels = new Set<string>();
+  table.rowRolls.forEach((roll, index) => {
+    if (labels.has(roll.label)) issues.add([...path, 'rowRolls', index, 'label'], ROW_ROLL_REASONS.sameLabel);
+    labels.add(roll.label);
+  });
+}
+
 function checkTable(table: PackageTableSection, path: PackagePath, issues: Issues): void {
+  checkRowRolls(table, path, issues);
   const labelColumns = new Set(table.columns.filter((column) => column.type === 'label').map((column) => column.id));
   table.columns.forEach((column, index) => {
     const at = [...path, 'columns', index];

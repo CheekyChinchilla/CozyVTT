@@ -533,6 +533,97 @@ describe('readSystemPackage', () => {
     });
   });
 
+  describe('several rolls on a row', () => {
+    const attack = { dice: '1d20 + {edge}', label: 'Attack' };
+    const damage = { dice: '{edge}d6kh1', zeroPool: '2d6kl1', label: 'Damage' };
+    /** The example with `rolls` as the rowRolls of the table at `table`, in place of its rowRoll. */
+    const listing = (table: string, rolls: JsonValue[]) => {
+      const pkg = exampleCopy();
+      drop(pkg, `${table}.rowRoll`);
+      put(pkg, `${table}.rowRolls`, rolls);
+      return pkg;
+    };
+
+    it('takes a list of one, of two and of six, each roll with its own dice, zeroPool and target, and keeps it as the file wrote it', () => {
+      for (const rolls of [
+        [attack],
+        [attack, damage],
+        Array.from({ length: 6 }, (_, i) => ({ dice: `${i + 1}d6 + {edge}`, label: `Roll ${i + 1}`, target: `edge + ${i}` })),
+      ]) {
+        const read = accepted(bytesOf(listing('sheet.sections.5', rolls)));
+        expect(read.definition.sheet.sections[5]).toEqual(expect.objectContaining({ rowRolls: rolls }));
+        expect(read.definition.sheet.sections[5]).not.toHaveProperty('rowRoll');
+      }
+    });
+
+    it('takes a list in a table with fixed rows, each target reading the row, and in a creature\'s table', () => {
+      expect(readSystemPackage(bytesOf(listing('sheet.sections.4', [
+        { dice: '1d100', target: 'value', label: 'Work' }, { dice: '1d100', target: 'floor(value / 2)', label: 'Teach' },
+      ])))).toMatchObject({ ok: true });
+      expect(readSystemPackage(bytesOf(listing('creatures.sections.1', [
+        { dice: '1d100', target: 'value', label: 'Use' }, { dice: '{value}d10>=8', label: 'Count' },
+      ])))).toMatchObject({ ok: true });
+    });
+
+    it('takes rolls whose labels differ only in letter case, and a roll that reads a worked-out column', () => {
+      const pkg = listing('sheet.sections.5', [{ dice: '1d6', label: 'Strike' }, { dice: '2d6', label: 'strike' }, { dice: '1d20 + {reach}', target: 'reach', label: 'Reach' }]);
+      push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
+      expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+    });
+
+    it('takes a roll of a list for the GM only reading what is the GM\'s, in a table for the GM only', () => {
+      const pkg = listing('sheet.sections.5', [attack, { dice: '1d6 + {luck}', target: 'luck', label: 'Luck' }]);
+      put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+      put(pkg, 'sheet.sections.5.gmOnly', true);
+      expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+    });
+
+    it('lists every dice text and target of the list, each at its place', () => {
+      const pkg = listing('sheet.sections.5', [attack, { ...damage, target: 'edge * 2' }]);
+      const { definition } = accepted(bytesOf(pkg));
+      expect(packageDiceStrings(definition).filter((dice) => dice.path.startsWith('sheet.sections.5.'))).toEqual([
+        { path: 'sheet.sections.5.rowRolls.0.dice', source: '1d20 + {edge}', placeholders: ['edge'] },
+        { path: 'sheet.sections.5.rowRolls.1.dice', source: '{edge}d6kh1', placeholders: ['edge'] },
+        { path: 'sheet.sections.5.rowRolls.1.zeroPool', source: '2d6kl1', placeholders: [] },
+      ]);
+      expect(packageFormulas(definition).filter((formula) => formula.path.startsWith('sheet.sections.5.'))).toEqual([
+        { kind: 'rowTarget', id: 'tools', path: 'sheet.sections.5.rowRolls.1.target', source: 'edge * 2' },
+      ]);
+    });
+
+    it('reads a package of 99 tables, each with six rolls of the longest dice and a zeroPool on its rows, in bounded time', () => {
+      // Every dice text a package can hold on its tables: 99 tables beside the name's group, six rolls each, a dice text and a zeroPool of 200 characters.
+      const longest = (start: string): string => `${start}${' + {edge}'.repeat(Math.floor((200 - start.length) / 9))}`.padEnd(200, ' ');
+      const pkg = exampleCopy();
+      drop(pkg, 'creatures');
+      put(pkg, 'sheet.sections', [at(exampleCopy(), 'sheet.sections.0'), ...Array.from({ length: 99 }, (_, i) => ({
+        id: `table_${i}`, type: 'table', title: 'Tools', rows: 'free',
+        columns: [{ id: 'edge', label: 'Edge', type: 'number', min: 0, max: 10 }],
+        rowRolls: Array.from({ length: 6 }, (__, roll) => ({ dice: longest('{edge}d6kh1'), zeroPool: longest('2d6kl1'), target: 'edge + 1', label: `Roll ${roll}` })),
+      }))]);
+      put(pkg, 'table', {});
+      drop(pkg, 'presets');
+      const started = Date.now();
+      const read = accepted(bytesOf(pkg));
+      expect(Date.now() - started).toBeLessThan(timeBudget(2000));
+      expect(packageDiceStrings(read.definition)).toHaveLength(99 * 6 * 2);
+      expect(packageFormulas(read.definition)).toHaveLength(99 * 6);
+    });
+
+    it('counts each target of the list towards the formulas of a package at the limit', () => {
+      // As the case "2,001 formulas, the targets of row rolls among them", with one target fewer.
+      const pkg = exampleCopy();
+      drop(pkg, 'creatures');
+      push(pkg, 'sheet.sections.1.fields', ...Array.from({ length: 984 }, (_, i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+      push(pkg, 'sheet.sections', ...[6, 6, 6, 4].map((rolls, i) => ({
+        id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
+        columns: [{ id: 'value', label: 'Value', type: 'number' }],
+        rowRolls: Array.from({ length: rolls }, (_, at) => ({ dice: '1d6', target: 'value', label: `Roll ${at}` })),
+      })));
+      expect(packageFormulas(accepted(bytesOf(pkg)).definition)).toHaveLength(2000);
+    });
+  });
+
   describe('refuses, with where and why', () => {
     it.each(REFUSED.map((refused) => [refused.name, refused] as const))('%s', (_name, refused) => {
       const result = readSystemPackage(refused.bytes);

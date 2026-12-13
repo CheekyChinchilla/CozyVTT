@@ -22,6 +22,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **A package's table can work a column out.** A column can show what a formula over its row comes to, such as a skill's total from its rank and a stat, and the row's roll can use it. Authors no longer write one computed field for each row. See [Tables](docs/GAME_SYSTEM_PACKAGES.md#tables).
 
+- **A row of a package's table can have several rolls.** A weapon's row can roll its attack and its damage from two buttons, and the dice log names each. See [Rolls](docs/GAME_SYSTEM_PACKAGES.md#rolls).
+
 - **The dice log shows which dice counted.** In a roll that counts successes, each die that counted stands out, the others are dimmed, a die that counted twice is marked, and the roll says how many successes it made, as does the message after a roll from a sheet. A screen reader says which dice did not count. See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
 
 ### Changed

@@ -18,6 +18,7 @@ import { packageEntry } from '../../../game-systems/packageEntry';
 import { bytesOf, exampleCopy, push, put } from '../__fixtures__/refused/cases';
 import { parseJsonExactly } from '../../../utils/jsonExact';
 import type { JsonValue } from '../canonical';
+import { SHAPE_REASONS } from '../reasons';
 
 const root = path.join(__dirname, '../../../../..');
 const guide = fs.readFileSync(path.join(root, 'docs/GAME_SYSTEM_PACKAGES.md'), 'utf8');
@@ -603,6 +604,7 @@ describe('the package authors\' guide', () => {
       'Options, over all selects': n(limits.PACKAGE_MAX_OPTIONS_TOTAL),
       'Columns of one table': n(limits.PACKAGE_MAX_COLUMNS),
       'Fixed rows of one table': n(limits.PACKAGE_MAX_FIXED_ROWS),
+      'Rolls in one table\'s `rowRolls`': n(limits.PACKAGE_MAX_ROW_ROLLS),
       'Formulas': n(limits.PACKAGE_MAX_FORMULAS),
       'A number the package writes': `${n(limits.PACKAGE_NUMBER_MAX)} either side of zero`,
       'A roll\'s dice text, and its `zeroPool`': `${n(limits.PACKAGE_DICE_MAX)} characters each`,
@@ -725,6 +727,71 @@ describe('the package authors\' guide', () => {
       if (!quoted) throw new Error('the guide quotes no older reason');
       expect(SCHEMA_REASONS.columnType).toBe(quoted[1].replace(/\.$/, ', computed.'));
       expect(section(heading)).toContain('Say in your package\'s description that it needs CozyVTT 1.9.0.');
+    });
+  });
+
+  describe('on several rolls on a row', () => {
+    const heading = '### Several rolls on a row';
+
+    /** The rolls the guide prints, on a weapons table with the columns they read, pasted into the first package. */
+    const printedRolls = (): JsonValue => {
+      const printed = /```json\n("rowRolls": \[[\s\S]*?\])\n```/.exec(section(heading));
+      if (!printed) throw new Error('the guide prints no rowRolls');
+      const parsed = parseJsonExactly(`{${printed[1]}}`);
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+      return parsed.rowRolls;
+    };
+    const weapons = (rolls: JsonValue, more: { [key: string]: JsonValue } = {}): JsonValue => ({
+      id: 'weapons', type: 'table', title: 'Weapons', rows: 'free',
+      columns: ['weapon', 'skill', 'dice', 'die', 'bonus'].map((id): JsonValue => (id === 'weapon' ? { id, label: 'Weapon', type: 'text' } : { id, label: id, type: 'number', min: id === 'die' ? 1 : 0 })),
+      rowRolls: rolls,
+      ...more,
+    });
+    const readWith = (section_: JsonValue) => {
+      const printed = /```json\n([\s\S]*?)\n```/.exec(section('## A first look'));
+      if (!printed) throw new Error('the guide prints no first package');
+      const pkg = JSON.parse(printed[1]) as { sheet: { sections: JsonValue[] } };
+      pkg.sheet.sections.push(section_);
+      return readSystemPackage(Buffer.from(JSON.stringify(pkg), 'utf8'));
+    };
+    const reasons = (section_: JsonValue): string[] => {
+      const read = readWith(section_);
+      return read.ok ? [] : read.issues.map((issue) => issue.reason);
+    };
+
+    it('prints a list the reader accepts on a table of weapons, of the limit the code has', () => {
+      expect(readWith(weapons(printedRolls()))).toMatchObject({ ok: true });
+      expect(section(heading)).toContain(`| Holds | 1 to ${limits.PACKAGE_MAX_ROW_ROLLS} rolls |`);
+      expect(section('## Tables')).toContain(`Several roll buttons for each row, 1 to ${limits.PACKAGE_MAX_ROW_ROLLS} of them, in place of \`rowRoll\` *(CozyVTT 1.9.0 and later)*`);
+    });
+
+    it('refuses what its table says, with the reasons it quotes', () => {
+      const rolls = printedRolls();
+      if (!Array.isArray(rolls)) throw new Error('not a list');
+      const quoted = new Map([...section(heading).matchAll(/^\| (.+?) \| "(.+?)"(?: or "(.+?)")? \|$/gm)].map((row) => [row[1], [row[2], row[3]].filter(Boolean)] as const));
+      expect([...quoted.keys()]).toEqual([
+        'A table with both `rowRoll` and `rowRolls`', 'Two rolls of one table with the same `label`', 'A roll of the list with no `label`', 'An empty list, or more than 6 rolls',
+      ]);
+      const [attack, damage] = rolls;
+      if (attack === null || typeof attack !== 'object' || Array.isArray(attack)) throw new Error('not a roll');
+      expect(reasons(weapons(rolls, { rowRoll: { dice: '1d20' } }))).toEqual(quoted.get('A table with both `rowRoll` and `rowRolls`'));
+      expect(reasons(weapons([attack, { ...attack, dice: '2d20' }]))).toEqual(quoted.get('Two rolls of one table with the same `label`'));
+      expect(reasons(weapons([attack, { dice: '1d6' }]))).toEqual(quoted.get('A roll of the list with no `label`'));
+      expect([...reasons(weapons([])), ...reasons(weapons(Array.from({ length: 7 }, (_, i) => ({ dice: '1d6', label: `Roll ${i}` }))))])
+        .toEqual(quoted.get('An empty list, or more than 6 rolls'));
+      expect(damage).toMatchObject({ label: 'Damage' });
+    });
+
+    it('names each roll by its label and the row, and gives the place a refusal names', () => {
+      const text = section(heading);
+      expect(text).toContain('"Roll Attack: Adze"');
+      expect(text).toContain('"Attack: Adze" and "Damage: Adze"');
+      expect(text).toContain('`sheet.sections.5.rowRolls.1.dice`');
+      expect(section('## Rolls')).toContain('a `rowRoll`\'s is its `label` and the row, such as "Strike: Adze", or the row alone');
+    });
+
+    it('quotes what an older server answers, and asks for the version in the description', () => {
+      expect(section(heading)).toContain(`with this reason: "${SHAPE_REASONS.unknownKey}" Say in your package's description that it needs CozyVTT 1.9.0.`);
     });
   });
 

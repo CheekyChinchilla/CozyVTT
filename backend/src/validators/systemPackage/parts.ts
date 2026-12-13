@@ -44,8 +44,9 @@ export function creatureParts(definition: SystemPackage): PackagePart[] {
 
 /**
  * What a formula is for: the value of a computed field, the maximum of a
- * resource, the number a field's roll is held against, the number a table's
- * row roll is held against, or the value of a computed column in each row.
+ * resource, the number a field's roll is held against, the number one of a
+ * table's row rolls is held against, or the value of a computed column in
+ * each row.
  * The last two read the columns of their own row.
  */
 export type PackageFormulaKind = 'computed' | 'maximum' | 'target' | 'rowTarget' | 'column';
@@ -58,11 +59,18 @@ export interface PackageFormula {
   readonly source: string;
 }
 
-/** A part's roll button, when it has one, and the key it is written under. */
-function rollOf(part: PackagePart['part']): { key: 'roll' | 'rowRoll'; roll: PackageRoll } | null {
-  if ((part.type === 'number' || part.type === 'computed') && part.roll) return { key: 'roll', roll: part.roll };
-  if (part.type === 'table' && part.rowRoll) return { key: 'rowRoll', roll: part.rowRoll };
-  return null;
+/**
+ * A part's roll buttons, each with the keys that lead to it from the part:
+ * a field's `roll`; a table's `rowRoll` and each roll of its `rowRolls`, in
+ * that order. A table that writes both is refused (check.ts), and until
+ * then each of its rolls is checked and counted at its own place.
+ */
+function rollsOf(part: PackagePart['part']): { at: PackagePath; row: boolean; roll: PackageRoll }[] {
+  if (part.type === 'number' || part.type === 'computed') return part.roll ? [{ at: ['roll'], row: false, roll: part.roll }] : [];
+  if (part.type !== 'table') return [];
+  const found: { at: PackagePath; row: boolean; roll: PackageRoll }[] = part.rowRoll ? [{ at: ['rowRoll'], row: true, roll: part.rowRoll }] : [];
+  (part.rowRolls ?? []).forEach((roll, index) => found.push({ at: ['rowRolls', index], row: true, roll }));
+  return found;
 }
 
 /**
@@ -101,14 +109,8 @@ function formulasOf(parts: readonly PackagePart[]): PackageFormula[] {
         if (column.type === 'computed') found.push({ kind: 'column', id: column.id, path: pathText([...path, 'columns', index, 'formula']), source: column.formula });
       });
     }
-    const button = rollOf(part);
-    if (button?.roll.target !== undefined) {
-      found.push({
-        kind: button.key === 'rowRoll' ? 'rowTarget' : 'target',
-        id: part.id,
-        path: pathText([...path, button.key, 'target']),
-        source: button.roll.target,
-      });
+    for (const { at, row, roll } of rollsOf(part)) {
+      if (roll.target !== undefined) found.push({ kind: row ? 'rowTarget' : 'target', id: part.id, path: pathText([...path, ...at, 'target']), source: roll.target });
     }
     return found;
   });
@@ -149,20 +151,19 @@ export function creatureDice(definition: SystemPackage): PackageDice[] {
 
 function diceOf(parts: readonly PackagePart[], initiative: PackageInitiative | undefined, initiativePath: PackagePath): PackageDice[] {
   const found = parts.flatMap(({ path, part }): PackageDice[] => {
-    const button = rollOf(part);
-    if (!button) return [];
     const table = part.type === 'table' ? part : null;
     const gmOnly = part.gmOnly === true;
-    const { dice, zeroPool } = button.roll;
-    const found: PackageDice[] = [{ path: [...path, button.key, 'dice'], source: dice, table, gmOnly, zeroPoolOf: null }];
-    if (zeroPool !== undefined) found.push({ path: [...path, button.key, 'zeroPool'], source: zeroPool, table, gmOnly, zeroPoolOf: dice });
-    return found;
+    return rollsOf(part).flatMap(({ at, roll: { dice, zeroPool } }): PackageDice[] => {
+      const texts: PackageDice[] = [{ path: [...path, ...at, 'dice'], source: dice, table, gmOnly, zeroPoolOf: null }];
+      if (zeroPool !== undefined) texts.push({ path: [...path, ...at, 'zeroPool'], source: zeroPool, table, gmOnly, zeroPoolOf: dice });
+      return texts;
+    });
   });
   if (initiative?.kind === 'roll') found.push({ path: initiativePath, source: initiative.expression, table: null, gmOnly: false, zeroPoolOf: null });
   return found;
 }
 
-/** Every dice text of a package: the rolls of its fields, each roll's zeroPool, the row rolls of its tables and its initiative roll. */
+/** Every dice text of a package: the rolls of its fields, each roll's zeroPool, the row rolls of its tables (each of a list) and its initiative roll. */
 export function packageDiceStrings(definition: SystemPackage): PackageDiceString[] {
   return packageDice(definition).map(({ path, source }) => ({ path: pathText(path), source, placeholders: dicePlaceholders(source) }));
 }
