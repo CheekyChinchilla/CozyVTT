@@ -193,7 +193,7 @@ On a phone, on most tablets held upright and in a browser window narrower than 1
 
 Each opens as a sheet over the map. Chat, Dice, Initiative and Party open at half the screen's height, so you can watch the map, and pinch, pan or tap it, while you chat or roll. Tap the bar at the top of the sheet, or drag it up, for the full height. Close it with its **✕**, its button or **Map**, a drag down, or your phone's **Back**. **Back** also closes a window opened over the map, such as a character sheet; its editor asks **Discard Changes?** first if you have changed something.
 
-In **Dice** each roll takes two lines, who rolled it, what for and when over the expression and its dice, with the total beside them in large type, so several fit in the half-height sheet.
+In **Dice** each roll takes two lines, who rolled it, what for and when over the expression and its dice, with the total beside them in large type, so several fit in the half-height sheet. A roll with more dice than fit on one line takes more lines, so every die shows.
 
 A press and hold on your token opens its menu as a list from the bottom of the screen, as it does on a character in **Party**'s roster. The map's toolbar keeps **Zoom Out**, **Zoom In**, **Ping** and **Draw** in its one row; its **More** has the rest, such as **Fit to Screen**, the grid and the **Ruler**. Turn the phone on its side and the bar's buttons move into the header, with sheets and menus opening from the right. See [The campaign page on a phone or tablet](USER_GUIDE.md#the-campaign-page-on-a-phone-or-tablet) for the whole of it.
 

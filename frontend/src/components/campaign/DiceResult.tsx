@@ -125,7 +125,9 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
    * several rolls: two lines a roll. The first says whose it is, what for and
    * when; the second the expression and its working, the dice as plain text
    * with a dropped die struck through. The total stands beside both, large.
-   * Long lines are cut short on the screen and read in full.
+   * The first line is cut short when it is long; the dice wrap onto further
+   * lines, so no die and no count is hidden, and the expression and the total
+   * stay at the top.
    */
   if (dense) {
     const crits = [
@@ -166,9 +168,9 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
             )}
             <span className="ml-auto shrink-0 pl-1 text-ink-muted">{formatTimestamp(timestamp)}</span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-start gap-1.5">
             <span className="shrink-0 font-mono text-ink/90">{expression}</span>
-            <span className="min-w-0 truncate font-mono text-ink-secondary">{workingOf(formula, detail)}</span>
+            <span className="min-w-0 whitespace-normal wrap-break-word font-mono text-ink-secondary">{workingOf(formula, detail)}</span>
             {crits.map((crit) => (
               <span key={crit.said} className={`shrink-0 font-bold ${crit.ink}`}>
                 <span aria-hidden="true">{crit.shown}</span>
@@ -177,7 +179,8 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
             ))}
           </div>
         </div>
-        <span className={`shrink-0 text-xl leading-7 font-bold ${getResultColor()}`}>
+        {/* At the top of a tall entry, where a two-line one centres it. */}
+        <span className={`mt-0.5 shrink-0 self-start text-xl leading-7 font-bold ${getResultColor()}`}>
           <span className="sr-only">= </span>
           {result}
         </span>
@@ -285,7 +288,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                             key={rIdx}
                             data-die
                             className={cn(
-                              'font-mono text-xs px-1 rounded',
+                              'font-mono text-xs px-1 rounded whitespace-nowrap',
                               mark === 'dropped' && 'line-through opacity-40',
                               COUNTED.has(mark) && 'font-bold text-ink',
                               mark === 'not counted' && 'text-ink-muted',
@@ -302,7 +305,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                     {roll.total !== undefined && (
                       roll.counting
                         // The count is what the roll says, so it is drawn at full strength.
-                        ? <span className="font-mono text-xs">{successesText(roll.total)}</span>
+                        ? <span className="font-mono text-xs whitespace-nowrap">{successesText(roll.total)}</span>
                         : (
                           <span className="font-mono text-xs opacity-60">
                             = {roll.total}
@@ -415,28 +418,33 @@ function groupText(group: ShownGroup, signed: boolean): ReactNode {
       [
       {faces.map((face, i) => {
         const mark = group.marks[i];
+        // A die is one piece where the line wraps: its face, its "×2" and
+        // what a screen reader says of it.
         return (
           <Fragment key={i}>
             {i > 0 && ' '}
-            <span
-              data-die
-              className={cn(
-                mark === 'dropped' && 'line-through opacity-60',
-                COUNTED.has(mark) && 'font-bold text-ink',
-                mark === 'not counted' && 'text-ink-muted',
-                crits && face === 20 && 'font-bold text-success-ink',
-                crits && face === 1 && 'font-bold text-danger-ink'
-              )}
-            >
-              {face}
-              <CountMark mark={mark} />
+            <span className="whitespace-nowrap">
+              <span
+                data-die
+                className={cn(
+                  mark === 'dropped' && 'line-through opacity-60',
+                  COUNTED.has(mark) && 'font-bold text-ink',
+                  mark === 'not counted' && 'text-ink-muted',
+                  crits && face === 20 && 'font-bold text-success-ink',
+                  crits && face === 1 && 'font-bold text-danger-ink'
+                )}
+              >
+                {face}
+                <CountMark mark={mark} />
+              </span>
+              {mark === 'dropped' && <span className="sr-only"> dropped</span>}
             </span>
-            {mark === 'dropped' && <span className="sr-only"> dropped</span>}
           </Fragment>
         );
       })}
-      {group.counting && group.total !== undefined && ` ${successesText(group.total)}`}
-      ]
+      {group.counting && group.total !== undefined
+        ? <> <span className="whitespace-nowrap">{successesText(group.total)}]</span></>
+        : ']'}
     </>
   );
 }
