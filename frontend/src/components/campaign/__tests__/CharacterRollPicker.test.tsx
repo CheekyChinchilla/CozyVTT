@@ -275,10 +275,8 @@ describe('the rolls of a character of an installed game system', () => {
     const definition = examplePackage();
     definition.dice = { ...definition.dice, advantage: true };
     const makings = definition.sheet.sections.find((each) => each.id === 'makings');
-    if (makings?.type === 'group') {
-      makings.fields.push({ id: 'hammer', label: 'Hammer', type: 'number', min: 0, max: 10, roll: { dice: '{hammer}d6>=5', label: 'Mend' } });
-      makings.fields.push({ id: 'aim', label: 'Aim', type: 'number', roll: { dice: '1d20 + 6d6=2,4,6x2' } });
-    }
+    // The example's Hammer counts successes as Mend.
+    if (makings?.type === 'group') makings.fields.push({ id: 'aim', label: 'Aim', type: 'number', roll: { dice: '1d20 + 6d6=2,4,6x2' } });
     holdListedSystems([exampleRow()]);
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
     const onRoll = openFor({ ...tamsin, data: { ...(tamsin.data as object), hammer: 4, aim: 1 } as unknown as CharacterData });

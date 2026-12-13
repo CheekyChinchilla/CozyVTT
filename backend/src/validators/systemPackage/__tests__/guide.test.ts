@@ -15,7 +15,8 @@ import { checkFormulas } from '../formulas';
 import { diceFilled, dicePlaceholderUses, rollFilled } from '../../../utils/rules/packageSheet';
 import { sheetSchemaOf } from '../../../game-systems/packageSchema';
 import { packageEntry } from '../../../game-systems/packageEntry';
-import { bytesOf, exampleCopy, put } from '../__fixtures__/refused/cases';
+import { bytesOf, exampleCopy, push, put } from '../__fixtures__/refused/cases';
+import { parseJsonExactly } from '../../../utils/jsonExact';
 import type { JsonValue } from '../canonical';
 
 const root = path.join(__dirname, '../../../../..');
@@ -63,8 +64,11 @@ describe('the package authors\' guide', () => {
       return new Map([...text.matchAll(/\n### (.+)\n[\s\S]*?```json\n([\s\S]*?)\n```/g)].map((match) => [match[1], match[2]] as const));
     };
 
-    it('prints four recipes, each sections the reader accepts pasted into the first package', () => {
-      expect([...recipes().keys()]).toEqual(['A d20 skill list', 'A percentile skill list', 'A 2d6 move', 'A pool read by its highest die']);
+    it('prints six recipes, each sections the reader accepts pasted into the first package', () => {
+      expect([...recipes().keys()]).toEqual([
+        'A d20 skill list', 'A percentile skill list', 'A 2d6 move', 'A pool read by its highest die', 'A pool that counts successes', 'A pool that counts some faces',
+      ]);
+      expect(section('## Recipes')).toContain('Six common shapes, each ready to paste');
       for (const [name, printed] of recipes()) {
         const read = readSystemPackage(firstWith(JSON.parse(`[${printed}]`) as JsonValue[]));
         expect([name, read.ok ? [] : read.issues]).toEqual([name, []]);
@@ -113,6 +117,104 @@ describe('the package authors\' guide', () => {
       expect(text).toContain('A rating\'s button appears once a number is written in its box, 0 included.');
       expect(rollFilled(roll, () => null)).toBeNull();
       expect(rollFilled(roll, () => 0)).toBe('2d6kl1');
+    });
+
+    /** A recipe's sections, read as JSON. */
+    const recipeSections = (heading: string): JsonValue[] => {
+      const parsed = parseJsonExactly(`[${recipes().get(heading) ?? ''}]`);
+      if (!Array.isArray(parsed)) throw new Error(`${heading} is not a list of sections`);
+      return parsed;
+    };
+    /** The rowRoll of a recipe that is one fixed table with a `pool` column from 0, read in the first package and pasted into the whole example. */
+    const countingRoll = (heading: string) => {
+      const sections = recipeSections(heading);
+      // Its ids are none of the whole example's, so it pastes into that package too.
+      const example = exampleCopy();
+      push(example, 'sheet.sections', ...sections);
+      expect(readSystemPackage(Buffer.from(JSON.stringify(example), 'utf8'))).toMatchObject({ ok: true });
+
+      const read = readSystemPackage(firstWith(sections));
+      if (!read.ok) throw new Error(`${heading} is refused: ${JSON.stringify(read.issues)}`);
+      const [table] = read.definition.sheet.sections.slice(-1);
+      if (table.type !== 'table' || table.rowRoll === undefined) throw new Error(`${heading} is not a table with a rowRoll`);
+      expect(table.rows).toBe('fixed');
+      expect(table.columns.find((column) => column.id === 'pool')).toMatchObject({ type: 'number', min: 0 });
+      return { roll: table.rowRoll, text: section(`### ${heading}`) };
+    };
+    /** A recipe's table with another rowRoll. */
+    const withRowRoll = (heading: string, rowRoll: JsonValue): JsonValue[] => {
+      const [table] = recipeSections(heading);
+      if (table === null || typeof table !== 'object' || Array.isArray(table)) throw new Error(`${heading} is not a section`);
+      return [{ ...table, rowRoll }];
+    };
+    /** The total of `rolled` with its dice showing `faces`, in order. */
+    const totalShowing = (rolled: string, faces: number[]): number => {
+      const random = jest.spyOn(Math, 'random');
+      for (const face of faces) random.mockReturnValueOnce((face - 0.5) / 6);
+      try {
+        return rollDice(rolled).total;
+      } finally {
+        random.mockRestore();
+      }
+    };
+
+    it('counts the successes of a pool as it says: 5 or 6 on each die, an added success after the count, and none from no dice', () => {
+      const heading = 'A pool that counts successes';
+      const { roll, text } = countingRoll(heading);
+      expect(roll).toEqual({ dice: '{pool}d6>=5' });
+      expect(countsSuccesses(roll.dice)).toBe(true);
+
+      const sentences = [...text.matchAll(/With (\w+) at (\d+), (?:its|the) button rolls `([^`]+)`/g)].map((match) => [match[1], match[2], match[3]]);
+      expect(sentences).toEqual([['Forge', '4', '4d6>=5'], ['Forge', '0', '0d6>=5']]);
+      for (const [, value, rolled] of sentences) {
+        expect(rollFilled(roll, (placeholder) => (placeholder === 'pool' ? Number(value) : null))).toBe(rolled);
+        expect(parseDiceExpression(rolled)).toBe(true);
+      }
+      expect(text).toContain('the total is how many of the four dice show 5 or 6');
+      expect(totalShowing('4d6>=5', [5, 2, 6, 4])).toBe(2);
+      expect(text).toContain('no dice, so no successes, and the total is 0');
+      expect(rollDice('0d6>=5').total).toBe(0);
+      expect(text).toContain('A craft\'s button appears once a number is written in its box, 0 included.');
+      expect(rollFilled(roll, () => null)).toBeNull();
+
+      const added = /with `"rowRoll": (\{ "dice": "\{pool\}d6>=5 \+ 1" \})` and Forge at 4, the button rolls `([^`]+)`, and the total is the dice that show 5 or 6, plus one\./.exec(text);
+      if (!added) throw new Error('the recipe adds no success');
+      const readAdded = readSystemPackage(firstWith(withRowRoll(heading, parseJsonExactly(added[1]))));
+      if (!readAdded.ok) throw new Error(`the added success is refused: ${JSON.stringify(readAdded.issues)}`);
+      const [addedTable] = readAdded.definition.sheet.sections.slice(-1);
+      if (addedTable.type !== 'table' || addedTable.rowRoll === undefined) throw new Error('not a table');
+      expect(rollFilled(addedTable.rowRoll, () => 4)).toBe(added[2]);
+      expect(totalShowing(added[2], [5, 2, 6, 4])).toBe(3);
+
+      expect(text).toContain('still lists a count whose number comes from the sheet, a face that takes a success away and a face that is rolled again');
+      expect(section('## What a package cannot do yet')).toContain('| A count of successes whose number or faces come from the sheet, a face that takes a success away, or a face that is rolled again |');
+    });
+
+    it('counts some faces of a pool as it says: 2 and 4 once, 6 twice, a range refused', () => {
+      const heading = 'A pool that counts some faces';
+      const { roll, text } = countingRoll(heading);
+      expect(roll).toEqual({ dice: '{pool}d6=2,4,6x2' });
+      expect(countsSuccesses(roll.dice)).toBe(true);
+
+      const sentence = /With (\w+) at (\d+), its button rolls `([^`]+)`\. Dice showing ([\d, and]+) count ([\d, and]+), so the total is (\d+)/.exec(text);
+      if (!sentence) throw new Error('the recipe works no roll out');
+      const [, name, value, rolled, shown, counted, total] = sentence;
+      expect([name, value]).toEqual(['Ward', '5']);
+      expect(rollFilled(roll, () => Number(value))).toBe(rolled);
+      const numbers = (list: string) => list.split(/, | and /).map(Number);
+      expect(numbers(shown)).toEqual([2, 6, 3, 4, 6]);
+      expect(numbers(counted)).toEqual([1, 2, 0, 1, 2]);
+      expect(totalShowing(rolled, numbers(shown))).toBe(Number(total));
+      for (const face of [1, 2, 3, 4, 5, 6]) expect([face, totalShowing('1d6=2,4,6x2', [face])]).toEqual([face, [0, 1, 0, 1, 0, 2][face - 1]]);
+      expect(text).toContain('With Ward at 0 the button rolls no dice, and the total is 0.');
+      expect(rollFilled(roll, () => 0)).toBe('0d6=2,4,6x2');
+      expect(rollDice('0d6=2,4,6x2').total).toBe(0);
+
+      expect(text).toContain('A range such as `=4-6` is refused: a game that counts 4, 5 and 6 writes `{pool}d6=4,5,6`.');
+      expect(readSystemPackage(firstWith(withRowRoll(heading, { dice: '{pool}d6=4-6' })))).toMatchObject({ ok: false });
+      expect(() => parseDiceExpression('5d6=4-6')).toThrow();
+      expect(readSystemPackage(firstWith(withRowRoll(heading, { dice: '{pool}d6=4,5,6' })))).toMatchObject({ ok: true });
+      expect(text).toContain('still lists faces that come from the sheet and a face that takes a success away');
     });
 
     it('takes dice from the sheet as it says, and refuses a column worked out', () => {
@@ -813,8 +915,8 @@ describe('the package authors\' guide', () => {
 
     it('says a starting sheet begins with the defaults, as the starting sheets do', () => {
       expect(section('## Presets')).toContain('A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset\'s `data`');
-      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50, tinker: 0 });
-      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55, tinker: 0 });
+      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50, tinker: 0, hammer: 0 });
+      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55, tinker: 0, hammer: 0 });
     });
 
     it('says a package with no preset named blank still has a blank starting sheet, as it does', () => {
@@ -824,7 +926,7 @@ describe('the package authors\' guide', () => {
       const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
       if (!read.ok) throw new Error('refused');
       const made = packageEntry(read.definition);
-      expect(made.ok && made.entry.templates.all().map((template) => [template.key, template.data])).toEqual([['blank', { grit: 50, knack: 50, nerve: 50, tinker: 0 }]]);
+      expect(made.ok && made.entry.templates.all().map((template) => [template.key, template.data])).toEqual([['blank', { grit: 50, knack: 50, nerve: 50, tinker: 0, hammer: 0 }]]);
     });
 
     it('says a resource\'s numbers are whole and a formula\'s maximum is rounded down, as they are', () => {

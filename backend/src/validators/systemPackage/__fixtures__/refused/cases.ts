@@ -335,7 +335,7 @@ export const REFUSED: RefusedCase[] = [
   ]),
   changed('1,001 fields', (pkg) => {
     push(pkg, FIELDS, ...times(500, (i) => ({ id: `more_${i}`, label: 'More', type: 'text' })));
-    push(pkg, 'sheet.sections.2.fields', ...times(486, (i) => ({ id: `yet_more_${i}`, label: 'More', type: 'text' })));
+    push(pkg, 'sheet.sections.2.fields', ...times(485, (i) => ({ id: `yet_more_${i}`, label: 'More', type: 'text' })));
   }, [
     ['sheet.sections', 'A package can have 1,000 fields; this one has 1,001.'],
   ]),
@@ -352,11 +352,11 @@ export const REFUSED: RefusedCase[] = [
     [`${TOOLS}.columns`, 'This list can hold at most 50 entries.'],
   ]),
   changed('2,001 formulas', (pkg) => {
-    // The example has 15 fields in its groups and 10 formulas, and its creatures, taken away here, 5 more. 985 fields
-    // with a formula and a target each fill the fields and bring the formulas to 1,980; 21 tables with a target for their rows make 2,001.
+    // The example has 16 fields in its groups and 10 formulas, and its creatures, taken away here, 5 more. 984 fields
+    // with a formula and a target each fill the fields and bring the formulas to 1,978; 23 tables with a target for their rows make 2,001.
     drop(pkg, 'creatures');
-    push(pkg, FIELDS, ...times(985, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
-    push(pkg, 'sheet.sections', ...times(21, (i) => ({
+    push(pkg, FIELDS, ...times(984, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    push(pkg, 'sheet.sections', ...times(23, (i) => ({
       id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
       columns: [{ id: 'value', label: 'Value', type: 'number' }],
       rowRoll: { dice: '1d6', target: 'value' },
@@ -1075,9 +1075,9 @@ export const REFUSED: RefusedCase[] = [
     push(pkg, CREATURE_FIELDS, { id: 'choice', label: 'Choice', type: 'select', options: times(200, (option) => ({ id: `option_${option}`, label: 'Option' })) });
   }, [['sheet', 'A package can have 5,000 select options; this one has 5,006.']]),
   changed('2,001 formulas over the sheet\'s and the creatures\'', (pkg) => {
-    // 985 fields with a formula and a target each bring the sheet to 1,980 and the package to 1,985; 16 creature tables with a target for their rows make 2,001.
-    push(pkg, FIELDS, ...times(985, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
-    push(pkg, 'creatures.sections', ...times(16, (i) => ({
+    // 984 fields with a formula and a target each bring the sheet to 1,978 and the package to 1,983; 18 creature tables with a target for their rows make 2,001.
+    push(pkg, FIELDS, ...times(984, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    push(pkg, 'creatures.sections', ...times(18, (i) => ({
       id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
       columns: [{ id: 'cell', label: 'Cell', type: 'number' }],
       rowRoll: { dice: '1d6', target: 'cell' },

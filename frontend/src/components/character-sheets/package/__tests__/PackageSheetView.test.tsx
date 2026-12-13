@@ -85,7 +85,7 @@ describe('the sheet of an installed game system', () => {
     expect(titles(document.body)).toEqual(['Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far']);
 
     expect(labels(section('Identity'))).toEqual(['Name', 'Calling', 'Motto', 'Sailed through a great storm']);
-    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul', 'Tinker']);
+    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul', 'Tinker', 'Hammer']);
     expect(labels(section('Wear'))).toEqual(['Strain', 'How it shows', 'Luck', 'Debts']);
 
     const columns = (title: string) => section(title).querySelector('dl')?.className.split(/\s+/) ?? [];
@@ -291,10 +291,8 @@ describe('the rolls of an installed game system\'s sheet', () => {
       const onRoll = vi.fn();
       const { unmount } = show({ ...FILLED, hammer: 4, aim: 1 }, { onRoll, rollMode }, changed((definition) => {
         definition.dice = { ...definition.dice, advantage: true };
-        group(definition, 'makings').fields.push(
-          { id: 'hammer', label: 'Hammer', type: 'number', min: 0, max: 10, roll: { dice: '{hammer}d6>=5', label: 'Mend' } },
-          { id: 'aim', label: 'Aim', type: 'number', roll: { dice: '1d20 + 6d6=2,4,6x2' } },
-        );
+        // The example's Hammer counts successes as Mend.
+        group(definition, 'makings').fields.push({ id: 'aim', label: 'Aim', type: 'number', roll: { dice: '1d20 + 6d6=2,4,6x2' } });
       }));
       await userEvent.click(screen.getByRole('button', { name: 'Roll Mend' }));
       await userEvent.click(screen.getByRole('button', { name: 'Roll Aim' }));
@@ -510,7 +508,7 @@ describe('the parts of an installed game system\'s sheet for the GM alone', () =
 
     // Anyone else, or a host that does not say: the value is drawn for no one the server's data does not show is the GM.
     show(FILLED, {}, onlyComputed);
-    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul', 'Tinker']);
+    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul', 'Tinker', 'Hammer']);
     expect(screen.queryByText('GM only')).toBeNull();
   });
 
