@@ -109,6 +109,10 @@ describe('the package authors\' guide', () => {
       }
       expect(text).toContain('the highest die showing is the result');
       expect(text).toContain('typed into the dice roller by hand');
+      // An empty box has no number, so the row has no button until one is written, 0 included.
+      expect(text).toContain('A rating\'s button appears once a number is written in its box, 0 included.');
+      expect(rollFilled(roll, () => null)).toBeNull();
+      expect(rollFilled(roll, () => 0)).toBe('2d6kl1');
     });
 
     it('takes dice from the sheet as it says, and refuses a column worked out', () => {
@@ -695,8 +699,8 @@ describe('the package authors\' guide', () => {
 
     it('says a starting sheet begins with the defaults, as the starting sheets do', () => {
       expect(section('## Presets')).toContain('A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset\'s `data`');
-      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50 });
-      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55 });
+      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50, tinker: 0 });
+      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55, tinker: 0 });
     });
 
     it('says a package with no preset named blank still has a blank starting sheet, as it does', () => {
@@ -706,7 +710,7 @@ describe('the package authors\' guide', () => {
       const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
       if (!read.ok) throw new Error('refused');
       const made = packageEntry(read.definition);
-      expect(made.ok && made.entry.templates.all().map((template) => [template.key, template.data])).toEqual([['blank', { grit: 50, knack: 50, nerve: 50 }]]);
+      expect(made.ok && made.entry.templates.all().map((template) => [template.key, template.data])).toEqual([['blank', { grit: 50, knack: 50, nerve: 50, tinker: 0 }]]);
     });
 
     it('says a resource\'s numbers are whole and a formula\'s maximum is rounded down, as they are', () => {
