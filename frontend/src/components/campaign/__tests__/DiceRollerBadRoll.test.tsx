@@ -10,17 +10,16 @@
 
 import { it, expect, vi, beforeAll } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import type { DiceRolledEvent } from '@/types';
 
 vi.mock('framer-motion', () => ({
   useReducedMotionConfig: () => false,
-  motion: new Proxy({}, { get: () => (props: Record<string, unknown>) => {
-    const { children, ...rest } = props as { children?: unknown } & Record<string, unknown>;
+  motion: new Proxy({}, { get: () => ({ children, ...rest }: { children?: ReactNode } & Record<string, unknown>) => {
     const plain = Object.fromEntries(Object.entries(rest).filter(([k]) => !/^(initial|animate|exit|transition|layout|whileHover|whileTap)$/.test(k)));
-    return <div {...(plain as Record<string, unknown>)}>{children as never}</div>;
+    return <div {...plain}>{children}</div>;
   } }),
-  AnimatePresence: ({ children }: { children?: unknown }) => <>{children as never}</>,
+  AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({ userRole: 'GM', campaign: { id: 'campaign-1', status: 'ACTIVE', memberships: [], characters: [] } }),
