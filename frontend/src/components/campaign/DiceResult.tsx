@@ -125,9 +125,9 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
    * several rolls: two lines a roll. The first says whose it is, what for and
    * when; the second the expression and its working, the dice as plain text
    * with a dropped die struck through. The total stands beside both, large.
-   * What the roll is for and the dice wrap onto further lines, so no word,
-   * no die and no count is hidden, and the time, the expression and the
-   * total stay at the top.
+   * What the roll is for wraps onto up to three lines and the dice onto as
+   * many as they need, so no die and no count is hidden, and the time, the
+   * expression and the total stay at the top.
    */
   if (dense) {
     const crits = [
@@ -161,12 +161,14 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                   {secretWhose && <span className="sr-only">{secretWhose}</span>}
                 </span>
               )}
-              {/* What for is shown whole: beside the name when it fits there,
-                  on the next line when it does not, wrapping onto more lines
-                  and breaking inside a word too long for one. The dot is
-                  held to the first word, so it never stands on a line alone. */}
+              {/* What for stands beside the name when it fits there and on the
+                  next line when it does not, wrapping and breaking inside a
+                  word too long for one. It shows three lines at most, so the
+                  longest the server takes cannot fill a phone's log with one
+                  roll; its title has the whole of it. The dot is held to the
+                  first word, so it never stands on a line alone. */}
               {purpose && (
-                <span className="min-w-0 wrap-anywhere text-ink-secondary">
+                <span className="min-w-0 wrap-anywhere line-clamp-3 text-ink-secondary" title={purpose}>
                   <span aria-hidden="true">{'· '}</span>
                   {purpose}
                 </span>

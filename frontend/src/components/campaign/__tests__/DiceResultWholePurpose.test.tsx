@@ -4,7 +4,8 @@
  * The first line of an entry cut the purpose short with an ellipsis, on a
  * desktop as on a phone: "Strike: Harbour hook - ..." hid what was rolled
  * and its target. The purpose now wraps onto further lines, breaking inside
- * a word too long for the line, in the compact log and in the full card.
+ * a word too long for the line: up to three lines in the compact log, where
+ * a phone shows two rolls at once, and all of it in the full card.
  * The name, the Secret mark and the time keep their place. The test cannot
  * measure a layout, so it holds the classes that decide one.
  */
@@ -80,6 +81,13 @@ describe('the compact log', () => {
     expect(classes(purpose.parentElement as HTMLElement)).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'min-w-0']));
   });
 
+  it('shows at most three lines of a purpose, so one long one cannot fill a phone\'s log, and gives the whole of it as a title', () => {
+    const { first } = renderDense(roll({ purpose: UNBROKEN }));
+    const purpose = purposeOf(first, UNBROKEN);
+    expect(classes(purpose)).toContain('line-clamp-3');
+    expect(purpose).toHaveAttribute('title', UNBROKEN);
+  });
+
   it('keeps the name, the Secret mark and the time in their place', () => {
     const { first } = renderDense(roll());
     const purpose = purposeOf(first, PURPOSE);
@@ -119,5 +127,7 @@ describe('the full card', () => {
     const purpose = purposeOf(container as HTMLElement, UNBROKEN);
     expect(purpose.textContent).toBe(UNBROKEN);
     expectWraps(purpose);
+    // The card has the room: nothing of the purpose is held back.
+    expect(classes(purpose).some((name) => name.startsWith('line-clamp'))).toBe(false);
   });
 });
