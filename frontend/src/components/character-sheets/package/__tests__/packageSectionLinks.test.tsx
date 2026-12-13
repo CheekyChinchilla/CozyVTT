@@ -61,7 +61,7 @@ describe('the links to a package sheet\'s sections', () => {
     const row = screen.getByRole('navigation', { name: 'Sections' });
     // The example's GM's notes are for the GM alone, and a player's sheet holds none.
     expect(within(row).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far',
+      'Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far', 'Weapons',
     ]);
   });
 

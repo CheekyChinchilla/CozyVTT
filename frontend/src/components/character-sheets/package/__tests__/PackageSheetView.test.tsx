@@ -82,10 +82,10 @@ describe('the sheet of an installed game system', () => {
     show();
     expect(screen.getByRole('heading', { level: 2, name: 'Wren Tallow' })).toBeInTheDocument();
     expect(screen.getByText('Brine & Bellows')).toBeInTheDocument();
-    expect(titles(document.body)).toEqual(['Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far']);
+    expect(titles(document.body)).toEqual(['Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far', 'Weapons']);
 
     expect(labels(section('Identity'))).toEqual(['Name', 'Calling', 'Motto', 'Sailed through a great storm']);
-    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul', 'Tinker', 'Hammer']);
+    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul', 'Tinker', 'Hammer', 'Extra dice', 'Heave']);
     expect(labels(section('Wear'))).toEqual(['Strain', 'How it shows', 'Luck', 'Debts']);
 
     const columns = (title: string) => section(title).querySelector('dl')?.className.split(/\s+/) ?? [];
@@ -187,7 +187,7 @@ describe('the sheet of an installed game system', () => {
   it('shows a table\'s fixed rows with their labels, and the rows a player added', () => {
     show();
     const trades = section('Trades');
-    expect(within(trades).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Trade', 'Value', 'Practised']);
+    expect(within(trades).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Trade', 'Value', 'Practised', 'Total']);
     expect(within(trades).getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual(['Caulk', 'Rig', 'Haggle', 'Forecast', 'Swim']);
     const caulk = within(trades).getByRole('rowheader', { name: 'Caulk' }).closest('tr') as HTMLElement;
     expect(within(caulk).getByText('30')).toBeInTheDocument();
@@ -243,7 +243,7 @@ describe('the sheet of an installed game system', () => {
     expect(valueOf('Grit, hard going')).toBe('—');
     expect(valueOf('Calling')).toBe('');
     expect(valueOf('Sailed through a great storm')).toBe('No');
-    expect(titles(document.body)).toEqual(['Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far']);
+    expect(titles(document.body)).toEqual(['Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far', 'Weapons']);
     unmount();
     for (const data of [null, [], 'sheet', 42]) {
       const { unmount: again } = show(data);
@@ -508,7 +508,7 @@ describe('the parts of an installed game system\'s sheet for the GM alone', () =
 
     // Anyone else, or a host that does not say: the value is drawn for no one the server's data does not show is the GM.
     show(FILLED, {}, onlyComputed);
-    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul', 'Tinker', 'Hammer']);
+    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul', 'Tinker', 'Hammer', 'Extra dice', 'Heave']);
     expect(screen.queryByText('GM only')).toBeNull();
   });
 

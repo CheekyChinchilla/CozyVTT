@@ -147,6 +147,11 @@ const CELL = (reference: string) => `"${reference}" names no number or checkbox 
 /** A column worked out by `formula`. */
 const worked = (id: string, formula: string): JsonValue => ({ id, label: 'Worked', type: 'computed', formula });
 
+/** Adds to the sheet a table with a target for its rows: one formula. */
+const oneTableTarget = (pkg: JsonObject): void => push(pkg, 'sheet.sections', {
+  id: 'target_table', type: 'table', title: 'More', rows: 'free', columns: [{ id: 'value', label: 'Value', type: 'number' }], rowRoll: { dice: '1d6', target: 'value' },
+});
+
 const FIELDS = 'sheet.sections.1.fields';
 const TRADES = 'sheet.sections.4';
 const TOOLS = 'sheet.sections.5';
@@ -354,7 +359,7 @@ export const REFUSED: RefusedCase[] = [
   ]),
   changed('1,001 fields', (pkg) => {
     push(pkg, FIELDS, ...times(500, (i) => ({ id: `more_${i}`, label: 'More', type: 'text' })));
-    push(pkg, 'sheet.sections.2.fields', ...times(485, (i) => ({ id: `yet_more_${i}`, label: 'More', type: 'text' })));
+    push(pkg, 'sheet.sections.2.fields', ...times(483, (i) => ({ id: `yet_more_${i}`, label: 'More', type: 'text' })));
   }, [
     ['sheet.sections', 'A package can have 1,000 fields; this one has 1,001.'],
   ]),
@@ -371,11 +376,11 @@ export const REFUSED: RefusedCase[] = [
     [`${TOOLS}.columns`, 'This list can hold at most 50 entries.'],
   ]),
   changed('2,001 formulas', (pkg) => {
-    // The example has 16 fields in its groups and 10 formulas, and its creatures, taken away here, 5 more. 984 fields
-    // with a formula and a target each fill the fields and bring the formulas to 1,978; 23 tables with a target for their rows make 2,001.
+    // The example has 18 fields in its groups and 13 formulas, and its creatures, taken away here, 5 more. 982 fields
+    // with a formula and a target each fill the fields and bring the formulas to 1,977; 24 tables with a target for their rows make 2,001.
     drop(pkg, 'creatures');
-    push(pkg, FIELDS, ...times(984, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
-    push(pkg, 'sheet.sections', ...times(23, (i) => ({
+    push(pkg, FIELDS, ...times(982, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    push(pkg, 'sheet.sections', ...times(24, (i) => ({
       id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
       columns: [{ id: 'value', label: 'Value', type: 'number' }],
       rowRoll: { dice: '1d6', target: 'value' },
@@ -964,6 +969,8 @@ export const REFUSED: RefusedCase[] = [
   changed('a formula reading a field for the GM only through a computed field', (pkg) => {
     put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
     put(pkg, `${FIELDS}.5.gmOnly`, true);
+    // Heave reads Haul.
+    put(pkg, `${FIELDS}.9.gmOnly`, true);
     put(pkg, `${FIELDS}.5.formula`, 'floor(grit / 20) + luck');
     put(pkg, `${FIELDS}.3.formula`, 'floor(grit / 2) + haul');
   }, [[`${FIELDS}.3.formula`, 'This reads "haul", which is for the GM only, from a part that is not.']]),
@@ -1101,20 +1108,21 @@ export const REFUSED: RefusedCase[] = [
     [`${TOOLS}.columns.3.formula`, 'A formula is at most 100 numbers, names and signs, at character 104.'],
   ]),
   changed('2,001 formulas, worked-out columns among them', (pkg) => {
-    // As "2,001 formulas", with 23 worked-out columns of one table for the 23 tables' targets.
+    // As "2,001 formulas", with 24 worked-out columns of one table for the 24 tables' targets.
     drop(pkg, 'creatures');
-    push(pkg, FIELDS, ...times(984, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
-    push(pkg, `${TOOLS}.columns`, ...times(23, (i) => worked(`more_column_${i}`, 'edge')));
+    push(pkg, FIELDS, ...times(982, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    push(pkg, `${TOOLS}.columns`, ...times(24, (i) => worked(`more_column_${i}`, 'edge')));
   }, [['sheet', 'A package can have 2,000 formulas; this one has 2,001.']]),
   changed('2,001 formulas over the sheet\'s and the creatures\', worked-out columns among them', (pkg) => {
     // As "2,001 formulas over the sheet's and the creatures'", with 18 worked-out columns of three creature tables for the 18 tables' targets.
-    push(pkg, FIELDS, ...times(984, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    push(pkg, FIELDS, ...times(982, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    oneTableTarget(pkg);
     push(pkg, 'creatures.sections', ...times(3, (i) => ({
       id: `more_table_${i}`, type: 'table', title: 'More', rows: 'free', columns: times(6, (at) => worked(`more_${i}_${at}`, '1')),
     })));
   }, [['creatures', 'A package can have 2,000 formulas; this one has 2,001.']]),
   changed('a formula, a maximum and a target naming a cell of a worked-out column, as one of a text column', (pkg) => {
-    push(pkg, `${TRADES}.columns`, worked('total', 'value + 1'));
+    // The example's Trades work their Total out.
     put(pkg, `${FIELDS}.0.roll.target`, 'trades.caulk.total');
     put(pkg, `${FIELDS}.3.formula`, 'trades.rig.total + trades.rig.trade');
     put(pkg, 'sheet.sections.3.max.formula', 'trades.swim.total');
@@ -1125,10 +1133,9 @@ export const REFUSED: RefusedCase[] = [
     ['sheet.sections.3.max.formula', CELL('trades.swim.total')],
   ]),
   changed('a worked-out column naming a cell of a worked-out column of its own table', (pkg) => {
-    push(pkg, `${TRADES}.columns`, worked('total', 'value + 1'), worked('lead', 'total + trades.caulk.total'));
+    push(pkg, `${TRADES}.columns`, worked('lead', 'total + trades.caulk.total'));
   }, [[`${TRADES}.columns.4.formula`, CELL('trades.caulk.total')]]),
   changed('initiative naming a cell of a worked-out column', (pkg) => {
-    push(pkg, `${TRADES}.columns`, worked('total', 'value + 1'));
     put(pkg, 'table.initiative', { kind: 'field', field: 'trades.caulk.total' });
   }, [['table.initiative.field', 'This names no number or computed field of the sheet.']]),
   changed('initiative naming a cell of a text column', (pkg) => put(pkg, 'table.initiative', { kind: 'field', field: 'trades.caulk.trade' }), [
@@ -1249,8 +1256,10 @@ export const REFUSED: RefusedCase[] = [
     push(pkg, CREATURE_FIELDS, { id: 'choice', label: 'Choice', type: 'select', options: times(200, (option) => ({ id: `option_${option}`, label: 'Option' })) });
   }, [['sheet', 'A package can have 5,000 select options; this one has 5,006.']]),
   changed('2,001 formulas over the sheet\'s and the creatures\'', (pkg) => {
-    // 984 fields with a formula and a target each bring the sheet to 1,978 and the package to 1,983; 18 creature tables with a target for their rows make 2,001.
-    push(pkg, FIELDS, ...times(984, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    // 982 fields with a formula and a target each, and a table with a target for its rows, bring the sheet to 1,978 and the package to 1,983;
+    // 18 creature tables with a target for their rows make 2,001.
+    push(pkg, FIELDS, ...times(982, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    oneTableTarget(pkg);
     push(pkg, 'creatures.sections', ...times(18, (i) => ({
       id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
       columns: [{ id: 'cell', label: 'Cell', type: 'number' }],
@@ -1498,7 +1507,6 @@ export const REFUSED: RefusedCase[] = [
     [`${PRESET}.tools.0.weight`, LOST],
   ]),
   changed('a preset with a cell for a worked-out column, as for a label column', (pkg) => {
-    push(pkg, `${TRADES}.columns`, worked('total', 'value + 1'));
     push(pkg, `${TOOLS}.columns`, worked('reach', 'edge * 2'));
     put(pkg, `${PRESET}.trades`, { caulk: { value: 30, total: 31, trade: 'Caulking' } });
     put(pkg, `${PRESET}.tools`, [{ id: 'a', edge: 2, reach: 4 }]);
@@ -1597,10 +1605,10 @@ export const REFUSED: RefusedCase[] = [
     [`${CREATURE_TABLE}.rowRolls.1.target`, '"edge" names no part of the sheet.'],
   ]),
   changed('2,001 formulas, the targets of row rolls among them', (pkg) => {
-    // As "2,001 formulas", with the 23 tables' targets made the targets of four tables' rowRolls: three of six and one of five.
+    // As "2,001 formulas", with the 24 tables' targets made the targets of four tables' rowRolls of six.
     drop(pkg, 'creatures');
-    push(pkg, FIELDS, ...times(984, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
-    push(pkg, 'sheet.sections', ...[6, 6, 6, 5].map((rolls, i) => ({
+    push(pkg, FIELDS, ...times(982, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    push(pkg, 'sheet.sections', ...[6, 6, 6, 6].map((rolls, i) => ({
       id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
       columns: [{ id: 'value', label: 'Value', type: 'number' }],
       rowRolls: times(rolls, (at) => ({ dice: '1d6', target: 'value', label: `Roll ${at}` })),
@@ -1608,7 +1616,8 @@ export const REFUSED: RefusedCase[] = [
   }, [['sheet', 'A package can have 2,000 formulas; this one has 2,001.']]),
   changed('2,001 formulas over the sheet\'s and the creatures\', the targets of a creature\'s row rolls among them', (pkg) => {
     // As "2,001 formulas over the sheet's and the creatures'", with the 18 creature tables' targets made three tables' rowRolls of six.
-    push(pkg, FIELDS, ...times(984, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    push(pkg, FIELDS, ...times(982, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    oneTableTarget(pkg);
     push(pkg, 'creatures.sections', ...times(3, (i) => ({
       id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
       columns: [{ id: 'cell', label: 'Cell', type: 'number' }],

@@ -48,7 +48,9 @@
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
           { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } },
           { "id": "tinker", "label": "Tinker", "type": "number", "min": 0, "max": 4, "default": 0, "roll": { "dice": "{tinker}d6kh1", "zeroPool": "2d6kl1" } },
-          { "id": "hammer", "label": "Hammer", "type": "number", "min": 0, "max": 10, "default": 0, "roll": { "dice": "{hammer}d6>=5", "label": "Mend" } }
+          { "id": "hammer", "label": "Hammer", "type": "number", "min": 0, "max": 10, "default": 0, "roll": { "dice": "{hammer}d6>=5", "label": "Mend" } },
+          { "id": "extra_dice", "label": "Extra dice", "type": "number", "min": 0, "max": 3, "default": 0, "afterRoll": "reset" },
+          { "id": "heave", "label": "Heave", "type": "computed", "formula": "haul + extra_dice", "roll": { "dice": "{heave}d6kh1", "zeroPool": "2d6kl1" } }
         ]
       },
       {
@@ -77,7 +79,8 @@
         "columns": [
           { "id": "trade", "label": "Trade", "type": "label" },
           { "id": "value", "label": "Value", "type": "number", "min": 0, "max": 99 },
-          { "id": "practised", "label": "Practised", "type": "boolean" }
+          { "id": "practised", "label": "Practised", "type": "boolean" },
+          { "id": "total", "label": "Total", "type": "computed", "formula": "if(practised, value + floor(grit / 10), value)" }
         ],
         "fixedRows": [
           { "id": "caulk", "labels": { "trade": "Caulk" } },
@@ -110,7 +113,24 @@
       },
       { "id": "cargo", "type": "list", "title": "Cargo", "checkable": true },
       { "id": "story", "type": "longtext", "title": "Story so far" },
-      { "id": "gm_notes", "type": "longtext", "title": "GM's notes" }
+      { "id": "gm_notes", "type": "longtext", "title": "GM's notes" },
+      {
+        "id": "weapons",
+        "type": "table",
+        "title": "Weapons",
+        "rows": "free",
+        "columns": [
+          { "id": "weapon", "label": "Weapon", "type": "text" },
+          { "id": "skill", "label": "Skill", "type": "number", "min": 0, "max": 99 },
+          { "id": "dice", "label": "Dice", "type": "number", "min": 1, "max": 4 },
+          { "id": "die", "label": "Die", "type": "number", "min": 2, "max": 12 },
+          { "id": "bonus", "label": "Bonus", "type": "number", "min": 0, "max": 5 }
+        ],
+        "rowRolls": [
+          { "dice": "1d100", "target": "skill", "label": "Strike" },
+          { "dice": "{dice}d{die} + {bonus}", "label": "Damage" }
+        ]
+      }
     ]
   },
   "table": {

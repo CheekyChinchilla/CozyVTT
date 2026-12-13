@@ -211,7 +211,8 @@ describe('each kind of change moves the value it gives no place to the record, a
 
   it('a column taken away, from fixed rows and from rows the player adds', () => {
     const v2 = packageWith((pkg) => {
-      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised');
+      // Total reads Practised, so it goes with it.
+      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised' && column.id !== 'total');
       part(pkg, 'tools').columns = (part(pkg, 'tools').columns as Json[]).filter((column) => column.id !== 'condition');
     });
     const sheet = changed(FILLED, v2);
@@ -418,7 +419,8 @@ describe('everything that fits stays as it was', () => {
       removePart(pkg, 'motto');
       narrowGrit(pkg, 30);
       delete part(pkg, 'cargo').checkable;
-      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised');
+      // Total reads Practised, so it goes with it.
+      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised' && column.id !== 'total');
     });
     const sheet = changed(FILLED, v2);
     const { retired: _record, themeColor: _colour, playerName: _player, ...parts } = sheet;
@@ -510,7 +512,8 @@ describe('a value the record keeps comes back where a later version gives its pl
   it('a table\'s cells and a resource\'s numbers come back piece by piece', () => {
     const narrower = packageWith((pkg) => {
       pkg.version = '2.0.0';
-      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised');
+      // Total reads Practised, so it goes with it.
+      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised' && column.id !== 'total');
       part(pkg, 'tools').columns = (part(pkg, 'tools').columns as Json[]).filter((column) => column.id !== 'condition');
       part(pkg, 'strain').max = 10;
     });
@@ -626,7 +629,7 @@ describe('a column worked out for each row, which a sheet stores nothing for', (
 
   it('one added, or its formula or label changed: nothing moves', () => {
     const added = packageWith((pkg) => {
-      push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + 5' });
+      push(pkg, 'sheet.sections.4.columns', { id: 'sum', label: 'Sum', type: 'computed', formula: 'value + 5' });
       push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
     });
     expect(retire(FILLED, added)).toEqual({ kind: 'unchanged' });

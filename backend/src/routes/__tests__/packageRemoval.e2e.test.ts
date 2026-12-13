@@ -740,9 +740,8 @@ describe('a live table on the campaign during the removal', () => {
 });
 
 describe('a package with columns worked out for each row', () => {
-  /** The package with a worked-out column in its table of fixed rows, in its table of rows a player adds and in its creature's table. */
+  /** The package, whose table of fixed rows works out a Total, with a worked-out column in its table of rows a player adds and in its creature's table. */
   const withWorkedColumns = (pkg: PackageFile): void => {
-    push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + floor(grit / 10)' });
     push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
     push(pkg, 'creatures.sections.1.columns', { id: 'power', label: 'Power', type: 'computed', formula: 'value + grit' });
   };

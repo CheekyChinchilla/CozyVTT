@@ -50,13 +50,13 @@ async function signedIn(displayName: string, role?: 'ADMIN'): Promise<Member> {
   return { id: user.id, agent };
 }
 
-/** The example with an Extra dice that goes back after a roll, in its Makings. */
+/** The example, whose Makings has an Extra dice that goes back after a roll. */
 function withExtraDice(id: string): Buffer {
   const pkg = exampleCopy();
   pkg.id = id;
   const makings = ((pkg.sheet as Json).sections as Json[]).find((section) => section.id === 'makings');
   if (makings === undefined || !Array.isArray(makings.fields)) throw new Error('The example has changed');
-  makings.fields.push({ id: 'extra_dice', label: 'Extra dice', type: 'number', min: 0, max: 5, default: 0, afterRoll: 'reset' });
+  expect(makings.fields).toContainEqual(expect.objectContaining({ id: 'extra_dice', type: 'number', default: 0, afterRoll: 'reset' }));
   return bytesOf(pkg);
 }
 

@@ -36,12 +36,13 @@ function table(definition: SystemPackage, id: string): PackageTableSection {
 
 /**
  * The example with a worked-out Total in each row of Trades, between Value
- * and Practised, and in Tools a Total and a Wear its edge looks up, the
+ * and Practised in place of the example's own, and in Tools a Total and a Wear its edge looks up, the
  * row's roll adding the Total.
  */
 function worked(change: (definition: SystemPackage) => void = () => {}): SystemPackage {
   const definition = examplePackage();
   const trades = table(definition, 'trades');
+  trades.columns = trades.columns.filter((column) => column.id !== 'total');
   trades.columns.splice(2, 0, { id: 'total', label: 'Total', type: 'computed', formula: 'value + floor(grit / 10)' });
   const tools = table(definition, 'tools');
   tools.columns.push(

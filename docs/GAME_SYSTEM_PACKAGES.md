@@ -112,7 +112,7 @@ A package is read by a fixed set of rules, so some things a game asks for cannot
 
 ## Recipes
 
-Six common shapes, each ready to paste into the `sections` list of your `sheet`, with a comma between it and the section before. Change the ids, labels and rows to your game's.
+Eight common shapes, each ready to paste into the `sections` list of your `sheet`, with a comma between it and the section before. Change the ids, labels and rows to your game's.
 
 ### A d20 skill list
 
@@ -139,7 +139,43 @@ A table with a row for each skill, a box for the player's bonus and a roll butto
 }
 ```
 
-The player works each bonus out and types it in, since a column cannot be worked out. For bonuses the sheet works out, write each skill as a `computed` field with its own `roll` in a `group`, beside a `boolean` field for its training, such as `"formula": "floor((agility - 10) / 2) + if(climb_trained, 2, 0)"`.
+The player works each bonus out and types it in. For a total the sheet works out, see [A skill list with worked-out totals](#a-skill-list-with-worked-out-totals).
+
+### A skill list with worked-out totals
+
+The same table with a `computed` column that adds a training bonus, set once for the sheet, to each trained skill. The roll button on each row adds the row's total:
+
+```json
+{
+  "id": "training",
+  "type": "group",
+  "title": "Training",
+  "fields": [
+    { "id": "proficiency", "label": "Training bonus", "type": "number", "min": 0, "max": 6, "default": 2 }
+  ]
+},
+{
+  "id": "skills",
+  "type": "table",
+  "title": "Skills",
+  "rows": "fixed",
+  "columns": [
+    { "id": "skill", "label": "Skill", "type": "label" },
+    { "id": "trained", "label": "Trained", "type": "boolean" },
+    { "id": "bonus", "label": "Bonus", "type": "number", "min": -5, "max": 10 },
+    { "id": "total", "label": "Total", "type": "computed", "formula": "if(trained, bonus + proficiency, bonus)" }
+  ],
+  "fixedRows": [
+    { "id": "climb", "labels": { "skill": "Climb" } },
+    { "id": "notice", "labels": { "skill": "Notice" } },
+    { "id": "sneak", "labels": { "skill": "Sneak" } },
+    { "id": "talk", "labels": { "skill": "Talk" } }
+  ],
+  "rowRoll": { "dice": "1d20 + {total}" }
+}
+```
+
+With a Training bonus of 2, Climb with a Bonus of 3 and Trained ticked has a Total of 5, and its button rolls `1d20 + 5`. Untick Trained and the Total is 3. The player types only the Bonus; a row's Total and its button appear once its Bonus has a number. See [A column worked out](#a-column-worked-out) for what such a column may read.
 
 ### A percentile skill list
 
@@ -167,6 +203,32 @@ A table of skills rolled on a d100 against their value, with a tick for the skil
 ```
 
 The dice log names each roll with the row's value as its target, such as "Climb — target: 45", and the players compare the total with it.
+
+### A weapon list that rolls to hit and for damage
+
+A table the player adds a row to for each weapon carried, with two roll buttons on each row: one rolls a d20 and adds the weapon's attack bonus, the other rolls the weapon's damage dice and adds its damage bonus:
+
+```json
+{
+  "id": "weapons",
+  "type": "table",
+  "title": "Weapons",
+  "rows": "free",
+  "columns": [
+    { "id": "weapon", "label": "Weapon", "type": "text" },
+    { "id": "attack", "label": "Attack", "type": "number", "min": -5, "max": 15 },
+    { "id": "dice", "label": "Dice", "type": "number", "min": 1, "max": 4 },
+    { "id": "die", "label": "Die", "type": "number", "min": 2, "max": 12 },
+    { "id": "bonus", "label": "Bonus", "type": "number", "min": -5, "max": 10 }
+  ],
+  "rowRolls": [
+    { "dice": "1d20 + {attack}", "label": "Attack" },
+    { "dice": "{dice}d{die} + {bonus}", "label": "Damage" }
+  ]
+}
+```
+
+With a Hand axe at an Attack of 4, Dice 1, Die 6 and Bonus 2, its **Attack** button rolls `1d20 + 4` and its **Damage** button rolls `1d6 + 2`. Each button appears once the boxes its roll reads have numbers, so a row with an Attack and no damage dice has only **Attack**. See [Several rolls on a row](#several-rolls-on-a-row).
 
 ### A 2d6 move
 
@@ -198,9 +260,17 @@ With Nerve at -1, **Face danger** rolls `2d6 - 1`. The dice log shows the total,
 
 ### A pool read by its highest die
 
-A table with a row for each action, a box for the player's rating in it and a roll button on each row, which rolls as many six-sided dice as the rating and keeps the highest, or two dice keeping the lower when the rating is 0:
+A table with a row for each action, a box for the player's rating in it and a roll button on each row, which rolls as many six-sided dice as the rating and keeps the highest, or two dice keeping the lower when there are none. An **Extra dice** box above the table holds dice added for one roll, such as a die for a friend's help: the player sets it before the roll, a `computed` column adds it to the rating, and it goes back to 0 after the roll:
 
 ```json
+{
+  "id": "this_roll",
+  "type": "group",
+  "title": "This roll",
+  "fields": [
+    { "id": "added_dice", "label": "Extra dice", "type": "number", "min": 0, "max": 3, "default": 0, "afterRoll": "reset" }
+  ]
+},
 {
   "id": "ratings",
   "type": "table",
@@ -208,7 +278,8 @@ A table with a row for each action, a box for the player's rating in it and a ro
   "rows": "fixed",
   "columns": [
     { "id": "action", "label": "Action", "type": "label" },
-    { "id": "rating", "label": "Rating", "type": "number", "min": 0, "max": 4 }
+    { "id": "rating", "label": "Rating", "type": "number", "min": 0, "max": 4 },
+    { "id": "pool", "label": "Pool", "type": "computed", "formula": "rating + added_dice" }
   ],
   "fixedRows": [
     { "id": "climb", "labels": { "action": "Climb" } },
@@ -216,13 +287,11 @@ A table with a row for each action, a box for the player's rating in it and a ro
     { "id": "sneak", "labels": { "action": "Sneak" } },
     { "id": "talk", "labels": { "action": "Talk" } }
   ],
-  "rowRoll": { "dice": "{rating}d6kh1", "zeroPool": "2d6kl1" }
+  "rowRoll": { "dice": "{pool}d6kh1", "zeroPool": "2d6kl1" }
 }
 ```
 
-With Sneak at 3, its button rolls `3d6kh1`, and the highest die showing is the result. The dice log shows every die rolled, the others struck through, so the table can see when two dice show the highest face. With Sneak at 0, the button rolls `2d6kl1`: two dice, keeping the lower (see [A pool with no dice](#a-pool-with-no-dice)). A rating's button appears once a number is written in its box, 0 included.
-
-Dice added for a single roll, such as a die for a friend's help, can be a `number` field the player sets before the roll, which goes back to 0 after it: see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll).
+With Sneak at 3 and no extra dice, its button rolls `3d6kh1`, and the highest die showing is the result. The dice log shows every die rolled, the others struck through, so the table can see when two dice show the highest face. With Sneak at 0, the button rolls `2d6kl1`: two dice, keeping the lower (see [A pool with no dice](#a-pool-with-no-dice)). With Sneak at 2 and Extra dice at 1, the button rolls `3d6kh1`, and Extra dice is back at 0 for the next roll (see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll)). A rating's button appears once a number is written in its box, 0 included, and Extra dice has a number: it starts at 0 on a new sheet, and on a sheet made before the box was added the player types 0 in it once.
 
 ### A pool that counts successes
 
@@ -280,6 +349,8 @@ The same kind of table, for a game where some faces count and one counts twice: 
 With Ward at 5, its button rolls `5d6=2,4,6x2`. Dice showing 2, 6, 3, 4 and 6 count 1, 2, 0, 1 and 2, so the total is 6, and the dice log marks each 6 as counted twice. With Ward at 0 the button rolls no dice, and the total is 0.
 
 The faces are listed one by one, in any order, with `x2` after a face that counts twice. A range such as `=4-6` is refused: a game that counts 4, 5 and 6 writes `{pool}d6=4,5,6`. The table under [What a package cannot do yet](#what-a-package-cannot-do-yet) still lists faces that come from the sheet and a face that takes a success away.
+
+Dice added for one roll work as in [A pool read by its highest die](#a-pool-read-by-its-highest-die): an **Extra dice** field with `"afterRoll": "reset"`, the `pool` column renamed `rating`, and a `computed` column `pool` with the formula `rating + added_dice`, so the roll stays `{pool}d6=2,4,6x2` and Extra dice goes back to 0 after it.
 
 ## Reading a refusal
 
@@ -475,7 +546,7 @@ Each fixed row is an object with an `id` and `labels`: an object with one text f
 { "id": "total", "label": "Total", "type": "computed", "formula": "if(practised, value + floor(grit / 10), value)" }
 ```
 
-In the example's Trades table, this column gives the row Caulk, with a Value of 30, Practised ticked and a Grit of 41, a Total of 34.
+This is the Total column of the example's Trades table. It gives the row Caulk, with a Value of 30, Practised ticked and a Grit of 41, a Total of 34.
 
 The sheet, its editor, a creature's stat block and the creature editors show what the column comes to in each row as text, and a dash where a value it reads is empty. Nobody can type into it: in an editor it follows what is typed in the boxes it reads, before anything is saved.
 
@@ -581,7 +652,7 @@ At the table, the roll's name in the dice log carries the target after it, such 
 ]
 ```
 
-Each roll of the list is a roll as above, with the same keys (`dice`, `zeroPool`, `target` and `label`) held to the same checks, and it reads the row being rolled as a `rowRoll` does.
+The example's Weapons table has two, **Strike** and **Damage**. Each roll of the list is a roll as above, with the same keys (`dice`, `zeroPool`, `target` and `label`) held to the same checks, and it reads the row being rolled as a `rowRoll` does.
 
 | A `rowRolls` list | |
 |---|---|
@@ -1051,7 +1122,7 @@ Each formula counts once towards the 2,000: a `computed` field's or column's, a 
 
 ## The whole example
 
-Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and one with free rows, a lookup, a resource whose maximum is a formula, a section for the GM alone, both kinds of roll button, a pool of dice with a roll of its own for when it is empty, a pool that counts successes, conditions, presets and creatures.
+Brine & Bellows is a game invented for this guide: harbour smiths who mend ships between storms. Its package uses every field type, a table with fixed rows and two with free rows, a column worked out, a row with two rolls, a lookup, a resource whose maximum is a formula, a section for the GM alone, both kinds of roll button, a pool of dice with a roll of its own for when it is empty, a pool that counts successes, a number that goes back after a roll, conditions, presets and creatures.
 
 ```json
 {
@@ -1104,7 +1175,9 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
           { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } },
           { "id": "tinker", "label": "Tinker", "type": "number", "min": 0, "max": 4, "default": 0, "roll": { "dice": "{tinker}d6kh1", "zeroPool": "2d6kl1" } },
-          { "id": "hammer", "label": "Hammer", "type": "number", "min": 0, "max": 10, "default": 0, "roll": { "dice": "{hammer}d6>=5", "label": "Mend" } }
+          { "id": "hammer", "label": "Hammer", "type": "number", "min": 0, "max": 10, "default": 0, "roll": { "dice": "{hammer}d6>=5", "label": "Mend" } },
+          { "id": "extra_dice", "label": "Extra dice", "type": "number", "min": 0, "max": 3, "default": 0, "afterRoll": "reset" },
+          { "id": "heave", "label": "Heave", "type": "computed", "formula": "haul + extra_dice", "roll": { "dice": "{heave}d6kh1", "zeroPool": "2d6kl1" } }
         ]
       },
       {
@@ -1134,7 +1207,8 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
         "columns": [
           { "id": "trade", "label": "Trade", "type": "label" },
           { "id": "value", "label": "Value", "type": "number", "min": 0, "max": 99 },
-          { "id": "practised", "label": "Practised", "type": "boolean" }
+          { "id": "practised", "label": "Practised", "type": "boolean" },
+          { "id": "total", "label": "Total", "type": "computed", "formula": "if(practised, value + floor(grit / 10), value)" }
         ],
         "fixedRows": [
           { "id": "caulk", "labels": { "trade": "Caulk" } },
@@ -1168,7 +1242,24 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
       },
       { "id": "cargo", "type": "list", "title": "Cargo", "checkable": true },
       { "id": "story", "type": "longtext", "title": "Story so far" },
-      { "id": "gm_notes", "type": "longtext", "title": "GM's notes", "gmOnly": true }
+      { "id": "gm_notes", "type": "longtext", "title": "GM's notes", "gmOnly": true },
+      {
+        "id": "weapons",
+        "type": "table",
+        "title": "Weapons",
+        "rows": "free",
+        "columns": [
+          { "id": "weapon", "label": "Weapon", "type": "text" },
+          { "id": "skill", "label": "Skill", "type": "number", "min": 0, "max": 99 },
+          { "id": "dice", "label": "Dice", "type": "number", "min": 1, "max": 4 },
+          { "id": "die", "label": "Die", "type": "number", "min": 2, "max": 12 },
+          { "id": "bonus", "label": "Bonus", "type": "number", "min": 0, "max": 5 }
+        ],
+        "rowRolls": [
+          { "dice": "1d100", "target": "skill", "label": "Strike" },
+          { "dice": "{dice}d{die} + {bonus}", "label": "Damage" }
+        ]
+      }
     ]
   },
   "table": {

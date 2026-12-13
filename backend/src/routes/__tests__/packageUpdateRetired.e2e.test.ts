@@ -103,7 +103,8 @@ const V2 = (pkg: Json): void => {
   for (const preset of pkg.presets as Json[]) delete (preset.data as Json).grit;
   const trades = part(pkg, 'trades');
   trades.fixedRows = (trades.fixedRows as Json[]).filter((row) => row.id !== 'swim');
-  trades.columns = (trades.columns as Json[]).filter((column) => column.id !== 'practised');
+  // Total reads Practised, so it goes with it.
+  trades.columns = (trades.columns as Json[]).filter((column) => column.id !== 'practised' && column.id !== 'total');
   delete part(pkg, 'cargo').checkable;
 };
 

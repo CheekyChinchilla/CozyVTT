@@ -70,6 +70,7 @@ const filled = {
   nerve: 55.5,
   tinker: 2,
   hammer: 3,
+  extra_dice: 1,
   strain: { current: 5 },
   luck: 12,
   debts: 'Owes the chandler for a coil of rope.',
@@ -88,6 +89,7 @@ const filled = {
   cargo: [{ id: 'item-a', text: 'Tar', checked: true }, { id: 'item-b', text: 'Oakum' }],
   story: 'Came down the coast in the autumn.',
   gm_notes: 'Does not know the harbour master is her uncle.',
+  weapons: [{ id: 'row-w', weapon: 'Boat hook', skill: 45, dice: 1, die: 6, bonus: 1 }],
 };
 
 /**
@@ -297,7 +299,7 @@ describe('an update that changes nothing a sheet stores', () => {
 
 describe('a part taken away', () => {
   // Every part of the example that stores a value and that nothing else in the example reads.
-  it.each(['motto', 'veteran', 'tinker', 'hammer', 'luck', 'debts', 'tools', 'cargo', 'story', 'gm_notes', 'trades'])('%s: its value would be dropped, and the report names it', (id) => {
+  it.each(['motto', 'veteran', 'tinker', 'hammer', 'luck', 'debts', 'tools', 'cargo', 'story', 'gm_notes', 'trades', 'weapons'])('%s: its value would be dropped, and the report names it', (id) => {
     const after = packageWith((pkg) => remove(pkg, id));
     const report = packageChanges(before, after);
     expect(report.removed).toEqual([expect.objectContaining({ id, type: part(exampleCopy(), id).type, stored: true })]);
@@ -449,6 +451,8 @@ describe('a part whose stored shape changes', () => {
       name: 'a column made a label',
       change: (pkg) => {
         column(pkg, 'trades', 'practised').type = 'label';
+        // Total reads Practised, which a label is not.
+        column(pkg, 'trades', 'total').formula = 'value';
         for (const row of part(pkg, 'trades').fixedRows as Json[]) (row.labels as Json).practised = 'Yes';
       },
       id: 'trades',
@@ -879,7 +883,7 @@ describe('a column worked out for each row, which a sheet stores nothing for', (
 
   it.each<[string, () => SystemPackage, (pkg: Json) => void]>([
     ['one added to a table with fixed rows and to one with rows a player adds', () => before, (pkg) => {
-      push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + 5' });
+      push(pkg, 'sheet.sections.4.columns', { id: 'sum', label: 'Sum', type: 'computed', formula: 'value + 5' });
       push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
     }],
     ['one whose formula and label change', () => worked, (pkg) => {

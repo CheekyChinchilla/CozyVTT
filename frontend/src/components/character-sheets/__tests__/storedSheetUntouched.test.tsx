@@ -136,19 +136,17 @@ describe('the editor of an installed game system\'s sheet', () => {
   });
 
   // A column worked out for each row stores nothing: the editor writes nothing for it, and every cell is saved as it was.
+  // The example's Trades has its Total; Tools is given one too, for a table with free rows.
   it('saves a stored sheet as it was when its tables have columns worked out for each row', async () => {
     const example = examplePackage();
+    const trades = example.sheet.sections.find((section) => section.id === 'trades');
+    expect(trades?.type === 'table' && trades.columns.some((column) => column.type === 'computed')).toBe(true);
+    const reach: PackageColumn = { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' };
     const worked: SystemPackage = {
       ...example,
       sheet: {
         ...example.sheet,
-        sections: example.sheet.sections.map((section) => {
-          if (section.type !== 'table') return section;
-          const column: PackageColumn = section.id === 'trades'
-            ? { id: 'total', label: 'Total', type: 'computed', formula: 'value + floor(grit / 10)' }
-            : { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' };
-          return { ...section, columns: [...section.columns, column] };
-        }),
+        sections: example.sheet.sections.map((section) => (section.type === 'table' && section.id === 'tools' ? { ...section, columns: [...section.columns, reach] } : section)),
       },
     };
     const onSave = openPackage(packageSheet, true, worked);
