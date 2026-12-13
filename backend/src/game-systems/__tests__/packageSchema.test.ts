@@ -21,7 +21,8 @@ import { sheetCharacterNameSchema, sheetShortTextSchema } from '../../validators
 import {
   FLEXIBLE_MAX_ROWS, PACKAGE_MAX_BYTES, PACKAGE_MAX_CREATURE_FIELDS, PACKAGE_MAX_CREATURE_FIXED_ROWS, PACKAGE_MAX_CREATURE_ROWS, SHEET_ID_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX,
 } from '../../validators/game-systems/sheetLimits';
-import { PACKAGE_SHEET_NUMBER_MAX, packageNumberBounds, packageNumberFits } from '../../utils/rules/packageSheet';
+import { PACKAGE_SHEET_NUMBER_MAX, packageColumnStored, packageNumberBounds, packageNumberFits } from '../../utils/rules/packageSheet';
+import type { PackageColumn } from '../../utils/rules/packageDefinition';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 /** The example with `change` made to it, read as a package file is. */
@@ -621,5 +622,20 @@ describe('a table with a computed column', () => {
     if (values === null) throw new Error('the example has creatures');
     expect(stored({ knacks: [{ id: 'a', knack_name: 'Climb', value: 70, best: 71 }, { id: 'b', best: 'x' }] }, values))
       .toEqual({ knacks: [{ id: 'a', knack_name: 'Climb', value: 70 }, { id: 'b' }] });
+  });
+
+  // An update, a removal and a creature's notes ask packageColumnStored what the schema stores: the two must agree.
+  it('stores a cell for exactly the columns packageColumnStored says a sheet stores', () => {
+    const columns: PackageColumn[] = [
+      { id: 'a', label: 'A', type: 'label' },
+      { id: 'b', label: 'B', type: 'text' },
+      { id: 'c', label: 'C', type: 'number', min: 0, max: 9 },
+      { id: 'd', label: 'D', type: 'boolean' },
+      { id: 'e', label: 'E', type: 'select', options: [{ id: 'x', label: 'X' }] },
+      { id: 'f', label: 'F', type: 'computed', formula: 'c + 1' },
+    ];
+    const types: Record<PackageColumn['type'], true> = { label: true, text: true, number: true, boolean: true, select: true, computed: true };
+    expect(columns.map((column) => column.type).sort()).toEqual(Object.keys(types).sort());
+    expect(columns.map((column) => packageCell(column) !== null)).toEqual(columns.map(packageColumnStored));
   });
 });

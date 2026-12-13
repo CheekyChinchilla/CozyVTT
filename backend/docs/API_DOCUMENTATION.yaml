@@ -18226,8 +18226,12 @@ components:
                     whose entries can no longer be ticked. `tableRows`: a
                     table whose rows change between fixed and free (`from`,
                     `to`). `columnsRemoved`: columns a table no longer
-                    stores (`columns`, each `{ id, label }`). `columnType`:
-                    a column of another type (`column`, `from`, `to`).
+                    stores (`columns`, each `{ id, label }`), taken away or
+                    made a label or `computed` column. `columnType`: a
+                    stored column of another stored type (`column`, `from`,
+                    `to`). A `computed` column stores nothing, so one added
+                    or taken away, or whose formula or label changes, is
+                    named nowhere.
                     `rowsRemoved`: fixed rows taken from a table (`rows`,
                     each `{ id, label }`, the label being the texts of the
                     table's label columns joined by a space). `bounds`,
@@ -18306,7 +18310,8 @@ components:
                     and `integer` as in `changed`. `optionsAdded`: choices a
                     select did not have (`options`, each `{ id, label }` as
                     the file labels it). `columnsAdded`: columns a table now
-                    stores, added or made from a label column (`columns`).
+                    stores, added or made from a label or `computed` column
+                    (`columns`).
                     `rowsAdded`: fixed rows added to a table (`rows`,
                     labelled as in `rowsRemoved`). `checkableAdded`: a list
                     whose entries can now be ticked. `belowZero`: a

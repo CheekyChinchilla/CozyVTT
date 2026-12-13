@@ -23,7 +23,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createWsTestServer, waitForEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import type { GameSystemChangedBroadcast } from '../adminGameSystems';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { bytesOf, exampleCopy, push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { PACKAGE_RETIRED_MAX_BYTES } from '../../game-systems/retiredValues';
@@ -831,5 +831,93 @@ describe('discarding a value no longer on the sheet', () => {
     const sheet = await storedSheet(characterId);
     expect(sheet.knack).toBe(71);
     expect(sheet.retired).toEqual({ ...RETIRED_V2, grit: undefined });
+  });
+});
+
+describe('a column made one worked out for each row, and back', () => {
+  /** Version 2.0.0 of the example, its Tools table's Edge column worked out from Grit. */
+  const WORKED_EDGE = (pkg: Json): void => {
+    pkg.version = '2.0.0';
+    put(pkg, 'sheet.sections.5.columns.2', { id: 'edge', label: 'Edge', type: 'computed', formula: 'floor(grit / 10)' });
+  };
+  const RETIRED_EDGE = {
+    tools: {
+      label: 'Tools', value: [{ id: 'row-1', edge: 3 }], version: '1.0.0', retiredAt: expect.any(String), type: 'table',
+      columns: [{ id: 'edge', label: 'Edge', type: 'number' }],
+    },
+  };
+
+  it('the preview names the column among those the table no longer stores, the update moves its cells to the record, and a restore brings them back', async () => {
+    const id = await imported();
+    const character = await characterOn(id);
+
+    const preview = await send(admin.agent, 'post', `${ROOT}/preview`, fileOf(id, WORKED_EDGE));
+    expect(preview.status).toBe(200);
+    expect(preview.body.summary.installed).toMatchObject({
+      updateRefused: false,
+      retiredValues: { characters: { moved: 1, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0 },
+      changes: {
+        changed: [{ id: 'tools', type: 'table', label: 'Tools', section: null, changes: [{ kind: 'columnsRemoved', columns: [{ id: 'edge', label: 'Edge' }] }] }],
+        widened: [],
+      },
+    });
+    expect(await storedSheet(character.id)).toEqual(FILLED);
+
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, WORKED_EDGE))).status).toBe(200);
+    const updated = await storedSheet(character.id);
+    expect(updated.tools).toEqual([{ id: 'row-1', tool: 'Adze', condition: 'sound' }]);
+    expect(updated.retired).toEqual(RETIRED_EDGE);
+    const { tools: _tools, ...rest } = FILLED;
+    expect(updated).toEqual({ ...rest, tools: [{ id: 'row-1', tool: 'Adze', condition: 'sound' }], retired: RETIRED_EDGE });
+
+    const back = await admin.agent.get(`${ROOT}/${id}/restore`);
+    expect(back.body.summary.installed).toMatchObject({
+      retiredValues: { characters: { moved: 0, back: 1 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0 },
+      changes: {
+        changed: [],
+        widened: [{ id: 'tools', type: 'table', label: 'Tools', section: null, widenings: [{ kind: 'columnsAdded', columns: [{ id: 'edge', label: 'Edge' }] }] }],
+      },
+    });
+    expect((await admin.agent.post(`${ROOT}/${id}/restore`)).status).toBe(200);
+    expect(await storedSheet(character.id)).toEqual(FILLED);
+  });
+
+  it('an update that only adds one, or changes its formula, moves nothing and names nothing', async () => {
+    const id = await imported();
+    const character = await characterOn(id);
+    const added = (pkg: Json): void => {
+      pkg.version = '1.1.0';
+      push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
+    };
+    const preview = await send(admin.agent, 'post', `${ROOT}/preview`, fileOf(id, added));
+    expect(preview.body.summary.installed).toMatchObject({
+      retiredValues: { characters: { moved: 0, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0 },
+      changes: { added: [], removed: [], changed: [], widened: [] },
+    });
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, added))).status).toBe(200);
+    expect(await storedSheet(character.id)).toEqual(FILLED);
+    const reformed = (pkg: Json): void => {
+      added(pkg);
+      pkg.version = '1.2.0';
+      put(pkg, 'sheet.sections.5.columns.3.formula', 'edge + 1');
+    };
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, reformed))).body).toMatchObject({
+      retiredValues: { characters: { moved: 0, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0 },
+    });
+    expect(await storedSheet(character.id)).toEqual(FILLED);
+  });
+
+  it('a stored sheet of 1,000 rows sharing one id, each with a cell of the wrong kind under one, is previewed, updated and restored', async () => {
+    const id = await imported();
+    expect((await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, WORKED_EDGE))).status).toBe(200);
+    const rows = Array.from({ length: 1_000 }, () => ({ id: 'same', tool: 'Adze', edge: 'sharp' }));
+    const character = await characterOn(id, { ...FILLED, tools: rows });
+    const back = await admin.agent.get(`${ROOT}/${id}/restore`);
+    expect(back.status).toBe(200);
+    expect(back.body.summary.installed.updateRefused).toBe(false);
+    expect((await admin.agent.post(`${ROOT}/${id}/restore`)).status).toBe(200);
+    const sheet = await storedSheet(character.id);
+    expect(sheet.tools).toEqual(rows.map(({ edge: _edge, ...kept }) => kept));
+    expect(sheet).toMatchObject({ retired: { tools: { value: rows.map(({ edge }) => ({ id: 'same', edge })) } } });
   });
 });

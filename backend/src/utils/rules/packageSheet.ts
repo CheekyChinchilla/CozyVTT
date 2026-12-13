@@ -141,6 +141,17 @@ export function packageResourceStores(resource: { max?: PackageResourceMax; temp
   return stores;
 }
 
+/**
+ * Whether a sheet stores a column's cells: every type but a label column,
+ * whose text is the package's, and a computed column, which is worked out
+ * for each row from the rest. The sheet's schema stores a cell for each
+ * column this answers true for and no other (packageCell on the server); an
+ * update, a removal and a creature's notes ask it the same.
+ */
+export function packageColumnStored(column: PackageColumn): boolean {
+  return column.type !== 'label' && column.type !== 'computed';
+}
+
 /** A placeholder in a roll's dice text: braces around what it names, with nothing inside them that is a brace. */
 const PLACEHOLDER = /\{([^{}]*)\}/g;
 

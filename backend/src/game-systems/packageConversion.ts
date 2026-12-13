@@ -67,7 +67,7 @@
  */
 
 import { cutText } from '../utils/cutText';
-import type { PackageSheetValues } from '../utils/rules/packageSheet';
+import { packageColumnStored, type PackageSheetValues } from '../utils/rules/packageSheet';
 import { currentOrMaximum } from '../utils/rules/hitPoints';
 import {
   PACKAGE_RETIRED_KEY, packageRetiredEntry, packageRetiredValues, type PackageRetiredColumn, type PackageRetiredName, type PackageRetiredValue,
@@ -330,8 +330,11 @@ interface Converting {
 }
 
 function convertTable(part: PackageTableSection, stored: unknown, into: Converting): void {
-  const valueColumns = part.columns.filter((column) => column.type !== 'label');
+  // A computed column is left out, as a computed field is: the sheet stores nothing for it.
+  const valueColumns = part.columns.filter(packageColumnStored);
   const labelColumns = part.columns.filter((column) => column.type === 'label');
+  /** The Flexible table's columns for fixed rows: the label columns and the stored ones, in the package's order. */
+  const fixedColumns = part.columns.filter((column) => column.type === 'label' || packageColumnStored(column));
   /** A row's value cells as text, a column each, written out once a row. */
   const textsOf = (row: unknown): string[] =>
     valueColumns.map((column) => partText(column, own(row, column.id), into, `${part.title}, ${column.label}`, part.gmOnly === true));
@@ -376,7 +379,7 @@ function convertTable(part: PackageTableSection, stored: unknown, into: Converti
       if (holds(texts)) anyHeld = true;
       return { id: fixed.id, cells: { ...labels, ...cellsOf(texts, labelsOf(fixed.labels).join(' ') || fixed.id) } };
     });
-    if (anyHeld) into.blocks.push({ kind: 'table', id: part.id, title: part.title, columns: part.columns.map((column) => ({ id: column.id, name: column.label })), rows });
+    if (anyHeld) into.blocks.push({ kind: 'table', id: part.id, title: part.title, columns: fixedColumns.map((column) => ({ id: column.id, name: column.label })), rows });
     return;
   }
 

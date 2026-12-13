@@ -37,6 +37,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { withCreature } from '../../__tests__/helpers/creaturePackage';
+import { push } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import * as statBlockInCampaign from '../../services/statBlockInCampaign';
@@ -46,6 +47,8 @@ import { prisma as appPrisma } from '../../config/database';
 jest.setTimeout(60000);
 
 const ID = `guard-${randomBytes(5).toString('hex')}`;
+/** A package whose creature's Knacks table has a column worked out for each row. */
+const WORKED_ID = `${ID}-worked`;
 const STALE = 'f'.repeat(64);
 const NOTES = 'Lurks under the pier.';
 const UPDATE_LINES = 'Values from version 0.9.0 that version 1.0.0 has no place for (2026-11-01):\nHabitat: Under the pier';
@@ -191,6 +194,7 @@ afterAll(async () => {
     await prisma.tokenTemplate.deleteMany({ where: { campaignId: { in: campaigns } } });
     await prisma.campaign.deleteMany({ where: { id: { in: campaigns } } });
     await uninstallPackage(ID);
+    await uninstallPackage(WORKED_ID);
     await cleanupUsers([gmId]);
   } finally {
     await prisma.$disconnect();
@@ -222,6 +226,27 @@ describe('a save naming the definition it was drawn with', () => {
       expect({ status: written.status, message: written.body.message }).toEqual({
         status: 400, message: 'systemChecksum must be the checksum GET /api/game-systems lists the package by',
       });
+    }
+  });
+});
+
+describe('a value sent for a column worked out for each row', () => {
+  let workedLoaded = '';
+  beforeAll(async () => {
+    await uninstallPackage(WORKED_ID);
+    const change = withCreature((creatures) => push(creatures, 'sections.1.columns', { id: 'power', label: 'Power', type: 'computed', formula: 'value + grit' }));
+    workedLoaded = (await installPackage(WORKED_ID, { change })).checksum;
+  });
+
+  // The creature stores nothing for the column, as for a computed field: the save was not drawn on another version.
+  it.each(WRITERS)('%s: is dropped and never refused, naming the loaded definition or none', async (_name, write) => {
+    const campaignId = await campaignOn(WORKED_ID);
+    const values = { grit: 61, knack: 42, knacks: [{ id: 'row-a', knack_name: 'Swim', value: 40, power: 999 }] };
+    for (const named of [{}, { systemChecksum: workedLoaded }]) {
+      const written = await write(campaignId, { statBlock: blockOf(WORKED_ID, { values }), ...named }, blockOf(WORKED_ID));
+      expect(written.status).toBeLessThan(300);
+      expect(await written.stored()).toMatchObject({ values: { grit: 61, knack: 42, knacks: [{ id: 'row-a', knack_name: 'Swim', value: 40 }] } });
+      expect(JSON.stringify(await written.stored())).not.toContain('power');
     }
   });
 });

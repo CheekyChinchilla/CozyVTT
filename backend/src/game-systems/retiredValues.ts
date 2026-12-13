@@ -38,7 +38,9 @@
 
 import type { z } from 'zod';
 import type { PackageColumn, PackageField, PackageSection, PackageTableSection, SystemPackage } from '../utils/rules/packageDefinition';
-import { buildPackageSheet, packageNumberFits, packageResourcePartBounds, packageResourceStores, type PackageSheet } from '../utils/rules/packageSheet';
+import {
+  buildPackageSheet, packageColumnStored, packageNumberFits, packageResourcePartBounds, packageResourceStores, type PackageSheet,
+} from '../utils/rules/packageSheet';
 import {
   PACKAGE_RETIRED_KEY, packageRetiredEntry, packageRetiredValues,
   type PackageRetiredColumn, type PackageRetiredName, type PackageRetiredValue,
@@ -104,10 +106,10 @@ export function partsById(definition: SystemPackage): Map<string, SheetPart> {
   return parts;
 }
 
-/** The columns of a table whose cells a sheet stores, by id: every column but a label. */
+/** The columns of a table whose cells a sheet stores, by id: every column but a label and a computed one (packageColumnStored). */
 function storedColumns(table: PackageTableSection): Map<string, PackageColumn> {
   const columns = new Map<string, PackageColumn>();
-  for (const column of table.columns) if (column.type !== 'label' && !columns.has(column.id)) columns.set(column.id, column);
+  for (const column of table.columns) if (packageColumnStored(column) && !columns.has(column.id)) columns.set(column.id, column);
   return columns;
 }
 
@@ -306,7 +308,7 @@ function retiredValue(id: string, value: unknown, part: SheetPart | undefined, g
   const rows: unknown[] = Array.isArray(value) ? value : isObject(value) ? Object.values(value) : [];
   const cellsOf = (key: string): unknown[] => rows.flatMap((row) => (isObject(row) && holds(row, key) ? [row[key]] : []));
   const columns = part.columns
-    .filter((column) => column.type !== 'label' && cellKeys.has(column.id))
+    .filter((column) => packageColumnStored(column) && cellKeys.has(column.id))
     .map((column): PackageRetiredColumn => {
       const base: PackageRetiredColumn = { id: column.id, label: column.label, type: column.type };
       if (column.type !== 'select') return base;

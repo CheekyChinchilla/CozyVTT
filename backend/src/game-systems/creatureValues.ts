@@ -29,6 +29,7 @@
 
 import { creatureSheetDefinition, creatureValuesWithPlace } from '../utils/rules/packageCreatures';
 import type { PackageColumn, PackageField, SystemPackage } from '../utils/rules/packageDefinition';
+import { packageColumnStored } from '../utils/rules/packageSheet';
 import { PACKAGE_MAX_CREATURE_ROWS } from '../validators/game-systems/sheetLimits';
 import { MAX_STAT_BLOCK_LENGTH } from '../validators/statBlock';
 import { isEmpty, partsById, sameJson, splitValue, type SheetPart } from './retiredValues';
@@ -217,7 +218,7 @@ export function creatureValuesText(values: Readonly<Record<string, unknown>>, de
         else lines.push(`${'title' in part ? part.title : part.label}: ${text}`);
         continue;
       }
-      const columns = part.columns.filter((column) => column.type !== 'label');
+      const columns = part.columns.filter(packageColumnStored);
       if (part.rows === 'fixed' && isRecord(value)) {
         const left: [string, unknown][] = [];
         const fixed = new Map((part.fixedRows ?? []).map((row) => [row.id, row]));

@@ -8,7 +8,7 @@
  * else's copy.
  */
 
-import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { bytesOf, exampleCopy, push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
@@ -583,5 +583,82 @@ describe('the record is the server\'s', () => {
     expect(sheetWithoutGmOnlyRetired(open)).toBe(open);
     const none = { name: 'Maren' };
     expect(sheetWithoutGmOnlyRetired(none)).toBe(none);
+  });
+});
+
+describe('a column worked out for each row, which a sheet stores nothing for', () => {
+  /** The Value column of Trades and the Edge column of Tools worked out by these formulas, under these labels. */
+  const workOut = (pkg: Json, value: string, edge: string, edgeLabel = 'Edge'): void => {
+    put(pkg, 'sheet.sections.4.columns.1', { id: 'value', label: 'Value', type: 'computed', formula: value });
+    put(pkg, 'sheet.sections.5.columns.2', { id: 'edge', label: edgeLabel, type: 'computed', formula: edge });
+  };
+  const worked = packageWith((pkg) => {
+    pkg.version = '2.0.0';
+    workOut(pkg, 'grit', 'floor(grit / 10)');
+  });
+
+  it('a number column made one: every cell of it leaves for the record under its label, from fixed rows and from rows a player adds', () => {
+    const sheet = changed(FILLED, worked);
+    expect(sheet.trades).toEqual({ caulk: { practised: true }, swim: {} });
+    expect(sheet.tools).toEqual([{ id: 'row-1', tool: 'Adze', condition: 'sound' }, { id: 'row-2', tool: 'Mallet' }]);
+    expect(recordOf(sheet)).toEqual({
+      trades: {
+        label: 'Trades', value: { caulk: { value: 40 }, swim: { value: 25 } }, version: '1.0.0', retiredAt: AT, type: 'table',
+        columns: [{ id: 'value', label: 'Value', type: 'number' }], rows: [{ id: 'caulk', label: 'Caulk' }, { id: 'swim', label: 'Swim' }],
+      },
+      tools: {
+        label: 'Tools', value: [{ id: 'row-1', edge: 3 }, { id: 'row-2', edge: 1 }], version: '1.0.0', retiredAt: AT, type: 'table',
+        columns: [{ id: 'edge', label: 'Edge', type: 'number' }],
+      },
+    });
+    untouchedBut(FILLED, sheet, ['trades', 'tools']);
+  });
+
+  it('one made a number column again: it starts empty, and each cell the record keeps comes back, as on a restore', () => {
+    const updated = changed(FILLED, worked);
+    const restored = changed(updated, V1, worked, LATER);
+    expect(restored).toEqual(FILLED);
+    // Where the record keeps nothing for it, the column starts empty.
+    const fresh = { ...FILLED, trades: { caulk: { practised: true } }, tools: [{ id: 'row-1', tool: 'Adze' }] };
+    expect(retire(fresh, V1, worked, LATER)).toEqual({ kind: 'unchanged' });
+  });
+
+  it('one added, or its formula or label changed: nothing moves', () => {
+    const added = packageWith((pkg) => {
+      push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + 5' });
+      push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
+    });
+    expect(retire(FILLED, added)).toEqual({ kind: 'unchanged' });
+    const updated = changed(FILLED, worked);
+    const relabelled = packageWith((pkg) => {
+      pkg.version = '2.1.0';
+      workOut(pkg, 'grit + 1', 'floor(grit / 5)', 'Bite');
+    });
+    expect(retire(updated, relabelled, worked, LATER)).toEqual({ kind: 'unchanged' });
+  });
+
+  it('a cell a sheet holds under one, which no save writes, is held as one under a label column is', () => {
+    // Stored by hand: a cell that fits the number column the next version makes of it, and one that does not.
+    const strays = { ...FILLED, tools: [{ id: 'row-1', tool: 'Adze', edge: 3 }, { id: 'row-2', tool: 'Mallet', edge: 'sharp' }] };
+    const sheet = changed(strays, V1, worked, LATER);
+    expect(sheet.tools).toEqual([{ id: 'row-1', tool: 'Adze', edge: 3 }, { id: 'row-2', tool: 'Mallet' }]);
+    // The record names no column for it: it was no column the sheet stored.
+    expect(recordOf(sheet).tools).toEqual({ label: 'Tools', value: [{ id: 'row-2', edge: 'sharp' }], version: '2.0.0', retiredAt: LATER, type: 'table' });
+    const away = packageWith((pkg) => { pkg.version = '3.0.0'; removePart(pkg, 'tools'); });
+    expect(recordOf(changed(strays, away, worked, LATER)).tools).toEqual({
+      label: 'Tools', value: strays.tools, version: '2.0.0', retiredAt: LATER, type: 'table',
+      columns: [{ id: 'tool', label: 'Tool', type: 'text' }],
+    });
+  });
+
+  it('a stored sheet of 1,000 rows sharing one id, each with a cell of the wrong kind under one, is split without a throw, both ways', () => {
+    const rows = Array.from({ length: 1_000 }, () => ({ id: 'same', tool: 'Adze', edge: 'sharp', condition: 7 }));
+    const hostile = { ...FILLED, tools: rows, trades: { caulk: { value: 'high', practised: 'yes' } } };
+    for (const [after, before] of [[worked, V1], [V1, worked]] as const) {
+      const result = retire(hostile, after, before, LATER);
+      expect(result.kind).toBe('changed');
+      if (result.kind !== 'changed') continue;
+      expect(buildSheetSchema(after).safeParse(Object.fromEntries(Object.entries(result.sheet).filter(([key]) => key !== 'retired'))).success).toBe(true);
+    }
   });
 });

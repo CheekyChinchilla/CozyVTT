@@ -34,6 +34,7 @@ import { PackageSheetEditor } from '../package/PackageSheetEditor';
 import type { Character, CharacterData, GameSystem } from '../../../types';
 import { clearInstalledSystems, holdDefinition, holdListedSystems, installedEntry } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
+import type { PackageColumn, SystemPackage } from '@/utils/rules/packageDefinition';
 import fifthSheet from './storedSheets/5e.json';
 import fantasySheet from './storedSheets/fantasy-d20.json';
 import horrorSheet from './storedSheets/horror-d100.json';
@@ -95,10 +96,10 @@ describe.each(EDITORS)('the $file editor', (entry) => {
 });
 
 describe('the editor of an installed game system\'s sheet', () => {
-  function openPackage(sheet: Record<string, unknown> = packageSheet, readerIsGm = true) {
+  function openPackage(sheet: Record<string, unknown> = packageSheet, readerIsGm = true, definition: SystemPackage = examplePackage()) {
     clearInstalledSystems();
     holdListedSystems([exampleRow()]);
-    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
     const entry = installedEntry(EXAMPLE_ID);
     if (entry === undefined) throw new Error('The example package is not held');
     const onSave = vi.fn<EditorProps['onSave']>().mockResolvedValue(undefined);
@@ -132,6 +133,27 @@ describe('the editor of an installed game system\'s sheet', () => {
     expect(JSON.parse(text)).toEqual(playerSheet);
     expect(JSON.parse(text)).not.toHaveProperty('gm_notes');
     await expect(text).toMatchFileSnapshot('./storedSheets/saved/brine-and-bellows-player-unchanged.json');
+  });
+
+  // A column worked out for each row stores nothing: the editor writes nothing for it, and every cell is saved as it was.
+  it('saves a stored sheet as it was when its tables have columns worked out for each row', async () => {
+    const example = examplePackage();
+    const worked: SystemPackage = {
+      ...example,
+      sheet: {
+        ...example.sheet,
+        sections: example.sheet.sections.map((section) => {
+          if (section.type !== 'table') return section;
+          const column: PackageColumn = section.id === 'trades'
+            ? { id: 'total', label: 'Total', type: 'computed', formula: 'value + floor(grit / 10)' }
+            : { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' };
+          return { ...section, columns: [...section.columns, column] };
+        }),
+      },
+    };
+    const onSave = openPackage(packageSheet, true, worked);
+    const text = await saved(onSave);
+    expect(JSON.parse(text)).toEqual(packageSheet);
   });
 });
 
