@@ -409,6 +409,7 @@ A number with a fraction is rounded down, as `floor` does, on the sheet's roll b
 | A number of dice | So many that the whole roll has more than 100 dice | The roll has no button |
 | The size of a die | 1 to 1,000 | A die of that size is rolled. With `die` at 8, `1d{die}` rolls `1d8` |
 | The size of a die | Below 1, or more than 1,000 | The roll has no button |
+| A number of dice or the size of a die | So large that the whole roll's total could be too large for the dice roller, as `1d{die} * 9999 * 300` is with `die` past 715 | The roll has no button, and initiative rolls a plain d20 |
 
 A number of dice below zero is never taken away: with `extra` at -2, `1d20 + {extra}d6` rolls `1d20 + 0d6`. Give the field or column a `min` and a `max`, such as 0 and 10 for a rating, so that a player cannot type a pool the roller will not take.
 

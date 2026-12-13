@@ -188,6 +188,33 @@ describe('the package authors\' guide', () => {
       expect(() => parseDiceExpression(diceFilled('1d{die}', () => 1001) ?? '')).toThrow();
     });
 
+    it('gives no button, and initiative a plain d20, where the sheet makes the total too large for the roller, as its table says', () => {
+      const row = rows('## Rolls').find((cells) => cells.length === 3 && cells[0] === 'A number of dice or the size of a die');
+      if (row === undefined) throw new Error('the guide does not say what a total too large does');
+      expect(row[2]).toBe('The roll has no button, and initiative rolls a plain d20');
+      const example = /as `([^`]+)` is with `(\w+)` past (\d+)$/.exec(row[1]);
+      if (!example) throw new Error('the row gives no example');
+      const [, dice, name, past] = example;
+      const last = Number(past);
+      // The reader asks the roller with each die size at 1, so it takes the roll.
+      expect(reasons(dice)).toEqual([]);
+      const filled = (value: number) => diceFilled(dice, (placeholder) => (placeholder === name ? value : null)) ?? '';
+      expect(parseDiceExpression(filled(last))).toBe(true);
+      expect(() => parseDiceExpression(filled(last + 1))).toThrow();
+
+      const printed = /```json\n([\s\S]*?)\n```/.exec(section('## A first look'));
+      if (!printed) throw new Error('the guide prints no first package');
+      const pkg = JSON.parse(printed[1]) as JsonValue;
+      put(pkg, 'sheet.sections.0.fields.1.max', 1000);
+      put(pkg, 'table', { initiative: { kind: 'roll', expression: dice.replace(`{${name}}`, '{pluck}') } });
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg), 'utf8'));
+      if (!read.ok) throw new Error('refused');
+      const made = packageEntry(read.definition);
+      if (!made.ok) throw new Error('no entry');
+      expect(made.entry.rules.characterInitiative({ pluck: last })).toMatchObject({ kind: 'roll', expression: filled(last) });
+      expect(made.entry.rules.characterInitiative({ pluck: last + 1 })).toBeNull();
+    });
+
     it('never takes a number of dice away, as it says', () => {
       expect(section('## Rolls')).toContain('with `extra` at -2, `1d20 + {extra}d6` rolls `1d20 + 0d6`');
       expect(diceFilled('1d20 + {extra}d6', () => -2)).toBe('1d20 + 0d6');
