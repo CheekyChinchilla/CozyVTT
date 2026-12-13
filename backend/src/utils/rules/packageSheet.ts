@@ -287,6 +287,27 @@ export function diceFilled(source: string, valueOf: (placeholder: string) => num
   return writtenWithValues(source, places, (placeholder) => numbers.get(placeholder) ?? 0);
 }
 
+/**
+ * A roll's dice as the dice roller is asked them: its `zeroPool` filled
+ * where `dice` takes a number of dice from the sheet and every one comes to
+ * 0 or less, `dice` filled otherwise (diceFilled); null where a number of
+ * dice, or a placeholder of the text rolled, has no number. The sheet's
+ * roll buttons fill a roll by this.
+ */
+export function rollFilled(roll: { dice: string; zeroPool?: string }, valueOf: (placeholder: string) => number | null): string | null {
+  if (roll.zeroPool === undefined) return diceFilled(roll.dice, valueOf);
+  const places = placedPlaceholders(roll.dice);
+  if (places.some((place) => place.use === null)) return null;
+  const counts = places.filter((place) => place.use === 'count');
+  let empty = counts.length > 0;
+  for (const { placeholder } of counts) {
+    const value = valueOf(placeholder);
+    if (value === null) return null;
+    if (value > 0) empty = false;
+  }
+  return diceFilled(empty ? roll.zeroPool : roll.dice, valueOf);
+}
+
 /** A character's sheet as stored: one object keyed by the ids of the package's parts. */
 export type PackageSheetData = Readonly<Record<string, unknown>>;
 
