@@ -357,8 +357,8 @@ describe('the registry entry of a package', () => {
   });
 
   describe('starting sheets', () => {
-    // The example's number fields start at 50.
-    const defaults = { grit: 50, knack: 50, nerve: 50 };
+    // The example's ratings start at 50, and its pool at 0.
+    const defaults = { grit: 50, knack: 50, nerve: 50, tinker: 0 };
 
     it('are the package\'s presets, each begun from the fields\' defaults', () => {
       expect(entry.templates.all()).toEqual([

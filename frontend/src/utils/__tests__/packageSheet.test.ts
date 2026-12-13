@@ -1252,6 +1252,26 @@ describe('the placeholders of a roll\'s dice', () => {
     }
   });
 
+  it('stand nowhere where a comparison, a percent sign or anything else but an operator is next to one, past spaces', () => {
+    for (const source of [
+      '6d6>={a}', '6d6<={n}', '6d6={n}', '6d6>{n}', '6d6<{n}', '1d%{n}', '{a}>=6d6', '{n}<=3', '{n}=3', '{n}>1d6', '{n}%',
+      '6d6 >= {a}', '6d6 <= {n}', '6d6 = {n}', '{a} >= 6d6', '6d6>=-{a}', '6d6 >= + {a}', '{a} - <= 3', '5<={n}d6', '5 >= {n}d6',
+      '1d{die}>=3', '1d{die} <= 3', '1d% {n}', '1d20 {n}', '{n} d6', '1d6 + {n} 2',
+    ]) {
+      expect([source, dicePlaceholderUses(source)]).toEqual([source, null]);
+    }
+  });
+
+  it('stand as a number added beside an operator or the text\'s edge, past spaces and signs that lead to no comparison', () => {
+    const uses = (source: string) => dicePlaceholderUses(source)?.map((each) => each.use);
+    expect(uses('1d% + {n}')).toEqual(['number']);
+    expect(uses('{a} * -{b}')).toEqual(['number', 'number']);
+    expect(uses('- {a}')).toEqual(['number']);
+    expect(uses('6d6 - {a} / 2')).toEqual(['number']);
+    expect(uses('  {a}  ')).toEqual(['number']);
+    expect(uses('1d20 + {n}d6')).toEqual(['count']);
+  });
+
   it('are each written over with the text given for how it stands', () => {
     const asChecked = (use: DicePlaceholderUse) => (use === 'number' ? '0' : '1');
     expect(diceWithUses('1d20 + {grit} - {stamina.current}', asChecked)).toBe('1d20 + 0 - 0');
@@ -1264,6 +1284,7 @@ describe('the placeholders of a roll\'s dice', () => {
     const texts = [
       '{a}'.repeat(66), '{a}d'.repeat(50), 'd{a}'.repeat(50), '{'.repeat(200), '}'.repeat(200), '{a'.repeat(100), 'a}'.repeat(100),
       `{${'a'.repeat(198)}`, `+${' '.repeat(198)}{`, '+ '.repeat(100), '{}'.repeat(100), `${'{n}d{d}+'.repeat(25)}`,
+      '{a} '.repeat(50), '{a}-'.repeat(50), `{a}${'- '.repeat(97)}{a}`, `{a}${' '.repeat(194)}{a}`,
     ];
     for (const text of texts) expect(text.length).toBeLessThanOrEqual(200);
     const started = Date.now();

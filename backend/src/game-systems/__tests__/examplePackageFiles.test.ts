@@ -12,6 +12,7 @@ import { isDeepStrictEqual } from 'util';
 import { readSystemPackage } from '../../validators/systemPackage';
 import type { PackageField, PackageSection, SystemPackage } from '../../validators/systemPackage';
 import { packageChanges } from '../packageChanges';
+import { packageEntry } from '../packageEntry';
 import { sheetSchemaOf } from '../packageSchema';
 
 const EXAMPLES = path.resolve(__dirname, '../../../..', 'Examples');
@@ -28,6 +29,17 @@ describe('the example package, Examples/game_system_package.json', () => {
   it('is accepted by the reader, as version 1.0.0 of brine-and-bellows', () => {
     const { definition } = packageFile('game_system_package.json');
     expect([definition.id, definition.version]).toEqual(['brine-and-bellows', '1.0.0']);
+  });
+});
+
+describe('the example package\'s pool, in the package and its update', () => {
+  it.each(['game_system_package.json', 'game_system_package_update.json'])('%s: a new sheet starts the pool at 0, so its button rolls the zeroPool from the first', (file) => {
+    const { definition } = packageFile(file);
+    const made = packageEntry(definition);
+    if (!made.ok) throw new Error(`${file} gives no entry`);
+    expect(made.entry.templates.get().data).toMatchObject({ tinker: 0 });
+    const tinker = definition.sheet.sections.flatMap((section) => (section.type === 'group' ? section.fields : [])).find((field) => field.id === 'tinker');
+    expect(tinker).toMatchObject({ type: 'number', min: 0, default: 0, roll: { dice: '{tinker}d6kh1', zeroPool: '2d6kl1' } });
   });
 });
 

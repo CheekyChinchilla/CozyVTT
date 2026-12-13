@@ -219,7 +219,7 @@ A table with a row for each action, a box for the player's rating in it and a ro
 }
 ```
 
-With Sneak at 3, its button rolls `3d6kh1`, and the highest die showing is the result. The dice log shows every die rolled, the others struck through, so the table can see when two dice show the highest face. With Sneak at 0, the button rolls `2d6kl1`: two dice, keeping the lower (see [A pool with no dice](#a-pool-with-no-dice)).
+With Sneak at 3, its button rolls `3d6kh1`, and the highest die showing is the result. The dice log shows every die rolled, the others struck through, so the table can see when two dice show the highest face. With Sneak at 0, the button rolls `2d6kl1`: two dice, keeping the lower (see [A pool with no dice](#a-pool-with-no-dice)). A rating's button appears once a number is written in its box, 0 included.
 
 Dice added for a single roll, such as a die for a friend's help, are typed into the dice roller by hand for now.
 
@@ -409,6 +409,7 @@ A number with a fraction is rounded down, as `floor` does, on the sheet's roll b
 | A number of dice | So many that the whole roll has more than 100 dice | The roll has no button |
 | The size of a die | 1 to 1,000 | A die of that size is rolled. With `die` at 8, `1d{die}` rolls `1d8` |
 | The size of a die | Below 1, or more than 1,000 | The roll has no button |
+| A number of dice or the size of a die | So large that the whole roll's total could be too large for the dice roller, as `1d{die} * 9999 * 300` is with `die` past 715 | The roll has no button, and initiative rolls a plain d20 |
 
 A number of dice below zero is never taken away: with `extra` at -2, `1d20 + {extra}d6` rolls `1d20 + 0d6`. Give the field or column a `min` and a `max`, such as 0 and 10 for a rating, so that a player cannot type a pool the roller will not take.
 
@@ -878,7 +879,7 @@ Brine & Bellows is a game invented for this guide: harbour smiths who mend ships
           { "id": "grit_half", "label": "Grit, hard going", "type": "computed", "formula": "floor(grit / 2)", "roll": { "dice": "1d100", "target": "grit_half", "label": "Hard going" } },
           { "id": "knack_tens", "label": "Quickness", "type": "computed", "formula": "floor(knack / 10)" },
           { "id": "haul", "label": "Haul", "type": "computed", "formula": "floor(grit / 20)", "roll": { "dice": "1d6 + {haul}" } },
-          { "id": "tinker", "label": "Tinker", "type": "number", "min": 0, "max": 4, "roll": { "dice": "{tinker}d6kh1", "zeroPool": "2d6kl1" } }
+          { "id": "tinker", "label": "Tinker", "type": "number", "min": 0, "max": 4, "default": 0, "roll": { "dice": "{tinker}d6kh1", "zeroPool": "2d6kl1" } }
         ]
       },
       {

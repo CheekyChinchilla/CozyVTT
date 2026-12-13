@@ -109,6 +109,10 @@ describe('the package authors\' guide', () => {
       }
       expect(text).toContain('the highest die showing is the result');
       expect(text).toContain('typed into the dice roller by hand');
+      // An empty box has no number, so the row has no button until one is written, 0 included.
+      expect(text).toContain('A rating\'s button appears once a number is written in its box, 0 included.');
+      expect(rollFilled(roll, () => null)).toBeNull();
+      expect(rollFilled(roll, () => 0)).toBe('2d6kl1');
     });
 
     it('takes dice from the sheet as it says, and refuses a column worked out', () => {
@@ -188,6 +192,33 @@ describe('the package authors\' guide', () => {
       expect(() => parseDiceExpression(diceFilled('1d{die}', () => 1001) ?? '')).toThrow();
     });
 
+    it('gives no button, and initiative a plain d20, where the sheet makes the total too large for the roller, as its table says', () => {
+      const row = rows('## Rolls').find((cells) => cells.length === 3 && cells[0] === 'A number of dice or the size of a die');
+      if (row === undefined) throw new Error('the guide does not say what a total too large does');
+      expect(row[2]).toBe('The roll has no button, and initiative rolls a plain d20');
+      const example = /as `([^`]+)` is with `(\w+)` past (\d+)$/.exec(row[1]);
+      if (!example) throw new Error('the row gives no example');
+      const [, dice, name, past] = example;
+      const last = Number(past);
+      // The reader asks the roller with each die size at 1, so it takes the roll.
+      expect(reasons(dice)).toEqual([]);
+      const filled = (value: number) => diceFilled(dice, (placeholder) => (placeholder === name ? value : null)) ?? '';
+      expect(parseDiceExpression(filled(last))).toBe(true);
+      expect(() => parseDiceExpression(filled(last + 1))).toThrow();
+
+      const printed = /```json\n([\s\S]*?)\n```/.exec(section('## A first look'));
+      if (!printed) throw new Error('the guide prints no first package');
+      const pkg = JSON.parse(printed[1]) as JsonValue;
+      put(pkg, 'sheet.sections.0.fields.1.max', 1000);
+      put(pkg, 'table', { initiative: { kind: 'roll', expression: dice.replace(`{${name}}`, '{pluck}') } });
+      const read = readSystemPackage(Buffer.from(JSON.stringify(pkg), 'utf8'));
+      if (!read.ok) throw new Error('refused');
+      const made = packageEntry(read.definition);
+      if (!made.ok) throw new Error('no entry');
+      expect(made.entry.rules.characterInitiative({ pluck: last })).toMatchObject({ kind: 'roll', expression: filled(last) });
+      expect(made.entry.rules.characterInitiative({ pluck: last + 1 })).toBeNull();
+    });
+
     it('never takes a number of dice away, as it says', () => {
       expect(section('## Rolls')).toContain('with `extra` at -2, `1d20 + {extra}d6` rolls `1d20 + 0d6`');
       expect(diceFilled('1d20 + {extra}d6', () => -2)).toBe('1d20 + 0d6');
@@ -228,10 +259,12 @@ describe('the package authors\' guide', () => {
       const read = readSystemPackage(withPools([{ id: 'pool', label: 'Pool', type: 'number', roll }]));
       return read.ok ? [] : read.issues.map((issue) => issue.reason);
     };
-    const example = (): { roll: { dice: string; zeroPool?: string } } => {
+    /** The section's printed field: JSON, with the roll a zeroPool beside its dice. */
+    type Example = { [key: string]: JsonValue; roll: { dice: string; zeroPool: string } };
+    const example = (): Example => {
       const printed = /```json\n([\s\S]*?)\n```/.exec(section(heading));
       if (!printed) throw new Error('the guide prints no zeroPool');
-      return JSON.parse(printed[1]) as { roll: { dice: string; zeroPool?: string } };
+      return JSON.parse(printed[1]) as Example;
     };
     /** The rows of the section's table whose heading row starts with `first`. */
     const rowsOf = (first: string): string[][] => {
@@ -248,8 +281,7 @@ describe('the package authors\' guide', () => {
     });
 
     it('prints a field the reader accepts', () => {
-      const field = example() as unknown as JsonValue;
-      expect(readSystemPackage(withPools([field]))).toMatchObject({ ok: true });
+      expect(readSystemPackage(withPools([example()]))).toMatchObject({ ok: true });
       expect(example().roll).toEqual({ dice: '{tinker}d6kh1', zeroPool: '2d6kl1' });
     });
 
@@ -667,8 +699,8 @@ describe('the package authors\' guide', () => {
 
     it('says a starting sheet begins with the defaults, as the starting sheets do', () => {
       expect(section('## Presets')).toContain('A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset\'s `data`');
-      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50 });
-      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55 });
+      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50, tinker: 0 });
+      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55, tinker: 0 });
     });
 
     it('says a package with no preset named blank still has a blank starting sheet, as it does', () => {
@@ -678,7 +710,7 @@ describe('the package authors\' guide', () => {
       const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
       if (!read.ok) throw new Error('refused');
       const made = packageEntry(read.definition);
-      expect(made.ok && made.entry.templates.all().map((template) => [template.key, template.data])).toEqual([['blank', { grit: 50, knack: 50, nerve: 50 }]]);
+      expect(made.ok && made.entry.templates.all().map((template) => [template.key, template.data])).toEqual([['blank', { grit: 50, knack: 50, nerve: 50, tinker: 0 }]]);
     });
 
     it('says a resource\'s numbers are whole and a formula\'s maximum is rounded down, as they are', () => {

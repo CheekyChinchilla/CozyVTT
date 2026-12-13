@@ -173,6 +173,33 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
     expect(rolls.find((roll) => roll.label === 'Grit (1d100, target: 41)')).not.toHaveProperty('secret');
   });
 
+  it('mark a pool of a part for the GM alone secret, its dice and its zeroPool, a field\'s and a table row\'s', () => {
+    hold(changed((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      const makings = definition.sheet.sections.find((each) => each.id === 'makings');
+      if (makings?.type === 'group') {
+        makings.fields.push(
+          { id: 'deep', label: 'Deep', type: 'number', min: 0, max: 10, gmOnly: true, roll: { dice: '{deep}d6kh1', zeroPool: '2d6kl1' } },
+          { id: 'shallow', label: 'Shallow', type: 'number', min: 0, max: 10, gmOnly: true, roll: { dice: '{shallow}d6kh1', zeroPool: '2d6kl1' } },
+        );
+      }
+      const tools = definition.sheet.sections.find((each) => each.id === 'tools');
+      if (tools?.type === 'table') {
+        tools.gmOnly = true;
+        tools.rowRoll = { dice: '{edge}d6kh1', zeroPool: '2d6kl1' };
+      }
+    }));
+    const data = { ...sheet, deep: 2, shallow: 0, tools: [{ id: 'a', tool: 'Adze', edge: 2 }, { id: 'b', tool: 'Mallet', edge: 0 }] };
+    const rolls = getCharacterRolls(EXAMPLE_ID, data as CharacterData, true).groups?.flatMap((group) => group.rolls) ?? [];
+    const pools = rolls.filter((roll) => /^(Deep|Shallow|Adze|Mallet) /.test(roll.label));
+    expect(pools).toEqual([
+      { label: 'Deep (2d6kh1)', expression: '2d6kh1', purpose: 'Deep', supportsAdvantage: false, secret: true },
+      { label: 'Shallow (2d6kl1)', expression: '2d6kl1', purpose: 'Shallow', supportsAdvantage: false, secret: true },
+      { label: 'Adze (2d6kh1)', expression: '2d6kh1', purpose: 'Adze', supportsAdvantage: false, secret: true },
+      { label: 'Mallet (2d6kl1)', expression: '2d6kl1', purpose: 'Mallet', supportsAdvantage: false, secret: true },
+    ]);
+  });
+
   it('list a worked-out field for the GM alone for the campaign\'s GM, and not for a player', () => {
     hold(changed((definition) => {
       const makings = definition.sheet.sections.find((each) => each.id === 'makings');
