@@ -153,7 +153,7 @@ describe('the rolls of a row with several', () => {
       { ...ATTACK, target: 'edge * 10' }, { ...DAMAGE, zeroPool: '1d4' }, { dice: '1d20 + {edge}d6', label: 'Surge' },
     ]), { tools: TOOLS });
     expect(rowRolls(tools, rows[0], values)).toEqual([
-      { expression: '1d20 + 3', name: 'Attack: Adze', label: 'Attack', target: 30, purpose: 'Attack: Adze — target: 30', secret: false, rollMode: true, part: 'tools', at: 0 },
+      { expression: '1d20 + 3', name: 'Attack: Adze', label: 'Attack', target: 30, purpose: 'Attack: Adze - target: 30', secret: false, rollMode: true, part: 'tools', at: 0 },
       { expression: '3d6', name: 'Damage: Adze', label: 'Damage', target: null, purpose: 'Damage: Adze', secret: false, rollMode: false, part: 'tools', at: 1 },
       { expression: '1d20 + 3d6', name: 'Surge: Adze', label: 'Surge', target: null, purpose: 'Surge: Adze', secret: false, rollMode: false, part: 'tools', at: 2 },
     ]);

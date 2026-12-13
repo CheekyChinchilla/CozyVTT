@@ -212,7 +212,7 @@ describe('the rolls of a character of an installed game system', () => {
     const onRoll = openFor(tamsin);
     expect(screen.getByText('Makings')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Grit (1d100, target: 41)' }));
-    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit — target: 41', 'Tamsin');
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit - target: 41', 'Tamsin');
     fireEvent.click(screen.getByRole('button', { name: 'Haul (1d6 + 2)' }));
     expect(onRoll).toHaveBeenLastCalledWith('1d6 + 2', 'Haul', 'Tamsin');
   });
@@ -232,7 +232,7 @@ describe('the rolls of a character of an installed game system', () => {
     expect(screen.getByText('Trades')).toBeInTheDocument();
     expect(screen.getByText('Tools')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Caulk (1d100, target: 30)' }));
-    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Caulk — target: 30', 'Tamsin');
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Caulk - target: 30', 'Tamsin');
     fireEvent.click(screen.getByRole('button', { name: 'Adze (1d6 + 3)' }));
     expect(onRoll).toHaveBeenLastCalledWith('1d6 + 3', 'Adze', 'Tamsin');
   });
@@ -308,7 +308,7 @@ describe('the rolls of a character of an installed game system', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Grit (1d100, target: 41)' }));
-    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit — target: 41', 'Tamsin');
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit - target: 41', 'Tamsin');
   });
 
   it('offers no Roll mode where the package does not roll twice', () => {
@@ -345,9 +345,9 @@ describe('the rolls of a character of an installed game system', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Adze (1d6 + 3)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Grit (1d100, target: 41)' }));
     expect(onRoll.mock.calls).toEqual([
-      ['1d100', 'Secret — target: 12', 'Tamsin', true],
+      ['1d100', 'Secret - target: 12', 'Tamsin', true],
       ['1d6 + 3', 'Adze', 'Tamsin', true],
-      ['1d100', 'Grit — target: 41', 'Tamsin'],
+      ['1d100', 'Grit - target: 41', 'Tamsin'],
     ]);
   });
 

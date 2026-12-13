@@ -317,11 +317,11 @@ describe('experience checks on the read-only sheet', () => {
 
 describe('rolling a skill from the read-only sheet', () => {
   it.each([
-    ['Spot', 'Spot — target: 25%'],
-    ['Language (Own)', 'Language (Own) — target: 50%'],
-    ['Firearm (Rifle)', 'Firearm (Rifle) — target: 40%'],
-    ['Language (Latin)', 'Language (Latin) — target: 20%'],
-    ['Charm', 'Charm — target: 45%'],
+    ['Spot', 'Spot - target: 25%'],
+    ['Language (Own)', 'Language (Own) - target: 50%'],
+    ['Firearm (Rifle)', 'Firearm (Rifle) - target: 40%'],
+    ['Language (Latin)', 'Language (Latin) - target: 20%'],
+    ['Charm', 'Charm - target: 45%'],
   ])('rolls %s at its value', (name, purpose) => {
     const onRoll = vi.fn();
     const skills = blankSkills({ firearm: [{ specialty: 'Rifle', ...rated(40) }], languageOther: [{ specialty: 'Latin', ...rated(20) }], own: [{ name: 'Charm', ...rated(45) }] });

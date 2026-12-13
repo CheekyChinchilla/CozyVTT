@@ -263,7 +263,7 @@ function extractFifthEditionRolls(data: FifthEditionCharacterData): CharacterRol
         if (!roll || !isValidDiceExpression(roll)) continue;
         const label = extra.label?.trim() || 'Alternate';
         combat.push({
-          label:             `${atk.name} — ${label} (${roll})`,
+          label:             `${atk.name} - ${label} (${roll})`,
           expression:        roll,
           purpose:           damagePurpose(atk.name, label),
           supportsAdvantage: false,
@@ -495,13 +495,13 @@ function extractHorrorD100Rolls(data: HorrorD100Sheet): CharacterRolls {
       // the weapon's own where the sheet has no such skill. A weapon with
       // neither has nothing to roll at, on the sheet as here.
       const target = horrorD100WeaponSkillRating(data.skills, w.skill ?? '', typeof w.skillValue === 'number' ? w.skillValue : Number.NaN);
-      // TODO(sheets): the sheet's weapon button names this roll "Knife (Fighting) — target: 50%" (WeaponsList.tsx)
-      // and this picker "Knife Attack — Fighting target: 50%"; one horrorD100RollText function should write both.
+      // TODO(sheets): the sheet's weapon button names this roll "Knife (Fighting) - target: 50%" (WeaponsList.tsx)
+      // and this picker "Knife Attack - Fighting target: 50%"; one horrorD100RollText function should write both.
       if (!Number.isNaN(target)) {
         combat.push({
           label:             `${w.name} (${w.skill || 'Skill'}, target: ${target}%)`,
           expression:        '1d100',
-          purpose:           `${w.name} Attack — ${w.skill || 'Skill'} target: ${target}%`,
+          purpose:           `${w.name} Attack - ${w.skill || 'Skill'} target: ${target}%`,
           supportsAdvantage: false,
         });
       }

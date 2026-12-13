@@ -57,7 +57,7 @@ describe("a Horror d100 creature's Roll...", () => {
       'Luck (POW×5, target: 45%)',
       'Charm (CHA×5, target: 25%)',
     ]);
-    expect(rollsUnder('Skills')).toEqual(['Climb — target: 30%', 'Spot — target: 45%']);
+    expect(rollsUnder('Skills')).toEqual(['Climb - target: 30%', 'Spot - target: 45%']);
   });
 
   it("lists its attacks' damage where the stat block writes it as dice, and no d20 attack roll", () => {
@@ -89,11 +89,11 @@ describe("a Horror d100 creature's Roll...", () => {
 
   it('rolls 1d100 with the target in the name the dice log shows, under the creature', () => {
     const onRoll = openPicker(graveHound);
-    fireEvent.click(screen.getByRole('button', { name: 'Spot — target: 45%' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Spot - target: 45%' }));
     fireEvent.click(screen.getByRole('button', { name: 'Luck (POW×5, target: 45%)' }));
     expect(onRoll.mock.calls).toEqual([
-      ['1d100', 'Spot — target: 45%', 'Grave Hound'],
-      ['1d100', 'Luck (POW×5) — target: 45%', 'Grave Hound'],
+      ['1d100', 'Spot - target: 45%', 'Grave Hound'],
+      ['1d100', 'Luck (POW×5) - target: 45%', 'Grave Hound'],
     ]);
   });
 

@@ -36,7 +36,7 @@ Game systems and the game master's role are called by their current names throug
 
 - **Every die of a long roll shows in the dice log.** A roll of many dice was cut short at the end of its line, hiding its last dice. They now wrap onto further lines. See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
 
-- **The dice log shows the whole description of a roll.** It was cut short at the end of its first line, on a computer as on a phone, hiding what was rolled and its target. It now wraps onto the lines below. See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
+- **The dice log shows the whole description of a roll.** It was cut short at the end of its first line, on a computer as on a phone, and now wraps onto the lines below. A roll from a sheet or a roll picker writes its target after a plain hyphen, as in "Climb - target: 45". See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
 
 - **A roll of no dice, such as `0d6`, says "no dice" in the dice log.** See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
 

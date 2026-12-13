@@ -130,15 +130,15 @@ describe('the roll modes of an installed package', () => {
     hold(true);
     expect(systemSupportsAdvantage(EXAMPLE_ID)).toBe(true);
     expect(getModeLabels(EXAMPLE_ID)).toEqual({ normal: 'Normal', advantage: 'Advantage', disadvantage: 'Disadvantage' });
-    expect(applyRollMode('1d20 + 3', 'Strike: Adze — target: 12', 'advantage', EXAMPLE_ID))
-      .toEqual({ expression: '2d20kh1 + 3', purpose: 'Strike: Adze — target: 12 (Advantage)' });
+    expect(applyRollMode('1d20 + 3', 'Strike: Adze - target: 12', 'advantage', EXAMPLE_ID))
+      .toEqual({ expression: '2d20kh1 + 3', purpose: 'Strike: Adze - target: 12 (Advantage)' });
     expect(applyRollMode('1d20 - 1', 'Climb', 'disadvantage', EXAMPLE_ID)).toEqual({ expression: '2d20kl1 - 1', purpose: 'Climb (Disadvantage)' });
   });
 
   it('leave a roll that does not start with one d20 as written, a d100 roll among them', () => {
     hold(true);
     for (const mode of ['advantage', 'disadvantage'] as const) {
-      expect(applyRollMode('1d100', 'Grit — target: 41', mode, EXAMPLE_ID)).toEqual({ expression: '1d100', purpose: 'Grit — target: 41' });
+      expect(applyRollMode('1d100', 'Grit - target: 41', mode, EXAMPLE_ID)).toEqual({ expression: '1d100', purpose: 'Grit - target: 41' });
       expect(applyRollMode('1d6 + 2', 'Haul', mode, EXAMPLE_ID)).toEqual({ expression: '1d6 + 2', purpose: 'Haul' });
     }
   });

@@ -122,9 +122,9 @@ describe("a package creature's stat block", () => {
     const onRoll = vi.fn();
     render(<StatBlockViewer statBlock={crab(FILLED)} tokenName="Dock Crab" gameSystem={EXAMPLE_ID} onRoll={onRoll} />);
     fireEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
-    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit — target: 60');
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit - target: 60');
     fireEvent.click(screen.getByRole('button', { name: 'Roll Climb' }));
-    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Climb — target: 70');
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Climb - target: 70');
   });
 
   it('has no roll buttons where the host has no table', () => {
@@ -297,14 +297,14 @@ describe('a creature\'s table with several rolls on a row', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Roll Count: Swim' }));
     expect(onRoll).toHaveBeenLastCalledWith('6d6>=5', 'Count: Swim');
     fireEvent.click(screen.getByRole('button', { name: 'Roll Use: Climb' }));
-    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Use: Climb — target: 70');
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Use: Climb - target: 70');
   });
 
   it('lists each roll of each row in the creature\'s roll list, named by the roll and the row', () => {
     holdRolls();
     const rolls = buildNpcRolls(crab({ grit: 6, knacks: [{ id: 'a', knack_name: 'Climb', value: 70 }] }), EXAMPLE_ID);
     expect(rolls.groups?.find((group) => group.title === 'Knacks')?.rolls.map((roll) => [roll.label, roll.expression, roll.purpose])).toEqual([
-      ['Use: Climb (1d100, target: 70)', '1d100', 'Use: Climb — target: 70'],
+      ['Use: Climb (1d100, target: 70)', '1d100', 'Use: Climb - target: 70'],
       ['Count: Climb (6d6>=5)', '6d6>=5', 'Count: Climb'],
     ]);
   });
