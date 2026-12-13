@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import { Dices, User, Target } from 'lucide-react';
 import type { DiceRolledEvent } from '@/types';
-import { readBreakdown, type ShownGroup } from '@/utils/storedRoll';
+import { readBreakdown, type DieMark, type ShownGroup } from '@/utils/storedRoll';
 import { cn } from '@/utils/cn';
 
 interface DiceResultProps {
@@ -67,9 +67,10 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
 
   // A critical is a single d20 kept, however it was written: `1d20`, `d20`,
   // advantage (`2d20kh1`) or disadvantage (`2d20kl1`). Looking only for a
-  // group written `1d20` missed the commonest of them.
+  // group written `1d20` missed the commonest of them. A group that counts
+  // successes has no critical: its one counted die showing 1 is a success.
   const keptD20 = detail
-    .flatMap((r) => (r.type === 'dice' && r.sides === 20 ? [r.kept ?? r.results ?? []] : []))
+    .flatMap((r) => (r.type === 'dice' && r.sides === 20 && !r.counting ? [r.kept ?? r.results ?? []] : []))
     .filter((kept) => kept.length === 1)
     .map((kept) => kept[0]);
   const isCriticalSuccess = keptD20.includes(20);
@@ -268,33 +269,43 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
             {detail.map((roll, idx) => (
               <div key={idx} className="flex items-center gap-1">
                 {roll.type === 'dice' && roll.notation && (
-                  <div className="inline-flex items-center gap-1 bg-ink/5 px-2 py-1 rounded-sm">
+                  <div className="inline-flex flex-wrap items-center gap-1 bg-ink/5 px-2 py-1 rounded-sm">
                     <span className="font-mono text-xs opacity-80">{roll.notation}:</span>
-                    <div className="flex gap-1">
+                    <div className="flex flex-wrap gap-1">
                       {roll.results?.map((r, rIdx) => {
-                        const isKept = roll.marks[rIdx] === 'kept';
-                        const isCrit20 = r === 20 && roll.sides === 20;
-                        const isCrit1 = r === 1 && roll.sides === 20;
+                        const mark = roll.marks[rIdx];
+                        // Only a d20 that adds up has a critical.
+                        const isCrit20 = r === 20 && roll.sides === 20 && !roll.counting;
+                        const isCrit1 = r === 1 && roll.sides === 20 && !roll.counting;
 
                         return (
                           <span
                             key={rIdx}
-                            className={`
-                              font-mono text-xs px-1 rounded
-                              ${!isKept ? 'line-through opacity-40' : ''}
-                              ${isCrit20 ? 'bg-success/15 text-success-ink font-bold' : ''}
-                              ${isCrit1 ? 'bg-danger/15 text-danger-ink font-bold' : ''}
-                            `}
+                            data-die
+                            className={cn(
+                              'font-mono text-xs px-1 rounded',
+                              mark === 'dropped' && 'line-through opacity-40',
+                              COUNTED.has(mark) && 'font-bold text-ink',
+                              mark === 'not counted' && 'text-ink-muted',
+                              isCrit20 && 'bg-success/15 text-success-ink font-bold',
+                              isCrit1 && 'bg-danger/15 text-danger-ink font-bold'
+                            )}
                           >
                             {r}
+                            <CountMark mark={mark} />
                           </span>
                         );
                       })}
                     </div>
                     {roll.total !== undefined && (
-                      <span className="font-mono text-xs opacity-60">
-                        = {roll.total}
-                      </span>
+                      roll.counting
+                        // The count is what the roll says, so it is drawn at full strength.
+                        ? <span className="font-mono text-xs">{successesText(roll.total)}</span>
+                        : (
+                          <span className="font-mono text-xs opacity-60">
+                            = {roll.total}
+                          </span>
+                        )
                     )}
                   </div>
                 )}
@@ -392,26 +403,60 @@ function groupText(group: ShownGroup, signed: boolean): ReactNode {
   }
   const faces = group.results ?? [];
   if (faces.length === 0) return group.total === undefined ? null : `[${group.total}]`;
-  const kept = group.marks.map((mark) => mark === 'kept');
+  // Only a d20 that adds up has a critical.
+  const crits = group.sides === 20 && !group.counting;
   return (
     <>
       [
-      {faces.map((face, i) => (
-        <Fragment key={i}>
-          {i > 0 && ' '}
-          <span
-            className={cn(
-              !kept[i] && 'line-through opacity-60',
-              group.sides === 20 && face === 20 && 'font-bold text-success-ink',
-              group.sides === 20 && face === 1 && 'font-bold text-danger-ink'
-            )}
-          >
-            {face}
-          </span>
-          {!kept[i] && <span className="sr-only"> dropped</span>}
-        </Fragment>
-      ))}
+      {faces.map((face, i) => {
+        const mark = group.marks[i];
+        return (
+          <Fragment key={i}>
+            {i > 0 && ' '}
+            <span
+              data-die
+              className={cn(
+                mark === 'dropped' && 'line-through opacity-60',
+                COUNTED.has(mark) && 'font-bold text-ink',
+                mark === 'not counted' && 'text-ink-muted',
+                crits && face === 20 && 'font-bold text-success-ink',
+                crits && face === 1 && 'font-bold text-danger-ink'
+              )}
+            >
+              {face}
+              <CountMark mark={mark} />
+            </span>
+            {mark === 'dropped' && <span className="sr-only"> dropped</span>}
+          </Fragment>
+        );
+      })}
+      {group.counting && group.total !== undefined && ` ${successesText(group.total)}`}
       ]
     </>
   );
+}
+
+/** The marks of a die that counted. */
+const COUNTED: ReadonlySet<DieMark> = new Set(['counted', 'counted twice']);
+
+/**
+ * What a counted die adds to its face: "×2" seen for a die that counted
+ * twice, and words for a screen reader, which reads no colour or weight.
+ */
+function CountMark({ mark }: { mark: DieMark }) {
+  if (mark === 'counted twice') {
+    return (
+      <>
+        <span aria-hidden="true">×2</span>
+        <span className="sr-only"> counted twice</span>
+      </>
+    );
+  }
+  if (mark === 'not counted') return <span className="sr-only"> not counted</span>;
+  return null;
+}
+
+/** A counting group's count, as its term ends: "= 3 successes", "= 1 success". */
+function successesText(total: number): string {
+  return `= ${total} ${total === 1 ? 'success' : 'successes'}`;
 }

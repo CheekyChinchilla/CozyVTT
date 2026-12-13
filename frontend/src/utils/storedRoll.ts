@@ -9,8 +9,15 @@
  * keeps its place with nothing in it.
  */
 
-/** How one die of a group is drawn. */
-export type DieMark = 'kept' | 'dropped';
+import { SUCCESS_COMPARISONS, type CountedFace } from '@/utils/dice-parser';
+
+/** How a group that counts successes counts each die. */
+export type CountingTerm =
+  | { compare: '>=' | '<='; threshold: number }
+  | { compare: '='; faces: CountedFace[] };
+
+/** How one die of a group is drawn: kept or dropped by a keep, or counted by a count. */
+export type DieMark = 'kept' | 'dropped' | 'counted' | 'counted twice' | 'not counted';
 
 /** One group of a stored roll, every field checked. */
 export type ShownGroup =
@@ -25,6 +32,8 @@ export type ShownGroup =
       total: number | undefined;
       /** How each of `results` is drawn, by position. */
       marks: DieMark[];
+      /** How the group counts successes, or null for a group that adds its dice up. */
+      counting: CountingTerm | null;
     }
   /** A group that cannot be read: it keeps its place, so the formula still lines up. */
   | { type: 'unknown' };
@@ -68,6 +77,7 @@ function readGroup(group: unknown): ShownGroup {
   if (group.type !== 'dice') return { type: 'unknown' };
   const results = numbers(group.results);
   const kept = numbers(group.kept);
+  const counting = countingTerm(group);
   return {
     type: 'dice',
     notation: typeof group.notation === 'string' ? group.notation : undefined,
@@ -75,8 +85,55 @@ function readGroup(group: unknown): ShownGroup {
     results,
     kept,
     total: finite(group.total),
-    marks: keptMarks(results ?? [], kept),
+    // Which dice counted is worked out from the dice and the rule, by
+    // position: a stored `kept` is not trusted for it.
+    marks: counting ? (results ?? []).map((face) => COUNTED[successesOf(counting, face)]) : keptMarks(results ?? [], kept),
+    counting,
   };
+}
+
+const COUNTED = ['not counted', 'counted', 'counted twice'] as const;
+
+/**
+ * How a stored group counts successes, or null for one that does not count,
+ * or whose rule cannot be read, which is drawn as an ordinary group. Each
+ * field is checked: the comparison is one of SUCCESS_COMPARISONS, the
+ * number compared with is a whole number, and each listed face is a whole
+ * number counting 1 or 2.
+ */
+export function countingTerm(group: unknown): CountingTerm | null {
+  if (!isRecord(group)) return null;
+  const compare = SUCCESS_COMPARISONS.find((known) => known === group.compare);
+  if (compare === undefined) return null;
+  if (compare === '=') {
+    const faces = countedFaces(group.faces);
+    return faces ? { compare, faces } : null;
+  }
+  const { threshold } = group;
+  return typeof threshold === 'number' && Number.isInteger(threshold) ? { compare, threshold } : null;
+}
+
+function countedFaces(value: unknown): CountedFace[] | null {
+  if (!Array.isArray(value)) return null;
+  const faces: CountedFace[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return null;
+    const { face, counts } = entry;
+    if (typeof face !== 'number' || !Number.isInteger(face)) return null;
+    if (counts !== 1 && counts !== 2) return null;
+    faces.push({ face, counts });
+  }
+  return faces;
+}
+
+/**
+ * How many successes a die showing `face` is under `term`: the dice
+ * parser's rule, which `storedRoll.test.ts` holds this to roll for roll.
+ */
+export function successesOf(term: CountingTerm, face: number): 0 | 1 | 2 {
+  if (term.compare === '=') return term.faces.find((counted) => counted.face === face)?.counts ?? 0;
+  if (term.compare === '>=') return face >= term.threshold ? 1 : 0;
+  return face <= term.threshold ? 1 : 0;
 }
 
 /**
