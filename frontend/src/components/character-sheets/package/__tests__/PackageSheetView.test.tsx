@@ -263,11 +263,11 @@ describe('the rolls of an installed game system\'s sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Roll Caulk' }));
     await userEvent.click(screen.getByRole('button', { name: 'Roll Adze' }));
     expect(onRoll.mock.calls).toEqual([
-      ['1d100', 'Grit — target: 41'],
+      ['1d100', 'Grit - target: 41'],
       // Half of grit 41, rounded down.
-      ['1d100', 'Hard going — target: 20'],
+      ['1d100', 'Hard going - target: 20'],
       ['1d6 + 2', 'Haul'],
-      ['1d100', 'Caulk — target: 30'],
+      ['1d100', 'Caulk - target: 30'],
       ['1d6 + 3', 'Adze'],
     ]);
   });
@@ -331,7 +331,7 @@ describe('the rolls of an installed game system\'s sheet', () => {
       if (grit.type === 'number' && grit.roll) grit.roll.target = 'grit / 3';
     }));
     await userEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
-    expect(onRoll).toHaveBeenCalledWith('1d100', 'Grit — target: 13.67');
+    expect(onRoll).toHaveBeenCalledWith('1d100', 'Grit - target: 13.67');
   });
 
   it('offer no roll whose placeholder the sheet has no whole number for', () => {
@@ -379,7 +379,7 @@ describe('the rolls of an installed game system\'s sheet', () => {
     expect(rowPurpose).toHaveLength(room);
     expect(rowPurpose).toBe(`${'S'.repeat(200)}: ${longRow}`.slice(0, room - 1) + '…');
     expect(fieldPurpose).toHaveLength(room);
-    expect(fieldPurpose).toBe(`${'G'.repeat(room - ' — target: 41'.length - 1)}… — target: 41`);
+    expect(fieldPurpose).toBe(`${'G'.repeat(room - ' - target: 41'.length - 1)}… - target: 41`);
   });
 
   it('are offered only where the sheet rolls, and carry the mark the roll\'s pulse looks for', () => {
@@ -398,7 +398,7 @@ describe('the rolls of an installed game system\'s sheet', () => {
     show(FILLED, { onRoll: vi.fn() });
     for (const button of screen.getAllByRole('button', { name: /^Roll / })) {
       const others = [...button.attributes].filter((attribute) => attribute.name !== 'aria-label');
-      for (const attribute of others) expect(attribute.value).not.toMatch(/Grit|Hard going|Haul|Caulk|Adze|— target/);
+      for (const attribute of others) expect(attribute.value).not.toMatch(/Grit|Hard going|Haul|Caulk|Adze| - target/);
     }
   });
 
@@ -415,9 +415,9 @@ describe('the rolls of an installed game system\'s sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Roll Adze' }));
     await userEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
     expect(onRoll.mock.calls).toEqual([
-      ['1d100', 'Secret — target: 12', true],
+      ['1d100', 'Secret - target: 12', true],
       ['1d6 + 3', 'Adze', true],
-      ['1d100', 'Grit — target: 41'],
+      ['1d100', 'Grit - target: 41'],
     ]);
   });
 

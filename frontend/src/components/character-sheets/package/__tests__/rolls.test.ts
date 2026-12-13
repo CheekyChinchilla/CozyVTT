@@ -62,9 +62,9 @@ describe('a package roll\'s dice', () => {
 
 describe('a package roll\'s name in the dice log', () => {
   it('is the roll\'s name, then the number it is held against, written as the sheet writes a number', () => {
-    expect(packageRollName('Climb', 45)).toBe('Climb — target: 45');
-    expect(packageRollName('Climb', -2)).toBe('Climb — target: -2');
-    expect(packageRollName('Climb', 13.666)).toBe('Climb — target: 13.67');
+    expect(packageRollName('Climb', 45)).toBe('Climb - target: 45');
+    expect(packageRollName('Climb', -2)).toBe('Climb - target: -2');
+    expect(packageRollName('Climb', 13.666)).toBe('Climb - target: 13.67');
     expect(packageRollName('Climb', null)).toBe('Climb');
   });
 
@@ -72,7 +72,7 @@ describe('a package roll\'s name in the dice log', () => {
     expect(ROLL_MODE_ROOM).toBe(' (Disadvantage)'.length);
     const long = packageRollName('a'.repeat(400), 999_999_999);
     expect(long).toHaveLength(MAX_ROLL_PURPOSE_LENGTH - ROLL_MODE_ROOM);
-    expect(long.endsWith('… — target: 999999999')).toBe(true);
+    expect(long.endsWith('… - target: 999999999')).toBe(true);
     expect(`${long} (Disadvantage)`.length).toBeLessThanOrEqual(MAX_ROLL_PURPOSE_LENGTH);
     const fits = 'a'.repeat(MAX_ROLL_PURPOSE_LENGTH - ROLL_MODE_ROOM);
     expect(packageRollName(fits, null)).toBe(fits);
@@ -116,7 +116,7 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
       ['Tools', ['Adze (1d6 + 3)']],
     ]);
     const rolls = rollsOf(sheet);
-    expect(rolls.groups?.[0].rolls[0]).toEqual({ label: 'Grit (1d100, target: 41)', expression: '1d100', purpose: 'Grit — target: 41', supportsAdvantage: false });
+    expect(rolls.groups?.[0].rolls[0]).toEqual({ label: 'Grit (1d100, target: 41)', expression: '1d100', purpose: 'Grit - target: 41', supportsAdvantage: false });
     expect(rolls.groups?.[0].rolls[4]).toEqual({ label: 'Haul (1d6 + 2)', expression: '1d6 + 2', purpose: 'Haul', supportsAdvantage: false });
     expect([rolls.abilities, rolls.skills, rolls.savingThrows, rolls.combat, rolls.hitDice]).toEqual([[], [], [], [], []]);
   });

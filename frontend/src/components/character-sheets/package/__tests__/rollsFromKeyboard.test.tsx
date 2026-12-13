@@ -81,7 +81,7 @@ describe('the rolls of an installed game system\'s sheet, from the keyboard', ()
       ['2d20kh1 + 3', 'Strike: Adze (Advantage)'],
       ['2d20kh1 + 3', 'Strike: Adze (Advantage)'],
       // A d100 roll is rolled as written in any mode.
-      ['1d100', 'Grit — target: 41'],
+      ['1d100', 'Grit - target: 41'],
     ]);
   });
 

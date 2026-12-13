@@ -315,7 +315,7 @@ describe('the rolls of a creature\'s stat block', () => {
     expect(saves('FANTASY_D20')).toEqual(['Will +4']);
     expect(rollsIn('HORROR_D100').savingThrows).toEqual([]);
     expect(rollsIn('HORROR_D100').abilities[0]).toEqual({
-      label: 'Effort (STR×5, target: 80%)', expression: '1d100', purpose: 'Effort (STR×5) — target: 80%', supportsAdvantage: false,
+      label: 'Effort (STR×5, target: 80%)', expression: '1d100', purpose: 'Effort (STR×5) - target: 80%', supportsAdvantage: false,
     });
     for (const value of NOT_SYSTEMS) expect(saves(value)).toEqual(fifthEdition);
   });

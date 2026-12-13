@@ -69,8 +69,8 @@ vi.mock('@/components/campaign/CharacterRollPicker', () => ({
   }) => (
     <>
       <div data-testid="character-rolls" data-reader-is-gm={String(readerIsGm === true)}>{`${characterId} at ${anchorX}, ${anchorY}`}</div>
-      <button type="button" onClick={() => onRoll('1d100', 'Grit — target: 41', 'Alice')}>Picked roll</button>
-      <button type="button" onClick={() => onRoll('1d100', 'Secret — target: 12', 'Alice', true)}>Picked secret roll</button>
+      <button type="button" onClick={() => onRoll('1d100', 'Grit - target: 41', 'Alice')}>Picked roll</button>
+      <button type="button" onClick={() => onRoll('1d100', 'Secret - target: 12', 'Alice', true)}>Picked secret roll</button>
     </>
   ),
 }));
@@ -131,8 +131,8 @@ describe("a combatant's right-click menu", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Picked roll' }));
 
     expect(rollDice.mock.calls.map(([roll]) => [roll.purpose, roll.secret])).toEqual([
-      ['Secret — target: 12', true],
-      ['Grit — target: 41', undefined],
+      ['Secret - target: 12', true],
+      ['Grit - target: 41', undefined],
     ]);
   });
 

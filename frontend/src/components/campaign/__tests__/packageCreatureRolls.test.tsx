@@ -3,7 +3,7 @@
  * rolls of its `creatures` block, as a package character's sheet offers
  * its own, from the values its stat block keeps. Each roll has its
  * placeholders filled from those values and its target in its name, as the
- * dice log names a package roll ("Grit — target: 60"); a roll mode changes
+ * dice log names a package roll ("Grit - target: 60"); a roll mode changes
  * only a roll that starts with one d20, and only where the package allows
  * advantage. The values are a stranger's, kept from before the package was
  * last updated: one out of its part's bounds is no number, never a crash.
@@ -66,12 +66,12 @@ describe("a package creature's rolls", () => {
       {
         title: 'Makings',
         rolls: [
-          { label: 'Grit (1d100, target: 60)', expression: '1d100', purpose: 'Grit — target: 60', supportsAdvantage: false },
-          { label: 'Knack (1d100, target: 45)', expression: '1d100', purpose: 'Knack — target: 45', supportsAdvantage: false },
+          { label: 'Grit (1d100, target: 60)', expression: '1d100', purpose: 'Grit - target: 60', supportsAdvantage: false },
+          { label: 'Knack (1d100, target: 45)', expression: '1d100', purpose: 'Knack - target: 45', supportsAdvantage: false },
           { label: 'Nerve (1d20 + 4)', expression: '1d20 + 4', purpose: 'Nerve', supportsAdvantage: false },
         ],
       },
-      { title: 'Knacks', rolls: [{ label: 'Climb (1d100, target: 70)', expression: '1d100', purpose: 'Climb — target: 70', supportsAdvantage: false }] },
+      { title: 'Knacks', rolls: [{ label: 'Climb (1d100, target: 70)', expression: '1d100', purpose: 'Climb - target: 70', supportsAdvantage: false }] },
     ]);
   });
 
@@ -82,7 +82,7 @@ describe("a package creature's rolls", () => {
     expect(screen.getByText('Knacks')).toBeTruthy();
     expect(screen.queryByText('Nothing on this stat block can be rolled.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Climb (1d100, target: 70)' }));
-    expect(onRoll).toHaveBeenCalledWith('1d100', 'Climb — target: 70', 'Dock Crab');
+    expect(onRoll).toHaveBeenCalledWith('1d100', 'Climb - target: 70', 'Dock Crab');
   });
 
   it('read a value out of its part\'s bounds, or of the wrong kind, as none: no target, and no roll that needs it', () => {
@@ -175,7 +175,7 @@ describe("a package creature's roll modes", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Grit (1d100, target: 60)' }));
-    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit — target: 60', 'Dock Crab');
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit - target: 60', 'Dock Crab');
   });
 
   it('are not offered where the package does not allow advantage', () => {

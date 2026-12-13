@@ -159,7 +159,7 @@ it('rolls a weapon stored with no skill value at the skill it names, and offers 
     />
   );
   fireEvent.click(screen.getByText('Fist'));
-  expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Fist (Brawl) — target: 55%');
+  expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Fist (Brawl) - target: 55%');
   onRoll.mockClear();
   fireEvent.click(screen.getByText('Net'));
   expect(onRoll).not.toHaveBeenCalled();

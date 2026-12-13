@@ -120,7 +120,7 @@ describe('Horror d100', () => {
       'Knowledge (EDU×5, target: 75%)',
     ]);
     expect(abilities.every((a) => a.expression === '1d100')).toBe(true);
-    expect(abilities[3].purpose).toBe('Luck (POW×5) — target: 65%');
+    expect(abilities[3].purpose).toBe('Luck (POW×5) - target: 65%');
   });
 
   it('offers no Knowledge roll for a sheet without the optional EDU, and none for a characteristic that is no number', () => {
@@ -169,21 +169,21 @@ describe('Horror d100', () => {
 
     const rolls = getCharacterRolls('HORROR_D100', data).skills;
     expect(rolls.map((s) => s.purpose)).toEqual([
-      'Language (Own) — target: 75%',
-      'Language (Latin) — target: 30%',
-      'Status — target: 30%',
-      'Fine Manipulation — target: 8%',
-      'Heavy Machine — target: 1%',
-      'Repair (Electrical) — target: 10%',
-      'Repair (Mechanical) — target: 15%',
-      'Knowledge (Blasphemous Lore) — target: 4%',
-      'Knowledge (Natural History) — target: 25%',
-      'Psychotherapy — target: 11%',
-      'Insight — target: 40%',
-      'Research — target: 55%',
-      'Spot — target: 60%',
-      'Drive (Automobile) — target: 20%',
-      'Charm — target: 45%',
+      'Language (Own) - target: 75%',
+      'Language (Latin) - target: 30%',
+      'Status - target: 30%',
+      'Fine Manipulation - target: 8%',
+      'Heavy Machine - target: 1%',
+      'Repair (Electrical) - target: 10%',
+      'Repair (Mechanical) - target: 15%',
+      'Knowledge (Blasphemous Lore) - target: 4%',
+      'Knowledge (Natural History) - target: 25%',
+      'Psychotherapy - target: 11%',
+      'Insight - target: 40%',
+      'Research - target: 55%',
+      'Spot - target: 60%',
+      'Drive (Automobile) - target: 20%',
+      'Charm - target: 45%',
     ]);
     expect(rolls.every((s) => s.label === s.purpose && s.expression === '1d100')).toBe(true);
   });
@@ -391,12 +391,12 @@ describe('Horror d100 specialties in the roll menu', () => {
   it('offers each one by its name', () => {
     const rolls = getCharacterRolls('HORROR_D100', data).skills;
     expect(rolls.map((s) => [s.label, s.purpose])).toEqual([
-      ['Brawl — target: 25%', 'Brawl — target: 25%'],
-      ['Firearm (Handgun) — target: 20%', 'Firearm (Handgun) — target: 20%'],
-      ['Firearm (Rifle) — target: 25%', 'Firearm (Rifle) — target: 25%'],
-      ['Firearm (Shotgun) — target: 0%', 'Firearm (Shotgun) — target: 0%'],
-      ['Melee Weapon (Sword) — target: 40%', 'Melee Weapon (Sword) — target: 40%'],
-      ['Missile Weapon (Bow) — target: 30%', 'Missile Weapon (Bow) — target: 30%'],
+      ['Brawl - target: 25%', 'Brawl - target: 25%'],
+      ['Firearm (Handgun) - target: 20%', 'Firearm (Handgun) - target: 20%'],
+      ['Firearm (Rifle) - target: 25%', 'Firearm (Rifle) - target: 25%'],
+      ['Firearm (Shotgun) - target: 0%', 'Firearm (Shotgun) - target: 0%'],
+      ['Melee Weapon (Sword) - target: 40%', 'Melee Weapon (Sword) - target: 40%'],
+      ['Missile Weapon (Bow) - target: 30%', 'Missile Weapon (Bow) - target: 30%'],
     ]);
   });
 });
@@ -450,6 +450,8 @@ describe('Horror d100 weapons in the roll menu', () => {
     expect(labels).toContain('.38 Revolver (Handgun, target: 60%)');
     // No such skill on the sheet: the value kept with the weapon.
     expect(labels).toContain('Net (Trawling, target: 12%)');
+    // The dice log names the skill and its target after a plain hyphen.
+    expect(getCharacterRolls('HORROR_D100', data).combat.find((c) => c.label.startsWith('Fist ('))?.purpose).toBe('Fist Attack - Fighting (Brawl) target: 45%');
   });
 });
 
@@ -478,6 +480,8 @@ describe('values the dice cannot roll', () => {
     expect(purposes(getCharacterRolls('FIFTH_EDITION', data).combat)).toEqual([
       'Spear Attack', 'Dagger Attack', 'Dagger Damage', 'Dagger Damage (Thrown)',
     ]);
+    // A further damage line is listed after a plain hyphen.
+    expect(getCharacterRolls('FIFTH_EDITION', data).combat.map((c) => c.label)).toContain('Dagger - Thrown (1d4 + 2)');
   });
 
   it('are not offered as Fantasy d20 strike damage', () => {

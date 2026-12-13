@@ -13,7 +13,7 @@
  * server's package reader and initiative find and read them.
  *
  * A roll is named by the package, and its target goes after the name, as
- * a Horror d100 roll's chance does ("Climb — target: 45"), so the table
+ * a Horror d100 roll's chance does ("Climb - target: 45"), so the table
  * can compare the total with it; nothing judges the roll.
  */
 
@@ -72,12 +72,12 @@ export const ROLL_MODE_ROOM = Math.max(
 
 /**
  * What the dice log calls a package roll: its name, then the number it is
- * held against where it has one ("Climb — target: 45"). The name is cut to
+ * held against where it has one ("Climb - target: 45"). The name is cut to
  * leave room for the target and for a roll mode's name, so the whole is
  * never longer than the server takes, and the target is never cut.
  */
 export function packageRollName(name: string, target: number | null): string {
-  const after = target === null ? '' : ` — target: ${numberText(target)}`;
+  const after = target === null ? '' : ` - target: ${numberText(target)}`;
   return `${cutTo(name, MAX_ROLL_PURPOSE_LENGTH - ROLL_MODE_ROOM - after.length)}${after}`;
 }
 

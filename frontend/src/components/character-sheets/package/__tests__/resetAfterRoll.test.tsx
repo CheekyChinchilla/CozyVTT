@@ -320,7 +320,7 @@ describe('a sheet whose roll reads a number that goes back after a roll', () => 
     expect(saves()).toHaveLength(1);
     cleanup();
 
-    for (const [name, sent] of [['Roll Aim', ['2d20kh1 + 3', 'Aim — target: 4 (Advantage)']], ['Roll Hunch', ['2d20kh1 + 4 + 1', 'Hunch (Advantage)', true]]] as const) {
+    for (const [name, sent] of [['Roll Aim', ['2d20kh1 + 3', 'Aim - target: 4 (Advantage)']], ['Roll Hunch', ['2d20kh1 + 4 + 1', 'Hunch (Advantage)', true]]] as const) {
       h.updateCharacter.mockClear();
       server(stored(SHEET));
       const rolled = sheet({ rollMode: 'advantage', readerIsGm: true });

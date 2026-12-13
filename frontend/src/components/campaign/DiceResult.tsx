@@ -125,9 +125,9 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
    * several rolls: two lines a roll. The first says whose it is, what for and
    * when; the second the expression and its working, the dice as plain text
    * with a dropped die struck through. The total stands beside both, large.
-   * The first line is cut short when it is long; the dice wrap onto further
-   * lines, so no die and no count is hidden, and the expression and the total
-   * stay at the top.
+   * What the roll is for and the dice wrap onto further lines, so no word,
+   * no die and no count is hidden, and the time, the expression and the
+   * total stay at the top.
    */
   if (dense) {
     const crits = [
@@ -142,31 +142,37 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
         className={`flex items-center gap-2 rounded-md border ${getBorderColor()} ${getBgColor()} px-2 py-px`}
       >
         <div className="min-w-0 flex-1 text-xs leading-4">
-          <div className="flex items-center gap-1">
-            {/* Who keeps its width up to two thirds of the line, so it is
-                cut only when it is that long, from its end, another's
-                "(rolled by …)" going before the name does. Your own roll's
-                tag is read out and not shown: the line says whose it is
-                already. */}
-            <span className="min-w-0 max-w-[65%] shrink-0 truncate text-ink-secondary">
-              <span className="font-medium text-ink">{subject}</span>
-              {attribution && <span className={isCurrentUser ? 'sr-only' : 'opacity-70'}> {attribution}</span>}
-            </span>
-            {secret && (
-              <span className="shrink-0 rounded-sm bg-ink/10 px-1 text-ink-muted" title={secretTitle}>
-                🔒 Secret
-                {secretWhose && <span className="sr-only">{secretWhose}</span>}
+          <div className="flex items-start gap-1">
+            {/* The time stands apart at the top right, so nothing that wraps
+                beside it moves it. */}
+            <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-1">
+              {/* Who keeps its width up to two thirds of the line, so it is
+                  cut only when it is that long, from its end, another's
+                  "(rolled by …)" going before the name does. Your own roll's
+                  tag is read out and not shown: the line says whose it is
+                  already. */}
+              <span className="min-w-0 max-w-[65%] shrink-0 truncate text-ink-secondary">
+                <span className="font-medium text-ink">{subject}</span>
+                {attribution && <span className={isCurrentUser ? 'sr-only' : 'opacity-70'}> {attribution}</span>}
               </span>
-            )}
-            {/* What for gives way on a narrow line; the name, the Secret mark
-                and the time keep their width. */}
-            {purpose && (
-              <span className="min-w-0 shrink truncate text-ink-secondary">
-                <span aria-hidden="true">· </span>
-                {purpose}
-              </span>
-            )}
-            <span className="ml-auto shrink-0 pl-1 text-ink-muted">{formatTimestamp(timestamp)}</span>
+              {secret && (
+                <span className="shrink-0 rounded-sm bg-ink/10 px-1 text-ink-muted" title={secretTitle}>
+                  🔒 Secret
+                  {secretWhose && <span className="sr-only">{secretWhose}</span>}
+                </span>
+              )}
+              {/* What for is shown whole: beside the name when it fits there,
+                  on the next line when it does not, wrapping onto more lines
+                  and breaking inside a word too long for one. The dot is
+                  held to the first word, so it never stands on a line alone. */}
+              {purpose && (
+                <span className="min-w-0 wrap-anywhere text-ink-secondary">
+                  <span aria-hidden="true">{'· '}</span>
+                  {purpose}
+                </span>
+              )}
+            </div>
+            <span className="shrink-0 pl-1 text-ink-muted">{formatTimestamp(timestamp)}</span>
           </div>
           <div className="flex items-start gap-1.5">
             <span className="shrink-0 font-mono text-ink/90">{expression}</span>
@@ -223,9 +229,10 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
           </div>
 
           {purpose && (
-            <div className="flex items-center gap-1 text-xs text-ink-secondary">
-              <Target className="w-3 h-3 shrink-0" />
-              <span className="truncate">{purpose}</span>
+            // Shown whole, breaking inside a word too long for the line.
+            <div className="flex items-start gap-1 text-xs text-ink-secondary">
+              <Target className="w-3 h-3 mt-0.5 shrink-0" />
+              <span className="min-w-0 wrap-anywhere">{purpose}</span>
             </div>
           )}
         </div>
