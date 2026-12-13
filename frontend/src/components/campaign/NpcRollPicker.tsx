@@ -86,7 +86,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
           className={rollRow(compact)}
         >
           <Dices className="w-3 h-3 text-brand-ink shrink-0" />
-          <span className="flex-1 min-w-0 wrap-anywhere">{opt.label}</span>
+          <span className="flex-1 min-w-0 wrap-anywhere ligatures-none">{opt.label}</span>
         </button>
       ))}
     </div>

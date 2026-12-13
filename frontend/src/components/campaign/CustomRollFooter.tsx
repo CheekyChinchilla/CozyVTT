@@ -54,7 +54,7 @@ export default function CustomRollFooter({ onRoll, compact = false }: CustomRoll
           onChange={(e) => { setExpression(e.target.value); setError(null); }}
           onKeyDown={onEnter}
           placeholder="e.g. 2d6+3"
-          className={`input-cozy flex-1 text-xs py-1${tall}`}
+          className={`input-cozy ligatures-none flex-1 text-xs py-1${tall}`}
         />
         <button
           onClick={submit}
@@ -72,7 +72,7 @@ export default function CustomRollFooter({ onRoll, compact = false }: CustomRoll
         placeholder="Label (optional, e.g. Fireball Damage)"
         className={`input-cozy w-full text-xs py-1${tall}`}
       />
-      {error && <div className="text-[10px] text-danger-ink">{error}</div>}
+      {error && <div className="text-[10px] text-danger-ink ligatures-none">{error}</div>}
     </div>
   );
 }

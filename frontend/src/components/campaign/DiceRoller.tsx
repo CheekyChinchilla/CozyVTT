@@ -604,7 +604,7 @@ export default function DiceRoller() {
       onClick={() => handleQuickRoll(btn.expression)}
       disabled={isRolling}
       className={`
-        px-2 py-1 rounded-md border border-warm-amber/30 text-xs font-medium
+        px-2 py-1 rounded-md border border-warm-amber/30 text-xs font-medium ligatures-none
         bg-warm-amber/10 hover:bg-warm-amber/20 transition-all
         disabled:opacity-50 disabled:cursor-not-allowed
         text-ink${compact ? ' shrink-0 touch-target' : ''}
@@ -959,7 +959,7 @@ export default function DiceRoller() {
               className="mb-2 flex items-center gap-2 text-danger-ink text-xs"
             >
               <AlertCircle className="w-3 h-3 shrink-0" />
-              <span>{error}</span>
+              <span className="ligatures-none">{error}</span>
             </motion.div>
           )}
         </AnimatePresence>
