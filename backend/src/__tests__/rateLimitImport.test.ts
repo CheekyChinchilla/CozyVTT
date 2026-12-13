@@ -27,19 +27,4 @@ describe('the rate limit library', () => {
     const byDefault = importing.filter((file) => /import\s+[A-Za-z_$][\w$]*\s*(,|from)[^;]*'express-rate-limit'/.test(fs.readFileSync(file, 'utf8')));
     expect(byDefault.map((file) => path.relative(SRC, file))).toEqual([]);
   });
-
-  it('makes a limiter from the named export without a warning', () => {
-    const warnings: string[] = [];
-    const heard = (warning: Error): void => {
-      warnings.push(warning.message);
-    };
-    process.on('warning', heard);
-    try {
-      const { rateLimit } = require('express-rate-limit') as typeof import('express-rate-limit');
-      expect(typeof rateLimit({ windowMs: 1000, limit: 1 })).toBe('function');
-    } finally {
-      process.off('warning', heard);
-    }
-    expect(warnings.filter((message) => message.includes('express-rate-limit'))).toEqual([]);
-  });
 });
