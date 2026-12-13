@@ -244,7 +244,7 @@ describe('the sheet schema built from a package', () => {
         expect([field.id, sample, schema.safeParse({ [field.id]: sample }).success]).toEqual([field.id, sample, packageNumberFits(sample, packageNumberBounds(field))]);
       }
     }
-    expect(numbers).toBe(6);
+    expect(numbers).toBe(7);
   });
 
   it('keeps nothing under a key named for what every object has, and leaves the sheet\'s own prototype alone', () => {
@@ -303,8 +303,8 @@ describe('the sheet schema built from a package', () => {
   it('gives each part its own piece, by id', () => {
     const { pieces } = sheetSchemaOf(definition);
     expect([...pieces.keys()].sort()).toEqual([
-      'calling', 'cargo', 'debts', 'gm_notes', 'grit', 'hammer', 'knack', 'luck', 'motto', 'name', 'nerve', 'playerName', 'stamina', 'story', 'strain',
-      'themeColor', 'tinker', 'tools', 'trades', 'veteran',
+      'calling', 'cargo', 'debts', 'extra_dice', 'gm_notes', 'grit', 'hammer', 'knack', 'luck', 'motto', 'name', 'nerve', 'playerName', 'stamina', 'story', 'strain',
+      'themeColor', 'tinker', 'tools', 'trades', 'veteran', 'weapons',
     ]);
     expect(pieces.get('trades')?.kind).toBe('fixed');
     expect(pieces.get('tools')?.kind).toBe('rows');
@@ -589,9 +589,8 @@ describe('the schema of one part or column', () => {
 });
 
 describe('a table with a computed column', () => {
-  // The example with a total worked out in each row of its Trades and Tools, and of its creatures' Knacks.
+  // The example, whose Trades work a Total out in each row, with one worked out in each row of its Tools and of its creatures' Knacks too.
   const { definition: worked } = packageWith((pkg) => {
-    push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + 1' });
     push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
     push(pkg, 'creatures.sections.1.columns', { id: 'best', label: 'Best', type: 'computed', formula: 'value + 1' });
   });

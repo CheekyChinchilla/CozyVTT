@@ -10,6 +10,7 @@
   "nerve": 55.5,
   "tinker": 2,
   "hammer": 3,
+  "extra_dice": 1,
   "strain": {
     "current": 5
   },
@@ -67,5 +68,15 @@
     }
   ],
   "story": "Came down the coast in the autumn.",
-  "gm_notes": "Does not know the harbour master is her uncle."
+  "gm_notes": "Does not know the harbour master is her uncle.",
+  "weapons": [
+    {
+      "id": "row-w",
+      "weapon": "Boat hook",
+      "skill": 45,
+      "dice": 1,
+      "die": 6,
+      "bonus": 1
+    }
+  ]
 }

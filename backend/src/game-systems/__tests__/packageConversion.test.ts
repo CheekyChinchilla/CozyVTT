@@ -645,9 +645,8 @@ describe('a creature of the package, as one of no game system', () => {
 });
 
 describe('a package with columns worked out for each row', () => {
-  /** The example with a worked-out column in its table of fixed rows, in its table of rows a player adds and in its creature's table. */
+  /** The example, whose table of fixed rows works out a Total, with a worked-out column in its table of rows a player adds and in its creature's table. */
   const worked = entryOf((pkg) => {
-    push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + floor(grit / 10)' });
     push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
     push(pkg, 'creatures.sections.1.columns', { id: 'power', label: 'Power', type: 'computed', formula: 'value + grit' });
   });
@@ -669,7 +668,6 @@ describe('a package with columns worked out for each row', () => {
   it('keeps the GM\'s table without one, a line to a row', () => {
     const gmTable = entryOf((pkg) => {
       put(pkg, 'sheet.sections.4.gmOnly', true);
-      push(pkg, 'sheet.sections.4.columns', { id: 'total', label: 'Total', type: 'computed', formula: 'value + 1' });
     });
     expect(converted(gmTable, filled).gmOnly.text).toContain('Trades:\nCaulk: Value 30, Practised Yes\nRig: Value 45');
   });

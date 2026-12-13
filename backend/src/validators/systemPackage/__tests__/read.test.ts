@@ -178,7 +178,11 @@ describe('readSystemPackage', () => {
   it('keeps the checksum a package without creatures had before a package could describe them', () => {
     const pkg = exampleCopy();
     drop(pkg, 'creatures');
-    // Tinker, a pool, and Hammer, a pool that counts, came later still.
+    // Tinker, a pool, Hammer, a pool that counts, Extra dice and Heave, the Trades' Total and the Weapons came later still.
+    drop(pkg, 'sheet.sections.9');
+    drop(pkg, 'sheet.sections.4.columns.3');
+    drop(pkg, 'sheet.sections.1.fields.9');
+    drop(pkg, 'sheet.sections.1.fields.8');
     drop(pkg, 'sheet.sections.1.fields.7');
     drop(pkg, 'sheet.sections.1.fields.6');
     // The example's starting sheets as they were then.
@@ -235,6 +239,8 @@ describe('readSystemPackage', () => {
   it('accepts a computed field for the GM only, and rolls for the GM that read what is the GM\'s', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
+    // Heave reads Haul.
+    put(pkg, 'sheet.sections.1.fields.9.gmOnly', true);
     put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
     put(pkg, 'sheet.sections.1.fields.5.roll.dice', '1d6 + {haul} + {luck}');
     put(pkg, 'sheet.sections.5.gmOnly', true);
@@ -294,7 +300,7 @@ describe('readSystemPackage', () => {
     const creature = read.definition.creatures?.sections[1];
     if (makings.type !== 'group' || trades.type !== 'table' || creature?.type !== 'table') throw new Error('the example has changed');
     expect(makings.fields.slice(0, 3).map((field) => (field.type === 'number' ? field.integer : 'none'))).toEqual([false, true, false]);
-    expect(trades.columns.map((column) => (column.type === 'number' ? column.integer : 'none'))).toEqual(['none', false, 'none']);
+    expect(trades.columns.map((column) => (column.type === 'number' ? column.integer : 'none'))).toEqual(['none', false, 'none', 'none']);
     expect(creature.columns.map((column) => (column.type === 'number' ? column.integer : 'none'))).toEqual(['none', true]);
     expect(read.canonical).toBe(canonicalJson(read.definition as unknown as JsonValue));
   });
@@ -326,6 +332,7 @@ describe('readSystemPackage', () => {
     put(pkg, 'sheet.sections.1.fields.5.id', 'adv');
     put(pkg, 'sheet.sections.1.fields.4.id', 'dis');
     put(pkg, 'sheet.sections.1.fields.5.roll.dice', '1d6 + {adv} - {dis}');
+    put(pkg, 'sheet.sections.1.fields.9.formula', 'adv + extra_dice');
     put(pkg, 'table.initiative.expression', '1d10 + {dis}');
     expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
   });
@@ -425,6 +432,8 @@ describe('readSystemPackage', () => {
   it('accepts a zeroPool of a roll for the GM that reads what is the GM\'s', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
+    // Heave reads Haul.
+    put(pkg, 'sheet.sections.1.fields.9.gmOnly', true);
     put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
     put(pkg, 'sheet.sections.1.fields.5.roll', { dice: '{luck}d6kh1', zeroPool: '2d6kl1 + {luck}' });
     expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
@@ -456,6 +465,8 @@ describe('readSystemPackage', () => {
   it('accepts a roll for the GM that takes its dice from what is the GM\'s', () => {
     const pkg = exampleCopy();
     put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
+    // Heave reads Haul.
+    put(pkg, 'sheet.sections.1.fields.9.gmOnly', true);
     put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
     put(pkg, 'sheet.sections.1.fields.5.roll.dice', '{luck}d{haul}');
     expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
@@ -528,8 +539,8 @@ describe('readSystemPackage', () => {
     const total = { id: 'total', label: 'Total', type: 'computed', formula: 'if(practised, value + floor(grit / 10), value)' };
 
     it('is accepted in a table with fixed rows beside its label column, read by the row\'s placeholder and target, and kept as the file wrote it', () => {
+      // The example's Trades work their Total out.
       const pkg = exampleCopy();
-      push(pkg, 'sheet.sections.4.columns', total);
       put(pkg, 'sheet.sections.4.rowRoll', { dice: '1d100 + {total}', target: 'total' });
       const read = accepted(bytesOf(pkg));
       expect(read.definition.sheet.sections[4]).toMatchObject({ columns: [{ type: 'label' }, { type: 'number' }, { type: 'boolean' }, total] });
@@ -565,8 +576,8 @@ describe('readSystemPackage', () => {
       // As the case "2,001 formulas, worked-out columns among them", with one column fewer.
       const pkg = exampleCopy();
       drop(pkg, 'creatures');
-      push(pkg, 'sheet.sections.1.fields', ...Array.from({ length: 984 }, (_, i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
-      push(pkg, 'sheet.sections.5.columns', ...Array.from({ length: 22 }, (_, i) => ({ id: `more_column_${i}`, label: 'Worked', type: 'computed', formula: 'edge' })));
+      push(pkg, 'sheet.sections.1.fields', ...Array.from({ length: 982 }, (_, i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+      push(pkg, 'sheet.sections.5.columns', ...Array.from({ length: 23 }, (_, i) => ({ id: `more_column_${i}`, label: 'Worked', type: 'computed', formula: 'edge' })));
       expect(packageFormulas(accepted(bytesOf(pkg)).definition)).toHaveLength(2000);
     });
   });
@@ -652,8 +663,8 @@ describe('readSystemPackage', () => {
       // As the case "2,001 formulas, the targets of row rolls among them", with one target fewer.
       const pkg = exampleCopy();
       drop(pkg, 'creatures');
-      push(pkg, 'sheet.sections.1.fields', ...Array.from({ length: 984 }, (_, i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
-      push(pkg, 'sheet.sections', ...[6, 6, 6, 4].map((rolls, i) => ({
+      push(pkg, 'sheet.sections.1.fields', ...Array.from({ length: 982 }, (_, i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+      push(pkg, 'sheet.sections', ...[6, 6, 6, 5].map((rolls, i) => ({
         id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
         columns: [{ id: 'value', label: 'Value', type: 'number' }],
         rowRolls: Array.from({ length: rolls }, (_, at) => ({ dice: '1d6', target: 'value', label: `Roll ${at}` })),
@@ -984,9 +995,12 @@ describe('packageFormulas', () => {
       { kind: 'target', id: 'grit_half', path: 'sheet.sections.1.fields.3.roll.target', source: 'grit_half' },
       { kind: 'computed', id: 'knack_tens', path: 'sheet.sections.1.fields.4.formula', source: 'floor(knack / 10)' },
       { kind: 'computed', id: 'haul', path: 'sheet.sections.1.fields.5.formula', source: 'floor(grit / 20)' },
+      { kind: 'computed', id: 'heave', path: 'sheet.sections.1.fields.9.formula', source: 'haul + extra_dice' },
       { kind: 'computed', id: 'strain_level', path: 'sheet.sections.2.fields.1.formula', source: 'lookup(strain_table, strain.current)' },
       { kind: 'maximum', id: 'stamina', path: 'sheet.sections.3.max.formula', source: 'floor((grit + nerve) / 10)' },
+      { kind: 'column', id: 'total', path: 'sheet.sections.4.columns.3.formula', source: 'if(practised, value + floor(grit / 10), value)' },
       { kind: 'rowTarget', id: 'trades', path: 'sheet.sections.4.rowRoll.target', source: 'value' },
+      { kind: 'rowTarget', id: 'weapons', path: 'sheet.sections.9.rowRolls.0.target', source: 'skill' },
     ]);
   });
 
@@ -1010,8 +1024,12 @@ describe('packageDiceStrings', () => {
       { path: 'sheet.sections.1.fields.6.roll.dice', source: '{tinker}d6kh1', placeholders: ['tinker'] },
       { path: 'sheet.sections.1.fields.6.roll.zeroPool', source: '2d6kl1', placeholders: [] },
       { path: 'sheet.sections.1.fields.7.roll.dice', source: '{hammer}d6>=5', placeholders: ['hammer'] },
+      { path: 'sheet.sections.1.fields.9.roll.dice', source: '{heave}d6kh1', placeholders: ['heave'] },
+      { path: 'sheet.sections.1.fields.9.roll.zeroPool', source: '2d6kl1', placeholders: [] },
       { path: 'sheet.sections.4.rowRoll.dice', source: '1d100', placeholders: [] },
       { path: 'sheet.sections.5.rowRoll.dice', source: '1d6 + {edge}', placeholders: ['edge'] },
+      { path: 'sheet.sections.9.rowRolls.0.dice', source: '1d100', placeholders: [] },
+      { path: 'sheet.sections.9.rowRolls.1.dice', source: '{dice}d{die} + {bonus}', placeholders: ['dice', 'die', 'bonus'] },
       { path: 'table.initiative.expression', source: '1d10 + {knack_tens}', placeholders: ['knack_tens'] },
     ]);
   });

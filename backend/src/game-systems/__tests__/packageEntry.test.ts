@@ -80,10 +80,11 @@ describe('the registry entry of a package', () => {
       put(pkg, 'sheet.sections.6.gmOnly', true);
       // A computed field for the GM is no key of a stored sheet.
       put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
+      put(pkg, 'sheet.sections.1.fields.9.gmOnly', true);
     });
     expect(more.rules.gmOnlyFields).toEqual(['luck', 'debts', 'tools', 'cargo', 'gm_notes']);
     expect(entryOf((pkg) => {
-      (pkg.sheet as { sections: JsonValue[] }).sections.pop();
+      (pkg.sheet as { sections: JsonValue[] }).sections.splice(8, 1);
     }).rules.gmOnlyFields).toEqual([]);
   });
 
@@ -380,7 +381,7 @@ describe('the registry entry of a package', () => {
 
   describe('starting sheets', () => {
     // The example's ratings start at 50, and its pools at 0.
-    const defaults = { grit: 50, knack: 50, nerve: 50, tinker: 0, hammer: 0 };
+    const defaults = { grit: 50, knack: 50, nerve: 50, tinker: 0, hammer: 0, extra_dice: 0 };
 
     it('are the package\'s presets, each begun from the fields\' defaults', () => {
       expect(entry.templates.all()).toEqual([
@@ -450,7 +451,7 @@ describe('the registry entry of a package', () => {
     const broken = { ...definition, sheet: { ...definition.sheet, sections: [...definition.sheet.sections, { id: 'extra', type: 'resource' as const, title: 'Extra', max: { formula: 'heft +' } }] } };
     expect(packageEntry(broken)).toEqual({
       ok: false,
-      issues: [{ path: 'sheet.sections.9.max.formula', reason: 'A number, a name, a function or an opening bracket belongs here, at character 7.' }],
+      issues: [{ path: 'sheet.sections.10.max.formula', reason: 'A number, a name, a function or an opening bracket belongs here, at character 7.' }],
     });
     for (const odd of [null, undefined, {}, [], 7]) {
       expect(packageEntry(odd as unknown as SystemPackage)).toEqual({ ok: false, issues: [{ path: '', reason: 'The package could not be read.' }] });
@@ -460,7 +461,7 @@ describe('the registry entry of a package', () => {
   it('builds the largest package\'s entry within half a second', () => {
     const large = packageWith((pkg) => {
       const fields = (pkg.sheet as { sections: { fields: JsonValue[] }[] }).sections[1].fields;
-      for (let index = 0; index < 984; index++) {
+      for (let index = 0; index < 982; index++) {
         fields.push({ id: `more_${index}`, label: 'More', type: 'computed', formula: `floor(grit / 2) + ${index > 0 ? `more_${index - 1}` : 'grit'}`, roll: { dice: '1d6', target: 'floor(grit / 2)' } });
       }
     });

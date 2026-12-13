@@ -42,15 +42,13 @@ vi.mock('@/services/api', () => {
   return { api: client, default: client };
 });
 
-/** The example package with an Extra dice that goes back after a roll, read by a Sneak roll. */
+/** The example package, whose Extra dice goes back after a roll, with a Sneak roll that reads it. */
 function definition(): SystemPackage {
   const made = examplePackage();
   const makings = made.sheet.sections.find((section) => section.id === 'makings');
   if (makings?.type !== 'group') throw new Error('The example has changed');
-  makings.fields.push(
-    { id: 'extra_dice', label: 'Extra dice', type: 'number', min: 0, max: 5, default: 0, afterRoll: 'reset' },
-    { id: 'sneak', label: 'Sneak', type: 'number', min: 0, max: 5, roll: { dice: '{sneak}d6kh1 + {extra_dice}d6' } },
-  );
+  expect(makings.fields.find((field) => field.id === 'extra_dice')).toMatchObject({ type: 'number', default: 0, afterRoll: 'reset' });
+  makings.fields.push({ id: 'sneak', label: 'Sneak', type: 'number', min: 0, max: 5, roll: { dice: '{sneak}d6kh1 + {extra_dice}d6' } });
   return made;
 }
 

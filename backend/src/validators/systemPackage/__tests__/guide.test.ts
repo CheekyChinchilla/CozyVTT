@@ -65,11 +65,12 @@ describe('the package authors\' guide', () => {
       return new Map([...text.matchAll(/\n### (.+)\n[\s\S]*?```json\n([\s\S]*?)\n```/g)].map((match) => [match[1], match[2]] as const));
     };
 
-    it('prints six recipes, each sections the reader accepts pasted into the first package', () => {
+    it('prints eight recipes, each sections the reader accepts pasted into the first package', () => {
       expect([...recipes().keys()]).toEqual([
-        'A d20 skill list', 'A percentile skill list', 'A 2d6 move', 'A pool read by its highest die', 'A pool that counts successes', 'A pool that counts some faces',
+        'A d20 skill list', 'A skill list with worked-out totals', 'A percentile skill list', 'A weapon list that rolls to hit and for damage', 'A 2d6 move',
+        'A pool read by its highest die', 'A pool that counts successes', 'A pool that counts some faces',
       ]);
-      expect(section('## Recipes')).toContain('Six common shapes, each ready to paste');
+      expect(section('## Recipes')).toContain('Eight common shapes, each ready to paste');
       for (const [name, printed] of recipes()) {
         const read = readSystemPackage(firstWith(JSON.parse(`[${printed}]`) as JsonValue[]));
         expect([name, read.ok ? [] : read.issues]).toEqual([name, []]);
@@ -85,39 +86,6 @@ describe('the package authors\' guide', () => {
       expect(formulas.sheet.compute({ nerve: 2, bruises: { current: 3 } }).get('push')).toBe(-1);
       expect(section('### A 2d6 move')).toContain('With Nerve at -1, **Face danger** rolls `2d6 - 1`.');
       expect(diceFilled('2d6 + {nerve}', () => -1)).toBe('2d6 - 1');
-    });
-
-    it('reads a pool by its highest die as it says: a table of ratings, two dice keeping the lower at 0', () => {
-      const heading = 'A pool read by its highest die';
-      const sections = JSON.parse(`[${recipes().get(heading) ?? ''}]`) as JsonValue[];
-      // Its ids are none of the whole example's, so it pastes into that package too.
-      const example = JSON.parse(exampleBytes.toString('utf8')) as { sheet: { sections: JsonValue[] } };
-      example.sheet.sections.push(...sections);
-      expect(readSystemPackage(Buffer.from(JSON.stringify(example), 'utf8'))).toMatchObject({ ok: true });
-
-      const read = readSystemPackage(firstWith(sections));
-      if (!read.ok) throw new Error('refused');
-      const [table] = read.definition.sheet.sections.slice(-1);
-      if (table.type !== 'table') throw new Error('the recipe is not a table');
-      expect(table.rows).toBe('fixed');
-      expect(table.columns.find((column) => column.id === 'rating')).toMatchObject({ type: 'number', min: 0 });
-      const roll = table.rowRoll;
-      expect(roll).toEqual({ dice: '{rating}d6kh1', zeroPool: '2d6kl1' });
-      if (roll === undefined) throw new Error('the recipe has no rowRoll');
-
-      const text = section(`### ${heading}`);
-      const sentences = [...text.matchAll(/With (\w+) at (\d+), (?:its|the) button rolls `([^`]+)`/g)];
-      expect(sentences.map((match) => [match[1], match[2], match[3]])).toEqual([['Sneak', '3', '3d6kh1'], ['Sneak', '0', '2d6kl1']]);
-      for (const [, , value, rolled] of sentences) {
-        expect(rollFilled(roll, (placeholder) => (placeholder === 'rating' ? Number(value) : null))).toBe(rolled);
-        expect(parseDiceExpression(rolled)).toBe(true);
-      }
-      expect(text).toContain('the highest die showing is the result');
-      expect(text).toContain('can be a `number` field the player sets before the roll, which goes back to 0 after it: see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll).');
-      // An empty box has no number, so the row has no button until one is written, 0 included.
-      expect(text).toContain('A rating\'s button appears once a number is written in its box, 0 included.');
-      expect(rollFilled(roll, () => null)).toBeNull();
-      expect(rollFilled(roll, () => 0)).toBe('2d6kl1');
     });
 
     /** A recipe's sections, read as JSON. */
@@ -158,6 +126,111 @@ describe('the package authors\' guide', () => {
         random.mockRestore();
       }
     };
+
+    /** A recipe read in the first package, with its formulas. */
+    const recipeRead = (heading: string) => {
+      const sections = recipeSections(heading);
+      const read = readSystemPackage(firstWith(sections));
+      if (!read.ok) throw new Error(`${heading} is refused: ${JSON.stringify(read.issues)}`);
+      const formulas = checkFormulas(read.definition);
+      if (!formulas.ok) throw new Error(`${heading}'s formulas are refused`);
+      const [table] = read.definition.sheet.sections.slice(-1);
+      if (table.type !== 'table') throw new Error(`${heading} does not end with a table`);
+      return { sections, definition: read.definition, sheet: formulas.sheet, table, text: section(`### ${heading}`) };
+    };
+    /** Whether `sections` paste into the whole example beside its own, sharing no id with it. */
+    const pastesIntoExample = (sections: JsonValue[]): boolean => {
+      const example = exampleCopy();
+      push(example, 'sheet.sections', ...sections);
+      return readSystemPackage(bytesOf(example)).ok;
+    };
+
+    it('works a skill\'s total out as it says: the training bonus added to a trained skill, and rolled', () => {
+      const heading = 'A skill list with worked-out totals';
+      const { sections, definition, sheet, table, text } = recipeRead(heading);
+      // Its ids are none of the whole example's, so it pastes into that package too.
+      expect(pastesIntoExample(sections)).toBe(true);
+      expect(table.columns.find((column) => column.id === 'total')).toMatchObject({ type: 'computed' });
+      const roll = table.rowRoll;
+      if (roll === undefined) throw new Error('the recipe has no rowRoll');
+
+      const sentence = /With a Training bonus of (\d+), (\w+) with a Bonus of (-?\d+) and Trained ticked has a Total of (-?\d+), and its button rolls `([^`]+)`\. Untick Trained and the Total is (-?\d+)\./.exec(text);
+      if (!sentence) throw new Error('the recipe works no total out');
+      const [, training, skill, bonus, total, rolled, unticked] = sentence;
+      const row = skill.toLowerCase();
+      const values = sheet.over({ proficiency: Number(training), skills: { [row]: { bonus: Number(bonus), trained: true } } });
+      expect(values.cell('skills', row, 'total')).toBe(Number(total));
+      expect(rollFilled(roll, (placeholder) => values.placeholder(placeholder, { table: 'skills', row }))).toBe(rolled);
+      expect(parseDiceExpression(rolled)).toBe(true);
+      expect(sheet.over({ proficiency: Number(training), skills: { [row]: { bonus: Number(bonus), trained: false } } }).cell('skills', row, 'total')).toBe(Number(unticked));
+      // A row with no Bonus has no Total and no button.
+      expect(text).toContain('a row\'s Total and its button appear once its Bonus has a number.');
+      const empty = sheet.over({ proficiency: Number(training), skills: { [row]: { trained: true } } });
+      expect(empty.cell('skills', row, 'total')).toBeNull();
+      expect(rollFilled(roll, (placeholder) => empty.placeholder(placeholder, { table: 'skills', row }))).toBeNull();
+      // The training bonus starts at its default on a new sheet.
+      const entry = packageEntry(definition);
+      expect(entry.ok && entry.entry.templates.get('blank').data.proficiency).toBe(Number(training));
+      expect(section('### A d20 skill list')).toContain('For a total the sheet works out, see [A skill list with worked-out totals](#a-skill-list-with-worked-out-totals).');
+    });
+
+    it('rolls a weapon to hit and for damage as it says, each button on its own', () => {
+      const heading = 'A weapon list that rolls to hit and for damage';
+      const { table, sheet, text } = recipeRead(heading);
+      expect(table.rows).toBe('free');
+      const rolls = table.rowRolls ?? [];
+      expect(rolls.map((roll) => roll.label)).toEqual(['Attack', 'Damage']);
+
+      const sentence = /With a ([A-Za-z ]+) at an Attack of (-?\d+), Dice (\d+), Die (\d+) and Bonus (-?\d+), its \*\*Attack\*\* button rolls `([^`]+)` and its \*\*Damage\*\* button rolls `([^`]+)`\./.exec(text);
+      if (!sentence) throw new Error('the recipe rolls no weapon');
+      const [, weapon, attack, dice, die, bonus, toHit, damage] = sentence;
+      const at = { table: 'weapons', row: 'row-1' };
+      const values = sheet.over({ weapons: [{ id: 'row-1', weapon, attack: Number(attack), dice: Number(dice), die: Number(die), bonus: Number(bonus) }] });
+      expect(rolls.map((roll) => rollFilled(roll, (placeholder) => values.placeholder(placeholder, at)))).toEqual([toHit, damage]);
+      for (const rolled of [toHit, damage]) expect(parseDiceExpression(rolled)).toBe(true);
+      // A row with an attack and no damage dice keeps the one button it can roll.
+      expect(text).toContain('so a row with an Attack and no damage dice has only **Attack**.');
+      const halfway = sheet.over({ weapons: [{ id: 'row-1', weapon, attack: Number(attack) }] });
+      expect(rolls.map((roll) => rollFilled(roll, (placeholder) => halfway.placeholder(placeholder, at)))).toEqual([toHit, null]);
+    });
+
+    it('reads a pool by its highest die as it says: the rating and the extra dice, two dice keeping the lower at 0, the extra dice set back', () => {
+      const heading = 'A pool read by its highest die';
+      const { sections, definition, sheet, table, text } = recipeRead(heading);
+      // Its ids are none of the whole example's, so it pastes into that package too.
+      expect(pastesIntoExample(sections)).toBe(true);
+      expect(table.rows).toBe('fixed');
+      expect(table.columns.find((column) => column.id === 'rating')).toMatchObject({ type: 'number', min: 0 });
+      expect(table.columns.find((column) => column.id === 'pool')).toMatchObject({ type: 'computed', formula: 'rating + added_dice' });
+      const [group] = definition.sheet.sections.slice(-2);
+      expect(group.type === 'group' && group.fields.find((field) => field.id === 'added_dice')).toMatchObject({ label: 'Extra dice', type: 'number', default: 0, afterRoll: 'reset' });
+      const roll = table.rowRoll;
+      expect(roll).toEqual({ dice: '{pool}d6kh1', zeroPool: '2d6kl1' });
+      if (roll === undefined) throw new Error('the recipe has no rowRoll');
+
+      const at = { table: 'ratings', row: 'sneak' };
+      const sentences = [...text.matchAll(/With (\w+) at (\d+)(?: and Extra dice at (\d+)| and no extra dice)?, (?:its|the) button rolls `([^`]+)`/g)];
+      expect(sentences.map((match) => [match[1], match[2], match[3], match[4]])).toEqual([['Sneak', '3', undefined, '3d6kh1'], ['Sneak', '0', undefined, '2d6kl1'], ['Sneak', '2', '1', '3d6kh1']]);
+      for (const [, , rating, extra, rolled] of sentences) {
+        const values = sheet.over({ added_dice: Number(extra ?? 0), ratings: { sneak: { rating: Number(rating) } } });
+        expect(rollFilled(roll, (placeholder) => values.placeholder(placeholder, at))).toBe(rolled);
+        expect(parseDiceExpression(rolled)).toBe(true);
+      }
+      expect(text).toContain('the highest die showing is the result');
+      expect(text).toContain('and Extra dice is back at 0 for the next roll (see [A number that goes back after a roll](#a-number-that-goes-back-after-a-roll)).');
+      expect(sheet.resets('ratings')).toEqual([{ field: 'added_dice', value: 0 }]);
+      // An empty box has no number, so the row has no button until one is written, 0 included; nor while Extra dice is empty.
+      expect(text).toContain('A rating\'s button appears once a number is written in its box, 0 included, and Extra dice has a number: it starts at 0 on a new sheet, and on a sheet made before the box was added the player types 0 in it once.');
+      const filled = (data: { [key: string]: JsonValue }) => {
+        const values = sheet.over(data);
+        return rollFilled(roll, (placeholder) => values.placeholder(placeholder, at));
+      };
+      expect(filled({ added_dice: 0, ratings: { sneak: {} } })).toBeNull();
+      expect(filled({ ratings: { sneak: { rating: 3 } } })).toBeNull();
+      expect(filled({ added_dice: 0, ratings: { sneak: { rating: 0 } } })).toBe('2d6kl1');
+      const entry = packageEntry(definition);
+      expect(entry.ok && entry.entry.templates.get('blank').data.added_dice).toBe(0);
+    });
 
     it('counts the successes of a pool as it says: 5 or 6 on each die, an added success after the count, and none from no dice', () => {
       const heading = 'A pool that counts successes';
@@ -216,6 +289,25 @@ describe('the package authors\' guide', () => {
       expect(() => parseDiceExpression('5d6=4-6')).toThrow();
       expect(readSystemPackage(firstWith(withRowRoll(heading, { dice: '{pool}d6=4,5,6' })))).toMatchObject({ ok: true });
       expect(text).toContain('still lists faces that come from the sheet and a face that takes a success away');
+
+      // Extra dice as the pool read by its highest die has them, on this table.
+      const line = /an \*\*Extra dice\*\* field with `"afterRoll": "reset"`, the `pool` column renamed `rating`, and a `computed` column `pool` with the formula `([^`]+)`, so the roll stays `([^`]+)` and Extra dice goes back to 0 after it\./.exec(text);
+      if (!line) throw new Error('the recipe adds no extra dice');
+      expect(line[2]).toBe(roll.dice);
+      const [extraGroup] = recipeSections('A pool read by its highest die');
+      const [charms] = recipeSections(heading);
+      if (charms === null || typeof charms !== 'object' || Array.isArray(charms) || !Array.isArray(charms.columns)) throw new Error('not a table');
+      const columns: JsonValue[] = [
+        ...charms.columns.map((column) => (column !== null && typeof column === 'object' && !Array.isArray(column) && column.id === 'pool' ? { ...column, id: 'rating' } : column)),
+        { id: 'pool', label: 'Pool', type: 'computed', formula: line[1] },
+      ];
+      const withExtra = readSystemPackage(firstWith([extraGroup, { ...charms, columns }]));
+      if (!withExtra.ok) throw new Error(`refused: ${JSON.stringify(withExtra.issues)}`);
+      const extraFormulas = checkFormulas(withExtra.definition);
+      if (!extraFormulas.ok) throw new Error('refused');
+      const values = extraFormulas.sheet.over({ added_dice: 1, charms: { ward: { rating: 4 } } });
+      expect(rollFilled(roll, (placeholder) => values.placeholder(placeholder, { table: 'charms', row: 'ward' }))).toBe('5d6=2,4,6x2');
+      expect(extraFormulas.sheet.resets('charms')).toEqual([{ field: 'added_dice', value: 0 }]);
     });
 
     it('takes dice from the sheet as it says', () => {
@@ -712,13 +804,13 @@ describe('the package authors\' guide', () => {
       const printed = /```json\n(\{[^\n]*\})\n```/.exec(section(heading));
       if (!printed) throw new Error('the guide prints no column');
       const column = JSON.parse(printed[1]) as JsonValue;
-      const pkg = exampleCopy();
-      push(pkg, 'sheet.sections.4.columns', column);
-      const read = readSystemPackage(bytesOf(pkg));
+      const read = readSystemPackage(exampleBytes);
       if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+      const trades = read.definition.sheet.sections.find((each) => each.id === 'trades');
+      expect(trades?.type === 'table' && trades.columns.find((each) => each.id === 'total')).toEqual(column);
       const formulas = checkFormulas(read.definition);
       if (!formulas.ok) throw new Error('refused');
-      expect(section(heading)).toContain('this column gives the row Caulk, with a Value of 30, Practised ticked and a Grit of 41, a Total of 34.');
+      expect(section(heading)).toContain('This is the Total column of the example\'s Trades table. It gives the row Caulk, with a Value of 30, Practised ticked and a Grit of 41, a Total of 34.');
       expect(formulas.sheet.over({ grit: 41, trades: { caulk: { value: 30, practised: true } } }).cell('trades', 'caulk', 'total')).toBe(34);
     });
 
@@ -763,6 +855,15 @@ describe('the package authors\' guide', () => {
       expect(readWith(weapons(printedRolls()))).toMatchObject({ ok: true });
       expect(section(heading)).toContain(`| Holds | 1 to ${limits.PACKAGE_MAX_ROW_ROLLS} rolls |`);
       expect(section('## Tables')).toContain(`Several roll buttons for each row, 1 to ${limits.PACKAGE_MAX_ROW_ROLLS} of them, in place of \`rowRoll\` *(CozyVTT 1.9.0 and later)*`);
+    });
+
+    it('names the example\'s table that has two, by the labels it has', () => {
+      const sentence = /The example's (\w+) table has two, \*\*(\w+)\*\* and \*\*(\w+)\*\*\./.exec(section(heading));
+      if (!sentence) throw new Error('the guide names no table of the example');
+      const read = readSystemPackage(exampleBytes);
+      if (!read.ok) throw new Error('refused');
+      const table = read.definition.sheet.sections.find((each) => each.title === sentence[1]);
+      expect(table?.type === 'table' && table.rowRolls?.map((roll) => roll.label)).toEqual([sentence[2], sentence[3]]);
     });
 
     it('refuses what its table says, with the reasons it quotes', () => {
@@ -1080,8 +1181,8 @@ describe('the package authors\' guide', () => {
 
     it('says a starting sheet begins with the defaults, as the starting sheets do', () => {
       expect(section('## Presets')).toContain('A starting sheet begins with the `default` of every `number` field that has one, and then takes the values of the preset\'s `data`');
-      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50, tinker: 0, hammer: 0 });
-      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55, tinker: 0, hammer: 0 });
+      expect(entry().templates.get('blank').data).toEqual({ grit: 50, knack: 50, nerve: 50, tinker: 0, hammer: 0, extra_dice: 0 });
+      expect(entry().templates.get('pilot').data).toEqual({ calling: 'pilot', grit: 40, knack: 65, nerve: 55, tinker: 0, hammer: 0, extra_dice: 0 });
     });
 
     it('says a package with no preset named blank still has a blank starting sheet, as it does', () => {
@@ -1091,7 +1192,7 @@ describe('the package authors\' guide', () => {
       const read = readSystemPackage(Buffer.from(JSON.stringify(pkg)));
       if (!read.ok) throw new Error('refused');
       const made = packageEntry(read.definition);
-      expect(made.ok && made.entry.templates.all().map((template) => [template.key, template.data])).toEqual([['blank', { grit: 50, knack: 50, nerve: 50, tinker: 0, hammer: 0 }]]);
+      expect(made.ok && made.entry.templates.all().map((template) => [template.key, template.data])).toEqual([['blank', { grit: 50, knack: 50, nerve: 50, tinker: 0, hammer: 0, extra_dice: 0 }]]);
     });
 
     it('says a resource\'s numbers are whole and a formula\'s maximum is rounded down, as they are', () => {
