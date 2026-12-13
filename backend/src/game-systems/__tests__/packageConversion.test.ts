@@ -236,12 +236,16 @@ describe('the parts for the GM alone', () => {
           columns: [{ id: 'practised', label: 'Practised', type: 'boolean' }, { id: 'grade', label: 'Grade', type: 'select', options: [{ id: 'fine', label: 'Fine work' }] }],
           rows: [{ id: 'caulk', label: 'Caulking' }],
         },
+        old_tools: {
+          label: 'Old tools', value: [{ id: 'r', edge: 5 }], version: '2.0.0', retiredAt: at, type: 'table',
+          columns: [{ id: 'edge', label: 'Edge', type: 'computed' }],
+        },
       },
     };
     const { sheet, gmOnly } = converted(entry, data);
     expect(sheet.sections).toContainEqual({
       id: 'retired-values', title: 'Values no longer on the sheet', type: 'text',
-      value: 'Rank (version 3.0.0): First mate\nRank (version 1.0.0): Deck hand\nOld trades (version 1.0.0): Caulking: Practised: Yes, Grade: Fine work',
+      value: 'Rank (version 3.0.0): First mate\nRank (version 1.0.0): Deck hand\nOld trades (version 1.0.0): Caulking: Practised: Yes, Grade: Fine work\nOld tools (version 2.0.0): Row 1: Edge: 5',
     });
     expect(JSON.stringify(sheet)).not.toMatch(/Hidden captain|captain/);
     expect(gmOnly.text).toContain('Rank (version 2.0.0): Hidden captain');

@@ -6264,7 +6264,11 @@ paths:
                     is not refused for it. Without it the sheet is held to
                     the schema. The request's own `retired` is never read; a
                     GM-only part's value is kept there only when the
-                    campaign's GM creates the character in that campaign.
+                    campaign's GM creates the character in that campaign. A
+                    value for a `computed` field, or a cell under a `computed`
+                    column (listed in the entry's `columns` with `type:
+                    computed`), is kept there too, and no later update or
+                    restore puts it back into the sheet.
       responses:
         '201':
           description: Character created. The `character` carries no `campaign` object.
