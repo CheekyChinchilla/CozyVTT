@@ -20,7 +20,7 @@
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { countsSuccesses } from '@/utils/dice-parser';
-import { diceFilled, dicePlaceholderUses, rollFilled, type PackageSheet, type PackageSheetValues } from '@/utils/rules/packageSheet';
+import { diceFilled, dicePlaceholderUses, packageRowRolls, rollFilled, type PackageSheet, type PackageSheetValues } from '@/utils/rules/packageSheet';
 import type { PackageComputedField, PackageNumberField, PackageRoll, PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
 import type { CharacterRolls, RollGroup } from '@/utils/characterRolls';
 import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
@@ -87,6 +87,8 @@ export interface PackageSheetRoll {
   readonly expression: string;
   /** The roll's own name, within what the server takes: its label, or the field's or the row's. */
   readonly name: string;
+  /** The roll's label as the package writes it, which a button shows where a row has several rolls; null where it gives none. */
+  readonly label: string | null;
   /** The number it is held against; null where it has none, or that comes to no number. */
   readonly target: number | null;
   /** What the dice log calls it: the name, then the target. */
@@ -123,7 +125,9 @@ function sheetRoll(
 ): PackageSheetRoll | null {
   const expression = rollExpression(roll, valueOf);
   if (expression === null) return null;
-  return { expression, name: rollPurpose(name), target, purpose: packageRollName(name, target), secret, rollMode: takesRollMode(roll.dice) };
+  return {
+    expression, name: rollPurpose(name), label: roll.label ?? null, target, purpose: packageRollName(name, target), secret, rollMode: takesRollMode(roll.dice),
+  };
 }
 
 /** A field's roll, named by its label or the field's; null where the field has none or the sheet cannot roll it. */
@@ -134,16 +138,38 @@ export function fieldRoll(field: PackageNumberField | PackageComputedField, valu
 }
 
 /**
- * A table row's roll, which reads the number columns of that row, named by
- * the roll's label and the row; null where the table has none, the row
+ * The roll at `at` of a table's rolls for each row (packageRowRolls), for
+ * one row: it reads the number and computed columns of that row, is named
+ * by the roll's label and the row ("Attack: Adze"), or the row alone where
+ * it has no label, and is held against its own target. Null where the row
  * cannot be found or the sheet cannot roll it.
  */
-export function rowRoll(section: PackageTableSection, row: TableRow, values: PackageSheetValues): PackageSheetRoll | null {
-  const roll = section.rowRoll;
+function rowRollAt(section: PackageTableSection, roll: PackageRoll, at: number, row: TableRow, values: PackageSheetValues): PackageSheetRoll | null {
   const ref = row.ref;
-  if (roll === undefined || ref === null) return null;
+  if (ref === null) return null;
   const name = roll.label === undefined ? row.name : `${roll.label}: ${row.name}`;
-  return sheetRoll(roll, name, values.rollTarget(section.id, ref.row), section.gmOnly === true, (reference) => values.placeholder(reference, ref));
+  return sheetRoll(roll, name, values.rollTarget(section.id, ref.row, at), section.gmOnly === true, (reference) => values.placeholder(reference, ref));
+}
+
+/**
+ * A table row's first roll: its `rowRoll`, or the first of its `rowRolls`
+ * (rowRollAt); null where the table has none, the row cannot be found or
+ * the sheet cannot roll it.
+ */
+export function rowRoll(section: PackageTableSection, row: TableRow, values: PackageSheetValues): PackageSheetRoll | null {
+  const [roll] = packageRowRolls(section);
+  return roll === undefined ? null : rowRollAt(section, roll, 0, row, values);
+}
+
+/**
+ * Every roll of a table row, in the order the package lists them: its
+ * `rowRoll`, or each of its `rowRolls` (rowRollAt). A roll the sheet cannot
+ * make on this row, for want of a number, is left out, and the others are
+ * kept. Each target is worked out once, so a row costs one formula for each
+ * of its rolls that has a target, and no more.
+ */
+export function rowRolls(section: PackageTableSection, row: TableRow, values: PackageSheetValues): PackageSheetRoll[] {
+  return packageRowRolls(section).flatMap((roll, at) => rowRollAt(section, roll, at, row, values) ?? []);
 }
 
 /** What the roll picker shows for a roll: its name, its dice and its target ("Climb (1d100, target: 45)"). */
@@ -155,7 +181,8 @@ function pickerLabel(roll: PackageSheetRoll): string {
  * Every roll the sheet of a character of an installed package offers, for
  * the roll picker: a group for each section with rolls, under the
  * section's title, in the order the package lists them, each roll named
- * as the sheet's button names it. A part for the GM alone is listed as
+ * as the sheet's button names it, a row's several rolls one after
+ * another. A part for the GM alone is listed as
  * the sheet draws it (partsShown): every one for the campaign's GM
  * (`readerIsGm`), and for anyone else only where the server sent it. A
  * roll of such a part is marked secret, for the host to send to
@@ -175,7 +202,7 @@ export function packageCharacterRolls(definition: SystemPackage, sheet: PackageS
     if (section.type === 'group') {
       rolls = section.fields.filter(shown).flatMap((field) => (field.type === 'number' || field.type === 'computed' ? fieldRoll(field, values) ?? [] : []));
     } else if (section.type === 'table' && shown(section)) {
-      rolls = tableRows(section, stored).flatMap((row) => rowRoll(section, row, values) ?? []);
+      rolls = tableRows(section, stored).flatMap((row) => rowRolls(section, row, values));
     }
     if (rolls.length === 0) continue;
     groups.push({

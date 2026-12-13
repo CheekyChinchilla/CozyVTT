@@ -1,12 +1,16 @@
 /**
  * A table of an installed game system's sheet: the package's fixed rows
  * with their labels, or the rows a player added, each cell drawn by its
- * column's type, and a roll button on each row the table's roll can roll.
+ * column's type, and a roll button on each row for each roll of the table
+ * the row can roll.
  *
  * A computed column's cell is what the shared rules work out for the row
  * (`reading.values.cell`), as text, with a dash where it comes to nothing.
  * A row's roll reads the number and computed columns of that row, and is named by the
- * roll's label and the row, within the length the server takes (rowRoll).
+ * roll's label and the row, within the length the server takes (rowRolls).
+ * A table with several rolls on a row draws them side by side in one cell,
+ * in the package's order, each showing its label; one that cannot be made
+ * on a row is left out there alone.
  * A row a player added is found by its id, so one whose id is missing, or
  * is an earlier row's, has no roll: it would roll the other row's numbers
  * (tableRows), and its computed columns show a dash for the same reason. A
@@ -15,9 +19,9 @@
 
 import React, { type ReactNode } from 'react';
 import type { PackageColumn, PackageTableSection } from '@/utils/rules/packageDefinition';
-import type { PackageSheetValues } from '@/utils/rules/packageSheet';
+import { packageRowRolls, type PackageSheetValues } from '@/utils/rules/packageSheet';
 import { formulaText, numberText, optionLabel, storedNumber, storedText, tableRows, type SheetReading, type TableRow } from '../sheetValues';
-import { rowRoll } from '../rolls';
+import { rowRolls } from '../rolls';
 import { RollButton } from '../RollButton';
 import { Ticked } from '../Ticked';
 import { SectionFrame } from './SectionFrame';
@@ -38,11 +42,20 @@ function cell(column: PackageColumn, row: TableRow, values: PackageSheetValues):
 export const TableSection: React.FC<{ section: PackageTableSection; reading: SheetReading }> = ({ section, reading }) => {
   const rows = tableRows(section, reading.stored);
   const onRoll = reading.roll;
-  const rolls = onRoll !== null && section.rowRoll !== undefined;
+  const listed = packageRowRolls(section).length;
+  const rolls = onRoll !== null && listed > 0;
+  // With several rolls on a row, each button shows its label, so they can be told apart.
+  const labelled = listed > 1;
 
   const rollFor = (row: TableRow): ReactNode => {
-    const roll = onRoll ? rowRoll(section, row, reading.values) : null;
-    return roll !== null && onRoll ? <RollButton roll={roll} onRoll={onRoll} /> : null;
+    if (!onRoll) return null;
+    const made = rowRolls(section, row, reading.values);
+    if (!labelled) return made.map((roll) => <RollButton key={roll.name} roll={roll} onRoll={onRoll} />);
+    return (
+      <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+        {made.map((roll) => <RollButton key={roll.label ?? roll.name} roll={roll} onRoll={onRoll} text={roll.label} />)}
+      </div>
+    );
   };
 
   return (
@@ -57,7 +70,7 @@ export const TableSection: React.FC<{ section: PackageTableSection; reading: She
                 {section.columns.map((column) => (
                   <th key={column.id} scope="col" className="px-3 py-2 text-left font-semibold text-brand-ink"><span className={PACKAGE_TABLE_LABEL}>{column.label}</span></th>
                 ))}
-                {rolls && <th scope="col" className="w-0 px-1"><span className="sr-only">Roll</span></th>}
+                {rolls && <th scope="col" className="w-0 px-1"><span className="sr-only">{labelled ? 'Rolls' : 'Roll'}</span></th>}
               </tr>
             </thead>
             <tbody>
