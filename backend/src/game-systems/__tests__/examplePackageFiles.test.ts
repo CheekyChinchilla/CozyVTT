@@ -177,7 +177,7 @@ describe('the pool game, Examples/game_system_package_dice_pool.json', () => {
 
   it('works each pool out from the row\'s rating and Extra dice', () => {
     expect(tableOf('crafts').columns.find((column) => column.id === 'pool')).toMatchObject({ type: 'computed', formula: 'rating + extra_dice' });
-    expect(tableOf('labours').columns.find((column) => column.id === 'pool')).toMatchObject({ type: 'computed', formula: 'dice + extra_dice' });
+    expect(tableOf('labours').columns.find((column) => column.id === 'pool')).toMatchObject({ type: 'computed', formula: 'rating + extra_dice' });
   });
 
   it('rolls a craft\'s highest die, and the lower of two dice when the pool is empty', () => {
@@ -185,6 +185,17 @@ describe('the pool game, Examples/game_system_package_dice_pool.json', () => {
     if (!roll) throw new Error('Crafts has no row roll');
     expect(rollFilled(roll, withPool(3))).toBe('3d6kh1');
     expect(rollFilled(roll, withPool(0))).toBe('2d6kl1');
+  });
+
+  it('offers a starting sheet whose every row has a roll button: a rating in each craft, 0 included, and two labours', () => {
+    const made = packageEntry(packageFile(FILE).definition);
+    if (!made.ok) throw new Error(`${FILE} gives no entry`);
+    const ready = made.entry.templates.get('stallholder').data;
+    expect(ready).toMatchObject({
+      extra_dice: 0,
+      crafts: { knead: { rating: 3 }, proof: { rating: 2 }, glaze: { rating: 1 }, barter: { rating: 2 }, bluff: { rating: 0 } },
+      labours: [{ labour: 'Morning loaves', rating: 6 }, { labour: 'Fair day pies', rating: 10 }],
+    });
   });
 
   it('counts a labour\'s successes two ways, each under its own name', () => {
