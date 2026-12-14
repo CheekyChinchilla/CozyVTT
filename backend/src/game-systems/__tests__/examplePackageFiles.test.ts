@@ -3,6 +3,8 @@
  * it, and a newer version of it for trying an administrator's Update. Each is
  * read as the app reads it, and the pair of packages is held to the change
  * report an update shows, so they cannot quietly stop being a good example.
+ * Kettle & Crumb, the pool game beside them, is read the same way and its
+ * rolls are filled as a sheet's buttons fill them.
  * (keepInStep.test.ts holds the package to the copy the tests and the guide use.)
  */
 
@@ -14,6 +16,7 @@ import type { PackageField, PackageSection, SystemPackage } from '../../validato
 import { packageChanges } from '../packageChanges';
 import { packageEntry } from '../packageEntry';
 import { sheetSchemaOf } from '../packageSchema';
+import { buildPackageSheet, rollFilled } from '../../utils/rules/packageSheet';
 
 const EXAMPLES = path.resolve(__dirname, '../../../..', 'Examples');
 
@@ -135,5 +138,58 @@ describe('the example character, Examples/game_system_package_character.json', (
     const data = file.character.data;
     expect([data.calling, data.luck, data.knack]).toEqual(['chandler', 12, 85]);
     expect(Object.keys(data.trades as object)).toContain('swim');
+  });
+});
+
+describe('the pool game, Examples/game_system_package_dice_pool.json', () => {
+  const FILE = 'game_system_package_dice_pool.json';
+
+  function tableOf(id: string): Extract<PackageSection, { type: 'table' }> {
+    const section = packageFile(FILE).definition.sheet.sections.find((candidate) => candidate.id === id);
+    if (section?.type !== 'table') throw new Error(`${FILE} has no table ${id}`);
+    return section;
+  }
+
+  const withPool = (pool: number) => (placeholder: string): number | null => (placeholder === 'pool' ? pool : null);
+
+  it('is accepted by the reader, as version 1.0.0 of kettle-and-crumb', () => {
+    const { definition } = packageFile(FILE);
+    expect([definition.id, definition.version]).toEqual(['kettle-and-crumb', '1.0.0']);
+  });
+
+  it('gives an entry, and a new sheet starts Extra dice at 0', () => {
+    const made = packageEntry(packageFile(FILE).definition);
+    if (!made.ok) throw new Error(`${FILE} gives no entry`);
+    expect(made.entry.templates.get().data).toMatchObject({ extra_dice: 0 });
+  });
+
+  it('keeps Extra dice for one roll', () => {
+    const fields = packageFile(FILE).definition.sheet.sections.flatMap((section) => (section.type === 'group' ? section.fields : []));
+    expect(fields.find((field) => field.id === 'extra_dice')).toMatchObject({ type: 'number', default: 0, afterRoll: 'reset' });
+  });
+
+  it('sets Extra dice back after every roll of either table, since each reads it through its Dice column', () => {
+    const built = buildPackageSheet(packageFile(FILE).definition);
+    if (!built.ok) throw new Error(`${FILE} builds no sheet`);
+    const back = [{ field: 'extra_dice', value: 0 }];
+    expect([built.sheet.resets('crafts'), built.sheet.resets('labours', 0), built.sheet.resets('labours', 1)]).toEqual([back, back, back]);
+  });
+
+  it('works each pool out from the row\'s rating and Extra dice', () => {
+    expect(tableOf('crafts').columns.find((column) => column.id === 'pool')).toMatchObject({ type: 'computed', formula: 'rating + extra_dice' });
+    expect(tableOf('labours').columns.find((column) => column.id === 'pool')).toMatchObject({ type: 'computed', formula: 'dice + extra_dice' });
+  });
+
+  it('rolls a craft\'s highest die, and the lower of two dice when the pool is empty', () => {
+    const roll = tableOf('crafts').rowRoll;
+    if (!roll) throw new Error('Crafts has no row roll');
+    expect(rollFilled(roll, withPool(3))).toBe('3d6kh1');
+    expect(rollFilled(roll, withPool(0))).toBe('2d6kl1');
+  });
+
+  it('counts a labour\'s successes two ways, each under its own name', () => {
+    const rolls = tableOf('labours').rowRolls ?? [];
+    expect(rolls.map((roll) => roll.label)).toEqual(['Bake', 'Rush']);
+    expect(rolls.map((roll) => rollFilled(roll, withPool(10)))).toEqual(['10d6=2,4,6x2', '10d6>=5']);
   });
 });

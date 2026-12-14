@@ -7,7 +7,7 @@ This guide is for someone writing such a file. It describes the file and nothing
 Three things to know before you start:
 
 - **A package is data.** It holds no program code and no pictures, and nothing in it is fetched or run. Every name and label in it is plain text.
-- **A package is its author's content.** CozyVTT ships none: the only package in this repository is the example on this page, for a game invented to show the format, with a new version of it and a character to [try it with](#try-it).
+- **A package is its author's content.** CozyVTT ships none: the only packages in this repository are two examples for games invented to show the format, the one on this page, with a new version of it and a character to [try it with](#try-it), and [a small pool game](#a-pool-game-to-start-from).
 - **The administrator who installs a package is responsible for having the right to use it** on their CozyVTT instance.
 
 ---
@@ -1341,3 +1341,15 @@ The `Examples/` folder of the CozyVTT download holds three files for Brine & Bel
 4. Make a backup first, as the preview asks, then click **Update**. The values the character holds in the parts that went appear under **Values no longer on the sheet**.
 
 To go back to where you started, click **Restore version 1.0.0** on the package's row, or remove the package.
+
+### A pool game to start from
+
+A fourth file in `Examples/`, [`game_system_package_dice_pool.json`](../Examples/game_system_package_dice_pool.json), is a package of its own: Kettle & Crumb, a game of rival bakers invented to show a sheet that rolls pools of six-sided dice. It is short enough to read in a minute, and a game of that kind can be started from a copy of it. Import it as you did the first file, make a character and press its buttons:
+
+| Part of the sheet | What it shows |
+|---|---|
+| **Extra dice** | A number that goes back to 0 after a roll that used it ([`afterRoll`](#a-number-that-goes-back-after-a-roll)), for dice added to one roll |
+| **Crafts**, a table with fixed rows | A [`computed` column](#tables) that adds Extra dice to each row's rating, and one roll for each row that keeps the highest die, `{pool}d6kh1`, with `2d6kl1` as its [`zeroPool`](#a-pool-with-no-dice) |
+| **Labours**, a table whose rows the player adds | Two rolls on each row ([`rowRolls`](#several-rolls-on-a-row)) that [count successes](#counting-successes): `{pool}d6=2,4,6x2`, where a 2 or a 4 counts once and a 6 twice, and `{pool}d6>=5` |
+
+Its description says it needs CozyVTT 1.9.0, as yours should if it uses any of these parts.

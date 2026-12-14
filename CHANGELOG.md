@@ -55,6 +55,8 @@ To go back, run `git checkout v1.8.2` and then `docker compose up -d --build`, o
 
 - **A package's number can go back to its starting value after a roll that used it.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) An "Extra dice" field set before a roll is back at 0 for the next one, on a character's sheet. See [the guide's section](docs/GAME_SYSTEM_PACKAGES.md#a-number-that-goes-back-after-a-roll).
 
+- **An example package for a game that rolls pools of dice.** `Examples/game_system_package_dice_pool.json` is a small invented game whose rolls keep the highest die or count successes, with extra dice for one roll. See [A pool game to start from](docs/GAME_SYSTEM_PACKAGES.md#a-pool-game-to-start-from).
+
 - **The dice log shows which dice counted.** In a roll that counts successes, each die that counted stands out, the others are dimmed, a die that counted twice is marked, and the roll says how many successes it made, as does the message after a roll from a sheet. A screen reader says which dice did not count. See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
 
 ### Changed
