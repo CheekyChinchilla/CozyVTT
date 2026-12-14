@@ -291,6 +291,7 @@ Pictures also have fixed limits: at most 16,384 pixels on each side, and for an 
 | [Changelog](CHANGELOG.md) | Release history |
 | [Third-Party Credits](THIRD_PARTY_CREDITS.md) | Licences of the fonts, icons, pictures, libraries and game content CozyVTT uses |
 | [Game Content Notices](GAME_CONTENT_NOTICES.md) | The licences of the game rules CozyVTT uses, and the credits they ask for |
+| [Sponsors](SPONSORS.md) | The people and companies who sponsor CozyVTT, and how to join them |
 
 ---
 
