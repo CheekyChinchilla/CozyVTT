@@ -1118,8 +1118,8 @@ A built-in system's sheet is decided by a hand-written schema. A package's is bu
 | `computed` field | Nothing. It is worked out from the sheet and never stored; a value sent for it is dropped |
 | `resource` field or section | `{ current, maximum, temporary }`, each a whole number from 0 to `PACKAGE_NUMBER_MAX` (`packageResourcePartBounds`), `current` from `-PACKAGE_NUMBER_MAX` for the hit points resource that says `belowZero`, and a `current` nothing wrote reading as the maximum, or as 0 for a resource that says `starts: 'empty'` (`currentOrMaximum` in `utils/rules/hitPoints.ts`), as the built-in sheets' hit points are whole; `current` is not held to the maximum, as theirs is not. `maximum` is stored only when the package gives the resource no `max`, and `temporary` only when the resource has temporary points (`packageResourceStores`) |
 | `list` section | `[{ id, text, checked }]`, within `SHEET_LIST_MAX`; `checked` only when the list is checkable |
-| `table` section, free rows | `[{ id, <column id>: value }]`, within `FLEXIBLE_MAX_ROWS` |
-| `table` section, fixed rows | `{ <row id>: { <column id>: value } }`, for the rows the package lists; a label column's cell is the package's and is not stored |
+| `table` section, free rows | `[{ id, <column id>: value }]`, within `FLEXIBLE_MAX_ROWS`; a computed column's cell is worked out and is not stored |
+| `table` section, fixed rows | `{ <row id>: { <column id>: value } }`, for the rows the package lists; a label column's cell is the package's and a computed column's is worked out, so neither is stored |
 
 Beside these are the keys every sheet carries, `themeColor` and `playerName`. Every key is optional, in the sheet and inside each part, and a key the package gives no place for is dropped on save. A group section has no key of its own: its fields sit at the top of the sheet. The reserved ids (`PACKAGE_RESERVED_IDS`) keep a part from taking a key CozyVTT uses on a sheet.
 

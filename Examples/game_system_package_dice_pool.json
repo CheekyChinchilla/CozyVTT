@@ -1,0 +1,86 @@
+{
+  "cozyVttPackage": 1,
+  "id": "kettle-and-crumb",
+  "name": "Kettle & Crumb",
+  "version": "1.0.0",
+  "authors": ["The CozyVTT project"],
+  "licence": {
+    "name": "AGPL-3.0",
+    "notice": "Kettle & Crumb is an invented game that shows how a package rolls pools of dice. It is part of CozyVTT's documentation, under CozyVTT's own licence."
+  },
+  "description": "A small game of rival bakers at a village fair, played with pools of six-sided dice. Needs CozyVTT 1.9.0 or later.",
+  "tint": "amber",
+  "table": {
+    "initiative": { "kind": "none" },
+    "conditions": [
+      { "name": "Floured", "abbreviation": "FL" },
+      { "name": "Scalded", "abbreviation": "SC" }
+    ]
+  },
+  "sheet": {
+    "nameField": "name",
+    "sections": [
+      {
+        "id": "identity",
+        "type": "group",
+        "title": "Identity",
+        "columns": 2,
+        "fields": [
+          { "id": "name", "label": "Name", "type": "text" },
+          { "id": "stall", "label": "Stall", "type": "text" }
+        ]
+      },
+      {
+        "id": "before_the_roll",
+        "type": "group",
+        "title": "Before the roll",
+        "fields": [
+          {
+            "id": "extra_dice",
+            "label": "Extra dice",
+            "type": "number",
+            "min": 0,
+            "max": 3,
+            "default": 0,
+            "afterRoll": "reset"
+          }
+        ]
+      },
+      {
+        "id": "crafts",
+        "type": "table",
+        "title": "Crafts (the highest die counts)",
+        "rows": "fixed",
+        "columns": [
+          { "id": "craft", "label": "Craft", "type": "label" },
+          { "id": "rating", "label": "Rating", "type": "number", "min": 0, "max": 4 },
+          { "id": "pool", "label": "Dice", "type": "computed", "formula": "rating + extra_dice" }
+        ],
+        "fixedRows": [
+          { "id": "knead", "labels": { "craft": "Knead" } },
+          { "id": "proof", "labels": { "craft": "Proof" } },
+          { "id": "glaze", "labels": { "craft": "Glaze" } },
+          { "id": "barter", "labels": { "craft": "Barter" } },
+          { "id": "bluff", "labels": { "craft": "Bluff" } }
+        ],
+        "rowRoll": { "dice": "{pool}d6kh1", "zeroPool": "2d6kl1" }
+      },
+      {
+        "id": "labours",
+        "type": "table",
+        "title": "Labours (count the successes)",
+        "rows": "free",
+        "columns": [
+          { "id": "labour", "label": "Labour", "type": "text" },
+          { "id": "dice", "label": "Rating", "type": "number", "min": 0, "max": 12 },
+          { "id": "pool", "label": "Dice", "type": "computed", "formula": "dice + extra_dice" }
+        ],
+        "rowRolls": [
+          { "dice": "{pool}d6=2,4,6x2", "label": "Bake" },
+          { "dice": "{pool}d6>=5", "label": "Rush" }
+        ]
+      },
+      { "id": "notes", "type": "longtext", "title": "Notes" }
+    ]
+  }
+}

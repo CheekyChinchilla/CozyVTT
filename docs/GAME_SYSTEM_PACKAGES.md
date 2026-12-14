@@ -7,7 +7,7 @@ This guide is for someone writing such a file. It describes the file and nothing
 Three things to know before you start:
 
 - **A package is data.** It holds no program code and no pictures, and nothing in it is fetched or run. Every name and label in it is plain text.
-- **A package is its author's content.** CozyVTT ships none: the only package in this repository is the example on this page, for a game invented to show the format, with a new version of it and a character to [try it with](#try-it).
+- **A package is its author's content.** CozyVTT ships none: the only packages in this repository are two examples for games invented to show the format, the one on this page, with a new version of it and a character to [try it with](#try-it), and [a small pool game](#a-pool-game-to-start-from).
 - **The administrator who installs a package is responsible for having the right to use it** on their CozyVTT instance.
 
 ---
@@ -702,7 +702,7 @@ The `zeroPool` is rolled when every number of dice in `dice` comes to 0 or less.
 
 A roll with no `zeroPool` rolls no dice when its pool is empty, and shows 0. That is right for a game that counts what its dice show, where no dice count for nothing.
 
-An older CozyVTT refuses a package that writes the key, at **Preview**, with this reason: "The format has no key of this name."
+An older CozyVTT refuses a package that writes the key, at **Preview**, with this reason: "The format has no key of this name." Say in your package's description that it needs CozyVTT 1.9.0.
 
 ### Counting successes
 
@@ -974,7 +974,7 @@ A creature's values are kept in its stat block, under the ids of its parts, as a
 
 A package without `creatures` is never refused for lacking it, but the creatures of a campaign of your game are then 5E creatures: made and shown with the 5E stat block, rolled as 5E's, and rolling a d20 and their Dexterity modifier for initiative. If your game's creatures are not shaped like that, give the package a `creatures` block, even a small one.
 
-CozyVTT checks the block when the package is installed and keeps a creature's values when they are sent. The GM's creature editors (the Creature Library's form, **Edit Token** and a token template's stat block) lay a creature out as the block does: its sections, its hit points under their `label` (shown and not typed where `max` is given), the lists `texts` names under their titles, and notes. A new creature starts from the `default` of each `number` field of its groups. A creature counts as your game's only when its stat block names your package, as every creature made in that editor does. A stat block names your package only in a campaign on it: a token template copied to a campaign of another game system, or a creature imported into one, names none, its values written into its notes by the ids of their parts (`grit: 60`). One labelled with another game system, such as a 5E one, keeps that system's editor, stat block and rolls, and one that names no game system, made in the campaign before the package had a `creatures` block, stays a 5E one. A creature's initiative is settled from its values as `initiative` says, as a character's is from its sheet: in a roll, each placeholder's number is rounded down, and a placeholder with no number, or a field that holds no whole number, rolls a plain d20. A value an update of the package no longer accepts counts as none. A creature that keeps no values rolls a plain d20, and so does your creature anywhere but a campaign of your game. A Horror d100 creature in your game's campaign rolls a plain d20 for initiative: CozyVTT counts your game's numbers as on the scale of 5E's, and a DEX of up to 99 among rolls of a d20 would always go first. A creature's **Roll...** lists its roll buttons' rolls as a character's **Roll...** lists the sheet's, under the titles of its sections, with its values in the placeholders and its target in the roll's name; a roll that needs a value it does not hold is left out, and a roll mode changes only a roll that starts with `1d20`, where `dice.advantage` is true. A creature's stat block shows its sections as the sheet shows a character's, with a roll button on each roll, its hit points under `hitPoints.label`, the lists `texts` names under their titles, and its notes; the AC, speed and six scores every stat block keeps are not shown.
+CozyVTT checks the block when the package is installed and keeps a creature's values when they are sent. The GM's creature editors (the Creature Library's form, **Edit Token** and a token template's stat block) lay a creature out as the block does: its sections, its hit points under their `label` (shown and not typed where `max` is given), the lists `texts` names under their titles, and notes. A new creature starts from the `default` of each `number` field of its groups. A creature counts as your game's only when its stat block names your package, as every creature made in that editor does. A stat block names your package only in a campaign on it: a token template copied to a campaign of another game system, or a creature imported into one, names none, its values written into its notes by the ids of their parts (`grit: 60`). One labelled with another game system, such as a 5E one, keeps that system's editor, stat block and rolls, and one that names no game system, made in the campaign before the package had a `creatures` block, stays a 5E one. A creature's initiative is settled from its values as `initiative` says, as a character's is from its sheet: in a roll, each placeholder's number is rounded down, and a placeholder with no number, or a field that holds no whole number, rolls a plain d20. A value an update of the package no longer accepts counts as none. A creature that keeps no values rolls a plain d20, and so does your creature anywhere but a campaign of your game. A Horror d100 creature in your game's campaign rolls a plain d20 for initiative: CozyVTT counts your game's numbers as on the scale of 5E's, and a DEX of up to 99 among rolls of a d20 would always go first. A creature's **Roll...** lists its roll buttons' rolls as a character's **Roll...** lists the sheet's, under the titles of its sections, with its values in the placeholders and its target in the roll's name; a roll that needs a value it does not hold is left out, and a roll mode changes only a roll that starts with `1d20`, where `dice.advantage` is true, and never one that takes its number of dice or the size of its die from the stat block or counts successes. A creature's stat block shows its sections as the sheet shows a character's, with a roll button on each roll, its hit points under `hitPoints.label`, the lists `texts` names under their titles, and its notes; the AC, speed and six scores every stat block keeps are not shown.
 
 ### A new version of a package with creatures
 
@@ -1341,3 +1341,15 @@ The `Examples/` folder of the CozyVTT download holds three files for Brine & Bel
 4. Make a backup first, as the preview asks, then click **Update**. The values the character holds in the parts that went appear under **Values no longer on the sheet**.
 
 To go back to where you started, click **Restore version 1.0.0** on the package's row, or remove the package.
+
+### A pool game to start from
+
+A fourth file in `Examples/`, [`game_system_package_dice_pool.json`](../Examples/game_system_package_dice_pool.json), is a package of its own: Kettle & Crumb, a game of rival bakers invented to show a sheet that rolls pools of six-sided dice. It is short enough to read in a minute, and a game of that kind can be started from a copy of it. Import it as you did the first file, make a character and press its buttons:
+
+| Part of the sheet | What it shows |
+|---|---|
+| **Extra dice** | A number that goes back to 0 after a roll that used it ([`afterRoll`](#a-number-that-goes-back-after-a-roll)), for dice added to one roll |
+| **Crafts**, a table with fixed rows | A [`computed` column](#tables) that adds Extra dice to each row's rating, and one roll for each row that keeps the highest die, `{pool}d6kh1`, with `2d6kl1` as its [`zeroPool`](#a-pool-with-no-dice) |
+| **Labours**, a table whose rows the player adds | Two rolls on each row ([`rowRolls`](#several-rolls-on-a-row)) that [count successes](#counting-successes): `{pool}d6=2,4,6x2`, where a 2 or a 4 counts once and a 6 twice, and `{pool}d6>=5` |
+
+Its description says it needs CozyVTT 1.9.0, as yours should if it uses any of these parts.
